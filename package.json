@@ -35,6 +35,8 @@
     "test:production-readiness": "node --test tests/production-readiness-evidence.test.js",
     "ops:production-readiness": "node scripts/production-readiness-evidence.mjs",
     "test:production-rollback": "node --test tests/cloudflare-deployment-state.test.js",
+    "test:production-monitor": "node --test tests/production-slo-monitor.test.js",
+    "ops:production-monitor": "node scripts/production-slo-monitor.mjs",
     "test:e2e:staging:locked": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=false playwright test --project=chromium",
     "test:e2e:staging:enabled": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true playwright test --project=chromium",
     "zamil:import-worker": "node scripts/zamil-import-runner.mjs",
