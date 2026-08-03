@@ -133,7 +133,9 @@ jobs:
       - name: Build and deploy Staging frontend
         working-directory: frontend
         env:
-          REACT_APP_API_URL: https://api-staging.kumeelalnahab.com
+          # Keep browser API traffic same-origin so the Frontend Worker routes it
+          # through the Staging-only service binding.
+          REACT_APP_API_URL: /api
           REACT_APP_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
           REACT_APP_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
         run: npm run cf:deploy:staging
