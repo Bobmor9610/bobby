@@ -91,6 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           npm run --silent ops:backup-restore:staging | tee staging-backup-restore-evidence.json
+          node --input-type=module -e 'const fs = await import("node:fs/promises"); JSON.parse(await fs.readFile("staging-backup-restore-evidence.json", "utf8"))'
 
       - name: Link exact restore lab and run advisors
         env:

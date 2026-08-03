@@ -177,7 +177,7 @@ async function main() {
     await runDocker([
       ...connectionArgs(target.targetHost, target.targetUser),
       "--command", "drop schema if exists public cascade",
-    ], targetPassword);
+    ], targetPassword, { capture: true });
 
     await runDocker([
       "--volume", `${workDir}:/backup:ro`,
