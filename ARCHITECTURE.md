@@ -56,7 +56,8 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
 - Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
 - Workers Logs persist sampled, structured request-completion events containing the request ID, method, path, status, and duration. Query strings and request bodies are not copied into these application events, and automatic invocation logs are disabled.
-- Automatic Workers Traces remain disabled while legacy desktop-license calls can carry credentials in query strings; Cloudflare trace attributes include `url.query`. Remove that legacy transport and rotate affected credentials before enabling sampled Production traces.
+- Desktop-license clients use `X-App-Password`; administration uses bearer or `X-Admin-Token` headers. A temporary query-string compatibility path emits only value-free deprecation metadata so remaining legacy clients can be identified safely.
+- Automatic Workers Traces remain disabled while that compatibility path exists because Cloudflare trace attributes include `url.query`. Remove the fallback and rotate affected credentials before enabling sampled Production traces.
 - Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
 
 ## Application Boundaries

@@ -121,6 +121,15 @@ Web Push and FCM credentials are server secrets. Expired device tokens are disab
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
 
+## Desktop License Control
+
+- `GET /app-status` accepts the application password in `X-App-Password`.
+- Desktop administration APIs under `/admin/api/*` accept `Authorization: Bearer <token>` or `X-Admin-Token`.
+- The static `/admin` page can receive its initial token in the URL fragment (`/admin#token=...`); it moves the token into same-tab `sessionStorage` and removes the fragment immediately.
+- Query parameters `password`, `app_password`, and `token` remain temporarily supported for older clients. Their use emits a value-free deprecation event and must be removed after clients are upgraded and credentials are rotated.
+
+Secrets must not be placed in new query strings. Query strings can be copied into browser history, proxy logs, and trace attributes.
+
 ## WhatsApp
 
 - Webhook verification/receive: `GET|POST /api/whatsapp/webhook`
