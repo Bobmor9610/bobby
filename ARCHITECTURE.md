@@ -118,6 +118,7 @@ KV namespace IDs and all secrets are also separate. The Staging frontend uses a 
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.
 - The `Staging Resilience Gate` keeps the kill switch closed while sampling the direct API, frontend Service Binding, Supabase connection, and realtime Queue backlog. It runs every six hours and on demand, enforces explicit availability and latency thresholds, uploads sanitized SLO evidence, and opens one GitHub issue on failure that is updated on repeated failures and closed after recovery.
 - The `Staging Backup Restore Rehearsal` creates a PostgreSQL 17 logical archive of Staging's `public` schema and data, destructively refreshes only the dedicated Free-plan Restore Lab, and compares source/restored table-count fingerprints plus RLS coverage. The archive is deleted on the runner and is never uploaded. Supabase Storage object bytes are outside this logical-database scope.
+- The read-only `Production Readiness Gate` requires the Release, Load, Resource Recovery, Resilience, and Backup Restore gates to have succeeded on the exact `main` candidate within 24 hours. The production deployment workflow repeats this check before accepting deployment authorization; readiness never deploys or mutates Production.
 
 ## Release Sequence
 
