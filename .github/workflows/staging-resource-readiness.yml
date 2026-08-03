@@ -73,7 +73,7 @@ jobs:
           STAGING_RESOURCE_ALLOW_REMOTE: "true"
         run: |
           set -euo pipefail
-          npm run ops:staging-resources | tee staging-resource-readiness.json
+          npm run --silent ops:staging-resources | tee staging-resource-readiness.json
 
       - name: Always verify Staging remains locked
         if: ${{ always() }}
