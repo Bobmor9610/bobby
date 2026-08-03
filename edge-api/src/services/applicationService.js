@@ -89,6 +89,7 @@ import {
   sendOrderWhatsAppMessage,
 } from "./whatsappService.js";
 import * as desktopLicenseKv from "../desktopLicenseKv.js";
+import { isAdminRequestAuthorized, readAppPassword } from "./credentialTransport.js";
 import {
   assertExcelFileSize,
   assertExcelImportRowLimit,
@@ -1598,27 +1599,12 @@ async function checkAccountingLicense(request, env) {
   return accountingLicenseJson("active", "License is active.", request, env);
 }
 
-function isDesktopAdminAuthorized(request, env) {
-  const configuredToken = String(env.ADMIN_TOKEN || "").trim();
-  if (!configuredToken) {
-    return false;
-  }
-
-  const url = new URL(request.url);
-  const queryToken = String(url.searchParams.get("token") || "").trim();
-  const headerToken = String(request.headers.get("Authorization") || "")
-    .replace(/^Bearer\s+/i, "")
-    .trim();
-  const adminHeaderToken = String(request.headers.get("x-admin-token") || "").trim();
-  return queryToken === configuredToken || headerToken === configuredToken || adminHeaderToken === configuredToken;
-}
-
 async function getDesktopAdminApps(request, env) {
   if (desktopLicenseKv.hasDesktopLicenseKv(env)) {
     return desktopLicenseKv.getDesktopAdminApps(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1642,9 +1628,7 @@ async function getDesktopAppStatus(request, env) {
   const app = normalizeDesktopApp(url.searchParams.get("app"));
   const deviceId = String(url.searchParams.get("device_id") || "").trim();
   const version = String(url.searchParams.get("version") || "").trim();
-  const submittedPassword = String(
-    url.searchParams.get("password") || url.searchParams.get("app_password") || ""
-  );
+  const submittedPassword = readAppPassword(request, env).value;
 
   if (!deviceId) {
     return json(
@@ -1726,7 +1710,7 @@ async function getDesktopAdminState(request, env) {
     return desktopLicenseKv.getDesktopAdminState(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1761,7 +1745,7 @@ async function updateDesktopAppState(request, env) {
     return desktopLicenseKv.updateDesktopAppState(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1788,7 +1772,7 @@ async function updateDesktopAppPassword(request, env) {
     return desktopLicenseKv.updateDesktopAppPassword(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1815,7 +1799,7 @@ async function updateDesktopDeviceState(request, env) {
     return desktopLicenseKv.updateDesktopDeviceState(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1851,7 +1835,7 @@ async function updateDesktopDevicePassword(request, env) {
     return desktopLicenseKv.updateDesktopDevicePassword(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1887,7 +1871,7 @@ async function deleteDesktopApp(request, env) {
     return desktopLicenseKv.deleteDesktopApp(request, env);
   }
 
-  if (!isDesktopAdminAuthorized(request, env)) {
+  if (!(await isAdminRequestAuthorized(request, env))) {
     return json({ message: "Desktop admin token required" }, 403, request, env);
   }
 
@@ -1908,20 +1892,9 @@ async function hashDesktopLicensePassword(password, app, deviceId = "") {
   return hashPassword(password, scope);
 }
 
-function getDesktopAdminPage(request, env) {
+async function getDesktopAdminPage(request, env) {
   if (desktopLicenseKv.hasDesktopLicenseKv(env)) {
     return desktopLicenseKv.getDesktopAdminPage(request, env);
-  }
-
-  if (!isDesktopAdminAuthorized(request, env)) {
-    return new Response("Desktop admin token required", {
-      status: 403,
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        ...buildSecurityHeaders(),
-        ...buildCorsHeaders(request, env),
-      },
-    });
   }
 
   return new Response(desktopAdminHtml(), {
@@ -2009,7 +1982,15 @@ function desktopAdminHtml() {
   </main>
   <script>
     const params = new URLSearchParams(location.search);
-    const token = params.get('token') || '';
+    const fragment = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const legacyQueryToken = params.get('token') || '';
+    const suppliedToken = fragment.get('token') || legacyQueryToken;
+    if (suppliedToken) sessionStorage.setItem('desktop-admin-token', suppliedToken);
+    const token = suppliedToken || sessionStorage.getItem('desktop-admin-token') || '';
+    if (legacyQueryToken || location.hash) {
+      params.delete('token');
+      history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : ''));
+    }
     const app = params.get('app') || 'zamil-desktop';
     const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
     const appStateEl = document.getElementById('appState');
