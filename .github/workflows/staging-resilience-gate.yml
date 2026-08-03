@@ -2,9 +2,12 @@ name: Staging Resilience Gate
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: staging-release-gate
@@ -107,3 +110,34 @@ jobs:
           path: staging-resilience-evidence.json
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Open or update the Staging SLO alert
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="[Alert] Staging SLO breach"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          issue_number="$(gh issue list --state open --search "$title in:title" --json number,title --jq '.[] | select(.title == "[Alert] Staging SLO breach") | .number' | head -n 1)"
+          body="Staging resilience or a required dependency check failed. Run: $run_url Commit: $GITHUB_SHA Time: $(date -u +%FT%TZ). Staging remains fail-closed; inspect the workflow evidence and logs."
+          if [ -n "$issue_number" ]; then
+            gh issue comment "$issue_number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+
+      - name: Close the Staging SLO alert after recovery
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="[Alert] Staging SLO breach"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          issue_number="$(gh issue list --state open --search "$title in:title" --json number,title --jq '.[] | select(.title == "[Alert] Staging SLO breach") | .number' | head -n 1)"
+          if [ -n "$issue_number" ]; then
+            gh issue close "$issue_number" --comment "Recovered: the Staging resilience gate passed. Run: $run_url"
+          fi

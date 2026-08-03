@@ -57,7 +57,9 @@ the direct API, frontend Service Binding, database, and Queue backlog while
 `APP_ENABLED=false`, then stores only aggregate latency and availability data.
 Its default thresholds are 100% successful samples, HTTP p95 at most 750 ms,
 HTTP p99 at most 1500 ms, database p95 at most 1000 ms, and Queue backlog at
-most 10 messages.
+most 10 messages. It runs at minute 17 every six hours. A failure opens or
+updates one `[Alert] Staging SLO breach` GitHub issue with the run URL; the next
+successful run closes that issue automatically.
 
 The assignment gate defaults to local Supabase and refuses a remote database
 unless it is explicitly declared as Staging with an exact expected hostname.
@@ -87,6 +89,26 @@ pg_restore --clean --if-exists --no-owner --no-privileges --dbname "$DATABASE_UR
 ```
 
 Do not restore into production until you have verified the target database URL.
+
+### Staging restore rehearsal
+
+Run the GitHub `Staging Backup Restore Rehearsal` workflow on demand. It is
+hard-coded to read from Staging ref `dfxmvsydcjabmlkzmsru` and to drop/recreate
+only `public` in the disposable Restore Lab ref `vujcasxqmzltfmstijwu`. The
+workflow refuses Production identifiers, verifies that Staging remains locked,
+runs database advisors, and passes only when the source and restored table/row
+fingerprints match and every restored public table has RLS enabled.
+
+Required `staging` Environment configuration:
+
+- Secret `SUPABASE_RESTORE_LAB_DB_PASSWORD`.
+- Variable `SUPABASE_RESTORE_LAB_REF`, exactly `vujcasxqmzltfmstijwu`.
+
+The temporary custom-format dump is deleted even after failure and is never an
+artifact. Evidence contains only hashes, byte/table counts, timestamps, and
+status. This rehearses the application database (`public` schema and data).
+Supabase database backups contain Storage metadata but not the stored object
+bytes, so Storage/R2 object recovery needs its own inventory and restore test.
 
 ## VPS Runner
 

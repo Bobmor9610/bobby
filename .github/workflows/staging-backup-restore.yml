@@ -1,0 +1,113 @@
+name: Staging Backup Restore Rehearsal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-release-gate
+  cancel-in-progress: false
+
+env:
+  RESTORE_REHEARSAL_ENVIRONMENT: staging
+  RESTORE_REHEARSAL_SOURCE_REF: dfxmvsydcjabmlkzmsru
+  RESTORE_REHEARSAL_SOURCE_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  RESTORE_REHEARSAL_SOURCE_USER: postgres.dfxmvsydcjabmlkzmsru
+  RESTORE_REHEARSAL_TARGET_REF: vujcasxqmzltfmstijwu
+  RESTORE_REHEARSAL_TARGET_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  RESTORE_REHEARSAL_TARGET_USER: postgres.vujcasxqmzltfmstijwu
+
+jobs:
+  restore-rehearsal:
+    name: Restore Staging public data into the disposable lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: staging
+      url: https://supabase.com/dashboard/project/vujcasxqmzltfmstijwu
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      RESTORE_REHEARSAL_SOURCE_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      RESTORE_REHEARSAL_TARGET_PASSWORD: ${{ secrets.SUPABASE_RESTORE_LAB_DB_PASSWORD }}
+    steps:
+      - name: Check out tested revision
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.111.0
+
+      - name: Verify exact source, disposable target, and credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RESTORE_REHEARSAL_ENVIRONMENT" = "staging"
+          test "$RESTORE_REHEARSAL_SOURCE_REF" = "dfxmvsydcjabmlkzmsru"
+          test "$RESTORE_REHEARSAL_SOURCE_USER" = "postgres.dfxmvsydcjabmlkzmsru"
+          test "$RESTORE_REHEARSAL_TARGET_REF" = "vujcasxqmzltfmstijwu"
+          test "$RESTORE_REHEARSAL_TARGET_USER" = "postgres.vujcasxqmzltfmstijwu"
+          test "$RESTORE_REHEARSAL_SOURCE_REF" != "$RESTORE_REHEARSAL_TARGET_REF"
+          test "${{ vars.SUPABASE_RESTORE_LAB_REF }}" = "$RESTORE_REHEARSAL_TARGET_REF"
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test -n "$RESTORE_REHEARSAL_SOURCE_PASSWORD"
+          test -n "$RESTORE_REHEARSAL_TARGET_PASSWORD"
+          case "$RESTORE_REHEARSAL_SOURCE_REF:$RESTORE_REHEARSAL_TARGET_REF" in
+            *ebpdlfweiojtqwrragzc*) exit 1 ;;
+          esac
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix edge-api
+
+      - name: Verify local guards and locked Staging resources
+        run: |
+          npm run test:backup-restore
+          npm run ops:staging-gate:remote
+          npm run staging:wait:locked
+
+      - name: Link exact Staging source and run advisors
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$RESTORE_REHEARSAL_SOURCE_REF"
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_SOURCE_REF"
+          supabase db advisors --linked --type all --level warn --fail-on error
+
+      - name: Dump Staging and restore into the disposable project
+        env:
+          RESTORE_REHEARSAL_ALLOW_REMOTE: "true"
+        run: |
+          set -euo pipefail
+          npm run --silent ops:backup-restore:staging | tee staging-backup-restore-evidence.json
+
+      - name: Link exact restore lab and run advisors
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_RESTORE_LAB_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$RESTORE_REHEARSAL_TARGET_REF"
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_TARGET_REF"
+          supabase db advisors --linked --type all --level warn --fail-on error
+
+      - name: Always verify active Staging remains locked
+        if: ${{ always() }}
+        run: npm run staging:wait:locked
+
+      - name: Always upload sanitized restore evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-backup-restore-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staging-backup-restore-evidence.json
+          if-no-files-found: ignore
+          retention-days: 30

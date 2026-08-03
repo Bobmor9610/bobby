@@ -121,9 +121,12 @@ metrics only; it must never contain credentials or application data.
 Run the `Staging Resilience Gate` after resource recovery. Its bounded soak
 requires 100% successful health/database samples, enforces p95/p99 thresholds,
 checks realtime Queue backlog, runs Supabase advisors before and after, and
-verifies the application stayed locked. A real restore rehearsal must target a
-separate disposable Supabase project; never restore over the active Staging
-project merely to satisfy this gate.
+verifies the application stayed locked. It is also scheduled every six hours;
+failure opens or updates `[Alert] Staging SLO breach`, and a later successful
+run closes the alert. Run `Staging Backup Restore Rehearsal` for a real logical
+restore into the exact disposable Restore Lab. Never restore over the active
+Staging project merely to satisfy this gate, and never upload its data archive
+as a workflow artifact.
 
 Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
 
