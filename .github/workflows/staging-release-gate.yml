@@ -120,6 +120,12 @@ jobs:
       - name: Recreate isolated E2E identities
         run: npm run seed:e2e:staging
 
+      - name: Synchronize Supabase credentials to Staging Worker
+        working-directory: edge-api
+        run: |
+          printf '%s' "$SUPABASE_STAGING_PUBLISHABLE_KEY" | npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env staging
+          printf '%s' "$SUPABASE_STAGING_SECRET_KEY" | npx wrangler secret put SUPABASE_SECRET_KEY --env staging
+
       - name: Deploy Edge API locked
         working-directory: edge-api
         run: npx wrangler deploy --env staging --message "Staging release gate locked deploy ${GITHUB_SHA}"
