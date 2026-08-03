@@ -30,8 +30,7 @@ cp .env.example .env
 
 **`.env` content (NEVER commit this):**
 ```
-# Cloudflare R2 Storage
-CLOUDFLARE_R2_TOKEN=cfat_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# Cloudflare R2 Storage (native Worker binding; no runtime account token)
 CLOUDFLARE_R2_ENDPOINT=https://xxxxx.r2.cloudflarestorage.com
 CLOUDFLARE_R2_BUCKET=rentit-files
 
@@ -53,16 +52,12 @@ SUPABASE_STORAGE_PUBLIC_BASE_URL=https://ebpdlfweiojtqwrragzc.supabase.co/storag
 
 #### 2. Using Credentials in Code
 
-**✅ CORRECT: Use environment variables**
+**✅ CORRECT: Use a native R2 binding**
 
 ```javascript
 // src/services/r2StorageService.js
-const token = process.env.CLOUDFLARE_R2_TOKEN || env?.CLOUDFLARE_R2_TOKEN;
-const endpoint = process.env.CLOUDFLARE_R2_ENDPOINT || env?.CLOUDFLARE_R2_ENDPOINT;
-
-if (!token) {
-  throw new Error("CLOUDFLARE_R2_TOKEN is required");
-}
+const bucket = env.FILES_BUCKET;
+await bucket.put(objectKey, objectBody);
 ```
 
 **❌ WRONG: Hardcoded credentials**
@@ -78,16 +73,13 @@ const token = "cfat_xxxxxx"; // ❌ NEVER DO THIS
 For Cloudflare Workers, use `wrangler.toml`:
 
 ```toml
-[env.production]
-vars = { CLOUDFLARE_ACCOUNT_ID = "xxx" }
-
-[env.production.secrets]
-# Leave blank - set via: npx wrangler secret put CLOUDFLARE_R2_TOKEN
+[[r2_buckets]]
+binding = "FILES_BUCKET"
+bucket_name = "rentit-files"
 ```
 
 Set secrets:
 ```bash
-npx wrangler secret put CLOUDFLARE_R2_TOKEN --env production
 npx wrangler secret put SUPABASE_STORAGE_S3_ACCESS_KEY_ID --env production
 npx wrangler secret put SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY --env production
 ```
@@ -172,7 +164,6 @@ Use Cloudflare/platform secrets management:
 
 ```bash
 # Set secrets in production
-npx wrangler secret put CLOUDFLARE_R2_TOKEN
 npx wrangler secret put SUPABASE_STORAGE_S3_ACCESS_KEY_ID
 npx wrangler secret put SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY
 npx wrangler secret put AWS_ACCESS_KEY_ID

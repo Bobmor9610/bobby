@@ -1,7 +1,11 @@
 const ADMIN_TOKEN_HEADER = "x-admin-token";
 const APP_PASSWORD_HEADER = "x-app-password";
 
-function emitLegacyQueryCredentialEvent(request, env, credential, logger = console) {
+function legacyQueryCredentialsEnabled(env = {}) {
+  return String(env.LEGACY_QUERY_CREDENTIALS_ENABLED || "").trim().toLowerCase() === "true";
+}
+
+function emitLegacyQueryCredentialEvent(request, env, credential, disposition, logger = console) {
   if (String(env?.OBSERVABILITY_HTTP_LOGS || "").toLowerCase() !== "true") {
     return false;
   }
@@ -16,6 +20,7 @@ function emitLegacyQueryCredentialEvent(request, env, credential, logger = conso
   logger.warn(JSON.stringify({
     event: "legacy_query_credential_transport",
     credential,
+    disposition,
     path,
     requestId: String(request.headers.get("X-Request-ID") || "").slice(0, 100),
     createdAt: new Date().toISOString(),
@@ -37,7 +42,9 @@ export function readAdminToken(request, env = {}, logger = console) {
 
   const query = String(new URL(request.url).searchParams.get("token") || "").trim();
   if (query) {
-    emitLegacyQueryCredentialEvent(request, env, "admin_token", logger);
+    const enabled = legacyQueryCredentialsEnabled(env);
+    emitLegacyQueryCredentialEvent(request, env, "admin_token", enabled ? "accepted" : "rejected", logger);
+    if (!enabled) return { value: "", transport: "rejected_query" };
     return { value: query, transport: "query" };
   }
 
@@ -51,7 +58,9 @@ export function readAppPassword(request, env = {}, logger = console) {
   const url = new URL(request.url);
   const query = String(url.searchParams.get("password") || url.searchParams.get("app_password") || "").trim();
   if (query) {
-    emitLegacyQueryCredentialEvent(request, env, "app_password", logger);
+    const enabled = legacyQueryCredentialsEnabled(env);
+    emitLegacyQueryCredentialEvent(request, env, "app_password", enabled ? "accepted" : "rejected", logger);
+    if (!enabled) return { value: "", transport: "rejected_query" };
     return { value: query, transport: "query" };
   }
 

@@ -48,7 +48,7 @@ The Worker exports:
 
 Supabase Postgres is the source of truth for operational records. Schema history lives in `supabase/migrations/`. RLS is enabled on exposed public tables; normal application writes use backend-only credentials.
 
-Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Staging accesses R2 through the native `FILES_BUCKET` binding, so the Worker does not need R2 API or S3 credentials. Clients must not receive storage or service-role credentials.
+Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Both Production and Staging access R2 through environment-specific native `FILES_BUCKET` bindings, so the Worker does not keep an R2 account token at runtime. Supabase Storage S3 credentials remain backend-only for the primary storage path. Clients must not receive storage or service-role credentials.
 
 ### Edge State and Async Work
 
@@ -56,7 +56,7 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
 - Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
 - Workers Logs persist sampled, structured request-completion events containing the request ID, method, path, status, and duration. Query strings and request bodies are not copied into these application events, and automatic invocation logs are disabled.
-- Desktop-license clients use `X-App-Password`; administration uses bearer or `X-Admin-Token` headers. A temporary query-string compatibility path emits only value-free deprecation metadata so remaining legacy clients can be identified safely.
+- Desktop-license clients use `X-App-Password`; administration uses bearer or `X-Admin-Token` headers. Production temporarily accepts the legacy query-string transport and emits only value-free accepted/rejected metadata; Staging rejects it. Set `LEGACY_QUERY_CREDENTIALS_ENABLED=false` in Production only after a clean observation window confirms all installed clients use headers.
 - Automatic Workers Traces remain disabled while that compatibility path exists because Cloudflare trace attributes include `url.query`. Remove the fallback and rotate affected credentials before enabling sampled Production traces.
 - Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
 

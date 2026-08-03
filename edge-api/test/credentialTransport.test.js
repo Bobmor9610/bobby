@@ -32,21 +32,50 @@ describe("credential transport", () => {
       headers: { "X-Request-ID": "desktop-check:1" },
     });
 
-    assert.deepEqual(readAppPassword(request, { OBSERVABILITY_HTTP_LOGS: "true" }, collectingLogger(entries)), {
+    assert.deepEqual(readAppPassword(request, {
+      OBSERVABILITY_HTTP_LOGS: "true",
+      LEGACY_QUERY_CREDENTIALS_ENABLED: "true",
+    }, collectingLogger(entries)), {
       value: secret,
       transport: "query",
     });
     assert.equal(entries.length, 1);
     assert.equal(entries[0].includes(secret), false);
     assert.deepEqual(
-      (({ event, credential, path, requestId }) => ({ event, credential, path, requestId }))(JSON.parse(entries[0])),
+      (({ event, credential, disposition, path, requestId }) => ({
+        event,
+        credential,
+        disposition,
+        path,
+        requestId,
+      }))(JSON.parse(entries[0])),
       {
         event: "legacy_query_credential_transport",
         credential: "app_password",
+        disposition: "accepted",
         path: "/app-status",
         requestId: "desktop-check:1",
       }
     );
+  });
+
+  it("rejects query credentials when compatibility is disabled without logging the value", () => {
+    const entries = [];
+    const secret = "retired-query-secret-must-not-be-logged";
+    const request = new Request(`https://api.example.test/admin/api/state?token=${secret}`, {
+      headers: { "X-Request-ID": "desktop-check:2" },
+    });
+
+    assert.deepEqual(readAdminToken(request, {
+      OBSERVABILITY_HTTP_LOGS: "true",
+      LEGACY_QUERY_CREDENTIALS_ENABLED: "false",
+    }, collectingLogger(entries)), {
+      value: "",
+      transport: "rejected_query",
+    });
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].includes(secret), false);
+    assert.equal(JSON.parse(entries[0]).disposition, "rejected");
   });
 
   it("uses the app password header without deprecation telemetry", () => {

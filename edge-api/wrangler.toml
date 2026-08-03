@@ -43,6 +43,10 @@ SUPABASE_JWKS_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/auth/v1/.well-know
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
+# Temporary compatibility window for installed desktop clients. Query values
+# are never logged; telemetry records only accepted/rejected metadata. Disable
+# after a clean observation window confirms all clients use headers.
+LEGACY_QUERY_CREDENTIALS_ENABLED = "true"
 # SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are Worker secrets. Do not put them in this file.
 WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
@@ -71,11 +75,17 @@ X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 [secrets]
-required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "CLOUDFLARE_R2_TOKEN", "SUPABASE_STORAGE_S3_ACCESS_KEY_ID", "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY", "FIREBASE_SERVICE_ACCOUNT_JSON"]
+required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "SUPABASE_STORAGE_S3_ACCESS_KEY_ID", "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY", "FIREBASE_SERVICE_ACCOUNT_JSON"]
 
 [[kv_namespaces]]
 binding = "LICENSE_KV"
 id = "8711e7e415f34abba4fd50c91f8a61cf"
+
+# Use a native binding for the R2 fallback. This avoids keeping an account API
+# token in the runtime while preserving the existing Supabase Storage primary.
+[[r2_buckets]]
+binding = "FILES_BUCKET"
+bucket_name = "rentit-files"
 
 # Production rate limiting. Namespace IDs must remain unique in this account.
 [[ratelimits]]
@@ -145,6 +155,9 @@ SUPABASE_JWKS_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/auth/v1/.well-know
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
+# Staging enforces the final header-only credential transport before Production
+# compatibility is retired.
+LEGACY_QUERY_CREDENTIALS_ENABLED = "false"
 CORS_ALLOWED_ORIGINS = "https://staging.kumeelalnahab.com"
 WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ-fPqVGUywen_3eAbZNbOTfGSvWmwmQ"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"

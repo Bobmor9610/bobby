@@ -44,8 +44,7 @@ SUPABASE_SECRET_KEY=your-supabase-secret-key
 SYNC_TOKEN=your-sync-token
 TECHNICIAN_APP_API_KEY=your-technician-api-key
 
-# Storage Secrets
-CLOUDFLARE_R2_TOKEN=cfat_xxxxxxxxxxxxxxxxxxxx
+# Storage Secrets (Supabase Storage primary)
 SUPABASE_STORAGE_S3_ACCESS_KEY_ID=your-supabase-storage-s3-key-id
 SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY=your-supabase-storage-s3-secret-access-key
 AWS_ACCESS_KEY_ID=your-aws-access-key
@@ -66,7 +65,6 @@ npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env production
 npx wrangler secret put SUPABASE_SECRET_KEY --env production
 npx wrangler secret put SYNC_TOKEN --env production
 npx wrangler secret put TECHNICIAN_APP_API_KEY --env production
-npx wrangler secret put CLOUDFLARE_R2_TOKEN --env production
 npx wrangler secret put SUPABASE_STORAGE_S3_ACCESS_KEY_ID --env production
 npx wrangler secret put SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY --env production
 npx wrangler secret put AWS_ACCESS_KEY_ID --env production
