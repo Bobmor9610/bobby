@@ -40,7 +40,9 @@ The Worker stores lightweight monitoring events in KV for:
 The GitHub `Production SLO Monitor` is the canonical read-only production
 watch. It runs hourly and samples the direct API, frontend Service
 Binding, Supabase connection, production Queue backlog, and privacy-safe KV
-monitoring counters. It fails on recent critical incidents, new critical
+monitoring counters. The one-minute latency window uses 20 samples so p95
+represents sustained degradation while p99 still captures a single transient
+outlier. It fails on recent critical incidents, new critical
 events during the sample, abnormal rate-limit counts, dependency availability
 loss, or SLO latency breaches. A failure opens or updates one
 `[Alert] Production SLO breach` GitHub issue; the next successful run closes it.

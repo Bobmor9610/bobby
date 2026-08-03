@@ -75,6 +75,22 @@ describe("Production SLO monitor", () => {
     );
   });
 
+  it("keeps one outlier in p99 without treating it as sustained p95 latency", () => {
+    const samples = Array.from({ length: 20 }, (_, index) => ({
+      ok: true,
+      durationMs: index === 19 ? 1_200 : 100,
+    }));
+    const summary = summarizeSamples(samples, {
+      minSuccessRate: 1,
+      maxP95Ms: 100,
+      maxP99Ms: 1_500,
+    });
+
+    assert.equal(summary.p95Ms, 100);
+    assert.equal(summary.p99Ms, 1_200);
+    assert.equal(summary.ok, true);
+  });
+
   it("detects recent critical incidents and abnormal rate limits", () => {
     const healthy = {
       before: {
