@@ -119,6 +119,21 @@ jobs:
           npm ci --prefix edge-api
           npm ci --prefix frontend
 
+      - name: Capture exact active rollback versions
+        id: rollback
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          (cd edge-api && npx wrangler deployments status --json) > api-deployment-before.json
+          (cd frontend && npx wrangler deployments status --json) > frontend-deployment-before.json
+          api_version="$(node scripts/cloudflare-deployment-state.mjs api-deployment-before.json tarkeeb-pro-edge-api)"
+          frontend_version="$(node scripts/cloudflare-deployment-state.mjs frontend-deployment-before.json tarkeeb-pro-frontend)"
+          echo "api_version=$api_version" >> "$GITHUB_OUTPUT"
+          echo "frontend_version=$frontend_version" >> "$GITHUB_OUTPUT"
+
       - name: Build production frontend
         env:
           REACT_APP_API_URL: https://api.kumeelalnahab.com
@@ -127,6 +142,7 @@ jobs:
         run: npm --prefix frontend run build
 
       - name: Deploy Edge API
+        id: deploy_api
         working-directory: edge-api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -134,6 +150,7 @@ jobs:
         run: npx wrangler deploy --strict
 
       - name: Deploy frontend
+        id: deploy_frontend
         working-directory: frontend
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -141,6 +158,56 @@ jobs:
         run: npx wrangler deploy --strict
 
       - name: Verify production endpoints
+        id: production_smoke
         run: |
           curl --fail --silent --show-error --location --retry 3 https://kumeelalnahab.com/ >/dev/null
           curl --fail --silent --show-error --retry 3 https://api.kumeelalnahab.com/api/health >/dev/null
+
+      - name: Roll back both Workers after a failed deployment or smoke check
+        id: automatic_rollback
+        if: ${{ failure() && steps.deploy_api.outcome == 'success' }}
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set +e
+          (cd frontend && npx wrangler rollback "${{ steps.rollback.outputs.frontend_version }}" --yes --message "Automatic rollback after failed production release $GITHUB_SHA")
+          frontend_rollback=$?
+          (cd edge-api && npx wrangler rollback "${{ steps.rollback.outputs.api_version }}" --yes --message "Automatic rollback after failed production release $GITHUB_SHA")
+          api_rollback=$?
+          curl --fail --silent --show-error --location --retry 5 https://kumeelalnahab.com/ >/dev/null
+          frontend_health=$?
+          curl --fail --silent --show-error --retry 5 https://api.kumeelalnahab.com/api/health >/dev/null
+          api_health=$?
+          test "$frontend_rollback" -eq 0 && test "$api_rollback" -eq 0 && test "$frontend_health" -eq 0 && test "$api_health" -eq 0
+
+      - name: Create sanitized production release evidence
+        if: ${{ always() }}
+        env:
+          API_VERSION: ${{ steps.rollback.outputs.api_version }}
+          FRONTEND_VERSION: ${{ steps.rollback.outputs.frontend_version }}
+          API_DEPLOY_OUTCOME: ${{ steps.deploy_api.outcome }}
+          FRONTEND_DEPLOY_OUTCOME: ${{ steps.deploy_frontend.outcome }}
+          SMOKE_OUTCOME: ${{ steps.production_smoke.outcome }}
+          ROLLBACK_OUTCOME: ${{ steps.automatic_rollback.outcome }}
+        run: |
+          jq -n \
+            --arg candidateSha "$GITHUB_SHA" \
+            --arg apiVersion "$API_VERSION" \
+            --arg frontendVersion "$FRONTEND_VERSION" \
+            --arg apiDeploy "$API_DEPLOY_OUTCOME" \
+            --arg frontendDeploy "$FRONTEND_DEPLOY_OUTCOME" \
+            --arg smoke "$SMOKE_OUTCOME" \
+            --arg rollback "$ROLLBACK_OUTCOME" \
+            '{candidateSha: $candidateSha, previousVersions: {api: $apiVersion, frontend: $frontendVersion}, outcomes: {apiDeploy: $apiDeploy, frontendDeploy: $frontendDeploy, smoke: $smoke, automaticRollback: $rollback}}' \
+            > production-release-evidence.json
+
+      - name: Upload sanitized production release evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-release-evidence-${{ github.run_id }}
+          path: production-release-evidence.json
+          if-no-files-found: error
+          retention-days: 30
