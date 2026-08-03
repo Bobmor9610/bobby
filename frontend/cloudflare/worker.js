@@ -299,7 +299,7 @@ function withSecurityHeaders(response, request) {
 
   if (isHtml) {
     headers.set("Content-Type", headers.get("Content-Type") || "text/html; charset=utf-8");
-    headers.set("Content-Security-Policy", buildContentSecurityPolicy(request));
+    headers.set("Content-Security-Policy", buildContentSecurityPolicy(createCspNonce()));
   }
 
   if (isHtml || isApiRequest) {
@@ -331,8 +331,11 @@ function withSecurityHeaders(response, request) {
   });
 }
 
-function buildContentSecurityPolicy(request) {
-  const origin = new URL(request.url).origin;
+function buildContentSecurityPolicy(nonce) {
+  // Cloudflare Precursor/Javascript Detections parses a nonce from the response
+  // CSP and applies it to the inline bootstrap it injects after this Worker.
+  // Keep the nonce unique per no-store HTML response; never fall back to
+  // 'unsafe-inline' or a hash because the injected bootstrap is dynamic.
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -342,15 +345,20 @@ function buildContentSecurityPolicy(request) {
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https://fonts.gstatic.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "script-src 'self' https://static.cloudflareinsights.com",
+    `script-src 'self' 'nonce-${nonce}' https://static.cloudflareinsights.com`,
     "script-src-attr 'none'",
-    `connect-src 'self' ${origin}`,
+    "connect-src 'self'",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "upgrade-insecure-requests",
   ];
 
   return directives.join("; ");
+}
+
+function createCspNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return btoa(String.fromCharCode(...bytes));
 }
 
 function appendVary(currentValue, nextValue) {

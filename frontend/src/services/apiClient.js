@@ -1,11 +1,17 @@
 import axios from 'axios';
 
-const normalizeLocalApiBaseUrl = (value, port, isLocalhost) => {
-  if (!isLocalhost || typeof window === 'undefined') {
+const FIRST_PARTY_FRONTEND_HOSTS = new Set([
+  'kumeelalnahab.com',
+  'www.kumeelalnahab.com',
+  'staging.kumeelalnahab.com',
+]);
+
+const normalizeLocalApiBaseUrl = (value, port, isLocalhost, hostname) => {
+  if (!isLocalhost || !hostname) {
     return value;
   }
 
-  const fallbackUrl = `http://${window.location.hostname}:${port}/api`;
+  const fallbackUrl = `http://${hostname}:${port}/api`;
   if (!value) {
     return fallbackUrl;
   }
@@ -13,7 +19,7 @@ const normalizeLocalApiBaseUrl = (value, port, isLocalhost) => {
   try {
     const parsed = new URL(value);
     if (['localhost', '127.0.0.1'].includes(parsed.hostname)) {
-      parsed.hostname = window.location.hostname;
+      parsed.hostname = hostname;
       return parsed.toString().replace(/\/$/, '');
     }
   } catch {
@@ -23,18 +29,19 @@ const normalizeLocalApiBaseUrl = (value, port, isLocalhost) => {
   return value;
 };
 
-const resolveHostedApiBaseUrl = () => {
-  if (typeof window === 'undefined') {
+const isFirstPartyFrontendHost = (hostname) =>
+  FIRST_PARTY_FRONTEND_HOSTS.has(String(hostname || '').toLowerCase());
+
+export const resolveApiBaseUrl = ({ configuredUrl, hostname, isLocalhost }) => {
+  const normalizedHostname = String(hostname || '').toLowerCase();
+  if (isFirstPartyFrontendHost(normalizedHostname)) {
     return '/api';
   }
 
-  const hostname = String(window.location.hostname || '').toLowerCase();
-  const proxiedApiHosts = new Set([
-    'kumeelalnahab.com',
-    'www.kumeelalnahab.com',
-  ]);
-
-  return proxiedApiHosts.has(hostname) ? '/api' : '/api';
+  return (
+    normalizeLocalApiBaseUrl(configuredUrl, 8787, isLocalhost, normalizedHostname) ||
+    (isLocalhost ? `http://${normalizedHostname}:8787/api` : '/api')
+  );
 };
 
 export function createApiClients({
@@ -43,12 +50,16 @@ export function createApiClients({
   shouldInvalidateSession,
   notifyInvalidSession,
 } = {}) {
-  const apiBaseUrl =
-    normalizeLocalApiBaseUrl(process.env.REACT_APP_API_URL, 8787, isLocalhost) ||
-    (isLocalhost ? `http://${window.location.hostname}:8787/api` : resolveHostedApiBaseUrl());
-  const backendApiBaseUrl =
-    normalizeLocalApiBaseUrl(process.env.REACT_APP_BACKEND_API_URL, 5000, isLocalhost) ||
-    (isLocalhost ? `http://${window.location.hostname}:5000/api` : '');
+  const hostname = typeof window === 'undefined' ? '' : window.location.hostname;
+  const apiBaseUrl = resolveApiBaseUrl({
+    configuredUrl: process.env.REACT_APP_API_URL,
+    hostname,
+    isLocalhost,
+  });
+  const backendApiBaseUrl = isFirstPartyFrontendHost(hostname)
+    ? ''
+    : normalizeLocalApiBaseUrl(process.env.REACT_APP_BACKEND_API_URL, 5000, isLocalhost, hostname) ||
+      (isLocalhost ? `http://${hostname}:5000/api` : '');
 
   const apiClient = axios.create({
     baseURL: apiBaseUrl,
