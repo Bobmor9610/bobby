@@ -111,6 +111,13 @@ database advisors before and after, cleans its fixtures, and uploads sanitized
 evidence. A successful load gate is Staging evidence only; it does not authorize
 Production deployment.
 
+Then run the manually dispatched `Staging Resource Recovery Gate`. It keeps
+`APP_ENABLED=false`, validates the exact Staging bindings, exercises KV and R2
+write/read/delete lifecycles, forces one Queue retry, verifies the recovered
+consumer receipt, cleans every probe key/object, and confirms the application is
+still locked. Its evidence contains resource status and approximate Queue
+metrics only; it must never contain credentials or application data.
+
 Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
 
 ## Review Checklist

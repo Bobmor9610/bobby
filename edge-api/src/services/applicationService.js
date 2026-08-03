@@ -105,6 +105,7 @@ import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
 } from "./assignmentBatchService.js";
+import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -174,6 +175,10 @@ export default {
 
   async queue(batch, env) {
     for (const message of batch.messages || []) {
+      if (await handleQueueReadinessProbe(message, env)) {
+        continue;
+      }
+
       const messageType = String(message?.body?.type || "").trim();
       if (messageType === "assignmentPush") {
         const pushStartedAtMs = Date.now();
