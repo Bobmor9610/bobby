@@ -121,6 +121,8 @@ KV namespace IDs and all secrets are also separate. The Staging frontend uses a 
 
 ## Release Sequence
 
+Cloudflare Workers Builds is intentionally disconnected from all four application Workers. GitHub Actions is the single deployment control plane so environment protection, safety gates, mandatory Staging relocking, and explicit Production authorization cannot be bypassed by a second Git-triggered deploy path.
+
 1. Apply and verify migrations on isolated Staging.
 2. Run unit tests, lint, the local safety gate, and Wrangler dry-run.
 3. Bootstrap the Staging Worker with `APP_ENABLED=false` if it does not yet exist.

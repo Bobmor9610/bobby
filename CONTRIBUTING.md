@@ -88,6 +88,8 @@ Do not weaken or bypass a gate to make a deployment pass. Fix the configuration 
 
 ## Deployment
 
+GitHub Actions is the only authorized automated deployment path. Cloudflare Workers Builds Git integrations must remain disconnected for the Production and Staging API/frontend Workers; reconnecting one would create a parallel path that bypasses the repository safety gates. Use the protected `Staging Release Gate` and the explicitly approved `Deploy to Cloudflare Production` workflow instead.
+
 Staging is the only normal deployment target during development. A first bootstrap deployment must use the isolated Staging bindings and `APP_ENABLED=false`. Install Staging-only secrets, run the remote gate, then smoke/load test before enabling the application.
 
 Release blocking is based on reachable Runtime risk, not the raw count from a
