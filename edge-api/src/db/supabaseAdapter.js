@@ -148,16 +148,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   }
 
   async function fetchAll(table, params = {}, pageSize = DEFAULT_PAGE_SIZE) {
+    const parsedPageSize = Number.parseInt(String(pageSize), 10);
+    const effectivePageSize = Number.isInteger(parsedPageSize) && parsedPageSize > 0
+      ? parsedPageSize
+      : DEFAULT_PAGE_SIZE;
+    const parsedLimit = Number.parseInt(String(params.limit ?? ""), 10);
+    const maxRows = Number.isInteger(parsedLimit) && parsedLimit >= 0 ? parsedLimit : null;
+    const parsedOffset = Number.parseInt(String(params.offset ?? ""), 10);
+    const initialOffset = Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+    const baseParams = { ...params };
+    delete baseParams.limit;
+    delete baseParams.offset;
+
+    if (maxRows === 0) {
+      return [];
+    }
+
     const results = [];
-    for (let offset = 0; ; offset += pageSize) {
+    for (let offset = initialOffset; ;) {
+      const remaining = maxRows === null ? effectivePageSize : maxRows - results.length;
+      const requestLimit = Math.min(effectivePageSize, remaining);
       const { body } = await request(table, {
-        params: { ...params, limit: String(pageSize), offset: String(offset) },
+        params: { ...baseParams, limit: String(requestLimit), offset: String(offset) },
       });
       const rows = Array.isArray(body) ? body : [];
-      results.push(...rows);
-      if (rows.length < pageSize) {
+      results.push(...rows.slice(0, requestLimit));
+      if (rows.length < requestLimit || (maxRows !== null && results.length >= maxRows)) {
         break;
       }
+      offset += requestLimit;
     }
     return results;
   }
@@ -270,30 +289,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         order: "created_at.desc",
       });
       return rows.map(mapOpsioOrderToServiceOrder);
-    }
-  }
-
-  async function fetchCompatibleServiceOrderSummaryRows() {
-    try {
-      return await fetchAll("service_orders", {
-        select: "status,ac_count,return_phase,return_deadline",
-        order: "id.desc",
-      });
-    } catch (error) {
-      if (!isMissingRelationError(error)) throw error;
-      const rows = await fetchAll("orders", {
-        select: "device_count,status_id,external_status,order_status(code,name_ar)",
-        order: "created_at.desc",
-      });
-      return rows.map((row) => {
-        const mapped = mapOpsioOrderToServiceOrder(row);
-        return {
-          status: mapped.status,
-          ac_count: mapped.ac_count,
-          return_phase: mapped.return_phase,
-          return_deadline: mapped.return_deadline,
-        };
-      });
     }
   }
 
@@ -984,8 +979,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         select: SERVICE_ORDER_COLUMNS,
         status: "not.in.(completed,canceled)",
         order: "updated_at.desc.nullslast,id.desc",
+        limit: "500",
       }, 500);
-      orders = orders.slice(0, 500);
     } catch (error) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
       orders = (await fetchCompatibleServiceOrders()).slice(0, 500);
@@ -1006,43 +1001,20 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return row;
       }
     } catch (error) {
-      if (!/could not find the function|schema cache|permission denied|does not exist/i.test(String(error?.message || error || ""))) {
-        throw error;
+      if (/could not find the function|schema cache|does not exist/i.test(String(error?.message || error || ""))) {
+        const contractError = new Error(
+          "Supabase operations_summary RPC is required. Apply migration 20260717045500_operations_summary_rpc.sql before serving dashboard summaries.",
+          { cause: error }
+        );
+        contractError.code = "SUPABASE_OPERATIONS_SUMMARY_RPC_MISSING";
+        throw contractError;
       }
+      throw error;
     }
 
-    const orders = await fetchCompatibleServiceOrderSummaryRows();
-    const nowMs = Date.now();
-    return orders.reduce(
-      (summary, row) => {
-        const status = String(row.status || "");
-        const acCount = Number(row.ac_count || 0);
-        const returnPhase = String(row.return_phase || "");
-        const returnDeadline = String(row.return_deadline || "");
-        const isOpenReturn = status === "return_request" && returnPhase === "open";
-        summary.total_orders += status === "canceled" ? 0 : 1;
-        summary.pending_orders += status === "pending" ? 1 : 0;
-        summary.active_orders += ["scheduled", "in_transit"].includes(status) ? 1 : 0;
-        summary.completed_orders += status === "completed" ? 1 : 0;
-        summary.in_transit_orders += status === "in_transit" ? 1 : 0;
-        summary.canceled_orders += status === "canceled" ? 1 : 0;
-        summary.return_request_orders += isOpenReturn ? 1 : 0;
-        summary.return_overdue_orders += isOpenReturn && returnDeadline && Date.parse(returnDeadline) < nowMs ? 1 : 0;
-        summary.total_devices += ["canceled", "completed"].includes(status) ? 0 : acCount;
-        return summary;
-      },
-      {
-        total_orders: 0,
-        pending_orders: 0,
-        active_orders: 0,
-        completed_orders: 0,
-        in_transit_orders: 0,
-        canceled_orders: 0,
-        return_request_orders: 0,
-        return_overdue_orders: 0,
-        total_devices: 0,
-      }
-    );
+    const contractError = new Error("Supabase operations_summary RPC returned no summary row.");
+    contractError.code = "SUPABASE_OPERATIONS_SUMMARY_RPC_EMPTY";
+    throw contractError;
   }
 
   return {

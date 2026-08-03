@@ -28,6 +28,35 @@ function createKv() {
           .map((name) => ({ name })),
       };
     },
+    store,
+  };
+}
+
+function createCounterNamespace() {
+  const objects = new Map();
+  const getCounts = (name) => {
+    if (!objects.has(name)) {
+      objects.set(name, new Map());
+    }
+    return objects.get(name);
+  };
+  return {
+    getByName(name) {
+      const counts = getCounts(name);
+      return {
+        async increment(category) {
+          const next = Number(counts.get(category) || 0) + 1;
+          counts.set(category, next);
+          return next;
+        },
+        async readCounts(categories) {
+          return Object.fromEntries(categories.map((category) => [category, Number(counts.get(category) || 0)]));
+        },
+      };
+    },
+    count(name, category) {
+      return Number(getCounts(name).get(category) || 0);
+    },
   };
 }
 
@@ -54,8 +83,9 @@ describe("monitoring service", () => {
     assert.equal(rateLimitIncident.category, "rate_limit");
   });
 
-  it("records incidents and reads a daily summary from KV", async () => {
+  it("records incident details in KV and counts atomically through the Durable Object", async () => {
     const kv = createKv();
+    const counter = createCounterNamespace();
     const request = new Request("https://api.example.test/api/orders", {
       headers: {
         "CF-Connecting-IP": "203.0.113.10",
@@ -65,20 +95,65 @@ describe("monitoring service", () => {
       },
     });
 
-    await recordMonitoringIncident({ LICENSE_KV: kv }, request, {
+    const env = { LICENSE_KV: kv, MONITORING_COUNTER: counter };
+    await recordMonitoringIncident(env, request, {
       category: "http_5xx",
       severity: "critical",
       status: 500,
       message: "Database failed",
     });
 
-    const summary = await readMonitoringSummary({ LICENSE_KV: kv });
+    const summary = await readMonitoringSummary(env);
+    const today = new Date().toISOString().slice(0, 10);
 
     assert.equal(summary.available, true);
+    assert.equal(summary.counterAvailable, true);
+    assert.equal(summary.counterSource, "durable_object_with_legacy_kv_baseline");
     assert.equal(summary.countersToday.http_5xx, 1);
+    assert.equal(counter.count(`monitoring:${today}`, "http_5xx"), 1);
+    assert.equal(kv.store.has(`monitoring:counter:${today}:http_5xx`), false);
     assert.equal(summary.lastIncidents.http_5xx.status, 500);
     assert.equal(summary.lastIncidents.http_5xx.requestId, "request-123");
     assert.equal(summary.lastIncidents.http_5xx.cfRay, "ray-123");
     assert.equal(summary.recentIncidents.length, 1);
+  });
+
+  it("adds the legacy KV baseline during the transition without writing new KV counters", async () => {
+    const kv = createKv();
+    const counter = createCounterNamespace();
+    const today = new Date().toISOString().slice(0, 10);
+    await kv.put(`monitoring:counter:${today}:rate_limit`, "4");
+
+    await recordMonitoringIncident(
+      { LICENSE_KV: kv, MONITORING_COUNTER: counter },
+      new Request("https://api.example.test/api/orders"),
+      { category: "rate_limit", severity: "warning", status: 429 }
+    );
+
+    const summary = await readMonitoringSummary({ LICENSE_KV: kv, MONITORING_COUNTER: counter });
+
+    assert.equal(summary.countersToday.rate_limit, 5);
+    assert.equal(await kv.get(`monitoring:counter:${today}:rate_limit`), "4");
+  });
+
+  it("reports a degraded counter state if the Durable Object cannot be read", async () => {
+    const kv = createKv();
+    const summary = await readMonitoringSummary({
+      LICENSE_KV: kv,
+      MONITORING_COUNTER: {
+        getByName() {
+          return {
+            async readCounts() {
+              throw new Error("Durable Object unavailable");
+            },
+          };
+        },
+      },
+    });
+
+    assert.equal(summary.available, true);
+    assert.equal(summary.counterAvailable, false);
+    assert.equal(summary.counterSource, "legacy_kv_baseline_only");
+    assert.match(summary.message, /Atomic monitoring counter is unavailable/);
   });
 });

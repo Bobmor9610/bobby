@@ -34,6 +34,25 @@ function createKv() {
   };
 }
 
+function createCounterNamespace() {
+  const counts = new Map();
+  return {
+    getByName(name) {
+      return {
+        async increment(category) {
+          const key = `${name}:${category}`;
+          const next = Number(counts.get(key) || 0) + 1;
+          counts.set(key, next);
+          return next;
+        },
+      };
+    },
+    count(name, category) {
+      return Number(counts.get(`${name}:${category}`) || 0);
+    },
+  };
+}
+
 describe("worker fetch flow", () => {
   it("serves /api/health through matcher, dispatcher, and handlers", async () => {
     const fetchHandler = createFetchHandler();
@@ -149,6 +168,7 @@ describe("worker fetch flow", () => {
 
   it("records monitored incidents for 500 API responses", async () => {
     const kv = createKv();
+    const counter = createCounterNamespace();
     const fetchHandler = createWorkerFetchHandler({
       createHandlers: () => ({
         testRoute: () => {
@@ -164,10 +184,13 @@ describe("worker fetch flow", () => {
     const response = await fetchHandler(new Request("https://api.example.test/api/test"), {
       ENVIRONMENT: "development",
       LICENSE_KV: kv,
+      MONITORING_COUNTER: counter,
     });
 
     assert.equal(response.status, 500);
-    assert.equal(Number(await kv.get(`monitoring:counter:${new Date().toISOString().slice(0, 10)}:supabase_failed`)), 1);
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal(counter.count(`monitoring:${today}`, "supabase_failed"), 1);
+    assert.equal(await kv.get(`monitoring:counter:${today}:supabase_failed`), null);
   });
 
   it("reports missing production gateway secrets before route dispatch", async () => {
