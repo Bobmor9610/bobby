@@ -139,6 +139,14 @@ The production deployment workflow enforces the same evidence again before it
 accepts the explicit confirmation phrase. Readiness is evidence only; it never
 authorizes or performs a Production deployment.
 
+The Production workflow captures the single 100%-active API and frontend
+Worker version IDs before deployment. If deployment or smoke verification
+fails after the API deploy succeeds, it rolls both Workers back to those exact
+versions and verifies the public endpoints again. Split-traffic state blocks
+deployment because it does not provide one unambiguous rollback target. Every
+attempt uploads a sanitized evidence artifact containing the candidate commit,
+previous version IDs, and step outcomes; it never contains credentials.
+
 Before an approved Production Worker deployment, run
 `npm --prefix edge-api run observability:gate`. The gate keeps persisted,
 privacy-safe structured HTTP logs enabled and prevents automatic invocation

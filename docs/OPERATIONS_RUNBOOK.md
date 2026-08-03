@@ -190,3 +190,11 @@ npm run ops:health
 ```
 
 Keep the frontend and API version IDs in the work log after each production deploy.
+
+The GitHub Production workflow captures both active Worker version IDs before
+deployment and automatically restores both when a deployment or smoke check
+fails. The supported application rollback is Cloudflare Worker version
+rollback; the historical D1 rollback notes apply only to the completed legacy
+database cutover and must not be used for the current Supabase runtime. Inspect
+the sanitized `production-release-evidence-*` workflow artifact when reviewing
+or diagnosing an attempted release.
