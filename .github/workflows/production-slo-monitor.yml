@@ -69,8 +69,10 @@ jobs:
       - name: Run bounded read-only Production monitor
         env:
           PRODUCTION_MONITOR_ALLOW_REMOTE: "true"
-          PRODUCTION_MONITOR_SAMPLES: "12"
-          PRODUCTION_MONITOR_INTERVAL_MS: "5000"
+          # Twenty samples keep the run near one minute while allowing p95 to
+          # distinguish one transient p99 outlier from sustained degradation.
+          PRODUCTION_MONITOR_SAMPLES: "20"
+          PRODUCTION_MONITOR_INTERVAL_MS: "3000"
           PRODUCTION_MONITOR_LOOKBACK_MINUTES: "70"
           PRODUCTION_MONITOR_MAX_RATE_LIMIT_TODAY: "100"
           PRODUCTION_MONITOR_MAX_RATE_LIMIT_DELTA: "10"
