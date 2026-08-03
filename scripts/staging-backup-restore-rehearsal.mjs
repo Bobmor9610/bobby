@@ -176,7 +176,7 @@ async function main() {
 
     await runDocker([
       ...connectionArgs(target.targetHost, target.targetUser),
-      "--command", "drop schema if exists public cascade; create schema public",
+      "--command", "drop schema if exists public cascade",
     ], targetPassword);
 
     await runDocker([
