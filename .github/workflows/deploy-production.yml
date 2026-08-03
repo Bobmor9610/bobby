@@ -14,14 +14,30 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: production-deployment
   cancel-in-progress: false
 
 jobs:
+  readiness:
+    name: Require fresh same-revision Staging evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout exact production candidate
+        uses: actions/checkout@v4
+
+      - name: Verify Staging release evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCTION_READINESS_MAX_AGE_HOURS: "24"
+        run: node scripts/production-readiness-evidence.mjs
+
   authorize:
     name: Verify explicit authorization
+    needs: readiness
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

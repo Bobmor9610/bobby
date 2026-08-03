@@ -132,6 +132,13 @@ as a workflow artifact.
 
 Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
 
+Before requesting that approval, run `Production Readiness Gate` from `main`.
+It requires successful Release, Load, Resource Recovery, Resilience, and Backup
+Restore workflows on the exact candidate commit within the previous 24 hours.
+The production deployment workflow enforces the same evidence again before it
+accepts the explicit confirmation phrase. Readiness is evidence only; it never
+authorizes or performs a Production deployment.
+
 Before an approved Production Worker deployment, run
 `npm --prefix edge-api run observability:gate`. The gate keeps persisted,
 privacy-safe structured HTTP logs enabled and prevents automatic invocation
