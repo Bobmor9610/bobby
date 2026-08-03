@@ -111,6 +111,7 @@ KV namespace IDs and all secrets are also separate. The Staging frontend uses a 
 - Queue handlers must remain idempotent because messages may be retried.
 - Cloudflare rate limits absorb abusive bursts; they are not a substitute for database query limits and indexes.
 - Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
+- The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 
 ## Release Sequence
 

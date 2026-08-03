@@ -104,6 +104,13 @@ release rehearsal. It owns migrations, seeding, locked deployment, temporary
 enablement, browser tests, and mandatory relocking. The Playwright-only workflow
 must not be treated as a deployment or kill-switch control.
 
+After that gate succeeds, run the manually dispatched `Staging Load Gate`. It
+keeps `APP_ENABLED=false`, measures direct and service-bound Worker health
+latency, exercises isolated assignment batches and duplicate concurrency, runs
+database advisors before and after, cleans its fixtures, and uploads sanitized
+evidence. A successful load gate is Staging evidence only; it does not authorize
+Production deployment.
+
 Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
 
 ## Review Checklist

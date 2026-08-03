@@ -7,9 +7,8 @@ import postgres from "postgres";
 const repoRoot = path.resolve(new URL("..", import.meta.url).pathname);
 const productionConfig = fs.readFileSync(path.join(repoRoot, "edge-api", "wrangler.toml"), "utf8");
 const localDatabaseUrl = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-const databaseUrl = String(
-  process.env.PHASE3_DATABASE_URL || process.env.SUPABASE_STAGING_DB_URL || localDatabaseUrl
-).trim();
+const stagingProjectRef = "dfxmvsydcjabmlkzmsru";
+const databaseUrl = resolveDatabaseUrl();
 const batchSizes = parseBatchSizes(process.env.PHASE3_BATCH_SIZES || "50,100,250,500");
 const concurrency = boundedInteger(process.env.PHASE3_CONCURRENCY, 4, 2, 10);
 const concurrencyBatchSize = boundedInteger(process.env.PHASE3_CONCURRENCY_BATCH_SIZE, 100, 1, 500);
@@ -38,6 +37,31 @@ function parseBatchSizes(value) {
   return [...new Set(sizes)];
 }
 
+function resolveDatabaseUrl() {
+  const explicitUrl = String(
+    process.env.PHASE3_DATABASE_URL || process.env.SUPABASE_STAGING_DB_URL || ""
+  ).trim();
+  if (explicitUrl) return explicitUrl;
+
+  const password = String(process.env.PHASE3_DB_PASSWORD || "");
+  const hostname = String(process.env.PHASE3_DB_HOST || "").trim();
+  const username = String(process.env.PHASE3_DB_USER || "").trim();
+  if (!password && !hostname && !username) return localDatabaseUrl;
+  if (!password || !hostname || !username) {
+    throw new Error(
+      "PHASE3_DB_PASSWORD, PHASE3_DB_HOST, and PHASE3_DB_USER are all required for a component-based connection"
+    );
+  }
+
+  const url = new URL("postgresql://placeholder:placeholder@localhost/postgres");
+  url.hostname = hostname;
+  url.port = String(process.env.PHASE3_DB_PORT || "5432").trim();
+  url.username = username;
+  url.password = password;
+  url.searchParams.set("sslmode", "require");
+  return url.toString();
+}
+
 function productionProjectRef() {
   const match = productionConfig.match(/^SUPABASE_URL\s*=\s*"https:\/\/([a-z0-9-]+)\.supabase\.co"/m);
   return match?.[1] || "";
@@ -50,20 +74,31 @@ function validateTarget(value) {
   if (local) return { environment: "local", hostname };
 
   const expectedHost = String(process.env.PHASE3_EXPECTED_DB_HOST || "").trim().toLowerCase();
+  const expectedUser = String(process.env.PHASE3_EXPECTED_DB_USER || "").trim();
+  const expectedProjectRef = String(process.env.PHASE3_EXPECTED_PROJECT_REF || "").trim().toLowerCase();
   const environment = String(process.env.PHASE3_ENVIRONMENT || "").trim().toLowerCase();
   const explicitlyAllowed = String(process.env.PHASE3_ALLOW_REMOTE || "").toLowerCase() === "true";
   const productionRef = productionProjectRef();
   const targetIdentity = `${parsed.username}@${hostname}`.toLowerCase();
 
-  if (!explicitlyAllowed || environment !== "staging" || !expectedHost || hostname !== expectedHost) {
+  if (
+    !explicitlyAllowed ||
+    environment !== "staging" ||
+    !expectedHost ||
+    hostname !== expectedHost ||
+    !expectedUser ||
+    parsed.username !== expectedUser ||
+    expectedProjectRef !== stagingProjectRef ||
+    !targetIdentity.includes(stagingProjectRef)
+  ) {
     throw new Error(
-      "Remote load tests require PHASE3_ALLOW_REMOTE=true, PHASE3_ENVIRONMENT=staging, and an exact PHASE3_EXPECTED_DB_HOST"
+      "Remote load tests require explicit Staging approval plus exact host, user, and project-ref matches"
     );
   }
   if (productionRef && targetIdentity.includes(productionRef)) {
     throw new Error("Safety gate refused the production Supabase project");
   }
-  return { environment: "staging", hostname };
+  return { environment: "staging", hostname, username: parsed.username, projectRef: stagingProjectRef };
 }
 
 function createRunLabel(kind) {
@@ -73,16 +108,6 @@ function createRunLabel(kind) {
 async function createFixture(size, kind) {
   const label = createRunLabel(kind);
   const email = `${label}@example.local`;
-  const [user] = await sql`
-    insert into public.users (name, email, password_hash, role, status)
-    values (${`Phase 3 ${kind}`}, ${email}, 'phase3-test-only', 'technician', 'active')
-    returning id
-  `;
-  const [technician] = await sql`
-    insert into public.technicians (user_id, name, phone, zone, status)
-    values (${user.id}, ${`Phase 3 ${kind}`}, '0500000000', 'Phase 3', 'available')
-    returning id
-  `;
   const rows = Array.from({ length: size }, (_, index) => ({
     customer_name: `Phase 3 Customer ${index + 1}`,
     request_number: `${label}-${String(index + 1).padStart(4, "0")}`,
@@ -90,11 +115,23 @@ async function createFixture(size, kind) {
     status: "pending",
     source: "phase3_readiness_gate",
   }));
-  const orders = await sql`
-    insert into public.service_orders ${sql(rows, "customer_name", "request_number", "phone", "status", "source")}
-    returning id, request_number
-  `;
-  return { label, userId: Number(user.id), technicianId: Number(technician.id), orders };
+  return sql.begin(async (transaction) => {
+    const [user] = await transaction`
+      insert into public.users (name, email, password_hash, role, status)
+      values (${`Phase 3 ${kind}`}, ${email}, 'phase3-test-only', 'technician', 'active')
+      returning id
+    `;
+    const [technician] = await transaction`
+      insert into public.technicians (user_id, name, phone, zone, status)
+      values (${user.id}, ${`Phase 3 ${kind}`}, '0500000000', 'Phase 3', 'available')
+      returning id
+    `;
+    const orders = await transaction`
+      insert into public.service_orders ${transaction(rows, "customer_name", "request_number", "phone", "status", "source")}
+      returning id, request_number
+    `;
+    return { label, userId: Number(user.id), technicianId: Number(technician.id), orders };
+  });
 }
 
 function buildAssignments(fixture) {
