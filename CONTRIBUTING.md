@@ -154,6 +154,12 @@ logs or traces from persisting query-string credentials. Do not enable Workers
 Traces until all `token`, `password`, and similar credentials have been removed
 from request URLs and the affected credentials have been rotated.
 
+Production and Staging must use their native `FILES_BUCKET` R2 bindings. Do not
+restore `CLOUDFLARE_R2_TOKEN` as a required Worker secret. During the desktop
+credential transition, Staging must reject legacy query credentials while
+Production may accept them only behind `LEGACY_QUERY_CREDENTIALS_ENABLED=true`
+and with value-free deprecation telemetry.
+
 ## Review Checklist
 
 - No secret or personal data in the diff or logs.
