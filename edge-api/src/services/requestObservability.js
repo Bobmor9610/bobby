@@ -46,6 +46,23 @@ export function buildRequestCompletionEvent(request, response, observation, now 
   };
 }
 
+export function emitRequestCompletionLog(event, env = {}, logger = console) {
+  if (String(env?.OBSERVABILITY_HTTP_LOGS || "").toLowerCase() !== "true") {
+    return false;
+  }
+
+  const status = Number(event?.status || 0);
+  const serialized = JSON.stringify(event);
+  if (status >= 500) {
+    logger.error(serialized);
+  } else if (status === 429) {
+    logger.warn(serialized);
+  } else {
+    logger.log(serialized);
+  }
+  return true;
+}
+
 function safePath(url) {
   try {
     return new URL(url).pathname.slice(0, 200);

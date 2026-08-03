@@ -55,7 +55,8 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - KV stores license and operational fallback state.
 - Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
 - Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
-- Workers Logs and traces provide request and background-job observability.
+- Workers Logs persist sampled, structured request-completion events containing the request ID, method, path, status, and duration. Query strings and request bodies are not copied into these application events, and automatic invocation logs are disabled.
+- Automatic Workers Traces remain disabled while legacy desktop-license calls can carry credentials in query strings; Cloudflare trace attributes include `url.query`. Remove that legacy transport and rotate affected credentials before enabling sampled Production traces.
 - Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
 
 ## Application Boundaries
@@ -110,6 +111,7 @@ KV namespace IDs and all secrets are also separate. The Staging frontend uses a 
 - Large imports are bounded, chunked, queued, and retryable.
 - Queue handlers must remain idempotent because messages may be retried.
 - Cloudflare rate limits absorb abusive bursts; they are not a substitute for database query limits and indexes.
+- The Production observability gate requires persisted structured logs at a 25% head-sampling rate and rejects automatic URL-bearing invocation logs. Staging records the same safe events at 100% while isolated. Sampling is a diagnostic stream, not the source of truth for exact SLO counters.
 - Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
 - The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.

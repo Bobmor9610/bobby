@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildRequestCompletionEvent,
   createRequestObservation,
+  emitRequestCompletionLog,
   finalizeObservedResponse,
   normalizeRequestId,
 } from "../src/services/requestObservability.js";
@@ -41,5 +42,21 @@ describe("request observability", () => {
     });
     assert.equal(normalizeRequestId("ok:value"), "ok:value");
     assert.equal(normalizeRequestId("not safe"), "");
+  });
+
+  it("emits enabled completion logs with severity derived from HTTP status", () => {
+    const entries = [];
+    const logger = {
+      log: (value) => entries.push(["log", value]),
+      warn: (value) => entries.push(["warn", value]),
+      error: (value) => entries.push(["error", value]),
+    };
+
+    assert.equal(emitRequestCompletionLog({ status: 200 }, {}, logger), false);
+    assert.equal(emitRequestCompletionLog({ status: 200 }, { OBSERVABILITY_HTTP_LOGS: "true" }, logger), true);
+    assert.equal(emitRequestCompletionLog({ status: 429 }, { OBSERVABILITY_HTTP_LOGS: "true" }, logger), true);
+    assert.equal(emitRequestCompletionLog({ status: 503 }, { OBSERVABILITY_HTTP_LOGS: "true" }, logger), true);
+    assert.deepEqual(entries.map(([severity]) => severity), ["log", "warn", "error"]);
+    assert.deepEqual(entries.map(([, value]) => JSON.parse(value).status), [200, 429, 503]);
   });
 });

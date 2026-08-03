@@ -10,6 +10,24 @@ routes = [
   { pattern = "api.kumeelalnahab.com", custom_domain = true },
 ]
 
+# Persist privacy-safe structured application logs in Production. Automatic
+# invocation logs and traces stay disabled until credentials are removed from
+# every query string because Cloudflare telemetry records request URLs.
+[observability]
+enabled = true
+head_sampling_rate = 0.25
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.25
+invocation_logs = false
+persist = true
+
+[observability.traces]
+enabled = false
+head_sampling_rate = 0
+persist = false
+
 [triggers]
 crons = ["*/5 * * * *"]
 
@@ -24,6 +42,7 @@ SUPABASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co"
 SUPABASE_JWKS_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/auth/v1/.well-known/jwks.json"
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
+OBSERVABILITY_HTTP_LOGS = "true"
 # SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are Worker secrets. Do not put them in this file.
 WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
@@ -125,6 +144,7 @@ SUPABASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co"
 SUPABASE_JWKS_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/auth/v1/.well-known/jwks.json"
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
+OBSERVABILITY_HTTP_LOGS = "true"
 CORS_ALLOWED_ORIGINS = "https://staging.kumeelalnahab.com"
 WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ-fPqVGUywen_3eAbZNbOTfGSvWmwmQ"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
@@ -208,10 +228,10 @@ head_sampling_rate = 1
 [env.staging.observability.logs]
 enabled = true
 head_sampling_rate = 1
-invocation_logs = true
+invocation_logs = false
 persist = true
 
 [env.staging.observability.traces]
-enabled = true
-head_sampling_rate = 1
-persist = true
+enabled = false
+head_sampling_rate = 0
+persist = false

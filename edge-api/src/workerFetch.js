@@ -16,6 +16,7 @@ import { classifyMonitoringIncident, recordMonitoringIncident } from "./services
 import {
   buildRequestCompletionEvent,
   createRequestObservation,
+  emitRequestCompletionLog,
   finalizeObservedResponse,
 } from "./services/requestObservability.js";
 
@@ -169,9 +170,7 @@ async function observeResponse(response, request, env, executionContext, error =
   const observedResponse = finalizeObservedResponse(response, observation);
   const completion = buildRequestCompletionEvent(request, observedResponse, observation);
   const incident = classifyMonitoringIncident(request, observedResponse, error);
-  if (completion.path.endsWith("/orders/auto-assign") || completion.status >= 500) {
-    console.log(JSON.stringify(completion));
-  }
+  emitRequestCompletionLog(completion, env);
   if (!incident) {
     return observedResponse;
   }

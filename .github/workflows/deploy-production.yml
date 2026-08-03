@@ -62,6 +62,7 @@ jobs:
         run: |
           npm --prefix edge-api test
           npm --prefix edge-api run lint
+          npm --prefix edge-api run observability:gate
 
       - name: Run frontend verification
         run: |

@@ -130,6 +130,13 @@ as a workflow artifact.
 
 Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
 
+Before an approved Production Worker deployment, run
+`npm --prefix edge-api run observability:gate`. The gate keeps persisted,
+privacy-safe structured HTTP logs enabled and prevents automatic invocation
+logs or traces from persisting query-string credentials. Do not enable Workers
+Traces until all `token`, `password`, and similar credentials have been removed
+from request URLs and the affected credentials have been rotated.
+
 ## Review Checklist
 
 - No secret or personal data in the diff or logs.
