@@ -1,0 +1,231 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const edgeApiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const configPath = path.join(edgeApiDir, "wrangler.toml");
+const source = fs.readFileSync(configPath, "utf8");
+const remote = process.argv.includes("--remote");
+const checks = [];
+
+const REQUIRED_SECRETS = [
+  "INTERNAL_PROXY_SECRET",
+  "JWT_SECRET",
+  "SUPABASE_PUBLISHABLE_KEY",
+  "SUPABASE_SECRET_KEY",
+  "SYNC_TOKEN",
+  "VPS_AUTOMATION_TOKEN",
+  "TECHNICIAN_APP_API_KEY",
+  "WEB_PUSH_PRIVATE_KEY",
+  "WHATSAPP_VERIFY_TOKEN",
+  "FIREBASE_SERVICE_ACCOUNT_JSON",
+];
+
+function addCheck(name, ok, details = {}) {
+  checks.push({ name, ok: Boolean(ok), ...details });
+}
+
+function readSection(section) {
+  const lines = source.split(/\r?\n/);
+  const marker = `[${section}]`;
+  const start = lines.findIndex((line) => line.trim() === marker);
+  if (start < 0) return "";
+  const body = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^\s*\[/.test(lines[index])) break;
+    body.push(lines[index]);
+  }
+  return body.join("\n");
+}
+
+function readArraySections(section) {
+  const lines = source.split(/\r?\n/);
+  const marker = `[[${section}]]`;
+  const blocks = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() !== marker) continue;
+    const body = [];
+    for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+      if (/^\s*\[/.test(lines[cursor])) break;
+      body.push(lines[cursor]);
+    }
+    blocks.push(body.join("\n"));
+  }
+  return blocks;
+}
+
+function readString(body, key) {
+  const match = body.match(new RegExp(`^\\s*${key}\\s*=\\s*"([^"]*)"`, "m"));
+  return match?.[1]?.trim() || "";
+}
+
+function readTopLevelString(key) {
+  const topLevel = source.split(/^\s*\[/m)[0];
+  return readString(topLevel, key);
+}
+
+function readQuotedList(body, key) {
+  const match = body.match(new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, "m"));
+  return [...String(match?.[1] || "").matchAll(/"([^"]+)"/g)].map((entry) => entry[1]);
+}
+
+function hasExplicitEmptyList(body, key) {
+  return new RegExp(`^\\s*${key}\\s*=\\s*\\[\\s*\\]`, "m").test(body);
+}
+
+function readCustomDomainRoutes(body) {
+  return [...body.matchAll(/pattern\s*=\s*"([^"]+)"\s*,\s*custom_domain\s*=\s*true/g)]
+    .map((entry) => entry[1]);
+}
+
+function supabaseProjectRef(value) {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase();
+    const match = hostname.match(/^([a-z0-9-]+)\.(?:storage\.)?supabase\.co$/);
+    return match?.[1] || "";
+  } catch {
+    return "";
+  }
+}
+
+function isPlaceholder(value) {
+  return !value || /required|replace|change[_-]?me|placeholder/i.test(value) || /^0+$/.test(value);
+}
+
+async function runWrangler(args) {
+  const executable = process.platform === "win32" ? "npx.cmd" : "npx";
+  const { stdout } = await execFileAsync(executable, ["wrangler", ...args], {
+    cwd: edgeApiDir,
+    timeout: 60_000,
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+function validateLocalConfig() {
+  const productionName = readTopLevelString("name");
+  const staging = readSection("env.staging");
+  const stagingTriggers = readSection("env.staging.triggers");
+  const stagingVars = readSection("env.staging.vars");
+  const productionVars = readSection("vars");
+  const stagingSecrets = readSection("env.staging.secrets");
+  const productionQueue = readString(readArraySections("queues.producers")[0] || "", "queue");
+  const stagingQueue = readString(readArraySections("env.staging.queues.producers")[0] || "", "queue");
+  const productionKv = readString(readArraySections("kv_namespaces")[0] || "", "id");
+  const stagingKv = readString(readArraySections("env.staging.kv_namespaces")[0] || "", "id");
+  const stagingName = readString(staging, "name");
+  const productionSupabaseUrl = readString(productionVars, "SUPABASE_URL");
+  const stagingSupabaseUrl = readString(stagingVars, "SUPABASE_URL");
+  const productionProjectRef = supabaseProjectRef(productionSupabaseUrl);
+  const stagingProjectRef = supabaseProjectRef(stagingSupabaseUrl);
+  const stagingJwksUrl = readString(stagingVars, "SUPABASE_JWKS_URL");
+  const stagingStorageEndpoint = readString(stagingVars, "SUPABASE_STORAGE_S3_ENDPOINT");
+  const productionR2Bucket = readString(productionVars, "CLOUDFLARE_R2_BUCKET");
+  const stagingR2Bucket = readString(stagingVars, "CLOUDFLARE_R2_BUCKET");
+  const stagingR2Binding = readArraySections("env.staging.r2_buckets")[0] || "";
+  const productionStorageBucket = readString(productionVars, "SUPABASE_STORAGE_S3_BUCKET");
+  const stagingStorageBucket = readString(stagingVars, "SUPABASE_STORAGE_S3_BUCKET");
+  const stagingWebPushPublicKey = readString(stagingVars, "WEB_PUSH_PUBLIC_KEY");
+  const requiredSecrets = readQuotedList(stagingSecrets, "required");
+  const stagingCustomDomains = readCustomDomainRoutes(staging);
+
+  addCheck("staging_worker_name", stagingName.includes("staging") && stagingName !== productionName, {
+    value: stagingName || "missing",
+  });
+  addCheck(
+    "staging_has_dedicated_domain",
+    stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.kumeelalnahab.com",
+    { value: stagingCustomDomains.join(",") || "missing-or-invalid" }
+  );
+  addCheck("staging_has_no_cron", hasExplicitEmptyList(stagingTriggers, "crons"), {
+    value: "explicitly disabled",
+  });
+  addCheck(
+    "staging_supabase_project",
+    Boolean(stagingProjectRef) && !isPlaceholder(stagingProjectRef) && stagingProjectRef !== productionProjectRef,
+    { value: stagingProjectRef || "missing-or-invalid" }
+  );
+  addCheck(
+    "staging_supabase_jwks",
+    Boolean(stagingProjectRef) && stagingJwksUrl.startsWith(`${stagingSupabaseUrl}/auth/v1/`),
+    { value: stagingJwksUrl ? "configured" : "missing" }
+  );
+  addCheck(
+    "staging_storage_endpoint",
+    Boolean(stagingProjectRef) && supabaseProjectRef(stagingStorageEndpoint) === stagingProjectRef,
+    { value: stagingStorageEndpoint ? "configured" : "missing" }
+  );
+  addCheck("staging_kv_namespace", /^[a-f0-9]{32}$/i.test(stagingKv) && !isPlaceholder(stagingKv) && stagingKv !== productionKv, {
+    value: stagingKv || "missing",
+  });
+  addCheck("staging_queue", stagingQueue.includes("staging") && stagingQueue !== productionQueue, {
+    value: stagingQueue || "missing",
+  });
+  addCheck("staging_r2_bucket", stagingR2Bucket.includes("staging") && stagingR2Bucket !== productionR2Bucket, {
+    value: stagingR2Bucket || "missing",
+  });
+  addCheck(
+    "staging_r2_binding",
+    readString(stagingR2Binding, "binding") === "FILES_BUCKET" &&
+      readString(stagingR2Binding, "bucket_name") === stagingR2Bucket,
+    { value: readString(stagingR2Binding, "bucket_name") || "missing" }
+  );
+  addCheck(
+    "staging_supabase_storage_bucket",
+    stagingStorageBucket.includes("staging") && stagingStorageBucket !== productionStorageBucket,
+    { value: stagingStorageBucket || "missing" }
+  );
+  addCheck("staging_web_push_public_key", !isPlaceholder(stagingWebPushPublicKey), {
+    value: stagingWebPushPublicKey ? "configured" : "missing",
+  });
+  const missingSecretDeclarations = REQUIRED_SECRETS.filter((name) => !requiredSecrets.includes(name));
+  addCheck("staging_secret_declarations", missingSecretDeclarations.length === 0, {
+    missing: missingSecretDeclarations,
+  });
+
+  return { stagingQueue, stagingKv, stagingR2Bucket, requiredSecrets };
+}
+
+async function validateRemoteResources(expected) {
+  const [secretOutput, queueOutput, kvOutput, r2Output] = await Promise.all([
+    runWrangler(["secret", "list", "--env", "staging", "--format", "json", "--config", "wrangler.toml"]),
+    runWrangler(["queues", "list", "--config", "wrangler.toml"]),
+    runWrangler(["kv", "namespace", "list", "--config", "wrangler.toml"]),
+    runWrangler(["r2", "bucket", "list", "--config", "wrangler.toml"]),
+  ]);
+  const listedSecrets = JSON.parse(secretOutput).map((entry) => entry.name);
+  const missingSecrets = expected.requiredSecrets.filter((name) => !listedSecrets.includes(name));
+  addCheck("remote_staging_secrets", missingSecrets.length === 0, { missing: missingSecrets });
+  addCheck("remote_staging_queue", queueOutput.includes(expected.stagingQueue), { value: expected.stagingQueue });
+  addCheck("remote_staging_kv", kvOutput.includes(expected.stagingKv), { value: expected.stagingKv });
+  addCheck("remote_staging_r2", r2Output.includes(expected.stagingR2Bucket), { value: expected.stagingR2Bucket });
+}
+
+async function main() {
+  const expected = validateLocalConfig();
+  if (remote && checks.every((check) => check.ok)) {
+    await validateRemoteResources(expected);
+  }
+
+  const ok = checks.every((check) => check.ok);
+  console.log(JSON.stringify({
+    ok,
+    mode: remote ? "config-and-remote" : "config-only",
+    configPath,
+    checks,
+  }, null, 2));
+  process.exit(ok ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(JSON.stringify({
+    ok: false,
+    mode: remote ? "config-and-remote" : "config-only",
+    error: String(error?.message || error || "Staging safety gate failed"),
+  }, null, 2));
+  process.exit(1);
+});

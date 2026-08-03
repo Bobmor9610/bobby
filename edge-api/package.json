@@ -1,0 +1,31 @@
+{
+  "name": "tarkeeb-pro-edge-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run dev:local",
+    "dev:local": "node ./scripts/start-local-backend.mjs",
+    "dev:wrangler": "wrangler dev",
+    "deploy": "wrangler deploy --env=\"\"",
+    "deploy:staging": "npm run staging:gate:remote && wrangler deploy --env staging",
+    "staging:dry-run": "npm run staging:gate && wrangler deploy --dry-run --env staging",
+    "staging:gate": "node ./scripts/validate-staging-config.mjs",
+    "staging:gate:remote": "node ./scripts/validate-staging-config.mjs --remote",
+    "test": "node --test test/*.test.js",
+    "lint": "eslint \"src/**/*.js\" \"scripts/**/*.mjs\"",
+    "db:migrate:local": "wrangler d1 execute tarkeeb_pro_db --local --file=./migrations/schema.sql",
+    "db:migrate:remote": "wrangler d1 execute tarkeeb_pro_db --remote --file=./migrations/schema.sql",
+    "admin:sql": "node ./scripts/generate-admin-sql.mjs"
+  },
+  "devDependencies": {
+    "eslint": "^10.4.1",
+    "wrangler": "^4.118.0"
+  },
+  "dependencies": {
+    "@supabase/server": "^1.4.0",
+    "read-excel-file": "^9.2.0",
+    "web-push": "^3.6.7",
+    "write-excel-file": "^4.1.1"
+  }
+}

@@ -1,0 +1,149 @@
+# Zamil Import Runner
+
+يعالج هذا runner مهام استيراد زامل من Supabase مباشرة عبر `DATABASE_URL`.
+لا يعتمد على Cloudflare Worker لمعالجة الصفوف الثقيلة.
+
+تشغّل الخدمة نفسها التعيين الذكي عند اختيار `تلقائي عبر VPS` من إعدادات الإدارة. يقرأ المشغل الحالة والفاصل الزمني من `assignment_settings` ثم يستدعي منفذ API داخلياً محمياً. تبقى خوارزمية القرار داخل الـAPI حتى تتطابق نتائج المعاينة والتنفيذ اليدوي والتشغيل التلقائي.
+
+## تشغيل دفعة واحدة
+
+```bash
+npm run zamil:import-worker -- --once --limit=100
+```
+
+## تشغيل مستمر
+
+```bash
+npm run zamil:import-worker -- --loop --limit=100 --poll-ms=30000
+```
+
+يعالج المشغل حتى `10` أجزاء متتالية في كل دورة تشغيل افتراضياً. يمكن تعديل ذلك عبر:
+
+```bash
+ZAMIL_IMPORT_RUNNER_MAX_CHUNKS_PER_CYCLE=10
+ZAMIL_IMPORT_RUNNER_ROW_LIMIT=100
+ZAMIL_IMPORT_RUNNER_POLL_MS=30000
+```
+
+## سياسة المزامنة
+
+المشغل يدعم نمطين:
+
+- `full`: مزامنة كاملة لكل طلبات زامل. تستخدم يدوياً أو مرة نادرة حسب `ZAMIL_FULL_SYNC_INTERVAL_HOURS`، والافتراضي 24 ساعة.
+- `smart`: مزامنة متكررة خفيفة. تفحص الطلبات المنشأة حديثاً حسب `from/to`، ثم تفحص الحالات غير النهائية مثل `scheduled`, `readyToPickup`, `shipped`, `returnRequest`, `partiallyCompleted`.
+
+الإعدادات الافتراضية:
+
+```bash
+ZAMIL_FULL_SYNC_INTERVAL_HOURS=24
+ZAMIL_SMART_CREATED_LOOKBACK_DAYS=2
+ZAMIL_SMART_TASK_WINDOW_DAYS=14
+ZAMIL_SYNC_TIME_ZONE=Asia/Riyadh
+TARKEEB_API_ORIGIN=https://api.kumeelalnahab.com
+VPS_AUTOMATION_TOKEN=...
+```
+
+يمكن متابعة عمل المزامنة الذكية من `sync_runs.metadata_json`:
+
+```sql
+select id, status, fetched_count, valid_count,
+       metadata_json->>'syncMode' as mode,
+       metadata_json->'scopeStats' as scope_stats,
+       metadata_json->'distribution' as distribution
+from sync_runs
+where source_id = 'zamil'
+order by started_at desc
+limit 5;
+```
+
+## مراقبة التقدم
+
+```bash
+psql "$DATABASE_URL" -c "
+select processed_rows, total_rows, status, last_error
+from import_jobs
+where file_name like 'zamil-source-sync-%'
+order by created_at desc
+limit 1;"
+```
+
+## تشغيل كخدمة systemd للمستخدم
+
+احفظ هذا الملف في:
+
+```text
+~/.config/systemd/user/zamil-import-runner.service
+```
+
+```ini
+[Unit]
+Description=Tarkeeb Zamil Import Runner
+
+[Service]
+WorkingDirectory=/run/media/kumeel/backup/rentit
+ExecStart=/usr/bin/npm run zamil:import-worker -- --loop --limit=100 --poll-ms=30000
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+ثم شغله:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now zamil-import-runner.service
+systemctl --user status zamil-import-runner.service
+```
+
+## التشغيل الإنتاجي الحالي
+
+تم نقل المشغل إلى VPS مستقل:
+
+```text
+host: srv1835504.hstgr.cloud
+ip: 187.127.225.41
+app dir: /opt/tarkeeb-pro
+env file: /etc/tarkeeb-zamil-runner.env
+service: tarkeeb-zamil-runner.service
+```
+
+أوامر المراقبة:
+
+```bash
+ssh root@187.127.225.41 'systemctl status tarkeeb-zamil-runner.service --no-pager'
+ssh root@187.127.225.41 'journalctl -u tarkeeb-zamil-runner.service -n 80 --no-pager'
+```
+
+لا تشغل نسخة أخرى من المشغل على جهاز التطوير في نفس الوقت.
+
+## متغيرات زامل المطلوبة على VPS
+
+المشغل الإنتاجي هو المسؤول عن جلب مصدر زامل وإنشاء مهمة الاستيراد. لذلك يجب أن يحتوي ملف:
+
+```text
+/etc/tarkeeb-zamil-runner.env
+```
+
+على إعدادات قاعدة البيانات ومفاتيح زامل. يدعم المشغل أحد الخيارين:
+
+```bash
+ZAMIL_AUTH_PUBLIC=...
+ZAMIL_LOGIN_EMAIL=...
+ZAMIL_LOGIN_PASSWORD=...
+```
+
+أو:
+
+```bash
+ZAMIL_AUTH_PUBLIC=...
+ZAMIL_BEARER_TOKEN=...
+```
+
+بعد تعديل الملف:
+
+```bash
+ssh root@187.127.225.41 'systemctl restart tarkeeb-zamil-runner.service'
+ssh root@187.127.225.41 'journalctl -u tarkeeb-zamil-runner.service -n 80 --no-pager'
+```

@@ -1,0 +1,308 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createRouteHandlers } from "../src/routeHandlers.js";
+
+function createJsonRecorder(calls = []) {
+  return (data, status, request, env) => {
+    calls.push({ data, status, request, env });
+    return { data, status, request, env };
+  };
+}
+
+describe("route handlers", () => {
+  it("builds the health response through the shared json helper", () => {
+    const calls = [];
+    const request = new Request("https://api.example.test/api/health");
+    const env = { ENVIRONMENT: "test" };
+    const handlers = createRouteHandlers({ json: createJsonRecorder(calls) });
+
+    const response = handlers.health({ request, env });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.message, "ok");
+    assert.equal(response.data.service, "tarkeeb-pro-edge-api");
+    assert.match(response.data.date, /^\d{4}-\d{2}-\d{2}T/);
+    assert.equal(calls[0].request, request);
+    assert.equal(calls[0].env, env);
+  });
+
+  it("returns a notFound JSON response for unmatched routes", () => {
+    const handlers = createRouteHandlers({ json: createJsonRecorder() });
+    const response = handlers.notFound({
+      request: new Request("https://api.example.test/api/missing"),
+      env: {},
+    });
+
+    assert.deepEqual(response.data, { message: "Route not found" });
+    assert.equal(response.status, 404);
+  });
+
+  it("forwards accounting license checks to the license dependency", async () => {
+    const request = new Request("https://api.example.test/api/license/check", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      checkAccountingLicense: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "license-response";
+      },
+    });
+
+    assert.equal(await handlers.accountingLicenseCheck({ request, env }), "license-response");
+  });
+
+  it("forwards provider sync requests to the provider sync dependency", async () => {
+    const request = new Request("https://api.example.test/api/provider-sync/orders", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      providerSyncOrders: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "provider-sync-response";
+      },
+    });
+
+    assert.equal(await handlers.providerSyncOrders({ request, env }), "provider-sync-response");
+  });
+
+  it("forwards service order photo view requests to the photo dependency", async () => {
+    const request = new Request("https://api.example.test/api/operations/order-photos/photo-12/view");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      viewServiceOrderPhoto: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "photo-12");
+        assert.equal(nextEnv, env);
+        return "photo-view-response";
+      },
+    });
+
+    assert.equal(await handlers.orderPhotoView({ request, id: "photo-12", env }), "photo-view-response");
+  });
+
+  it("forwards technician Zamil middleware routes to their dependencies", async () => {
+    const request = new Request("https://api.example.test/api/technician/work-orders/52216241355");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianZamilWorkOrder: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "52216241355");
+        assert.equal(nextEnv, env);
+        return "get-zamil-work-order";
+      },
+      searchTechnicianZamilWorkOrder: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextUrl.searchParams.get("q"), "52216241355");
+        assert.equal(nextEnv, env);
+        return "search-zamil-work-order";
+      },
+      markTechnicianZamilInstalled: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "52216241355");
+        assert.equal(nextEnv, env);
+        return "mark-installed";
+      },
+      verifyTechnicianZamilInstallationOtp: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "52216241355");
+        assert.equal(nextEnv, env);
+        return "verify-otp";
+      },
+      uploadTechnicianInstallationPhotos: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "52216241355");
+        assert.equal(nextEnv, env);
+        return "upload-installation-photos";
+      },
+      getTechnicianRuntimeStatus: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "runtime-status";
+      },
+      processTechnicianZamilSyncQueue: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "sync-process";
+      },
+    });
+
+    assert.equal(await handlers.technicianZamilWorkOrderGet({ request, id: "52216241355", env }), "get-zamil-work-order");
+    assert.equal(
+      await handlers.technicianZamilWorkOrderSearch({ request, url: new URL(`${request.url}?q=52216241355`), env }),
+      "search-zamil-work-order"
+    );
+    assert.equal(await handlers.technicianZamilInstalled({ request, id: "52216241355", env }), "mark-installed");
+    assert.equal(await handlers.technicianZamilVerifyOtp({ request, id: "52216241355", env }), "verify-otp");
+    assert.equal(
+      await handlers.technicianInstallationPhotosUpload({ request, id: "52216241355", env }),
+      "upload-installation-photos"
+    );
+    assert.equal(await handlers.technicianRuntime({ request, env }), "runtime-status");
+    assert.equal(await handlers.technicianSyncProcess({ request, env }), "sync-process");
+  });
+
+  it("forwards end-of-day snapshot routes to their dependencies", async () => {
+    const listRequest = new Request("https://api.example.test/api/operations/end-of-day-snapshots?date=2026-07-13");
+    const createRequest = new Request("https://api.example.test/api/operations/end-of-day-snapshots", { method: "POST" });
+    const url = new URL(listRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      listEndOfDaySnapshots: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, listRequest);
+        assert.equal(nextUrl, url);
+        assert.equal(nextEnv, env);
+        return "snapshots-list";
+      },
+      createEndOfDaySnapshot: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, createRequest);
+        assert.equal(nextEnv, env);
+        return "snapshot-create";
+      },
+    });
+
+    assert.equal(await handlers.endOfDaySnapshotsList({ request: listRequest, url, env }), "snapshots-list");
+    assert.equal(await handlers.endOfDaySnapshotCreate({ request: createRequest, env }), "snapshot-create");
+  });
+
+  it("forwards customer service routes to their dependencies", async () => {
+    const calls = [];
+    const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");
+    const complaintsListRequest = new Request("https://api.example.test/api/customer-service/complaints");
+    const complaintRequest = new Request("https://api.example.test/api/customer-service/complaints", { method: "POST" });
+    const url = new URL(fileRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getCustomerServiceCustomerFile: async (nextRequest, nextUrl, nextEnv) => {
+        calls.push(["file", nextRequest, nextUrl, nextEnv]);
+        return "customer-file-response";
+      },
+      getCustomerServiceComplaints: async (nextRequest, nextEnv) => {
+        calls.push(["complaints-list", nextRequest, nextEnv]);
+        return "complaints-list-response";
+      },
+      createCustomerServiceComplaint: async (nextRequest, nextEnv) => {
+        calls.push(["complaint", nextRequest, nextEnv]);
+        return "complaint-response";
+      },
+    });
+
+    assert.equal(await handlers.customerServiceCustomerFile({ request: fileRequest, url, env }), "customer-file-response");
+    assert.equal(await handlers.customerServiceComplaintsList({ request: complaintsListRequest, env }), "complaints-list-response");
+    assert.equal(await handlers.customerServiceComplaintCreate({ request: complaintRequest, env }), "complaint-response");
+    assert.deepEqual(calls, [
+      ["file", fileRequest, url, env],
+      ["complaints-list", complaintsListRequest, env],
+      ["complaint", complaintRequest, env],
+    ]);
+  });
+
+  it("forwards public settings routes to their dependencies", async () => {
+    const calls = [];
+    const request = new Request("https://api.example.test/api/footer");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getFooterSettings: async (nextRequest, nextEnv) => {
+        calls.push(["footer", nextRequest, nextEnv]);
+        return "footer-response";
+      },
+      getHomeSettings: async (nextRequest, nextEnv) => {
+        calls.push(["home", nextRequest, nextEnv]);
+        return "home-response";
+      },
+    });
+
+    assert.equal(await handlers.footerSettings({ request, env }), "footer-response");
+    assert.equal(await handlers.homeSettings({ request, env }), "home-response");
+    assert.deepEqual(calls, [
+      ["footer", request, env],
+      ["home", request, env],
+    ]);
+  });
+
+  it("forwards admin settings routes to their dependencies", async () => {
+    const calls = [];
+    const request = new Request("https://api.example.test/api/admin/footer");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getAdminFooterSettings: async (nextRequest, nextEnv) => {
+        calls.push(["admin-footer", nextRequest, nextEnv]);
+        return "admin-footer-response";
+      },
+      updateAdminFooterSettings: async (nextRequest, nextEnv) => {
+        calls.push(["admin-footer-update", nextRequest, nextEnv]);
+        return "admin-footer-update-response";
+      },
+      getAdminHomeSettings: async (nextRequest, nextEnv) => {
+        calls.push(["admin-home", nextRequest, nextEnv]);
+        return "admin-home-response";
+      },
+      updateAdminHomeSettings: async (nextRequest, nextEnv) => {
+        calls.push(["admin-home-update", nextRequest, nextEnv]);
+        return "admin-home-update-response";
+      },
+    });
+
+    assert.equal(await handlers.adminFooterGet({ request, env }), "admin-footer-response");
+    assert.equal(await handlers.adminFooterUpdate({ request, env }), "admin-footer-update-response");
+    assert.equal(await handlers.adminHomeGet({ request, env }), "admin-home-response");
+    assert.equal(await handlers.adminHomeUpdate({ request, env }), "admin-home-update-response");
+    assert.deepEqual(calls, [
+      ["admin-footer", request, env],
+      ["admin-footer-update", request, env],
+      ["admin-home", request, env],
+      ["admin-home-update", request, env],
+    ]);
+  });
+
+  it("forwards assignment settings routes to their dependencies", async () => {
+    const calls = [];
+    const getRequest = new Request("https://api.example.test/api/operations/assignment-settings");
+    const updateRequest = new Request("https://api.example.test/api/operations/assignment-settings", { method: "PUT" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getAssignmentSettings: async (nextRequest, nextEnv) => {
+        calls.push(["get", nextRequest, nextEnv]);
+        return "assignment-settings-get";
+      },
+      updateAssignmentSettings: async (nextRequest, nextEnv) => {
+        calls.push(["update", nextRequest, nextEnv]);
+        return "assignment-settings-update";
+      },
+    });
+
+    assert.equal(await handlers.assignmentSettingsGet({ request: getRequest, env }), "assignment-settings-get");
+    assert.equal(await handlers.assignmentSettingsUpdate({ request: updateRequest, env }), "assignment-settings-update");
+    assert.deepEqual(calls, [
+      ["get", getRequest, env],
+      ["update", updateRequest, env],
+    ]);
+  });
+
+  it("forwards admin monitoring summary to its dependency", async () => {
+    const request = new Request("https://api.example.test/api/admin/monitoring/summary");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getAdminMonitoringSummary: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "monitoring-summary";
+      },
+    });
+
+    assert.equal(await handlers.adminMonitoringSummary({ request, env }), "monitoring-summary");
+  });
+
+  it("forwards VPS automatic assignment to the protected service dependency", async () => {
+    const request = new Request("https://api.example.test/api/internal/operations/orders/auto-assign", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      runVpsAutomaticAssignment: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "vps-auto-assignment";
+      },
+    });
+
+    assert.equal(await handlers.vpsOrdersAutoAssign({ request, env }), "vps-auto-assignment");
+  });
+});

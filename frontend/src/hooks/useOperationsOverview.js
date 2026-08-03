@@ -1,0 +1,158 @@
+import { useMemo } from 'react';
+
+export default function useOperationsOverview({
+  todayOrders,
+  todayRemainingOrders,
+  todayCompletedOrders,
+  tomorrowOrders,
+  tomorrowDevices,
+  availableTeams,
+  unassignedOrders,
+  openReturnOrders,
+  operationsPulse,
+  activeSummaryCard,
+  handleSummaryCardClick,
+  t,
+}) {
+  const summaryCards = useMemo(
+    () => [
+      {
+        key: 'today',
+        tone: 'tone-primary',
+        icon: 'calendar',
+        label: t.today,
+        value: todayOrders.length,
+        active: activeSummaryCard === 'today',
+        onClick: () => handleSummaryCardClick('today'),
+      },
+      {
+        key: 'remainingToday',
+        tone: 'tone-warning',
+        icon: 'activity',
+        label: t.remainingToday,
+        value: todayRemainingOrders.length,
+        active: activeSummaryCard === 'remainingToday',
+        onClick: () => handleSummaryCardClick('remainingToday'),
+      },
+      {
+        key: 'completedToday',
+        tone: 'tone-success',
+        icon: 'checkCircle',
+        label: t.completedToday,
+        value: todayCompletedOrders.length,
+        active: activeSummaryCard === 'completedToday',
+        onClick: () => handleSummaryCardClick('completedToday'),
+      },
+      {
+        key: 'tomorrow',
+        tone: 'tone-primary',
+        icon: 'trendingUp',
+        label: t.tomorrow,
+        value: tomorrowOrders.length,
+        active: activeSummaryCard === 'tomorrow',
+        onClick: () => handleSummaryCardClick('tomorrow'),
+      },
+      {
+        key: 'tomorrowDevices',
+        tone: '',
+        icon: 'tool',
+        label: t.tomorrowDevices,
+        value: tomorrowDevices,
+        active: activeSummaryCard === 'tomorrowDevices',
+        onClick: () => handleSummaryCardClick('tomorrowDevices'),
+      },
+      {
+        key: 'availableTeams',
+        tone: 'tone-success',
+        icon: 'users',
+        label: t.availableTeams,
+        value: availableTeams,
+        active: activeSummaryCard === 'availableTeams',
+        onClick: () => handleSummaryCardClick('availableTeams'),
+      },
+      {
+        key: 'unassigned',
+        tone: 'tone-danger',
+        icon: 'alertTriangle',
+        label: t.unassignedOrders,
+        value: unassignedOrders,
+        active: activeSummaryCard === 'unassigned',
+        onClick: () => handleSummaryCardClick('unassigned'),
+      },
+      {
+        key: 'openReturns',
+        tone: 'tone-warning',
+        icon: 'refreshCw',
+        label: t.openReturns,
+        value: openReturnOrders.length,
+        active: activeSummaryCard === 'openReturns',
+        onClick: () => handleSummaryCardClick('openReturns'),
+      },
+    ],
+    [
+      activeSummaryCard,
+      availableTeams,
+      handleSummaryCardClick,
+      openReturnOrders.length,
+      t,
+      todayCompletedOrders.length,
+      todayOrders.length,
+      todayRemainingOrders.length,
+      tomorrowDevices,
+      tomorrowOrders.length,
+      unassignedOrders,
+    ]
+  );
+
+  const pulseCards = useMemo(
+    () => [
+      {
+        key: 'remainingToday',
+        label: t.remainingWork,
+        value: todayRemainingOrders.length,
+        small: `${operationsPulse.remainingDevices} ${t.devices}`,
+        active: activeSummaryCard === 'remainingToday',
+        onClick: () => handleSummaryCardClick('remainingToday'),
+      },
+      {
+        key: 'completedToday',
+        label: t.completionRate,
+        value: `${operationsPulse.completionRate}%`,
+        small: `${todayCompletedOrders.length} ${t.completedToday}`,
+        active: activeSummaryCard === 'completedToday',
+        onClick: () => handleSummaryCardClick('completedToday'),
+      },
+      {
+        key: 'unassigned',
+        label: t.assignmentRate,
+        value: `${operationsPulse.assignmentRate}%`,
+        small: `${unassignedOrders} ${t.unassignedOrders}`,
+        active: activeSummaryCard === 'unassigned',
+        onClick: () => handleSummaryCardClick('unassigned'),
+      },
+      {
+        key: 'schedulingGaps',
+        label: t.executionReadiness,
+        value: `${operationsPulse.executionReadiness}%`,
+        small: `${operationsPulse.schedulingGaps} ${t.schedulingGaps}`,
+        active: activeSummaryCard === 'schedulingGaps',
+        onClick: () => handleSummaryCardClick('schedulingGaps'),
+      },
+    ],
+    [
+      activeSummaryCard,
+      handleSummaryCardClick,
+      operationsPulse.assignmentRate,
+      operationsPulse.completionRate,
+      operationsPulse.executionReadiness,
+      operationsPulse.remainingDevices,
+      operationsPulse.schedulingGaps,
+      t,
+      todayCompletedOrders.length,
+      todayRemainingOrders.length,
+      unassignedOrders,
+    ]
+  );
+
+  return { summaryCards, pulseCards };
+}

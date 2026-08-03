@@ -1,0 +1,300 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { FiGlobe, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LangContext';
+import { getOperationalDate } from '../utils/internalOrders';
+import { getWorkspaceNavSections } from '../utils/workspaceNavigation';
+import { getWorkspaceBasePath, getWorkspaceRoleLabel } from '../utils/workspaceRoles';
+
+const MOBILE_WORKSPACE_QUERY = '(max-width: 820px)';
+
+export default function WorkspaceSidebar() {
+  const { user, logout } = useAuth();
+  const { lang, toggleLang, t } = useLang();
+  const location = useLocation();
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(MOBILE_WORKSPACE_QUERY).matches : false
+  );
+  const [isExpanded, setIsExpanded] = useState(() =>
+    typeof window !== 'undefined' ? !window.matchMedia(MOBILE_WORKSPACE_QUERY).matches : true
+  );
+
+  const workspaceBasePath = getWorkspaceBasePath(user?.role);
+  const labels = useMemo(
+    () =>
+      lang === 'ar'
+        ? {
+            workspace: 'مساحة العمل',
+            administration: 'الإدارة',
+            operations: 'التشغيل الميداني',
+            system: 'النظام',
+            reports: 'التقارير',
+            tasks: 'مهامي',
+            account: 'الحساب',
+            overview: 'الرئيسية',
+            commandCenter: 'مركز القيادة',
+            operationsBoard: 'لوحة التشغيل',
+            operationsDashboard: 'لوحة العمليات',
+            taskOverview: 'نظرة عامة',
+            excelUploaderOverview: 'غرفة رفع الإكسل',
+            technicianOverview: 'لوحة الفني',
+            customerOverview: 'بوابة العميل',
+            customerServiceOverview: 'لوحة خدمة العملاء',
+            customerFile: 'ملف العميل',
+            newComplaint: 'شكوى جديدة',
+            newOrder: 'طلب جديد',
+            customerReturns: 'مسترجعات العميل',
+            followUpLog: 'سجل المتابعة',
+            daily: 'مهام اليوم',
+            weekly: 'مهام الأسبوع',
+            complaints: 'الشكاوى',
+            announcements: 'التعاميم',
+            tomorrow: 'مهام الغد',
+            followUp: 'متابعة الطلبات',
+            myAccount: 'حسابي',
+            endOfDay: 'تقرير نهاية اليوم',
+            dailyMonitoring: 'تقرير متابعة اليوم',
+            assignments: 'تعيين الطلبات',
+            returns: 'المسترجعات',
+            installationTeams: 'فرق التركيب',
+            excelSync: 'مزامنة الإكسل',
+            activeDate: 'تاريخ التشغيل',
+            language: 'English',
+            homepage: 'الصفحة الرئيسية',
+            settings: 'الإعدادات',
+            auditLogs: 'سجل التدقيق',
+            appControl: 'تحكم تطبيق الفنيين',
+            openMenu: 'فتح قائمة المهام',
+            closeMenu: 'إخفاء القائمة',
+            menu: 'القائمة',
+            role: getWorkspaceRoleLabel(user?.role, 'ar'),
+            accountControl: 'الحسابات والصلاحيات',
+            programsControl: 'البرامج والأجهزة',
+            logout: t('logout'),
+          }
+        : {
+            workspace: 'Workspace',
+            administration: 'Administration',
+            operations: 'Field operations',
+            system: 'System',
+            reports: 'Reports',
+            tasks: 'My tasks',
+            account: 'Account',
+            overview: 'Workspace home',
+            commandCenter: 'Command center',
+            operationsBoard: 'Operations board',
+            operationsDashboard: 'Operations dashboard',
+            taskOverview: 'Overview',
+            excelUploaderOverview: 'Excel upload room',
+            technicianOverview: 'Technician workspace',
+            customerOverview: 'Customer portal',
+            customerServiceOverview: 'Customer service board',
+            customerFile: 'Customer file',
+            newComplaint: 'New complaint',
+            newOrder: 'New order',
+            customerReturns: 'Customer returns',
+            followUpLog: 'Follow-up log',
+            daily: 'Daily tasks',
+            weekly: 'Weekly tasks',
+            complaints: 'Complaints',
+            announcements: 'Announcements',
+            tomorrow: 'Tomorrow tasks',
+            followUp: 'Follow-up jobs',
+            myAccount: 'My account',
+            endOfDay: 'End-of-day report',
+            dailyMonitoring: 'Daily monitoring report',
+            assignments: 'Team assignments',
+            returns: 'Returns',
+            installationTeams: 'Installation teams',
+            excelSync: 'Excel sync',
+            activeDate: 'Operational date',
+            language: 'العربية',
+            homepage: 'Homepage editor',
+            settings: 'Settings',
+            auditLogs: 'Audit logs',
+            appControl: 'Technician app control',
+            openMenu: 'Open task menu',
+            closeMenu: 'Hide menu',
+            menu: 'Menu',
+            role: getWorkspaceRoleLabel(user?.role, 'en'),
+            accountControl: 'Accounts and permissions',
+            programsControl: 'Programs and devices',
+            logout: t('logout'),
+          },
+    [lang, t, user?.role]
+  );
+
+  const sections = useMemo(
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user),
+    [labels, user, workspaceBasePath]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const mediaQuery = window.matchMedia(MOBILE_WORKSPACE_QUERY);
+    const syncViewport = () => {
+      const nextIsMobile = mediaQuery.matches;
+      setIsMobile(nextIsMobile);
+      setIsExpanded((current) => (nextIsMobile ? current : true));
+      if (nextIsMobile) {
+        setIsExpanded(false);
+      }
+    };
+
+    syncViewport();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', syncViewport);
+      return () => mediaQuery.removeEventListener('change', syncViewport);
+    }
+
+    mediaQuery.addListener(syncViewport);
+    return () => mediaQuery.removeListener(syncViewport);
+  }, []);
+
+  useEffect(() => {
+    if (isMobile) {
+      setIsExpanded(false);
+    }
+  }, [isMobile, location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+
+    document.body.classList.toggle('workspace-nav-open', Boolean(isMobile && isExpanded));
+
+    return () => {
+      document.body.classList.remove('workspace-nav-open');
+    };
+  }, [isExpanded, isMobile]);
+
+  useEffect(() => {
+    if (!isMobile || !isExpanded || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setIsExpanded(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [isExpanded, isMobile]);
+
+  const sidebarContent = (
+    <>
+      <div className="workspace-sidebar-brand">
+        <span className="workspace-sidebar-role-badge">{labels.role}</span>
+        {isMobile ? (
+          <button
+            aria-label={labels.closeMenu}
+            className="workspace-sidebar-close"
+            onClick={() => setIsExpanded(false)}
+            type="button"
+          >
+            <FiX aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+
+      <div className="workspace-sidebar-profile">
+        <strong>{user?.name || 'Kumeel'}</strong>
+        {user?.email ? <span>{user.email}</span> : null}
+      </div>
+
+      <div className="workspace-sidebar-date">
+        <span>{labels.activeDate}</span>
+        <strong>{getOperationalDate()}</strong>
+      </div>
+
+      <div className="workspace-sidebar-sections">
+        {sections.map((section) => (
+          <div
+            className={`workspace-sidebar-section${section.grouped ? ' is-grouped' : ''}`}
+            key={section.id || section.title}
+          >
+            <p className="workspace-sidebar-title">{section.title}</p>
+            <div className="workspace-sidebar-links">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    className={({ isActive }) => `workspace-sidebar-link${isActive ? ' active' : ''}`}
+                    end={item.end}
+                    key={item.to}
+                    onClick={() => {
+                      if (isMobile) {
+                        setIsExpanded(false);
+                      }
+                    }}
+                    to={item.to}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="workspace-sidebar-footer">
+        <button className="workspace-sidebar-footer-btn" type="button" onClick={toggleLang}>
+          <FiGlobe aria-hidden="true" />
+          <span>{labels.language}</span>
+        </button>
+        <button className="workspace-sidebar-footer-btn danger" type="button" onClick={logout}>
+          <FiLogOut aria-hidden="true" />
+          <span>{labels.logout}</span>
+        </button>
+      </div>
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        <button
+          aria-controls="workspace-sidebar-mobile"
+          aria-expanded={isExpanded}
+          aria-label={isExpanded ? labels.closeMenu : labels.openMenu}
+          className={`workspace-mobile-launcher${isExpanded ? ' is-hidden' : ''}`}
+          onClick={() => setIsExpanded(true)}
+          type="button"
+        >
+          <FiMenu aria-hidden="true" />
+          <span>{labels.menu}</span>
+        </button>
+
+        <div
+          aria-hidden={!isExpanded}
+          className={`workspace-sidebar-backdrop${isExpanded ? ' is-visible' : ''}`}
+          onClick={() => setIsExpanded(false)}
+          role="presentation"
+        />
+
+        <aside
+          className={`workspace-sidebar workspace-sidebar-mobile${isExpanded ? ' is-open' : ''}`}
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          id="workspace-sidebar-mobile"
+        >
+          {sidebarContent}
+        </aside>
+      </>
+    );
+  }
+
+  return (
+    <aside className="workspace-sidebar" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {sidebarContent}
+    </aside>
+  );
+}

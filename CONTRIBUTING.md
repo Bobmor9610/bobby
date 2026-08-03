@@ -1,0 +1,117 @@
+# Contributing
+
+## Before You Start
+
+Read `AGENTS.md`, `ARCHITECTURE.md`, `API.md`, and `DATABASE.md`. Confirm the requested environment and inspect `git status`; this repository may contain unrelated work in progress.
+
+Never commit `.env` files, access tokens, database passwords, service-role keys, provider credentials, generated build output, or Wrangler local state.
+
+## Local Setup
+
+```bash
+npm --prefix edge-api install
+npm --prefix frontend install
+cp .env.example .env.local
+```
+
+Populate only local/development values in ignored files. Do not copy production secrets into a new environment.
+
+Run the API and frontend separately:
+
+```bash
+npm run dev:backend
+npm run dev:frontend
+```
+
+The local API defaults to `http://127.0.0.1:8787`.
+
+## Change Workflow
+
+1. Define the user-visible behavior and failure cases.
+2. Locate the source-of-truth module rather than patching generated output.
+3. Make the smallest cohesive change.
+4. Add focused tests, including authorization and failure behavior.
+5. Run the relevant verification commands.
+6. Update canonical documentation if the contract, schema, infrastructure, or operational procedure changed.
+7. Review the diff for secrets, accidental generated files, and unrelated edits.
+
+## Code Organization
+
+- Keep HTTP matching declarative in `routeMatcher.js`.
+- Keep handlers thin and move business logic into focused services.
+- Access Supabase through the adapter/RPC boundary.
+- Put shared domain constants in `edge-api/src/constants/` and frontend equivalents where required.
+- Avoid adding new responsibilities to `applicationService.js` when a focused module exists.
+- Preserve request IDs and structured operational events.
+
+## Tests and Quality Gates
+
+API/Worker:
+
+```bash
+npm --prefix edge-api test
+npm --prefix edge-api run lint
+npm run ops:staging-gate
+npm run ops:staging-dry-run
+```
+
+Frontend:
+
+```bash
+npm --prefix frontend run test:ci
+npm --prefix frontend run worker:test
+npm --prefix frontend run lint
+npm --prefix frontend run build
+npm --prefix frontend run staging:gate
+npm --prefix frontend run staging:build:verify
+```
+
+Database work also requires Staging migration parity and Supabase security/performance advisors.
+
+Do not weaken or bypass a gate to make a deployment pass. Fix the configuration or record a deliberate, reviewable bootstrap procedure that remains fail-closed.
+
+## API Changes
+
+- Add matcher, handler, service behavior, and tests together.
+- Enforce authentication and workspace authorization server-side.
+- Validate body size, type, identifiers, and state transitions.
+- Maintain backward compatibility or document a coordinated client migration.
+- Update `API.md`.
+
+## Database Changes
+
+- Use a new ordered migration; do not rewrite applied history.
+- Enable RLS for exposed tables and use least-privilege policies.
+- Test both service-role success and public/unauthorized denial where relevant.
+- Include indexes/constraints required for correctness or demonstrated performance.
+- Update `DATABASE.md`.
+
+## Deployment
+
+Staging is the only normal deployment target during development. A first bootstrap deployment must use the isolated Staging bindings and `APP_ENABLED=false`. Install Staging-only secrets, run the remote gate, then smoke/load test before enabling the application.
+
+Release blocking is based on reachable Runtime risk, not the raw count from a
+workspace-wide development-tool audit. Any accepted non-reachable advisory must
+be recorded in [`docs/SECURITY_EXCEPTIONS.md`](docs/SECURITY_EXCEPTIONS.md) with
+evidence, compensating controls, review triggers, and a remediation path.
+
+Browser journeys follow [`docs/E2E_TESTING.md`](docs/E2E_TESTING.md). The suite
+must target the isolated Staging hostname and must never reuse Production user
+credentials.
+
+Run the manually dispatched `Staging Release Gate` for a complete Staging
+release rehearsal. It owns migrations, seeding, locked deployment, temporary
+enablement, browser tests, and mandatory relocking. The Playwright-only workflow
+must not be treated as a deployment or kill-switch control.
+
+Production deployment or migration always requires separate explicit approval, current backups, a rollback decision, and successful Staging evidence.
+
+## Review Checklist
+
+- No secret or personal data in the diff or logs.
+- No Production identifier introduced into Staging.
+- Authorization and rate limits remain enforced.
+- Database writes are idempotent where retries are possible.
+- Tests cover the changed behavior and important failures.
+- Documentation matches the executable source.
+- Operational rollback or kill-switch behavior is understood.

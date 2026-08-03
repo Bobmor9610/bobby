@@ -1,0 +1,270 @@
+/**
+ * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
+ * For Professional Customer Care
+ */
+import React from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { LangProvider } from './context/LangContext';
+import Navbar from './components/Navbar';
+import WorkspaceSidebar from './components/WorkspaceSidebar';
+import Footer from './components/Footer';
+import AppAccessBanner from './components/AppAccessBanner';
+import ProtectedRoute from './components/ProtectedRoute';
+import Home from './pages/Home';
+import Login from './pages/Login';
+import WorkspaceChooser from './pages/WorkspaceChooser';
+import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
+import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
+import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
+import OperationsManagerWorkspace from './pages/OperationsManagerWorkspace';
+import CustomerComplaints from './pages/CustomerComplaints';
+import CustomerFilePage from './pages/CustomerFilePage';
+import InternalDailyTasks from './pages/InternalDailyTasks';
+import InternalWeeklyTasks from './pages/InternalWeeklyTasks';
+import OperationsDatePage from './pages/OperationsDatePage';
+import TechnicianWorkspace from './pages/TechnicianWorkspace';
+import CustomerPortal from './pages/CustomerPortal';
+import OAuthConsent from './pages/OAuthConsent';
+import HomepageEditor from './pages/HomepageEditor';
+import AdminSettings from './pages/AdminSettings';
+import AdminAuditLogs from './pages/AdminAuditLogs';
+import KumeeltechAppControl from './pages/KumeeltechAppControl';
+import AboutUs from './pages/AboutUs';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
+import DataDeletion from './pages/DataDeletion';
+import ContactUs from './pages/ContactUs';
+import { getWorkspaceBasePath } from './utils/workspaceRoles';
+import { unregisterAppServiceWorkers } from './utils/pwa';
+import './index.css';
+import './styles/public-pages.css';
+import './styles/auth.css';
+
+const MOBILE_UI_QUERY = '(max-width: 820px)';
+
+function getInitialUiMode() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'desktop';
+  }
+
+  return window.matchMedia(MOBILE_UI_QUERY).matches ? 'mobile' : 'desktop';
+}
+
+function useServiceWorkerRegistration() {
+  React.useEffect(() => {
+    unregisterAppServiceWorkers().catch(() => {});
+  }, []);
+}
+
+function useUiMode() {
+  const [uiMode, setUiMode] = React.useState(getInitialUiMode);
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
+
+    const mediaQuery = window.matchMedia(MOBILE_UI_QUERY);
+    const syncMode = () => setUiMode(mediaQuery.matches ? 'mobile' : 'desktop');
+    syncMode();
+
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', syncMode);
+      return () => mediaQuery.removeEventListener('change', syncMode);
+    }
+
+    mediaQuery.addListener(syncMode);
+    return () => mediaQuery.removeListener(syncMode);
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+
+    document.body.classList.toggle('ui-mobile', uiMode === 'mobile');
+    document.body.classList.toggle('ui-desktop', uiMode === 'desktop');
+
+    return () => {
+      document.body.classList.remove('ui-mobile', 'ui-desktop');
+    };
+  }, [uiMode]);
+
+  return uiMode;
+}
+
+function getHomeRouteForRole(role) {
+  return getWorkspaceBasePath(role);
+}
+
+function HardRedirect({ to }) {
+  React.useEffect(() => {
+    window.location.replace(to);
+  }, [to]);
+
+  return null;
+}
+
+function WorkspaceRedirect() {
+  const { user } = useAuth();
+  const nextPath = getHomeRouteForRole(user?.role);
+  return user?.role === 'admin' && nextPath.startsWith('/admin') ? <HardRedirect to={nextPath} /> : <Navigate to={nextPath} replace />;
+}
+
+function LegacyDashboardRedirect() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const suffix = location.pathname.replace(/^\/dashboard\/?/, '');
+  let nextPath = getHomeRouteForRole(user?.role);
+
+  if (suffix === 'operations-date') {
+    nextPath =
+      user?.role === 'admin'
+        ? '/admin/operations-date'
+        : user?.role === 'customer_service'
+          ? '/customer-service/operations-date'
+        : user?.role === 'operations_manager'
+          ? '/operations-manager/operations-date'
+          : getHomeRouteForRole(user?.role);
+  } else if (['daily', 'weekly'].includes(suffix)) {
+    if (user?.role === 'admin') {
+      nextPath = `/admin/${suffix}`;
+    } else if (user?.role === 'customer_service' && suffix === 'daily') {
+      nextPath = '/customer-service/daily';
+    } else if (user?.role === 'operations_manager') {
+      nextPath = `/operations-manager/${suffix}`;
+    } else if (user?.role === 'technician') {
+      nextPath = '/technician/today';
+    }
+  } else if (suffix) {
+    nextPath = location.pathname.replace(/^\/dashboard/, getHomeRouteForRole(user?.role));
+  }
+
+  return user?.role === 'admin' && nextPath.startsWith('/admin') ? <HardRedirect to={nextPath} /> : <Navigate to={nextPath} replace />;
+}
+
+function OperationsWorkspaceRoute({ adminPath, children }) {
+  const { user } = useAuth();
+
+  if (user?.role === 'admin') {
+    return <Navigate to={adminPath} replace />;
+  }
+
+  return children;
+}
+
+function AppChrome() {
+  const location = useLocation();
+  const { token } = useAuth();
+  useServiceWorkerRegistration();
+  const uiMode = useUiMode();
+  const isMobileUi = uiMode === 'mobile';
+  const isMobileShell = location.pathname === '/oauth/consent';
+  const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
+  const hideFooter = isMobileShell || (isAuthRoute && isMobileUi);
+  const isWorkspaceRoute =
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/operations-manager') ||
+    location.pathname.startsWith('/customer-service') ||
+    location.pathname.startsWith('/excel-uploader') ||
+    location.pathname.startsWith('/technician') ||
+    location.pathname.startsWith('/customer') ||
+    location.pathname.startsWith('/dashboard');
+  const showSidebar = Boolean(token && isWorkspaceRoute && !isMobileShell);
+  const showAccessBanner = Boolean(token && isWorkspaceRoute && !isMobileShell);
+
+  return (
+    <div className={`app-layout ui-${uiMode} ${isMobileShell ? 'mobile-route-layout' : ''} ${isAuthRoute ? 'auth-route-layout' : ''}`}>
+      {isMobileShell ? null : <Navbar />}
+      {showAccessBanner ? <AppAccessBanner /> : null}
+      <main className={`app-shell ui-${uiMode} ${isMobileShell ? 'mobile-route-shell' : ''} ${isAuthRoute ? 'auth-route-shell' : ''} ${showSidebar ? 'app-shell-with-sidebar' : ''}`}>
+        {showSidebar ? <WorkspaceSidebar /> : null}
+        <div className={`app-route-shell ui-${uiMode} ${showSidebar ? 'workspace-route-shell' : ''}`}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/about" element={<AboutUs />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/data-deletion" element={<DataDeletion />} />
+            <Route path="/contact" element={<ContactUs />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signin" element={<Login />} />
+            <Route path="/choose-workspace" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceChooser /></ProtectedRoute>} />
+            <Route path="/oauth/consent" element={<OAuthConsent />} />
+            <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="overview" /></ProtectedRoute>} />
+            <Route path="/admin/accounts" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="accounts" /></ProtectedRoute>} />
+            <Route path="/admin/programs" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="programs" /></ProtectedRoute>} />
+            <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
+            <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
+            <Route path="/admin/monthly" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/operations" replace /></ProtectedRoute>} />
+            <Route path="/admin/excel-import" element={<ProtectedRoute allowedRoles={['admin']}><AdminExcelWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/operations-date" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
+            <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
+            <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
+            <Route path="/admin/app-control" element={<ProtectedRoute allowedRoles={['admin']}><KumeeltechAppControl /></ProtectedRoute>} />
+            <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
+            <Route path="/operations-manager" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/daily" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily"><InternalDailyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/complaints" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/complaints"><CustomerComplaints /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/customer-file/:phone" element={<ProtectedRoute allowedRoles={['operations_manager']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/weekly" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/weekly"><InternalWeeklyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
+            <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
+            <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/new-order" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/returns" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/customer-service/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
+            <Route path="/customer-service/*" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
+            <Route path="/technician/:viewKey" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
+            <Route path="/customer" element={<ProtectedRoute allowedRoles={['customer']}><CustomerPortal /></ProtectedRoute>} />
+            <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceRedirect /></ProtectedRoute>} />
+            <Route path="/dashboard/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><LegacyDashboardRedirect /></ProtectedRoute>} />
+            <Route path="/dashboard/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><LegacyDashboardRedirect /></ProtectedRoute>} />
+            <Route path="/dashboard/weekly" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><LegacyDashboardRedirect /></ProtectedRoute>} />
+            <Route path="/dashboard/monthly" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceRedirect /></ProtectedRoute>} />
+            <Route path="/dashboard/:viewKey" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><LegacyDashboardRedirect /></ProtectedRoute>} />
+            <Route path="/orders" element={<Navigate to="/dashboard/daily" replace />} />
+            <Route path="/tasks" element={<Navigate to="/dashboard/daily" replace />} />
+            <Route path="/tasks/daily" element={<Navigate to="/dashboard/daily" replace />} />
+            <Route path="/register" element={<Navigate to="/signin" replace />} />
+            <Route path="/products" element={<Navigate to="/" replace />} />
+            <Route path="/products/:id" element={<Navigate to="/" replace />} />
+            <Route path="/cart" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </div>
+      </main>
+      {hideFooter ? null : <Footer />}
+      <Toaster
+        position={isMobileUi ? 'top-center' : 'bottom-right'}
+        toastOptions={{ style: { background: '#103b2d', color: '#fff', border: '1px solid rgba(255,255,255,0.12)' } }}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppChrome />
+        </BrowserRouter>
+      </AuthProvider>
+    </LangProvider>
+  );
+}

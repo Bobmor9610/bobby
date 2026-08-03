@@ -1,0 +1,32 @@
+{
+  "generatedAt": "1970-01-01T00:00:00.000Z",
+  "fileName": "data.xlsx",
+  "summary": {
+    "sheetCount": 0,
+    "totalRows": 0,
+    "validOrders": 0,
+    "completedOrders": 0,
+    "invalidRows": 0,
+    "duplicateRows": 0,
+    "deduplicatedRows": 0,
+    "readyForPickupOrders": 0,
+    "remainingToday": 0,
+    "overdueOrders": 0,
+    "totalDevices": 0,
+    "bundledDevices": 0,
+    "statusCounts": []
+  },
+  "sheets": [],
+  "orders": [],
+  "invalidRows": [],
+  "installationSummary": {
+    "totalRows": 0,
+    "actionableOrders": 0,
+    "completedOrders": 0,
+    "canceledOrders": 0,
+    "returnOrders": 0
+  },
+  "analytics": null,
+  "publicAsset": true,
+  "note": "Public placeholder only. Upload Excel files through the authenticated backend before importing."
+}

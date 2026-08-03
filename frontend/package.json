@@ -1,0 +1,71 @@
+{
+  "name": "tarkeeb-pro-frontend",
+  "version": "1.0.0",
+  "description": "Tarkeeb Pro Frontend - React Web Application",
+  "private": true,
+  "dependencies": {
+    "@capacitor/core": "^8.3.0",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/local-notifications": "^8.0.2",
+    "@hello-pangea/dnd": "^18.0.1",
+    "axios": "^1.4.0",
+    "date-fns": "^2.29.3",
+    "html2pdf.js": "^0.14.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-hook-form": "^7.43.0",
+    "react-hot-toast": "^2.4.0",
+    "react-icons": "^4.8.0",
+    "react-query": "^3.39.3",
+    "react-router-dom": "7.18.2",
+    "read-excel-file": "^9.2.0",
+    "recharts": "^3.8.1",
+    "tailwindcss": "^3.3.0",
+    "write-excel-file": "^4.1.1",
+    "zustand": "^4.3.7"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "eslint": "^8.40.0",
+    "prettier": "^2.8.8",
+    "react-scripts": "^5.0.1",
+    "wrangler": "^4.95.0"
+  },
+  "overrides": {
+    "brace-expansion": "1.1.17"
+  },
+  "scripts": {
+    "prepare:excel-import": "node ../scripts/generate-excel-import-asset.mjs",
+    "predev": "npm run prepare:excel-import",
+    "prebuild": "npm run prepare:excel-import",
+    "dev": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
+    "build": "cross-env GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false react-scripts build",
+    "postbuild": "node scripts/harden-build.mjs",
+    "start": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
+    "cf:build": "npm run build",
+    "cf:deploy": "npm run cf:build && wrangler deploy --env=\"\"",
+    "cf:deploy:staging": "npm run staging:gate:remote && npm run cf:build && npm run staging:build:verify && wrangler deploy --env staging",
+    "cf:dev": "npm run cf:build && wrangler dev",
+    "worker:test": "node --test cloudflare/*.test.mjs",
+    "staging:gate": "node scripts/validate-staging-config.mjs",
+    "staging:gate:remote": "node scripts/validate-staging-config.mjs --remote",
+    "staging:build:verify": "node scripts/validate-staging-build.mjs",
+    "staging:dry-run": "npm run staging:gate && npm run cf:build && npm run staging:build:verify && wrangler deploy --dry-run --env staging",
+    "test": "react-scripts test",
+    "test:ci": "react-scripts test --watchAll=false",
+    "lint": "eslint \"src/**/*.{js,jsx}\"",
+    "format": "prettier --write ."
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+node_modules/
+**/node_modules/
+
+# Environment files and local secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+firebase-*-service-account.json
+*firebase-adminsdk*.json
+serviceAccountKey.json
+
+# Cloudflare / Vercel local state
+.wrangler/
+**/.wrangler/
+supabase/.temp/
+.vercel/
+**/.vercel/
+.dev.vars
+.dev.vars.*
+**/.dev.vars
+**/.dev.vars.*
+New Folder
+New Folder.pub
+
+# Build output
+dist/
+build/
+**/dist/
+**/build/
+.next/
+**/.next/
+
+# Local dry-run exports and validation output
+/dry-run/
+/tmp/wrangler-logs/
+/backups/
+backups/
+
+*.log
+desktop/app/
+.DS_Store
+*.patch
+
+# Local scratch copies and imported workbooks
+backend/
+installation-team-*-work-orders*.xlsx
+WhatsApp Image *.jpeg
+Zamil/
+
+desktop/release/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

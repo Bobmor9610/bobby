@@ -1,0 +1,37 @@
+import { buildDailyMonitoringReportPayload } from './dailyMonitoringReport';
+
+describe('buildDailyMonitoringReportPayload', () => {
+  it('builds an exportable empty report instead of failing when the day has no tasks', () => {
+    const payload = buildDailyMonitoringReportPayload({
+      orders: [],
+      technicians: [],
+      operationalDate: '2026-07-11',
+      lang: 'ar',
+    });
+
+    expect(payload.fileDate).toBe('2026-07-11');
+    expect(payload.dayOrders).toEqual([]);
+    expect(payload.kpi.totalToday).toBe(0);
+    expect(payload.labels.noOrders).toBeTruthy();
+  });
+
+  it('uses technicianName consistently for technician report rows', () => {
+    const payload = buildDailyMonitoringReportPayload({
+      operationalDate: '2026-07-11',
+      lang: 'en',
+      technicians: [{ id: 7, name: 'Team Riyadh' }],
+      orders: [
+        {
+          id: 'ord-1',
+          status: 'scheduled',
+          technicianId: 7,
+          scheduledDate: '2026-07-11',
+          customerName: 'Customer',
+        },
+      ],
+    });
+
+    expect(payload.technicianRows).toHaveLength(1);
+    expect(payload.technicianRows[0].technicianName).toBe('Team Riyadh');
+  });
+});

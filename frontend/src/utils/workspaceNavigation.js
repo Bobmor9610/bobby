@@ -1,0 +1,220 @@
+import {
+  FiActivity,
+  FiAlertTriangle,
+  FiBarChart2,
+  FiBell,
+  FiCalendar,
+  FiClipboard,
+  FiFileText,
+  FiGrid,
+  FiHome,
+  FiMessageSquare,
+  FiPlusCircle,
+  FiRefreshCw,
+  FiRotateCcw,
+  FiSearch,
+  FiSettings,
+  FiShield,
+  FiSmartphone,
+  FiTool,
+  FiUpload,
+  FiUser,
+  FiUsers,
+} from 'react-icons/fi';
+
+const ICONS = {
+  activity: FiActivity,
+  alertTriangle: FiAlertTriangle,
+  barChart: FiBarChart2,
+  bell: FiBell,
+  calendar: FiCalendar,
+  clipboard: FiClipboard,
+  fileText: FiFileText,
+  grid: FiGrid,
+  home: FiHome,
+  message: FiMessageSquare,
+  plus: FiPlusCircle,
+  refresh: FiRefreshCw,
+  rotate: FiRotateCcw,
+  search: FiSearch,
+  settings: FiSettings,
+  shield: FiShield,
+  smartphone: FiSmartphone,
+  tool: FiTool,
+  upload: FiUpload,
+  user: FiUser,
+  users: FiUsers,
+};
+
+function item(to, label, iconKey, options = {}) {
+  return {
+    to,
+    label,
+    icon: ICONS[iconKey] || FiGrid,
+    ...options,
+  };
+}
+
+const KUMEELTECH_APP_OWNER_EMAIL = 'komeil9610@gmail.com';
+
+const canManageTechnicianTeam = (user = {}) => {
+  const technician = user?.technician || {};
+  return (
+    String(technician.teamRole || technician.team_role || '').trim() === 'manager' &&
+    !String(technician.managerTechnicianId || technician.manager_technician_id || '').trim()
+  );
+};
+
+export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}) {
+  if (role === 'admin') {
+    const ownerEmail = String(user?.email || '').trim().toLowerCase();
+    const systemItems = [
+      item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
+      item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
+      item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+      item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
+      item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
+    ];
+    if (ownerEmail === KUMEELTECH_APP_OWNER_EMAIL) {
+      systemItems.splice(2, 0, item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'));
+    }
+
+    return [
+      {
+        id: 'administration',
+        title: labels.administration,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.commandCenter, 'grid', { end: true }),
+          item(`${workspaceBasePath}/accounts`, labels.accountControl, 'users'),
+          item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
+        ],
+      },
+      {
+        id: 'operations',
+        title: labels.operations,
+        grouped: true,
+        items: [
+          item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
+          item(`${workspaceBasePath}/weekly`, labels.weekly, 'clipboard'),
+          item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
+          item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
+          item(`${workspaceBasePath}/excel-import`, labels.excelSync, 'upload'),
+        ],
+      },
+      {
+        id: 'system',
+        title: labels.system,
+        grouped: true,
+        items: systemItems,
+      },
+    ];
+  }
+
+  if (role === 'operations_manager') {
+    return [
+      {
+        id: 'operations',
+        title: labels.operations,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
+          item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
+          item(`${workspaceBasePath}/weekly`, labels.weekly, 'clipboard'),
+          item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
+          item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
+        ],
+      },
+      {
+        id: 'reports',
+        title: labels.reports,
+        grouped: true,
+        items: [
+          item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+          item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
+        ],
+      },
+    ];
+  }
+
+  if (role === 'customer_service') {
+    return [
+      {
+        id: 'customer-service',
+        title: labels.workspace,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.newComplaint || labels.complaints, 'message'),
+          item(`${workspaceBasePath}/new-order`, labels.newOrder || labels.customerServiceOverview || labels.overview, 'plus'),
+          item(`${workspaceBasePath}/returns`, labels.customerReturns || labels.returns, 'rotate'),
+          item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
+        ],
+      },
+    ];
+  }
+
+  if (role === 'technician') {
+    const taskItems = [
+      item(workspaceBasePath, labels.taskOverview, 'grid', { end: true }),
+      item(`${workspaceBasePath}/today`, labels.daily, 'calendar'),
+      item(`${workspaceBasePath}/tomorrow`, labels.tomorrow, 'clipboard'),
+      item(`${workspaceBasePath}/week`, labels.weekly, 'barChart'),
+      item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
+      item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
+      item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
+    ];
+    if (canManageTechnicianTeam(user)) {
+      taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
+    }
+
+    return [
+      {
+        id: 'tasks',
+        title: labels.tasks,
+        grouped: true,
+        items: taskItems,
+      },
+      {
+        id: 'account',
+        title: labels.account,
+        grouped: true,
+        items: [item(`${workspaceBasePath}/account`, labels.myAccount, 'user')],
+      },
+    ];
+  }
+
+  if (role === 'customer') {
+    return [
+      {
+        id: 'portal',
+        title: labels.workspace,
+        items: [item(workspaceBasePath, labels.customerOverview, 'home', { end: true })],
+      },
+    ];
+  }
+
+  if (role === 'excel_uploader') {
+    return [
+      {
+        id: 'upload',
+        title: labels.workspace,
+        items: [item(workspaceBasePath, labels.excelUploaderOverview, 'upload', { end: true })],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'default',
+      title: labels.workspace,
+      items: [item(workspaceBasePath, labels.overview, 'grid', { end: true })],
+    },
+  ];
+}

@@ -1,0 +1,42 @@
+{
+  "name": "Professional Customer Care",
+  "short_name": "Customer Care",
+  "start_url": "/signin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f1e8",
+  "theme_color": "#d96b27",
+  "description": "Professional Customer Care لخدمة عملاء احترافية وتنظيم واضح للتواصل والمتابعة.",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "تسجيل الدخول",
+      "short_name": "دخول",
+      "url": "/signin"
+    },
+    {
+      "name": "المناطق",
+      "short_name": "المناطق",
+      "url": "/regions"
+    },
+    {
+      "name": "خدمة العملاء",
+      "short_name": "العملاء",
+      "url": "/customer-service"
+    },
+    {
+      "name": "مدير العمليات",
+      "short_name": "العمليات",
+      "url": "/operations-manager"
+    }
+  ]
+}

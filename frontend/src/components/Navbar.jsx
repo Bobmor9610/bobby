@@ -1,0 +1,428 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { FiBell, FiChevronDown, FiGrid, FiLogOut, FiRepeat, FiUser } from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LangContext';
+import { notificationsService } from '../services/api';
+import { sendAppNotification } from '../utils/mobileNative';
+import { getWorkspaceBasePath, getWorkspaceRoleLabel, getWorkspaceRolesForSwitcher } from '../utils/workspaceRoles';
+
+function resolveNotificationTargetPath(role, relatedOrderId) {
+  const basePath = getWorkspaceBasePath(role);
+  const orderId = Number(relatedOrderId || 0);
+  if (orderId > 0 && (role === 'technician' || role === 'operations_manager' || role === 'admin')) {
+    return `${basePath}?focusOrder=${orderId}`;
+  }
+  return basePath;
+}
+
+function NotificationMenu() {
+  const { token, user } = useAuth();
+  const { lang } = useLang();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const panelRef = useRef(null);
+  const seenIdsRef = useRef(new Set());
+  const initializedRef = useRef(false);
+  const loadingRef = useRef(false);
+  const refreshDebounceTimerRef = useRef(null);
+  const rateLimitedUntilRef = useRef(0);
+
+  useEffect(() => {
+    if (token) {
+      return;
+    }
+
+    setItems([]);
+    setUnreadCount(0);
+    initializedRef.current = false;
+    seenIdsRef.current = new Set();
+  }, [token]);
+
+  const loadNotifications = async () => {
+    if (Date.now() < rateLimitedUntilRef.current) {
+      return null;
+    }
+
+    if (loadingRef.current) {
+      return null;
+    }
+
+    try {
+      loadingRef.current = true;
+      const response = await notificationsService.list();
+      const notifications = response.data?.notifications || [];
+      const nextUnreadCount = Number(response.data?.unreadCount || 0);
+      setItems(notifications);
+      setUnreadCount(nextUnreadCount);
+
+      if (!initializedRef.current) {
+        notifications.forEach((item) => seenIdsRef.current.add(item.id));
+        initializedRef.current = true;
+        return { notifications, unreadCount: nextUnreadCount };
+      }
+
+      const newNotifications = notifications.filter((item) => !seenIdsRef.current.has(item.id));
+      let shouldRefreshOperations = false;
+
+      newNotifications.forEach((item) => {
+        seenIdsRef.current.add(item.id);
+        toast(item.title, { duration: 4500 });
+        sendAppNotification({ key: `navbar-notification-${item.id}`, title: item.title, body: item.body });
+        shouldRefreshOperations = shouldRefreshOperations || Boolean(item.relatedOrderId);
+      });
+
+      if (shouldRefreshOperations) {
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+      }
+
+      return { notifications, unreadCount: nextUnreadCount };
+    } catch (error) {
+      if (Number(error?.response?.status || 0) === 429) {
+        rateLimitedUntilRef.current = Date.now() + 15000;
+      }
+      return null;
+    } finally {
+      loadingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!token) {
+      return undefined;
+    }
+
+    loadNotifications();
+    const intervalId = window.setInterval(loadNotifications, 60000);
+    const refreshNotifications = () => {
+      if (refreshDebounceTimerRef.current) {
+        window.clearTimeout(refreshDebounceTimerRef.current);
+      }
+      refreshDebounceTimerRef.current = window.setTimeout(() => {
+        refreshDebounceTimerRef.current = null;
+        loadNotifications();
+      }, 800);
+    };
+    window.addEventListener('operations-updated', refreshNotifications);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('operations-updated', refreshNotifications);
+      if (refreshDebounceTimerRef.current) {
+        window.clearTimeout(refreshDebounceTimerRef.current);
+      }
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const handlePointerDown = (event) => {
+      if (panelRef.current && !panelRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('touchstart', handlePointerDown, { passive: true });
+    window.addEventListener('keydown', handleEscape);
+
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('touchstart', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  const openNotification = async (item) => {
+    if (!item?.isRead) {
+      try {
+        await notificationsService.markRead(item.id);
+      } catch {
+        // ignore read failures; panel still opens
+      }
+      setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, isRead: true } : entry)));
+      setUnreadCount((current) => Math.max(0, current - 1));
+    }
+
+    setOpen(false);
+    if (item?.relatedOrderId) {
+      navigate(resolveNotificationTargetPath(user?.role, item.relatedOrderId));
+      window.dispatchEvent(new CustomEvent('operations-updated'));
+    }
+  };
+
+  const toggleOpen = async () => {
+    const nextOpen = !open;
+    setOpen(nextOpen);
+
+    if (!nextOpen) {
+      return;
+    }
+
+    const latest = await loadNotifications();
+    const freshUnreadCount = Number(latest?.unreadCount || 0);
+    if (freshUnreadCount > 0) {
+      await notificationsService.markAllRead();
+      setItems((current) => current.map((item) => ({ ...item, isRead: true })));
+      setUnreadCount(0);
+    }
+  };
+
+  if (!token) {
+    return null;
+  }
+
+  return (
+    <div className="notification-wrap" ref={panelRef}>
+      <button className="notification-button" onClick={toggleOpen} type="button">
+        <FiBell aria-hidden="true" />
+        <span>{lang === 'ar' ? 'الإشعارات' : 'Notifications'}</span>
+        {unreadCount ? <span className="notification-count">{unreadCount}</span> : null}
+      </button>
+
+      {open ? (
+        <div className="notification-panel">
+          {!items.length ? (
+            <p className="muted">{lang === 'ar' ? 'لا توجد إشعارات حالياً.' : 'No notifications right now.'}</p>
+          ) : (
+            items.map((item) => (
+              <button
+                className={`notification-item ${item.isRead ? 'read' : 'unread'}`}
+                key={item.id}
+                onClick={() => openNotification(item)}
+                type="button"
+              >
+                <strong>{item.title}</strong>
+                <p>{item.body}</p>
+              </button>
+            ))
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function Navbar() {
+  const { token, user, logout, setActiveRole } = useAuth();
+  const { lang, toggleLang, t } = useLang();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const workspaceRoles = Array.isArray(user?.workspaceRoles) ? user.workspaceRoles : [];
+  const dashboardBasePath = getWorkspaceBasePath(user?.role);
+  const roleLabel = getWorkspaceRoleLabel(user?.role, lang);
+  const workspaceButtons = getWorkspaceRolesForSwitcher(workspaceRoles);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const accountPanelRef = useRef(null);
+  const roleMenuRef = useRef(null);
+  const shouldReloadWorkspace = (role, path) => role === 'admin' && String(path || '').startsWith('/admin');
+  const isWorkspaceRoute =
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/operations-manager') ||
+    location.pathname.startsWith('/excel-uploader') ||
+    location.pathname.startsWith('/technician') ||
+    location.pathname.startsWith('/customer') ||
+    location.pathname.startsWith('/dashboard');
+  const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
+
+  const switchWorkspace = (nextRole) => {
+    const nextPath = getWorkspaceBasePath(nextRole);
+    setActiveRole(nextRole);
+    if (shouldReloadWorkspace(nextRole, nextPath)) {
+      window.location.assign(nextPath);
+      return;
+    }
+    navigate(nextPath);
+  };
+
+  const changeAccount = () => {
+    logout();
+    navigate('/signin');
+  };
+
+  useEffect(() => {
+    setAccountOpen(false);
+    setRoleMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!accountOpen && !roleMenuOpen) {
+      return undefined;
+    }
+
+    const closePanels = (event) => {
+      if (accountPanelRef.current && !accountPanelRef.current.contains(event.target)) {
+        setAccountOpen(false);
+      }
+      if (roleMenuRef.current && !roleMenuRef.current.contains(event.target)) {
+        setRoleMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('mousedown', closePanels);
+    window.addEventListener('touchstart', closePanels, { passive: true });
+    return () => {
+      window.removeEventListener('mousedown', closePanels);
+      window.removeEventListener('touchstart', closePanels);
+    };
+  }, [accountOpen, roleMenuOpen]);
+
+  return (
+    <header className="nav-wrap ds-topbar" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      <nav className="nav ds-topbar-inner">
+        <Link className="brand" to="/">
+          <span className="brand-mark">K</span>
+          <span>{t('brand')}</span>
+        </Link>
+
+        <div className={`nav-links nav-links-minimal${isAuthRoute && !token ? ' nav-links-auth-hidden' : ''}`}>
+          {token && !isWorkspaceRoute ? (
+            shouldReloadWorkspace(user?.role, dashboardBasePath) ? (
+              <a className="workspace-link-pill" href={dashboardBasePath}>
+                <FiGrid aria-hidden="true" />
+                {lang === 'ar' ? 'لوحة العمل' : 'Workspace'}
+              </a>
+            ) : (
+              <Link className="workspace-link-pill" to={dashboardBasePath}>
+                <FiGrid aria-hidden="true" />
+                {lang === 'ar' ? 'لوحة العمل' : 'Workspace'}
+              </Link>
+            )
+          ) : !token ? (
+            <Link to="/">{t('home')}</Link>
+          ) : null}
+        </div>
+
+        <div className="nav-actions">
+          {token && isWorkspaceRoute ? null : (
+            <button aria-label={lang === 'ar' ? 'التحويل إلى الإنجليزية' : 'التحويل إلى العربية'} className="btn-language btn-language-compact" onClick={toggleLang} type="button">
+              {lang === 'ar' ? '🌐 EN' : '🌐 AR'}
+            </button>
+          )}
+          <NotificationMenu />
+          {token ? (
+            <div className="mobile-account-wrap" ref={accountPanelRef}>
+              <button
+                aria-expanded={accountOpen}
+                aria-label={lang === 'ar' ? 'فتح قائمة الحساب' : 'Open account menu'}
+                className="mobile-account-button"
+                onClick={() => setAccountOpen((current) => !current)}
+                type="button"
+              >
+                <FiUser aria-hidden="true" />
+              </button>
+              {accountOpen ? (
+                <div className="mobile-account-panel">
+                  <div>
+                    <strong>{user?.name || roleLabel}</strong>
+                    <span>{user?.email}</span>
+                    <small>{roleLabel}</small>
+                  </div>
+                  {workspaceButtons.length > 1 ? (
+                    <div className="mobile-account-workspaces">
+                      {workspaceButtons.map((role) => (
+                        <button
+                          className={user?.role === role ? 'btn-primary' : 'btn-light'}
+                          key={`mobile-${role}`}
+                          onClick={() => switchWorkspace(role)}
+                          type="button"
+                        >
+                          <FiRepeat aria-hidden="true" />
+                          {getWorkspaceRoleLabel(role, lang)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <button className="btn-light" onClick={changeAccount} type="button">
+                    <FiRepeat aria-hidden="true" />
+                    {lang === 'ar' ? 'تغيير الحساب' : 'Change account'}
+                  </button>
+                  <button className="btn-danger" onClick={logout} type="button">
+                    <FiLogOut aria-hidden="true" />
+                    {t('logout')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {!token && !isAuthRoute ? (
+            <Link className="btn-primary" to="/signin">
+              {t('login')}
+            </Link>
+          ) : !token ? null : (
+            <>
+              {workspaceButtons.length > 1 ? (
+                isWorkspaceRoute ? (
+                  <div className="workspace-role-switcher" ref={roleMenuRef}>
+                    <button
+                      aria-expanded={roleMenuOpen}
+                      className="workspace-role-switcher-trigger"
+                      onClick={() => setRoleMenuOpen((current) => !current)}
+                      type="button"
+                    >
+                      <FiRepeat aria-hidden="true" />
+                      <span>{roleLabel}</span>
+                      <FiChevronDown aria-hidden="true" />
+                    </button>
+                    {roleMenuOpen ? (
+                      <div className="workspace-role-switcher-menu">
+                        {workspaceButtons.map((role) => (
+                          <button
+                            className={user?.role === role ? 'is-active' : ''}
+                            key={role}
+                            onClick={() => {
+                              setRoleMenuOpen(false);
+                              switchWorkspace(role);
+                            }}
+                            type="button"
+                          >
+                            {getWorkspaceRoleLabel(role, lang)}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  workspaceButtons.map((role) => (
+                    <button
+                      key={role}
+                      className={user?.role === role ? 'btn-primary' : 'btn-light'}
+                      onClick={() => switchWorkspace(role)}
+                      type="button"
+                    >
+                      {getWorkspaceRoleLabel(role, lang)}
+                    </button>
+                  ))
+                )
+              ) : null}
+              {!isWorkspaceRoute ? <span className="user-chip">{roleLabel || user?.name}</span> : null}
+              {!isWorkspaceRoute ? (
+                <button className="btn-danger" onClick={logout} type="button">
+                  {t('logout')}
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      </nav>
+    </header>
+  );
+}

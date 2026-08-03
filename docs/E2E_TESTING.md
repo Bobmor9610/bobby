@@ -1,0 +1,129 @@
+# Staging end-to-end testing
+
+The Playwright suite is fail-closed: `playwright.config.js` accepts only
+`https://staging.kumeelalnahab.com`. Production and arbitrary origins are
+rejected before a browser starts.
+
+## Locked Staging check
+
+Keep `APP_ENABLED=false` and run:
+
+```bash
+npm run test:e2e:staging:locked
+```
+
+This verifies the frontend security headers, same-origin API health proxy, and
+that an ordinary API route remains unavailable with status `503`.
+
+## Enabled authenticated check
+
+Use a dedicated, least-privilege Staging account. Do not reuse Production
+credentials and do not store the password in a tracked file.
+
+For local runs, `.env.e2e` is loaded automatically and is ignored by Git. It
+may use `E2E_STAGING_EMAIL` / `E2E_STAGING_PASSWORD` (preferred) or the shorter
+`E2E_EMAIL` / `E2E_PASSWORD` aliases. Keep the file readable only by its owner.
+
+### Recreate the test identities
+
+The application currently authenticates its operational users from
+`public.users`, with workspace roles in `public.user_workspace_roles` and the
+technician identity in `public.technicians`. Recreate all three deterministic
+E2E identities in one idempotent operation:
+
+```bash
+npm run seed:e2e:staging:dry-run
+SUPABASE_STAGING_SECRET_KEY='set-in-a-secure-shell-or-secret-store' \
+  npm run seed:e2e:staging
+```
+
+The seed creates or updates an admin, technician, and customer. It rotates their
+password hashes on every run and repairs roles and the technician profile. By
+default the three identities share `E2E_STAGING_PASSWORD`; role-specific
+password variables can override it. The admin email uses `E2E_STAGING_EMAIL`,
+while the technician and customer have deterministic Staging-only defaults. The
+safety gate accepts only Supabase project `dfxmvsydcjabmlkzmsru`; Production and
+look-alike hostnames are rejected before a database client is created.
+
+The technician seed assigns the test identity the non-manager `member` team
+role. It can still recreate the login identity on an older schema, but the
+database migration readiness gate must repair missing team-management columns.
+
+For repeatable local operation, the server-only key may be placed in
+`.env.e2e.seed`, which is ignored by Git and must be set to mode `600`. Never put
+that key in a `REACT_APP_*` variable, Playwright browser storage, screenshots,
+or a committed workflow. In GitHub, store it as
+`SUPABASE_STAGING_SECRET_KEY` in the protected `staging` Environment. The
+manually dispatched workflow can run the seed immediately before the browser
+suite; it never runs on push or against Production.
+
+```bash
+export E2E_STAGING_EMAIL='staging-test@example.invalid'
+export E2E_STAGING_PASSWORD='set-in-the-shell-or-secret-store'
+npm run test:e2e:staging:enabled
+unset E2E_STAGING_EMAIL E2E_STAGING_PASSWORD
+```
+
+The enabled run requires `APP_ENABLED=true` in the Edge API Staging Worker. The
+normal path is the manually dispatched `Staging Release Gate` workflow, which
+owns the complete open/test/relock lifecycle. Do not open Staging manually for
+routine CI runs.
+
+The authenticated suite checks all three deterministic destinations: `/admin`,
+`/technician`, and `/customer`.
+
+## Local browser dependencies
+
+Install only Chromium for the current suite:
+
+```bash
+npx playwright install chromium
+```
+
+If Playwright reports missing Linux libraries, install them once:
+
+```bash
+sudo npx playwright install-deps chromium
+```
+
+CI installs Chromium and its host dependencies automatically. Reports and
+test artifacts are ignored by Git and uploaded by the manually triggered
+Staging workflow. Authentication traces are disabled because network traces can
+capture credential-bearing request bodies.
+
+## Automated Staging release gate
+
+`.github/workflows/staging-release-gate.yml` is the only workflow that mutates
+the Staging kill switch. It is manually dispatched, serialized with
+`cancel-in-progress: false`, and performs this sequence in one protected
+`staging` environment job:
+
+1. Verify exact Staging identifiers, credentials, tests, and remote Cloudflare
+   KV, Queue, R2, Worker secrets, and service bindings.
+2. Link only Supabase project `dfxmvsydcjabmlkzmsru`, preview migrations, apply
+   them, prove parity, and run database advisors.
+3. Recreate the isolated E2E identities.
+4. Deploy the Edge API with `APP_ENABLED=false`, then build and deploy the
+   Staging frontend with Staging Supabase values.
+5. Require five consecutive locked checks and run locked smoke tests.
+6. Open only the Staging Worker, require five consecutive healthy checks, and
+   run Playwright with one worker.
+7. Under `always()`, redeploy `APP_ENABLED=false`, prove five consecutive `503`
+   responses, and upload sanitized evidence.
+
+The protected GitHub `staging` Environment must provide these secrets:
+
+- `CLOUDFLARE_API_TOKEN`
+- `SUPABASE_ACCESS_TOKEN`
+- `SUPABASE_DB_PASSWORD`
+- `SUPABASE_STAGING_SECRET_KEY`
+- `E2E_STAGING_EMAIL`
+- `E2E_STAGING_PASSWORD`
+
+It must also provide the public environment variable
+`SUPABASE_STAGING_PUBLISHABLE_KEY`. None of these values belong in repository
+files or workflow command arguments.
+
+`.github/workflows/playwright.yml` runs browser tests only. Its
+`expected_app_enabled` input describes the state it expects; it never changes
+Cloudflare configuration, runs migrations, or seeds accounts.

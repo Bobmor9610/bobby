@@ -1,0 +1,181 @@
+name: Staging Release Gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-release-gate
+  cancel-in-progress: false
+
+env:
+  STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
+  STAGING_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
+  STAGING_API_URL: https://api-staging.kumeelalnahab.com
+  STAGING_FRONTEND_URL: https://staging.kumeelalnahab.com
+  E2E_BASE_URL: https://staging.kumeelalnahab.com
+
+jobs:
+  release-gate:
+    name: Validate, deploy, test, and always relock Staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: staging
+      url: https://staging.kumeelalnahab.com
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_STAGING_SECRET_KEY: ${{ secrets.SUPABASE_STAGING_SECRET_KEY }}
+      SUPABASE_STAGING_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
+      E2E_STAGING_EMAIL: ${{ secrets.E2E_STAGING_EMAIL }}
+      E2E_STAGING_PASSWORD: ${{ secrets.E2E_STAGING_PASSWORD }}
+    steps:
+      - name: Check out release candidate
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.111.0
+
+      - name: Initialize sanitized release log
+        run: |
+          {
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "commit=${GITHUB_SHA}"
+            echo "target=staging"
+          } > staging-release-gate.log
+
+      - name: Verify exact environment and required credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
+          test "$STAGING_SUPABASE_URL" = "https://dfxmvsydcjabmlkzmsru.supabase.co"
+          test "$STAGING_API_URL" = "https://api-staging.kumeelalnahab.com"
+          test "$STAGING_FRONTEND_URL" = "https://staging.kumeelalnahab.com"
+          required=(
+            CLOUDFLARE_API_TOKEN
+            SUPABASE_ACCESS_TOKEN
+            SUPABASE_DB_PASSWORD
+            SUPABASE_STAGING_SECRET_KEY
+            SUPABASE_STAGING_PUBLISHABLE_KEY
+            E2E_STAGING_EMAIL
+            E2E_STAGING_PASSWORD
+          )
+          missing=()
+          for name in "${required[@]}"; do
+            if [ -z "${!name:-}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing protected Staging values: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          echo "environment_check=passed" >> staging-release-gate.log
+
+      - name: Install repository dependencies
+        run: |
+          npm ci
+          npm ci --prefix edge-api
+          npm ci --prefix frontend
+
+      - name: Verify code and Staging-only infrastructure
+        run: |
+          npm run test:e2e:seed
+          npm run test:staging-state
+          npm --prefix edge-api test
+          npm --prefix edge-api run lint
+          npm --prefix edge-api run staging:gate:remote
+          npm --prefix edge-api run staging:dry-run
+          npm --prefix frontend run test:ci
+          npm --prefix frontend run worker:test
+          npm --prefix frontend run lint
+          npm --prefix frontend run staging:gate:remote
+          echo "infrastructure_check=passed" >> staging-release-gate.log
+
+      - name: Link exact Supabase Staging project
+        run: |
+          supabase link --project-ref "$STAGING_SUPABASE_REF"
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
+
+      - name: Preview and apply Staging migrations
+        run: |
+          supabase db push --linked --dry-run
+          supabase db push --linked --yes
+          supabase db push --linked --dry-run
+          supabase db advisors --linked --type all --level warn --fail-on error
+          echo "database_check=passed" >> staging-release-gate.log
+
+      - name: Recreate isolated E2E identities
+        run: npm run seed:e2e:staging
+
+      - name: Deploy Edge API locked
+        working-directory: edge-api
+        run: npx wrangler deploy --env staging --message "Staging release gate locked deploy ${GITHUB_SHA}"
+
+      - name: Build and deploy Staging frontend
+        working-directory: frontend
+        env:
+          REACT_APP_API_URL: https://api-staging.kumeelalnahab.com
+          REACT_APP_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
+          REACT_APP_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
+        run: npm run cf:deploy:staging
+
+      - name: Wait for locked Staging
+        run: npm run staging:wait:locked | tee -a staging-release-gate.log
+
+      - name: Install Chromium and host dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Run locked smoke tests
+        env:
+          E2E_APP_ENABLED: "false"
+        run: npm run test:e2e -- --workers=1 --grep "Staging safety and smoke"
+
+      - name: Open Staging temporarily
+        working-directory: edge-api
+        run: npx wrangler deploy --env staging --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
+
+      - name: Wait for stable enabled Staging
+        run: npm run staging:wait:enabled | tee -a staging-release-gate.log
+
+      - name: Run authenticated and smoke E2E
+        env:
+          E2E_APP_ENABLED: "true"
+        run: npm run test:e2e -- --workers=1
+
+      - name: Always restore APP_ENABLED=false
+        if: ${{ always() }}
+        working-directory: edge-api
+        run: |
+          if [ ! -x node_modules/.bin/wrangler ]; then npm ci; fi
+          npx wrangler deploy --env staging --message "Mandatory Staging relock ${GITHUB_SHA}"
+
+      - name: Always verify locked 503 state
+        if: ${{ always() }}
+        run: |
+          npm run staging:wait:locked | tee -a staging-release-gate.log
+          echo "final_state=locked" >> staging-release-gate.log
+
+      - name: Always upload sanitized release evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-release-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            staging-release-gate.log
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14

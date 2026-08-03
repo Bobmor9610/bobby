@@ -1,0 +1,125 @@
+# System Architecture
+
+Last reviewed: 2026-08-03
+
+## Purpose
+
+RentIT manages service orders from intake through planning, technician execution, customer follow-up, audit, and operational reporting. It is a modular monolith at the application layer with managed edge and database infrastructure.
+
+## Runtime Topology
+
+```text
+Browser / Electron / Technician client
+                  |
+                  v
+Cloudflare frontend Worker and static assets
+                  |
+          same-origin /api proxy
+                  |
+                  v
+Cloudflare API Worker (edge-api)
+  |          |          |          |
+  v          v          v          v
+Supabase   Cloudflare  Cloudflare  External providers
+Postgres   KV/Rate     Queue       Zamil/WhatsApp/FCM
+Storage    Limiting    + retries
+```
+
+The frontend is not a trusted security boundary. Authentication, authorization, validation, rate limiting, and provider credentials belong in the API Worker.
+
+## Deployable Components
+
+### Frontend
+
+`frontend/` is a React application. `frontend/cloudflare/worker.js` serves its assets and proxies `/api/*` through the protected backend path. Production builds disable source maps and run a hardening step.
+
+### API Worker
+
+`edge-api/` owns HTTP routing, authentication, workspace authorization, orders, technicians, assignment, imports, notifications, monitoring, settings, licensing, and provider integrations.
+
+The Worker exports:
+
+- `fetch`: HTTP API and desktop-license endpoints.
+- `queue`: import, source-sync, and push-notification jobs.
+- `scheduled`: periodic provider/source synchronization.
+- `email`: guarded inbound-email forwarding when bindings are configured.
+
+### Database and Storage
+
+Supabase Postgres is the source of truth for operational records. Schema history lives in `supabase/migrations/`. RLS is enabled on exposed public tables; normal application writes use backend-only credentials.
+
+Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Staging accesses R2 through the native `FILES_BUCKET` binding, so the Worker does not need R2 API or S3 credentials. Clients must not receive storage or service-role credentials.
+
+### Edge State and Async Work
+
+- KV stores license and operational fallback state.
+- Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
+- Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
+- Workers Logs and traces provide request and background-job observability.
+- Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
+
+## Application Boundaries
+
+- `routeMatcher.js`: HTTP contract and parameter extraction.
+- `routeHandlers.js`: transport-level orchestration.
+- `services/`: business use cases and provider integrations.
+- `db/supabaseAdapter.js`: PostgREST/RPC persistence boundary.
+- `modules/securityGateway.js`: gateway trust, application kill switch, CORS, headers, and rate limiting.
+- `frontend/src/services/`: browser-facing API clients.
+
+New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
+
+## Request Flow
+
+1. Cloudflare receives the request and supplies edge bindings.
+2. The security gateway handles CORS, trusted proxy rules, the kill switch, and rate limits.
+3. Authentication resolves the session and selected workspace role.
+4. The route matcher selects a handler.
+5. The handler validates input and delegates to a focused service.
+6. The service reads/writes Supabase or enqueues bounded background work.
+7. The response includes security headers and a request ID; failures are classified for monitoring.
+
+## Security Model
+
+- The public health endpoint is intentionally minimal.
+- Production-like runtimes require the internal frontend-to-API proxy secret for ordinary browser API traffic.
+- Provider sync, VPS automation, and technician clients use distinct scoped tokens.
+- Workspace roles are checked server-side; a client header selects context but does not grant a role.
+- Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
+- `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
+- Database RLS blocks unintended direct Data API access.
+
+## Environment Isolation
+
+| Resource | Production | Staging |
+|---|---|---|
+| Frontend Worker | `tarkeeb-pro-frontend` | `tarkeeb-pro-frontend-staging` |
+| Frontend domain | `kumeelalnahab.com` | `staging.kumeelalnahab.com` |
+| API Worker | `tarkeeb-pro-edge-api` | `tarkeeb-pro-edge-api-staging` |
+| Supabase ref | `ebpdlfweiojtqwrragzc` | `dfxmvsydcjabmlkzmsru` (`staging` branch) |
+| Queue | `tarkeeb-import-jobs` | `tarkeeb-import-jobs-staging` |
+| R2 bucket | `rentit-files` | `rentit-files-staging` |
+| App switch | enabled | disabled until verification |
+
+KV namespace IDs and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.kumeelalnahab.com`. Build verification rejects embedded Production Supabase/API identifiers.
+
+## Reliability and Scale
+
+- Stateless request handlers scale horizontally on Workers.
+- Supabase remains the main capacity and query-efficiency dependency.
+- Large imports are bounded, chunked, queued, and retryable.
+- Queue handlers must remain idempotent because messages may be retried.
+- Cloudflare rate limits absorb abusive bursts; they are not a substitute for database query limits and indexes.
+- Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
+
+## Release Sequence
+
+1. Apply and verify migrations on isolated Staging.
+2. Run unit tests, lint, the local safety gate, and Wrangler dry-run.
+3. Bootstrap the Staging Worker with `APP_ENABLED=false` if it does not yet exist.
+4. Install Staging-only secrets and run the remote safety gate.
+5. Run health, smoke, concurrency, queue, storage, and log checks.
+6. Enable Staging for the test window and repeat smoke/load checks.
+7. Keep Production unchanged until a separate, explicit production approval.
+
+Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.

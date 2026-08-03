@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { matchRoute } from "../src/routeMatcher.js";
+
+describe("route matcher smoke coverage", () => {
+  const cases = [
+    ["GET", "/api/health", "health", {}],
+    ["POST", "/api/license/check", "accountingLicenseCheck", {}],
+    ["POST", "/api/auth/login", "login", {}],
+    ["POST", "/api/auth/logout", "logout", {}],
+    ["GET", "/api/operations/orders", "operationsOrdersList", {}],
+    ["GET", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotsList", {}],
+    ["POST", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotCreate", {}],
+    ["GET", "/api/operations/assignment-settings", "assignmentSettingsGet", {}],
+    ["PUT", "/api/operations/assignment-settings", "assignmentSettingsUpdate", {}],
+    ["POST", "/api/internal/operations/orders/auto-assign", "vpsOrdersAutoAssign", {}],
+    ["GET", "/api/orders", "operationsOrdersList", {}],
+    ["POST", "/api/operations/excel-import/preview-upload", "excelPreviewUpload", {}],
+    ["POST", "/api/operations/excel-import/upload", "excelPreviewUpload", {}],
+    ["GET", "/api/customer-service/customer-file", "customerServiceCustomerFile", {}],
+    ["GET", "/api/customer-service/complaints", "customerServiceComplaintsList", {}],
+    ["POST", "/api/customer-service/complaints", "customerServiceComplaintCreate", {}],
+    ["POST", "/api/provider-sync/orders", "providerSyncOrders", {}],
+    ["GET", "/api/technician/runtime", "technicianRuntime", {}],
+    ["POST", "/api/technician/sync/process", "technicianSyncProcess", {}],
+    ["GET", "/api/technician/orders", "technicianOrders", {}],
+    ["GET", "/api/technician/work-orders/search", "technicianZamilWorkOrderSearch", {}],
+    ["GET", "/api/technician/work-orders/52216241355", "technicianZamilWorkOrderGet", { id: "52216241355" }],
+    ["POST", "/api/technician/work-orders/52216241355/installed", "technicianZamilInstalled", { id: "52216241355" }],
+    ["POST", "/api/technician/work-orders/52216241355/verify-installation-otp", "technicianZamilVerifyOtp", { id: "52216241355" }],
+    ["POST", "/api/technician/work-orders/52216241355/installation-photos", "technicianInstallationPhotosUpload", { id: "52216241355" }],
+    ["GET", "/api/operations/orders/123/messages", "orderMessagesGet", { id: "123" }],
+    ["POST", "/api/operations/orders/123/messages", "orderMessagesSend", { id: "123" }],
+    ["PUT", "/api/operations/orders/123/status", "orderStatusUpdate", { id: "123" }],
+    ["PATCH", "/api/orders/123", "compactOrderPatch", { id: "123" }],
+    ["GET", "/api/operations/technician/orders", "technicianOrders", {}],
+    ["PUT", "/api/operations/technicians/7/status", "technicianAvailabilityUpdate", { id: "7" }],
+    ["GET", "/api/operations/order-photos/photo-12/view", "orderPhotoView", { id: "photo-12" }],
+    ["GET", "/api/notifications", "notificationsList", {}],
+    ["POST", "/api/notifications/fcm-token", "fcmTokenRegister", {}],
+    ["PUT", "/api/notifications/88/read", "notificationRead", { id: "88" }],
+    ["GET", "/api/admin/audit-logs", "adminAuditLogs", {}],
+    ["GET", "/api/admin/order-sources/zamil/diagnostics", "adminOrderSourceDiagnostics", { id: "zamil" }],
+    ["POST", "/api/admin/order-sources/zamil/queue/process", "adminOrderSourceQueueProcess", { id: "zamil" }],
+  ];
+
+  for (const [method, path, expectedId, expectedParams] of cases) {
+    it(`${method} ${path} -> ${expectedId}`, () => {
+      assert.deepEqual(matchRoute(path, method), { id: expectedId, params: expectedParams });
+    });
+  }
+
+  it("does not match the right path with the wrong method", () => {
+    assert.deepEqual(matchRoute("/api/auth/login", "GET"), { id: "notFound", params: {} });
+  });
+
+  it("does not match the removed direct Zamil chat route", () => {
+    assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "GET"), { id: "notFound", params: {} });
+    assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "POST"), { id: "notFound", params: {} });
+  });
+});

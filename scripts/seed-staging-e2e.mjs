@@ -1,0 +1,196 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { createClient } from '@supabase/supabase-js';
+import { hashPassword } from '../edge-api/src/services/authService.js';
+
+export const STAGING_PROJECT_REF = 'dfxmvsydcjabmlkzmsru';
+export const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
+const confirmationFlag = '--confirm-staging';
+
+function loadLocalEnvFiles() {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  for (const filename of ['.env.e2e', '.env.e2e.seed']) {
+    const target = path.join(root, filename);
+    if (fs.existsSync(target)) process.loadEnvFile(target);
+  }
+}
+
+export function assertStagingTarget(urlValue) {
+  const target = new URL(String(urlValue || ''));
+  if (target.origin !== STAGING_SUPABASE_URL || target.pathname !== '/') {
+    throw new Error(`Seed safety gate rejected ${target.origin}. Expected ${STAGING_SUPABASE_URL}.`);
+  }
+  return target.origin;
+}
+
+function normalizeEmail(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+export function buildSeedAccounts(env = process.env) {
+  const sharedPassword = String(env.E2E_STAGING_PASSWORD || env.E2E_PASSWORD || '');
+  const definitions = [
+    {
+      key: 'admin',
+      name: '[E2E] Staging Admin',
+      email: normalizeEmail(
+        env.E2E_ADMIN_EMAIL ||
+          env.E2E_STAGING_EMAIL ||
+          env.E2E_EMAIL ||
+          'e2e.admin@staging.kumeelalnahab.com',
+      ),
+      password: String(env.E2E_ADMIN_PASSWORD || sharedPassword),
+      role: 'admin',
+      workspaceRoles: ['admin'],
+    },
+    {
+      key: 'technician',
+      name: '[E2E] Staging Technician',
+      email: normalizeEmail(env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.kumeelalnahab.com'),
+      password: String(env.E2E_TECHNICIAN_PASSWORD || sharedPassword),
+      role: 'technician',
+      workspaceRoles: ['technician'],
+      technician: {
+        name: '[E2E] Staging Technician',
+        phone: '0500000001',
+        zone: 'E2E-STAGING',
+        coverage_json: [],
+        status: 'available',
+        notes: 'Managed by scripts/seed-staging-e2e.mjs',
+        excel_technician_code: 'E2E-TECH',
+        team_role: 'member',
+      },
+    },
+    {
+      key: 'customer',
+      name: '[E2E] Staging Customer',
+      email: normalizeEmail(env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com'),
+      password: String(env.E2E_CUSTOMER_PASSWORD || sharedPassword),
+      role: 'customer',
+      workspaceRoles: ['customer'],
+    },
+  ];
+
+  const emailSet = new Set();
+  for (const account of definitions) {
+    if (!account.email || !account.email.includes('@')) {
+      throw new Error(`A valid ${account.key} E2E email is required.`);
+    }
+    if (account.password.length < 8) {
+      throw new Error(`The ${account.key} E2E password must contain at least 8 characters.`);
+    }
+    if (emailSet.has(account.email)) {
+      throw new Error('E2E account emails must be distinct.');
+    }
+    emailSet.add(account.email);
+  }
+  return definitions;
+}
+
+function validateSecretKey(key) {
+  const value = String(key || '').trim();
+  if (!value || value.startsWith('sb_publishable_')) {
+    throw new Error('SUPABASE_STAGING_SECRET_KEY (or legacy service-role key) is required.');
+  }
+
+  if (value.split('.').length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString('utf8'));
+      if (payload.ref && payload.ref !== STAGING_PROJECT_REF) {
+        throw new Error(`Service-role JWT belongs to ${payload.ref}, not Staging.`);
+      }
+      if (payload.role && payload.role !== 'service_role') {
+        throw new Error(`Expected a service_role JWT, received ${payload.role}.`);
+      }
+    } catch (error) {
+      if (/belongs to|Expected a service_role/.test(String(error?.message || ''))) throw error;
+    }
+  }
+  return value;
+}
+
+function failOn(error, operation) {
+  if (error) throw new Error(`${operation}: ${error.message}`);
+}
+
+async function upsertAccount(client, account) {
+  const passwordHash = await hashPassword(account.password, account.email);
+  const { data: user, error: userError } = await client
+    .from('users')
+    .upsert(
+      {
+        name: account.name,
+        email: account.email,
+        password_hash: passwordHash,
+        role: account.role,
+        status: 'active',
+      },
+      { onConflict: 'email' },
+    )
+    .select('id,email,role,status')
+    .single();
+  failOn(userError, `upsert ${account.key} user`);
+
+  const { error: deleteRolesError } = await client
+    .from('user_workspace_roles')
+    .delete()
+    .eq('user_id', user.id);
+  failOn(deleteRolesError, `reset ${account.key} workspace roles`);
+
+  const { error: rolesError } = await client
+    .from('user_workspace_roles')
+    .insert(account.workspaceRoles.map((role) => ({ user_id: user.id, role })));
+  failOn(rolesError, `insert ${account.key} workspace roles`);
+
+  if (account.technician) {
+    let { error: technicianError } = await client
+      .from('technicians')
+      .upsert({ user_id: user.id, ...account.technician }, { onConflict: 'user_id' });
+
+    if (technicianError && /team_role|schema cache/i.test(technicianError.message)) {
+      const { team_role: _teamRole, ...legacyTechnician } = account.technician;
+      ({ error: technicianError } = await client
+        .from('technicians')
+        .upsert({ user_id: user.id, ...legacyTechnician }, { onConflict: 'user_id' }));
+    }
+    failOn(technicianError, 'upsert E2E technician profile');
+  }
+
+  return { key: account.key, id: String(user.id), role: user.role, status: user.status };
+}
+
+export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
+  const url = assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
+  const accounts = buildSeedAccounts(env);
+  if (dryRun) {
+    return { ok: true, dryRun: true, projectRef: STAGING_PROJECT_REF, accounts: accounts.map(({ key, role }) => ({ key, role })) };
+  }
+
+  const secretKey = validateSecretKey(env.SUPABASE_STAGING_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY);
+  const client = createClient(url, secretKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+
+  const seeded = [];
+  for (const account of accounts) seeded.push(await upsertAccount(client, account));
+  return { ok: true, dryRun: false, projectRef: STAGING_PROJECT_REF, accounts: seeded };
+}
+
+async function main() {
+  loadLocalEnvFiles();
+  const dryRun = process.argv.includes('--dry-run');
+  if (!process.argv.includes(confirmationFlag)) {
+    throw new Error(`Refusing to seed without ${confirmationFlag}.`);
+  }
+  const result = await seedStagingE2E({ dryRun });
+  console.log(JSON.stringify(result, null, 2));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(JSON.stringify({ ok: false, error: String(error?.message || error) }));
+    process.exit(1);
+  });
+}

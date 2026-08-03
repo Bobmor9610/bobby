@@ -1,0 +1,163 @@
+# Tarkeeb Pro Operations Runbook
+
+## Daily Health Check
+
+Run this from the project root:
+
+```bash
+npm run ops:health
+```
+
+The command checks:
+
+- public API health
+- Supabase connectivity and key table counts
+- Zamil sync health from `/api/admin/order-sources`
+- internal monitoring counters from `/api/admin/monitoring/summary`
+- VPS `tarkeeb-zamil-runner.service`
+
+Expected result:
+
+```json
+{ "ok": true }
+```
+
+If `zamil_sync_health` is `failed` or `stale`, open `/admin/settings`, keep the default Connections tab, then use the Zamil retry/sync button. If the same failure repeats, inspect the VPS logs.
+
+If `monitoring` fails, inspect the returned `countersToday` and `lastCriticalIncident`. The check fails when today's internal monitoring has critical API, Supabase, or Zamil incidents.
+
+The Worker stores lightweight monitoring events in KV for:
+
+- HTTP 500 responses
+- Supabase/Postgres-like failures
+- technician/customer photo upload failures
+- Zamil sync failures
+- WhatsApp request failures
+- push notification failures
+- login failures
+- rate limit events
+
+Every Worker response includes `X-Request-ID` and `Server-Timing`. Preserve the
+request ID when reporting an incident so the HTTP completion log,
+`auto_assignment_completed`, and any `assignment_push_delivered` or
+`assignment_push_failed` Queue event can be correlated without extra database
+reads. Automatic-assignment logs include duration plus scanned, assigned,
+review, failed, skipped, queued-push, and remaining-candidate counts.
+
+Before a Staging reliability run, execute:
+
+```bash
+npm run ops:staging-gate
+npm run ops:staging-gate:remote
+npm run ops:assignment-gate
+```
+
+The assignment gate defaults to local Supabase and refuses a remote database
+unless it is explicitly declared as Staging with an exact expected hostname.
+It also rejects the production Supabase project reference found in the Worker
+configuration.
+
+## Supabase Backup
+
+Create a timestamped backup outside git:
+
+```bash
+npm run ops:backup
+```
+
+Default output:
+
+```text
+backups/supabase/supabase-<timestamp>.dump
+```
+
+The `backups/` folder is ignored by git. Keep a copy outside this workstation as well.
+
+Restore command shape:
+
+```bash
+pg_restore --clean --if-exists --no-owner --no-privileges --dbname "$DATABASE_URL" backups/supabase/<file>.dump
+```
+
+Do not restore into production until you have verified the target database URL.
+
+## VPS Runner
+
+Current VPS:
+
+```bash
+ssh root@187.127.225.41
+```
+
+Service:
+
+```bash
+systemctl status tarkeeb-zamil-runner.service --no-pager
+journalctl -u tarkeeb-zamil-runner.service -n 120 --no-pager
+systemctl restart tarkeeb-zamil-runner.service
+```
+
+Secrets are loaded from:
+
+```text
+/etc/tarkeeb-zamil-runner.env
+```
+
+Do not commit VPS credentials or generated tokens to git.
+
+## Zamil Sync Operating Model
+
+- Full sync is rare and heavy.
+- Smart sync is the normal operating mode.
+- Smart sync covers recent created orders, active Zamil statuses, and near task dates.
+- The Worker queues sync intent.
+- The VPS fetches Zamil and creates import jobs.
+- The VPS processes import chunks directly against Supabase.
+- The admin settings page shows health, last success, last failure, recent runs, and import progress.
+
+## Incident Response
+
+1. Run `npm run ops:health`.
+2. If API fails, check Cloudflare Worker deployment and `/api/health`.
+3. If database fails, check Supabase project status and `DATABASE_URL`.
+4. If VPS fails, restart `tarkeeb-zamil-runner.service`.
+5. If Zamil sync fails, check `/admin/settings` and VPS logs.
+6. If monitoring reports `photo_upload_failed`, test a technician photo upload and check Supabase Storage/S3 secrets.
+7. If monitoring reports `whatsapp_failed` or `push_failed`, check provider credentials and recent API responses.
+8. If monitoring reports repeated `login_failed`, check audit logs for source IP and account target.
+9. If imports are stuck, inspect `import_jobs` and `import_job_chunks`.
+10. Before manual data repair, run `npm run ops:backup`.
+
+Useful SQL:
+
+```sql
+select id, status, fetched_count, valid_count, message, started_at, finished_at
+from public.sync_runs
+where source_id = 'zamil'
+order by started_at desc
+limit 10;
+
+select id, status, total_rows, processed_rows, imported_count, created_count, updated_count, skipped_count, last_error
+from public.import_jobs
+where file_name like 'zamil-source-sync-%'
+order by created_at desc
+limit 10;
+```
+
+## Release Checklist
+
+Before production deploy:
+
+```bash
+npm --prefix edge-api test
+npm --prefix frontend run build
+npm run ops:health
+```
+
+After deploy:
+
+```bash
+npm run ops:health
+```
+
+Keep the frontend and API version IDs in the work log after each production deploy.

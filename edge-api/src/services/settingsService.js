@@ -1,0 +1,373 @@
+import { getDatabase } from "../db/index.js";
+
+export const DEFAULT_ASSIGNMENT_PRIORITY_ORDER = Object.freeze([
+  "selected_city",
+  "area_availability",
+  "smart_coverage",
+  "remaining_capacity",
+  "lowest_load",
+  "technician_availability",
+]);
+
+export async function readFooterSettings(env, database = getDatabase(env)) {
+  const row = await database.settings.getFooterSettingsRow();
+
+  if (!row) {
+    return getDefaultFooterSettings();
+  }
+
+  const settings = mapFooterSettings(row);
+  return isLegacyFooterSettings(settings) ? getDefaultFooterSettings() : settings;
+}
+
+export async function readHomeSettings(env, database = getDatabase(env)) {
+  const row = await database.settings.getHomeSettingsRow();
+
+  if (!row) {
+    return getDefaultHomeSettings();
+  }
+
+  const defaults = getDefaultHomeSettings();
+  const payload = parseHomeSettingsPayload(row.stats_json);
+  const isModern =
+    Number(payload.contentVersion || 0) >= 2 ||
+    payload.aboutTitle ||
+    payload.aboutText ||
+    Array.isArray(payload.services) ||
+    Array.isArray(payload.heroHighlights);
+
+  if (!isModern) {
+    return defaults;
+  }
+
+  return {
+    ...defaults,
+    heroKicker: String(row.hero_kicker || defaults.heroKicker),
+    heroTitle: String(row.hero_title || defaults.heroTitle),
+    heroSubtitle: String(row.hero_subtitle || defaults.heroSubtitle),
+    primaryButtonText: String(row.primary_button_text || defaults.primaryButtonText),
+    primaryButtonUrl: String(row.primary_button_url || defaults.primaryButtonUrl),
+    secondaryButtonText: String(row.secondary_button_text || defaults.secondaryButtonText),
+    secondaryButtonUrl: String(row.secondary_button_url || defaults.secondaryButtonUrl),
+    heroNote: String(payload.heroNote || defaults.heroNote),
+    heroHighlights: normalizeStoredHomeStringList(payload.heroHighlights, defaults.heroHighlights),
+    stats: normalizeStoredHomeStats(payload.stats, defaults.stats),
+    aboutTitle: String(payload.aboutTitle || defaults.aboutTitle),
+    aboutText: String(payload.aboutText || defaults.aboutText),
+    servicesTitle: String(payload.servicesTitle || defaults.servicesTitle),
+    services: normalizeStoredHomeStringList(payload.services, defaults.services),
+    featuresTitle: String(payload.featuresTitle || defaults.featuresTitle),
+    features: normalizeStoredHomeStringList(payload.features, defaults.features),
+    galleryTitle: String(payload.galleryTitle || defaults.galleryTitle),
+    galleryImages: normalizeStoredHomeGalleryImages(payload.galleryImages, defaults.galleryImages),
+    testimonialsTitle: String(payload.testimonialsTitle || defaults.testimonialsTitle),
+    testimonials: normalizeStoredHomeStringList(payload.testimonials, defaults.testimonials),
+    contactTitle: String(payload.contactTitle || defaults.contactTitle),
+    phone: String(payload.phone || defaults.phone),
+    whatsappNumber: String(payload.whatsappNumber || payload.phone || defaults.whatsappNumber),
+    coverageText: String(payload.coverageText || defaults.coverageText),
+    hoursText: String(payload.hoursText || defaults.hoursText),
+    contentVersion: 3,
+  };
+}
+
+export function getDefaultAssignmentSettings() {
+  return {
+    enabled: false,
+    executionMode: "manual",
+    automationIntervalMinutes: 15,
+    runOnNewOrders: true,
+    mode: "excel_code",
+    dateRange: "today_tomorrow",
+    smartCoverageEnabled: true,
+    respectAreaAvailability: true,
+    respectTeamAvailability: true,
+    respectDailyCapacity: true,
+    allowOverCapacityFallback: false,
+    reviewUncertainMatches: true,
+    strictness: "balanced",
+    priorityOrder: [...DEFAULT_ASSIGNMENT_PRIORITY_ORDER],
+    lastAutomaticRunAt: "",
+    lastAutomaticRunStatus: "never",
+    lastAutomaticRunError: "",
+    lastAutomaticRunSummary: null,
+    updatedAt: "",
+  };
+}
+
+export function normalizeAssignmentSettings(value = {}) {
+  const defaults = getDefaultAssignmentSettings();
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const allowedModes = new Set(["excel_code", "excel_then_coverage", "coverage_only"]);
+  const allowedExecutionModes = new Set(["manual", "vps_automatic"]);
+  const allowedDateRanges = new Set(["today", "today_tomorrow", "custom"]);
+  const allowedStrictness = new Set(["conservative", "balanced", "aggressive"]);
+  const allowedRunStatuses = new Set(["never", "running", "success", "partial", "failed", "skipped"]);
+  const allowedPriorities = new Set(defaults.priorityOrder);
+  const requestedPriorityOrder = Array.isArray(source.priorityOrder)
+    ? source.priorityOrder.map((item) => String(item || "").trim()).filter((item) => allowedPriorities.has(item))
+    : defaults.priorityOrder;
+  const priorityOrder = [
+    ...requestedPriorityOrder,
+    ...defaults.priorityOrder.filter((item) => !requestedPriorityOrder.includes(item)),
+  ];
+
+  return {
+    ...defaults,
+    enabled: Boolean(source.enabled),
+    executionMode: allowedExecutionModes.has(String(source.executionMode || "").trim())
+      ? String(source.executionMode).trim()
+      : defaults.executionMode,
+    automationIntervalMinutes: normalizeAutomationIntervalMinutes(source.automationIntervalMinutes),
+    runOnNewOrders: source.runOnNewOrders === undefined ? defaults.runOnNewOrders : Boolean(source.runOnNewOrders),
+    mode: allowedModes.has(String(source.mode || "").trim()) ? String(source.mode).trim() : defaults.mode,
+    dateRange: allowedDateRanges.has(String(source.dateRange || "").trim()) ? String(source.dateRange).trim() : defaults.dateRange,
+    smartCoverageEnabled: source.smartCoverageEnabled === undefined
+      ? defaults.smartCoverageEnabled
+      : Boolean(source.smartCoverageEnabled),
+    respectAreaAvailability: source.respectAreaAvailability === undefined ? defaults.respectAreaAvailability : Boolean(source.respectAreaAvailability),
+    respectTeamAvailability: source.respectTeamAvailability === undefined ? defaults.respectTeamAvailability : Boolean(source.respectTeamAvailability),
+    respectDailyCapacity: source.respectDailyCapacity === undefined ? defaults.respectDailyCapacity : Boolean(source.respectDailyCapacity),
+    allowOverCapacityFallback: Boolean(source.allowOverCapacityFallback),
+    reviewUncertainMatches: source.reviewUncertainMatches === undefined ? defaults.reviewUncertainMatches : Boolean(source.reviewUncertainMatches),
+    strictness: allowedStrictness.has(String(source.strictness || "").trim()) ? String(source.strictness).trim() : defaults.strictness,
+    priorityOrder,
+    lastAutomaticRunAt: String(source.lastAutomaticRunAt || ""),
+    lastAutomaticRunStatus: allowedRunStatuses.has(String(source.lastAutomaticRunStatus || "").trim())
+      ? String(source.lastAutomaticRunStatus).trim()
+      : defaults.lastAutomaticRunStatus,
+    lastAutomaticRunError: String(source.lastAutomaticRunError || "").slice(0, 500),
+    lastAutomaticRunSummary: normalizeAutomaticRunSummary(source.lastAutomaticRunSummary),
+    updatedAt: String(source.updatedAt || ""),
+  };
+}
+
+export function getVpsAutomaticAssignmentDueState(settings = {}, now = new Date()) {
+  const normalized = normalizeAssignmentSettings(settings);
+  if (!normalized.enabled) {
+    return { due: false, reason: "disabled", nextRunAt: "" };
+  }
+  if (normalized.executionMode !== "vps_automatic") {
+    return { due: false, reason: "manual_mode", nextRunAt: "" };
+  }
+
+  const lastRunAtMs = Date.parse(normalized.lastAutomaticRunAt || "");
+  if (!Number.isFinite(lastRunAtMs)) {
+    return { due: true, reason: "first_run", nextRunAt: now.toISOString() };
+  }
+
+  if (normalized.lastAutomaticRunStatus === "running" && now.getTime() < lastRunAtMs + 10 * 60_000) {
+    return { due: false, reason: "run_in_progress", nextRunAt: new Date(lastRunAtMs + 10 * 60_000).toISOString() };
+  }
+
+  const intervalMs = normalized.automationIntervalMinutes * 60_000;
+  const nextRunAtMs = lastRunAtMs + intervalMs;
+  return {
+    due: now.getTime() >= nextRunAtMs,
+    reason: now.getTime() >= nextRunAtMs ? "interval_elapsed" : "waiting_interval",
+    nextRunAt: new Date(nextRunAtMs).toISOString(),
+  };
+}
+
+export async function readAssignmentSettings(env, database = getDatabase(env)) {
+  try {
+    const row = await database.settings.getAssignmentSettingsRow();
+    if (!row) {
+      return getDefaultAssignmentSettings();
+    }
+    const parsed = parseJsonObject(row.settings_json);
+    return normalizeAssignmentSettings({ ...parsed, updatedAt: row.updated_at || parsed.updatedAt || "" });
+  } catch (error) {
+    const message = String(error?.message || error || "").toLowerCase();
+    if (message.includes("no such table") || message.includes("assignment_settings")) {
+      return getDefaultAssignmentSettings();
+    }
+    throw error;
+  }
+}
+
+export async function writeAssignmentSettings(env, settings = {}, database = getDatabase(env)) {
+  const normalized = normalizeAssignmentSettings({
+    ...settings,
+    updatedAt: new Date().toISOString(),
+  });
+  await database.settings.upsertAssignmentSettingsRow({ settingsJson: JSON.stringify(normalized) });
+  return readAssignmentSettings(env, database);
+}
+
+function normalizeAutomationIntervalMinutes(value) {
+  const parsed = Math.round(Number(value));
+  if (!Number.isFinite(parsed)) {
+    return 15;
+  }
+  return Math.max(5, Math.min(120, parsed));
+}
+
+function normalizeAutomaticRunSummary(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return {
+    scannedCount: Math.max(0, Number(value.scannedCount || 0)),
+    assignedCount: Math.max(0, Number(value.assignedCount || 0)),
+    reviewCount: Math.max(0, Number(value.reviewCount || 0)),
+    unassignedCount: Math.max(0, Number(value.unassignedCount || 0)),
+    failedCount: Math.max(0, Number(value.failedCount || 0)),
+    dateFrom: String(value.dateFrom || "").slice(0, 10),
+    dateTo: String(value.dateTo || "").slice(0, 10),
+  };
+}
+
+function mapFooterSettings(row) {
+  return {
+    aboutText: row.about_text,
+    usefulLinks: parseJsonArray(row.useful_links_json),
+    customerServiceLinks: parseJsonArray(row.customer_service_links_json),
+    socialLinks: parseJsonArray(row.social_links_json),
+    copyrightText: row.copyright_text,
+  };
+}
+
+function getDefaultFooterSettings() {
+  return {
+    aboutText:
+      "خدمة عملاء احترافية لتنظيم التواصل والمتابعة والتحكم في البرامج المربوطة بهدوء ووضوح.",
+    usefulLinks: [
+      { label: "Home", url: "/" },
+      { label: "Login", url: "/login" },
+    ],
+    customerServiceLinks: [
+      { label: "Support", url: "tel:0558232644" },
+      { label: "WhatsApp", url: "https://wa.me/966558232644" },
+      { label: "Call us", url: "tel:0558232644" },
+    ],
+    socialLinks: [{ platform: "whatsapp", url: "https://wa.me/966558232644" }],
+    copyrightText: "© 2026 Professional Customer Care",
+  };
+}
+
+function isLegacyFooterSettings(settings) {
+  return /internal|داخلية|الداخلية/i.test(String(settings?.aboutText || ""));
+}
+
+export function getDefaultHomeSettings() {
+  return {
+    contentVersion: 2,
+    heroKicker: "خدمة عملاء احترافية",
+    heroTitle: "خدمة عملاء احترافية تنمو مع كل تجربة",
+    heroSubtitle: "Live Learn Grow | Dream Plan Do | Progress over perfection",
+    heroNote:
+      "نحوّل المتابعة اليومية إلى تجربة هادئة وواضحة: نفهم احتياج العميل، نرتب الأولويات، وننفذ الخطوة التالية بثقة.",
+    primaryButtonText: "ابدأ التواصل",
+    primaryButtonUrl: "#contact",
+    secondaryButtonText: "تواصل عبر واتساب",
+    secondaryButtonUrl: "https://wa.me/966558232644",
+    heroHighlights: ["Live Learn Grow", "Dream Plan Do", "Progress over perfection"],
+    stats: [
+      { value: "Live", label: "حضور يومي قريب من العميل" },
+      { value: "Learn", label: "تعلم مستمر من كل محادثة" },
+      { value: "Grow", label: "تحسين واضح في التجربة" },
+    ],
+    aboutTitle: "من نحن",
+    aboutText:
+      "نحن مساحة خدمة عملاء احترافية تجمع الهدوء، التنظيم، والمتابعة الدقيقة. هدفنا أن يشعر العميل أن طلبه مفهوم، وأن الفريق يعرف الخطوة التالية دون ارتباك.",
+    servicesTitle: "ما نقدمه",
+    services: [
+      "استقبال وتنظيم طلبات العملاء",
+      "متابعة الحالات من البداية إلى الإغلاق",
+      "توحيد التواصل بين الإدارة ومدير العمليات",
+      "إدارة البرامج والأجهزة المربوطة",
+      "تقارير واضحة للتقدم اليومي",
+      "تحسين مستمر للتجربة",
+    ],
+    featuresTitle: "منهجيتنا",
+    features: ["Live • Learn • Grow", "Dream • Plan • Do", "Progress over perfection", "وضوح في المتابعة", "تحكم موحد"],
+    galleryTitle: "هوية ملهمة للعمل الهادئ",
+    galleryImages: [],
+    testimonialsTitle: "رسائلنا",
+    testimonials: ["كل محادثة فرصة للتعلم والنمو.", "التقدم المستمر أهم من انتظار الكمال."],
+    contactTitle: "تواصل معنا",
+    phone: "0558232644",
+    whatsappNumber: "0558232644",
+    coverageText: "خدمة رقمية وتنظيم تشغيلي",
+    hoursText: "متابعة مرنة حسب احتياج العمل",
+  };
+}
+
+const LEGACY_HOME_GALLERY_IMAGE_URLS = new Set([
+  "/home-gallery-1.jpg",
+  "/home-gallery-2.png",
+  "/home-gallery-2.webp",
+  "/home-gallery-3.jpg",
+]);
+
+export function isLegacyHomeGalleryImageUrl(value) {
+  return LEGACY_HOME_GALLERY_IMAGE_URLS.has(String(value || "").trim());
+}
+
+function parseHomeSettingsPayload(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value;
+  }
+
+  try {
+    const parsed = value ? JSON.parse(value) : null;
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+      return {};
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function parseJsonObject(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value;
+  }
+
+  try {
+    const parsed = value ? JSON.parse(value) : null;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeStoredHomeStringList(value, fallback = []) {
+  const items = (Array.isArray(value) ? value : []).map((entry) => String(entry || "").trim()).filter(Boolean);
+  return items.length ? items : fallback;
+}
+
+function normalizeStoredHomeStats(value, fallback = []) {
+  const items = (Array.isArray(value) ? value : [])
+    .map((entry) => ({
+      value: String(entry?.value || "").trim(),
+      label: String(entry?.label || "").trim(),
+    }))
+    .filter((entry) => entry.value && entry.label);
+  return items.length ? items : fallback;
+}
+
+function normalizeStoredHomeGalleryImages(value) {
+  return (Array.isArray(value) ? value : [])
+    .map((entry) => ({
+      title: String(entry?.title || "").trim(),
+      caption: String(entry?.caption || "").trim(),
+      imageUrl: String(entry?.imageUrl || "").trim(),
+    }))
+    .filter((entry) => entry.imageUrl && !LEGACY_HOME_GALLERY_IMAGE_URLS.has(entry.imageUrl));
+}
+
+function parseJsonArray(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}

@@ -1,0 +1,75 @@
+name = "tarkeeb-pro-frontend"
+account_id = "507f6fe5b3957bfe68fcc7f91534c3c3"
+main = "cloudflare/worker.js"
+compatibility_date = "2026-07-01"
+workers_dev = true
+preview_urls = true
+
+routes = [
+  { pattern = "kumeelalnahab.com", custom_domain = true },
+  { pattern = "www.kumeelalnahab.com", custom_domain = true },
+]
+
+[assets]
+binding = "ASSETS"
+directory = "./build"
+run_worker_first = true
+html_handling = "none"
+
+[[services]]
+binding = "EDGE_API"
+service = "tarkeeb-pro-edge-api"
+
+# Frontend-specific security
+[vars]
+API_ORIGIN = "https://edge-api.internal"
+API_FALLBACK_ORIGIN = "https://api.kumeelalnahab.com"
+EXCEL_UPLOAD_ORIGIN = ""
+ENABLE_SECURITY_HEADERS = "true"
+ENABLE_RATE_LIMITING = "true"
+CACHE_CONTROL_HTML = "public, max-age=300"
+CACHE_CONTROL_STATIC = "public, max-age=31536000, immutable"
+
+# Staging is an isolated frontend and may only call the Staging API Worker.
+[env.staging]
+name = "tarkeeb-pro-frontend-staging"
+workers_dev = true
+preview_urls = true
+routes = [{ pattern = "staging.kumeelalnahab.com", custom_domain = true }]
+
+[env.staging.assets]
+binding = "ASSETS"
+directory = "./build"
+run_worker_first = true
+html_handling = "none"
+
+[[env.staging.services]]
+binding = "EDGE_API"
+service = "tarkeeb-pro-edge-api-staging"
+
+[env.staging.vars]
+API_ORIGIN = "https://edge-api-staging.internal"
+API_FALLBACK_ORIGIN = "https://api-staging.kumeelalnahab.com"
+EXCEL_UPLOAD_ORIGIN = "https://api-staging.kumeelalnahab.com"
+ENABLE_SECURITY_HEADERS = "true"
+ENABLE_RATE_LIMITING = "true"
+CACHE_CONTROL_HTML = "private, no-store, no-cache, must-revalidate"
+CACHE_CONTROL_STATIC = "public, max-age=31536000, immutable"
+
+[env.staging.secrets]
+required = ["INTERNAL_PROXY_SECRET"]
+
+[env.staging.observability]
+enabled = true
+head_sampling_rate = 1
+
+[env.staging.observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true

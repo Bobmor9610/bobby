@@ -1,0 +1,116 @@
+# Database Design and Operations
+
+Last reviewed: 2026-08-03
+
+## Authority and Environments
+
+Supabase Postgres is the operational database. Ordered schema history lives in `supabase/migrations/`; `edge-api/migrations/` is legacy D1 history and must not be treated as the production migration source.
+
+| Environment | Supabase ref | Purpose |
+|---|---|---|
+| Production | `ebpdlfweiojtqwrragzc` | Live operational data |
+| Staging | `dfxmvsydcjabmlkzmsru` | Persistent preview branch `staging`; isolated migration, smoke, and load validation |
+
+The repository should remain linked to Staging during Staging work. Always verify the linked ref before a remote command.
+
+## Domain Tables
+
+### Identity and access
+
+- `users`: application identities, password hashes, state, and session version.
+- `user_workspace_roles`: many-to-many workspace roles.
+- `audit_logs`: security and operational audit trail.
+
+### Catalog and customer ordering
+
+- `products`, `bookings`.
+- `footer_settings`, `home_settings`.
+
+### Service-order operations
+
+- `service_orders`: primary operational aggregate.
+- `service_order_photos`, `service_order_archives`, `order_messages`.
+- `technicians`, `service_time_standards`, `internal_area_clusters`.
+- `assignment_settings`, `operations_day_snapshots`.
+- `notifications`, `push_subscriptions`, `fcm_device_tokens`.
+
+### Import and provider integration
+
+- `import_jobs`, `import_job_chunks`, `import_previews`.
+- `zamil_orders`, `order_source_connections`.
+- `sync_runs`, `sync_run_items`, `source_raw_orders`.
+- `whatsapp_messages`.
+
+### Application and license control
+
+- `desktop_license_apps`, `desktop_license_devices`.
+- `app_runtime_flags`, `kumeeltech_app_control`, `kumeeltech_app_devices`.
+- `technician_app_audit_events`, `technician_app_sync_queue`.
+
+## Database Functions
+
+- `operations_summary()`: bounded dashboard summary read.
+- `apply_auto_assignment_batch(...)`: transactional assignment batch.
+- `execute_compat(text)`: restricted compatibility bridge for legacy SQL-shaped code; callable only by the backend role.
+- `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
+
+Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
+
+## Access Model
+
+- Public-schema tables have RLS enabled.
+- Direct browser table access is not part of the current application flow.
+- The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
+- If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
+- Storage buckets have their own policies and are separate from table RLS.
+
+## Migration Workflow
+
+1. Confirm the target ref.
+2. Create a descriptive migration using the Supabase CLI.
+3. Apply/test locally where practical.
+4. Run a Staging dry-run.
+5. Push to Staging only.
+6. Verify local/remote migration parity.
+7. Run security and performance advisors.
+8. Exercise the affected API path against Staging.
+9. Request separate approval before any production migration.
+
+Never edit an already-applied migration to change deployed history. Add a forward migration instead.
+
+## Data Design Rules
+
+- Use foreign keys for lifecycle ownership and document delete behavior.
+- Use `timestamptz` for instants and `date` for business calendar dates.
+- Use `jsonb` only when the value is structurally variable; promote frequently queried attributes to typed columns.
+- Store normalized provider identifiers separately from provider payloads.
+- Preserve idempotency keys/external IDs for imports and webhooks.
+- Index foreign keys and measured filter/sort patterns; verify with query plans under representative volume.
+- Do not store plaintext passwords, API tokens, OTPs, or provider secrets.
+
+## Concurrency and Background Work
+
+- Multi-row assignment changes use the transactional batch RPC.
+- Import workers claim bounded chunks and record retries.
+- Queue delivery is at-least-once in practice; database effects must be idempotent.
+- Uniqueness constraints, guarded updates, and transactional RPCs are preferred over process-local locks.
+
+## Storage
+
+Staging has an isolated `rentit-files-staging` Supabase Storage bucket and an isolated Cloudflare R2 bucket with the same environment suffix. The active Staging object path uses the Worker-native `FILES_BUCKET` R2 binding; Supabase Storage S3 credentials are not reused or substituted with R2 credentials. Production objects must never be referenced by Staging configuration.
+
+Public object URLs are allowed only for content intentionally classified as public. Sensitive customer or technician evidence should use private objects and signed/proxied access.
+
+## Verification Commands
+
+Supabase CLI changes over time; confirm flags with `--help`. Typical Staging checks are:
+
+```bash
+npx supabase projects list -o json
+npx supabase migration list --linked
+npx supabase db push --linked --dry-run --yes
+npx supabase db advisors --linked --type security --level warn
+npx supabase db advisors --linked --type performance --level warn
+```
+
+The repository contains production database credentials in local ignored files. Never print these files. Rotate any credential that has appeared in logs or chat.

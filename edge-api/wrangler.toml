@@ -1,0 +1,217 @@
+name = "tarkeeb-pro-edge-api"
+account_id = "507f6fe5b3957bfe68fcc7f91534c3c3"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = true
+
+routes = [
+  { pattern = "api.kumeelalnahab.com", custom_domain = true },
+]
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# CORS & Security Headers configured in code
+[vars]
+CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://kumeelalnahab.com,https://www.kumeelalnahab.com,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
+WEB_PUSH_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo"
+WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
+DB_PROVIDER = "supabase"
+SUPABASE_API_MODE = "production"
+SUPABASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co"
+SUPABASE_JWKS_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_SCHEMA = "public"
+SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
+# SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are Worker secrets. Do not put them in this file.
+WHATSAPP_GRAPH_VERSION = "v25.0"
+WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
+WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
+WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work"
+APP_ENABLED = "true"
+CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
+CLOUDFLARE_R2_BUCKET = "rentit-files"
+SUPABASE_STORAGE_S3_ENDPOINT = "https://ebpdlfweiojtqwrragzc.storage.supabase.co/storage/v1/s3"
+SUPABASE_STORAGE_S3_REGION = "ap-northeast-1"
+SUPABASE_STORAGE_S3_BUCKET = "rentit-files"
+SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/storage/v1/object/public"
+
+# Fallback limits for local development if Cloudflare bindings are unavailable.
+RATE_LIMIT_AUTH = "10"
+RATE_LIMIT_API = "100"
+RATE_LIMIT_EXCEL = "5"
+RATE_LIMIT_TECHNICIAN = "90"
+
+# Security Headers
+STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains; preload"
+CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:"
+X_FRAME_OPTIONS = "DENY"
+X_CONTENT_TYPE_OPTIONS = "nosniff"
+X_XSS_PROTECTION = "1; mode=block"
+REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+[secrets]
+required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "CLOUDFLARE_R2_TOKEN", "SUPABASE_STORAGE_S3_ACCESS_KEY_ID", "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY", "FIREBASE_SERVICE_ACCOUNT_JSON"]
+
+[[kv_namespaces]]
+binding = "LICENSE_KV"
+id = "8711e7e415f34abba4fd50c91f8a61cf"
+
+# Production rate limiting. Namespace IDs must remain unique in this account.
+[[ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "2026080201"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "2026080202"
+
+  [ratelimits.simple]
+  limit = 100
+  period = 60
+
+[[ratelimits]]
+name = "EXCEL_RATE_LIMITER"
+namespace_id = "2026080203"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[ratelimits]]
+name = "TECHNICIAN_RATE_LIMITER"
+namespace_id = "2026080204"
+
+  [ratelimits.simple]
+  limit = 90
+  period = 60
+
+# No D1 binding is active. Add a new-account DB binding only if a temporary D1 fallback is approved later.
+
+[[queues.producers]]
+binding = "IMPORT_JOBS_QUEUE"
+queue = "tarkeeb-import-jobs"
+
+[[queues.consumers]]
+queue = "tarkeeb-import-jobs"
+max_batch_size = 1
+max_batch_timeout = 5
+
+# Staging is intentionally fail-closed. Its public resource identifiers below
+# point only to isolated staging resources. Keep APP_ENABLED=false until all
+# staging-only secrets, migrations, and readiness checks pass. The dedicated
+# API hostname is separate from Production and remains fail-closed meanwhile.
+[env.staging]
+name = "tarkeeb-pro-edge-api-staging"
+workers_dev = true
+preview_urls = true
+routes = [{ pattern = "api-staging.kumeelalnahab.com", custom_domain = true }]
+
+[env.staging.triggers]
+crons = []
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+NODE_ENV = "production"
+APP_ENABLED = "false"
+DB_PROVIDER = "supabase"
+SUPABASE_API_MODE = "staging"
+SUPABASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co"
+SUPABASE_JWKS_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_SCHEMA = "public"
+SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
+CORS_ALLOWED_ORIGINS = "https://staging.kumeelalnahab.com"
+WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ-fPqVGUywen_3eAbZNbOTfGSvWmwmQ"
+WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
+CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
+CLOUDFLARE_R2_BUCKET = "rentit-files-staging"
+SUPABASE_STORAGE_S3_ENDPOINT = "https://dfxmvsydcjabmlkzmsru.storage.supabase.co/storage/v1/s3"
+SUPABASE_STORAGE_S3_REGION = "ap-northeast-1"
+SUPABASE_STORAGE_S3_BUCKET = "rentit-files-staging"
+SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/storage/v1/object/public"
+WHATSAPP_GRAPH_VERSION = "v25.0"
+WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
+WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
+WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work staging"
+RATE_LIMIT_AUTH = "10"
+RATE_LIMIT_API = "100"
+RATE_LIMIT_EXCEL = "5"
+RATE_LIMIT_TECHNICIAN = "90"
+STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains; preload"
+CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:"
+X_FRAME_OPTIONS = "DENY"
+X_CONTENT_TYPE_OPTIONS = "nosniff"
+X_XSS_PROTECTION = "1; mode=block"
+REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+[env.staging.secrets]
+required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "WEB_PUSH_PRIVATE_KEY", "WHATSAPP_VERIFY_TOKEN", "FIREBASE_SERVICE_ACCOUNT_JSON"]
+
+[[env.staging.kv_namespaces]]
+binding = "LICENSE_KV"
+id = "e19db89faed34f339201951efd27c0bb"
+
+[[env.staging.r2_buckets]]
+binding = "FILES_BUCKET"
+bucket_name = "rentit-files-staging"
+
+[[env.staging.ratelimits]]
+name = "AUTH_RATE_LIMITER"
+namespace_id = "2026080301"
+
+  [env.staging.ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "API_RATE_LIMITER"
+namespace_id = "2026080302"
+
+  [env.staging.ratelimits.simple]
+  limit = 100
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "EXCEL_RATE_LIMITER"
+namespace_id = "2026080303"
+
+  [env.staging.ratelimits.simple]
+  limit = 5
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "TECHNICIAN_RATE_LIMITER"
+namespace_id = "2026080304"
+
+  [env.staging.ratelimits.simple]
+  limit = 90
+  period = 60
+
+[[env.staging.queues.producers]]
+binding = "IMPORT_JOBS_QUEUE"
+queue = "tarkeeb-import-jobs-staging"
+
+[[env.staging.queues.consumers]]
+queue = "tarkeeb-import-jobs-staging"
+max_batch_size = 1
+max_batch_timeout = 5
+
+[env.staging.observability]
+enabled = true
+head_sampling_rate = 1
+
+[env.staging.observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true

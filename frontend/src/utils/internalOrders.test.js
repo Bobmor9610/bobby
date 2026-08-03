@@ -1,0 +1,62 @@
+import {
+  CLOSED_ORDER_STATUSES,
+  TERMINAL_ORDER_STATUSES,
+  getOrderManagerStatusOptions,
+  isOrderCanceledStatus,
+  isOrderClosedStatus,
+  isOrderTerminalStatus,
+  nextStatusFor,
+  normalizeOrderStatus,
+} from './internalOrders';
+
+describe('order status semantics', () => {
+  it.each([
+    ['canceled', 'canceled'],
+    ['cancelled', 'canceled'],
+    [' CANCELLED ', 'canceled'],
+    ['Completed', 'completed'],
+    [null, ''],
+  ])('normalizes %p to %p', (status, expected) => {
+    expect(normalizeOrderStatus(status)).toBe(expected);
+  });
+
+  it('keeps the canonical closed status list explicit and immutable', () => {
+    expect(CLOSED_ORDER_STATUSES).toEqual(['completed', 'canceled']);
+    expect(Object.isFrozen(CLOSED_ORDER_STATUSES)).toBe(true);
+    expect(isOrderClosedStatus('completed')).toBe(true);
+    expect(isOrderClosedStatus('cancelled')).toBe(true);
+    expect(isOrderClosedStatus('returned')).toBe(false);
+  });
+
+  it('treats return and refund outcomes as terminal without marking them closed', () => {
+    expect(TERMINAL_ORDER_STATUSES).toEqual(['completed', 'canceled', 'returned', 'refunded']);
+    expect(isOrderTerminalStatus('returned')).toBe(true);
+    expect(isOrderTerminalStatus(' Refunded ')).toBe(true);
+    expect(isOrderTerminalStatus('scheduled')).toBe(false);
+  });
+
+  it('recognizes both cancellation spellings', () => {
+    expect(isOrderCanceledStatus('canceled')).toBe(true);
+    expect(isOrderCanceledStatus('cancelled')).toBe(true);
+    expect(isOrderCanceledStatus('completed')).toBe(false);
+  });
+
+  it('advances through the operational workflow in a logical sequence', () => {
+    expect(nextStatusFor('pending')).toBe('scheduled');
+    expect(nextStatusFor('scheduled')).toBe('in_transit');
+    expect(nextStatusFor('in_transit')).toBe('completed');
+    expect(nextStatusFor('completed')).toBeNull();
+  });
+
+  it('offers manager actions that match the current workflow stage', () => {
+    expect(getOrderManagerStatusOptions({ status: 'pending' }).map((action) => action.status)).toEqual(['scheduled', 'canceled']);
+    expect(getOrderManagerStatusOptions({ status: 'scheduled' }).map((action) => action.status)).toEqual(['in_transit', 'completed', 'canceled']);
+    expect(getOrderManagerStatusOptions({ status: 'in_transit' }).map((action) => action.status)).toEqual(['completed', 'canceled']);
+    expect(getOrderManagerStatusOptions({ status: 'completed' })).toEqual([]);
+  });
+
+  it('adds return-request handling when the order carries return metadata', () => {
+    const actions = getOrderManagerStatusOptions({ status: 'pending', hasOpenReturn: true, sourceChannel: 'complaint' }).map((action) => action.status);
+    expect(actions).toEqual(['scheduled', 'return_request', 'canceled']);
+  });
+});
