@@ -1323,8 +1323,17 @@ export const operationsService = {
   getTechnicianOrders: (technicianId) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.getTechnicianOrders(technicianId);
-        const orders = sortOrders((response.data?.orders || []).map(mapRemoteOrder));
+        const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
+          completedLimit: 50,
+          includeCompleted: true,
+          pageSize: 200,
+          status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
+        });
+        const ordersById = new Map();
+        [...(response.data?.orders || []), ...(response.data?.completedOrders || [])]
+          .map(mapRemoteOrder)
+          .forEach((order) => ordersById.set(String(order.id), order));
+        const orders = sortOrders(Array.from(ordersById.values()));
         return {
           data: {
             ...response.data,

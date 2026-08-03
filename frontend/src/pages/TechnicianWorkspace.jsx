@@ -9,6 +9,7 @@ import {
   FiMapPin,
   FiMessageCircle,
   FiPhone,
+  FiShare2,
   FiTool,
 } from 'react-icons/fi';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -50,6 +51,7 @@ import {
   createOrderBoardFilters,
 } from '../utils/orderBoardFilters';
 import { getTechnicianCoverageLabel } from '../utils/technicianCoverage';
+import { shareOrderSummary } from '../utils/orderSharing';
 import operationsCopy from '../constants/operationsWorkspaceCopy';
 
 const regionalCopy = {
@@ -79,6 +81,10 @@ const regionalCopy = {
     tomorrowOrders: 'Tomorrow orders',
     activeOrders: 'Active assigned orders',
     activeOrdersHint: 'Active: {count}',
+    completedOrders: 'Completed orders',
+    completedOrdersHint: 'A separate record of recently completed assigned work.',
+    completedEmpty: 'No completed assigned orders yet.',
+    completedAt: 'Completed at',
     followUpJobs: 'Follow-up jobs',
     followUpHint: 'Unfinished assigned orders that are overdue, suspended, in transit, or waiting for closure.',
     followUpEmpty: 'No follow-up jobs need action right now.',
@@ -182,7 +188,7 @@ const regionalCopy = {
     zamilClosed: 'Closure approved',
     searchLabel: 'Search assigned orders',
     searchPlaceholder: 'Order number or customer mobile',
-    searchHint: 'Searches all assigned active orders.',
+    searchHint: 'Searches all assigned orders, including completed work.',
     searchResults: 'Search results',
     searchClear: 'Clear',
     searchNoResults: 'No assigned order matches this search.',
@@ -204,6 +210,9 @@ const regionalCopy = {
       `Change order ${order} assignment from ${current} to ${next}?`,
     delegateConfirmSubmit: 'Confirm assignment',
     delegateConfirmCancel: 'Review again',
+    shareOrder: 'Share on WhatsApp',
+    shareOpened: 'Order summary opened in WhatsApp.',
+    shareFailed: 'Unable to open WhatsApp sharing.',
   },
   ar: {
     eyebrow: 'مدير الفنيين',
@@ -231,6 +240,10 @@ const regionalCopy = {
     tomorrowOrders: 'طلبات الغد',
     activeOrders: 'إجمالي الطلبات المسندة',
     activeOrdersHint: 'النشطة: {count}',
+    completedOrders: 'الطلبات المكتملة',
+    completedOrdersHint: 'سجل مستقل لآخر الطلبات المسندة التي تم إنجازها.',
+    completedEmpty: 'لا توجد طلبات مكتملة مسندة حتى الآن.',
+    completedAt: 'وقت الإنجاز',
     followUpJobs: 'متابعة الطلبات',
     followUpHint: 'طلباتك غير المنتهية التي فات تاريخها أو تحتاج دعمًا أو تنتظر إغلاق الزامل.',
     followUpEmpty: 'لا توجد طلبات متابعة تحتاج إجراء الآن.',
@@ -334,7 +347,7 @@ const regionalCopy = {
     zamilClosed: 'تم اعتماد الإغلاق',
     searchLabel: 'البحث في طلباتي',
     searchPlaceholder: 'رقم الطلب أو جوال العميل',
-    searchHint: 'يبحث في كل الطلبات النشطة المسندة لك.',
+    searchHint: 'يبحث في كل الطلبات المسندة، بما فيها الطلبات المكتملة.',
     searchResults: 'نتائج البحث',
     searchClear: 'مسح',
     searchNoResults: 'لا يوجد طلب مسند يطابق هذا البحث.',
@@ -356,6 +369,9 @@ const regionalCopy = {
       `هل تريد تغيير إسناد الطلب ${order} من ${current} إلى ${next}؟`,
     delegateConfirmSubmit: 'تأكيد الإسناد',
     delegateConfirmCancel: 'مراجعة مرة أخرى',
+    shareOrder: 'مشاركة عبر واتساب',
+    shareOpened: 'تم فتح ملخص الطلب في واتساب.',
+    shareFailed: 'تعذر فتح مشاركة واتساب.',
   },
 };
 
@@ -393,6 +409,12 @@ const getWorkspaceCopy = (lang, isRegionalLead) => {
 const sortAssignedOrders = (left, right) =>
   `${getOrderTaskDate(left) || ''} ${left.scheduledTime || left.preferredTime || ''} ${left.city || ''} ${left.district || ''}`.localeCompare(
     `${getOrderTaskDate(right) || ''} ${right.scheduledTime || right.preferredTime || ''} ${right.city || ''} ${right.district || ''}`,
+    'ar'
+  );
+
+const sortCompletedOrders = (left, right) =>
+  String(right.completedAt || right.updatedAt || right.createdAt || '').localeCompare(
+    String(left.completedAt || left.updatedAt || left.createdAt || ''),
     'ar'
   );
 
@@ -699,6 +721,9 @@ const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, a
   if (activeSectionKey === 'returns') {
     return { title: t.returnJobs, subtitle: t.returnHint };
   }
+  if (activeSectionKey === 'completed') {
+    return { title: t.completedOrders, subtitle: t.completedOrdersHint };
+  }
   if (activeSectionKey === 'announcements') {
     return { title: t.announcements, subtitle: t.announcementsHint };
   }
@@ -844,6 +869,10 @@ export default function TechnicianWorkspace() {
     () => orders.filter((order) => !['completed', 'canceled'].includes(String(order.status || '').trim())).sort(sortAssignedOrders),
     [orders]
   );
+  const completedOrders = useMemo(
+    () => orders.filter((order) => String(order.status || '').trim() === 'completed').sort(sortCompletedOrders),
+    [orders]
+  );
   const todayOrders = useMemo(
     () => activeOrders.filter((order) => orderMatchesDailyTaskDate(order, operationalDate)),
     [activeOrders, operationalDate]
@@ -898,7 +927,7 @@ export default function TechnicianWorkspace() {
     [activeOrders, followUpSortDir, operationalDate]
   );
   const requestedSectionKey = String(viewKey || '').trim();
-  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
+  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
   const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
@@ -914,6 +943,8 @@ export default function TechnicianWorkspace() {
             ? followUpOrders
             : activeSectionKey === 'returns'
               ? returnOrders
+              : activeSectionKey === 'completed'
+                ? completedOrders
               : activeOrders;
   const weekDateOptions = useMemo(() => buildWeekDateOptions(operationalDate, lang), [lang, operationalDate]);
   const filterOptions = useMemo(() => buildOrderFilterOptions(visibleOrders, boardFilters), [boardFilters, visibleOrders]);
@@ -932,9 +963,9 @@ export default function TechnicianWorkspace() {
       !isOrderSection
         ? []
         : isSearchingOrders
-        ? activeOrders.filter((order) => orderMatchesTechnicianSearch(order, trimmedOrderSearch))
+        ? orders.filter((order) => orderMatchesTechnicianSearch(order, trimmedOrderSearch))
         : filteredVisibleOrders,
-    [activeOrders, filteredVisibleOrders, isOrderSection, isSearchingOrders, trimmedOrderSearch]
+    [filteredVisibleOrders, isOrderSection, isSearchingOrders, orders, trimmedOrderSearch]
   );
   const todayDevices = useMemo(() => todayOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), [todayOrders]);
 
@@ -962,14 +993,14 @@ export default function TechnicianWorkspace() {
     if (isDetailDismissed) {
       return;
     }
-    const availablePool = displayedOrders.length ? displayedOrders : activeOrders;
+    const availablePool = displayedOrders.length ? displayedOrders : visibleOrders;
     const nextSelected = availablePool.find((order) => String(order.id) === String(selectedOrderId)) || availablePool[0] || null;
     setSelectedOrderId(nextSelected ? String(nextSelected.id) : '');
-  }, [activeOrders, displayedOrders, isDetailDismissed, selectedOrderId]);
+  }, [displayedOrders, isDetailDismissed, selectedOrderId, visibleOrders]);
 
   const selectedOrder =
     displayedOrders.find((order) => String(order.id) === String(selectedOrderId)) ||
-    activeOrders.find((order) => String(order.id) === String(selectedOrderId)) ||
+    orders.find((order) => String(order.id) === String(selectedOrderId)) ||
     null;
 
   useEffect(() => {
@@ -987,6 +1018,7 @@ export default function TechnicianWorkspace() {
     week: weekOrders.length,
     followUp: followUpOrders.length,
     returns: returnOrders.length,
+    completed: completedOrders.length,
     announcements: announcements.length,
   };
   const tabs = [
@@ -996,6 +1028,7 @@ export default function TechnicianWorkspace() {
     { key: 'week', label: t.week, count: tabCounts.week, path: '/technician/week' },
     { key: 'follow-up', label: t.followUpJobs, count: tabCounts.followUp, path: '/technician/follow-up' },
     { key: 'returns', label: t.returnJobs, count: tabCounts.returns, path: '/technician/returns' },
+    { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
     { key: 'announcements', label: t.announcements, count: tabCounts.announcements, path: '/technician/announcements' },
     ...(isRegionalLead ? [{ key: 'team', label: t.teamsTitle, count: teamTechnicians.length, path: '/technician/team' }] : []),
     { key: 'account', label: t.myAccount, count: null, path: '/technician/account' },
@@ -1014,6 +1047,9 @@ export default function TechnicianWorkspace() {
     }
     if (activeSectionKey === 'follow-up') {
       return { scopeLabel: 'technician-follow-up', fileDate: operationalDate };
+    }
+    if (activeSectionKey === 'completed') {
+      return { scopeLabel: 'technician-completed', fileDate: operationalDate };
     }
     return { scopeLabel: 'technician-all', fileDate: operationalDate };
   }, [activeSectionKey, operationalDate, tomorrowDate]);
@@ -1080,6 +1116,17 @@ export default function TechnicianWorkspace() {
     setIsDetailDismissed(true);
     setIsDetailOpen(false);
     setSelectedOrderId('');
+  };
+
+  const handleShareOrder = async (order) => {
+    try {
+      await shareOrderSummary(order, { lang });
+      toast.success(t.shareOpened);
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        toast.error(t.shareFailed);
+      }
+    }
   };
 
   const handleStatusUpdate = async (order, status) => {
@@ -1338,6 +1385,13 @@ export default function TechnicianWorkspace() {
 
     return (
       <div className="task-detail-stack">
+        <div className="technician-detail-primary-actions">
+          <button className="btn-secondary" onClick={() => handleShareOrder(selectedOrder)} type="button">
+            <FiShare2 aria-hidden="true" />
+            {t.shareOrder}
+          </button>
+          <CopySoIdButton lang={lang} order={selectedOrder} />
+        </div>
         <article className="detail-card drawer-task-content">
           <OrderDetailCoreSections
             contactActions={buildDefaultOrderContactActions({
@@ -1364,7 +1418,7 @@ export default function TechnicianWorkspace() {
           />
         </article>
 
-        {isRegionalLead && teamTechnicians.length ? (
+        {isRegionalLead && teamTechnicians.length && String(selectedOrder.status || '').trim() !== 'completed' ? (
           <article className="detail-card support-request-panel">
             <div className="task-detail-head compact">
               <div>
@@ -1721,7 +1775,7 @@ export default function TechnicianWorkspace() {
               type="button"
             >
               <span>{t.activeOrders}</span>
-              <strong>{orders.length}</strong>
+              <strong>{activeOrders.length}</strong>
               <small>{t.activeOrdersHint.replace('{count}', activeOrders.length)}</small>
             </button>
             <button
@@ -1773,6 +1827,15 @@ export default function TechnicianWorkspace() {
               <span>{t.returnJobs}</span>
               <strong>{returnOrders.length}</strong>
               <small>{t.openReturns}</small>
+            </button>
+            <button
+              className={`tech-summary-card completed interactive-summary-card${activeSectionKey === 'completed' ? ' is-active' : ''}`}
+              onClick={() => navigate('/technician/completed')}
+              type="button"
+            >
+              <span>{t.completedOrders}</span>
+              <strong>{completedOrders.length}</strong>
+              <small>{t.completedOrdersHint}</small>
             </button>
             <button
               className={`tech-summary-card attention interactive-summary-card${activeSectionKey === 'announcements' ? ' is-active' : ''}`}
@@ -2089,6 +2152,11 @@ export default function TechnicianWorkspace() {
                                 <span>
                                   {t.pickupDate}: {getOrderPickupDate(order) || '—'}
                                 </span>
+                                {String(order.status || '').trim() === 'completed' ? (
+                                  <span>
+                                    {t.completedAt}: {String(order.completedAt || order.updatedAt || '—').slice(0, 16).replace('T', ' ')}
+                                  </span>
+                                ) : null}
                                 {activeSectionKey === 'follow-up' || activeSectionKey === 'returns' ? (
                                   <span>
                                     {activeSectionKey === 'returns' ? t.returnSla : t.followUpReason}:{' '}
@@ -2103,7 +2171,7 @@ export default function TechnicianWorkspace() {
                             </button>
 
                             <div className="tech-job-inline-actions">
-                              {isRegionalLead && teamTechnicians.length ? (
+                              {isRegionalLead && teamTechnicians.length && String(order.status || '').trim() !== 'completed' ? (
                                 <label className="field technician-inline-delegate">
                                   <span className="field-label">{t.assignedTechnician}</span>
                                   <select
@@ -2121,6 +2189,10 @@ export default function TechnicianWorkspace() {
                                   </select>
                                 </label>
                               ) : null}
+                              <button className="btn-secondary" onClick={() => handleShareOrder(order)} type="button">
+                                <FiShare2 aria-hidden="true" />
+                                {t.shareOrder}
+                              </button>
                               <CopySoIdButton lang={lang} order={order} />
                               <button className="btn-primary" onClick={() => safeOpen(getOrderMapsLink(order))} type="button">
                                 <FiMap aria-hidden="true" />
@@ -2145,8 +2217,10 @@ export default function TechnicianWorkspace() {
                         ? t.searchNoResults
                         : activeSectionKey === 'follow-up'
                           ? t.followUpEmpty
-                          : activeSectionKey === 'returns'
-                            ? t.returnEmpty
+                        : activeSectionKey === 'returns'
+                          ? t.returnEmpty
+                          : activeSectionKey === 'completed'
+                            ? t.completedEmpty
                             : t.noTasks}
                     </div>
                   )}

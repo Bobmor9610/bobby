@@ -57,6 +57,27 @@ test.describe('Staging authenticated journey', () => {
       const destination = new URL(page.url());
       expect(destination.hostname).toBe('staging.kumeelalnahab.com');
       expect(destination.pathname.startsWith(account.expectedPathPrefix)).toBe(true);
+
+      if (account.role === 'admin') {
+        const monitoringResult = await page.evaluate(async () => {
+          const token = window.sessionStorage.getItem('authToken');
+          const response = await fetch('/api/admin/monitoring/summary', {
+            headers: {
+              Authorization: `Bearer ${token || ''}`,
+              'X-Workspace-Role': 'admin',
+            },
+          });
+          return {
+            status: response.status,
+            body: await response.json(),
+          };
+        });
+
+        expect(monitoringResult.status).toBe(200);
+        expect(monitoringResult.body?.monitoring?.available).toBe(true);
+        expect(monitoringResult.body?.monitoring?.counterAvailable).toBe(true);
+        expect(monitoringResult.body?.monitoring?.counterSource).toContain('durable_object');
+      }
     });
   }
 });
