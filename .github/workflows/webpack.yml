@@ -1,31 +1,66 @@
-name: NodeJS with Webpack
+name: Frontend CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
+    paths:
+      - ".github/workflows/webpack.yml"
+      - "frontend/**"
+      - "edge-api/package.json"
+      - "edge-api/package-lock.json"
+      - "edge-api/src/services/importService.js"
+      - "scripts/generate-excel-import-asset.mjs"
+      - "data/data.xlsx"
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+    paths:
+      - ".github/workflows/webpack.yml"
+      - "frontend/**"
+      - "edge-api/package.json"
+      - "edge-api/package-lock.json"
+      - "edge-api/src/services/importService.js"
+      - "scripts/generate-excel-import-asset.mjs"
+      - "data/data.xlsx"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  test-and-build:
+    name: Test and build on Node.js 22
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-
-    strategy:
-      matrix:
-        node-version: [18.x, 20.x, 22.x]
-
+    timeout-minutes: 25
     steps:
-    - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            edge-api/package-lock.json
+            frontend/package-lock.json
 
-    - name: Build
-      run: |
-        npm install
-        npm run build
+      - name: Install build dependencies
+        run: |
+          npm ci --prefix edge-api
+          npm ci --prefix frontend
+
+      - name: Test frontend
+        run: |
+          npm --prefix frontend run test:ci
+          npm --prefix frontend run worker:test
+          npm --prefix frontend run lint
+
+      - name: Build frontend
+        env:
+          REACT_APP_API_URL: https://ci.invalid
+          REACT_APP_SUPABASE_URL: https://example.supabase.co
+          REACT_APP_SUPABASE_PUBLISHABLE_KEY: ci-public-placeholder
+        run: npm --prefix frontend run build
