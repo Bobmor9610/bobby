@@ -28,6 +28,8 @@
     "test:staging-state": "node --test tests/staging-state-gate.test.js",
     "test:staging-resources": "node --test tests/staging-cloudflare-readiness.test.js",
     "ops:staging-resources": "node scripts/staging-cloudflare-readiness.mjs",
+    "test:staging-soak": "node --test tests/staging-soak-observability.test.js",
+    "ops:staging-soak": "node scripts/staging-soak-observability.mjs",
     "test:e2e:staging:locked": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=false playwright test --project=chromium",
     "test:e2e:staging:enabled": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true playwright test --project=chromium",
     "zamil:import-worker": "node scripts/zamil-import-runner.mjs",

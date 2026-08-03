@@ -1,0 +1,109 @@
+name: Staging Resilience Gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-release-gate
+  cancel-in-progress: false
+
+env:
+  STAGING_SOAK_ENVIRONMENT: staging
+  STAGING_SOAK_API_URL: https://api-staging.kumeelalnahab.com
+  STAGING_SOAK_FRONTEND_URL: https://staging.kumeelalnahab.com
+  STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
+  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
+  CLOUDFLARE_ACCOUNT_ID: 507f6fe5b3957bfe68fcc7f91534c3c3
+  CLOUDFLARE_STAGING_QUEUE: tarkeeb-import-jobs-staging
+
+jobs:
+  resilience:
+    name: Measure locked Staging stability and dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: staging
+      url: https://staging.kumeelalnahab.com
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - name: Check out tested revision
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.111.0
+
+      - name: Verify exact Staging target and credential presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$STAGING_SOAK_ENVIRONMENT" = "staging"
+          test "$STAGING_SOAK_API_URL" = "https://api-staging.kumeelalnahab.com"
+          test "$STAGING_SOAK_FRONTEND_URL" = "https://staging.kumeelalnahab.com"
+          test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
+          test "$STAGING_DB_USER" = "postgres.dfxmvsydcjabmlkzmsru"
+          test "$CLOUDFLARE_STAGING_QUEUE" = "tarkeeb-import-jobs-staging"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test -n "$SUPABASE_DB_PASSWORD"
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix edge-api
+
+      - name: Verify fail-closed guards and remote resources
+        run: |
+          npm run test:staging-soak
+          npm run ops:staging-gate:remote
+          npm run staging:wait:locked
+
+      - name: Link exact Supabase Staging project
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$STAGING_SUPABASE_REF"
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
+
+      - name: Run pre-soak Supabase advisors
+        run: supabase db advisors --linked --type all --level warn --fail-on error
+
+      - name: Run bounded Staging soak and dependency observations
+        env:
+          STAGING_SOAK_ALLOW_REMOTE: "true"
+          STAGING_SOAK_SAMPLES: "24"
+          STAGING_SOAK_INTERVAL_MS: "5000"
+        run: |
+          set -euo pipefail
+          npm run --silent ops:staging-soak | tee staging-resilience-evidence.json
+
+      - name: Always run post-soak Supabase advisors
+        if: ${{ always() }}
+        run: supabase db advisors --linked --type all --level warn --fail-on error
+
+      - name: Always verify Staging remains locked
+        if: ${{ always() }}
+        run: npm run staging:wait:locked
+
+      - name: Always upload sanitized resilience evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-resilience-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staging-resilience-evidence.json
+          if-no-files-found: ignore
+          retention-days: 30

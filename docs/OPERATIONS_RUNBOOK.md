@@ -52,6 +52,13 @@ npm run ops:staging-gate:remote
 npm run ops:assignment-gate
 ```
 
+The GitHub `Staging Resilience Gate` is the canonical bounded soak. It samples
+the direct API, frontend Service Binding, database, and Queue backlog while
+`APP_ENABLED=false`, then stores only aggregate latency and availability data.
+Its default thresholds are 100% successful samples, HTTP p95 at most 750 ms,
+HTTP p99 at most 1500 ms, database p95 at most 1000 ms, and Queue backlog at
+most 10 messages.
+
 The assignment gate defaults to local Supabase and refuses a remote database
 unless it is explicitly declared as Staging with an exact expected hostname.
 It also rejects the production Supabase project reference found in the Worker

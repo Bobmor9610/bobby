@@ -113,6 +113,7 @@ KV namespace IDs and all secrets are also separate. The Staging frontend uses a 
 - Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
 - The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.
+- The `Staging Resilience Gate` keeps the kill switch closed while sampling the direct API, frontend Service Binding, Supabase connection, and realtime Queue backlog. It enforces explicit availability and latency thresholds, runs database advisors before and after, and uploads sanitized SLO evidence.
 
 ## Release Sequence
 
