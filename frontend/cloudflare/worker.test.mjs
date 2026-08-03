@@ -44,22 +44,32 @@ describe("frontend staging proxy", () => {
     assert.equal(fetchMock.mock.callCount(), 1);
   });
 
-  it("does not allow Production origins in the Staging document policy", async () => {
-    const response = await worker.fetch(
+  it("uses a unique nonce and same-origin connections in the document policy", async () => {
+    const env = {
+      ASSETS: {
+        fetch: async () => new Response("<!doctype html><title>Staging</title>", {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
+      },
+    };
+    const request = () =>
       new Request("https://staging.kumeelalnahab.com/", {
         headers: { Accept: "text/html" },
-      }),
-      {
-        ASSETS: {
-          fetch: async () => new Response("<!doctype html><title>Staging</title>", {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
-          }),
-        },
-      }
-    );
+      });
+    const firstResponse = await worker.fetch(request(), env);
+    const secondResponse = await worker.fetch(request(), env);
 
-    const policy = response.headers.get("Content-Security-Policy") || "";
-    assert.match(policy, /connect-src 'self' https:\/\/staging\.kumeelalnahab\.com/);
-    assert.doesNotMatch(policy, /https:\/\/api\.kumeelalnahab\.com|https:\/\/excel-upload\.kumeelalnahab\.com/);
+    const firstPolicy = firstResponse.headers.get("Content-Security-Policy") || "";
+    const secondPolicy = secondResponse.headers.get("Content-Security-Policy") || "";
+    const scriptDirective = firstPolicy.match(/script-src [^;]+/)?.[0] || "";
+    const firstNonce = firstPolicy.match(/'nonce-([^']+)'/)?.[1];
+    const secondNonce = secondPolicy.match(/'nonce-([^']+)'/)?.[1];
+
+    assert.match(firstPolicy, /connect-src 'self'(?:;|$)/);
+    assert.doesNotMatch(scriptDirective, /'unsafe-inline'/);
+    assert.doesNotMatch(firstPolicy, /https:\/\/api\.kumeelalnahab\.com/);
+    assert.ok(firstNonce);
+    assert.ok(secondNonce);
+    assert.notEqual(firstNonce, secondNonce);
   });
 });
