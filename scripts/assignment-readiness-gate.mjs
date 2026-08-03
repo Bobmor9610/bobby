@@ -112,6 +112,8 @@ async function createFixture(size, kind) {
     customer_name: `Phase 3 Customer ${index + 1}`,
     request_number: `${label}-${String(index + 1).padStart(4, "0")}`,
     phone: "0500000001",
+    address: "Phase 3 synthetic Staging address",
+    ac_type: "split",
     status: "pending",
     source: "phase3_readiness_gate",
   }));
@@ -127,7 +129,16 @@ async function createFixture(size, kind) {
       returning id
     `;
     const orders = await transaction`
-      insert into public.service_orders ${transaction(rows, "customer_name", "request_number", "phone", "status", "source")}
+      insert into public.service_orders ${transaction(
+        rows,
+        "customer_name",
+        "request_number",
+        "phone",
+        "address",
+        "ac_type",
+        "status",
+        "source"
+      )}
       returning id, request_number
     `;
     return { label, userId: Number(user.id), technicianId: Number(technician.id), orders };

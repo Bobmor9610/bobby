@@ -107,9 +107,10 @@ jobs:
           PHASE3_MAX_BATCH_MS: "15000"
         run: |
           set -euo pipefail
-          npm run ops:assignment-gate | tee staging-assignment-load.json
+          npm run ops:assignment-gate 2>&1 | tee staging-assignment-load.json
 
       - name: Run post-load database advisors
+        if: ${{ always() }}
         run: supabase db advisors --linked --type all --level warn --fail-on error
 
       - name: Always verify Staging stayed locked
