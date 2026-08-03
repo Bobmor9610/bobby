@@ -37,6 +37,17 @@ The Worker stores lightweight monitoring events in KV for:
 - login failures
 - rate limit events
 
+The GitHub `Production SLO Monitor` is the canonical read-only production
+watch. It runs hourly and samples the direct API, frontend Service
+Binding, Supabase connection, production Queue backlog, and privacy-safe KV
+monitoring counters. It fails on recent critical incidents, new critical
+events during the sample, abnormal rate-limit counts, dependency availability
+loss, or SLO latency breaches. A failure opens or updates one
+`[Alert] Production SLO breach` GitHub issue; the next successful run closes it.
+The monitor never deploys, migrates, seeds, writes application data, or changes
+Cloudflare resources. Run it manually immediately after a release or incident
+when waiting for the next hourly sample is inappropriate.
+
 Every Worker response includes `X-Request-ID` and `Server-Timing`. Preserve the
 request ID when reporting an incident so the HTTP completion log,
 `auto_assignment_completed`, and any `assignment_push_delivered` or
