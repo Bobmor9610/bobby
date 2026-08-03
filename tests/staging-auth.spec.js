@@ -73,7 +73,10 @@ test.describe('Staging authenticated journey', () => {
           };
         });
 
-        expect(monitoringResult.status).toBe(200);
+        expect(
+          monitoringResult.status,
+          `Monitoring summary failed: ${JSON.stringify(monitoringResult.body)}`,
+        ).toBe(200);
         expect(monitoringResult.body?.monitoring?.available).toBe(true);
         expect(monitoringResult.body?.monitoring?.counterAvailable).toBe(true);
         expect(monitoringResult.body?.monitoring?.counterSource).toContain('durable_object');

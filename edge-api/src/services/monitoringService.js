@@ -140,7 +140,9 @@ export async function readMonitoringSummary(env) {
   if (kv?.get) {
     await Promise.all(
       MONITORED_CATEGORIES.map(async (category) => {
-        const legacyCount = Number(await kv.get(`${COUNTER_PREFIX}${today}:${category}`) || 0);
+        const legacyCount = Number(
+          await kv.get(`${COUNTER_PREFIX}${today}:${category}`).catch(() => null) || 0
+        );
         countersToday[category] = legacyCount + Number(durableCounts[category] || 0);
         const last = await kv.get(`${LAST_PREFIX}${category}`, { type: "json" }).catch(() => null);
         if (last) {

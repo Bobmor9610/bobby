@@ -156,4 +156,25 @@ describe("monitoring service", () => {
     assert.equal(summary.counterSource, "legacy_kv_baseline_only");
     assert.match(summary.message, /Atomic monitoring counter is unavailable/);
   });
+
+  it("keeps the atomic summary available when legacy KV counter reads fail", async () => {
+    const kv = createKv();
+    const originalGet = kv.get;
+    kv.get = async (key, options) => {
+      if (key.startsWith("monitoring:counter:")) {
+        throw new Error("KV counter read unavailable");
+      }
+      return originalGet(key, options);
+    };
+
+    const summary = await readMonitoringSummary({
+      LICENSE_KV: kv,
+      MONITORING_COUNTER: createCounterNamespace(),
+    });
+
+    assert.equal(summary.available, true);
+    assert.equal(summary.counterAvailable, true);
+    assert.equal(summary.counterSource, "durable_object_with_legacy_kv_baseline");
+    assert.equal(summary.countersToday.http_5xx, 0);
+  });
 });
