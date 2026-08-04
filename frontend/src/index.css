@@ -6757,6 +6757,11 @@ html[dir="rtl"] .coverage-chip {
   background: rgba(17, 120, 100, 0.1);
 }
 
+.tech-summary-card.completed {
+  background: linear-gradient(145deg, rgba(225, 246, 235, 0.96), rgba(255, 255, 255, 0.92));
+  border-color: rgba(35, 128, 85, 0.18);
+}
+
 .tech-summary-card.follow-up,
 .tech-job-card.suspended,
 .tech-job-card.rescheduled {
@@ -6905,6 +6910,7 @@ html[dir="rtl"] .coverage-chip {
 
 .tech-job-card.completed {
   background: linear-gradient(145deg, #f1fbf6, #fff);
+  border-color: rgba(35, 128, 85, 0.18);
 }
 
 .tech-job-card.completed::before {
@@ -7100,11 +7106,14 @@ html[dir="rtl"] .coverage-chip {
 }
 
 .tech-job-inline-actions {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
 }
 
 .tech-job-inline-actions .btn-light,
-.tech-job-inline-actions .btn-primary {
+.tech-job-inline-actions .btn-primary,
+.tech-job-inline-actions .btn-secondary,
+.technician-detail-primary-actions .btn-light,
+.technician-detail-primary-actions .btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7112,6 +7121,16 @@ html[dir="rtl"] .coverage-chip {
   min-height: 48px;
   border-radius: 13px;
   padding-inline: 10px;
+}
+
+.technician-detail-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(17, 120, 100, 0.12);
+  border-radius: 16px;
+  background: rgba(240, 249, 245, 0.86);
 }
 
 .technician-announcements-list,
@@ -10263,6 +10282,7 @@ button.dashboard-stat-link {
   .ops-team-form .btn-primary,
   .tech-job-inline-actions .btn-light,
   .tech-job-inline-actions .btn-primary,
+  .tech-job-inline-actions .btn-secondary,
   .technician-focus-actions .btn-light,
   .technician-focus-actions .btn-primary {
     width: 100%;

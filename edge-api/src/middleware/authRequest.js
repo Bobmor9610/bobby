@@ -2,6 +2,7 @@ import { buildClearAuthCookie, getJwtSecret, readAuthTokenFromRequest, verifyJwt
 
 export function createAuthRequestHelpers(deps = {}) {
   const {
+    fetchImpl = fetch,
     getPrivilegedWorkspaceRolesForEmail = () => [],
     normalizeRoleList = defaultNormalizeRoleList,
     normalizeServerRole = defaultNormalizeServerRole,
@@ -21,7 +22,7 @@ export function createAuthRequestHelpers(deps = {}) {
 
     const legacyPayload = jwtSecret ? await verifyJwt(token, jwtSecret) : null;
     if (legacyPayload) {
-      return refreshLegacySessionPayload(legacyPayload, env);
+      return refreshLegacySessionPayload(legacyPayload, env, fetchImpl);
     }
 
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -29,14 +30,14 @@ export function createAuthRequestHelpers(deps = {}) {
     const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
     if (!baseUrl || !publishableKey || !secretKey) return null;
 
-    const authResponse = await fetch(`${baseUrl}/auth/v1/user`, {
+    const authResponse = await fetchImpl(`${baseUrl}/auth/v1/user`, {
       headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
     });
     if (!authResponse.ok) return null;
     const authUser = await authResponse.json().catch(() => null);
     if (!authUser?.id) return null;
 
-    const profileResponse = await fetch(
+    const profileResponse = await fetchImpl(
       `${baseUrl}/rest/v1/users?id=eq.${encodeURIComponent(authUser.id)}&select=id,username,full_name,email,active,roles(code)`,
       { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
     );
@@ -123,8 +124,8 @@ export function buildRevokedSessionHeaders(request) {
   };
 }
 
-async function refreshLegacySessionPayload(payload = {}, env = {}) {
-  const sessionUser = await readLegacySessionUser(payload, env);
+async function refreshLegacySessionPayload(payload = {}, env = {}, fetchImpl = fetch) {
+  const sessionUser = await readLegacySessionUser(payload, env, fetchImpl);
   if (sessionUser === undefined) {
     return payload;
   }
@@ -149,9 +150,16 @@ async function refreshLegacySessionPayload(payload = {}, env = {}) {
   };
 }
 
-async function readLegacySessionUser(payload = {}, env = {}) {
+async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) {
   const userId = String(payload.sub || "").trim();
   if (!userId) return null;
+
+  const provider = String(env.DB_PROVIDER || "").trim().toLowerCase();
+  const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (["supabase", "postgres"].includes(provider) && baseUrl && secretKey) {
+    return readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl);
+  }
 
   if (env.DB?.prepare) {
     try {
@@ -171,23 +179,20 @@ async function readLegacySessionUser(payload = {}, env = {}) {
     }
   }
 
-  const provider = String(env.DB_PROVIDER || "").trim().toLowerCase();
-  const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  if (!["supabase", "postgres"].includes(provider) || !baseUrl || !secretKey) {
-    return undefined;
-  }
+  return undefined;
+}
 
+async function readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl = fetch) {
   const commonHeaders = { apikey: secretKey, Authorization: `Bearer ${secretKey}` };
   const encodedUserId = encodeURIComponent(userId);
-  let response = await fetch(
+  let response = await fetchImpl(
     `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version&limit=1`,
     { headers: commonHeaders }
   );
   let rows = await response.json().catch(() => []);
 
   if (!response.ok && JSON.stringify(rows).toLowerCase().includes("session_version")) {
-    response = await fetch(
+    response = await fetchImpl(
       `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status&limit=1`,
       { headers: commonHeaders }
     );

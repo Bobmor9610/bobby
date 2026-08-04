@@ -253,6 +253,14 @@ export function createServiceOrdersService(deps = {}) {
 
     const url = new URL(request.url);
     const pagination = readOrdersPagination(url);
+    const requestFilters = readOrdersFilters(url);
+    const includeCompleted = String(url.searchParams.get("includeCompleted") || "").toLowerCase() === "true";
+    const requestedCompletedLimit = Number.parseInt(url.searchParams.get("completedLimit") || "50", 10);
+    const completedPagination = {
+      page: 1,
+      pageSize: Math.max(1, Math.min(100, Number.isFinite(requestedCompletedLimit) ? requestedCompletedLimit : 50)),
+      offset: 0,
+    };
     const db = getDatabase(env);
     if (
       db.provider !== "d1" &&
@@ -279,25 +287,45 @@ export function createServiceOrdersService(deps = {}) {
             : [Number(technician.id)]
         )
       ).filter(Boolean);
-      const orderPage = await db.operations.listServiceOrderRowsForApi({
-        filters: { technicianIds: scopedTechnicianIds },
-        sort: { by: "id", direction: "desc" },
-        pagination,
-        includeTotal: false,
-        user: { ...user, role: "technician", technicianIds: scopedTechnicianIds },
-      });
+      const scopedUser = { ...user, role: "technician", technicianIds: scopedTechnicianIds };
+      const [orderPage, completedOrderPage] = await Promise.all([
+        db.operations.listServiceOrderRowsForApi({
+          filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
+          sort: { by: "id", direction: "desc" },
+          pagination,
+          includeTotal: false,
+          user: scopedUser,
+        }),
+        includeCompleted
+          ? db.operations.listServiceOrderRowsForApi({
+              filters: { status: "completed", technicianIds: scopedTechnicianIds },
+              sort: { by: "id", direction: "desc" },
+              pagination: completedPagination,
+              includeTotal: false,
+              user: scopedUser,
+            })
+          : Promise.resolve({ results: [], hasMore: false }),
+      ]);
       const exceptionTechnicians = isRegionalLead
         ? [technician, ...teamRows]
         : [technician];
-      const scopedResults = mergeOrderRowsById(
-        orderPage.results || [],
-        await readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians)
+      const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians);
+      const scopedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(orderPage.results || [], exceptionRows),
+        requestFilters.status
+      );
+      const completedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
+        "completed"
       );
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
-        scopedResults.map((row) => row.id)
+        mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
       );
       const orders = scopedResults.map((row) =>
+        mapServiceOrderRow(row, areaClusters, photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || [])
+      );
+      const completedOrders = completedResults.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || [])
       );
       return json(
@@ -309,11 +337,15 @@ export function createServiceOrdersService(deps = {}) {
           timeStandards,
           areaClusters,
           orders,
+          completedOrders,
           pagination: {
             page: pagination.page,
             pageSize: pagination.pageSize,
             hasMore: Boolean(orderPage.hasMore),
           },
+          completedPagination: includeCompleted
+            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
+            : null,
         },
         200,
         request,
@@ -322,13 +354,22 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
-      const [{ results: technicianRows }, orderPage, areaClusters, timeStandards] = await Promise.all([
+      const [{ results: technicianRows }, orderPage, completedOrderPage, areaClusters, timeStandards] = await Promise.all([
         db.operations.listTechnicianRows(),
         db.operations.listServiceOrderRowsForApi({
+          filters: requestFilters,
           user: { ...user, role: "technician" },
           pagination,
           includeTotal: false,
         }),
+        includeCompleted
+          ? db.operations.listServiceOrderRowsForApi({
+              filters: { status: "completed" },
+              user: { ...user, role: "technician" },
+              pagination: completedPagination,
+              includeTotal: false,
+            })
+          : Promise.resolve({ results: [], hasMore: false }),
         readInternalAreaClusters(env),
         readServiceTimeStandards(env),
       ]);
@@ -342,15 +383,23 @@ export function createServiceOrdersService(deps = {}) {
       if (!technician) {
         return json({ message: "Profile not found" }, 404, request, env);
       }
-      const scopedResults = mergeOrderRowsById(
-        orderPage.results || [],
-        await readTechnicianImportedExceptionOrderRows(env, [technician])
+      const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, [technician]);
+      const scopedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(orderPage.results || [], exceptionRows),
+        requestFilters.status
+      );
+      const completedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
+        "completed"
       );
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
-        scopedResults.map((row) => row.id)
+        mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
       );
       const orders = scopedResults.map((row) =>
+        mapServiceOrderRow(row, areaClusters, photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || [])
+      );
+      const completedOrders = completedResults.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || [])
       );
       return json(
@@ -362,11 +411,15 @@ export function createServiceOrdersService(deps = {}) {
           timeStandards,
           areaClusters,
           orders,
+          completedOrders,
           pagination: {
             page: pagination.page,
             pageSize: pagination.pageSize,
             hasMore: Boolean(orderPage.hasMore),
           },
+          completedPagination: includeCompleted
+            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
+            : null,
         },
         200,
         request,
@@ -450,17 +503,27 @@ export function createServiceOrdersService(deps = {}) {
     ).bind(...scopedTechnicianIds);
 
     const { results } = await statement.all();
-    const scopedResults = mergeOrderRowsById(
+    const mergedScopedResults = mergeOrderRowsById(
       results || [],
       await readTechnicianImportedExceptionOrderRows(env, [technician, ...teamTechnicians])
     );
+    const scopedResults = filterOrderRowsByRequestedStatus(
+      mergedScopedResults,
+      requestFilters.status
+    );
+    const completedResults = includeCompleted
+      ? filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").slice(0, completedPagination.pageSize)
+      : [];
 
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
       env,
-      scopedResults.map((row) => row.id)
+      mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
     );
     const orders = scopedResults.map((row) =>
+      mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
+    );
+    const completedOrders = completedResults.map((row) =>
       mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
     );
     const timeStandards = await readServiceTimeStandards(env);
@@ -474,6 +537,10 @@ export function createServiceOrdersService(deps = {}) {
         timeStandards,
         areaClusters,
         orders,
+        completedOrders,
+        completedPagination: includeCompleted
+          ? { page: 1, pageSize: completedPagination.pageSize, hasMore: completedResults.length < filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").length }
+          : null,
       },
       200,
       request,
@@ -615,6 +682,19 @@ export function createServiceOrdersService(deps = {}) {
       }
     }
     return Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+  }
+
+  function filterOrderRowsByRequestedStatus(rows = [], requestedStatus = "") {
+    const statuses = String(requestedStatus || "")
+      .split(",")
+      .map((status) => status.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 12);
+    if (!statuses.length) {
+      return rows;
+    }
+    const allowedStatuses = new Set(statuses);
+    return rows.filter((row) => allowedStatuses.has(String(row?.status || "").trim().toLowerCase()));
   }
 
   function normalizeTechnicianImportCode(value) {

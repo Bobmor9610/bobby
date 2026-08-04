@@ -2,7 +2,6 @@ const INCIDENT_PREFIX = "monitoring:incident:";
 const COUNTER_PREFIX = "monitoring:counter:";
 const LAST_PREFIX = "monitoring:last:";
 const INCIDENT_TTL_SECONDS = 7 * 24 * 60 * 60;
-const COUNTER_TTL_SECONDS = 14 * 24 * 60 * 60;
 const RECENT_INCIDENT_LIMIT = 25;
 
 const MONITORED_CATEGORIES = [
@@ -69,7 +68,8 @@ export function classifyMonitoringIncident(request, response, error = null) {
 
 export async function recordMonitoringIncident(env, request, incident = {}) {
   const kv = getMonitoringKv(env);
-  if (!kv?.put) {
+  const counterNamespace = getMonitoringCounterNamespace(env);
+  if (!kv?.put && !counterNamespace) {
     return;
   }
 
@@ -94,22 +94,26 @@ export async function recordMonitoringIncident(env, request, incident = {}) {
   };
 
   const day = event.createdAt.slice(0, 10);
-  const counterKey = `${COUNTER_PREFIX}${day}:${event.category}`;
-  const current = Number(await kv.get(counterKey) || 0);
-
-  await Promise.all([
-    kv.put(`${INCIDENT_PREFIX}${event.createdAt}:${event.id}`, JSON.stringify(event), { expirationTtl: INCIDENT_TTL_SECONDS }),
-    kv.put(`${LAST_PREFIX}${event.category}`, JSON.stringify(event), { expirationTtl: INCIDENT_TTL_SECONDS }),
-    kv.put(counterKey, String(current + 1), { expirationTtl: COUNTER_TTL_SECONDS }),
-  ]);
+  const writes = [];
+  if (kv?.put) {
+    writes.push(
+      kv.put(`${INCIDENT_PREFIX}${event.createdAt}:${event.id}`, JSON.stringify(event), { expirationTtl: INCIDENT_TTL_SECONDS }),
+      kv.put(`${LAST_PREFIX}${event.category}`, JSON.stringify(event), { expirationTtl: INCIDENT_TTL_SECONDS })
+    );
+  }
+  if (counterNamespace) {
+    writes.push(counterNamespace.getByName(`monitoring:${day}`).increment(event.category));
+  }
+  await Promise.all(writes);
 }
 
 export async function readMonitoringSummary(env) {
   const kv = getMonitoringKv(env);
-  if (!kv?.get) {
+  const counterNamespace = getMonitoringCounterNamespace(env);
+  if (!kv?.get && !counterNamespace) {
     return {
       available: false,
-      message: "Monitoring KV is not configured",
+      message: "Monitoring storage is not configured",
       checkedAt: new Date().toISOString(),
       countersToday: {},
       lastIncidents: {},
@@ -120,19 +124,46 @@ export async function readMonitoringSummary(env) {
   const today = new Date().toISOString().slice(0, 10);
   const countersToday = {};
   const lastIncidents = {};
-  await Promise.all(
-    MONITORED_CATEGORIES.map(async (category) => {
-      countersToday[category] = Number(await kv.get(`${COUNTER_PREFIX}${today}:${category}`) || 0);
-      const last = await kv.get(`${LAST_PREFIX}${category}`, { type: "json" }).catch(() => null);
-      if (last) {
-        lastIncidents[category] = last;
-      }
-    })
-  );
+  let durableCounts = {};
+  let counterAvailable = false;
+  if (counterNamespace) {
+    try {
+      durableCounts = await counterNamespace
+        .getByName(`monitoring:${today}`)
+        .readCounts(MONITORED_CATEGORIES);
+      counterAvailable = true;
+    } catch {
+      counterAvailable = false;
+    }
+  }
 
-  const recentIncidents = await readRecentIncidents(kv);
+  if (kv?.get) {
+    await Promise.all(
+      MONITORED_CATEGORIES.map(async (category) => {
+        const legacyCount = Number(
+          await kv.get(`${COUNTER_PREFIX}${today}:${category}`).catch(() => null) || 0
+        );
+        countersToday[category] = legacyCount + Number(durableCounts[category] || 0);
+        const last = await kv.get(`${LAST_PREFIX}${category}`, { type: "json" }).catch(() => null);
+        if (last) {
+          lastIncidents[category] = last;
+        }
+      })
+    );
+  } else {
+    for (const category of MONITORED_CATEGORIES) {
+      countersToday[category] = Number(durableCounts[category] || 0);
+    }
+  }
+
+  const recentIncidents = kv ? await readRecentIncidents(kv) : [];
   return {
-    available: true,
+    available: Boolean(kv?.get || counterAvailable),
+    counterAvailable,
+    counterSource: counterAvailable
+      ? (kv?.get ? "durable_object_with_legacy_kv_baseline" : "durable_object")
+      : (kv?.get ? "legacy_kv_baseline_only" : "unavailable"),
+    ...(!counterAvailable ? { message: "Atomic monitoring counter is unavailable" } : {}),
     checkedAt: new Date().toISOString(),
     countersToday,
     lastIncidents,
@@ -157,6 +188,10 @@ async function readRecentIncidents(kv) {
 
 function getMonitoringKv(env = {}) {
   return env.MONITORING_KV || env.LICENSE_KV || null;
+}
+
+function getMonitoringCounterNamespace(env = {}) {
+  return env.MONITORING_COUNTER?.getByName ? env.MONITORING_COUNTER : null;
 }
 
 function normalizeCategory(category) {

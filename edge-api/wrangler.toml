@@ -76,6 +76,13 @@ REFERRER_POLICY = "strict-origin-when-cross-origin"
 
 [secrets]
 required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "SUPABASE_STORAGE_S3_ACCESS_KEY_ID", "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY", "FIREBASE_SERVICE_ACCOUNT_JSON"]
+[[durable_objects.bindings]]
+name = "MONITORING_COUNTER"
+class_name = "MonitoringCounter"
+
+[exports.MonitoringCounter]
+type = "durable-object"
+storage = "sqlite"
 
 [[kv_namespaces]]
 binding = "LICENSE_KV"
@@ -188,6 +195,10 @@ required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "
 [[env.staging.kv_namespaces]]
 binding = "LICENSE_KV"
 id = "e19db89faed34f339201951efd27c0bb"
+
+[[env.staging.durable_objects.bindings]]
+name = "MONITORING_COUNTER"
+class_name = "MonitoringCounter"
 
 [[env.staging.r2_buckets]]
 binding = "FILES_BUCKET"

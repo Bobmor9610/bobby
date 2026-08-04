@@ -150,6 +150,49 @@ describe("auth request helpers", () => {
     assert.equal(user, null);
   });
 
+  it("refreshes legacy sessions through Supabase REST without the SQL compatibility RPC", async () => {
+    const requestedUrls = [];
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: async (url) => {
+        requestedUrls.push(String(url));
+        return new Response(JSON.stringify([{
+          id: 32,
+          email: "admin@example.com",
+          name: "Admin User",
+          role: "admin",
+          status: "active",
+          session_version: 1,
+        }]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+    const request = await authRequest({
+      sub: 32,
+      email: "admin@example.com",
+      role: "admin",
+      status: "active",
+      sessionVersion: 1,
+    });
+
+    const user = await helpers.readActiveUser(request, {
+      JWT_SECRET: "test-secret",
+      DB_PROVIDER: "supabase",
+      SUPABASE_URL: "https://staging-project.supabase.co",
+      SUPABASE_SECRET_KEY: "staging-secret",
+      DB: {
+        prepare() {
+          throw new Error("SQL compatibility binding must not be used");
+        },
+      },
+    });
+
+    assert.equal(user.role, "admin");
+    assert.equal(requestedUrls.length, 1);
+    assert.match(requestedUrls[0], /\/rest\/v1\/users/);
+  });
+
   it("allows admin access to operations manager routes but blocks unrelated roles", async () => {
     const helpers = createHelpers();
     const adminRequest = await authRequest({ sub: 12, email: "owner@example.com", role: "customer" });

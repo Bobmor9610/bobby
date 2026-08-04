@@ -53,6 +53,7 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 ### Edge State and Async Work
 
 - KV stores license and operational fallback state.
+- A SQLite-backed `MonitoringCounter` Durable Object is sharded by UTC day and owns atomic incident counters. KV retains short-lived incident details and the legacy counter baseline during the transition, but new counter increments never use KV read-modify-write.
 - Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
 - Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
 - Workers Logs persist sampled, structured request-completion events containing the request ID, method, path, status, and duration. Query strings and request bodies are not copied into these application events, and automatic invocation logs are disabled.
@@ -103,7 +104,7 @@ New behavior should enter through these boundaries rather than extending the his
 | R2 bucket | `rentit-files` | `rentit-files-staging` |
 | App switch | enabled | disabled until verification |
 
-KV namespace IDs and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.kumeelalnahab.com`. Build verification rejects embedded Production Supabase/API identifiers.
+KV namespace IDs, Durable Object namespaces, and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.kumeelalnahab.com`. Build verification rejects embedded Production Supabase/API identifiers.
 
 ## Reliability and Scale
 
