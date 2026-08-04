@@ -3,6 +3,13 @@ import { createRoot } from 'react-dom/client';
 import Login from './Login';
 
 const mockNavigate = jest.fn();
+const mockLogin = jest.fn();
+
+const changeInput = (input, value) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
 
 jest.mock('react-router-dom', () => ({
   useLocation: () => ({ state: null }),
@@ -10,7 +17,7 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ error: null, loading: false, login: jest.fn() }),
+  useAuth: () => ({ error: null, loading: false, login: mockLogin }),
 }));
 
 jest.mock('../context/LangContext', () => ({
@@ -22,7 +29,7 @@ jest.mock('../utils/mobileNative', () => ({
   notificationHaptic: jest.fn(),
 }));
 
-describe('Login role selector', () => {
+describe('Login', () => {
   let container;
   let root;
 
@@ -30,6 +37,7 @@ describe('Login role selector', () => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     container = document.createElement('div');
     document.body.appendChild(container);
+    mockLogin.mockResolvedValue(null);
     root = createRoot(container);
     act(() => root.render(<Login />));
   });
@@ -41,24 +49,22 @@ describe('Login role selector', () => {
     delete global.IS_REACT_ACT_ENVIRONMENT;
   });
 
-  it('moves and selects with arrow keys while keeping one radio in the tab order', () => {
-    const radios = Array.from(container.querySelectorAll('[role="radio"]'));
-
-    radios[0].focus();
-    act(() => {
-      radios[0].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
-    });
-
-    expect(document.activeElement).toBe(radios[1]);
-    expect(radios[1].getAttribute('aria-checked')).toBe('true');
-    expect(radios.filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
-    expect(radios[1].tabIndex).toBe(0);
+  it('does not ask the user to choose an account type', () => {
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(container.textContent).not.toContain('Account type');
   });
 
-  it('presents each account role once instead of repeating the selector below the form', () => {
-    const adminLabels = Array.from(container.querySelectorAll('span, small'))
-      .filter((node) => node.textContent.trim() === 'Admin');
+  it('authenticates without a client-selected role', async () => {
+    const [email, password] = container.querySelectorAll('input');
+    await act(async () => {
+      changeInput(email, 'person@example.com');
+      changeInput(password, 'safe-password');
+    });
 
-    expect(adminLabels).toHaveLength(1);
+    await act(async () => {
+      container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(mockLogin).toHaveBeenCalledWith('person@example.com', 'safe-password');
   });
 });

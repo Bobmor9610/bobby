@@ -74,3 +74,5 @@ The homepage is an entrance to a private operations system. Its default content 
 ## Product Surfaces
 
 The philosophical identity belongs most strongly on public and narrative surfaces. Operational dashboards keep the same colors and typographic discipline but prioritize density, tables, status clarity, and task completion over expressive copy.
+
+The sign-in screen is a single trusted entrance. It asks only for credentials; workspace selection is derived from authenticated account permissions and appears afterward only when an account has more than one authorized workspace.

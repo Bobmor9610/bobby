@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FiArrowRight, FiCheckCircle, FiLock, FiMonitor, FiShield, FiUsers } from 'react-icons/fi';
+import { FiArrowRight, FiLock } from 'react-icons/fi';
 import { Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
@@ -14,103 +14,56 @@ export default function Login() {
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [workspaceRole, setWorkspaceRole] = useState('');
-  const roleButtonRefs = useRef([]);
 
   const copyMap = {
     en: {
-      eyebrow: 'Customer Care Portal',
-      title: 'Enter the customer service command center',
+      eyebrow: 'Private operations system',
+      title: 'Enter where clarity becomes action.',
       subtitle:
-        'A unified gateway for customer care, operations follow-up, connected programs, and clear request control.',
+        'One protected entrance. The system reads your permissions and leads you to the work that belongs to you.',
       email: 'Email address',
       password: 'Password',
       submit: 'Enter portal',
       loading: 'Opening portal...',
       helper: 'Secure access',
-      owner: 'Private operations workspace',
-      promise: 'Live • Learn • Grow',
-      secondary: 'Dream • Plan • Do',
-      progress: 'Progress over perfection',
-      security: 'Protected workspace',
-      programs: 'Connected program control',
-      teams: 'Customer and operations follow-up',
-      roleSelectorTitle: 'Account type',
-      roleSelectorHint: 'Choose the workspace that matches the account you received.',
-      roleNotSure: 'Not sure',
-      roles: [
-        { id: 'admin', label: 'Admin', description: 'System control and customer accounts' },
-        { id: 'operations_manager', label: 'Operations', description: 'Orders, technicians, and scheduling' },
-        { id: 'excel_uploader', label: 'Excel uploader', description: 'Import and validate work order files' },
-        { id: 'technician', label: 'Technician', description: 'Assigned jobs and field updates' },
-        { id: 'customer', label: 'Customer', description: 'Customer portal access' },
-      ],
+      owner: 'Authorized access',
+      promise: 'Clarity before speed',
+      secondary: 'Responsibility before claims',
+      progress: 'Trace before appearance',
+      accessNote: 'Your destination is determined securely from your account permissions.',
       emailHint: 'Use your assigned internal account.',
-      passwordHint: 'Your password is encrypted and session-based.',
+      passwordHint: 'Your session is protected and tied to your account.',
     },
     ar: {
-      eyebrow: 'بوابة خدمة العملاء',
-      title: 'ادخل إلى مركز قيادة خدمة العملاء',
+      eyebrow: 'نظام عمليات خاص',
+      title: 'ادخل حيث يتحول الوضوح إلى عمل.',
       subtitle:
-        'بوابة موحدة لخدمة العملاء، متابعة العمليات، التحكم في البرامج المربوطة، وإدارة الطلبات بوضوح.',
+        'مدخل واحد محمي. يقرأ النظام صلاحيات حسابك ويقودك إلى العمل الذي يخصك.',
       email: 'البريد الإلكتروني',
       password: 'كلمة المرور',
       submit: 'دخول البوابة',
       loading: 'جارٍ فتح البوابة...',
       helper: 'دخول آمن',
-      owner: 'مساحة عمليات خاصة',
-      promise: 'Live • Learn • Grow',
-      secondary: 'Dream • Plan • Do',
-      progress: 'Progress over perfection',
-      security: 'مساحة عمل محمية',
-      programs: 'تحكم في البرامج المربوطة',
-      teams: 'متابعة العملاء والعمليات',
-      roleSelectorTitle: 'نوع الحساب',
-      roleSelectorHint: 'اختر مساحة العمل المطابقة للحساب الذي تم تسليمه لك.',
-      roleNotSure: 'غير متأكد',
-      roles: [
-        { id: 'admin', label: 'الإدارة', description: 'تحكم النظام وحسابات العملاء' },
-        { id: 'operations_manager', label: 'العمليات', description: 'الطلبات والفنيين والجدولة' },
-        { id: 'excel_uploader', label: 'رافع الإكسل', description: 'رفع ملفات أوامر العمل والتحقق منها' },
-        { id: 'technician', label: 'الفني', description: 'المهام المسندة وتحديثات الميدان' },
-        { id: 'customer', label: 'العميل', description: 'الدخول إلى بوابة العميل' },
-      ],
+      owner: 'وصول مصرح',
+      promise: 'الوضوح قبل السرعة',
+      secondary: 'المسؤولية قبل الادعاء',
+      progress: 'الأثر قبل الظهور',
+      accessNote: 'يحدد النظام وجهتك بأمان من صلاحيات حسابك.',
       emailHint: 'استخدم حسابك الداخلي المخصص.',
-      passwordHint: 'كلمة المرور محمية والجلسة مرتبطة بحسابك.',
+      passwordHint: 'جلستك محمية ومرتبطة بحسابك.',
     },
   };
 
   const copyKey = lang === 'ar' ? 'ar' : 'en';
   const copy = copyMap[copyKey];
-  const roleValues = ['', ...copy.roles.map((role) => role.id)];
-
-  const selectRoleByIndex = (index) => {
-    const nextIndex = (index + roleValues.length) % roleValues.length;
-    setWorkspaceRole(roleValues[nextIndex]);
-    roleButtonRefs.current[nextIndex]?.focus();
-  };
-
-  const onRoleKeyDown = (event, index) => {
-    const nextIndexByKey = {
-      ArrowDown: index + 1,
-      ArrowRight: index + 1,
-      ArrowLeft: index - 1,
-      ArrowUp: index - 1,
-      End: roleValues.length - 1,
-      Home: 0,
-    };
-    if (!(event.key in nextIndexByKey)) return;
-    event.preventDefault();
-    selectRoleByIndex(nextIndexByKey[event.key]);
-  };
 
   const onSubmit = async (event) => {
     event.preventDefault();
     await impactHaptic('light');
-    const nextUser = await login(email, password, workspaceRole);
+    const nextUser = await login(email, password);
     if (nextUser) {
       await notificationHaptic('success');
-      if (!workspaceRole && Array.isArray(nextUser.workspaceRoles) && nextUser.workspaceRoles.length > 1) {
+      if (Array.isArray(nextUser.workspaceRoles) && nextUser.workspaceRoles.length > 1) {
         navigate('/choose-workspace', { replace: true, state: { from: location.state?.from || '' } });
         return;
       }
@@ -127,8 +80,10 @@ export default function Login() {
 
   return (
     <section className="customer-login-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <div className="customer-login-bg">
-        <img alt="" src="/kumeel-night-progress.jpeg" />
+      <div className="customer-login-bg" aria-hidden="true">
+        <span className="customer-login-orbit customer-login-orbit-one" />
+        <span className="customer-login-orbit customer-login-orbit-two" />
+        <span className="customer-login-origin" />
       </div>
 
       <div className="customer-login-layout">
@@ -137,25 +92,13 @@ export default function Login() {
           <h1>{copy.title}</h1>
           <p>{copy.subtitle}</p>
 
-          <div className="customer-login-principles">
-            <span>{copy.promise}</span>
-            <span>{copy.secondary}</span>
-            <span>{copy.progress}</span>
-          </div>
-
-          <div className="customer-login-features">
-            <article>
-              <FiShield aria-hidden="true" />
-              <strong>{copy.security}</strong>
-            </article>
-            <article>
-              <FiMonitor aria-hidden="true" />
-              <strong>{copy.programs}</strong>
-            </article>
-            <article>
-              <FiUsers aria-hidden="true" />
-              <strong>{copy.teams}</strong>
-            </article>
+          <div className="customer-login-principles" aria-label={copy.eyebrow}>
+            {[copy.promise, copy.secondary, copy.progress].map((principle, index) => (
+              <div key={principle}>
+                <span>{String(index + 1).padStart(2, '0')}</span>
+                <strong>{principle}</strong>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -203,44 +146,10 @@ export default function Login() {
 
           {error ? <p className="error-text">{error}</p> : null}
 
-          <div className="customer-login-role-picker">
-            <div>
-              <span>{copy.roleSelectorTitle}</span>
-              <small>{copy.roleSelectorHint}</small>
-            </div>
-            <div className="customer-login-role-grid" role="radiogroup" aria-label={copy.roleSelectorTitle}>
-              <button
-                className={!workspaceRole ? 'is-selected' : ''}
-                onClick={() => setWorkspaceRole('')}
-                onKeyDown={(event) => onRoleKeyDown(event, 0)}
-                ref={(node) => { roleButtonRefs.current[0] = node; }}
-                role="radio"
-                aria-checked={!workspaceRole}
-                tabIndex={!workspaceRole ? 0 : -1}
-                type="button"
-              >
-                <FiCheckCircle aria-hidden="true" />
-                <span>{copy.roleNotSure}</span>
-              </button>
-              {copy.roles.map((role, index) => (
-                <button
-                  className={workspaceRole === role.id ? 'is-selected' : ''}
-                  key={role.id}
-                  onClick={() => setWorkspaceRole(role.id)}
-                  onKeyDown={(event) => onRoleKeyDown(event, index + 1)}
-                  ref={(node) => { roleButtonRefs.current[index + 1] = node; }}
-                  role="radio"
-                  aria-checked={workspaceRole === role.id}
-                  tabIndex={workspaceRole === role.id ? 0 : -1}
-                  type="button"
-                >
-                  <FiCheckCircle aria-hidden="true" />
-                  <span>{role.label}</span>
-                  <small>{role.description}</small>
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="customer-login-access-note">
+            <FiLock aria-hidden="true" />
+            <span>{copy.accessNote}</span>
+          </p>
 
           <button className="btn-primary customer-login-submit" disabled={loading} type="submit">
             {loading ? copy.loading : copy.submit}

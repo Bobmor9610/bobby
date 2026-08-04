@@ -159,7 +159,7 @@ function AppChrome() {
   const isMobileUi = uiMode === 'mobile';
   const isMobileShell = location.pathname === '/oauth/consent';
   const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
-  const hideFooter = location.pathname === '/' || isMobileShell || (isAuthRoute && isMobileUi);
+  const hideFooter = location.pathname === '/' || isMobileShell || isAuthRoute;
   const isWorkspaceRoute =
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/operations-manager') ||
