@@ -5,13 +5,13 @@ import { legalIdentity } from '../utils/legalInfo';
 const aboutContent = {
   ar: {
     kicker: 'من نحن',
-    title: 'كميل ال نهاب | Kumeel Al Nahab',
+    title: 'عن مساحة العمليات',
     intro:
-      'نحن جهة متخصصة في تقديم حلول وخدمات خدمة العملاء، نعمل على بناء تجارب احترافية تبدأ من أول تواصل مع العميل وتنتهي بنتيجة واضحة قابلة للتنفيذ.',
+      'نظام خاص لتنظيم الطلبات وربط المتابعة بالتنفيذ، بحيث تتحول كل حالة إلى خطوة واضحة ومسؤولية معروفة وأثر قابل للمراجعة.',
     origin:
-      'بدأنا من واقع عملي في إدارة الطلبات والتنسيق بين الفرق، وتوسّعنا لنقدم خدمات أشمل في تنظيم وتحسين تجربة العميل عبر مختلف القطاعات.',
-    whatTitle: 'ما الذي نقدمه',
-    whatIntro: 'نقدم حلولًا متكاملة في خدمة العملاء تشمل:',
+      'نشأ النظام من احتياج عملي لإدارة الطلبات والتنسيق بين الفرق. ولا تمثل هذه الصفحة عرضًا عامًا للخدمات أو حسمًا لحقوق الملكية بين الأطراف.',
+    whatTitle: 'ما الذي يدعمه النظام',
+    whatIntro: 'يدعم النظام دورة العمل التشغيلية من خلال:',
     services: [
       'إدارة الطلبات وتنظيمها',
       'تحسين تجربة العميل (Customer Experience)',
@@ -20,7 +20,7 @@ const aboutContent = {
       'بناء نماذج عمل قابلة للتوسع',
     ],
     serviceClose:
-      'نحن لا نقدم خدمة تقليدية، بل نبني نظامًا يجعل الخدمة واضحة، قابلة للمتابعة، وقابلة للتطوير.',
+      'الغاية هي جعل العمل واضحًا وقابلًا للمتابعة والتطوير، ضمن صلاحيات كل مستخدم.',
     howTitle: 'كيف نعمل',
     howIntro: 'نعتمد على منهجية واضحة ترتكز على:',
     workflow: [
@@ -43,10 +43,10 @@ const aboutContent = {
     ],
     visionTitle: 'رؤيتنا',
     vision:
-      'أن نكون جهة رائدة في تطوير وتنظيم خدمات العملاء من خلال بناء أنظمة واضحة وقابلة للتوسع على مستوى إقليمي وعالمي.',
+      'بناء عمليات أكثر وضوحًا وقابلية للمراجعة، مع نمو مدروس لا يسبق القدرة التشغيلية.',
     missionTitle: 'مهمتنا',
     mission:
-      'مساعدة الشركات والأفراد على تقديم خدمة عملاء احترافية من خلال الوضوح، التنظيم، والمتابعة الدقيقة.',
+      'مساعدة المستخدمين المصرح لهم على متابعة الطلبات من خلال الوضوح والتنظيم والتوثيق الدقيق.',
     valuesTitle: 'قيمنا',
     values: [
       'الوضوح في كل خطوة',
@@ -57,18 +57,18 @@ const aboutContent = {
     ],
     finalTitle: 'كلمة أخيرة',
     final:
-      'في كميل ال نهاب، نؤمن أن خدمة العملاء ليست مجرد تواصل، بل نظام متكامل يربط بين الفهم، التنظيم، والتنفيذ.',
-    ownerLabel: 'المالك والمشغل',
+      'نؤمن أن خدمة العملاء ليست مجرد تواصل، بل نظام يربط بين الفهم والتنظيم والتنفيذ.',
+    accessLabel: 'نطاق الوصول',
   },
   en: {
     kicker: 'About Us',
-    title: 'Kumeel Al Nahab',
+    title: 'About the operations workspace',
     intro:
-      'We specialize in customer service solutions, building professional experiences that start with the first customer contact and end with a clear, actionable outcome.',
+      'A private system for organizing orders and connecting follow-up to execution, turning each case into a clear step, known responsibility, and reviewable trace.',
     origin:
-      'We started from hands-on work in request management and team coordination, then expanded into broader services for organizing and improving customer experience across sectors.',
-    whatTitle: 'What We Offer',
-    whatIntro: 'We provide integrated customer service solutions, including:',
+      'The system grew from a practical need to manage requests and coordinate teams. This page is not a public service offer or a determination of ownership rights between parties.',
+    whatTitle: 'What the system supports',
+    whatIntro: 'The system supports the operational workflow through:',
     services: [
       'Request management and organization',
       'Customer Experience improvement',
@@ -77,7 +77,7 @@ const aboutContent = {
       'Scalable operating models',
     ],
     serviceClose:
-      'We do not provide a traditional service. We build a system that makes service clear, trackable, and scalable.',
+      'The aim is to make work clear, trackable, and improvable within each user’s permissions.',
     howTitle: 'How We Work',
     howIntro: 'We rely on a clear methodology built around:',
     workflow: [
@@ -100,10 +100,10 @@ const aboutContent = {
     ],
     visionTitle: 'Our Vision',
     vision:
-      'To become a leading organization in developing and structuring customer service through clear, scalable systems at regional and global levels.',
+      'Build clearer, reviewable operations with measured growth that never outruns operational capacity.',
     missionTitle: 'Our Mission',
     mission:
-      'To help companies and individuals deliver professional customer service through clarity, organization, and precise follow-up.',
+      'Help authorized users follow orders through clarity, organization, and precise documentation.',
     valuesTitle: 'Our Values',
     values: [
       'Clarity in every step',
@@ -114,15 +114,14 @@ const aboutContent = {
     ],
     finalTitle: 'A Final Word',
     final:
-      'At Kumeel Al Nahab, we believe customer service is not just communication. It is an integrated system connecting understanding, organization, and execution.',
-    ownerLabel: 'Owner and operator',
+      'We believe customer service is not just communication. It is a system connecting understanding, organization, and execution.',
+    accessLabel: 'Access domain',
   },
 };
 
 export default function AboutUs() {
   const { lang } = useLang();
   const content = aboutContent[lang] || aboutContent.ar;
-  const ownerName = lang === 'ar' ? legalIdentity.ownerNameAr : legalIdentity.ownerNameEn;
 
   return (
     <section className="about-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -132,8 +131,8 @@ export default function AboutUs() {
         <p>{content.intro}</p>
         <p>{content.origin}</p>
         <div className="about-owner-pill">
-          <span>{content.ownerLabel}</span>
-          <strong>{ownerName}</strong>
+          <span>{content.accessLabel}</span>
+          <strong>{legalIdentity.websiteHost}</strong>
         </div>
       </div>
 
