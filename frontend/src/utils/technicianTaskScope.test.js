@@ -78,6 +78,26 @@ describe('technician task scope', () => {
       pageSize: 100,
       status: 'pending,scheduled,in_transit,suspended,rescheduled,return_request,return,delayed,en_route,in_progress',
     });
+    expect(buildTechnicianWorkspaceQuery({
+      operationalDate: '2026-08-04',
+      section: 'follow-up',
+    })).toEqual({
+      operationalDate: '2026-08-04',
+      page: 1,
+      pageSize: 100,
+      status: 'pending,scheduled,in_transit,suspended,rescheduled,return_request,return,delayed,en_route,in_progress',
+      workQueue: 'follow-up',
+    });
+    expect(buildTechnicianWorkspaceQuery({
+      operationalDate: '2026-08-04',
+      section: 'returns',
+    })).toEqual({
+      operationalDate: '2026-08-04',
+      page: 1,
+      pageSize: 100,
+      status: 'pending,scheduled,in_transit,suspended,rescheduled,return_request,return,delayed,en_route,in_progress',
+      workQueue: 'returns',
+    });
   });
 
   it('exports only the currently displayed result set, including an intentionally empty filtered result', () => {

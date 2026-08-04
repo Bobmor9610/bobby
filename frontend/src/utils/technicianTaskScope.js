@@ -76,7 +76,13 @@ export const buildTechnicianWorkspaceQuery = ({
     };
   }
   if (['follow-up', 'returns'].includes(section)) {
-    return { page: 1, pageSize: 100, status: ACTIVE_TECHNICIAN_STATUSES };
+    return {
+      operationalDate,
+      page: 1,
+      pageSize: 100,
+      status: ACTIVE_TECHNICIAN_STATUSES,
+      workQueue: section,
+    };
   }
   if (section === 'team') {
     return {

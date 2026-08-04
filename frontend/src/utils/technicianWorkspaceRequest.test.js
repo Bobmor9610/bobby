@@ -10,6 +10,8 @@ describe('technician workspace request', () => {
       page: 0,
       pageSize: 500,
       status: 'pending,scheduled',
+      operationalDate: '2026-08-04-extra',
+      workQueue: 'follow-up',
     })).toEqual({
       completedLimit: 100,
       dateFrom: '2026-08-04',
@@ -18,6 +20,20 @@ describe('technician workspace request', () => {
       page: 1,
       pageSize: 100,
       status: 'pending,scheduled',
+      operationalDate: '2026-08-04',
+      workQueue: 'follow-up',
+    });
+  });
+
+  it('accepts only known server-side work queues', () => {
+    expect(buildTechnicianWorkspaceRequestParams({ workQueue: 'returns' })).toEqual({
+      page: 1,
+      pageSize: 100,
+      workQueue: 'returns',
+    });
+    expect(buildTechnicianWorkspaceRequestParams({ workQueue: 'everything' })).toEqual({
+      page: 1,
+      pageSize: 100,
     });
   });
 

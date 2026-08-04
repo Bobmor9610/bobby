@@ -19,6 +19,10 @@ export const buildTechnicianWorkspaceRequestParams = (params = {}) => {
   if (dateFrom) request.dateFrom = dateFrom;
   if (dateTo) request.dateTo = dateTo;
   if (status) request.status = status;
+  const workQueue = String(params.workQueue || '').trim().toLowerCase();
+  if (['follow-up', 'returns'].includes(workQueue)) request.workQueue = workQueue;
+  const operationalDate = String(params.operationalDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) request.operationalDate = operationalDate;
   if (params.includeCompleted === true) request.includeCompleted = true;
   if (params.completedLimit !== undefined) {
     request.completedLimit = clampInteger(params.completedLimit, 50, 1, 100);
