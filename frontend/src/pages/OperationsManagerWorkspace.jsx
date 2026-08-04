@@ -31,7 +31,6 @@ import useOperationsMonitoringReport from '../hooks/useOperationsMonitoringRepor
 import useOperationsNavigation from '../hooks/useOperationsNavigation';
 import useOperationsOverview from '../hooks/useOperationsOverview';
 import useOperationsPlanning from '../hooks/useOperationsPlanning';
-import useOperationsSearchAutoOpen from '../hooks/useOperationsSearchAutoOpen';
 import useOperationsSummaryActions from '../hooks/useOperationsSummaryActions';
 import useOperationsTeams from '../hooks/useOperationsTeams';
 import useOperationsWorkspaceData from '../hooks/useOperationsWorkspaceData';
@@ -64,6 +63,7 @@ import {
   getOperationsOrderReference,
   suggestTechniciansForOrder,
 } from '../utils/operations/workspace';
+import { canRunOrderLookup, rankOrderLookupResults } from '../utils/orderLookup';
 import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
@@ -106,6 +106,11 @@ export default function OperationsManagerWorkspace() {
   const [pendingAssignment, setPendingAssignment] = useState(null);
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
   const [selectedWorkbenchOrderId, setSelectedWorkbenchOrderId] = useState('');
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupResults, setLookupResults] = useState([]);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupSearched, setLookupSearched] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState('');
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
   const ordersPageSize = isCompactViewport ? 80 : 140;
@@ -508,8 +513,7 @@ export default function OperationsManagerWorkspace() {
     });
   };
 
-  const trimmedBoardSearch = String(boardFilters.search || '').trim();
-  const { handleSummaryCardClick, openOrderInAssignments } = useOperationsSummaryActions({
+  const { handleSummaryCardClick } = useOperationsSummaryActions({
     focusOrderDetails,
     navigate,
     openReturnOrders,
@@ -524,22 +528,6 @@ export default function OperationsManagerWorkspace() {
     setBoardFilters,
     tomorrowDate,
   });
-  const { handleQuickOrderSearch } = useOperationsSearchAutoOpen({
-    filteredBoardOrders,
-    focusOrderDetails,
-    loading,
-    navigate,
-    openOrderInAssignments,
-    operationalDate,
-    operationsWorkspacePath,
-    scrollToOpsSection,
-    setActiveSummaryCard,
-    setBoardFilters,
-    tomorrowDate,
-    trimmedBoardSearch,
-    workspaceView,
-  });
-
   const { summaryCards, pulseCards } = useOperationsOverview({
     todayOrders,
     todayRemainingOrders,
@@ -559,6 +547,53 @@ export default function OperationsManagerWorkspace() {
     if (!order?.id) return;
     setSelectedWorkbenchOrderId(String(order.id));
   }, []);
+
+  const handleLookupSelect = useCallback((order) => {
+    if (!order?.id) return;
+    setDashboard((current) => {
+      const currentOrders = current?.orders || [];
+      const ordersById = new Map(currentOrders.map((item) => [String(item.id), item]));
+      ordersById.set(String(order.id), order);
+      return { ...(current || {}), orders: Array.from(ordersById.values()) };
+    });
+    setSelectedWorkbenchOrderId(String(order.id));
+    setLookupResults([]);
+    setLookupSearched(false);
+  }, [setDashboard]);
+
+  const handleOrderLookup = useCallback(async (event) => {
+    event.preventDefault();
+    const query = lookupQuery.trim();
+    setLookupMessage('');
+    if (!canRunOrderLookup(query)) {
+      setLookupResults([]);
+      setLookupSearched(false);
+      setLookupMessage(t.orderLookupMinChars);
+      return;
+    }
+    try {
+      setLookupLoading(true);
+      setLookupSearched(false);
+      const response = await coreRepository.orders.list({
+        search: query,
+        page: 1,
+        pageSize: 20,
+        includeTotal: false,
+        sortBy: 'updatedAt',
+        sortDir: 'desc',
+      });
+      const results = rankOrderLookupResults(response.orders || [], query).slice(0, 20);
+      setLookupResults(results);
+      setLookupSearched(true);
+      if (results.length === 1) handleLookupSelect(results[0]);
+    } catch (error) {
+      setLookupResults([]);
+      setLookupSearched(false);
+      setLookupMessage(error?.response?.data?.message || error.message || t.orderLookupError);
+    } finally {
+      setLookupLoading(false);
+    }
+  }, [handleLookupSelect, lookupQuery, t.orderLookupError, t.orderLookupMinChars]);
 
   if (loading) {
     return (
@@ -587,9 +622,21 @@ export default function OperationsManagerWorkspace() {
               formatLastUpdatedAt={formatLastUpdatedAt}
               canPrintReports={canPrintReports}
               printingFormat={printingFormat}
-              boardFilters={boardFilters}
-              updateBoardFilter={updateBoardFilter}
-              handleQuickOrderSearch={handleQuickOrderSearch}
+              lookup={{
+                loading: lookupLoading,
+                message: lookupMessage,
+                onQueryChange: (value) => {
+                  setLookupQuery(value);
+                  setLookupMessage('');
+                  setLookupResults([]);
+                  setLookupSearched(false);
+                },
+                onSelect: handleLookupSelect,
+                onSubmit: handleOrderLookup,
+                query: lookupQuery,
+                results: lookupResults,
+                searched: lookupSearched,
+              }}
               handleDailyMonitoringExport={handleDailyMonitoringExport}
               handleRefresh={handleRefresh}
             />

@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-04
 
 ## Purpose
 
@@ -51,6 +51,8 @@ The Worker exports:
 Supabase Postgres is the source of truth for operational records. Schema history lives in `supabase/migrations/`. RLS is enabled on exposed public tables; normal application writes use backend-only credentials.
 
 Technician order exports use an append-only audit event plus an atomic denormalized summary on the order. The event captures the actor, format, selected task tab, and one-based view position without mutating workflow status. The position supports review of a historical screen state; SO/WO remains the stable business identity.
+
+The technician workspace treats date selection as query state: today, tomorrow, seven days, or one custom date all use the same task surface and send bounded date filters to the Worker. Follow-up, returns, and completed history remain separate operational queues. The operations header performs a bounded server-side order lookup, while list search fields only filter data already loaded for the current view.
 
 Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Both Production and Staging access R2 through environment-specific native `FILES_BUCKET` bindings, so the Worker does not keep an R2 account token at runtime. Supabase Storage S3 credentials remain backend-only for the primary storage path. Clients must not receive storage or service-role credentials.
 

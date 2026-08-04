@@ -22,7 +22,8 @@ const copy = {
   en: {
     title: 'Operations workbench',
     hint: 'Dense control surface for Zamil status, returns, proof photos, and assignment gaps.',
-    search: 'Search SO, WO, customer, phone, city',
+    search: 'Filter the loaded table',
+    searchPlaceholder: 'SO, WO, customer, phone, or city',
     all: 'All active',
     returns: 'Returns',
     missingPhotos: 'Missing photos',
@@ -48,7 +49,8 @@ const copy = {
   ar: {
     title: 'منضدة تشغيل الطلبات',
     hint: 'سطح تحكم مكثف لحالة زامل، المسترجعات، صور الإثبات، وفجوات الإسناد.',
-    search: 'بحث SO أو WO أو العميل أو الجوال أو المدينة',
+    search: 'تصفية الجدول المحمّل',
+    searchPlaceholder: 'SO أو WO أو العميل أو الجوال أو المدينة',
     all: 'كل الطلبات النشطة',
     returns: 'المسترجعات',
     missingPhotos: 'بدون صور',
@@ -173,12 +175,13 @@ export default function OperationsWorkbench({
 
       <div className="ops-workbench-controls">
         <label className="ops-workbench-search">
+          <span>{t.search}</span>
           <FiSearch aria-hidden="true" />
           <input
             className="input"
             type="search"
             value={query}
-            placeholder={t.search}
+            placeholder={t.searchPlaceholder}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>

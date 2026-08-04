@@ -9,6 +9,7 @@ const shareLabels = {
   ar: {
     title: 'ملخص الطلب',
     reference: 'رقم الطلب',
+    customerMobile: 'جوال العميل',
     status: 'الحالة',
     taskDate: 'تاريخ المهمة',
     appointment: 'الموعد',
@@ -19,6 +20,7 @@ const shareLabels = {
   en: {
     title: 'Order summary',
     reference: 'Order reference',
+    customerMobile: 'Customer mobile',
     status: 'Status',
     taskDate: 'Task date',
     appointment: 'Appointment',
@@ -41,6 +43,7 @@ export function buildOrderShareText(order = {}, lang = 'ar') {
   const rows = [
     labels.title,
     `${labels.reference}: ${reference}`,
+    `${labels.customerMobile}: ${cleanShareValue(order.phone || order.whatsappPhone) || '—'}`,
     `${labels.status}: ${cleanShareValue(getOrderDisplayStatus(order, lang)) || '—'}`,
     `${labels.taskDate}: ${cleanShareValue(getOrderTaskDate(order)) || '—'}`,
     `${labels.appointment}: ${appointment || '—'}`,
