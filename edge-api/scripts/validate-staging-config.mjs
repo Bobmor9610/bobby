@@ -117,6 +117,8 @@ function validateLocalConfig() {
   const stagingQueue = readString(readArraySections("env.staging.queues.producers")[0] || "", "queue");
   const productionKv = readString(readArraySections("kv_namespaces")[0] || "", "id");
   const stagingKv = readString(readArraySections("env.staging.kv_namespaces")[0] || "", "id");
+  const productionMonitoringCounter = readArraySections("durable_objects.bindings")[0] || "";
+  const stagingMonitoringCounter = readArraySections("env.staging.durable_objects.bindings")[0] || "";
   const stagingName = readString(staging, "name");
   const productionSupabaseUrl = readString(productionVars, "SUPABASE_URL");
   const stagingSupabaseUrl = readString(stagingVars, "SUPABASE_URL");
@@ -162,6 +164,15 @@ function validateLocalConfig() {
   addCheck("staging_kv_namespace", /^[a-f0-9]{32}$/i.test(stagingKv) && !isPlaceholder(stagingKv) && stagingKv !== productionKv, {
     value: stagingKv || "missing",
   });
+  addCheck(
+    "staging_monitoring_counter",
+    readString(productionMonitoringCounter, "name") === "MONITORING_COUNTER" &&
+      readString(stagingMonitoringCounter, "name") === "MONITORING_COUNTER" &&
+      readString(productionMonitoringCounter, "class_name") === "MonitoringCounter" &&
+      readString(stagingMonitoringCounter, "class_name") === "MonitoringCounter" &&
+      stagingName !== productionName,
+    { value: stagingMonitoringCounter ? `${stagingName}:MonitoringCounter` : "missing" }
+  );
   addCheck("staging_queue", stagingQueue.includes("staging") && stagingQueue !== productionQueue, {
     value: stagingQueue || "missing",
   });

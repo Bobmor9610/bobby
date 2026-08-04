@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Button from './Button';
 
 export const isActionDialogInputInvalid = (value, withInput) => withInput && !String(value || '').trim();
 
@@ -51,13 +52,13 @@ export default function ActionDialog({
         {withInput ? (
           <label className="field">
             <span className="field-label">{inputLabel}</span>
-            <textarea ref={inputRef} className="input textarea" disabled={loading} rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
+            <textarea ref={inputRef} className="ui-input input textarea" disabled={loading} rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
             {inputInvalid ? <small className="action-dialog-error">{requiredMessage}</small> : null}
           </label>
         ) : null}
         <div className="action-dialog-actions">
-          <button className="btn-light" disabled={loading} onClick={onCancel} type="button">{cancelLabel}</button>
-          <button ref={confirmRef} className={tone === 'danger' ? 'btn-danger' : 'btn-primary'} disabled={loading || inputInvalid} onClick={() => onConfirm(normalizedValue)} type="button">{confirmLabel}</button>
+          <Button className="btn-light" disabled={loading} onClick={onCancel}>{cancelLabel}</Button>
+          <Button ref={confirmRef} className={tone === 'danger' ? 'btn-danger' : 'btn-primary'} disabled={loading || inputInvalid} onClick={() => onConfirm(normalizedValue)}>{confirmLabel}</Button>
         </div>
       </section>
     </div>

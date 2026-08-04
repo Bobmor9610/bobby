@@ -13,22 +13,20 @@ export default function PrivacyPolicy() {
         <h1>{lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}</h1>
         <p>
           {lang === 'ar'
-            ? 'نوضح هنا هوية مالك ومشغل الموقع وكيفية التعامل مع بيانات العملاء وطلبات الخدمة عبر نطاق kumeelalnahab.com.'
-            : 'This page explains the owner and operator of the website and how customer information is handled through kumeelalnahab.com.'}
+            ? 'توضح هذه الصفحة نطاق استخدام البيانات داخل مساحة العمليات عبر kumeelalnahab.com وحدود هذا التعريف.'
+            : 'This page explains how information is used within the operations workspace at kumeelalnahab.com and the limits of this notice.'}
         </p>
       </div>
 
       <div className="legal-page-grid">
         <article className="legal-card legal-card-wide">
-          <h2>{lang === 'ar' ? 'الهوية القانونية' : 'Legal identity'}</h2>
+          <h2>{lang === 'ar' ? 'نطاق السياسة' : 'Scope of this policy'}</h2>
           {statement.map((line) => (
             <p key={line}>{line}</p>
           ))}
-          <p>
-            {lang === 'ar'
-              ? 'كميل ال نهاب هو مالك ومشغل الموقع وكل ما يرتبط به.'
-              : 'Kumeel Al Nahab is the owner and operator of the website and everything connected to it.'}
-          </p>
+          <p>{lang === 'ar'
+            ? 'تُعالج بيانات العملاء والطلبات فقط ضمن الصلاحيات والعلاقة التشغيلية المعتمدة، ولا يجوز استخدامها لإثبات ملكية البرنامج أو البيانات.'
+            : 'Customer and order data is processed only within authorized operational access and relationships, and must not be used to establish ownership of the software or data.'}</p>
         </article>
 
         <article className="legal-card">
@@ -50,16 +48,16 @@ export default function PrivacyPolicy() {
         </article>
 
         <article className="legal-card legal-card-wide">
-          <h2>{lang === 'ar' ? 'الموقع الرسمي والملكية' : 'Official website and ownership'}</h2>
+          <h2>{lang === 'ar' ? 'نطاق الوصول وحدود الملكية' : 'Access domain and ownership boundary'}</h2>
           <div className="legal-link-grid">
             <a className="legal-link-card" href={legalIdentity.websiteUrl} target="_blank" rel="noreferrer">
-              <strong>{lang === 'ar' ? 'الموقع الرسمي' : 'Official website'}</strong>
+              <strong>{lang === 'ar' ? 'نطاق الوصول' : 'Access domain'}</strong>
               <span>{legalIdentity.websiteHost}</span>
             </a>
-            <a className="legal-link-card" href={legalIdentity.websiteUrl} target="_blank" rel="noreferrer">
-              <strong>{lang === 'ar' ? legalIdentity.ownerNameAr : legalIdentity.ownerNameEn}</strong>
-              <span>{lang === 'ar' ? 'المالك والمشغل الوحيد' : 'Sole owner and operator'}</span>
-            </a>
+            <div className="legal-link-card">
+              <strong>{lang === 'ar' ? 'مرجعية الحقوق' : 'Rights reference'}</strong>
+              <span>{lang === 'ar' ? 'العقود والأنظمة المعمول بها' : 'Applicable contracts and law'}</span>
+            </div>
           </div>
         </article>
       </div>

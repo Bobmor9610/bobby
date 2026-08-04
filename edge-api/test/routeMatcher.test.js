@@ -31,6 +31,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/technician/work-orders/52216241355/installation-photos", "technicianInstallationPhotosUpload", { id: "52216241355" }],
     ["GET", "/api/operations/orders/123/messages", "orderMessagesGet", { id: "123" }],
     ["POST", "/api/operations/orders/123/messages", "orderMessagesSend", { id: "123" }],
+    ["POST", "/api/operations/orders/123/exports", "orderExportRecord", { id: "123" }],
     ["PUT", "/api/operations/orders/123/status", "orderStatusUpdate", { id: "123" }],
     ["PATCH", "/api/orders/123", "compactOrderPatch", { id: "123" }],
     ["GET", "/api/operations/technician/orders", "technicianOrders", {}],

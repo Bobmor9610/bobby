@@ -8,7 +8,8 @@ export function createRemoteOperationsApi(apiClient) {
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),
     createEndOfDaySnapshot: (data = {}) => apiClient.post('/operations/end-of-day-snapshots', data),
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
-    getTechnicianOrders: (technicianId) => apiClient.get('/operations/technician/orders', { params: { technicianId } }),
+    getTechnicianOrders: (technicianId, params = {}) =>
+      apiClient.get('/operations/technician/orders', { params: { ...params, technicianId } }),
     createOrder: (data) => apiClient.post('/operations/orders', data),
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),
     getComplaints: (params = {}) => apiClient.get('/customer-service/complaints', { params }),
@@ -21,6 +22,7 @@ export function createRemoteOperationsApi(apiClient) {
     sendAnnouncement: (data) => apiClient.post('/operations/announcements', data),
     getOrderMessages: (orderId) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}/messages`),
     sendOrderMessage: (orderId, message) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/messages`, { message }),
+    recordOrderExport: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/exports`, data),
     getOrderWhatsAppChat: (orderId) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}/whatsapp-chat`),
     sendOrderWhatsAppChat: (orderId, payload) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/whatsapp-chat`, payload),
     sendWhatsAppByReference: (payload) => apiClient.post('/operations/whatsapp/send', payload),

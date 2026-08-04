@@ -376,7 +376,15 @@ export const getOrderDeliveryDate = (order = {}) =>
 export const getOrderPickupDate = (order = {}) =>
   normalizeDateOnly(order?.pickupDate || extractOrderImportReference(order, 'Pickup date') || '');
 export const getOrderInstallationDate = (order = {}) =>
-  normalizeDateOnly(order?.installationDate || extractOrderImportReference(order, 'Installation date') || '');
+  normalizeDateOnly(
+    order?.installationDate
+    || order?.installation_date
+    || order?.importMeta?.installationDate
+    || order?.import_meta?.installationDate
+    || order?.import_meta?.installation_date
+    || extractOrderImportReference(order, 'Installation date')
+    || ''
+  );
 export const getOrderTaskDateBasis = (order = {}) =>
   String(order?.taskDateBasis || order?.task_date_basis || order?.importMeta?.taskDateBasis || extractOrderImportReference(order, 'Task date basis') || '')
     .trim()
@@ -444,7 +452,40 @@ export const isDeliveryOnlyTaskOrder = (order = {}) => {
   const pickupDate = getOrderPickupDate(order);
   const externalStatus = getOrderExternalStatus(order).toLowerCase();
   const taskDateBasis = getOrderTaskDateBasis(order);
-  return !installationDate && Boolean(deliveryDate || pickupDate || ['delivery', 'pickup'].includes(taskDateBasis) || deliveryTaskStatuses.has(externalStatus));
+  const deliveryType = String(order?.deliveryType || order?.delivery_type || '').trim().toLowerCase();
+  const explicitServiceSignal = [
+    order?.workType,
+    order?.work_type,
+    order?.serviceSummary,
+  ]
+    .map((value) => String(value || '').trim().toLowerCase())
+    .filter(Boolean)
+    .join(' ');
+  const hasInstallationSignal = Boolean(
+    installationDate
+    || taskDateBasis === 'installation'
+    || /installation|install\b|تركيب/i.test(explicitServiceSignal)
+  );
+
+  if (hasInstallationSignal) {
+    return false;
+  }
+
+  if (['delivery_only', 'delivery-only', 'delivery'].includes(deliveryType)) {
+    return true;
+  }
+
+  const serviceCategory = String(order?.serviceCategory || order?.service_category || '').trim().toLowerCase();
+  if (/installation|install\b|تركيب/i.test(serviceCategory)) {
+    return false;
+  }
+
+  return Boolean(
+    deliveryDate
+    || pickupDate
+    || ['delivery', 'pickup'].includes(taskDateBasis)
+    || deliveryTaskStatuses.has(externalStatus)
+  );
 };
 
 export const isDeliveryTaskOrder = (order = {}) =>
@@ -1153,7 +1194,19 @@ const compareOrdersForReport = (left, right, lang = 'ar') => {
   return `${left?.customerName || ''}`.localeCompare(`${right?.customerName || ''}`, 'ar');
 };
 
-const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle) => {
+const normalizeReportViewContext = (viewContext) => {
+  const tabKey = String(viewContext?.tabKey || '').trim().slice(0, 40);
+  const tabLabel = String(viewContext?.tabLabel || '').trim().slice(0, 80);
+  const position = Number(viewContext?.position);
+
+  if (!tabKey || !tabLabel || !Number.isInteger(position) || position < 1 || position > 10000) {
+    return null;
+  }
+
+  return { tabKey, tabLabel, position };
+};
+
+const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle, viewContext) => {
   const sortedOrders = (Array.isArray(orders) ? orders : []).slice().sort((left, right) => compareOrdersForReport(left, right, lang));
   const statusBuckets = buildDisplayStatusBuckets(sortedOrders, lang).map((bucket) => ({
     ...bucket,
@@ -1319,6 +1372,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     totalDevices: sortedOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0),
     excelHeader,
     excelRows,
+    viewContext: normalizeReportViewContext(viewContext),
   };
 };
 
@@ -1360,6 +1414,12 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     [summaryLabels.title, payload.title],
     [summaryLabels.period, payload.fileDate],
     [summaryLabels.generatedAt, payload.generatedAt],
+    ...(payload.viewContext
+      ? [
+          [lang === 'ar' ? 'التبويب وقت التصدير' : 'Tab at export', payload.viewContext.tabLabel],
+          [lang === 'ar' ? 'الترتيب داخل التبويب' : 'Position in tab', payload.viewContext.position],
+        ]
+      : []),
     [],
     [summaryLabels.statuses, summaryLabels.count],
     ...payload.statusBuckets.map((bucket) => [bucket.label, bucket.orders.length]),
@@ -1403,6 +1463,19 @@ const buildStatusSummaryCards = (payload, lang) =>
     )
     .join('');
 
+const getOrderTaskScheduleLabel = (order, lang) => {
+  const installationDate = getOrderInstallationDate(order);
+  const deliveryOnly = isDeliveryOnlyTaskOrder(order);
+  const label = deliveryOnly ? (lang === 'ar' ? 'توصيل' : 'Delivery') : lang === 'ar' ? 'تركيب' : 'Installation';
+  const taskDate = deliveryOnly ? getOrderDeliveryDate(order) || getOrderTaskDate(order) : installationDate || getOrderTaskDate(order);
+  const scheduledSlot = formatDateTimeLabel(order.scheduledDate, order.scheduledTime, lang);
+  const preferredSlot = formatDateTimeLabel(order.preferredDate, order.preferredTime, lang);
+  const details = [taskDate, scheduledSlot, preferredSlot]
+    .filter((value, index, values) => value && value !== '—' && values.indexOf(value) === index)
+    .join(' / ');
+  return `${label}: ${details || '—'}`;
+};
+
 const buildPdfSections = (payload, lang) =>
   payload.statusBuckets
     .map((bucket) => {
@@ -1417,14 +1490,7 @@ const buildPdfSections = (payload, lang) =>
               <td>${escapeHtml(getOrderDisplayStatus(order, lang))}</td>
               <td>${escapeHtml([order.region, order.city, order.district].filter(Boolean).join(' - ') || '—')}</td>
               <td>${escapeHtml(getOrderDeviceLines(order, lang).join(' • ') || '—')}</td>
-              <td>${escapeHtml(
-                [
-                  formatDateTimeLabel(order.preferredDate, order.preferredTime, lang),
-                  formatDateTimeLabel(order.scheduledDate, order.scheduledTime, lang),
-                ]
-                  .filter((value, index, values) => value && value !== '—' && values.indexOf(value) === index)
-                  .join(' / ') || '—'
-              )}</td>
+              <td>${escapeHtml(getOrderTaskScheduleLabel(order, lang))}</td>
               <td>${escapeHtml(order.technicianName || '—')}</td>
               <td>${escapeHtml(order.serviceSummary || order.workType || '—')}</td>
               <td>${escapeHtml(
@@ -1457,7 +1523,7 @@ const buildPdfSections = (payload, lang) =>
                 <th> ${escapeHtml(lang === 'ar' ? 'الحالة' : 'Status')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'الموقع' : 'Location')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'الأجهزة' : 'Devices')} </th>
-                <th> ${escapeHtml(lang === 'ar' ? 'المواعيد' : 'Slots')} </th>
+                <th> ${escapeHtml(lang === 'ar' ? 'نوع وتاريخ المهمة' : 'Task type and date')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'الفني' : 'Technician')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'الخدمة' : 'Service')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'تفاصيل وملاحظات' : 'Details and notes')} </th>
@@ -1558,6 +1624,14 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
           <div style="font-size:24px;font-weight:800;color:#2f2418;">${payload.statusBuckets.length}</div>
         </div>
       </div>
+      ${
+        payload.viewContext
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fff;">
+              <span style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'موقع الطلب وقت التصدير' : 'Order position at export')}</span>
+              <strong style="color:#2f2418;">${escapeHtml(payload.viewContext.tabLabel)} · #${escapeHtml(payload.viewContext.position)}</strong>
+            </div>`
+          : ''
+      }
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
         ${buildStatusSummaryCards(payload, lang)}
       </div>
@@ -1608,8 +1682,16 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
   }
 };
 
-export const exportOrdersReport = async ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), format = 'excel', reportTitle }) => {
-  const payload = buildReportPayload(orders, lang, scopeLabel, fileDate, reportTitle);
+export const exportOrdersReport = async ({
+  orders,
+  lang = 'ar',
+  scopeLabel = 'orders-report',
+  fileDate = todayString(),
+  format = 'excel',
+  reportTitle,
+  viewContext,
+}) => {
+  const payload = buildReportPayload(orders, lang, scopeLabel, fileDate, reportTitle, viewContext);
   if (format === 'pdf') {
     await exportOrdersPdf(payload, scopeLabel, lang);
     return;

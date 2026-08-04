@@ -1,7 +1,3 @@
-/**
- * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
- * For Professional Customer Care
- */
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
@@ -163,7 +159,7 @@ function AppChrome() {
   const isMobileUi = uiMode === 'mobile';
   const isMobileShell = location.pathname === '/oauth/consent';
   const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
-  const hideFooter = isMobileShell || (isAuthRoute && isMobileUi);
+  const hideFooter = location.pathname === '/' || isMobileShell || isAuthRoute;
   const isWorkspaceRoute =
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/operations-manager') ||

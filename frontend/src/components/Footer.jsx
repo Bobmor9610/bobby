@@ -32,7 +32,7 @@ const linkLabelMap = {
 };
 
 const fallbackFooter = {
-  aboutText: 'خدمة عملاء احترافية لتنظيم التواصل والمتابعة والتحكم في البرامج المربوطة بهدوء ووضوح.',
+  aboutText: 'مساحة عمليات خاصة لتنظيم الطلبات والمتابعة للمستخدمين المصرح لهم.',
   usefulLinks: [
     { label: 'Home', url: '/' },
     { label: 'About Us', url: '/about' },
@@ -43,16 +43,14 @@ const fallbackFooter = {
     { label: 'Login', url: '/signin' },
   ],
   customerServiceLinks: [
-    { label: 'Support', url: 'tel:0558232644' },
-    { label: 'WhatsApp', url: 'https://wa.me/966558232644' },
-    { label: 'Call us', url: 'tel:0558232644' },
+    { label: 'Support', url: 'mailto:info@kumeelalnahab.com' },
   ],
-  socialLinks: [{ platform: 'whatsapp', url: 'https://wa.me/966558232644' }],
+  socialLinks: [],
   copyrightText: '© 2026 Professional Customer Care',
 };
 
 const footerAboutTextEn =
-  'Professional customer care for organized communication, follow-up, and connected program control.';
+  'A private operations workspace for authorized order management and follow-up.';
 const isDefaultArabicFooterAbout = (value = '') =>
   String(value || '').includes(['تركيب', 'برو'].join(' ')) && /تركيب وصيانة المكيفات/i.test(String(value || ''));
 const footerLegalCopy = {
@@ -71,8 +69,6 @@ const footerLegalLinks = [
 const footerDocumentLinks = [
   { label: 'Official Website', url: legalIdentity.websiteUrl },
 ].filter((item) => item.url);
-
-const hiddenSystemSignature = 'System developed and maintained by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]';
 
 const isLegacyFooter = (footer) => /internal|داخلية|الداخلية/i.test(String(footer?.aboutText || ''));
 
@@ -107,14 +103,11 @@ export default function Footer() {
   const customerServiceLinks = footerConfig.customerServiceLinks?.length
     ? footerConfig.customerServiceLinks
     : fallbackFooter.customerServiceLinks;
-  const socialLinks = footerConfig.socialLinks?.length ? footerConfig.socialLinks : fallbackFooter.socialLinks;
+  const socialLinks = Array.isArray(footerConfig.socialLinks) ? footerConfig.socialLinks : fallbackFooter.socialLinks;
   const aboutText = lang === 'en' && isDefaultArabicFooterAbout(footerConfig.aboutText) ? footerAboutTextEn : footerConfig.aboutText;
 
   return (
     <footer className="site-footer">
-      <span hidden data-system-signature={hiddenSystemSignature}>
-        {hiddenSystemSignature}
-      </span>
       <div className="site-footer-inner">
         <div className="footer-brand-card">
           <span className="footer-eyebrow">{lang === 'ar' ? 'Live Learn Grow' : 'Live Learn Grow'}</span>

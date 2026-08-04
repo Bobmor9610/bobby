@@ -9,6 +9,46 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("records an order export through one atomic RPC request", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      return new Response(JSON.stringify([{ export_count: 1, last_export_tab_position: 4 }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const result = await adapter.operations.recordServiceOrderExport({
+      orderId: 17,
+      actorUserId: 8,
+      actorName: "Technician",
+      actorRole: "technician",
+      format: "pdf",
+      tabKey: "today",
+      tabPosition: 4,
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/record_service_order_export");
+    assert.equal(requests[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(requests[0].init.body), {
+      p_order_id: 17,
+      p_actor_user_id: 8,
+      p_actor_name: "Technician",
+      p_actor_role: "technician",
+      p_format: "pdf",
+      p_tab_key: "today",
+      p_tab_position: 4,
+    });
+    assert.equal(result.export_count, 1);
+  });
+
   it("applies an automatic assignment batch in one RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
@@ -211,6 +251,86 @@ describe("Supabase adapter", () => {
     assert.equal(summary.total_devices, 3);
   });
 
+  it("fails safely without loading orders when the summary RPC is missing", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+
+      if (url.pathname.endsWith("/rpc/operations_summary")) {
+        return new Response(
+          JSON.stringify({ message: "Could not find the function public.operations_summary in the schema cache" }),
+          { status: 404, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      () => adapter.operations.getOperationsSummaryRow(),
+      (error) => {
+        assert.equal(error.code, "SUPABASE_OPERATIONS_SUMMARY_RPC_MISSING");
+        assert.match(error.message, /20260717045500_operations_summary_rpc\.sql/);
+        return true;
+      }
+    );
+    assert.equal(requests.length, 1);
+    assert.equal(requests.some((url) => url.pathname.endsWith("/service_orders")), false);
+    assert.equal(requests.some((url) => url.pathname.endsWith("/orders")), false);
+  });
+
+  it("caps dashboard order reads at 500 rows without fetching another page", async () => {
+    const requests = [];
+    const orders = Array.from({ length: 500 }, (_, index) => ({
+      id: index + 1,
+      request_number: `SO-${index + 1}`,
+      customer_name: "Customer",
+      status: "scheduled",
+      city: "Riyadh",
+      technician_id: null,
+    }));
+
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+
+      if (url.pathname.endsWith("/service_orders")) {
+        assert.equal(url.searchParams.get("limit"), "500");
+        assert.equal(url.searchParams.get("offset"), "0");
+        assert.equal(url.searchParams.get("status"), "not.in.(completed,canceled)");
+        return new Response(JSON.stringify(orders), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const result = await adapter.operations.listDashboardServiceOrderRows();
+
+    assert.equal(result.results.length, 500);
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/service_orders")).length, 1);
+  });
+
   it("reads a technician profile directly by user id", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {
@@ -273,6 +393,7 @@ describe("Supabase adapter", () => {
 
       if (url.pathname.endsWith("/service_orders")) {
         assert.equal(url.searchParams.get("technician_id"), "in.(9,10)");
+        assert.equal(url.searchParams.get("status"), "in.(completed)");
         assert.equal(url.searchParams.get("limit"), "501");
         assert.equal(url.searchParams.get("offset"), "0");
         assert.equal(init.headers?.Prefer, undefined);
@@ -282,7 +403,7 @@ describe("Supabase adapter", () => {
               id: 11,
               request_number: "SO-11",
               customer_name: "Customer",
-              status: "scheduled",
+              status: "completed",
               city: "Riyadh",
               technician_id: 9,
             },
@@ -307,7 +428,7 @@ describe("Supabase adapter", () => {
     });
 
     const page = await adapter.operations.listServiceOrderRowsForApi({
-      filters: { technicianIds: [9, 10] },
+      filters: { technicianIds: [9, 10], status: "completed" },
       sort: { by: "id", direction: "desc" },
       pagination: { pageSize: 500, offset: 0 },
       includeTotal: false,

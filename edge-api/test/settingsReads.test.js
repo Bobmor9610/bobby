@@ -74,7 +74,7 @@ describe("settings reads", () => {
           primary_button_url: "#old",
           secondary_button_text: "Old",
           secondary_button_url: "#old",
-          stats_json: JSON.stringify({ stats: [{ value: "1", label: "old" }] }),
+          stats_json: JSON.stringify({ contentVersion: 3, stats: [{ value: "1", label: "old" }] }),
         }),
       })
     );
@@ -96,7 +96,7 @@ describe("settings reads", () => {
           secondary_button_text: "WhatsApp",
           secondary_button_url: "https://wa.me/1",
           stats_json: JSON.stringify({
-            contentVersion: 3,
+            contentVersion: 4,
             heroNote: "A clear note",
             heroHighlights: ["Fast", "", "Clear"],
             stats: [{ value: "24", label: "Hours" }],
@@ -113,7 +113,7 @@ describe("settings reads", () => {
       })
     );
 
-    assert.equal(home.contentVersion, 3);
+    assert.equal(home.contentVersion, 4);
     assert.equal(home.heroTitle, "Modern title");
     assert.deepEqual(home.heroHighlights, ["Fast", "Clear"]);
     assert.deepEqual(home.stats, [{ value: "24", label: "Hours" }]);

@@ -36,6 +36,7 @@ describe('local order normalization', () => {
         deliveryDate: '2026-08-10',
         pickupDate: '2026-08-11',
         installationDate: '2026-08-12',
+        taskDateBasis: 'installation',
         excelStatus: 'Check shipment',
       },
       notes: [
@@ -55,6 +56,7 @@ describe('local order normalization', () => {
     expect(mapped.deliveryDate).toBe('2026-08-10');
     expect(mapped.pickupDate).toBe('2026-08-11');
     expect(mapped.installationDate).toBe('2026-08-12');
+    expect(mapped.taskDateBasis).toBe('installation');
     expect(mapped.externalStatus).toBe('Check shipment');
     expect(mapped.importMeta.soId).toBe('SO-10');
   });

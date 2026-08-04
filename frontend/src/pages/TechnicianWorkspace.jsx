@@ -5,10 +5,9 @@ import {
   FiBell,
   FiClock,
   FiFileText,
-  FiMap,
   FiMapPin,
-  FiMessageCircle,
   FiPhone,
+  FiShare2,
   FiTool,
 } from 'react-icons/fi';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -17,6 +16,7 @@ import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
+import TechnicianOrderActions from '../components/TechnicianOrderActions';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
@@ -50,6 +50,7 @@ import {
   createOrderBoardFilters,
 } from '../utils/orderBoardFilters';
 import { getTechnicianCoverageLabel } from '../utils/technicianCoverage';
+import { shareOrderSummary } from '../utils/orderSharing';
 import operationsCopy from '../constants/operationsWorkspaceCopy';
 
 const regionalCopy = {
@@ -79,6 +80,10 @@ const regionalCopy = {
     tomorrowOrders: 'Tomorrow orders',
     activeOrders: 'Active assigned orders',
     activeOrdersHint: 'Active: {count}',
+    completedOrders: 'Completed orders',
+    completedOrdersHint: 'A separate record of recently completed assigned work.',
+    completedEmpty: 'No completed assigned orders yet.',
+    completedAt: 'Completed at',
     followUpJobs: 'Follow-up jobs',
     followUpHint: 'Unfinished assigned orders that are overdue, suspended, in transit, or waiting for closure.',
     followUpEmpty: 'No follow-up jobs need action right now.',
@@ -182,7 +187,7 @@ const regionalCopy = {
     zamilClosed: 'Closure approved',
     searchLabel: 'Search assigned orders',
     searchPlaceholder: 'Order number or customer mobile',
-    searchHint: 'Searches all assigned active orders.',
+    searchHint: 'Searches all assigned orders, including completed work.',
     searchResults: 'Search results',
     searchClear: 'Clear',
     searchNoResults: 'No assigned order matches this search.',
@@ -192,6 +197,16 @@ const regionalCopy = {
     exportPdf: 'Export PDF',
     exportExcel: 'Export Excel',
     exportHint: 'Exports the orders shown in the current section.',
+    exportOrder: 'Export order',
+    exportingOrder: 'Exporting...',
+    exportRecorded: 'Order exported and recorded for follow-up.',
+    exportRecordFailed: 'The file was created, but export tracking could not be recorded.',
+    exportedBefore: 'Previously exported',
+    exportCountLabel: 'Export count',
+    exportedBy: 'Last exported by',
+    lastExportPosition: 'Position at last export',
+    taskSequence: 'Task number in this view',
+    installationDateStrong: 'Installation date',
     delegateTitle: 'Delegate to field technician',
     delegateHint: 'Keep the order with you to close it yourself, or assign it to a technician in your regional team.',
     delegateSelf: 'Keep with me (execute myself)',
@@ -204,6 +219,9 @@ const regionalCopy = {
       `Change order ${order} assignment from ${current} to ${next}?`,
     delegateConfirmSubmit: 'Confirm assignment',
     delegateConfirmCancel: 'Review again',
+    shareOrder: 'Share on WhatsApp',
+    shareOpened: 'Order summary opened in WhatsApp.',
+    shareFailed: 'Unable to open WhatsApp sharing.',
   },
   ar: {
     eyebrow: 'مدير الفنيين',
@@ -231,6 +249,10 @@ const regionalCopy = {
     tomorrowOrders: 'طلبات الغد',
     activeOrders: 'إجمالي الطلبات المسندة',
     activeOrdersHint: 'النشطة: {count}',
+    completedOrders: 'الطلبات المكتملة',
+    completedOrdersHint: 'سجل مستقل لآخر الطلبات المسندة التي تم إنجازها.',
+    completedEmpty: 'لا توجد طلبات مكتملة مسندة حتى الآن.',
+    completedAt: 'وقت الإنجاز',
     followUpJobs: 'متابعة الطلبات',
     followUpHint: 'طلباتك غير المنتهية التي فات تاريخها أو تحتاج دعمًا أو تنتظر إغلاق الزامل.',
     followUpEmpty: 'لا توجد طلبات متابعة تحتاج إجراء الآن.',
@@ -334,7 +356,7 @@ const regionalCopy = {
     zamilClosed: 'تم اعتماد الإغلاق',
     searchLabel: 'البحث في طلباتي',
     searchPlaceholder: 'رقم الطلب أو جوال العميل',
-    searchHint: 'يبحث في كل الطلبات النشطة المسندة لك.',
+    searchHint: 'يبحث في كل الطلبات المسندة، بما فيها الطلبات المكتملة.',
     searchResults: 'نتائج البحث',
     searchClear: 'مسح',
     searchNoResults: 'لا يوجد طلب مسند يطابق هذا البحث.',
@@ -344,6 +366,16 @@ const regionalCopy = {
     exportPdf: 'تصدير PDF',
     exportExcel: 'تصدير إكسل',
     exportHint: 'يُصدّر الطلبات الظاهرة في القسم الحالي.',
+    exportOrder: 'تصدير الطلب',
+    exportingOrder: 'جارٍ التصدير...',
+    exportRecorded: 'تم تصدير الطلب وتسجيل العملية للمتابعة.',
+    exportRecordFailed: 'تم إنشاء الملف، لكن تعذر تسجيل عملية التصدير.',
+    exportedBefore: 'تم تصديره سابقًا',
+    exportCountLabel: 'عدد مرات التصدير',
+    exportedBy: 'آخر تصدير بواسطة',
+    lastExportPosition: 'الترتيب عند آخر تصدير',
+    taskSequence: 'رقم المهمة في العرض الحالي',
+    installationDateStrong: 'تاريخ التركيب',
     delegateTitle: 'توزيع على الفني الميداني',
     delegateHint: 'أبقِ الطلب عندك لتنفيذه وإغلاقه بنفسك، أو اسنده إلى فني من فريق منطقتك.',
     delegateSelf: 'أبقِه عندي (تنفيذ بنفسي)',
@@ -356,6 +388,9 @@ const regionalCopy = {
       `هل تريد تغيير إسناد الطلب ${order} من ${current} إلى ${next}؟`,
     delegateConfirmSubmit: 'تأكيد الإسناد',
     delegateConfirmCancel: 'مراجعة مرة أخرى',
+    shareOrder: 'مشاركة عبر واتساب',
+    shareOpened: 'تم فتح ملخص الطلب في واتساب.',
+    shareFailed: 'تعذر فتح مشاركة واتساب.',
   },
 };
 
@@ -396,6 +431,12 @@ const sortAssignedOrders = (left, right) =>
     'ar'
   );
 
+const sortCompletedOrders = (left, right) =>
+  String(right.completedAt || right.updatedAt || right.createdAt || '').localeCompare(
+    String(left.completedAt || left.updatedAt || left.createdAt || ''),
+    'ar'
+  );
+
 const sortReturnOrders = (left, right) => {
   const leftDays = getOrderReturnDaysRemaining(left);
   const rightDays = getOrderReturnDaysRemaining(right);
@@ -424,6 +465,17 @@ const formatStatusChipLabel = (value, fallback = '—') => String(value || fallb
 const formatSoReference = (value) => {
   const normalized = String(value || '').trim();
   return /^SO#/i.test(normalized) ? normalized : `SO#${normalized}`;
+};
+
+const formatExportTimestamp = (value, lang = 'ar') => {
+  const timestamp = Date.parse(String(value || ''));
+  if (!Number.isFinite(timestamp)) {
+    return '—';
+  }
+  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(timestamp));
 };
 
 const getTaskTypeLabel = (order, t) => (isDeliveryOnlyTaskOrder(order) ? t.deliveryOnly : t.installationTask);
@@ -699,6 +751,9 @@ const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, a
   if (activeSectionKey === 'returns') {
     return { title: t.returnJobs, subtitle: t.returnHint };
   }
+  if (activeSectionKey === 'completed') {
+    return { title: t.completedOrders, subtitle: t.completedOrdersHint };
+  }
   if (activeSectionKey === 'announcements') {
     return { title: t.announcements, subtitle: t.announcementsHint };
   }
@@ -732,6 +787,7 @@ export default function TechnicianWorkspace() {
   const [pendingDelegation, setPendingDelegation] = useState(null);
   const [savingAvailability, setSavingAvailability] = useState(false);
   const [printingFormat, setPrintingFormat] = useState('');
+  const [exportingOrderId, setExportingOrderId] = useState('');
   const [followUpSortDir, setFollowUpSortDir] = useState('newest');
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth <= 768 : false));
   const [orderSearch, setOrderSearch] = useState('');
@@ -844,6 +900,10 @@ export default function TechnicianWorkspace() {
     () => orders.filter((order) => !['completed', 'canceled'].includes(String(order.status || '').trim())).sort(sortAssignedOrders),
     [orders]
   );
+  const completedOrders = useMemo(
+    () => orders.filter((order) => String(order.status || '').trim() === 'completed').sort(sortCompletedOrders),
+    [orders]
+  );
   const todayOrders = useMemo(
     () => activeOrders.filter((order) => orderMatchesDailyTaskDate(order, operationalDate)),
     [activeOrders, operationalDate]
@@ -898,7 +958,7 @@ export default function TechnicianWorkspace() {
     [activeOrders, followUpSortDir, operationalDate]
   );
   const requestedSectionKey = String(viewKey || '').trim();
-  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
+  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
   const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
@@ -914,6 +974,8 @@ export default function TechnicianWorkspace() {
             ? followUpOrders
             : activeSectionKey === 'returns'
               ? returnOrders
+              : activeSectionKey === 'completed'
+                ? completedOrders
               : activeOrders;
   const weekDateOptions = useMemo(() => buildWeekDateOptions(operationalDate, lang), [lang, operationalDate]);
   const filterOptions = useMemo(() => buildOrderFilterOptions(visibleOrders, boardFilters), [boardFilters, visibleOrders]);
@@ -932,9 +994,9 @@ export default function TechnicianWorkspace() {
       !isOrderSection
         ? []
         : isSearchingOrders
-        ? activeOrders.filter((order) => orderMatchesTechnicianSearch(order, trimmedOrderSearch))
+        ? orders.filter((order) => orderMatchesTechnicianSearch(order, trimmedOrderSearch))
         : filteredVisibleOrders,
-    [activeOrders, filteredVisibleOrders, isOrderSection, isSearchingOrders, trimmedOrderSearch]
+    [filteredVisibleOrders, isOrderSection, isSearchingOrders, orders, trimmedOrderSearch]
   );
   const todayDevices = useMemo(() => todayOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), [todayOrders]);
 
@@ -962,14 +1024,14 @@ export default function TechnicianWorkspace() {
     if (isDetailDismissed) {
       return;
     }
-    const availablePool = displayedOrders.length ? displayedOrders : activeOrders;
+    const availablePool = displayedOrders.length ? displayedOrders : visibleOrders;
     const nextSelected = availablePool.find((order) => String(order.id) === String(selectedOrderId)) || availablePool[0] || null;
     setSelectedOrderId(nextSelected ? String(nextSelected.id) : '');
-  }, [activeOrders, displayedOrders, isDetailDismissed, selectedOrderId]);
+  }, [displayedOrders, isDetailDismissed, selectedOrderId, visibleOrders]);
 
   const selectedOrder =
     displayedOrders.find((order) => String(order.id) === String(selectedOrderId)) ||
-    activeOrders.find((order) => String(order.id) === String(selectedOrderId)) ||
+    orders.find((order) => String(order.id) === String(selectedOrderId)) ||
     null;
 
   useEffect(() => {
@@ -987,6 +1049,7 @@ export default function TechnicianWorkspace() {
     week: weekOrders.length,
     followUp: followUpOrders.length,
     returns: returnOrders.length,
+    completed: completedOrders.length,
     announcements: announcements.length,
   };
   const tabs = [
@@ -996,6 +1059,7 @@ export default function TechnicianWorkspace() {
     { key: 'week', label: t.week, count: tabCounts.week, path: '/technician/week' },
     { key: 'follow-up', label: t.followUpJobs, count: tabCounts.followUp, path: '/technician/follow-up' },
     { key: 'returns', label: t.returnJobs, count: tabCounts.returns, path: '/technician/returns' },
+    { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
     { key: 'announcements', label: t.announcements, count: tabCounts.announcements, path: '/technician/announcements' },
     ...(isRegionalLead ? [{ key: 'team', label: t.teamsTitle, count: teamTechnicians.length, path: '/technician/team' }] : []),
     { key: 'account', label: t.myAccount, count: null, path: '/technician/account' },
@@ -1014,6 +1078,9 @@ export default function TechnicianWorkspace() {
     }
     if (activeSectionKey === 'follow-up') {
       return { scopeLabel: 'technician-follow-up', fileDate: operationalDate };
+    }
+    if (activeSectionKey === 'completed') {
+      return { scopeLabel: 'technician-completed', fileDate: operationalDate };
     }
     return { scopeLabel: 'technician-all', fileDate: operationalDate };
   }, [activeSectionKey, operationalDate, tomorrowDate]);
@@ -1080,6 +1147,17 @@ export default function TechnicianWorkspace() {
     setIsDetailDismissed(true);
     setIsDetailOpen(false);
     setSelectedOrderId('');
+  };
+
+  const handleShareOrder = async (order) => {
+    try {
+      await shareOrderSummary(order, { lang });
+      toast.success(t.shareOpened);
+    } catch (error) {
+      if (error?.name !== 'AbortError') {
+        toast.error(t.shareFailed);
+      }
+    }
   };
 
   const handleStatusUpdate = async (order, status) => {
@@ -1163,6 +1241,47 @@ export default function TechnicianWorkspace() {
       toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير التقرير.' : 'Unable to export report.'));
     } finally {
       setPrintingFormat('');
+    }
+  };
+
+  const handleExportOrder = async (order, tabPosition) => {
+    const orderId = String(order?.id || '');
+    if (!orderId || exportingOrderId) {
+      return;
+    }
+
+    let fileCreated = false;
+    try {
+      setExportingOrderId(orderId);
+      const reference = getOrderPrimaryReference(order) || orderId;
+      await exportOrdersReport({
+        orders: [order],
+        lang,
+        scopeLabel: `technician-order-${String(reference).replace(/[^a-zA-Z0-9_-]+/g, '-')}`,
+        fileDate: getOrderTaskDate(order) || operationalDate,
+        format: 'pdf',
+        reportTitle: lang === 'ar' ? `طلب ${reference}` : `Order ${reference}`,
+        viewContext: {
+          tabKey: activeSectionKey,
+          tabLabel: sectionHeading.title,
+          position: tabPosition,
+        },
+      });
+      fileCreated = true;
+      const result = await coreRepository.technicians.recordOrderExport(order.id, {
+        format: 'pdf',
+        tabKey: activeSectionKey,
+        tabPosition,
+      });
+      replaceOrder({
+        ...order,
+        ...(result?.exportSummary || {}),
+      });
+      toast.success(t.exportRecorded);
+    } catch (error) {
+      toast.error(fileCreated ? t.exportRecordFailed : error?.message || t.updating);
+    } finally {
+      setExportingOrderId('');
     }
   };
 
@@ -1338,6 +1457,13 @@ export default function TechnicianWorkspace() {
 
     return (
       <div className="task-detail-stack">
+        <div className="technician-detail-primary-actions">
+          <button className="btn-secondary" onClick={() => handleShareOrder(selectedOrder)} type="button">
+            <FiShare2 aria-hidden="true" />
+            {t.shareOrder}
+          </button>
+          <CopySoIdButton lang={lang} order={selectedOrder} />
+        </div>
         <article className="detail-card drawer-task-content">
           <OrderDetailCoreSections
             contactActions={buildDefaultOrderContactActions({
@@ -1364,7 +1490,7 @@ export default function TechnicianWorkspace() {
           />
         </article>
 
-        {isRegionalLead && teamTechnicians.length ? (
+        {isRegionalLead && teamTechnicians.length && String(selectedOrder.status || '').trim() !== 'completed' ? (
           <article className="detail-card support-request-panel">
             <div className="task-detail-head compact">
               <div>
@@ -1721,7 +1847,7 @@ export default function TechnicianWorkspace() {
               type="button"
             >
               <span>{t.activeOrders}</span>
-              <strong>{orders.length}</strong>
+              <strong>{activeOrders.length}</strong>
               <small>{t.activeOrdersHint.replace('{count}', activeOrders.length)}</small>
             </button>
             <button
@@ -1773,6 +1899,15 @@ export default function TechnicianWorkspace() {
               <span>{t.returnJobs}</span>
               <strong>{returnOrders.length}</strong>
               <small>{t.openReturns}</small>
+            </button>
+            <button
+              className={`tech-summary-card completed interactive-summary-card${activeSectionKey === 'completed' ? ' is-active' : ''}`}
+              onClick={() => navigate('/technician/completed')}
+              type="button"
+            >
+              <span>{t.completedOrders}</span>
+              <strong>{completedOrders.length}</strong>
+              <small>{t.completedOrdersHint}</small>
             </button>
             <button
               className={`tech-summary-card attention interactive-summary-card${activeSectionKey === 'announcements' ? ' is-active' : ''}`}
@@ -2018,9 +2153,12 @@ export default function TechnicianWorkspace() {
 
                   {displayedOrders.length ? (
                     <div className="technician-simple-grid">
-                      {displayedOrders.map((order) => {
+                      {displayedOrders.map((order, orderIndex) => {
                         const attentionBadges = buildOrderAttentionBadges(order, operationalDate, t, lang);
                         const statusKey = getOrderDisplayStatusKey(order, lang);
+                        const taskIsDeliveryOnly = isDeliveryOnlyTaskOrder(order);
+                        const installationDate = getOrderInstallationDate(order);
+                        const taskSequence = orderIndex + 1;
                         return (
                           <article
                             className={`tech-job-card ${order.status || 'pending'}${attentionBadges.length ? ' has-attention' : ''}${String(selectedOrderId) === String(order.id) ? ' selected' : ''}`}
@@ -2028,11 +2166,19 @@ export default function TechnicianWorkspace() {
                           >
                             <button className="tech-job-select" onClick={() => handleSelectOrder(order.id)} type="button">
                               <div className="tech-job-top">
-                                <span className="tech-job-reference">
-                                  <FiFileText aria-hidden="true" />
-                                  {getOrderPrimaryReference(order)}
-                                </span>
+                                <div className="tech-job-identity">
+                                  <span className="tech-job-sequence" aria-label={`${t.taskSequence}: ${taskSequence}`} title={t.taskSequence}>
+                                    {String(taskSequence).padStart(2, '0')}
+                                  </span>
+                                  <span className="tech-job-reference">
+                                    <FiFileText aria-hidden="true" />
+                                    {getOrderPrimaryReference(order)}
+                                  </span>
+                                </div>
                                 <div className="tech-job-badges">
+                                  <span className={`tech-task-type-badge ${taskIsDeliveryOnly ? 'delivery' : 'installation'}`}>
+                                    {taskIsDeliveryOnly ? t.deliveryOnly : t.installationTask}
+                                  </span>
                                   <span className={`status-badge ${statusKey} ${getStatusTone(statusKey)}`}>
                                     {getOrderDisplayStatus(order, lang)}
                                   </span>
@@ -2068,9 +2214,16 @@ export default function TechnicianWorkspace() {
                               </div>
 
                               <div className="tech-job-spotlight">
-                                <span>
+                                <span className={taskIsDeliveryOnly ? 'delivery-date' : 'installation-date'}>
                                   <FiClock aria-hidden="true" />
-                                  <strong>{formatSlot(order.scheduledDate, order.scheduledTime)}</strong>
+                                  <div className="tech-job-date-copy">
+                                    <small>{taskIsDeliveryOnly ? t.taskDate : t.installationDateStrong}</small>
+                                    <strong>
+                                      {taskIsDeliveryOnly
+                                        ? formatSlot(getTaskDateLabel(order), order.scheduledTime)
+                                        : formatSlot(installationDate || getTaskDateLabel(order), order.scheduledTime)}
+                                    </strong>
+                                  </div>
                                 </span>
                                 <span>
                                   <FiMapPin aria-hidden="true" />
@@ -2089,6 +2242,11 @@ export default function TechnicianWorkspace() {
                                 <span>
                                   {t.pickupDate}: {getOrderPickupDate(order) || '—'}
                                 </span>
+                                {String(order.status || '').trim() === 'completed' ? (
+                                  <span>
+                                    {t.completedAt}: {String(order.completedAt || order.updatedAt || '—').slice(0, 16).replace('T', ' ')}
+                                  </span>
+                                ) : null}
                                 {activeSectionKey === 'follow-up' || activeSectionKey === 'returns' ? (
                                   <span>
                                     {activeSectionKey === 'returns' ? t.returnSla : t.followUpReason}:{' '}
@@ -2099,42 +2257,37 @@ export default function TechnicianWorkspace() {
                                 ) : null}
                               </div>
 
+                              {Number(order.exportCount || 0) > 0 ? (
+                                <div className="tech-job-export-state">
+                                  <strong>{t.exportedBefore}</strong>
+                                  <span>{t.exportCountLabel}: {order.exportCount}</span>
+                                  <span>{t.exportedBy}: {order.lastExportedByName || '—'}</span>
+                                  {Number(order.lastExportTabPosition || 0) > 0 ? (
+                                    <span>{t.lastExportPosition}: #{order.lastExportTabPosition}</span>
+                                  ) : null}
+                                  <small>{formatExportTimestamp(order.lastExportedAt, lang)}</small>
+                                </div>
+                              ) : null}
+
                               <span className="tech-job-open-hint">{t.openDetails}</span>
                             </button>
 
-                            <div className="tech-job-inline-actions">
-                              {isRegionalLead && teamTechnicians.length ? (
-                                <label className="field technician-inline-delegate">
-                                  <span className="field-label">{t.assignedTechnician}</span>
-                                  <select
-                                    className="input compact-input"
-                                    disabled={delegatingOrderId === String(order.id)}
-                                    value={String(order.technicianId || technician?.id || '')}
-                                    onChange={(event) => handleDelegateOrder(order, event.target.value)}
-                                  >
-                                    <option value={String(technician?.id || '')}>{t.delegateSelf}</option>
-                                    {teamTechnicians.map((member) => (
-                                      <option key={member.id} value={String(member.id)}>
-                                        {member.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              ) : null}
-                              <CopySoIdButton lang={lang} order={order} />
-                              <button className="btn-primary" onClick={() => safeOpen(getOrderMapsLink(order))} type="button">
-                                <FiMap aria-hidden="true" />
-                                {t.openMap}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(buildWhatsAppUrl(order.whatsappPhone || order.phone))} type="button">
-                                <FiMessageCircle aria-hidden="true" />
-                                {t.whatsapp}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(`tel:${order.phone || ''}`)} type="button">
-                                <FiPhone aria-hidden="true" />
-                                {t.call}
-                              </button>
-                            </div>
+                            <TechnicianOrderActions
+                              delegating={delegatingOrderId === String(order.id)}
+                              exporting={exportingOrderId === String(order.id)}
+                              isRegionalLead={isRegionalLead}
+                              labels={t}
+                              lang={lang}
+                              onCall={(targetOrder) => safeOpen(`tel:${targetOrder.phone || ''}`)}
+                              onDelegate={handleDelegateOrder}
+                              onExport={(targetOrder) => handleExportOrder(targetOrder, taskSequence)}
+                              onOpenMap={(targetOrder) => safeOpen(getOrderMapsLink(targetOrder))}
+                              onOpenWhatsApp={(targetOrder) => safeOpen(buildWhatsAppUrl(targetOrder.whatsappPhone || targetOrder.phone))}
+                              onShare={handleShareOrder}
+                              order={order}
+                              teamTechnicians={teamTechnicians}
+                              technician={technician}
+                            />
                           </article>
                         );
                       })}
@@ -2145,8 +2298,10 @@ export default function TechnicianWorkspace() {
                         ? t.searchNoResults
                         : activeSectionKey === 'follow-up'
                           ? t.followUpEmpty
-                          : activeSectionKey === 'returns'
-                            ? t.returnEmpty
+                        : activeSectionKey === 'returns'
+                          ? t.returnEmpty
+                          : activeSectionKey === 'completed'
+                            ? t.completedEmpty
                             : t.noTasks}
                     </div>
                   )}
