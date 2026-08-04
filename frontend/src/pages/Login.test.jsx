@@ -54,4 +54,11 @@ describe('Login role selector', () => {
     expect(radios.filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
     expect(radios[1].tabIndex).toBe(0);
   });
+
+  it('presents each account role once instead of repeating the selector below the form', () => {
+    const adminLabels = Array.from(container.querySelectorAll('span, small'))
+      .filter((node) => node.textContent.trim() === 'Admin');
+
+    expect(adminLabels).toHaveLength(1);
+  });
 });

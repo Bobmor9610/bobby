@@ -149,9 +149,11 @@ html[dir='rtl'] .notification-card {
 .customer-login-info h1 {
   max-width: 12ch;
   margin: 0;
+  color: #fff;
   font-size: clamp(2.6rem, 6vw, 5.6rem);
   line-height: 0.98;
   letter-spacing: 0;
+  text-shadow: 0 3px 24px rgba(0, 0, 0, 0.72);
 }
 
 .customer-login-info > p {
@@ -163,8 +165,7 @@ html[dir='rtl'] .notification-card {
 }
 
 .customer-login-principles,
-.customer-login-features,
-.customer-login-roles div {
+.customer-login-features {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
@@ -233,8 +234,7 @@ html[dir='rtl'] .notification-card {
 }
 
 .customer-login-card-head h2,
-.customer-login-field span,
-.customer-login-roles span {
+.customer-login-field span {
   margin: 0;
   color: var(--ink);
 }
@@ -260,8 +260,7 @@ html[dir='rtl'] .notification-card {
   background: rgba(255, 255, 255, 0.96);
 }
 
-.customer-login-field small,
-.customer-login-roles small {
+.customer-login-field small {
   color: var(--muted);
   line-height: 1.5;
 }
@@ -353,27 +352,6 @@ html[dir='rtl'] .notification-card {
 
 html[dir='rtl'] .customer-login-submit svg {
   transform: scaleX(-1);
-}
-
-.customer-login-roles {
-  display: grid;
-  gap: 10px;
-  padding-top: 4px;
-}
-
-.customer-login-roles small {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(49, 87, 59, 0.09);
-  font-weight: 800;
-}
-
-.customer-login-roles svg {
-  color: var(--brand-dark);
 }
 
 .mobile-auth-page .auth-layout {

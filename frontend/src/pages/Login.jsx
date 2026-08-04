@@ -35,7 +35,6 @@ export default function Login() {
       security: 'Protected workspace',
       programs: 'Connected program control',
       teams: 'Customer and operations follow-up',
-      rolesTitle: 'Authorized access',
       roleSelectorTitle: 'Account type',
       roleSelectorHint: 'Choose the workspace that matches the account you received.',
       roleNotSure: 'Not sure',
@@ -66,7 +65,6 @@ export default function Login() {
       security: 'مساحة عمل محمية',
       programs: 'تحكم في البرامج المربوطة',
       teams: 'متابعة العملاء والعمليات',
-      rolesTitle: 'الدخول المصرح',
       roleSelectorTitle: 'نوع الحساب',
       roleSelectorHint: 'اختر مساحة العمل المطابقة للحساب الذي تم تسليمه لك.',
       roleNotSure: 'غير متأكد',
@@ -248,18 +246,6 @@ export default function Login() {
             {loading ? copy.loading : copy.submit}
             <FiArrowRight aria-hidden="true" />
           </button>
-
-          <div className="customer-login-roles">
-            <span>{copy.rolesTitle}</span>
-            <div>
-              {copy.roles.map((role) => (
-                <small key={role.id}>
-                  <FiCheckCircle aria-hidden="true" />
-                  {role.label}
-                </small>
-              ))}
-            </div>
-          </div>
         </form>
       </div>
     </section>
