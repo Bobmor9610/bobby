@@ -1,4 +1,5 @@
 import { normalizeSaudiPhoneNumber } from '../services/api';
+import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
 
 const OPERATIONAL_DATE_STORAGE_KEY = 'tarkeeb-pro-operational-date';
 const reportStatusSequence = ['pending', 'scheduled', 'in_transit', 'return_request', 'completed', 'canceled'];
@@ -1585,12 +1586,12 @@ const waitForPdfFonts = async () => {
 const exportOrdersPdf = async (payload, scopeLabel, lang) => {
   await waitForPdfFonts();
   const html2pdf = await loadHtml2Pdf();
-  const wrapper = document.createElement('div');
-  wrapper.setAttribute('data-pdf-export', 'true');
-  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const fontFamily =
     lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
-  wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;unicode-bidi:plaintext;`;
+  const wrapper = createPdfExportRoot({
+    direction: lang === 'ar' ? 'rtl' : 'ltr',
+    fontFamily,
+  });
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0}
@@ -1656,21 +1657,7 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
           scrollX: 0,
           scrollY: 0,
           windowWidth: 1120,
-          onclone: (clonedDocument) => {
-            const clonedNode = clonedDocument.querySelector('[data-pdf-export="true"]');
-            if (!clonedNode) {
-              return;
-            }
-            clonedNode.style.position = 'relative';
-            clonedNode.style.left = '0';
-            clonedNode.style.top = '0';
-            clonedNode.style.width = '1120px';
-            clonedNode.style.maxHeight = 'none';
-            clonedNode.style.overflow = 'visible';
-            clonedNode.style.opacity = '1';
-            clonedNode.style.zIndex = '1';
-            clonedNode.style.pointerEvents = 'auto';
-          },
+          onclone: preparePdfClone,
         },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
         pagebreak: { mode: ['css', 'legacy'] },
