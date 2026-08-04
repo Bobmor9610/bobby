@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-04
 
 ## Purpose
 
@@ -33,7 +33,7 @@ The frontend is not a trusted security boundary. Authentication, authorization, 
 
 `frontend/` is a React application. `frontend/cloudflare/worker.js` serves its assets and proxies `/api/*` through the protected backend path. The official Production and Staging hostnames always use this same-origin gateway even if a build-time API URL is misconfigured. HTML responses receive a unique CSP nonce so Cloudflare's injected Precursor bootstrap can run without enabling `unsafe-inline`. Production builds disable source maps and run a hardening step.
 
-The public root is an entrance to a private operations workspace, not a sales surface. Its philosophical identity is documented in `BRAND_IDENTITY.md`; it uses sign-in and methodology actions, excludes customer data and public contact CTAs, and keeps legal ownership assertions outside visual branding.
+The public root is an entrance to a private operations workspace, not a sales surface. Its philosophical identity is documented in `BRAND_IDENTITY.md`; it uses sign-in and methodology actions and excludes customer data and public contact CTAs. The identity may name the system and code owner, while operational-data ownership and contractual rights remain separate and are stated only in the legal boundary copy.
 
 ### API Worker
 
@@ -51,6 +51,8 @@ The Worker exports:
 Supabase Postgres is the source of truth for operational records. Schema history lives in `supabase/migrations/`. RLS is enabled on exposed public tables; normal application writes use backend-only credentials.
 
 Technician order exports use an append-only audit event plus an atomic denormalized summary on the order. The event captures the actor, format, selected task tab, and one-based view position without mutating workflow status. The position supports review of a historical screen state; SO/WO remains the stable business identity.
+
+The technician workspace treats date selection as query state: today, tomorrow, seven days, or one custom date all use the same task surface and send bounded date filters to the Worker. Follow-up, returns, and completed history remain separate operational queues. The operations header performs a bounded server-side order lookup, while list search fields only filter data already loaded for the current view.
 
 Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Both Production and Staging access R2 through environment-specific native `FILES_BUCKET` bindings, so the Worker does not keep an R2 account token at runtime. Supabase Storage S3 credentials remain backend-only for the primary storage path. Clients must not receive storage or service-role credentials.
 

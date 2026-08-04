@@ -207,6 +207,107 @@ describe("Supabase adapter", () => {
     assert.equal(result.results[0].technician_name, "Tech");
   });
 
+  it("pushes technician work queues to Supabase before pagination", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        serviceOrderRequests.push(url);
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: {
+        operationalDate: "2026-08-04",
+        status: "scheduled,in_transit,suspended,rescheduled,return_request",
+        technicianIds: [7, 8],
+        workQueue: "follow-up",
+      },
+      pagination: { pageSize: 100, offset: 0 },
+      includeTotal: false,
+      user: { role: "technician", technicianIds: [7, 8] },
+    });
+
+    assert.equal(serviceOrderRequests.length, 1);
+    assert.equal(serviceOrderRequests[0].searchParams.get("limit"), "101");
+    assert.match(serviceOrderRequests[0].searchParams.get("or") || "", /return_phase\.eq\.open/);
+    assert.match(serviceOrderRequests[0].searchParams.get("or") || "", /scheduled_date\.lt\.2026-08-04/);
+    assert.equal(serviceOrderRequests[0].searchParams.get("technician_id"), "in.(7,8)");
+  });
+
+  it("narrows imported exception candidates to the technician codes before the safety limit", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        serviceOrderRequests.push(url);
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const technicianCodes = Array.from({ length: 51 }, (_value, index) => `T${index + 1}`);
+    await adapter.operations.listTechnicianImportedExceptionCandidateRows([
+      ...technicianCodes,
+      "invalid value!",
+    ]);
+
+    assert.equal(serviceOrderRequests.length, 2);
+    assert.ok(serviceOrderRequests.every((request) => request.searchParams.get("limit") === "1000"));
+    const combinedFilter = serviceOrderRequests.map((request) => request.searchParams.get("and") || "").join("\n");
+    assert.match(combinedFilter, /Tech ID: T1/);
+    assert.match(combinedFilter, /Tech ID: T51/);
+    assert.doesNotMatch(combinedFilter, /invalid value/);
+  });
+
+  it("rejects imported exception overflow using the exact PostgREST count", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "content-range": "0-999/1001",
+          },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.listTechnicianImportedExceptionCandidateRows(["BUR-A"]),
+      /exceeds the 1000-row safety limit/,
+    );
+  });
+
   it("reads dashboard summary through the summary RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

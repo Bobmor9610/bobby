@@ -64,8 +64,8 @@ export const coreRepository = {
   },
 
   technicians: {
-    async getWorkspace(technicianId) {
-      return getPayloadData(await operationsService.getTechnicianOrders(technicianId));
+    async getWorkspace(technicianId, params = {}) {
+      return getPayloadData(await operationsService.getTechnicianOrders(technicianId, params));
     },
 
     async create(payload) {

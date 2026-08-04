@@ -28,7 +28,7 @@ const copy = {
   },
 };
 
-export default function OrderInternalChatPanel({ order, lang = 'ar' }) {
+export default function OrderInternalChatPanel({ order, lang = 'ar', embedded = false }) {
   const t = copy[lang] || copy.en;
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -81,7 +81,7 @@ export default function OrderInternalChatPanel({ order, lang = 'ar' }) {
   };
 
   return (
-    <article className="detail-card ops-order-chat-panel">
+    <section className={`${embedded ? 'is-embedded' : 'detail-card'} ops-order-chat-panel`}>
       <div className="task-detail-head compact">
         <div>
           <h4><FiMessageCircle aria-hidden="true" /> {t.title}</h4>
@@ -122,6 +122,6 @@ export default function OrderInternalChatPanel({ order, lang = 'ar' }) {
           <FiSend aria-hidden="true" /> {sending ? '...' : t.send}
         </button>
       </div>
-    </article>
+    </section>
   );
 }

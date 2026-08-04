@@ -892,6 +892,45 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       }
     }
     applySupabaseServiceOrderDateFilter(params, filters);
+    applySupabaseTechnicianWorkQueueFilter(params, filters);
+  }
+
+  function applySupabaseTechnicianWorkQueueFilter(params, filters = {}) {
+    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+    if (!workQueue) return;
+
+    const returnConditions = [
+      "status.eq.return_request",
+      "status.eq.return",
+      "return_phase.eq.open",
+      "and(zamil_status.ilike.*return*,zamil_status.not.ilike.*return completed*)",
+      "and(notes.ilike.*Excel status: return*,notes.not.ilike.*Excel status: return completed*)",
+    ];
+    const conditions = workQueue === "returns"
+      ? returnConditions
+      : [
+          ...returnConditions,
+          "status.in.(suspended,rescheduled,in_transit)",
+          "zamil_closure_status.in.(requested,otp_submitted)",
+          ...buildSupabaseOverdueTaskConditions(filters.operationalDate),
+        ];
+    const queueOr = `(${conditions.join(",")})`;
+    if (params.or) {
+      params.and = `(or${params.or},or${queueOr})`;
+      delete params.or;
+      return;
+    }
+    params.or = queueOr;
+  }
+
+  function buildSupabaseOverdueTaskConditions(value = "") {
+    const operationalDate = String(value || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) return [];
+    return [
+      `scheduled_date.lt.${operationalDate}`,
+      `and(scheduled_date.is.null,preferred_date.lt.${operationalDate})`,
+      `and(scheduled_date.is.null,preferred_date.is.null,created_at.lt.${operationalDate}T00:00:00.000Z)`,
+    ];
   }
 
   function applySupabaseServiceOrderDateFilter(params, filters = {}) {
@@ -1178,17 +1217,60 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           })),
         };
       },
-      listTechnicianImportedExceptionCandidateRows: async () => {
+      listTechnicianImportedExceptionCandidateRows: async (requestedCodes = []) => {
+        const technicianCodes = Array.from(new Set(
+          (requestedCodes || [])
+            .map((value) => String(value || "").trim().toUpperCase())
+            .filter((value) => /^[A-Z0-9-]{1,32}$/.test(value))
+        ));
+        if (!technicianCodes.length) return { results: [] };
+        const exceptionConditions = [
+          "status.in.(canceled,return_request)",
+          "return_phase.in.(open,resolved,canceled)",
+          "zamil_status.ilike.*return request*",
+          "zamil_status.ilike.*return requested*",
+          "zamil_status.ilike.*return in progress*",
+          "zamil_status.ilike.*partially completed*",
+          "zamil_status.ilike.*partial*",
+          "notes.ilike.*excel status: return request*",
+          "notes.ilike.*excel status: partially completed*",
+        ];
         try {
-          const { results } = await all("service_orders", {
-            select: SERVICE_ORDER_COLUMNS,
-            technician_id: "is.null",
-            or:
-              "(status.in.(canceled,return_request),return_phase.in.(open,resolved,canceled),zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*,notes.ilike.*excel status: return request*,notes.ilike.*excel status: partially completed*)",
-            order: "id.desc",
-            limit: "250",
-          });
-          return { results };
+          const codeBatches = [];
+          for (let index = 0; index < technicianCodes.length; index += 50) {
+            codeBatches.push(technicianCodes.slice(index, index + 50));
+          }
+          const pages = await Promise.all(codeBatches.map(async (codes) => {
+            const technicianConditions = codes.flatMap((code) => [
+              `notes.ilike.*Tech ID: ${code}*`,
+              `notes.ilike.*Tech Code: ${code}*`,
+            ]);
+            const { body, headers } = await request("service_orders", {
+              params: {
+                select: SERVICE_ORDER_COLUMNS,
+                technician_id: "is.null",
+                and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
+                order: "id.desc",
+                limit: "1000",
+              },
+              headers: { Prefer: "count=exact" },
+            });
+            const results = Array.isArray(body) ? body : [];
+            const total = parseSupabaseContentRangeTotal(headers, results.length);
+            if (total > 1000) {
+              throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
+            }
+            return results;
+          }));
+          const rowsById = new Map();
+          for (const row of pages.flat()) {
+            const id = String(row?.id || "").trim();
+            if (id && !rowsById.has(id)) rowsById.set(id, row);
+          }
+          if (rowsById.size > 1000) {
+            throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
+          }
+          return { results: Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0)) };
         } catch (error) {
           if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
           return { results: [] };
@@ -1694,6 +1776,26 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.dateTo && taskDate > String(filters.dateTo).slice(0, 10)) {
       return false;
+    }
+    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+    if (workQueue) {
+      const status = String(row.status || "").trim().toLowerCase();
+      const returnPhase = String(row.return_phase || "").trim().toLowerCase();
+      const externalStatus = `${row.zamil_status || ""} ${row.notes || ""}`.toLowerCase();
+      const openReturn = !["canceled", "cancelled", "completed", "returned", "refunded"].includes(status) && (
+        ["return", "return_request"].includes(status) || returnPhase === "open" ||
+        (externalStatus.includes("return") && !externalStatus.includes("return completed"))
+      );
+      if (workQueue === "returns" && !openReturn) return false;
+      if (workQueue === "follow-up") {
+        const closureStatus = String(row.zamil_closure_status || "").trim().toLowerCase();
+        const operationalDate = String(filters.operationalDate || "").slice(0, 10);
+        const isFollowUp = openReturn ||
+          ["suspended", "rescheduled", "in_transit"].includes(status) ||
+          ["requested", "otp_submitted"].includes(closureStatus) ||
+          Boolean(operationalDate && taskDate && taskDate < operationalDate);
+        if (!isFollowUp) return false;
+      }
     }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();

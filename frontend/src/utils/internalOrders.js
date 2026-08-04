@@ -1,4 +1,5 @@
 import { normalizeSaudiPhoneNumber } from '../services/api';
+import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
 
 const OPERATIONAL_DATE_STORAGE_KEY = 'tarkeeb-pro-operational-date';
 const reportStatusSequence = ['pending', 'scheduled', 'in_transit', 'return_request', 'completed', 'canceled'];
@@ -299,6 +300,7 @@ export const getOrderExternalStatus = (order = {}) =>
     || order?.externalStatus
     || order?.excelStatus
     || order?.importMeta?.excelStatus
+    || ''
   ).trim();
 
 const isWarehouseReviewStatus = (value) => {
@@ -493,7 +495,10 @@ export const isDeliveryTaskOrder = (order = {}) =>
 
 export const getOrderServiceLabel = (order = {}, lang = 'ar') => {
   const rawService = String(order?.serviceSummary || order?.workType || order?.work_type || '').trim();
-  if (isDeliveryTaskOrder(order) && /^installation$/i.test(rawService)) {
+  if (getOrderTaskDateBasis(order) === 'installation') {
+    return lang === 'ar' ? 'تركيب' : 'Installation';
+  }
+  if (isDeliveryOnlyTaskOrder(order) && /^installation$/i.test(rawService)) {
     return lang === 'ar' ? 'توصيل' : 'Delivery';
   }
   return rawService || (lang === 'ar' ? 'غير محدد' : 'Unknown');
@@ -1206,7 +1211,7 @@ const normalizeReportViewContext = (viewContext) => {
   return { tabKey, tabLabel, position };
 };
 
-const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle, viewContext) => {
+export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle, viewContext) => {
   const sortedOrders = (Array.isArray(orders) ? orders : []).slice().sort((left, right) => compareOrdersForReport(left, right, lang));
   const statusBuckets = buildDisplayStatusBuckets(sortedOrders, lang).map((bucket) => ({
     ...bucket,
@@ -1217,6 +1222,15 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date());
+  const singleOrder = sortedOrders.length === 1 ? sortedOrders[0] : null;
+  const singleOrderIdentity = singleOrder
+    ? {
+        customerName: String(singleOrder.customerName || '').trim() || '—',
+        customerPhone: String(singleOrder.phone || singleOrder.whatsappPhone || '').trim() || '—',
+        soId: getOrderSoId(singleOrder) || '—',
+        woId: getOrderWoId(singleOrder) || '—',
+      }
+    : null;
 
   const excelHeader =
     lang === 'ar'
@@ -1372,6 +1386,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     totalDevices: sortedOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0),
     excelHeader,
     excelRows,
+    singleOrderIdentity,
     viewContext: normalizeReportViewContext(viewContext),
   };
 };
@@ -1386,6 +1401,36 @@ const makeExcelSheet = (name, rows, columnWidths = []) => ({
   data: rows.map((row) => row.map((value) => ({ value: value ?? '' }))),
   columns: columnWidths.map((width) => ({ width })),
 });
+
+export const buildSingleOrderExportSummaryRows = (payload = {}, lang = 'ar') => {
+  const identity = payload.singleOrderIdentity;
+  if (!identity) {
+    return [];
+  }
+  return [
+    [lang === 'ar' ? 'اسم العميل' : 'Customer name', identity.customerName],
+    [lang === 'ar' ? 'جوال العميل' : 'Customer mobile', identity.customerPhone],
+    ['SO ID', identity.soId],
+    ['WO ID', identity.woId],
+  ];
+};
+
+export const buildSingleOrderPdfIdentityMarkup = (payload = {}, lang = 'ar') => {
+  const identity = payload.singleOrderIdentity;
+  if (!identity) {
+    return '';
+  }
+  return `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px;border:2px solid #d96b27;border-radius:16px;background:#fff;">
+    <div style="display:grid;gap:4px;">
+      <span style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'العميل' : 'Customer')}</span>
+      <strong style="font-size:18px;color:#2f2418;">${escapeHtml(identity.customerName)}</strong>
+    </div>
+    <div style="display:grid;gap:4px;">
+      <span style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'جوال العميل' : 'Customer mobile')}</span>
+      <strong dir="ltr" style="font-size:20px;color:#2f2418;text-align:${lang === 'ar' ? 'right' : 'left'};">${escapeHtml(identity.customerPhone)}</strong>
+    </div>
+  </div>`;
+};
 
 const exportOrdersExcel = async (payload, scopeLabel, lang) => {
   const module = await import('write-excel-file/browser');
@@ -1420,6 +1465,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
           [lang === 'ar' ? 'الترتيب داخل التبويب' : 'Position in tab', payload.viewContext.position],
         ]
       : []),
+    ...buildSingleOrderExportSummaryRows(payload, lang),
     [],
     [summaryLabels.statuses, summaryLabels.count],
     ...payload.statusBuckets.map((bucket) => [bucket.label, bucket.orders.length]),
@@ -1585,12 +1631,12 @@ const waitForPdfFonts = async () => {
 const exportOrdersPdf = async (payload, scopeLabel, lang) => {
   await waitForPdfFonts();
   const html2pdf = await loadHtml2Pdf();
-  const wrapper = document.createElement('div');
-  wrapper.setAttribute('data-pdf-export', 'true');
-  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const fontFamily =
     lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
-  wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;unicode-bidi:plaintext;`;
+  const wrapper = createPdfExportRoot({
+    direction: lang === 'ar' ? 'rtl' : 'ltr',
+    fontFamily,
+  });
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0}
@@ -1632,6 +1678,7 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
             </div>`
           : ''
       }
+      ${buildSingleOrderPdfIdentityMarkup(payload, lang)}
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
         ${buildStatusSummaryCards(payload, lang)}
       </div>
@@ -1656,21 +1703,7 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
           scrollX: 0,
           scrollY: 0,
           windowWidth: 1120,
-          onclone: (clonedDocument) => {
-            const clonedNode = clonedDocument.querySelector('[data-pdf-export="true"]');
-            if (!clonedNode) {
-              return;
-            }
-            clonedNode.style.position = 'relative';
-            clonedNode.style.left = '0';
-            clonedNode.style.top = '0';
-            clonedNode.style.width = '1120px';
-            clonedNode.style.maxHeight = 'none';
-            clonedNode.style.overflow = 'visible';
-            clonedNode.style.opacity = '1';
-            clonedNode.style.zIndex = '1';
-            clonedNode.style.pointerEvents = 'auto';
-          },
+          onclone: preparePdfClone,
         },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
         pagebreak: { mode: ['css', 'legacy'] },
@@ -1691,7 +1724,7 @@ export const exportOrdersReport = async ({
   reportTitle,
   viewContext,
 }) => {
-  const payload = buildReportPayload(orders, lang, scopeLabel, fileDate, reportTitle, viewContext);
+  const payload = buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle, viewContext);
   if (format === 'pdf') {
     await exportOrdersPdf(payload, scopeLabel, lang);
     return;

@@ -132,7 +132,7 @@ function LegacyDashboardRedirect() {
     } else if (user?.role === 'operations_manager') {
       nextPath = `/operations-manager/${suffix}`;
     } else if (user?.role === 'technician') {
-      nextPath = '/technician/today';
+      nextPath = '/technician/tasks';
     }
   } else if (suffix) {
     nextPath = location.pathname.replace(/^\/dashboard/, getHomeRouteForRole(user?.role));

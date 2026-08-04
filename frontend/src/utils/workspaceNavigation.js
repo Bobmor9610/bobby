@@ -161,16 +161,15 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
   }
 
   if (role === 'technician') {
+    const managesTeam = canManageTechnicianTeam(user);
     const taskItems = [
-      item(workspaceBasePath, labels.taskOverview, 'grid', { end: true }),
-      item(`${workspaceBasePath}/today`, labels.daily, 'calendar'),
-      item(`${workspaceBasePath}/tomorrow`, labels.tomorrow, 'clipboard'),
-      item(`${workspaceBasePath}/week`, labels.weekly, 'barChart'),
+      item(`${workspaceBasePath}/tasks`, managesTeam ? labels.teamTasks : labels.tasks, 'clipboard', { end: true }),
+      item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
-    if (canManageTechnicianTeam(user)) {
+    if (managesTeam) {
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
     }
 

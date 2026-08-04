@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FiArrowLeft, FiArrowRight, FiCheckCircle, FiLayers, FiTarget } from 'react-icons/fi';
 import { Link } from 'react-router-dom';
+import SystemIdentitySignature from '../components/SystemIdentitySignature';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { homeService } from '../services/api';
@@ -21,7 +22,7 @@ const philosophyCopy = {
     systemTitle: 'ما يحفظه النظام',
     systemIntro: 'ليس الهدف جمع المزيد من الشاشات، بل تقليل المسافة بين السؤال والقرار.',
     principlesTitle: 'مبادئ لا شعارات',
-    principlesIntro: 'الهوية هنا لا تتحدث عن صاحبها؛ تكشفه طريقة ترتيبها للعمل.',
+    principlesIntro: 'الهوية لا تكتفي باسم صاحبها؛ تكشفه أيضًا طريقة ترتيبها للعمل.',
     galleryLabel: 'من رحلة العمل',
     reflectionTitle: 'ما يبقى بعد كل مهمة',
     closingLead: 'لسنا نبحث عن المزيد من العمل.',
@@ -48,7 +49,7 @@ const philosophyCopy = {
     systemTitle: 'What the system preserves',
     systemIntro: 'The goal is not more screens. It is less distance between a question and a decision.',
     principlesTitle: 'Principles, not slogans',
-    principlesIntro: 'The identity does not speak about its maker; the way it organizes work reveals the thinking behind it.',
+    principlesIntro: 'The identity does not stop at naming its maker; the way it organizes work also reveals the thinking behind it.',
     galleryLabel: 'From the work journey',
     reflectionTitle: 'What remains after each task',
     closingLead: 'We are not looking for more work.',
@@ -175,6 +176,8 @@ export default function Home() {
         </div>
       </section>
 
+      <SystemIdentitySignature lang={lang} />
+
       <section className="philosophy-method" id="method" aria-labelledby="philosophy-method-title">
         <header className="philosophy-section-heading">
           <span>{ui.methodAnchor}</span>
@@ -272,7 +275,7 @@ export default function Home() {
       </section>
 
       <footer className="philosophy-footer">
-        <strong>Professional Customer Care</strong>
+        <strong>{lang === 'ar' ? 'كميل · Kumeel' : 'Kumeel · كميل'}</strong>
         <span>{ui.internalStatement}</span>
         <nav aria-label={lang === 'ar' ? 'روابط قانونية' : 'Legal links'}>
           <Link to="/privacy">{ui.privacy}</Link>

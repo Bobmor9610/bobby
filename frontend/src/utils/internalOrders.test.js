@@ -1,8 +1,14 @@
 import {
   CLOSED_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
+  buildOrdersReportPayload,
+  buildSingleOrderExportSummaryRows,
+  buildSingleOrderPdfIdentityMarkup,
+  getOrderDisplayStatus,
+  getOrderExternalStatus,
   getOrderManagerStatusOptions,
   getOrderInstallationDate,
+  getOrderServiceLabel,
   isDeliveryOnlyTaskOrder,
   isOrderCanceledStatus,
   isOrderClosedStatus,
@@ -12,6 +18,11 @@ import {
 } from './internalOrders';
 
 describe('order status semantics', () => {
+  it('never exposes JavaScript undefined as an order status label', () => {
+    expect(getOrderExternalStatus({ status: 'scheduled' })).toBe('');
+    expect(getOrderDisplayStatus({ status: 'scheduled' }, 'en')).toBe('Scheduled');
+  });
+
   it.each([
     ['canceled', 'canceled'],
     ['cancelled', 'canceled'],
@@ -93,5 +104,62 @@ describe('order status semantics', () => {
       deliveryDate: '2026-08-10',
       workType: 'Delivery',
     })).toBe(true);
+  });
+
+  it('keeps a shipped Zamil order labeled as installation when its task-date basis says installation', () => {
+    const order = {
+      notes: [
+        'Zamil status: Shipped',
+        'Task date: 2026-08-04',
+        'Task date basis: installation',
+      ].join('\n'),
+      workType: 'Installation',
+    };
+
+    expect(getOrderServiceLabel(order, 'en')).toBe('Installation');
+    expect(getOrderServiceLabel({ ...order, workType: '' }, 'en')).toBe('Installation');
+    expect(getOrderServiceLabel({ ...order, workType: '' }, 'ar')).toBe('تركيب');
+  });
+
+  it('places the customer mobile in the single-order export identity', () => {
+    const payload = buildOrdersReportPayload([
+      {
+        id: 'order-1',
+        customerName: 'Customer name',
+        phone: '0501234567',
+        soId: '60038216532',
+        woId: '60038295616',
+        status: 'scheduled',
+      },
+    ], 'en', 'single-order', '2026-08-04', 'Order 60038295616');
+
+    expect(payload.singleOrderIdentity).toEqual({
+      customerName: 'Customer name',
+      customerPhone: '0501234567',
+      soId: '60038216532',
+      woId: '60038295616',
+    });
+  });
+
+  it('renders the customer mobile prominently in single-order Excel and PDF output', () => {
+    const payload = {
+      singleOrderIdentity: {
+        customerName: 'Customer name',
+        customerPhone: '0501234567',
+        soId: '60038216532',
+        woId: '60038295616',
+      },
+    };
+
+    expect(buildSingleOrderExportSummaryRows(payload, 'en')).toEqual([
+      ['Customer name', 'Customer name'],
+      ['Customer mobile', '0501234567'],
+      ['SO ID', '60038216532'],
+      ['WO ID', '60038295616'],
+    ]);
+    const pdfMarkup = buildSingleOrderPdfIdentityMarkup(payload, 'en');
+    expect(pdfMarkup).toContain('Customer mobile');
+    expect(pdfMarkup).toContain('0501234567');
+    expect(pdfMarkup).toContain('Customer name');
   });
 });

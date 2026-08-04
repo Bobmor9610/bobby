@@ -11,6 +11,7 @@ import { createLocalStateStore } from './localStateStore';
 import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
 import { createRemoteSettingsApi } from './settingsApi';
+import { buildTechnicianWorkspaceRequestParams } from '../utils/technicianWorkspaceRequest';
 
 const OPERATIONS_REFRESH_EVENT_KEY = 'tarkeeb-pro-operations-refresh-event';
 const SESSION_STORAGE_KEYS = new Set(['authToken', 'authUser']);
@@ -1320,15 +1321,13 @@ export const operationsService = {
       },
       () => localOperationsService.quickUpdateOrderStatus(orderId, status)
     ),
-  getTechnicianOrders: (technicianId) =>
+  getTechnicianOrders: (technicianId, params = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
-          completedLimit: 50,
-          includeCompleted: true,
-          pageSize: 200,
-          status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
-        });
+        const response = await remoteOperationsService.getTechnicianOrders(
+          technicianId,
+          buildTechnicianWorkspaceRequestParams(params)
+        );
         const ordersById = new Map();
         [...(response.data?.orders || []), ...(response.data?.completedOrders || [])]
           .map(mapRemoteOrder)
