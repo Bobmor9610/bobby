@@ -1059,11 +1059,11 @@ describe("Supabase adapter", () => {
   });
 
   it("narrows imported exception candidates to the technician codes before the safety limit", async () => {
-    let serviceOrderRequest = null;
+    const serviceOrderRequests = [];
     globalThis.fetch = async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/service_orders")) {
-        serviceOrderRequest = url;
+        serviceOrderRequests.push(url);
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { "content-type": "application/json" },
@@ -1076,12 +1076,18 @@ describe("Supabase adapter", () => {
       SUPABASE_URL: "https://example.supabase.co",
       SUPABASE_SECRET_KEY: "secret",
     });
-    await adapter.operations.listTechnicianImportedExceptionCandidateRows(["BUR-A", "A", "invalid value!"]);
+    const technicianCodes = Array.from({ length: 51 }, (_value, index) => `T${index + 1}`);
+    await adapter.operations.listTechnicianImportedExceptionCandidateRows([
+      ...technicianCodes,
+      "invalid value!",
+    ]);
 
-    assert.equal(serviceOrderRequest.searchParams.get("limit"), "1000");
-    assert.match(serviceOrderRequest.searchParams.get("and") || "", /Tech ID: BUR-A/);
-    assert.match(serviceOrderRequest.searchParams.get("and") || "", /Tech Code: A/);
-    assert.doesNotMatch(serviceOrderRequest.searchParams.get("and") || "", /invalid value/);
+    assert.equal(serviceOrderRequests.length, 2);
+    assert.ok(serviceOrderRequests.every((request) => request.searchParams.get("limit") === "1001"));
+    const combinedFilter = serviceOrderRequests.map((request) => request.searchParams.get("and") || "").join("\n");
+    assert.match(combinedFilter, /Tech ID: T1/);
+    assert.match(combinedFilter, /Tech ID: T51/);
+    assert.doesNotMatch(combinedFilter, /invalid value/);
   });
 
   it("reads dashboard summary through the summary RPC", async () => {

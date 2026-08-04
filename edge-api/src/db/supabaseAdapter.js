@@ -1590,7 +1590,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           (requestedCodes || [])
             .map((value) => String(value || "").trim().toUpperCase())
             .filter((value) => /^[A-Z0-9-]{1,32}$/.test(value))
-        )).slice(0, 50);
+        ));
         if (!technicianCodes.length) return { results: [] };
         const exceptionConditions = [
           "status.in.(canceled,return_request)",
@@ -1603,19 +1603,37 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           "notes.ilike.*excel status: return request*",
           "notes.ilike.*excel status: partially completed*",
         ];
-        const technicianConditions = technicianCodes.flatMap((code) => [
-          `notes.ilike.*Tech ID: ${code}*`,
-          `notes.ilike.*Tech Code: ${code}*`,
-        ]);
         try {
-          const { results } = await all("service_orders", {
-            select: SERVICE_ORDER_COLUMNS,
-            technician_id: "is.null",
-            and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
-            order: "id.desc",
-            limit: "1000",
-          });
-          return { results };
+          const codeBatches = [];
+          for (let index = 0; index < technicianCodes.length; index += 50) {
+            codeBatches.push(technicianCodes.slice(index, index + 50));
+          }
+          const pages = await Promise.all(codeBatches.map(async (codes) => {
+            const technicianConditions = codes.flatMap((code) => [
+              `notes.ilike.*Tech ID: ${code}*`,
+              `notes.ilike.*Tech Code: ${code}*`,
+            ]);
+            const { results } = await all("service_orders", {
+              select: SERVICE_ORDER_COLUMNS,
+              technician_id: "is.null",
+              and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
+              order: "id.desc",
+              limit: "1001",
+            });
+            if (results.length > 1000) {
+              throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
+            }
+            return results;
+          }));
+          const rowsById = new Map();
+          for (const row of pages.flat()) {
+            const id = String(row?.id || "").trim();
+            if (id && !rowsById.has(id)) rowsById.set(id, row);
+          }
+          if (rowsById.size > 1000) {
+            throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
+          }
+          return { results: Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0)) };
         } catch (error) {
           if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
           return { results: [] };
