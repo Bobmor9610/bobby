@@ -8,6 +8,87 @@ import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } 
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
+const MAX_TECHNICIAN_ORDER_MERGE_WINDOW = 1000;
+
+function normalizeTechnicianOrderDate(value = "") {
+  const match = String(value || "").match(/\d{4}-\d{2}-\d{2}/);
+  return match?.[0] || "";
+}
+
+function readTechnicianOrderNoteValue(row = {}, label = "") {
+  const escaped = String(label || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(row?.notes || "").match(new RegExp(`(?:^|\\n)${escaped}\\s*:\\s*(.+?)(?:\\n|$)`, "i"));
+  return String(match?.[1] || "").trim();
+}
+
+function getTechnicianOrderTaskDate(row = {}) {
+  return (
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Installation date")) ||
+    normalizeTechnicianOrderDate(row.scheduled_date) ||
+    normalizeTechnicianOrderDate(row.preferred_date) ||
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Delivery date")) ||
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Pickup date")) ||
+    normalizeTechnicianOrderDate(row.created_at)
+  );
+}
+
+function isOpenTechnicianReturn(row = {}) {
+  const status = String(row?.status || "").trim().toLowerCase();
+  if (["canceled", "cancelled", "completed", "returned", "refunded"].includes(status)) return false;
+  const phase = String(row?.return_phase || "").trim().toLowerCase();
+  const external = [row?.zamil_status, readTechnicianOrderNoteValue(row, "Excel status")]
+    .map((value) => String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, " "))
+    .join(" ");
+  return ["return", "return_request"].includes(status) || phase === "open" || (external.includes("return") && !external.includes("return completed"));
+}
+
+export function filterTechnicianOrderRows(rows = [], filters = {}) {
+  const statuses = String(filters.status || "")
+    .split(",")
+    .map((status) => status.trim().toLowerCase())
+    .filter(Boolean)
+    .slice(0, 12);
+  const allowedStatuses = new Set(statuses);
+  const dateFrom = normalizeTechnicianOrderDate(filters.dateFrom);
+  const dateTo = normalizeTechnicianOrderDate(filters.dateTo);
+  const operationalDate = normalizeTechnicianOrderDate(filters.operationalDate);
+  const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+
+  return (rows || []).filter((row) => {
+    const status = String(row?.status || "").trim().toLowerCase();
+    if (allowedStatuses.size && !allowedStatuses.has(status)) return false;
+    const taskDate = getTechnicianOrderTaskDate(row);
+    if (dateFrom && (!taskDate || taskDate < dateFrom)) return false;
+    if (dateTo && (!taskDate || taskDate > dateTo)) return false;
+    const openReturn = isOpenTechnicianReturn(row);
+    if (workQueue === "returns") return openReturn;
+    if (workQueue === "follow-up") {
+      const closureStatus = String(row?.zamil_closure_status || "").trim().toLowerCase();
+      return (
+        openReturn ||
+        ["suspended", "rescheduled", "in_transit"].includes(status) ||
+        ["requested", "otp_submitted"].includes(closureStatus) ||
+        Boolean(operationalDate && taskDate && taskDate < operationalDate)
+      );
+    }
+    return true;
+  });
+}
+
+export function paginateTechnicianOrderRows(primaryRows = [], exceptionRows = [], pagination = {}) {
+  const rowsById = new Map();
+  for (const row of [...primaryRows, ...exceptionRows]) {
+    const id = Number(row?.id || 0);
+    if (id && !rowsById.has(id)) rowsById.set(id, row);
+  }
+  const merged = Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+  const offset = Math.max(0, Number(pagination.offset || 0));
+  const pageSize = Math.max(1, Number(pagination.pageSize || 100));
+  return {
+    results: merged.slice(offset, offset + pageSize),
+    hasMore: offset + pageSize < merged.length,
+  };
+}
 
 function returnDeadlineValue(value, startedAt = "") {
   const text = String(value || "").trim();
@@ -266,6 +347,19 @@ export function createServiceOrdersService(deps = {}) {
       pageSize: Math.max(1, Math.min(100, Number.isFinite(requestedCompletedLimit) ? requestedCompletedLimit : 50)),
       offset: 0,
     };
+    if (pagination.offset + pagination.pageSize > MAX_TECHNICIAN_ORDER_MERGE_WINDOW) {
+      return json(
+        { message: "Requested technician order page is too deep; narrow the date or queue filter" },
+        400,
+        request,
+        env
+      );
+    }
+    const expandedPagination = {
+      page: 1,
+      pageSize: pagination.offset + pagination.pageSize,
+      offset: 0,
+    };
     const db = getDatabase(env);
     if (
       db.provider !== "d1" &&
@@ -297,13 +391,13 @@ export function createServiceOrdersService(deps = {}) {
         db.operations.listServiceOrderRowsForApi({
           filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
           sort: { by: "id", direction: "desc" },
-          pagination,
+          pagination: expandedPagination,
           includeTotal: false,
           user: scopedUser,
         }),
         includeCompleted
           ? db.operations.listServiceOrderRowsForApi({
-              filters: { status: "completed", technicianIds: scopedTechnicianIds },
+              filters: { ...requestFilters, status: "completed", workQueue: "", technicianIds: scopedTechnicianIds },
               sort: { by: "id", direction: "desc" },
               pagination: completedPagination,
               includeTotal: false,
@@ -315,14 +409,19 @@ export function createServiceOrdersService(deps = {}) {
         ? [technician, ...teamRows]
         : [technician];
       const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians);
-      const scopedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(orderPage.results || [], exceptionRows),
-        requestFilters.status
+      const filteredExceptions = filterTechnicianOrderRows(exceptionRows, requestFilters);
+      const filteredPrimaryRows = filterTechnicianOrderRows(orderPage.results || [], requestFilters);
+      const scopedPage = paginateTechnicianOrderRows(filteredPrimaryRows, filteredExceptions, pagination);
+      const completedFilters = { ...requestFilters, status: "completed", workQueue: "" };
+      const completedExceptions = filterTechnicianOrderRows(exceptionRows, completedFilters);
+      const completedPrimaryRows = filterTechnicianOrderRows(completedOrderPage.results || [], completedFilters);
+      const completedPage = paginateTechnicianOrderRows(
+        completedPrimaryRows,
+        completedExceptions,
+        completedPagination
       );
-      const completedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
-        "completed"
-      );
+      const scopedResults = scopedPage.results;
+      const completedResults = completedPage.results;
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
         mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
@@ -346,10 +445,10 @@ export function createServiceOrdersService(deps = {}) {
           pagination: {
             page: pagination.page,
             pageSize: pagination.pageSize,
-            hasMore: Boolean(orderPage.hasMore),
+            hasMore: Boolean(orderPage.hasMore || scopedPage.hasMore),
           },
           completedPagination: includeCompleted
-            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
+            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore || completedPage.hasMore) }
             : null,
         },
         200,
@@ -364,12 +463,12 @@ export function createServiceOrdersService(deps = {}) {
         db.operations.listServiceOrderRowsForApi({
           filters: requestFilters,
           user: { ...user, role: "technician" },
-          pagination,
+          pagination: expandedPagination,
           includeTotal: false,
         }),
         includeCompleted
           ? db.operations.listServiceOrderRowsForApi({
-              filters: { status: "completed" },
+              filters: { ...requestFilters, status: "completed", workQueue: "" },
               user: { ...user, role: "technician" },
               pagination: completedPagination,
               includeTotal: false,
@@ -389,14 +488,19 @@ export function createServiceOrdersService(deps = {}) {
         return json({ message: "Profile not found" }, 404, request, env);
       }
       const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, [technician]);
-      const scopedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(orderPage.results || [], exceptionRows),
-        requestFilters.status
+      const filteredExceptions = filterTechnicianOrderRows(exceptionRows, requestFilters);
+      const filteredPrimaryRows = filterTechnicianOrderRows(orderPage.results || [], requestFilters);
+      const scopedPage = paginateTechnicianOrderRows(filteredPrimaryRows, filteredExceptions, pagination);
+      const completedFilters = { ...requestFilters, status: "completed", workQueue: "" };
+      const completedExceptions = filterTechnicianOrderRows(exceptionRows, completedFilters);
+      const completedPrimaryRows = filterTechnicianOrderRows(completedOrderPage.results || [], completedFilters);
+      const completedPage = paginateTechnicianOrderRows(
+        completedPrimaryRows,
+        completedExceptions,
+        completedPagination
       );
-      const completedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
-        "completed"
-      );
+      const scopedResults = scopedPage.results;
+      const completedResults = completedPage.results;
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
         mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
@@ -420,10 +524,10 @@ export function createServiceOrdersService(deps = {}) {
           pagination: {
             page: pagination.page,
             pageSize: pagination.pageSize,
-            hasMore: Boolean(orderPage.hasMore),
+            hasMore: Boolean(orderPage.hasMore || scopedPage.hasMore),
           },
           completedPagination: includeCompleted
-            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
+            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore || completedPage.hasMore) }
             : null,
         },
         200,
@@ -512,13 +616,14 @@ export function createServiceOrdersService(deps = {}) {
       results || [],
       await readTechnicianImportedExceptionOrderRows(env, [technician, ...teamTechnicians])
     );
-    const scopedResults = filterOrderRowsByRequestedStatus(
-      mergedScopedResults,
-      requestFilters.status
-    );
-    const completedResults = includeCompleted
-      ? filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").slice(0, completedPagination.pageSize)
+    const filteredScopedResults = filterTechnicianOrderRows(mergedScopedResults, requestFilters);
+    const scopedPage = paginateTechnicianOrderRows(filteredScopedResults, [], pagination);
+    const scopedResults = scopedPage.results;
+    const completedFilteredResults = includeCompleted
+      ? filterTechnicianOrderRows(mergedScopedResults, { ...requestFilters, status: "completed", workQueue: "" })
       : [];
+    const completedPage = paginateTechnicianOrderRows(completedFilteredResults, [], completedPagination);
+    const completedResults = completedPage.results;
 
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
@@ -544,8 +649,13 @@ export function createServiceOrdersService(deps = {}) {
         orders,
         completedOrders,
         completedPagination: includeCompleted
-          ? { page: 1, pageSize: completedPagination.pageSize, hasMore: completedResults.length < filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").length }
+          ? { page: 1, pageSize: completedPagination.pageSize, hasMore: completedPage.hasMore }
           : null,
+        pagination: {
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+          hasMore: scopedPage.hasMore,
+        },
       },
       200,
       request,
@@ -687,19 +797,6 @@ export function createServiceOrdersService(deps = {}) {
       }
     }
     return Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
-  }
-
-  function filterOrderRowsByRequestedStatus(rows = [], requestedStatus = "") {
-    const statuses = String(requestedStatus || "")
-      .split(",")
-      .map((status) => status.trim().toLowerCase())
-      .filter(Boolean)
-      .slice(0, 12);
-    if (!statuses.length) {
-      return rows;
-    }
-    const allowedStatuses = new Set(statuses);
-    return rows.filter((row) => allowedStatuses.has(String(row?.status || "").trim().toLowerCase()));
   }
 
   function normalizeTechnicianImportCode(value) {
@@ -4166,6 +4263,8 @@ export function createServiceOrdersService(deps = {}) {
 
   function readOrdersFilters(url) {
     const get = (key) => String(url.searchParams.get(key) || "").trim();
+    const requestedWorkQueue = get("workQueue").toLowerCase();
+    const requestedOperationalDate = get("operationalDate").slice(0, 10);
     return {
       status: get("status"),
       city: get("city"),
@@ -4174,6 +4273,8 @@ export function createServiceOrdersService(deps = {}) {
       dateTo: get("dateTo") || get("to"),
       search: get("search") || get("q"),
       source: get("source"),
+      workQueue: ["follow-up", "returns"].includes(requestedWorkQueue) ? requestedWorkQueue : "",
+      operationalDate: /^\d{4}-\d{2}-\d{2}$/.test(requestedOperationalDate) ? requestedOperationalDate : "",
     };
   }
 

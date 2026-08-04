@@ -1014,6 +1014,50 @@ describe("Supabase adapter", () => {
     assert.equal(page.total, null);
   });
 
+  it("pushes technician work queues to Supabase before pagination", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        serviceOrderRequests.push(url);
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: {
+        operationalDate: "2026-08-04",
+        status: "scheduled,in_transit,suspended,rescheduled,return_request",
+        technicianIds: [7, 8],
+        workQueue: "follow-up",
+      },
+      pagination: { pageSize: 100, offset: 0 },
+      includeTotal: false,
+      user: { role: "technician", technicianIds: [7, 8] },
+    });
+
+    assert.equal(serviceOrderRequests.length, 1);
+    assert.equal(serviceOrderRequests[0].searchParams.get("limit"), "101");
+    const booleanFilters = `${serviceOrderRequests[0].searchParams.get("or") || ""} ${serviceOrderRequests[0].searchParams.get("and") || ""}`;
+    assert.match(booleanFilters, /return_phase\.eq\.open/);
+    assert.match(booleanFilters, /scheduled_date\.lt\.2026-08-04/);
+    assert.equal(serviceOrderRequests[0].searchParams.get("technician_id"), "in.(7,8)");
+  });
+
   it("reads dashboard summary through the summary RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

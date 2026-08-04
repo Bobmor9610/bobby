@@ -1086,6 +1086,39 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     for (const expression of booleanExpressions) {
       appendPostgrestBooleanExpression(params, expression);
     }
+    applySupabaseTechnicianWorkQueueFilter(params, filters);
+  }
+
+  function applySupabaseTechnicianWorkQueueFilter(params, filters = {}) {
+    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+    if (!workQueue) return;
+
+    const returnConditions = [
+      "status.eq.return_request",
+      "status.eq.return",
+      "return_phase.eq.open",
+      "and(zamil_status.ilike.*return*,zamil_status.not.ilike.*return completed*)",
+      "and(notes.ilike.*Excel status: return*,notes.not.ilike.*Excel status: return completed*)",
+    ];
+    const conditions = workQueue === "returns"
+      ? returnConditions
+      : [
+          ...returnConditions,
+          "status.in.(suspended,rescheduled,in_transit)",
+          "zamil_closure_status.in.(requested,otp_submitted)",
+          ...buildSupabaseOverdueTaskConditions(filters.operationalDate),
+        ];
+    appendPostgrestBooleanExpression(params, `or(${conditions.join(",")})`);
+  }
+
+  function buildSupabaseOverdueTaskConditions(value = "") {
+    const operationalDate = String(value || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) return [];
+    return [
+      `scheduled_date.lt.${operationalDate}`,
+      `and(scheduled_date.is.null,preferred_date.lt.${operationalDate})`,
+      `and(scheduled_date.is.null,preferred_date.is.null,created_at.lt.${operationalDate}T00:00:00.000Z)`,
+    ];
   }
 
   function buildSupabaseServiceOrderDateExpression(filters = {}) {
@@ -2086,6 +2119,26 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.dateTo && taskDate > String(filters.dateTo).slice(0, 10)) {
       return false;
+    }
+    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+    if (workQueue) {
+      const status = String(row.status || "").trim().toLowerCase();
+      const returnPhase = String(row.return_phase || "").trim().toLowerCase();
+      const externalStatus = `${row.zamil_status || ""} ${row.notes || ""}`.toLowerCase();
+      const openReturn = !["canceled", "cancelled", "completed", "returned", "refunded"].includes(status) && (
+        ["return", "return_request"].includes(status) || returnPhase === "open" ||
+        (externalStatus.includes("return") && !externalStatus.includes("return completed"))
+      );
+      if (workQueue === "returns" && !openReturn) return false;
+      if (workQueue === "follow-up") {
+        const closureStatus = String(row.zamil_closure_status || "").trim().toLowerCase();
+        const operationalDate = String(filters.operationalDate || "").slice(0, 10);
+        const isFollowUp = openReturn ||
+          ["suspended", "rescheduled", "in_transit"].includes(status) ||
+          ["requested", "otp_submitted"].includes(closureStatus) ||
+          Boolean(operationalDate && taskDate && taskDate < operationalDate);
+        if (!isFollowUp) return false;
+      }
     }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();
