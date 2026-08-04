@@ -49,6 +49,40 @@ export const mergeTechnicianWorkspaceOrders = (payload = {}) => {
 export const resolveTechnicianExportOrders = (displayedOrders = []) =>
   Array.isArray(displayedOrders) ? displayedOrders : [];
 
+const mergeWorkspaceRowsById = (currentRows = [], nextRows = []) => {
+  const rowsById = new Map();
+  [...currentRows, ...nextRows].forEach((row) => {
+    const id = String(row?.id || '').trim();
+    if (id && !rowsById.has(id)) rowsById.set(id, row);
+  });
+  return Array.from(rowsById.values());
+};
+
+export const loadTechnicianWorkspacePages = async (fetchPage, query = {}, maxPages = 10) => {
+  if (typeof fetchPage !== 'function') throw new TypeError('A workspace page loader is required');
+  const boundedMaxPages = Math.max(1, Math.min(10, Number(maxPages) || 10));
+  let page = Math.max(1, Number(query.page) || 1);
+  let payload = (await fetchPage({ ...query, page })) || {};
+  let loadedPages = 1;
+
+  while (payload?.pagination?.hasMore) {
+    if (loadedPages >= boundedMaxPages) {
+      throw new Error('More than 1000 technician orders matched; narrow the date or queue filter.');
+    }
+    page += 1;
+    const nextPayload = (await fetchPage({ ...query, page })) || {};
+    payload = {
+      ...payload,
+      orders: mergeWorkspaceRowsById(payload.orders, nextPayload.orders),
+      completedOrders: mergeWorkspaceRowsById(payload.completedOrders, nextPayload.completedOrders),
+      pagination: nextPayload.pagination || { page, pageSize: query.pageSize || 100, hasMore: false },
+    };
+    loadedPages += 1;
+  }
+
+  return payload;
+};
+
 export const buildTechnicianWorkspaceQuery = ({
   completedDate = '',
   operationalDate = '',

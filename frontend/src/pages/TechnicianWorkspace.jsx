@@ -56,6 +56,7 @@ import {
   getInitialTechnicianTaskScope,
   getTechnicianTaskDateRange,
   mergeTechnicianWorkspaceOrders,
+  loadTechnicianWorkspacePages,
   resolveTechnicianExportOrders,
 } from '../utils/technicianTaskScope';
 import { shareOrderSummary } from '../utils/orderSharing';
@@ -841,7 +842,10 @@ export default function TechnicianWorkspace() {
         if (!silent) {
           setLoading(true);
         }
-        const workspaceData = await coreRepository.technicians.getWorkspace(user?.technicianId, workspaceQuery);
+        const workspaceData = await loadTechnicianWorkspacePages(
+          (query) => coreRepository.technicians.getWorkspace(user?.technicianId, query),
+          workspaceQuery
+        );
         setPayload(workspaceData || null);
         setLoadError(null);
       } catch (error) {

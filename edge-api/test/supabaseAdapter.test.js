@@ -250,6 +250,32 @@ describe("Supabase adapter", () => {
     assert.equal(serviceOrderRequests[0].searchParams.get("technician_id"), "in.(7,8)");
   });
 
+  it("narrows imported exception candidates to the technician codes before the safety limit", async () => {
+    let serviceOrderRequest = null;
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        serviceOrderRequest = url;
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listTechnicianImportedExceptionCandidateRows(["BUR-A", "A", "invalid value!"]);
+
+    assert.equal(serviceOrderRequest.searchParams.get("limit"), "1000");
+    assert.match(serviceOrderRequest.searchParams.get("and") || "", /Tech ID: BUR-A/);
+    assert.match(serviceOrderRequest.searchParams.get("and") || "", /Tech Code: A/);
+    assert.doesNotMatch(serviceOrderRequest.searchParams.get("and") || "", /invalid value/);
+  });
+
   it("reads dashboard summary through the summary RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

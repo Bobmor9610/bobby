@@ -4,6 +4,7 @@ import {
   getTechnicianTaskDateRange,
   mergeTechnicianWorkspaceOrders,
   resolveTechnicianExportOrders,
+  loadTechnicianWorkspacePages,
 } from './technicianTaskScope';
 
 describe('technician task scope', () => {
@@ -106,5 +107,38 @@ describe('technician task scope', () => {
 
     expect(resolveTechnicianExportOrders(filteredOrders, visibleOrders)).toEqual(filteredOrders);
     expect(resolveTechnicianExportOrders([], visibleOrders)).toEqual([]);
+  });
+
+  it('loads every bounded workspace page instead of hiding rows after the first 100', async () => {
+    const requestedPages = [];
+    const fetchPage = async (query) => {
+      requestedPages.push(query.page);
+      return {
+        orders: [{ id: `order-${query.page}` }],
+        completedOrders: query.page === 2 ? [{ id: 'completed-2' }] : [],
+        pagination: { page: query.page, pageSize: 100, hasMore: query.page < 3 },
+      };
+    };
+
+    const result = await loadTechnicianWorkspacePages(fetchPage, {
+      page: 1,
+      pageSize: 100,
+      workQueue: 'follow-up',
+    });
+
+    expect(requestedPages).toEqual([1, 2, 3]);
+    expect(result.orders.map((order) => order.id)).toEqual(['order-1', 'order-2', 'order-3']);
+    expect(result.completedOrders.map((order) => order.id)).toEqual(['completed-2']);
+    expect(result.pagination.hasMore).toBe(false);
+  });
+
+  it('fails visibly when the bounded 1000-row workspace window is exhausted', async () => {
+    const fetchPage = async (query) => ({
+      orders: [{ id: `order-${query.page}` }],
+      pagination: { page: query.page, pageSize: 100, hasMore: true },
+    });
+
+    await expect(loadTechnicianWorkspacePages(fetchPage, { page: 1, pageSize: 100 }, 2))
+      .rejects.toThrow('narrow the date or queue filter');
   });
 });

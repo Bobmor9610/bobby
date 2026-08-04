@@ -1217,15 +1217,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           })),
         };
       },
-      listTechnicianImportedExceptionCandidateRows: async () => {
+      listTechnicianImportedExceptionCandidateRows: async (requestedCodes = []) => {
+        const technicianCodes = Array.from(new Set(
+          (requestedCodes || [])
+            .map((value) => String(value || "").trim().toUpperCase())
+            .filter((value) => /^[A-Z0-9-]{1,32}$/.test(value))
+        )).slice(0, 50);
+        if (!technicianCodes.length) return { results: [] };
+        const exceptionConditions = [
+          "status.in.(canceled,return_request)",
+          "return_phase.in.(open,resolved,canceled)",
+          "zamil_status.ilike.*return request*",
+          "zamil_status.ilike.*return requested*",
+          "zamil_status.ilike.*return in progress*",
+          "zamil_status.ilike.*partially completed*",
+          "zamil_status.ilike.*partial*",
+          "notes.ilike.*excel status: return request*",
+          "notes.ilike.*excel status: partially completed*",
+        ];
+        const technicianConditions = technicianCodes.flatMap((code) => [
+          `notes.ilike.*Tech ID: ${code}*`,
+          `notes.ilike.*Tech Code: ${code}*`,
+        ]);
         try {
           const { results } = await all("service_orders", {
             select: SERVICE_ORDER_COLUMNS,
             technician_id: "is.null",
-            or:
-              "(status.in.(canceled,return_request),return_phase.in.(open,resolved,canceled),zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*,notes.ilike.*excel status: return request*,notes.ilike.*excel status: partially completed*)",
+            and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
             order: "id.desc",
-            limit: "250",
+            limit: "1000",
           });
           return { results };
         } catch (error) {
