@@ -718,7 +718,12 @@ export function createServiceOrdersService(deps = {}) {
 
     const db = getDatabase(env);
     if (db.provider !== "d1" && typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
-      const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows();
+      const requestedCodes = technicianMatches.flatMap((technician) => [
+        technician.excelCode,
+        technician.techId,
+        technician.techCode,
+      ]).filter(Boolean);
+      const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows(requestedCodes);
       return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
     }
 
