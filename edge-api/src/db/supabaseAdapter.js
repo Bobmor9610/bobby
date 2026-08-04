@@ -1613,14 +1613,19 @@ export function createSupabaseDatabaseAdapter(env = {}) {
               `notes.ilike.*Tech ID: ${code}*`,
               `notes.ilike.*Tech Code: ${code}*`,
             ]);
-            const { results } = await all("service_orders", {
-              select: SERVICE_ORDER_COLUMNS,
-              technician_id: "is.null",
-              and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
-              order: "id.desc",
-              limit: "1001",
+            const { body, headers } = await request("service_orders", {
+              params: {
+                select: SERVICE_ORDER_COLUMNS,
+                technician_id: "is.null",
+                and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
+                order: "id.desc",
+                limit: "1000",
+              },
+              headers: { Prefer: "count=exact" },
             });
-            if (results.length > 1000) {
+            const results = Array.isArray(body) ? body : [];
+            const total = parseSupabaseContentRangeTotal(headers, results.length);
+            if (total > 1000) {
               throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
             }
             return results;

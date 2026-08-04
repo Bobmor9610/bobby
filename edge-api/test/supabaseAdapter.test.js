@@ -1083,11 +1083,37 @@ describe("Supabase adapter", () => {
     ]);
 
     assert.equal(serviceOrderRequests.length, 2);
-    assert.ok(serviceOrderRequests.every((request) => request.searchParams.get("limit") === "1001"));
+    assert.ok(serviceOrderRequests.every((request) => request.searchParams.get("limit") === "1000"));
     const combinedFilter = serviceOrderRequests.map((request) => request.searchParams.get("and") || "").join("\n");
     assert.match(combinedFilter, /Tech ID: T1/);
     assert.match(combinedFilter, /Tech ID: T51/);
     assert.doesNotMatch(combinedFilter, /invalid value/);
+  });
+
+  it("rejects imported exception overflow using the exact PostgREST count", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "content-range": "0-999/1001",
+          },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.listTechnicianImportedExceptionCandidateRows(["BUR-A"]),
+      /exceeds the 1000-row safety limit/,
+    );
   });
 
   it("reads dashboard summary through the summary RPC", async () => {
