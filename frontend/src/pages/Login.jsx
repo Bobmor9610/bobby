@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FiArrowRight, FiCheckCircle, FiLock, FiMonitor, FiShield, FiUsers } from 'react-icons/fi';
 import { Input } from '../components/ui';
@@ -15,6 +15,7 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [workspaceRole, setWorkspaceRole] = useState('');
+  const roleButtonRefs = useRef([]);
 
   const copyMap = {
     en: {
@@ -83,6 +84,27 @@ export default function Login() {
 
   const copyKey = lang === 'ar' ? 'ar' : 'en';
   const copy = copyMap[copyKey];
+  const roleValues = ['', ...copy.roles.map((role) => role.id)];
+
+  const selectRoleByIndex = (index) => {
+    const nextIndex = (index + roleValues.length) % roleValues.length;
+    setWorkspaceRole(roleValues[nextIndex]);
+    roleButtonRefs.current[nextIndex]?.focus();
+  };
+
+  const onRoleKeyDown = (event, index) => {
+    const nextIndexByKey = {
+      ArrowDown: index + 1,
+      ArrowRight: index + 1,
+      ArrowLeft: index - 1,
+      ArrowUp: index - 1,
+      End: roleValues.length - 1,
+      Home: 0,
+    };
+    if (!(event.key in nextIndexByKey)) return;
+    event.preventDefault();
+    selectRoleByIndex(nextIndexByKey[event.key]);
+  };
 
   const onSubmit = async (event) => {
     event.preventDefault();
@@ -192,20 +214,26 @@ export default function Login() {
               <button
                 className={!workspaceRole ? 'is-selected' : ''}
                 onClick={() => setWorkspaceRole('')}
+                onKeyDown={(event) => onRoleKeyDown(event, 0)}
+                ref={(node) => { roleButtonRefs.current[0] = node; }}
                 role="radio"
                 aria-checked={!workspaceRole}
+                tabIndex={!workspaceRole ? 0 : -1}
                 type="button"
               >
                 <FiCheckCircle aria-hidden="true" />
                 <span>{copy.roleNotSure}</span>
               </button>
-              {copy.roles.map((role) => (
+              {copy.roles.map((role, index) => (
                 <button
                   className={workspaceRole === role.id ? 'is-selected' : ''}
                   key={role.id}
                   onClick={() => setWorkspaceRole(role.id)}
+                  onKeyDown={(event) => onRoleKeyDown(event, index + 1)}
+                  ref={(node) => { roleButtonRefs.current[index + 1] = node; }}
                   role="radio"
                   aria-checked={workspaceRole === role.id}
+                  tabIndex={workspaceRole === role.id ? 0 : -1}
                   type="button"
                 >
                   <FiCheckCircle aria-hidden="true" />

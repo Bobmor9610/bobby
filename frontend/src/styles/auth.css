@@ -311,15 +311,34 @@ html[dir='rtl'] .notification-card {
   transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
 }
 
-.customer-login-role-grid button:hover,
-.customer-login-role-grid button.is-selected {
+.customer-login-role-grid button svg {
+  opacity: 0.28;
+  transition: color 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+
+.customer-login-role-grid button:hover {
   border-color: rgba(49, 87, 59, 0.36);
   background: #fff;
   box-shadow: 0 10px 24px rgba(49, 75, 52, 0.08);
 }
 
+.customer-login-role-grid button.is-selected {
+  border-color: rgba(31, 107, 66, 0.72);
+  background: rgba(228, 241, 232, 0.94);
+  box-shadow:
+    0 0 0 2px rgba(31, 107, 66, 0.14),
+    0 12px 26px rgba(49, 75, 52, 0.12);
+}
+
 .customer-login-role-grid button.is-selected svg {
   color: #1f6b42;
+  opacity: 1;
+  transform: scale(1.08);
+}
+
+.customer-login-role-grid button:focus-visible {
+  outline: 3px solid rgba(217, 189, 128, 0.9);
+  outline-offset: 2px;
 }
 
 .customer-login-role-grid button small {
