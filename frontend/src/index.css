@@ -6569,6 +6569,54 @@ h1 {
   gap: 6px;
 }
 
+.tech-job-identity {
+  align-items: center;
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tech-job-sequence {
+  align-items: center;
+  background: var(--brand-dark);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 9px;
+  color: #fff;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  height: 32px;
+  justify-content: center;
+  letter-spacing: 0.04em;
+  min-width: 34px;
+  padding-inline: 7px;
+}
+
+.tech-task-type-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 900;
+  min-height: 28px;
+  padding: 4px 9px;
+}
+
+.tech-task-type-badge.installation {
+  background: #e7f6ee;
+  border-color: #bfe5d0;
+  color: #176b46;
+}
+
+.tech-task-type-badge.delivery {
+  background: #eaf3fb;
+  border-color: #c9def1;
+  color: #285f91;
+}
+
 .dispatch-column-head,
 .dispatch-job-top,
 .proof-card-top,
@@ -6880,6 +6928,11 @@ html[dir="rtl"] .coverage-chip {
   transform: translateY(-1px);
 }
 
+.tech-job-card:hover {
+  border-color: var(--ds-border-strong);
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.1);
+}
+
 .tech-job-card.pending {
   background: linear-gradient(145deg, #fffaf4, #fff);
 }
@@ -7022,6 +7075,38 @@ html[dir="rtl"] .coverage-chip {
   line-height: 1.35;
 }
 
+.tech-job-spotlight > .installation-date {
+  background: linear-gradient(135deg, rgba(231, 246, 238, 0.96), rgba(255, 255, 255, 0.88));
+  border-color: rgba(35, 128, 85, 0.28);
+  box-shadow: inset 3px 0 0 var(--status-completed);
+}
+
+[dir="rtl"] .tech-job-spotlight > .installation-date {
+  box-shadow: inset -3px 0 0 var(--status-completed);
+}
+
+.tech-job-spotlight > .delivery-date {
+  background: linear-gradient(135deg, rgba(234, 243, 251, 0.96), rgba(255, 255, 255, 0.88));
+  border-color: rgba(47, 111, 174, 0.24);
+  box-shadow: inset 3px 0 0 var(--status-scheduled);
+}
+
+[dir="rtl"] .tech-job-spotlight > .delivery-date {
+  box-shadow: inset -3px 0 0 var(--status-scheduled);
+}
+
+.tech-job-date-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tech-job-date-copy small {
+  color: var(--ds-text-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
 .tech-job-attention-row {
   display: flex;
   flex-wrap: wrap;
@@ -7104,6 +7189,29 @@ html[dir="rtl"] .coverage-chip {
   font-size: 0.8rem;
 }
 
+.tech-job-export-state {
+  align-items: center;
+  background: rgba(31, 107, 79, 0.065);
+  border: 1px solid rgba(31, 107, 79, 0.16);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-muted);
+  display: grid;
+  font-size: 0.76rem;
+  gap: 5px 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  padding: 9px 11px;
+}
+
+.tech-job-export-state strong {
+  color: var(--brand-dark);
+  grid-column: 1 / -1;
+}
+
+.tech-job-export-state small {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
 .tech-job-action-bar {
   border-top: 1px solid var(--ds-border-subtle);
   display: grid;
@@ -7118,7 +7226,7 @@ html[dir="rtl"] .coverage-chip {
 }
 
 .tech-job-share-actions {
-  grid-template-columns: minmax(0, 1.35fr) minmax(118px, 0.65fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .tech-job-contact-actions {
@@ -14016,6 +14124,125 @@ textarea:focus {
       .ops-bi-table,
       .ops-monitoring-table
     ) tbody tr {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* Professional order-management density and scanning hierarchy. */
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) :is(th, td) {
+  font-variant-numeric: tabular-nums;
+  padding-block: 12px;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) thead th {
+  box-shadow: inset 0 -1px 0 var(--ds-border-strong);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) tbody tr:nth-child(even) {
+  background: rgba(248, 250, 249, 0.62);
+}
+
+.order-compact-table {
+  background: var(--ds-surface-base);
+  border-color: var(--ds-border-subtle);
+  border-radius: var(--ds-radius-panel);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.045);
+}
+
+.order-compact-row-head {
+  background: var(--ds-table-header);
+  color: var(--ds-text-muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+.order-compact-body {
+  gap: 0;
+}
+
+.order-compact-body .order-compact-row {
+  border-top-color: var(--ds-border-subtle);
+  min-height: 62px;
+}
+
+.order-compact-body .order-compact-row:nth-child(even) {
+  background: rgba(248, 250, 249, 0.62);
+}
+
+.order-compact-body .order-compact-row:hover {
+  background: var(--ds-table-row-hover);
+}
+
+.order-compact-row.selected {
+  background: rgba(31, 107, 79, 0.1);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+[dir="rtl"] .order-compact-row.selected {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.service-table-head {
+  background: var(--ds-table-header);
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-control);
+  color: var(--brand-dark);
+}
+
+.service-table-row {
+  background: var(--ds-surface-base);
+  border-color: var(--ds-border-subtle);
+  border-radius: var(--ds-radius-control);
+  transition:
+    background-color var(--ds-motion-fast),
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast);
+}
+
+.service-table-row:hover {
+  background: var(--ds-table-row-hover);
+  border-color: var(--ds-border-strong);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04);
+}
+
+@media (max-width: 640px) {
+  .tech-job-share-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-export-button {
+    grid-column: 1 / -1;
+  }
+
+  .tech-job-export-state {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-export-state small {
+    text-align: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-table-row {
     transition-duration: 0.01ms;
   }
 }

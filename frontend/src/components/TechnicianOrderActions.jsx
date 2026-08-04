@@ -1,15 +1,17 @@
 import React, { useId } from 'react';
-import { FiMap, FiMessageCircle, FiPhone, FiShare2 } from 'react-icons/fi';
+import { FiDownload, FiMap, FiMessageCircle, FiPhone, FiShare2 } from 'react-icons/fi';
 import CopySoIdButton from './CopySoIdButton';
 import { Button } from './ui';
 
 export default function TechnicianOrderActions({
   delegating = false,
+  exporting = false,
   isRegionalLead = false,
   labels,
   lang,
   onCall,
   onDelegate,
+  onExport,
   onOpenMap,
   onOpenWhatsApp,
   onShare,
@@ -49,6 +51,10 @@ export default function TechnicianOrderActions({
           {labels.shareOrder}
         </Button>
         <CopySoIdButton lang={lang} order={order} />
+        <Button className="btn-light tech-job-export-button" disabled={exporting} onClick={() => onExport?.(order)}>
+          <FiDownload aria-hidden="true" />
+          {exporting ? labels.exportingOrder : labels.exportOrder}
+        </Button>
       </div>
 
       <div aria-label={labels.quickActions} className="tech-job-contact-actions" role="group">

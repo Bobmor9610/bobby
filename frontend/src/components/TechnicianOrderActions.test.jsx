@@ -6,6 +6,7 @@ const labels = {
   assignedTechnician: 'Assigned technician',
   delegateSelf: 'Keep with me',
   shareOrder: 'Share order',
+  exportOrder: 'Export order',
   openMap: 'Map',
   whatsapp: 'WhatsApp',
   call: 'Call',
@@ -61,15 +62,18 @@ describe('TechnicianOrderActions', () => {
       onOpenMap: jest.fn(),
       onOpenWhatsApp: jest.fn(),
       onShare: jest.fn(),
+      onExport: jest.fn(),
     };
     renderActions(handlers);
 
     clickButton('Share order');
+    clickButton('Export order');
     clickButton('Map');
     clickButton('WhatsApp');
     clickButton('Call');
 
     expect(handlers.onShare).toHaveBeenCalledWith(order);
+    expect(handlers.onExport).toHaveBeenCalledWith(order);
     expect(handlers.onOpenMap).toHaveBeenCalledWith(order);
     expect(handlers.onOpenWhatsApp).toHaveBeenCalledWith(order);
     expect(handlers.onCall).toHaveBeenCalledWith(order);

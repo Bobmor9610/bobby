@@ -9,6 +9,46 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("records an order export through one atomic RPC request", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      return new Response(JSON.stringify([{ export_count: 1, last_export_tab_position: 4 }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const result = await adapter.operations.recordServiceOrderExport({
+      orderId: 17,
+      actorUserId: 8,
+      actorName: "Technician",
+      actorRole: "technician",
+      format: "pdf",
+      tabKey: "today",
+      tabPosition: 4,
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/record_service_order_export");
+    assert.equal(requests[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(requests[0].init.body), {
+      p_order_id: 17,
+      p_actor_user_id: 8,
+      p_actor_name: "Technician",
+      p_actor_role: "technician",
+      p_format: "pdf",
+      p_tab_key: "today",
+      p_tab_position: 4,
+    });
+    assert.equal(result.export_count, 1);
+  });
+
   it("applies an automatic assignment batch in one RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

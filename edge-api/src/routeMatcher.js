@@ -50,6 +50,7 @@ const routeDefinitions = [
   { id: "technicianInstallationPhotosUpload", method: "POST", pattern: /^\/api\/technician\/work-orders\/([^/]+)\/installation-photos$/ },
   { id: "orderMessagesGet", method: "GET", pattern: /^\/api\/operations\/orders\/([^/]+)\/messages$/ },
   { id: "orderMessagesSend", method: "POST", pattern: /^\/api\/operations\/orders\/([^/]+)\/messages$/ },
+  { id: "orderExportRecord", method: "POST", pattern: /^\/api\/operations\/orders\/([^/]+)\/exports$/ },
   { id: "orderWhatsAppChatGet", method: "GET", pattern: /^\/api\/operations\/orders\/([^/]+)\/whatsapp-chat$/ },
   { id: "orderWhatsAppChatSend", method: "POST", pattern: /^\/api\/operations\/orders\/([^/]+)\/whatsapp-chat$/ },
   { id: "importJobCreate", method: "POST", path: "/api/operations/orders/import-jobs" },

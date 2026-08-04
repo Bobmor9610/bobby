@@ -19,6 +19,7 @@ import {
 } from "./techniciansService.js";
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { createOrderExportService } from "./orderExportService.js";
 import { createZamilTechnicianService, requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { getDatabase } from "../db/index.js";
 import {
@@ -319,6 +320,7 @@ function createRouteHandlerDependencies() {
     createCustomerServiceComplaint,
     getOrderMessages,
     sendOrderMessage,
+    recordServiceOrderExport,
     getTechnicianZamilWorkOrder,
     searchTechnicianZamilWorkOrder,
     markTechnicianZamilInstalled,
@@ -4947,6 +4949,13 @@ const {
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
   });
+
+const { recordServiceOrderExport } = createOrderExportService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
 
 const {
   getTechnicianZamilWorkOrder,

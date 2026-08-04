@@ -22,6 +22,7 @@ export function createRemoteOperationsApi(apiClient) {
     sendAnnouncement: (data) => apiClient.post('/operations/announcements', data),
     getOrderMessages: (orderId) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}/messages`),
     sendOrderMessage: (orderId, message) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/messages`, { message }),
+    recordOrderExport: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/exports`, data),
     getOrderWhatsAppChat: (orderId) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}/whatsapp-chat`),
     sendOrderWhatsAppChat: (orderId, payload) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/whatsapp-chat`, payload),
     sendWhatsAppByReference: (payload) => apiClient.post('/operations/whatsapp/send', payload),
