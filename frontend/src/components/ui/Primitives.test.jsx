@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ActionDialog from './ActionDialog';
+import Badge from './Badge';
 import Button from './Button';
 import Input from './Input';
 
@@ -81,5 +82,18 @@ describe('shared UI primitives', () => {
     });
 
     expect(buttonRef.current).toBe(container.querySelector('button'));
+  });
+
+  it('preserves badge semantics while adding the shared status foundation', () => {
+    act(() => {
+      root.render(<Badge aria-label="Completed" className="status-badge completed">Done</Badge>);
+    });
+
+    const badge = container.querySelector('span');
+
+    expect(badge.getAttribute('aria-label')).toBe('Completed');
+    expect(badge.classList.contains('status-badge')).toBe(true);
+    expect(badge.classList.contains('completed')).toBe(true);
+    expect(badge.classList.contains('ui-badge')).toBe(true);
   });
 });

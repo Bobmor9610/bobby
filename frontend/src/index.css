@@ -35,6 +35,9 @@
   --ds-control-border: #dbe3df;
   --ds-control-focus: var(--accent);
   --ds-control-focus-ring: rgba(31, 107, 79, 0.12);
+  --ds-surface-disabled: #f1f4f2;
+  --ds-text-disabled: #7d8b85;
+  --ds-opacity-disabled: 0.58;
   --ds-radius-control: 10px;
   --ds-radius-panel: 14px;
   --ds-shadow-control: 0 8px 18px rgba(20, 73, 54, 0.16);
@@ -12008,10 +12011,40 @@ textarea:focus {
     box-shadow var(--ds-motion-fast);
 }
 
+.ui-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  display: inline-flex;
+  font-weight: 800;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.ui-button:disabled {
+  cursor: not-allowed;
+  opacity: var(--ds-opacity-disabled);
+  transform: none;
+}
+
+.ui-input:disabled {
+  background: var(--ds-surface-disabled);
+  color: var(--ds-text-disabled);
+  cursor: not-allowed;
+}
+
 .ui-button:focus-visible,
 .ui-input:focus-visible {
   outline: 3px solid var(--ds-control-focus-ring);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-badge,
+  .ui-button,
+  .ui-input {
+    transition-duration: 0.01ms;
+  }
 }
 
 .ops-manager-command {
