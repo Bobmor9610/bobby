@@ -26,6 +26,20 @@
   --desktop-content: min(1440px, calc(100% - 48px));
   --tablet-shell: min(100% - 28px, 1180px);
   --mobile-shell: min(100% - 20px, 640px);
+  --ds-surface-canvas: var(--bg);
+  --ds-surface-base: var(--panel-strong);
+  --ds-surface-subtle: #f8faf9;
+  --ds-text-primary: var(--ink);
+  --ds-text-muted: var(--muted);
+  --ds-border-subtle: #e2e8e5;
+  --ds-control-border: #dbe3df;
+  --ds-control-focus: var(--accent);
+  --ds-control-focus-ring: rgba(31, 107, 79, 0.12);
+  --ds-radius-control: 10px;
+  --ds-radius-panel: 14px;
+  --ds-shadow-control: 0 8px 18px rgba(20, 73, 54, 0.16);
+  --ds-shadow-panel: 0 12px 30px rgba(15, 23, 42, 0.055);
+  --ds-motion-fast: 180ms ease;
 }
 
 /* Unified SaaS dashboard design system. Keep this layer last so legacy pages
@@ -11850,8 +11864,8 @@ body.workspace-nav-open {
 /* Final design-system precedence layer: legacy screens inherit the SaaS
    dashboard identity without changing their data flow or behavior. */
 body {
-  background: #f7f8fa;
-  color: var(--ink);
+  background: var(--ds-surface-canvas);
+  color: var(--ds-text-primary);
   font-family: "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.65;
 }
@@ -11945,8 +11959,8 @@ body {
 
 .btn-primary {
   background: #185a42;
-  border-radius: 10px;
-  box-shadow: 0 8px 18px rgba(20, 73, 54, 0.16);
+  border-radius: var(--ds-radius-control);
+  box-shadow: var(--ds-shadow-control);
   color: #fff;
 }
 
@@ -11956,7 +11970,7 @@ body {
 
 .btn-secondary {
   background: #e7f2ec;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-control);
   color: #144936;
 }
 
@@ -11970,9 +11984,34 @@ body {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: #1f6b4f;
-  box-shadow: 0 0 0 3px rgba(31, 107, 79, 0.12);
+  border-color: var(--ds-control-focus);
+  box-shadow: 0 0 0 3px var(--ds-control-focus-ring);
   outline: none;
+}
+
+.ui-button {
+  font: inherit;
+  min-height: 42px;
+  transition:
+    background-color var(--ds-motion-fast),
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast),
+    color var(--ds-motion-fast),
+    transform var(--ds-motion-fast);
+}
+
+.ui-input {
+  color: var(--ds-text-primary);
+  font: inherit;
+  transition:
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast);
+}
+
+.ui-button:focus-visible,
+.ui-input:focus-visible {
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 2px;
 }
 
 .ops-manager-command {
@@ -13498,9 +13537,9 @@ textarea:focus {
 }
 
 .action-dialog {
-  background: var(--surface, #fff);
-  border: 1px solid var(--border-soft, #eadfcf);
-  border-radius: 18px;
+  background: var(--ds-surface-base);
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-panel);
   box-shadow: 0 24px 70px rgba(20, 15, 10, 0.24);
   display: grid;
   gap: 1rem;
@@ -13514,7 +13553,7 @@ textarea:focus {
   margin: 0;
 }
 .action-dialog-copy p {
-  color: var(--text-muted, #6f6256);
+  color: var(--ds-text-muted);
   margin-top: 0.5rem;
 }
 .action-dialog-actions {
