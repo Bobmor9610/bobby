@@ -1,8 +1,3 @@
-/**
- * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
- * For Professional Customer Care
- * Build date: 2026-04-10
- */
 import {
   getTechnicianAssignmentIssues,
   normalizeInstallationWorkOrderRow,
@@ -1370,7 +1365,7 @@ async function updateAdminHomeSettings(request, env) {
       normalized.secondaryButtonText,
       normalized.secondaryButtonUrl,
       JSON.stringify({
-        contentVersion: 2,
+        contentVersion: 4,
         heroNote: normalized.heroNote,
         heroHighlights: normalized.heroHighlights,
         stats: normalized.stats,
@@ -11873,7 +11868,7 @@ function normalizeHomeSettingsInput(body) {
   }
 
   return {
-    contentVersion: 3,
+    contentVersion: 4,
     heroKicker,
     heroTitle,
     heroSubtitle,

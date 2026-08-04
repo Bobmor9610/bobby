@@ -125,6 +125,8 @@ Web Push and FCM credentials are server secrets. Expired device tokens are disab
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
 
+Homepage settings use `contentVersion: 4`. Older marketing-oriented payloads fall back to the private-workspace philosophical identity instead of being rendered. The default primary action is `/signin` and the default secondary action is the on-page `#method` section; the public homepage does not expose stored phone or WhatsApp fields.
+
 ## Desktop License Control
 
 - `GET /app-status` accepts the application password in `X-App-Password`.

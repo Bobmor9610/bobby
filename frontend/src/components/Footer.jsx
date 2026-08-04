@@ -72,8 +72,6 @@ const footerDocumentLinks = [
   { label: 'Official Website', url: legalIdentity.websiteUrl },
 ].filter((item) => item.url);
 
-const hiddenSystemSignature = 'System developed and maintained by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]';
-
 const isLegacyFooter = (footer) => /internal|داخلية|الداخلية/i.test(String(footer?.aboutText || ''));
 
 export default function Footer() {
@@ -112,9 +110,6 @@ export default function Footer() {
 
   return (
     <footer className="site-footer">
-      <span hidden data-system-signature={hiddenSystemSignature}>
-        {hiddenSystemSignature}
-      </span>
       <div className="site-footer-inner">
         <div className="footer-brand-card">
           <span className="footer-eyebrow">{lang === 'ar' ? 'Live Learn Grow' : 'Live Learn Grow'}</span>
