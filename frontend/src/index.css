@@ -12101,6 +12101,67 @@ textarea:focus {
   }
 }
 
+/* Shared feedback states and keyboard affordances. */
+:is(
+    .tech-empty-state,
+    .ops-workbench-empty,
+    .ops-priority-empty,
+    .program-empty,
+    .app-control-empty
+  ) {
+  background: var(--ds-surface-subtle);
+  border: 1px dashed var(--ds-border-strong);
+  border-radius: var(--ds-radius-panel);
+  color: var(--ds-text-muted);
+  padding: 24px;
+}
+
+:is(.error-text, .action-dialog-error) {
+  background: rgba(194, 65, 59, 0.07);
+  border: 1px solid rgba(194, 65, 59, 0.16);
+  border-radius: var(--ds-radius-control);
+  color: var(--danger);
+  padding: 9px 11px;
+}
+
+:is(
+    .workspace-sidebar-link,
+    .interactive-summary-card,
+    .technician-section-nav button
+  ):focus-visible {
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .tech-job-share-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-contact-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tech-job-action-bar :is(.btn-light, .btn-primary, .btn-secondary) {
+    font-size: 0.8rem;
+    min-width: 0;
+    padding-inline: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interactive-summary-card,
+  .tech-job-card {
+    transition-duration: 0.01ms;
+  }
+
+  .interactive-summary-card:hover,
+  .interactive-summary-card.is-active,
+  .tech-job-card.selected {
+    transform: none;
+  }
+}
+
 .ops-manager-command {
   background: radial-gradient(
       circle at top left,
