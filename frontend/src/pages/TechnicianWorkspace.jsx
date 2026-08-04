@@ -5,9 +5,7 @@ import {
   FiBell,
   FiClock,
   FiFileText,
-  FiMap,
   FiMapPin,
-  FiMessageCircle,
   FiPhone,
   FiShare2,
   FiTool,
@@ -18,6 +16,7 @@ import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
+import TechnicianOrderActions from '../components/TechnicianOrderActions';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
@@ -2170,43 +2169,20 @@ export default function TechnicianWorkspace() {
                               <span className="tech-job-open-hint">{t.openDetails}</span>
                             </button>
 
-                            <div className="tech-job-inline-actions">
-                              {isRegionalLead && teamTechnicians.length && String(order.status || '').trim() !== 'completed' ? (
-                                <label className="field technician-inline-delegate">
-                                  <span className="field-label">{t.assignedTechnician}</span>
-                                  <select
-                                    className="input compact-input"
-                                    disabled={delegatingOrderId === String(order.id)}
-                                    value={String(order.technicianId || technician?.id || '')}
-                                    onChange={(event) => handleDelegateOrder(order, event.target.value)}
-                                  >
-                                    <option value={String(technician?.id || '')}>{t.delegateSelf}</option>
-                                    {teamTechnicians.map((member) => (
-                                      <option key={member.id} value={String(member.id)}>
-                                        {member.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              ) : null}
-                              <button className="btn-secondary" onClick={() => handleShareOrder(order)} type="button">
-                                <FiShare2 aria-hidden="true" />
-                                {t.shareOrder}
-                              </button>
-                              <CopySoIdButton lang={lang} order={order} />
-                              <button className="btn-primary" onClick={() => safeOpen(getOrderMapsLink(order))} type="button">
-                                <FiMap aria-hidden="true" />
-                                {t.openMap}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(buildWhatsAppUrl(order.whatsappPhone || order.phone))} type="button">
-                                <FiMessageCircle aria-hidden="true" />
-                                {t.whatsapp}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(`tel:${order.phone || ''}`)} type="button">
-                                <FiPhone aria-hidden="true" />
-                                {t.call}
-                              </button>
-                            </div>
+                            <TechnicianOrderActions
+                              delegating={delegatingOrderId === String(order.id)}
+                              isRegionalLead={isRegionalLead}
+                              labels={t}
+                              lang={lang}
+                              onCall={(targetOrder) => safeOpen(`tel:${targetOrder.phone || ''}`)}
+                              onDelegate={handleDelegateOrder}
+                              onOpenMap={(targetOrder) => safeOpen(getOrderMapsLink(targetOrder))}
+                              onOpenWhatsApp={(targetOrder) => safeOpen(buildWhatsAppUrl(targetOrder.whatsappPhone || targetOrder.phone))}
+                              onShare={handleShareOrder}
+                              order={order}
+                              teamTechnicians={teamTechnicians}
+                              technician={technician}
+                            />
                           </article>
                         );
                       })}

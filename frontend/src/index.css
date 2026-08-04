@@ -7075,8 +7075,7 @@ html[dir="rtl"] .coverage-chip {
 }
 
 .tech-job-route-line,
-.tech-job-meta-grid,
-.tech-job-inline-actions {
+.tech-job-meta-grid {
   display: grid;
   gap: 10px;
 }
@@ -7105,13 +7104,30 @@ html[dir="rtl"] .coverage-chip {
   font-size: 0.8rem;
 }
 
-.tech-job-inline-actions {
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+.tech-job-action-bar {
+  border-top: 1px solid var(--ds-border-subtle);
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
 }
 
-.tech-job-inline-actions .btn-light,
-.tech-job-inline-actions .btn-primary,
-.tech-job-inline-actions .btn-secondary,
+.tech-job-share-actions,
+.tech-job-contact-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.tech-job-share-actions {
+  grid-template-columns: minmax(0, 1.35fr) minmax(118px, 0.65fr);
+}
+
+.tech-job-contact-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tech-job-action-bar .btn-light,
+.tech-job-action-bar .btn-primary,
+.tech-job-action-bar .btn-secondary,
 .technician-detail-primary-actions .btn-light,
 .technician-detail-primary-actions .btn-secondary {
   display: inline-flex;
@@ -7121,6 +7137,16 @@ html[dir="rtl"] .coverage-chip {
   min-height: 48px;
   border-radius: 13px;
   padding-inline: 10px;
+}
+
+.tech-job-share-button {
+  box-shadow: 0 8px 18px rgba(20, 73, 54, 0.09);
+}
+
+.tech-job-select:focus-visible {
+  border-radius: var(--ds-radius-control);
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 3px;
 }
 
 .technician-detail-primary-actions {
@@ -10252,10 +10278,6 @@ button.dashboard-stat-link {
     flex-direction: column;
   }
 
-  .tech-job-inline-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .ops-team-card-head,
   .ops-team-card-actions,
   .admin-excel-readiness-panel {
@@ -10280,9 +10302,9 @@ button.dashboard-stat-link {
   .ops-task-buttons .btn-secondary,
   .ops-task-buttons .btn-primary,
   .ops-team-form .btn-primary,
-  .tech-job-inline-actions .btn-light,
-  .tech-job-inline-actions .btn-primary,
-  .tech-job-inline-actions .btn-secondary,
+  .tech-job-action-bar .btn-light,
+  .tech-job-action-bar .btn-primary,
+  .tech-job-action-bar .btn-secondary,
   .technician-focus-actions .btn-light,
   .technician-focus-actions .btn-primary {
     width: 100%;
