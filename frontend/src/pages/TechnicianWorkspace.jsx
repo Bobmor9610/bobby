@@ -189,6 +189,14 @@ const regionalCopy = {
     exportOrder: 'Export order',
     exportingOrder: 'Exporting...',
     exportHint: 'Exports the orders shown in the current section.',
+    exportRecorded: 'Order exported and recorded for follow-up.',
+    exportRecordFailed: 'The file was created, but export tracking could not be recorded.',
+    exportedBefore: 'Previously exported',
+    exportCountLabel: 'Export count',
+    exportedBy: 'Last exported by',
+    lastExportPosition: 'Position at last export',
+    taskSequence: 'Task number in this view',
+    installationDateStrong: 'Installation date',
     delegateTitle: 'Delegate to field technician',
     delegateHint: 'Keep the order with you to close it yourself, or assign it to a technician in your regional team.',
     delegateSelf: 'Keep with me (execute myself)',
@@ -336,6 +344,14 @@ const regionalCopy = {
     exportOrder: 'تصدير الطلب',
     exportingOrder: 'جارٍ التصدير...',
     exportHint: 'يُصدّر الطلبات الظاهرة في القسم الحالي.',
+    exportRecorded: 'تم تصدير الطلب وتسجيل العملية للمتابعة.',
+    exportRecordFailed: 'تم إنشاء الملف، لكن تعذر تسجيل عملية التصدير.',
+    exportedBefore: 'تم تصديره سابقًا',
+    exportCountLabel: 'عدد مرات التصدير',
+    exportedBy: 'آخر تصدير بواسطة',
+    lastExportPosition: 'الترتيب عند آخر تصدير',
+    taskSequence: 'رقم المهمة في العرض الحالي',
+    installationDateStrong: 'تاريخ التركيب',
     delegateTitle: 'توزيع على الفني الميداني',
     delegateHint: 'أبقِ الطلب عندك لتنفيذه وإغلاقه بنفسك، أو اسنده إلى فني من فريق منطقتك.',
     delegateSelf: 'أبقِه عندي (تنفيذ بنفسي)',
@@ -425,6 +441,17 @@ const formatStatusChipLabel = (value, fallback = '—') => String(value || fallb
 const formatSoReference = (value) => {
   const normalized = String(value || '').trim();
   return /^SO#/i.test(normalized) ? normalized : `SO#${normalized}`;
+};
+
+const formatExportTimestamp = (value, lang = 'ar') => {
+  const timestamp = Date.parse(String(value || ''));
+  if (!Number.isFinite(timestamp)) {
+    return '—';
+  }
+  return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(timestamp));
 };
 
 const getTaskTypeLabel = (order, t) => (isDeliveryOnlyTaskOrder(order) ? t.deliveryOnly : t.installationTask);
@@ -1210,22 +1237,39 @@ export default function TechnicianWorkspace() {
     }
   };
 
-  const handleExportSingleOrder = async (order) => {
+  const handleExportSingleOrder = async (order, tabPosition = 1) => {
     if (!order?.id) return;
     const exportKey = `order-${order.id}`;
+    let fileCreated = false;
     try {
       setPrintingFormat(exportKey);
+      const reference = getOrderPrimaryReference(order) || String(order.id);
       await exportOrdersReport({
         orders: [order],
         lang,
-        scopeLabel: 'technician-order',
+        scopeLabel: `technician-order-${String(reference).replace(/[^a-zA-Z0-9_-]+/g, '-')}`,
         fileDate: getOrderTaskDate(order) || operationalDate,
         format: 'pdf',
-        reportTitle: lang === 'ar' ? 'تفاصيل طلب الفني' : 'Technician order details',
+        reportTitle: lang === 'ar' ? `طلب ${reference}` : `Order ${reference}`,
+        viewContext: {
+          tabKey: activeSectionKey,
+          tabLabel: sectionHeading.title,
+          position: tabPosition,
+        },
       });
-      toast.success(lang === 'ar' ? 'تم تصدير الطلب بنجاح.' : 'Order exported successfully.');
+      fileCreated = true;
+      const result = await coreRepository.technicians.recordOrderExport(order.id, {
+        format: 'pdf',
+        tabKey: activeSectionKey,
+        tabPosition,
+      });
+      replaceOrder({
+        ...order,
+        ...(result?.exportSummary || {}),
+      });
+      toast.success(t.exportRecorded);
     } catch (error) {
-      toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير الطلب.' : 'Unable to export the order.'));
+      toast.error(fileCreated ? t.exportRecordFailed : error?.message || t.updating);
     } finally {
       setPrintingFormat('');
     }
@@ -2008,9 +2052,12 @@ export default function TechnicianWorkspace() {
 
                   {displayedOrders.length ? (
                     <div className="technician-simple-grid">
-                      {displayedOrders.map((order) => {
+                      {displayedOrders.map((order, orderIndex) => {
                         const attentionBadges = buildOrderAttentionBadges(order, operationalDate, t, lang);
                         const statusKey = getOrderDisplayStatusKey(order, lang);
+                        const taskIsDeliveryOnly = isDeliveryOnlyTaskOrder(order);
+                        const installationDate = getOrderInstallationDate(order);
+                        const taskSequence = orderIndex + 1;
                         return (
                           <article
                             className={`tech-job-card ${order.status || 'pending'}${attentionBadges.length ? ' has-attention' : ''}${String(selectedOrderId) === String(order.id) ? ' selected' : ''}`}
@@ -2018,11 +2065,19 @@ export default function TechnicianWorkspace() {
                           >
                             <button className="tech-job-select" onClick={() => handleSelectOrder(order.id)} type="button">
                               <div className="tech-job-top">
-                                <span className="tech-job-reference">
-                                  <FiFileText aria-hidden="true" />
-                                  {getOrderPrimaryReference(order)}
-                                </span>
+                                <div className="tech-job-identity">
+                                  <span className="tech-job-sequence" aria-label={`${t.taskSequence}: ${taskSequence}`} title={t.taskSequence}>
+                                    {String(taskSequence).padStart(2, '0')}
+                                  </span>
+                                  <span className="tech-job-reference">
+                                    <FiFileText aria-hidden="true" />
+                                    {getOrderPrimaryReference(order)}
+                                  </span>
+                                </div>
                                 <div className="tech-job-badges">
+                                  <span className={`tech-task-type-badge ${taskIsDeliveryOnly ? 'delivery' : 'installation'}`}>
+                                    {taskIsDeliveryOnly ? t.deliveryOnly : t.installationTask}
+                                  </span>
                                   <span className={`status-badge ${statusKey} ${getStatusTone(statusKey)}`}>
                                     {getOrderDisplayStatus(order, lang)}
                                   </span>
@@ -2058,9 +2113,16 @@ export default function TechnicianWorkspace() {
                               </div>
 
                               <div className="tech-job-spotlight">
-                                <span>
+                                <span className={taskIsDeliveryOnly ? 'delivery-date' : 'installation-date'}>
                                   <FiClock aria-hidden="true" />
-                                  <strong>{formatSlot(order.scheduledDate, order.scheduledTime)}</strong>
+                                  <div className="tech-job-date-copy">
+                                    <small>{taskIsDeliveryOnly ? t.taskDate : t.installationDateStrong}</small>
+                                    <strong>
+                                      {taskIsDeliveryOnly
+                                        ? formatSlot(getTaskDateLabel(order), order.scheduledTime)
+                                        : formatSlot(installationDate || getTaskDateLabel(order), order.scheduledTime)}
+                                    </strong>
+                                  </div>
                                 </span>
                                 <span>
                                   <FiMapPin aria-hidden="true" />
@@ -2093,6 +2155,18 @@ export default function TechnicianWorkspace() {
                                   </span>
                                 ) : null}
                               </div>
+
+                              {Number(order.exportCount || 0) > 0 ? (
+                                <div className="tech-job-export-state">
+                                  <strong>{t.exportedBefore}</strong>
+                                  <span>{t.exportCountLabel}: {order.exportCount}</span>
+                                  <span>{t.exportedBy}: {order.lastExportedByName || '—'}</span>
+                                  {Number(order.lastExportTabPosition || 0) > 0 ? (
+                                    <span>{t.lastExportPosition}: #{order.lastExportTabPosition}</span>
+                                  ) : null}
+                                  <small>{formatExportTimestamp(order.lastExportedAt, lang)}</small>
+                                </div>
+                              ) : null}
 
                               <span className="tech-job-open-hint">{t.openDetails}</span>
                             </button>
@@ -2131,7 +2205,7 @@ export default function TechnicianWorkspace() {
                               }}
                               lang={lang}
                               onCall={() => safeOpen(`tel:${order.phone || ''}`)}
-                              onExport={() => handleExportSingleOrder(order)}
+                              onExport={() => handleExportSingleOrder(order, taskSequence)}
                               onMap={() => safeOpen(getOrderMapsLink(order))}
                               onOpenClosure={(triggerElement) => openClosureDialog(order, triggerElement)}
                               onShare={() => handleShareOrder(order)}

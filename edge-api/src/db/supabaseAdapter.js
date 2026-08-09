@@ -65,6 +65,14 @@ const SERVICE_ORDER_COLUMNS = [
   "return_started_at",
   "return_deadline",
   "return_source",
+  "export_count",
+  "last_exported_at",
+  "last_exported_by_user_id",
+  "last_exported_by_name",
+  "last_exported_by_role",
+  "last_export_format",
+  "last_export_tab_key",
+  "last_export_tab_position",
   "created_at",
   "updated_at",
   "technician_id",
@@ -1384,6 +1392,29 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         p_error: error,
         p_retry_delay_seconds: retryDelaySeconds,
       }),
+      recordServiceOrderExport: async ({
+        orderId,
+        actorUserId,
+        actorName,
+        actorRole,
+        format,
+        tabKey,
+        tabPosition,
+      }) => {
+        const { body } = await request("rpc/record_service_order_export", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId),
+            p_actor_user_id: Number(actorUserId),
+            p_actor_name: actorName,
+            p_actor_role: actorRole,
+            p_format: format,
+            p_tab_key: tabKey,
+            p_tab_position: Number(tabPosition),
+          },
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
       listEndOfDaySnapshotRows: async ({ operationalDate = "", limit = 20 } = {}) => {
         try {
           const { results } = await all("operations_day_snapshots", {
@@ -1851,6 +1882,14 @@ function mapOpsioOrderToServiceOrder(row = {}) {
     return_started_at: String(metadata.return_started_at || ""),
     return_deadline: String(metadata.return_deadline || ""),
     return_source: String(metadata.return_source || ""),
+    export_count: Number(metadata.export_count || 0),
+    last_exported_at: metadata.last_exported_at || null,
+    last_exported_by_user_id: metadata.last_exported_by_user_id || null,
+    last_exported_by_name: String(metadata.last_exported_by_name || ""),
+    last_exported_by_role: String(metadata.last_exported_by_role || ""),
+    last_export_format: String(metadata.last_export_format || ""),
+    last_export_tab_key: String(metadata.last_export_tab_key || ""),
+    last_export_tab_position: Number(metadata.last_export_tab_position || 0) || null,
   };
 }
 

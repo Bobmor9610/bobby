@@ -13,14 +13,14 @@ export default function ContactUs() {
         <h1>{lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}</h1>
         <p>
           {lang === 'ar'
-            ? 'يمكنك التواصل مع خدمة عملاء احترافية عبر القنوات الرسمية التالية. الموقع مملوك ومشغل بالكامل بواسطة كميل ال نهاب.'
-            : 'You can contact Professional Customer Care through the official channels below. The website is fully owned and operated by Kumeel Al Nahab.'}
+            ? 'يمكن للمستخدمين المصرح لهم التواصل بشأن الوصول والدعم التشغيلي عبر القنوات التالية.'
+            : 'Authorized users can contact the team about access and operational support through the channels below.'}
         </p>
       </div>
 
       <div className="legal-page-grid">
         <article className="legal-card legal-card-wide">
-          <h2>{lang === 'ar' ? 'الهوية التجارية' : 'Brand identity'}</h2>
+          <h2>{lang === 'ar' ? 'نطاق التواصل' : 'Contact scope'}</h2>
           {statement.map((line) => (
             <p key={line}>{line}</p>
           ))}
@@ -44,18 +44,18 @@ export default function ContactUs() {
           </a>
           <p>
             {lang === 'ar'
-              ? 'جميع الإشارات القانونية والرسمية في هذه الخدمة تعود إلى هذا النطاق.'
-              : 'All official and legal references for this service point back to this domain.'}
+              ? 'هذا النطاق هو نقطة الوصول التقنية للنظام ولا يُستخدم وحده لإثبات ملكية البرنامج أو البيانات.'
+              : 'This domain is the technical access point for the system and does not by itself establish ownership of the software or data.'}
           </p>
         </article>
 
         <article className="legal-card legal-card-wide">
-          <h2>{lang === 'ar' ? 'الملكية الرسمية للموقع' : 'Official website ownership'}</h2>
+          <h2>{lang === 'ar' ? 'حدود التعريف' : 'Identity boundary'}</h2>
           <div className="legal-link-grid">
-            <a className="legal-link-card" href={legalIdentity.websiteUrl} target="_blank" rel="noreferrer">
-              <strong>{lang === 'ar' ? legalIdentity.ownerNameAr : legalIdentity.ownerNameEn}</strong>
-              <span>{lang === 'ar' ? 'مالك ومشغل kumeelalnahab.com' : 'Owner and operator of kumeelalnahab.com'}</span>
-            </a>
+            <div className="legal-link-card">
+              <strong>{lang === 'ar' ? 'حقوق الأطراف' : 'Party rights'}</strong>
+              <span>{lang === 'ar' ? 'تُحدَّد بالعقود والأنظمة، لا بالهوية البصرية' : 'Governed by contracts and law, not visual branding'}</span>
+            </div>
           </div>
         </article>
       </div>

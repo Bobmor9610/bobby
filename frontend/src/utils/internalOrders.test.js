@@ -3,6 +3,8 @@ import {
   TERMINAL_ORDER_STATUSES,
   fetchAllOrdersForDateRange,
   getOrderManagerStatusOptions,
+  getOrderInstallationDate,
+  isDeliveryOnlyTaskOrder,
   isOrderCanceledStatus,
   isOrderClosedStatus,
   isOrderTerminalStatus,
@@ -59,6 +61,39 @@ describe('order status semantics', () => {
   it('adds return-request handling when the order carries return metadata', () => {
     const actions = getOrderManagerStatusOptions({ status: 'pending', hasOpenReturn: true, sourceChannel: 'complaint' }).map((action) => action.status);
     expect(actions).toEqual(['scheduled', 'return_request', 'canceled']);
+  });
+
+  it('keeps an explicitly identified installation order from being mislabeled as delivery', () => {
+    expect(isDeliveryOnlyTaskOrder({
+      deliveryDate: '2026-08-10',
+      workType: 'Installation',
+    })).toBe(false);
+    expect(isDeliveryOnlyTaskOrder({
+      deliveryDate: '2026-08-10',
+      serviceCategory: 'split_installation',
+    })).toBe(false);
+    expect(isDeliveryOnlyTaskOrder({
+      deliveryDate: '2026-08-10',
+      taskDateBasis: 'installation',
+    })).toBe(false);
+  });
+
+  it('treats a real installation date as the strongest task-type signal', () => {
+    const order = {
+      deliveryType: 'delivery_only',
+      importMeta: { installationDate: '2026-08-12' },
+    };
+
+    expect(getOrderInstallationDate(order)).toBe('2026-08-12');
+    expect(isDeliveryOnlyTaskOrder(order)).toBe(false);
+  });
+
+  it('still recognizes an explicitly delivery-only order without installation evidence', () => {
+    expect(isDeliveryOnlyTaskOrder({
+      deliveryType: 'delivery_only',
+      deliveryDate: '2026-08-10',
+      workType: 'Delivery',
+    })).toBe(true);
   });
 });
 

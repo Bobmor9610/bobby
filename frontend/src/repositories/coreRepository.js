@@ -89,6 +89,10 @@ export const coreRepository = {
       return getPayloadData(await operationsService.updateTechnicianStatus(orderId, status, extra));
     },
 
+    async recordOrderExport(orderId, payload) {
+      return getPayloadData(await operationsService.recordOrderExport(orderId, payload));
+    },
+
     async uploadProof(orderId, payload) {
       return getPayloadData(await operationsService.uploadPhoto(orderId, payload));
     },

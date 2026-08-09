@@ -26,6 +26,35 @@
   --desktop-content: min(1440px, calc(100% - 48px));
   --tablet-shell: min(100% - 28px, 1180px);
   --mobile-shell: min(100% - 20px, 640px);
+  --ds-surface-canvas: var(--bg);
+  --ds-surface-base: var(--panel-strong);
+  --ds-surface-elevated: rgba(255, 255, 255, 0.92);
+  --ds-surface-subtle: #f8faf9;
+  --ds-surface-tinted: #f1f7f4;
+  --ds-surface-glass: rgba(248, 253, 251, 0.82);
+  --ds-text-primary: var(--ink);
+  --ds-text-muted: var(--muted);
+  --ds-border-subtle: #e2e8e5;
+  --ds-border-strong: #cbd8d2;
+  --ds-control-border: #dbe3df;
+  --ds-control-focus: var(--accent);
+  --ds-control-focus-ring: rgba(31, 107, 79, 0.12);
+  --ds-surface-disabled: #f1f4f2;
+  --ds-text-disabled: #7d8b85;
+  --ds-opacity-disabled: 0.58;
+  --ds-radius-control: 10px;
+  --ds-radius-panel: 14px;
+  --ds-radius-section: 16px;
+  --ds-shadow-control: 0 8px 18px rgba(20, 73, 54, 0.16);
+  --ds-shadow-panel: 0 12px 30px rgba(15, 23, 42, 0.055);
+  --ds-shadow-elevated: 0 18px 38px rgba(0, 17, 20, 0.14),
+    0 4px 12px rgba(0, 17, 20, 0.07);
+  --ds-shadow-navigation: 0 12px 34px rgba(2, 17, 21, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.76);
+  --ds-table-header: #f2f7f5;
+  --ds-table-row-hover: rgba(31, 107, 79, 0.055);
+  --ds-overlay: rgba(7, 24, 19, 0.58);
+  --ds-motion-fast: 180ms ease;
 }
 
 /* Unified SaaS dashboard design system. Keep this layer last so legacy pages
@@ -6540,6 +6569,54 @@ h1 {
   gap: 6px;
 }
 
+.tech-job-identity {
+  align-items: center;
+  display: flex;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tech-job-sequence {
+  align-items: center;
+  background: var(--brand-dark);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 9px;
+  color: #fff;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  height: 32px;
+  justify-content: center;
+  letter-spacing: 0.04em;
+  min-width: 34px;
+  padding-inline: 7px;
+}
+
+.tech-task-type-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 900;
+  min-height: 28px;
+  padding: 4px 9px;
+}
+
+.tech-task-type-badge.installation {
+  background: #e7f6ee;
+  border-color: #bfe5d0;
+  color: #176b46;
+}
+
+.tech-task-type-badge.delivery {
+  background: #eaf3fb;
+  border-color: #c9def1;
+  color: #285f91;
+}
+
 .dispatch-column-head,
 .dispatch-job-top,
 .proof-card-top,
@@ -6851,6 +6928,11 @@ html[dir="rtl"] .coverage-chip {
   transform: translateY(-1px);
 }
 
+.tech-job-card:hover {
+  border-color: var(--ds-border-strong);
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.1);
+}
+
 .tech-job-card.pending {
   background: linear-gradient(145deg, #fffaf4, #fff);
 }
@@ -6993,6 +7075,38 @@ html[dir="rtl"] .coverage-chip {
   line-height: 1.35;
 }
 
+.tech-job-spotlight > .installation-date {
+  background: linear-gradient(135deg, rgba(231, 246, 238, 0.96), rgba(255, 255, 255, 0.88));
+  border-color: rgba(35, 128, 85, 0.28);
+  box-shadow: inset 3px 0 0 var(--status-completed);
+}
+
+[dir="rtl"] .tech-job-spotlight > .installation-date {
+  box-shadow: inset -3px 0 0 var(--status-completed);
+}
+
+.tech-job-spotlight > .delivery-date {
+  background: linear-gradient(135deg, rgba(234, 243, 251, 0.96), rgba(255, 255, 255, 0.88));
+  border-color: rgba(47, 111, 174, 0.24);
+  box-shadow: inset 3px 0 0 var(--status-scheduled);
+}
+
+[dir="rtl"] .tech-job-spotlight > .delivery-date {
+  box-shadow: inset -3px 0 0 var(--status-scheduled);
+}
+
+.tech-job-date-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tech-job-date-copy small {
+  color: var(--ds-text-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
 .tech-job-attention-row {
   display: flex;
   flex-wrap: wrap;
@@ -7046,8 +7160,7 @@ html[dir="rtl"] .coverage-chip {
 }
 
 .tech-job-route-line,
-.tech-job-meta-grid,
-.tech-job-inline-actions {
+.tech-job-meta-grid {
   display: grid;
   gap: 10px;
 }
@@ -7076,13 +7189,53 @@ html[dir="rtl"] .coverage-chip {
   font-size: 0.8rem;
 }
 
-.tech-job-inline-actions {
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+.tech-job-export-state {
+  align-items: center;
+  background: rgba(31, 107, 79, 0.065);
+  border: 1px solid rgba(31, 107, 79, 0.16);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-muted);
+  display: grid;
+  font-size: 0.76rem;
+  gap: 5px 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  padding: 9px 11px;
 }
 
-.tech-job-inline-actions .btn-light,
-.tech-job-inline-actions .btn-primary,
-.tech-job-inline-actions .btn-secondary,
+.tech-job-export-state strong {
+  color: var(--brand-dark);
+  grid-column: 1 / -1;
+}
+
+.tech-job-export-state small {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.tech-job-action-bar {
+  border-top: 1px solid var(--ds-border-subtle);
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.tech-job-share-actions,
+.tech-job-contact-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.tech-job-share-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tech-job-contact-actions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tech-job-action-bar .btn-light,
+.tech-job-action-bar .btn-primary,
+.tech-job-action-bar .btn-secondary,
 .technician-detail-primary-actions .btn-light,
 .technician-detail-primary-actions .btn-secondary {
   display: inline-flex;
@@ -7092,6 +7245,16 @@ html[dir="rtl"] .coverage-chip {
   min-height: 48px;
   border-radius: 13px;
   padding-inline: 10px;
+}
+
+.tech-job-share-button {
+  box-shadow: 0 8px 18px rgba(20, 73, 54, 0.09);
+}
+
+.tech-job-select:focus-visible {
+  border-radius: var(--ds-radius-control);
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 3px;
 }
 
 .technician-detail-primary-actions {
@@ -10377,10 +10540,6 @@ button.dashboard-stat-link {
     flex-direction: column;
   }
 
-  .tech-job-inline-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .ops-team-card-head,
   .ops-team-card-actions,
   .admin-excel-readiness-panel {
@@ -10405,9 +10564,9 @@ button.dashboard-stat-link {
   .ops-task-buttons .btn-secondary,
   .ops-task-buttons .btn-primary,
   .ops-team-form .btn-primary,
-  .tech-job-inline-actions .btn-light,
-  .tech-job-inline-actions .btn-primary,
-  .tech-job-inline-actions .btn-secondary,
+  .tech-job-action-bar .btn-light,
+  .tech-job-action-bar .btn-primary,
+  .tech-job-action-bar .btn-secondary,
   .technician-focus-actions .btn-light,
   .technician-focus-actions .btn-primary {
     width: 100%;
@@ -12024,8 +12183,8 @@ body.workspace-nav-open {
 /* Final design-system precedence layer: legacy screens inherit the SaaS
    dashboard identity without changing their data flow or behavior. */
 body {
-  background: #f7f8fa;
-  color: var(--ink);
+  background: var(--ds-surface-canvas);
+  color: var(--ds-text-primary);
   font-family: "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.65;
 }
@@ -12119,8 +12278,8 @@ body {
 
 .btn-primary {
   background: #185a42;
-  border-radius: 10px;
-  box-shadow: 0 8px 18px rgba(20, 73, 54, 0.16);
+  border-radius: var(--ds-radius-control);
+  box-shadow: var(--ds-shadow-control);
   color: #fff;
 }
 
@@ -12130,7 +12289,7 @@ body {
 
 .btn-secondary {
   background: #e7f2ec;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-control);
   color: #144936;
 }
 
@@ -12144,9 +12303,125 @@ body {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: #1f6b4f;
-  box-shadow: 0 0 0 3px rgba(31, 107, 79, 0.12);
+  border-color: var(--ds-control-focus);
+  box-shadow: 0 0 0 3px var(--ds-control-focus-ring);
   outline: none;
+}
+
+.ui-button {
+  font: inherit;
+  min-height: 42px;
+  transition:
+    background-color var(--ds-motion-fast),
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast),
+    color var(--ds-motion-fast),
+    transform var(--ds-motion-fast);
+}
+
+.ui-input {
+  color: var(--ds-text-primary);
+  font: inherit;
+  transition:
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast);
+}
+
+.ui-badge {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  display: inline-flex;
+  font-weight: 800;
+  gap: 6px;
+  line-height: 1.2;
+}
+
+.ui-button:disabled {
+  cursor: not-allowed;
+  opacity: var(--ds-opacity-disabled);
+  transform: none;
+}
+
+.ui-input:disabled {
+  background: var(--ds-surface-disabled);
+  color: var(--ds-text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-button:focus-visible,
+.ui-input:focus-visible {
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-badge,
+  .ui-button,
+  .ui-input {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* Shared feedback states and keyboard affordances. */
+:is(
+    .tech-empty-state,
+    .ops-workbench-empty,
+    .ops-priority-empty,
+    .program-empty,
+    .app-control-empty
+  ) {
+  background: var(--ds-surface-subtle);
+  border: 1px dashed var(--ds-border-strong);
+  border-radius: var(--ds-radius-panel);
+  color: var(--ds-text-muted);
+  padding: 24px;
+}
+
+:is(.error-text, .action-dialog-error) {
+  background: rgba(194, 65, 59, 0.07);
+  border: 1px solid rgba(194, 65, 59, 0.16);
+  border-radius: var(--ds-radius-control);
+  color: var(--danger);
+  padding: 9px 11px;
+}
+
+:is(
+    .workspace-sidebar-link,
+    .interactive-summary-card,
+    .technician-section-nav button
+  ):focus-visible {
+  outline: 3px solid var(--ds-control-focus-ring);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .tech-job-share-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-contact-actions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tech-job-action-bar :is(.btn-light, .btn-primary, .btn-secondary) {
+    font-size: 0.8rem;
+    min-width: 0;
+    padding-inline: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interactive-summary-card,
+  .tech-job-card {
+    transition-duration: 0.01ms;
+  }
+
+  .interactive-summary-card:hover,
+  .interactive-summary-card.is-active,
+  .tech-job-card.selected {
+    transform: none;
+  }
 }
 
 .ops-manager-command {
@@ -13711,9 +13986,9 @@ button.ops-bi-kpi-card:focus-visible {
 }
 
 .action-dialog {
-  background: var(--surface, #fff);
-  border: 1px solid var(--border-soft, #eadfcf);
-  border-radius: 18px;
+  background: var(--ds-surface-base);
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-panel);
   box-shadow: 0 24px 70px rgba(20, 15, 10, 0.24);
   display: grid;
   gap: 1rem;
@@ -13727,7 +14002,7 @@ button.ops-bi-kpi-card:focus-visible {
   margin: 0;
 }
 .action-dialog-copy p {
-  color: var(--text-muted, #6f6256);
+  color: var(--ds-text-muted);
   margin-top: 0.5rem;
 }
 .action-dialog-actions {
@@ -14145,5 +14420,1118 @@ button.ops-bi-kpi-card:focus-visible {
     align-items: stretch;
     display: grid;
     grid-template-columns: 1fr;
+  }
+}
+
+/* Canonical surface, navigation, and data-density layer. This intentionally
+   comes after legacy page rules so screens share one visual vocabulary while
+   their layout and application behavior remain unchanged. */
+.nav-wrap,
+.ds-topbar {
+  background: var(--ds-surface-glass);
+  border-bottom-color: rgba(255, 255, 255, 0.68);
+  box-shadow: var(--ds-shadow-navigation);
+}
+
+.app-access-banner,
+.workspace-sidebar {
+  background: linear-gradient(
+    145deg,
+    rgba(250, 255, 253, 0.92),
+    rgba(235, 246, 244, 0.78)
+  );
+  border-color: rgba(255, 255, 255, 0.82);
+  border-radius: var(--ds-radius-section);
+  box-shadow: var(--ds-shadow-elevated);
+}
+
+.workspace-sidebar-link {
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-muted);
+  transition:
+    background-color var(--ds-motion-fast),
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast),
+    color var(--ds-motion-fast),
+    transform var(--ds-motion-fast);
+}
+
+.workspace-sidebar-link:hover {
+  background: var(--ds-surface-tinted);
+  border-color: var(--ds-border-subtle);
+  color: var(--brand-dark);
+}
+
+.workspace-sidebar-link.active {
+  background: #e7f2ec;
+  border-color: #c6e0d4;
+}
+
+:is(
+    .panel,
+    .section-card,
+    .task-card,
+    .order-card,
+    .stat-card,
+    .workflow-card,
+    .finance-card,
+    .auth-card,
+    .auth-info,
+    .ops-summary-card,
+    .ops-pulse-card,
+    .ops-planning-summary-card,
+    .ops-planning-row,
+    .ops-task-card,
+    .ops-team-card,
+    .ops-quick-card,
+    .ops-bi-kpi-card,
+    .ops-bi-visual,
+    .ops-bi-critical,
+    .notification-panel,
+    .mobile-account-panel,
+    .analytics-kpi-card,
+    .readiness-decision-list article,
+    .app-control-device-row
+  ) {
+  border-color: var(--ds-border-subtle);
+  border-radius: var(--ds-radius-panel);
+}
+
+.workspace-route-shell
+  :is(
+    .panel,
+    .section-card,
+    .stat-card,
+    .workflow-card,
+    .ops-section-nav,
+    .ops-summary-card,
+    .ops-pulse-card,
+    .ops-planning-summary-card,
+    .ops-quick-card,
+    .ops-bi-kpi-card,
+    .ops-bi-visual,
+    .ops-bi-critical
+  ) {
+  background: linear-gradient(
+    145deg,
+    var(--ds-surface-elevated),
+    rgba(241, 249, 247, 0.76)
+  );
+  border-color: rgba(255, 255, 255, 0.84);
+  box-shadow: var(--ds-shadow-elevated);
+}
+
+:is(
+    .ops-workbench-table,
+    .operations-end-day-table-wrap,
+    .admin-audit-table-wrap,
+    .ops-bi-table-wrap,
+    .ops-monitoring-table-wrap
+  ) {
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-surface-base);
+  scrollbar-color: var(--ds-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) :is(th, td) {
+  border-bottom-color: var(--ds-border-subtle);
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) thead th {
+  background: var(--ds-table-header);
+  color: var(--ds-text-muted);
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) tbody tr {
+  transition: background-color var(--ds-motion-fast);
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) tbody tr:hover {
+  background: var(--ds-table-row-hover);
+}
+
+.ops-workbench-table {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.035);
+}
+
+.ops-workbench-row {
+  border-bottom-color: var(--ds-border-subtle);
+  color: var(--ds-text-primary);
+}
+
+.ops-workbench-row:not(.ops-workbench-head):hover,
+.ops-workbench-row:not(.ops-workbench-head):focus-visible {
+  background: var(--ds-table-row-hover);
+}
+
+.action-dialog-backdrop {
+  background: var(--ds-overlay);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.action-dialog {
+  box-shadow: 0 24px 70px rgba(7, 24, 19, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-sidebar-link,
+  :is(
+      .operations-end-day-table,
+      .admin-audit-table,
+      .ops-bi-table,
+      .ops-monitoring-table
+    ) tbody tr {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* Professional order-management density and scanning hierarchy. */
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) :is(th, td) {
+  font-variant-numeric: tabular-nums;
+  padding-block: 12px;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) thead th {
+  box-shadow: inset 0 -1px 0 var(--ds-border-strong);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+:is(
+    .operations-end-day-table,
+    .admin-audit-table,
+    .ops-bi-table,
+    .ops-monitoring-table
+  ) tbody tr:nth-child(even) {
+  background: rgba(248, 250, 249, 0.62);
+}
+
+.order-compact-table {
+  background: var(--ds-surface-base);
+  border-color: var(--ds-border-subtle);
+  border-radius: var(--ds-radius-panel);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.045);
+}
+
+.order-compact-row-head {
+  background: var(--ds-table-header);
+  color: var(--ds-text-muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+.order-compact-body {
+  gap: 0;
+}
+
+.order-compact-body .order-compact-row {
+  border-top-color: var(--ds-border-subtle);
+  min-height: 62px;
+}
+
+.order-compact-body .order-compact-row:nth-child(even) {
+  background: rgba(248, 250, 249, 0.62);
+}
+
+.order-compact-body .order-compact-row:hover {
+  background: var(--ds-table-row-hover);
+}
+
+.order-compact-row.selected {
+  background: rgba(31, 107, 79, 0.1);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+[dir="rtl"] .order-compact-row.selected {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.service-table-head {
+  background: var(--ds-table-header);
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--ds-radius-control);
+  color: var(--brand-dark);
+}
+
+.service-table-row {
+  background: var(--ds-surface-base);
+  border-color: var(--ds-border-subtle);
+  border-radius: var(--ds-radius-control);
+  transition:
+    background-color var(--ds-motion-fast),
+    border-color var(--ds-motion-fast),
+    box-shadow var(--ds-motion-fast);
+}
+
+.service-table-row:hover {
+  background: var(--ds-table-row-hover);
+  border-color: var(--ds-border-strong);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04);
+}
+
+@media (max-width: 640px) {
+  .tech-job-share-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-export-button {
+    grid-column: 1 / -1;
+  }
+
+  .tech-job-export-state {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tech-job-export-state small {
+    text-align: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-table-row {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* Philosophical product identity: clarity, responsibility, and a durable trace. */
+.philosophy-home {
+  --philosophy-ink: #10211c;
+  --philosophy-night: #0b1f1a;
+  --philosophy-night-soft: #123128;
+  --philosophy-paper: #f5f1e8;
+  --philosophy-paper-strong: #fcfaf5;
+  --philosophy-copper: #b7864d;
+  --philosophy-copper-light: #ddb77d;
+  --philosophy-green: #477a67;
+  --philosophy-line: rgba(16, 33, 28, 0.14);
+  color: var(--philosophy-ink);
+  background: var(--philosophy-paper-strong);
+  display: grid;
+  gap: clamp(64px, 7vw, 88px);
+  margin-inline: auto;
+  padding: 12px clamp(12px, 2vw, 24px) 42px;
+  width: min(1320px, 100%);
+}
+
+.philosophy-home :is(h1, h2, h3, p, blockquote, figure) {
+  margin: 0;
+}
+
+.philosophy-hero {
+  background:
+    radial-gradient(circle at 77% 24%, rgba(183, 134, 77, 0.16), transparent 27rem),
+    linear-gradient(135deg, var(--philosophy-night), #102a23 58%, #18382e);
+  border: 1px solid rgba(221, 183, 125, 0.22);
+  border-radius: 8px 8px 42px 8px;
+  box-shadow: 0 34px 80px rgba(7, 25, 20, 0.24);
+  color: #fff;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(380px, 0.9fr);
+  min-height: clamp(650px, 78vh, 780px);
+  overflow: hidden;
+  position: relative;
+}
+
+[dir="rtl"] .philosophy-hero {
+  border-radius: 8px 8px 8px 42px;
+}
+
+.philosophy-hero-lines {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(105deg, #000, transparent 76%);
+  mask-image: linear-gradient(105deg, #000, transparent 76%);
+  pointer-events: none;
+  position: absolute;
+}
+
+[dir="rtl"] .philosophy-hero-lines {
+  -webkit-mask-image: linear-gradient(-105deg, #000, transparent 76%);
+  mask-image: linear-gradient(-105deg, #000, transparent 76%);
+}
+
+.philosophy-hero-copy {
+  align-content: center;
+  display: grid;
+  gap: 18px;
+  max-width: 760px;
+  padding: clamp(48px, 5.5vw, 78px);
+  position: relative;
+  z-index: 2;
+}
+
+.philosophy-admin-bar {
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  color: rgba(255, 255, 255, 0.58);
+  display: flex;
+  font-size: 0.78rem;
+  gap: 18px;
+  justify-content: space-between;
+  padding-bottom: 14px;
+}
+
+.philosophy-admin-bar a {
+  color: var(--philosophy-copper-light);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.philosophy-system-label,
+.philosophy-section-label,
+.philosophy-section-heading > span,
+.philosophy-gallery > header span {
+  color: var(--philosophy-copper-light);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.philosophy-system-label {
+  width: fit-content;
+}
+
+.philosophy-hero h1 {
+  color: #fff;
+  font-size: clamp(3.2rem, 5.3vw, 5.55rem);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 0.98;
+  max-width: 12ch;
+}
+
+[dir="rtl"] .philosophy-hero h1 {
+  letter-spacing: -0.035em;
+  max-width: 13ch;
+}
+
+.philosophy-hero-subtitle {
+  color: rgba(255, 255, 255, 0.74);
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  line-height: 1.9;
+  max-width: 62ch;
+}
+
+.philosophy-hero-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.philosophy-primary-action,
+.philosophy-text-action {
+  align-items: center;
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 52px;
+  text-decoration: none;
+}
+
+.philosophy-primary-action {
+  background: var(--philosophy-copper);
+  border: 1px solid var(--philosophy-copper);
+  border-radius: 4px 4px 16px 4px;
+  color: #10211c;
+  gap: 10px;
+  padding: 0 24px;
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+[dir="rtl"] .philosophy-primary-action {
+  border-radius: 4px 4px 4px 16px;
+}
+
+.philosophy-primary-action:hover {
+  background: var(--philosophy-copper-light);
+  transform: translateY(-2px);
+}
+
+.philosophy-text-action {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.88);
+  min-height: 44px;
+}
+
+.philosophy-primary-action:focus-visible,
+.philosophy-text-action:focus-visible,
+.philosophy-footer a:focus-visible,
+.philosophy-admin-bar a:focus-visible {
+  outline: 3px solid rgba(221, 183, 125, 0.58);
+  outline-offset: 4px;
+}
+
+.philosophy-hero-note {
+  border-inline-start: 2px solid var(--philosophy-copper);
+  color: rgba(255, 255, 255, 0.57);
+  font-size: 0.86rem;
+  line-height: 1.8;
+  max-width: 58ch;
+  padding-inline-start: 16px;
+}
+
+.philosophy-axioms {
+  color: rgba(255, 255, 255, 0.48);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  gap: 8px 18px;
+}
+
+.philosophy-axioms span + span::before {
+  color: var(--philosophy-copper);
+  content: "·";
+  margin-inline-end: 18px;
+}
+
+.philosophy-orbit {
+  align-self: center;
+  aspect-ratio: 1;
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  position: relative;
+  width: min(74%, 430px);
+  z-index: 1;
+}
+
+.philosophy-orbit::before,
+.philosophy-orbit::after {
+  background: var(--philosophy-copper);
+  content: "";
+  position: absolute;
+}
+
+.philosophy-orbit::before {
+  height: 1px;
+  inset-inline: -12%;
+  top: 50%;
+}
+
+.philosophy-orbit::after {
+  inset-block: -12%;
+  left: 50%;
+  width: 1px;
+}
+
+.philosophy-orbit-ring {
+  border: 1px solid rgba(221, 183, 125, 0.42);
+  border-radius: 50%;
+  position: absolute;
+}
+
+.philosophy-orbit-ring-outer {
+  inset: 0;
+}
+
+.philosophy-orbit-ring-inner {
+  inset: 22%;
+}
+
+.philosophy-orbit > strong {
+  color: #f4e5cc;
+  font-size: clamp(2rem, 4vw, 3.8rem);
+  font-weight: 500;
+  z-index: 2;
+}
+
+.philosophy-orbit-label {
+  background: var(--philosophy-night-soft);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.72rem;
+  padding: 7px 10px;
+  position: absolute;
+  z-index: 2;
+}
+
+.philosophy-orbit-label.position-1 {
+  inset-inline-start: -5%;
+  top: 49%;
+}
+
+.philosophy-orbit-label.position-2 {
+  inset-inline-end: 8%;
+  top: 7%;
+}
+
+.philosophy-orbit-label.position-3 {
+  bottom: 8%;
+  inset-inline-end: 2%;
+}
+
+.philosophy-hero-index,
+.philosophy-section-index {
+  color: rgba(221, 183, 125, 0.48);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+}
+
+.philosophy-hero-index {
+  bottom: 28px;
+  inset-inline-end: 32px;
+  position: absolute;
+}
+
+.philosophy-manifesto {
+  align-items: start;
+  display: grid;
+  gap: clamp(24px, 5vw, 72px);
+  grid-template-columns: 72px minmax(0, 1.35fr) minmax(300px, 0.65fr);
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-manifesto h2 {
+  color: var(--philosophy-ink);
+  font-size: clamp(2.1rem, 4.5vw, 4.6rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.25;
+  max-width: 19ch;
+}
+
+[dir="rtl"] .philosophy-manifesto h2 {
+  letter-spacing: -0.025em;
+}
+
+.philosophy-manifesto .philosophy-section-label {
+  color: var(--philosophy-green);
+  display: block;
+  margin-bottom: 18px;
+}
+
+.philosophy-values-rail {
+  border-top: 1px solid var(--philosophy-line);
+  display: grid;
+}
+
+.philosophy-values-rail article {
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 7px;
+  padding: 22px 4px;
+}
+
+.philosophy-values-rail strong {
+  color: var(--philosophy-copper);
+  font-size: 1.08rem;
+}
+
+.philosophy-values-rail span {
+  color: #65716d;
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+
+.philosophy-method {
+  background: var(--philosophy-paper);
+  border-block: 1px solid rgba(183, 134, 77, 0.22);
+  display: grid;
+  gap: 58px;
+  padding: clamp(52px, 8vw, 92px) clamp(28px, 6vw, 80px);
+}
+
+.philosophy-section-heading {
+  display: grid;
+  gap: 40px;
+  grid-template-columns: minmax(110px, 0.28fr) minmax(0, 1fr);
+}
+
+.philosophy-section-heading > span,
+.philosophy-gallery > header span {
+  color: var(--philosophy-copper);
+}
+
+.philosophy-section-heading h2,
+.philosophy-system h2,
+.philosophy-principles h2,
+.philosophy-gallery h2,
+.philosophy-reflections h2,
+.philosophy-closing h2 {
+  color: var(--philosophy-ink);
+  font-size: clamp(2rem, 4vw, 4rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+[dir="rtl"] :is(
+  .philosophy-section-heading h2,
+  .philosophy-system h2,
+  .philosophy-principles h2,
+  .philosophy-gallery h2,
+  .philosophy-reflections h2,
+  .philosophy-closing h2
+) {
+  letter-spacing: -0.025em;
+}
+
+.philosophy-section-heading p,
+.philosophy-system header p,
+.philosophy-principles-copy p {
+  color: #66736e;
+  line-height: 1.9;
+  margin-top: 16px;
+  max-width: 62ch;
+}
+
+.philosophy-method-list {
+  border-top: 1px solid var(--philosophy-line);
+}
+
+.philosophy-method-list article {
+  align-items: center;
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 64px minmax(180px, 0.55fr) minmax(0, 1fr) 28px;
+  min-height: 142px;
+  padding: 24px 0;
+}
+
+.philosophy-method-list article > span,
+.philosophy-system li > span,
+.philosophy-principles-list span,
+.philosophy-reflections blockquote > span {
+  color: var(--philosophy-copper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+}
+
+.philosophy-method-list h3 {
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+}
+
+.philosophy-method-list p {
+  color: #66736e;
+  line-height: 1.85;
+  max-width: 60ch;
+}
+
+.philosophy-method-list svg {
+  color: var(--philosophy-green);
+  height: 22px;
+  width: 22px;
+}
+
+.philosophy-system {
+  display: grid;
+  gap: clamp(42px, 7vw, 80px);
+  grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.3fr);
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-system > header {
+  align-content: start;
+  display: grid;
+  gap: 20px;
+  position: sticky;
+  top: 112px;
+}
+
+.philosophy-system > header svg,
+.philosophy-principles-copy > svg {
+  color: var(--philosophy-copper);
+  height: 28px;
+  width: 28px;
+}
+
+.philosophy-system ol {
+  border-top: 1px solid var(--philosophy-line);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.philosophy-system li {
+  align-items: center;
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 52px minmax(0, 1fr) 24px;
+  min-height: 92px;
+}
+
+.philosophy-system li strong {
+  font-size: clamp(1rem, 1.6vw, 1.28rem);
+  font-weight: 650;
+}
+
+.philosophy-system li svg {
+  color: #8e9995;
+}
+
+.philosophy-principles {
+  background: var(--philosophy-night);
+  color: #fff;
+  display: grid;
+  gap: clamp(54px, 8vw, 110px);
+  grid-template-columns: minmax(280px, 0.75fr) minmax(0, 1.25fr);
+  padding: clamp(58px, 8vw, 104px) clamp(28px, 7vw, 96px);
+}
+
+.philosophy-principles h2 {
+  color: #fff;
+  margin-top: 34px;
+}
+
+.philosophy-principles-copy p {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.philosophy-principles-list {
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.philosophy-principles-list p {
+  align-items: baseline;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  color: rgba(255, 255, 255, 0.88);
+  display: grid;
+  font-size: clamp(1.15rem, 2.1vw, 1.75rem);
+  gap: 20px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  padding: 25px 0;
+}
+
+.philosophy-gallery {
+  display: grid;
+  gap: 32px;
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-gallery > header {
+  display: grid;
+  gap: 14px;
+}
+
+.philosophy-gallery > div {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.philosophy-gallery figure {
+  background: var(--philosophy-paper);
+  overflow: hidden;
+}
+
+.philosophy-gallery img {
+  aspect-ratio: 4 / 3;
+  display: block;
+  object-fit: cover;
+  width: 100%;
+}
+
+.philosophy-gallery figcaption {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+}
+
+.philosophy-gallery figcaption span {
+  color: #66736e;
+  font-size: 0.82rem;
+}
+
+.philosophy-reflections {
+  display: grid;
+  gap: 44px;
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-reflections h2 {
+  max-width: 14ch;
+}
+
+.philosophy-reflections > div {
+  border-top: 1px solid var(--philosophy-line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.philosophy-reflections blockquote {
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 24px;
+  min-height: 260px;
+  padding: 30px;
+}
+
+.philosophy-reflections blockquote + blockquote {
+  border-inline-start: 1px solid var(--philosophy-line);
+}
+
+.philosophy-reflections blockquote p {
+  align-self: end;
+  font-size: clamp(1.25rem, 2.2vw, 1.9rem);
+  font-weight: 550;
+  line-height: 1.6;
+}
+
+.philosophy-closing {
+  background: var(--philosophy-paper);
+  display: grid;
+  gap: 22px;
+  justify-items: start;
+  padding: clamp(58px, 9vw, 112px) clamp(28px, 8vw, 110px);
+}
+
+.philosophy-closing > p {
+  color: var(--philosophy-copper);
+  font-weight: 800;
+}
+
+.philosophy-closing h2 {
+  max-width: 18ch;
+}
+
+.philosophy-closing > span {
+  color: #66736e;
+  line-height: 1.8;
+  max-width: 58ch;
+}
+
+.philosophy-closing .philosophy-primary-action {
+  margin-top: 14px;
+}
+
+.philosophy-footer {
+  align-items: center;
+  border-top: 1px solid var(--philosophy-line);
+  color: #66736e;
+  display: grid;
+  font-size: 0.76rem;
+  gap: 18px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 26px 4px 4px;
+}
+
+.philosophy-footer strong {
+  color: var(--philosophy-ink);
+}
+
+.philosophy-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.philosophy-footer a {
+  color: var(--philosophy-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@media (max-width: 980px) {
+  .philosophy-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-orbit {
+    margin: 0 auto 74px;
+    width: min(62vw, 390px);
+  }
+
+  .philosophy-manifesto {
+    grid-template-columns: 50px minmax(0, 1fr);
+  }
+
+  .philosophy-values-rail {
+    grid-column: 2;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .philosophy-values-rail article {
+    border-inline-end: 1px solid var(--philosophy-line);
+    padding-inline: 14px;
+  }
+
+  .philosophy-system,
+  .philosophy-principles {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-system > header {
+    position: static;
+  }
+}
+
+@media (max-width: 700px) {
+  .philosophy-home {
+    gap: 64px;
+    padding-top: 0;
+  }
+
+  .philosophy-hero,
+  [dir="rtl"] .philosophy-hero {
+    border-radius: 0 0 28px 28px;
+    margin-inline: -12px;
+  }
+
+  .philosophy-hero-copy {
+    gap: 20px;
+    padding: 54px 26px 32px;
+  }
+
+  .philosophy-hero h1,
+  [dir="rtl"] .philosophy-hero h1 {
+    font-size: clamp(2.65rem, 13vw, 4.1rem);
+    line-height: 1.02;
+    max-width: 12ch;
+  }
+
+  .philosophy-hero-actions {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-primary-action,
+  .philosophy-text-action {
+    width: 100%;
+  }
+
+  .philosophy-orbit {
+    margin-bottom: 58px;
+    width: min(76vw, 330px);
+  }
+
+  .philosophy-manifesto {
+    gap: 20px;
+    grid-template-columns: 1fr;
+    padding-inline: 8px;
+  }
+
+  .philosophy-section-index {
+    display: none;
+  }
+
+  .philosophy-manifesto h2 {
+    font-size: clamp(2rem, 10vw, 3.1rem);
+  }
+
+  .philosophy-values-rail {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-values-rail article {
+    border-inline-end: 0;
+  }
+
+  .philosophy-method,
+  .philosophy-principles,
+  .philosophy-closing {
+    margin-inline: -12px;
+    padding-inline: 26px;
+  }
+
+  .philosophy-section-heading {
+    gap: 18px;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-method-list article {
+    align-items: start;
+    gap: 10px 16px;
+    grid-template-columns: 44px minmax(0, 1fr) 24px;
+    padding: 24px 0;
+  }
+
+  .philosophy-method-list article h3 {
+    align-self: center;
+  }
+
+  .philosophy-method-list article p {
+    grid-column: 2 / -1;
+  }
+
+  .philosophy-method-list article svg {
+    align-self: center;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .philosophy-system {
+    padding-inline: 8px;
+  }
+
+  .philosophy-principles-list p {
+    font-size: 1.08rem;
+  }
+
+  .philosophy-gallery,
+  .philosophy-reflections {
+    padding-inline: 8px;
+  }
+
+  .philosophy-gallery > div,
+  .philosophy-reflections > div {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-reflections blockquote {
+    min-height: 210px;
+    padding: 24px 8px;
+  }
+
+  .philosophy-reflections blockquote + blockquote {
+    border-inline-start: 0;
+  }
+
+  .philosophy-footer {
+    align-items: start;
+    grid-template-columns: 1fr;
+    padding-inline: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .philosophy-primary-action {
+    transition-duration: 0.01ms;
   }
 }

@@ -1,8 +1,3 @@
-/**
- * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
- * For Professional Customer Care
- * Build date: 2026-04-10
- */
 import {
   getTechnicianAssignmentIssues,
   normalizeInstallationWorkOrderRow,
@@ -19,6 +14,7 @@ import {
 } from "./techniciansService.js";
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { createOrderExportService } from "./orderExportService.js";
 import { createZamilTechnicianService, requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { getDatabase } from "../db/index.js";
 import {
@@ -318,6 +314,7 @@ function createRouteHandlerDependencies() {
     createCustomerServiceComplaint,
     getOrderMessages,
     sendOrderMessage,
+    recordServiceOrderExport,
     getTechnicianZamilWorkOrder,
     searchTechnicianZamilWorkOrder,
     markTechnicianZamilInstalled,
@@ -1367,7 +1364,7 @@ async function updateAdminHomeSettings(request, env) {
       normalized.secondaryButtonText,
       normalized.secondaryButtonUrl,
       JSON.stringify({
-        contentVersion: 2,
+        contentVersion: 4,
         heroNote: normalized.heroNote,
         heroHighlights: normalized.heroHighlights,
         stats: normalized.stats,
@@ -4946,6 +4943,13 @@ const {
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
   });
+
+const { recordServiceOrderExport } = createOrderExportService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
 
 const {
   getOperationsAnalytics,
@@ -11806,7 +11810,7 @@ function normalizeHomeSettingsInput(body) {
   }
 
   return {
-    contentVersion: 3,
+    contentVersion: 4,
     heroKicker,
     heroTitle,
     heroSubtitle,

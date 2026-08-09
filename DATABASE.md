@@ -30,6 +30,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 - `service_orders`: primary operational aggregate.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
+- `service_order_export_events`: append-only technician export audit events with actor, format, selected tab, and view position at export time.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
 - `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
@@ -57,10 +58,15 @@ The operations aggregate and list database-query acceptance budget is p95 at or 
 
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
+- `record_service_order_export(...)`: atomically appends an export event and updates the denormalized export summary on `service_orders`.
 - `execute_compat(text)`: restricted compatibility bridge for legacy SQL-shaped code; callable only by the backend role.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 
 Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
+
+`service_orders.export_count` and the `last_export_*` fields are read-optimized summaries. `service_order_export_events` remains the audit source of truth. View positions are deliberately historical snapshots and must never replace SO/WO as an order identifier.
+
+Release order matters for compatibility: apply and verify the database migration first, then deploy the API Worker, and finally the frontend. The previous application version safely ignores the additive columns, while the new Worker requires them in its order projection.
 
 ## Access Model
 

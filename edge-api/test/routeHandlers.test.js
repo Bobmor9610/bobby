@@ -111,6 +111,21 @@ describe("route handlers", () => {
     assert.equal(await handlers.orderPhotoView({ request, id: "photo-12", env }), "photo-view-response");
   });
 
+  it("forwards order export audit events to the export service", async () => {
+    const request = new Request("https://api.example.test/api/operations/orders/123/exports", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      recordServiceOrderExport: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "123");
+        assert.equal(nextEnv, env);
+        return "order-export-response";
+      },
+    });
+
+    assert.equal(await handlers.orderExportRecord({ request, id: "123", env }), "order-export-response");
+  });
+
   it("forwards technician Zamil middleware routes to their dependencies", async () => {
     const request = new Request("https://api.example.test/api/technician/work-orders/52216241355");
     const env = { name: "env" };

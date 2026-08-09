@@ -319,6 +319,7 @@ const buildOrderImportMeta = (values = {}) => ({
   deliveryDate: String(values.deliveryDate || '').trim(),
   pickupDate: String(values.pickupDate || '').trim(),
   installationDate: String(values.installationDate || '').trim(),
+  taskDateBasis: String(values.taskDateBasis || '').trim(),
   excelStatus: String(values.excelStatus || values.externalStatus || '').trim(),
   withinSLA: String(values.withinSLA || '').trim(),
   exceedSLA: String(values.exceedSLA || '').trim(),
@@ -445,6 +446,7 @@ export function createLocalOrderNormalization({
       deliveryDate,
       pickupDate,
       installationDate,
+      taskDateBasis: installationDate ? 'installation' : deliveryDate ? 'delivery' : pickupDate ? 'pickup' : '',
       excelStatus: externalStatus,
       withinSLA,
       exceedSLA,
@@ -587,6 +589,11 @@ export function createLocalOrderNormalization({
         deliveryDate: order.deliveryDate || order.delivery_date || extractImportReferenceValue(order, 'Delivery date') || '',
         pickupDate: order.pickupDate || order.pickup_date || extractImportReferenceValue(order, 'Pickup date') || '',
         installationDate: order.installationDate || order.installation_date || extractImportReferenceValue(order, 'Installation date') || '',
+        taskDateBasis:
+          order.taskDateBasis
+          || order.task_date_basis
+          || extractImportReferenceValue(order, 'Task date basis')
+          || '',
         excelStatus:
           extractImportReferenceValue(order, 'Zamil status') ||
           extractExcelStatusFromNotes(order.notes) ||
@@ -650,6 +657,7 @@ export function createLocalOrderNormalization({
       preferredTime: order.preferredTime || order.preferred_time || order.scheduledTime || order.scheduled_time || '',
       pickupDate: importMeta.pickupDate || '',
       installationDate: importMeta.installationDate || '',
+      taskDateBasis: importMeta.taskDateBasis || '',
       scheduledDate: order.scheduledDate || order.scheduled_date || '',
       scheduledTime: order.scheduledTime || order.scheduled_time || '',
       coordinationNote: order.coordinationNote || order.coordination_note || '',
@@ -664,6 +672,14 @@ export function createLocalOrderNormalization({
       delayNote: order.delayNote || order.delay_note || '',
       status: order.status || 'pending',
       externalStatus: importMeta.excelStatus || '',
+      exportCount: Math.max(0, Number(order.exportCount || order.export_count || 0)),
+      lastExportedAt: order.lastExportedAt || order.last_exported_at || '',
+      lastExportedByUserId: order.lastExportedByUserId || order.last_exported_by_user_id || '',
+      lastExportedByName: order.lastExportedByName || order.last_exported_by_name || '',
+      lastExportedByRole: order.lastExportedByRole || order.last_exported_by_role || '',
+      lastExportFormat: order.lastExportFormat || order.last_export_format || '',
+      lastExportTabKey: order.lastExportTabKey || order.last_export_tab_key || '',
+      lastExportTabPosition: Math.max(0, Number(order.lastExportTabPosition || order.last_export_tab_position || 0)),
       customerAction: order.customerAction || order.customer_action || 'none',
       rescheduleReason: order.rescheduleReason || order.reschedule_reason || '',
       cancellationReason: order.cancellationReason || order.cancellation_reason || '',

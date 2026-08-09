@@ -1353,6 +1353,13 @@ export const operationsService = {
         throw new Error('Technician orders are unavailable in local mode');
       }
     ),
+  recordOrderExport: (orderId, payload) =>
+    withFallback(
+      () => remoteOperationsService.recordOrderExport(orderId, payload),
+      async () => {
+        throw new Error('Order export tracking is unavailable in local mode');
+      }
+    ),
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
       async () => {
