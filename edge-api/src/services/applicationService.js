@@ -106,6 +106,11 @@ import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
 } from "./assignmentBatchService.js";
+import {
+  handleAssignmentPushOutboxMessage,
+  handleLegacyAssignmentPushMessage,
+  scheduleAssignmentPushOutboxReplay,
+} from "./assignmentPushOutboxService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 
@@ -182,36 +187,14 @@ export default {
       }
 
       const messageType = String(message?.body?.type || "").trim();
+      if (messageType === "assignmentPushOutbox") {
+        const runtimeEnv = createRuntimeDatabaseEnv(env);
+        await handleAssignmentPushOutboxMessage(message, runtimeEnv, { sendPushToUser });
+        continue;
+      }
+
       if (messageType === "assignmentPush") {
-        const pushStartedAtMs = Date.now();
-        const requestId = String(message.body?.requestId || "").slice(0, 100);
-        try {
-          const userId = Number(message.body?.userId || 0);
-          if (userId > 0) {
-            await sendPushToUser(createRuntimeDatabaseEnv(env), userId, message.body?.payload || {});
-          }
-          console.log(JSON.stringify({
-            event: "assignment_push_delivered",
-            requestId,
-            userId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            createdAt: new Date().toISOString(),
-          }));
-          message.ack();
-        } catch (error) {
-          console.error(JSON.stringify({
-            event: "assignment_push_failed",
-            requestId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            error: String(error?.message || error || "").slice(0, 300),
-            createdAt: new Date().toISOString(),
-          }));
-          message.retry();
-        }
+        await handleLegacyAssignmentPushMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
         continue;
       }
 
@@ -257,6 +240,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
     ctx.waitUntil(
       processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
         .catch((error) => console.error("Automatic order source sync failed", { error: String(error?.message || error || "") }))
