@@ -121,6 +121,7 @@ import {
   handleLegacyAssignmentPushMessage,
   scheduleAssignmentPushOutboxReplay,
 } from "./assignmentPushOutboxService.js";
+import { executeAutoUnassignmentPage } from "./autoUnassignmentService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 
@@ -7271,61 +7272,38 @@ async function autoUnassignServiceOrders(request, env) {
   }
 
   const body = await readJson(request);
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 1)).slice(0, 10);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, notes, audit_log_json, technician_id
-     FROM service_orders
-     WHERE technician_id IS NOT NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
-
-  let removedCount = 0;
-  for (const order of results || []) {
-    const latestAssignment = extractLatestAssignmentMetadata(parseJsonArray(order.audit_log_json));
-    if (!isImportedAutomaticAssignmentMetadata(latestAssignment)) {
-      continue;
-    }
-
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      {
-        type: "assignment",
-        actor: actor.role === "admin" ? "admin" : "operations_manager",
-        source: "manual",
-        autoAssigned: false,
-        technicianId: null,
-        technicianName: "",
-        message: "تم إلغاء الإسناد التلقائي يدويًا من مدير العمليات.",
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = NULL, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+  const database = getDatabase(env);
+  try {
+    const result = await executeAutoUnassignmentPage({
+      db: env.DB,
+      database,
       actor,
-      action: AUDIT_ACTIONS.AUTO_UNASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: Number(order.technician_id || 0) || null },
-      after: { technicianId: null },
-      metadata: { source: "auto_unassign", dateFrom, dateTo },
+      requestContext: buildAssignmentRequestContext(request),
+      dateFrom,
+      dateTo,
+      afterOrderId,
+      taskDateSql,
     });
-    removedCount += 1;
+    return json(result, 200, request, env);
+  } catch (error) {
+    if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+      return json({
+        message: error.message,
+        code: error.code,
+        ...buildAssignmentPageRetryContract(error.candidatePage || {}, { dateFrom, dateTo }),
+      }, 503, request, env);
+    }
+    throw error;
   }
-
-  return json({ removedCount, scannedCount: (results || []).length, dateFrom, dateTo }, 200, request, env);
 }
 
 async function createOperationsAnnouncement(request, env) {
