@@ -4,6 +4,7 @@ import { INPUT_METHODS, ORDER_STATUSES, SOURCE_COMPANIES, USER_ROLES } from "../
 import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFieldsFromSyncItem } from "./returnsService.js";
 import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
+import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -72,11 +73,9 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Internal access required" }, 403, request, env);
     }
 
-    const pagination = readOrdersPagination(url);
-    const filters = readOrdersFilters(url);
-    const sort = readOrdersSort(url);
-    const cursor = readOrdersCursor(url);
-    const includeTotal = String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
+    const query = readOperationsListQuery(url);
+    const { pagination, filters, cursor, includeTotal } = query;
+    const sort = buildOrdersSort(query.sort);
 
     const db = getDatabase(env);
     if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
@@ -98,7 +97,7 @@ export function createServiceOrdersService(deps = {}) {
       );
       const reportedTotal = includeTotal ? Number(total || 0) : pagination.offset + items.length + (hasMore ? 1 : 0);
       const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(reportedTotal / pagination.pageSize) : null;
-      const nextCursor = hasMore && rawRows.length && !cursor ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
+      const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
       return json(
         {
@@ -4164,28 +4163,6 @@ export function createServiceOrdersService(deps = {}) {
     };
   }
 
-  function readOrdersCursor(url) {
-    const rawCursor = String(url.searchParams.get("cursor") || "").trim();
-    if (!rawCursor) {
-      return null;
-    }
-
-    try {
-      const decoded = JSON.parse(atob(rawCursor));
-      const id = Number(decoded?.id || 0);
-      const value = String(decoded?.value || "").trim();
-      const sortBy = String(decoded?.sortBy || "").trim();
-      const direction = String(decoded?.direction || "").trim().toLowerCase();
-      if (!Number.isInteger(id) || id <= 0 || !value || !sortBy || !["asc", "desc"].includes(direction)) {
-        return null;
-      }
-
-      return { id, value, sortBy, direction };
-    } catch {
-      return null;
-    }
-  }
-
   function readOrdersFilters(url) {
     const get = (key) => String(url.searchParams.get(key) || "").trim();
     return {
@@ -4307,9 +4284,7 @@ export function createServiceOrdersService(deps = {}) {
     return Array.from(new Set(values.map((item) => String(item || "").trim()).filter(Boolean)));
   }
 
-  function readOrdersSort(url) {
-    const sortBy = String(url.searchParams.get("sortBy") || "scheduledDate").trim();
-    const direction = String(url.searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+  function buildOrdersSort(sort) {
     const taskDateExpression = buildTaskDateSqlExpression();
     const sortColumns = {
       id: "o.id",
@@ -4320,13 +4295,12 @@ export function createServiceOrdersService(deps = {}) {
       city: "o.city",
       customerName: "o.customer_name",
     };
-    const column = sortColumns[sortBy] || sortColumns.scheduledDate;
-    const tieBreakDirection = direction === "asc" ? "ASC" : "DESC";
+    const column = sortColumns[sort.by];
+    const tieBreakDirection = sort.direction === "asc" ? "ASC" : "DESC";
     return {
-      by: sortColumns[sortBy] ? sortBy : "scheduledDate",
+      ...sort,
       column,
-      direction,
-      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id DESC`,
+      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id ${tieBreakDirection}`,
     };
   }
 
@@ -4337,7 +4311,7 @@ export function createServiceOrdersService(deps = {}) {
 
     const operator = sort.direction === "asc" ? ">" : "<";
     return {
-      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id < ?))`,
+      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id ${operator} ?))`,
       bindings: [cursor.value, cursor.value, cursor.id],
     };
   }
@@ -4358,26 +4332,8 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function createOrdersCursor(row, sort) {
-    const value =
-      sort.by === "id"
-        ? String(row.id || "")
-        : sort.by === "createdAt"
-          ? String(row.created_at || "")
-          : sort.by === "updatedAt"
-            ? String(row.updated_at || "")
-            : sort.by === "status"
-              ? String(row.status || "")
-              : sort.by === "city"
-                ? String(row.city || "")
-                : sort.by === "customerName"
-                  ? String(row.customer_name || "")
-                  : getOrderTaskDate(row);
-
-    if (!value || !row.id) {
-      return null;
-    }
-
-    return btoa(JSON.stringify({ sortBy: sort.by, direction: sort.direction, value, id: Number(row.id) }));
+    const tuple = getOrderCursorTuple({ ...row, taskDate: getOrderTaskDate(row) }, sort);
+    return tuple ? encodeOperationsCursor(tuple) : null;
   }
 
   function getOrderTaskDate(row) {
