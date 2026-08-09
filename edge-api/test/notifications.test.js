@@ -232,6 +232,23 @@ describe("notification service wiring", () => {
     assert.equal(result.channels.fcm.retryableFailureCount, 1);
   });
 
+  it("keeps registered recipients retryable while both providers are not configured", async () => {
+    const { service, env } = createAggregateNotificationFixture({
+      webStatuses: ["sent"],
+      fcmStatuses: ["not_configured"],
+      providersConfigured: false,
+    });
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "retryable_failure");
+    assert.equal(result.recipientCount, 2);
+    assert.equal(result.retryableFailureCount, 2);
+    assert.equal(result.permanentFailureCount, 0);
+    assert.equal(result.channels.webPush.outcome, "not_configured");
+    assert.equal(result.channels.fcm.outcome, "not_configured");
+  });
+
   it("notifyUsersByRoles targets every active workspace role match", async () => {
     const created = [];
     const helpers = createNotificationHelpers({
@@ -302,7 +319,7 @@ describe("notification service wiring", () => {
   });
 });
 
-function createAggregateNotificationFixture({ webStatuses = [], fcmStatuses = [] } = {}) {
+function createAggregateNotificationFixture({ webStatuses = [], fcmStatuses = [], providersConfigured = true } = {}) {
   const disabled = [];
   const webRows = webStatuses.map((status, index) => ({
     id: index + 1,
@@ -314,9 +331,9 @@ function createAggregateNotificationFixture({ webStatuses = [], fcmStatuses = []
   }));
   const fcmRows = fcmStatuses.map((status, index) => ({ token: `fcm-${index}`, status }));
   const env = {
-    WEB_PUSH_PUBLIC_KEY: "public",
-    WEB_PUSH_PRIVATE_KEY: "private",
-    WEB_PUSH_CONTACT_EMAIL: "ops@example.test",
+    WEB_PUSH_PUBLIC_KEY: providersConfigured ? "public" : "",
+    WEB_PUSH_PRIVATE_KEY: providersConfigured ? "private" : "",
+    WEB_PUSH_CONTACT_EMAIL: providersConfigured ? "ops@example.test" : "",
     DB: {
       prepare: (sql) => ({
         bind: (...params) => ({

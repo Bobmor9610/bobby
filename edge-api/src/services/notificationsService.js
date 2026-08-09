@@ -344,7 +344,7 @@ function summarizeRecipientStatuses(statuses = []) {
   for (const status of statuses) {
     if (status === "sent") summary.sentCount += 1;
     else if (status === "invalid_token") summary.invalidRecipientCount += 1;
-    else if (status === "retryable_failure") summary.retryableFailureCount += 1;
+    else if (["retryable_failure", "not_configured"].includes(status)) summary.retryableFailureCount += 1;
     else summary.permanentFailureCount += 1;
   }
   summary.outcome = classifyDeliveryOutcome(summary);

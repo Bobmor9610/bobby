@@ -103,6 +103,19 @@ describe("assignment push outbox consumer", () => {
     assert.equal(fixture.logs.some((entry) => entry.event === "assignment_push_retry_scheduled"), true);
   });
 
+  it("keeps a not-configured delivery pending instead of acknowledging it", async () => {
+    const fixture = createFixture({
+      delivery: delivery("not_configured", { recipientCount: 2 }),
+      finishResult: { outboxId: 700, status: "pending", attemptCount: 2 },
+    });
+    const message = fixture.message();
+
+    await handleAssignmentPushOutboxMessage(message, {}, fixture.deps);
+
+    assert.equal(fixture.finishes[0].outcome, "retry");
+    assert.deepEqual(message.decisions, [["retry", { delaySeconds: 60 }]]);
+  });
+
   it("acknowledges an attempt-eight retry after the database marks it permanently failed", async () => {
     const fixture = createFixture({
       claim: async () => claimedRow({ attemptCount: 8 }),
@@ -161,6 +174,25 @@ describe("assignment push compatibility and replay", () => {
     assert.deepEqual(decisions, [["retry", { delaySeconds: 60 }]]);
     assert.equal(logs.some((entry) => entry.event === "assignment_push_delivered"), false);
     assert.doesNotMatch(JSON.stringify(logs), /private/u);
+  });
+
+  it("keeps a legacy not-configured message pending without a delivered event", async () => {
+    const decisions = [];
+    const logs = [];
+    const message = {
+      attempts: 1,
+      body: { type: "assignmentPush", userId: 77, requestId: "req", payload: {} },
+      ack: () => decisions.push(["ack"]),
+      retry: (options) => decisions.push(["retry", options]),
+    };
+
+    await handleLegacyAssignmentPushMessage(message, {}, {
+      sendPushToUser: async () => delivery("not_configured", { recipientCount: 1 }),
+      logger: { info: (entry) => logs.push(entry), error: (entry) => logs.push(entry) },
+    });
+
+    assert.deepEqual(decisions, [["retry", { delaySeconds: 60 }]]);
+    assert.equal(logs.some((entry) => entry.event === "assignment_push_delivered"), false);
   });
 
   it("schedules one bounded replay promise with limit 500", async () => {
