@@ -65,6 +65,8 @@ Add this authenticated operations analytics endpoint:
 
 `GET /api/operations/analytics?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD`
 
+The endpoint also accepts the same allowlisted aggregate filters used by the dashboard: bounded status values, one technician or `unassigned`, one normalized city or region, and the SLA-risk flag. Changing these filters requests a new aggregate result; it never causes raw orders to be downloaded for client-side aggregation. Free-text order search remains a workbench/list concern and does not filter aggregate analytics.
+
 It is available only to `admin` and `operations_manager`. The response contains bounded aggregate data, not raw customer or order records:
 
 - totals by internal display status;
@@ -73,6 +75,8 @@ It is available only to `admin` and `operations_manager`. The response contains 
 - counts by business date for the requested bounded range;
 - bounded distributions by technician and city or region; and
 - an `updatedAt` or equivalent freshness marker.
+
+Analytics does not return the current critical-order detail table because that would reintroduce raw customer records. It returns the critical count; selecting it applies the equivalent server-side workbench filter so the manager can inspect the bounded order page.
 
 The API validates dates, restricts the requested range to at most 31 calendar days, caps each technician and area distribution at 20 rows, and returns an empty aggregate shape for a valid range with no data.
 
