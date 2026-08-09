@@ -1,7 +1,7 @@
 # Operations Task Lists and Dashboard Efficiency Design
 
 Date: 2026-08-09
-Status: Approved direction, pending written-spec review
+Status: Approved for implementation
 
 ## Goal
 
@@ -43,7 +43,7 @@ Use one lightweight task-list surface for both modes.
 - On compact/mobile viewports, selecting a row opens the full order-details route.
 - Updating a row updates that row locally and invalidates only the affected query and aggregate data.
 
-Daily mode sends one exact business date. Weekly mode sends the selected week plus one active day; it does not load all seven days as raw rows on initial entry. The active day defaults to the operational date when it belongs to the selected week, otherwise to the first day in the week that has work. Day availability and counts come from aggregate metadata rather than raw orders.
+Daily mode sends one exact business date. Weekly mode sends the selected week plus one active day; it does not load all seven days as raw rows on initial entry. The active day defaults to the operational date when it belongs to the selected week. Otherwise it selects the first day containing an actionable order: an order that is not completed, canceled, returned, or another terminal state. If no actionable order exists, it selects the first day containing a non-canceled historical order; a canceled-only day does not count as work. If the week contains neither, it selects the week start. Day availability and counts come from aggregate metadata rather than raw orders.
 
 ### Operations dashboard
 
@@ -91,6 +91,10 @@ Use the canonical operations order-list route for raw rows. Extend its query con
 
 The default page size is 40 and the API-enforced maximum is 100. Responses return rows, cursor metadata, and an exact total only when the caller explicitly requests it. Later cursor pages do not repeat exact-count work.
 
+Cursor semantics are deterministic for every approved sort. The database order always appends the immutable order ID as a same-direction tie-breaker, for example `ORDER BY effective_task_date DESC, id DESC`. The opaque cursor contains both the last sort value and last ID, and the next-page predicate compares the same tuple. Invalid cursors return `400`. The UI uses `hasMore` by default and does not request an exact total for ordinary task browsing. Exact count is reserved for explicit report or workflow requirements and must meet the list-query performance budget before use.
+
+Search query plans are verified separately from ordinary list reads. Exact normalized reference and phone matches are preferred before broader customer-name matching. Substring customer-name search is enabled only if representative Staging `EXPLAIN` evidence meets the list budget; otherwise the implementation uses bounded prefix or token search. Merely creating an index is not evidence—the selected query plan must use an effective path and improve measured duration.
+
 ### Reference data
 
 Add `GET /api/operations/reference-data` for `admin` and `operations_manager`. It returns only technician filter fields (`id`, display name, availability, and bounded coverage keys) plus normalized area options. The task page must not call the full dashboard endpoint solely to populate a dropdown. The client caches this non-order reference payload in memory for 10 minutes and invalidates it after a technician or area mutation.
@@ -120,6 +124,8 @@ Each query state owns loading, data, error, refresh, abort, and last-updated sta
 
 Use an `AbortController` for obsolete requests and deduplicate identical in-flight query keys. Debounce text search, but apply select filters immediately. Cache the most recent bounded query result in memory for route-back navigation; do not persist sensitive order data to local storage.
 
+URL filters are parsed through one allowlisted normalizer. If any filter is invalid or non-canonical, the UI replaces the current history entry with the canonical normalized URL before issuing the data request. Back navigation therefore never returns to a known-invalid query string.
+
 ## Refresh and Mutation Rules
 
 - Preserve manual refresh.
@@ -127,7 +133,7 @@ Use an `AbortController` for obsolete requests and deduplicate identical in-flig
 - Do not run periodic refresh while the document is hidden.
 - On visibility return, refresh only data whose freshness window has expired.
 - Do not automatically reload route-specific queues that are not mounted.
-- After a successful row mutation, replace the row in the active page and invalidate analytics once.
+- After a successful row mutation, replace the row locally only when it still belongs in the active filter and its sort tuple is unchanged. If date, status, technician, region, SLA membership, or the active sort tuple changes, remove the stale row immediately and refetch the first page. In both cases, invalidate analytics once.
 - If a mutation result is uncertain, fetch that one order before refreshing a full page.
 - Honor `429` and `Retry-After`; do not create retry loops.
 
@@ -166,12 +172,13 @@ Virtualization is not part of this implementation because pages are bounded to 4
 Frontend tests cover:
 
 - daily and weekly URL filter normalization;
-- weekly initial-day selection;
+- weekly initial-day selection for operational-date, actionable, historical non-canceled, canceled-only, and empty-week cases;
 - server query construction and page navigation;
+- canonical URL replacement after invalid-filter normalization;
 - stale request cancellation and in-flight deduplication;
 - route-specific lazy loading;
 - panel-local loading, failure, retry, and empty states;
-- row mutation without a full workspace reload; and
+- row mutation that remains in place, changes order, or exits the active filter; and
 - desktop drawer versus mobile full-page detail behavior.
 
 Worker tests cover:
@@ -180,7 +187,9 @@ Worker tests cover:
 - date-range and page-size bounds;
 - filter allowlists and invalid-value rejection;
 - aggregate empty and populated shapes;
-- cursor behavior and exact-count opt-in; and
+- deterministic cursor traversal with tied sort values, invalid cursors, and no duplicate or missing IDs across stable pages;
+- exact-count opt-in and its absence from ordinary later pages;
+- search correctness plus representative query-plan evidence; and
 - request IDs, rate limiting, and safe errors.
 
 Database verification includes migration parity, RLS coverage, security and performance advisors, and query-plan inspection in isolated Staging. Repository-required frontend and Worker test, lint, build, gate, and dry-run commands must pass.
@@ -194,6 +203,25 @@ Runtime completion evidence requires isolated Staging comparison against the cur
 - database query duration for list and aggregate reads.
 
 Unit tests and builds prove correctness, not a resource reduction. The improvement is claimed only after the Staging comparison.
+
+## Performance Budgets and Acceptance Thresholds
+
+Capture a repeatable baseline on the current Staging implementation before enabling the optimized implementation. Use the same seeded or representative dataset, browser profile, Worker location, concurrency, cache state, and measurement script for baseline and candidate runs. Record baseline, target, and candidate result together.
+
+The candidate is accepted only when all of these hold:
+
+- initial dashboard operations-data requests before user interaction are at most 2: one bounded aggregate request and one workbench page request;
+- an initial daily or weekly task view performs at most 3 operations-data requests: reference data when uncached, aggregate day metadata when needed, and one task-list page;
+- no task-list response contains more than 40 raw order rows under the default UI flow;
+- initial dashboard operations JSON transferred bytes decrease by at least 60% from baseline;
+- initial weekly-task operations JSON transferred bytes decrease by at least 70% from baseline;
+- task-page rendered DOM nodes decrease by at least 40% from baseline, measured before opening order details;
+- under the agreed bounded Staging load profile, analytics and list endpoints each meet Worker p95 at or below 500 ms and p99 at or below 1,000 ms;
+- database aggregate and list query duration each meet p95 at or below 250 ms in representative Staging query-plan tests;
+- no measured endpoint regresses from its own baseline p95 by more than 10%, even when it remains below the absolute ceiling; and
+- authorization, error rate, result correctness, and accessibility checks show no regression.
+
+If an absolute latency budget is missed because the isolated Staging baseline is already slower, the change is not declared complete merely from a percentage improvement. The query or environment constraint is documented and the budget is revised only through explicit owner review, never after the result is known solely to make the run pass.
 
 ## Deployment Boundaries
 
