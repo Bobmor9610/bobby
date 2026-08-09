@@ -43,8 +43,10 @@ export async function dispatchAssignmentPushOutbox(
       status: "unavailable",
       consideredCount: normalizedIds.length,
       enqueuedCount: 0,
+      recordedCount: 0,
       pendingCount: normalizedIds.length,
       failedBatchIndex: null,
+      failedStage: "queue",
     };
     logAssignmentPushDispatch(result, requestId);
     return result;
@@ -52,7 +54,10 @@ export async function dispatchAssignmentPushOutbox(
 
   const normalizedRequestId = String(requestId || "").slice(0, 100);
   let enqueuedCount = 0;
+  let recordedCount = 0;
   let failedBatchIndex = null;
+  let failedStage = null;
+  let pendingStartIndex = normalizedIds.length;
   for (let index = 0; index < normalizedIds.length; index += QUEUE_BATCH_SIZE) {
     const batchIndex = index / QUEUE_BATCH_SIZE;
     const chunkIds = normalizedIds.slice(index, index + QUEUE_BATCH_SIZE);
@@ -65,10 +70,27 @@ export async function dispatchAssignmentPushOutbox(
     }));
     try {
       await queue.sendBatch(messages);
-      await database.operations.recordAssignmentPushEnqueued({ outboxIds: chunkIds });
-      enqueuedCount += chunkIds.length;
     } catch {
       failedBatchIndex = batchIndex;
+      failedStage = "queue";
+      pendingStartIndex = index;
+      break;
+    }
+    enqueuedCount += chunkIds.length;
+
+    try {
+      const bookkeeping = await database.operations.recordAssignmentPushEnqueued({ outboxIds: chunkIds });
+      const chunkRecordedCount = Number(bookkeeping?.recordedCount);
+      if (Number.isSafeInteger(chunkRecordedCount) && chunkRecordedCount > 0) {
+        recordedCount += Math.min(chunkIds.length, chunkRecordedCount);
+      }
+    } catch (error) {
+      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+        throw error;
+      }
+      failedBatchIndex = batchIndex;
+      failedStage = "bookkeeping";
+      pendingStartIndex = index;
       break;
     }
   }
@@ -77,8 +99,10 @@ export async function dispatchAssignmentPushOutbox(
     status: failedBatchIndex === null ? "complete" : "partial",
     consideredCount: normalizedIds.length,
     enqueuedCount,
-    pendingCount: normalizedIds.length - enqueuedCount,
+    recordedCount,
+    pendingCount: normalizedIds.length - pendingStartIndex,
     failedBatchIndex,
+    failedStage,
   };
   logAssignmentPushDispatch(result, requestId);
   return result;
@@ -103,7 +127,9 @@ function logAssignmentPushDispatch(result, requestId) {
     status: result.status,
     consideredCount: result.consideredCount,
     enqueuedCount: result.enqueuedCount,
+    recordedCount: result.recordedCount,
     pendingCount: result.pendingCount,
     failedBatchIndex: result.failedBatchIndex,
+    failedStage: result.failedStage,
   });
 }
