@@ -214,11 +214,18 @@ async function verifyFixture(fixture, expectedAssigned) {
     from public.notifications
     where related_order_id in ${sql(orderIds)}
   `;
+  const [outbox] = await sql`
+    select count(*)::int as count
+    from public.assignment_push_outbox assignment_outbox
+    join public.notifications notification on notification.id = assignment_outbox.notification_id
+    where notification.related_order_id in ${sql(orderIds)}
+  `;
   const actual = {
     assignedCount: Number(state.assigned_count),
     orderAuditCount: Number(state.order_audit_count),
     centralAuditCount: Number(audit.count),
     notificationCount: Number(notifications.count),
+    outboxCount: Number(outbox.count),
   };
   const ok = Object.values(actual).every((count) => count === expectedAssigned);
   return { ok, ...actual };
@@ -503,6 +510,169 @@ async function runConcurrentOutboxClaimProfile() {
   }
 }
 
+async function runMalformedAssignmentRollbackProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(2, "malformed-assignment");
+    const assignments = buildAssignments(fixture);
+    assignments[1] = { ...assignments[1], notification: { ...assignments[1].notification } };
+    delete assignments[1].notification.userId;
+    let rejected = false;
+    try {
+      await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        await transaction`
+          select public.apply_auto_assignment_batch(
+            ${transaction.json(assignments)}::jsonb, '[]'::jsonb,
+            ${transaction.json({ id: fixture.userId, role: "system" })}::jsonb,
+            ${transaction.json({ requestId: `${fixture.label}:malformed` })}::jsonb
+          )
+        `;
+      });
+    } catch {
+      rejected = true;
+    }
+    const integrity = await verifyFixture(fixture, 0);
+    const [outbox] = await sql`
+      select count(*)::int as count from public.assignment_push_outbox
+      where request_id = ${`${fixture.label}:malformed`}
+    `;
+    return {
+      profile: "malformed_assignment_rollback",
+      ok: rejected && integrity.ok && Number(outbox.count) === 0,
+      rejected,
+      integrity,
+      outboxCount: Number(outbox.count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runMalformedReviewRollbackProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(1, "malformed-review");
+    const review = buildReview(fixture);
+    delete review.auditEntry.type;
+    let rejected = false;
+    try {
+      await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        await transaction`
+          select public.apply_auto_assignment_batch(
+            '[]'::jsonb, ${transaction.json([review])}::jsonb,
+            ${transaction.json({ id: fixture.userId, role: "system" })}::jsonb,
+            ${transaction.json({ requestId: `${fixture.label}:malformed` })}::jsonb
+          )
+        `;
+      });
+    } catch {
+      rejected = true;
+    }
+    const orderId = Number(fixture.orders[0].id);
+    const [order] = await sql`select audit_log_json from public.service_orders where id = ${orderId}`;
+    const [central] = await sql`
+      select count(*)::int as count from public.audit_logs
+      where target_type = 'service_order' and target_id = ${String(orderId)}
+    `;
+    return {
+      profile: "malformed_review_rollback",
+      ok: rejected && order.audit_log_json.length === 0 && Number(central.count) === 0,
+      rejected,
+      orderAuditCount: order.audit_log_json.length,
+      centralAuditCount: Number(central.count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runNullClaimLeaseProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(1, "null-claim-lease");
+    const response = await callBatchRpc(fixture, `${fixture.label}:assignment`);
+    const outboxId = Number(response.result.assignments?.[0]?.outboxId || 0);
+    let rejected = false;
+    try {
+      await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        await transaction`select public.claim_assignment_push_outbox(${outboxId}, null::uuid, 120)`;
+      });
+    } catch {
+      rejected = true;
+    }
+    const [state] = await sql`
+      select status, attempt_count, lease_token from public.assignment_push_outbox where id = ${outboxId}
+    `;
+    return {
+      profile: "null_claim_lease_rejected",
+      ok: rejected && state.status === "pending" && Number(state.attempt_count) === 0 && state.lease_token === null,
+      rejected,
+      status: state.status,
+      attemptCount: Number(state.attempt_count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runMalformedFinishProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(3, "malformed-finish");
+    const response = await callBatchRpc(fixture, `${fixture.label}:assignment`);
+    const outboxIds = response.result.assignments.map((entry) => Number(entry.outboxId));
+    const leaseTokens = outboxIds.map(() => crypto.randomUUID());
+    for (let index = 0; index < outboxIds.length; index += 1) {
+      await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        await transaction`
+          select public.claim_assignment_push_outbox(${outboxIds[index]}, ${leaseTokens[index]}::uuid, 120)
+        `;
+      });
+    }
+    const malformedCalls = [
+      { outboxId: outboxIds[0], leaseToken: null, outcome: "delivered" },
+      { outboxId: outboxIds[1], leaseToken: leaseTokens[1], outcome: null },
+      { outboxId: outboxIds[2], leaseToken: leaseTokens[2], outcome: "not_allowed" },
+    ];
+    const rejected = [];
+    for (const call of malformedCalls) {
+      try {
+        await sql.begin(async (transaction) => {
+          await transaction`set local role service_role`;
+          await transaction`
+            select public.finish_assignment_push_outbox(
+              ${call.outboxId}, ${call.leaseToken}::uuid, ${call.outcome}, '{}'::jsonb, '', 60
+            )
+          `;
+        });
+        rejected.push(false);
+      } catch {
+        rejected.push(true);
+      }
+    }
+    const states = await sql`
+      select id, status, attempt_count, lease_token from public.assignment_push_outbox
+      where id in ${sql(outboxIds)} order by id
+    `;
+    const unchanged = states.every((state, index) =>
+      state.status === "processing" && Number(state.attempt_count) === 1 && state.lease_token === leaseTokens[index]
+    );
+    return {
+      profile: "malformed_finish_rejected",
+      ok: rejected.every(Boolean) && unchanged,
+      rejectedCount: rejected.filter(Boolean).length,
+      unchanged,
+      attempts: states.map((state) => Number(state.attempt_count)),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
 async function runDatabaseContractProfile() {
   const functionSignatures = [
     "apply_auto_assignment_batch(jsonb,jsonb,jsonb,jsonb)",
@@ -561,7 +731,9 @@ async function runBatchProfile(size) {
     const integrity = await verifyFixture(fixture, size);
     return {
       profile: `batch_${size}`,
-      ok: assignments.length === size && skipped.length === 0 && integrity.ok && response.durationMs <= maxBatchDurationMs,
+      ok: assignments.length === size && assignments.every((entry) =>
+        Number(entry.notificationId) > 0 && Number(entry.outboxId) > 0
+      ) && skipped.length === 0 && integrity.ok && response.durationMs <= maxBatchDurationMs,
       requested: size,
       applied: assignments.length,
       skipped: skipped.length,
@@ -617,6 +789,10 @@ async function main() {
     results.push(await runManualReassignmentBeforeUnassignProfile());
     results.push(await runAssignmentRollbackProfile());
     results.push(await runConcurrentOutboxClaimProfile());
+    results.push(await runMalformedAssignmentRollbackProfile());
+    results.push(await runMalformedReviewRollbackProfile());
+    results.push(await runNullClaimLeaseProfile());
+    results.push(await runMalformedFinishProfile());
     results.push(await runDatabaseContractProfile());
     const ok = results.every((result) => result.ok);
     console.log(JSON.stringify({
