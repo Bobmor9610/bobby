@@ -192,6 +192,31 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { message: "Invalid cursor" });
   });
 
+  it("requires a cursor after page one of the effective-date order list", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => {
+          readOperationsListQuery(url);
+          return Response.json({ ok: true });
+        },
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?sortBy=scheduledDate&page=2&pageSize=40"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { message: "Cursor required after page 1 for scheduledDate" });
+  });
+
   it("records monitored incidents for 500 API responses", async () => {
     const kv = createKv();
     const counter = createCounterNamespace();

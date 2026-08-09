@@ -306,7 +306,7 @@ describe("Supabase adapter", () => {
     assert.equal(serviceOrderRequests.length, 9);
   });
 
-  it("applies page offsets after globally merging effective-date branches in both directions", async () => {
+  it("keeps effective-date branch reads at pageSize plus one regardless of a numeric offset", async () => {
     const sourceRows = [
       { id: 1, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T08:00:00.000Z" },
       { id: 2, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T09:00:00.000Z" },
@@ -361,8 +361,8 @@ describe("Supabase adapter", () => {
     });
 
     for (const [direction, expectedIds] of [
-      ["asc", [3, 4]],
-      ["desc", [4, 3]],
+      ["asc", [1, 2]],
+      ["desc", [6, 5]],
     ]) {
       const requestStart = serviceOrderRequests.length;
       const page = await adapter.operations.listServiceOrderRowsForApi({
@@ -382,7 +382,7 @@ describe("Supabase adapter", () => {
         .filter(({ url }) => url.searchParams.get("select") !== "id");
       assert.equal(rowRequests.length, 3);
       assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("offset")), ["0", "0", "0"]);
-      assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("limit")), ["5", "5", "5"]);
+      assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("limit")), ["3", "3", "3"]);
     }
   });
 

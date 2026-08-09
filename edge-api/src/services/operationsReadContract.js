@@ -123,6 +123,10 @@ export function readOperationsListQuery(url) {
   const search = readSearch(url);
   const slaRisk = readBoolean(url, "slaRisk");
   const pagination = readPagination(url);
+  const cursor = rawCursor ? decodeOperationsCursor(rawCursor, sort) : null;
+  if (sort.by === "scheduledDate" && pagination.page > 1 && !cursor) {
+    throw badRequest("Cursor required after page 1 for scheduledDate");
+  }
 
   return {
     filters: {
@@ -136,7 +140,7 @@ export function readOperationsListQuery(url) {
       slaRisk,
     },
     sort,
-    cursor: rawCursor ? decodeOperationsCursor(rawCursor, sort) : null,
+    cursor,
     pagination,
     includeTotal: readBoolean(url, "includeTotal"),
   };
