@@ -155,8 +155,10 @@ function buildAssignments(fixture) {
     eventType: "technician_assignment",
     action: "auto_assigned_technician",
     auditEntry: {
+      type: "assignment",
       action: "auto_assigned_technician",
       source: "phase3_readiness_gate",
+      autoAssigned: true,
       technicianId: fixture.technicianId,
     },
     metadata: { executionSource: "phase3_readiness_gate", runLabel: fixture.label },
@@ -232,9 +234,321 @@ async function cleanupFixture(fixture) {
       where target_type = 'service_order' and target_id in ${transaction(targetIds)}
     `;
     await transaction`delete from public.service_orders where id in ${transaction(orderIds)}`;
+    if (fixture.secondaryTechnicianId) {
+      await transaction`delete from public.technicians where id = ${fixture.secondaryTechnicianId}`;
+    }
     await transaction`delete from public.technicians where id = ${fixture.technicianId}`;
+    if (fixture.secondaryUserId) {
+      await transaction`delete from public.users where id = ${fixture.secondaryUserId}`;
+    }
     await transaction`delete from public.users where id = ${fixture.userId}`;
   });
+}
+
+function buildReview(fixture, order = fixture.orders[0]) {
+  const reviewFingerprint = JSON.stringify({
+    version: 1,
+    source: "auto_assignment_review_unmatched_excel_code",
+    reviewReason: "unmatched_excel_code",
+    matchType: "",
+    excelTechnicianCode: "PHASE3-NOT-MAPPED",
+  });
+  return {
+    orderId: Number(order.id),
+    requestNumber: order.request_number,
+    reviewReason: "unmatched_excel_code",
+    reviewFingerprint,
+    eventType: "technician_assignment",
+    auditEntry: {
+      type: "assignment",
+      actor: "system",
+      source: "auto_assignment_review_unmatched_excel_code",
+      autoAssigned: false,
+      technicianId: null,
+      technicianName: "",
+      message: "Synthetic unmatched Excel code review",
+      reviewFingerprint,
+    },
+    metadata: {
+      source: "auto_assignment_review_unmatched_excel_code",
+      matchType: "",
+      excelTechnicianCode: "PHASE3-NOT-MAPPED",
+      reviewFingerprint,
+    },
+  };
+}
+
+async function callReviewRpc(fixture, requestId) {
+  const rows = await sql.begin(async (transaction) => {
+    await transaction`set local role service_role`;
+    return transaction`
+      select public.apply_auto_assignment_batch(
+        '[]'::jsonb,
+        ${transaction.json([buildReview(fixture)])}::jsonb,
+        ${transaction.json({ id: fixture.userId, name: "Phase 3 Gate", role: "system" })}::jsonb,
+        ${transaction.json({ requestId })}::jsonb
+      ) as result
+    `;
+  });
+  return rows[0]?.result || {};
+}
+
+async function runDuplicateReviewProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(1, "duplicate-review");
+    const responses = await Promise.all(
+      Array.from({ length: 4 }, (_, index) => callReviewRpc(fixture, `${fixture.label}:review-${index + 1}`))
+    );
+    const orderId = Number(fixture.orders[0].id);
+    const [order] = await sql`select audit_log_json from public.service_orders where id = ${orderId}`;
+    const [central] = await sql`
+      select count(*)::int as count from public.audit_logs
+      where target_type = 'service_order' and target_id = ${String(orderId)} and action = 'auto_assignment_review'
+    `;
+    const reviewEntries = (Array.isArray(order.audit_log_json) ? order.audit_log_json : []).filter(
+      (entry) => entry?.reviewFingerprint === buildReview(fixture).reviewFingerprint
+    );
+    const applied = responses.reduce(
+      (count, response) => count + (Array.isArray(response.reviews) ? response.reviews.length : 0),
+      0
+    );
+    const duplicateSkips = responses.reduce(
+      (count, response) => count + (response.skipped || []).filter((entry) => entry.reason === "duplicate_review").length,
+      0
+    );
+    return {
+      profile: "concurrent_duplicate_review",
+      ok: applied === 1 && duplicateSkips === 3 && reviewEntries.length === 1 && Number(central.count) === 1,
+      applied,
+      duplicateSkips,
+      orderAuditCount: reviewEntries.length,
+      centralAuditCount: Number(central.count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function addSecondaryTechnician(fixture) {
+  const email = `${fixture.label}-manual@example.local`;
+  const [created] = await sql.begin(async (transaction) => {
+    const [user] = await transaction`
+      insert into public.users (name, email, password_hash, role, status)
+      values ('Phase 3 Manual Technician', ${email}, 'phase3-test-only', 'technician', 'active') returning id
+    `;
+    const [technician] = await transaction`
+      insert into public.technicians (user_id, name, phone, zone, status)
+      values (${user.id}, 'Phase 3 Manual Technician', '0500000002', 'Phase 3', 'available') returning id
+    `;
+    return [{ userId: Number(user.id), technicianId: Number(technician.id) }];
+  });
+  fixture.secondaryUserId = created.userId;
+  fixture.secondaryTechnicianId = created.technicianId;
+}
+
+async function runManualReassignmentBeforeUnassignProfile() {
+  let fixture;
+  let reader;
+  let writer;
+  try {
+    fixture = await createFixture(1, "stale-unassign");
+    await addSecondaryTechnician(fixture);
+    const assignment = buildAssignments(fixture)[0];
+    await sql.begin(async (transaction) => {
+      await transaction`set local role service_role`;
+      await transaction`
+        select public.apply_auto_assignment_batch(
+          ${transaction.json([assignment])}::jsonb, '[]'::jsonb,
+          ${transaction.json({ id: fixture.userId, role: "system" })}::jsonb,
+          ${transaction.json({ requestId: `${fixture.label}:assign` })}::jsonb
+        )
+      `;
+    });
+    reader = await sql.reserve();
+    writer = await sql.reserve();
+    const [snapshot] = await reader`
+      select technician_id, (
+        select value from jsonb_array_elements(audit_log_json) with ordinality as entries(value, ordinal)
+        where value->>'type' = 'assignment' order by ordinal desc limit 1
+      ) as latest_assignment
+      from public.service_orders where id = ${Number(fixture.orders[0].id)}
+    `;
+    const manualEntry = {
+      type: "assignment",
+      actor: "operations_manager",
+      source: "manual",
+      autoAssigned: false,
+      technicianId: fixture.secondaryTechnicianId,
+      technicianName: "Phase 3 Manual Technician",
+      message: "Synthetic concurrent manual reassignment",
+    };
+    await writer`begin`;
+    try {
+      await writer`set local role service_role`;
+      await writer`
+        update public.service_orders set technician_id = ${fixture.secondaryTechnicianId},
+          audit_log_json = audit_log_json || ${writer.json([manualEntry])}::jsonb, updated_at = now()
+        where id = ${Number(fixture.orders[0].id)}
+      `;
+      await writer`commit`;
+    } catch (error) {
+      await writer`rollback`;
+      throw error;
+    }
+    await reader`begin`;
+    let rows;
+    try {
+      await reader`set local role service_role`;
+      rows = await reader`
+        select public.apply_auto_unassignment_batch(
+          ${reader.json([{
+            orderId: Number(fixture.orders[0].id),
+            expectedTechnicianId: Number(snapshot.technician_id),
+            expectedLatestAssignmentEntry: snapshot.latest_assignment,
+            auditEntry: { type: "assignment", source: "manual", autoAssigned: false, technicianId: null },
+          }])}::jsonb,
+          ${reader.json({ id: fixture.userId, role: "operations_manager" })}::jsonb,
+          ${reader.json({ requestId: `${fixture.label}:unassign` })}::jsonb
+        ) as result
+      `;
+      await reader`commit`;
+    } catch (error) {
+      await reader`rollback`;
+      throw error;
+    }
+    const [state] = await sql`select technician_id, audit_log_json from public.service_orders where id = ${Number(fixture.orders[0].id)}`;
+    const response = rows[0]?.result || {};
+    const skipped = (response.skipped || []).filter((entry) => entry.reason === "state_changed_or_not_automatic");
+    return {
+      profile: "manual_reassignment_before_unassign",
+      ok: skipped.length === 1 && Number(state.technician_id) === fixture.secondaryTechnicianId &&
+        state.audit_log_json.at(-1)?.source === "manual",
+      skipped: skipped.length,
+      manualAssignmentPreserved: Number(state.technician_id) === fixture.secondaryTechnicianId,
+    };
+  } finally {
+    reader?.release();
+    writer?.release();
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runAssignmentRollbackProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(2, "transaction-rollback");
+    const assignments = buildAssignments(fixture);
+    assignments[1] = { ...assignments[1], technicianId: Number.MAX_SAFE_INTEGER };
+    let rejected = false;
+    try {
+      await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        await transaction`
+          select public.apply_auto_assignment_batch(
+            ${transaction.json(assignments)}::jsonb, '[]'::jsonb,
+            ${transaction.json({ id: fixture.userId, role: "system" })}::jsonb,
+            ${transaction.json({ requestId: `${fixture.label}:rollback` })}::jsonb
+          )
+        `;
+      });
+    } catch {
+      rejected = true;
+    }
+    const integrity = await verifyFixture(fixture, 0);
+    const [outbox] = await sql`
+      select count(*)::int as count from public.assignment_push_outbox
+      where request_id = ${`${fixture.label}:rollback`}
+    `;
+    return {
+      profile: "assignment_transaction_rollback",
+      ok: rejected && integrity.ok && Number(outbox.count) === 0,
+      rejected,
+      integrity,
+      outboxCount: Number(outbox.count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runConcurrentOutboxClaimProfile() {
+  let fixture;
+  try {
+    fixture = await createFixture(1, "outbox-claim");
+    const response = await callBatchRpc(fixture, `${fixture.label}:assignment`);
+    const outboxId = Number(response.result.assignments?.[0]?.outboxId || 0);
+    const claims = await Promise.all(Array.from({ length: 4 }, async () => {
+      const leaseToken = crypto.randomUUID();
+      const rows = await sql.begin(async (transaction) => {
+        await transaction`set local role service_role`;
+        return transaction`
+          select public.claim_assignment_push_outbox(${outboxId}, ${leaseToken}::uuid, 120) as result
+        `;
+      });
+      return rows[0]?.result || {};
+    }));
+    const [state] = await sql`select attempt_count from public.assignment_push_outbox where id = ${outboxId}`;
+    const claimed = claims.filter((entry) => entry.claimed === true);
+    const leased = claims.filter((entry) => entry.reason === "leased");
+    return {
+      profile: "concurrent_outbox_claim",
+      ok: claimed.length === 1 && leased.length === 3 && Number(state.attempt_count) === 1,
+      claimed: claimed.length,
+      leased: leased.length,
+      attemptCount: Number(state.attempt_count),
+    };
+  } finally {
+    await cleanupFixture(fixture);
+  }
+}
+
+async function runDatabaseContractProfile() {
+  const functionSignatures = [
+    "apply_auto_assignment_batch(jsonb,jsonb,jsonb,jsonb)",
+    "apply_auto_unassignment_batch(jsonb,jsonb,jsonb)",
+    "list_pending_assignment_push_outbox(integer)",
+    "record_assignment_push_enqueued(jsonb)",
+    "claim_assignment_push_outbox(bigint,uuid,integer)",
+    "finish_assignment_push_outbox(bigint,uuid,text,jsonb,text,integer)",
+  ];
+  const [table] = await sql`
+    select c.relrowsecurity,
+      has_table_privilege('anon', 'public.assignment_push_outbox', 'select,insert,update,delete') as anon_privilege,
+      has_table_privilege('authenticated', 'public.assignment_push_outbox', 'select,insert,update,delete') as authenticated_privilege
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = 'assignment_push_outbox'
+  `;
+  const functions = await sql`
+    select p.oid::regprocedure::text as signature, p.prosecdef,
+      exists (
+        select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+        where acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+      ) as public_execute,
+      has_function_privilege('anon', p.oid, 'execute') as anon_execute,
+      has_function_privilege('authenticated', p.oid, 'execute') as authenticated_execute,
+      has_function_privilege('service_role', p.oid, 'execute') as service_execute
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.oid::regprocedure::text = any(${functionSignatures})
+  `;
+  const indexes = await sql`
+    select indexdef from pg_indexes where schemaname = 'public' and tablename = 'assignment_push_outbox'
+  `;
+  const indexText = indexes.map((entry) => entry.indexdef).join("\n");
+  const functionOk = functions.length === functionSignatures.length && functions.every(
+    (entry) => entry.prosecdef === false && entry.public_execute === false && entry.anon_execute === false &&
+      entry.authenticated_execute === false && entry.service_execute === true
+  );
+  return {
+    profile: "database_contract",
+    ok: table?.relrowsecurity === true && table?.anon_privilege === false && table?.authenticated_privilege === false &&
+      functionOk && /\(user_id\)/i.test(indexText) && /\(notification_id\)/i.test(indexText),
+    rlsEnabled: table?.relrowsecurity === true,
+    directClientPrivilegesRevoked: table?.anon_privilege === false && table?.authenticated_privilege === false,
+    functionCount: functions.length,
+    functionsSecure: functionOk,
+    foreignKeysIndexed: /\(user_id\)/i.test(indexText) && /\(notification_id\)/i.test(indexText),
+  };
 }
 
 async function runBatchProfile(size) {
@@ -299,6 +613,11 @@ async function main() {
       results.push(await runBatchProfile(size));
     }
     results.push(await runConcurrencyProfile());
+    results.push(await runDuplicateReviewProfile());
+    results.push(await runManualReassignmentBeforeUnassignProfile());
+    results.push(await runAssignmentRollbackProfile());
+    results.push(await runConcurrentOutboxClaimProfile());
+    results.push(await runDatabaseContractProfile());
     const ok = results.every((result) => result.ok);
     console.log(JSON.stringify({
       ok,

@@ -16,6 +16,7 @@
     "ops:staging-gate:remote": "npm --prefix edge-api run staging:gate:remote",
     "ops:staging-dry-run": "npm --prefix edge-api run staging:dry-run",
     "ops:assignment-gate": "node scripts/assignment-readiness-gate.mjs",
+    "test:assignment-contract": "npm run ops:assignment-gate",
     "ops:performance:check": "node scripts/operations-performance-budget.mjs",
     "ops:preflight": "node scripts/production-preflight.mjs",
     "ops:smoke": "node scripts/production-smoke.mjs",
