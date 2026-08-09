@@ -175,6 +175,60 @@ describe('operations data query controllers', () => {
     expect(controller.getState().error).toBeNull();
   });
 
+  test.each([
+    ['ordinary failure', Object.assign(new Error('old failure'), { code: 'OLD_FAILURE' })],
+    ['429 failure', Object.assign(new Error('old rate limit'), {
+      response: { status: 429, headers: { 'retry-after': '60' } },
+    })],
+  ])('does not publish a retired generation %s', async (label, oldError) => {
+    const pending = deferred();
+    const fetcher = jest.fn()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValueOnce({ orders: [{ id: 'fresh' }] });
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+
+    const oldRequest = controller.load('tasks:a', { generation: 'old' });
+    controller.invalidate('tasks:a');
+    const stateAfterInvalidation = controller.getState();
+    pending.reject(oldError);
+    await expect(oldRequest).rejects.toBe(oldError);
+    await flushMicrotasks();
+
+    expect(controller.getState()).toBe(stateAfterInvalidation);
+    expect(controller.getState()).toMatchObject({
+      data: null,
+      error: null,
+      key: 'tasks:a',
+      loading: true,
+      rateLimitedUntil: 0,
+      updatedAt: 0,
+    });
+    await expect(controller.load('tasks:a', { generation: 'fresh' }, { force: true }))
+      .resolves.toEqual({ orders: [{ id: 'fresh' }] });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  test('publishes an ordinary error from the current generation', async () => {
+    const currentError = new Error('current failure');
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher: jest.fn(async () => { throw currentError; }),
+      staleMs: TASK_STALE_MS,
+    });
+
+    await expect(controller.load('tasks:a', {})).rejects.toBe(currentError);
+    expect(controller.getState()).toMatchObject({
+      error: currentError,
+      key: 'tasks:a',
+      loading: false,
+      rateLimitedUntil: 0,
+    });
+  });
+
   test('uses the configured 5 and 10 minute freshness windows while visible', async () => {
     jest.useFakeTimers();
     let now = Date.parse('2026-08-09T08:00:00.000Z');
@@ -414,6 +468,8 @@ describe('operations data query controllers', () => {
 
     await expect(controller.load('tasks:limited', { id: 'limited' })).rejects.toMatchObject({ response: { status: 429 } });
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(controller.getState().error).toMatchObject({ response: { status: 429 } });
+    expect(controller.getState().rateLimitedUntil).toBe(now + 15_000);
     await expect(controller.load('tasks:limited', { id: 'limited' }, { force: true })).resolves.toBeNull();
     expect(fetcher).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(30_000);

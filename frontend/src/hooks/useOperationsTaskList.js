@@ -180,6 +180,7 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
       (error) => {
         if (active?.key === key && active.entry === entry) {
           active = null;
+          if (!cache.isGenerationCurrent(key, entry.generation)) return;
           publish({
             error: isAbortError(error) ? null : error,
             key,
