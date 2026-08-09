@@ -9,6 +9,75 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("calls the bounded operations analytics RPC with normalized arguments", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      requests.push({ url: new URL(String(input)), init });
+      return new Response(JSON.stringify({
+        totals: { orders: 3, devices: 5, completed: 1, canceled: 0, unassigned: 2, slaRisk: 1 },
+        byStatus: [{ status: "pending", count: 2 }],
+        byDate: [{ date: "2026-08-09", total: 3, actionable: 2, historical: 1, canceled: 0 }],
+        byTechnician: [{ technicianId: 7, technicianName: "Mona", count: 1 }],
+        byArea: [{ area: "Riyadh", count: 3 }],
+        updatedAt: "2026-08-09T04:00:00.000Z",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const analytics = await adapter.operations.getDashboardAnalytics({
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-15",
+      statuses: ["pending"],
+      technicianId: 7,
+      unassigned: false,
+      cityValues: [" Riyadh ", "Riyadh", "Jeddah"],
+      slaRisk: true,
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/operations_dashboard_analytics");
+    assert.equal(requests[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(requests[0].init.body), {
+      p_date_from: "2026-08-09",
+      p_date_to: "2026-08-15",
+      p_statuses: ["pending"],
+      p_technician_id: 7,
+      p_unassigned: false,
+      p_city_values: ["Riyadh", "Jeddah"],
+      p_sla_risk: true,
+    });
+    assert.equal(analytics.totals.devices, 5);
+    assert.deepEqual(analytics.byTechnician, [{ technicianId: 7, technicianName: "Mona", count: 1 }]);
+  });
+
+  it("normalizes an empty analytics RPC response into the stable aggregate shape", async () => {
+    globalThis.fetch = async () => new Response("null", {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const analytics = await adapter.operations.getDashboardAnalytics({
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-09",
+    });
+
+    assert.deepEqual(analytics, {
+      totals: { orders: 0, devices: 0, completed: 0, canceled: 0, unassigned: 0, slaRisk: 0 },
+      byStatus: [],
+      byDate: [],
+      byTechnician: [],
+      byArea: [],
+      updatedAt: null,
+    });
+  });
+
   it("applies an automatic assignment batch in one RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

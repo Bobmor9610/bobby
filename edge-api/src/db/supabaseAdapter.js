@@ -73,6 +73,43 @@ const SERVICE_ORDER_COLUMNS = [
 const TECHNICIAN_COLUMNS =
   "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role";
 
+function emptyOperationsAnalytics() {
+  return {
+    totals: { orders: 0, devices: 0, completed: 0, canceled: 0, unassigned: 0, slaRisk: 0 },
+    byStatus: [],
+    byDate: [],
+    byTechnician: [],
+    byArea: [],
+    updatedAt: null,
+  };
+}
+
+function normalizeOperationsAnalytics(value) {
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object" || Array.isArray(row)) {
+    return emptyOperationsAnalytics();
+  }
+  const totals = row.totals && typeof row.totals === "object" ? row.totals : {};
+  const count = (input) => Math.max(0, Number(input) || 0);
+  const rows = (input, limit = Number.POSITIVE_INFINITY) =>
+    (Array.isArray(input) ? input : []).filter((item) => item && typeof item === "object").slice(0, limit);
+  return {
+    totals: {
+      orders: count(totals.orders),
+      devices: count(totals.devices),
+      completed: count(totals.completed),
+      canceled: count(totals.canceled),
+      unassigned: count(totals.unassigned),
+      slaRisk: count(totals.slaRisk),
+    },
+    byStatus: rows(row.byStatus),
+    byDate: rows(row.byDate),
+    byTechnician: rows(row.byTechnician, 20),
+    byArea: rows(row.byArea, 20),
+    updatedAt: row.updatedAt ? String(row.updatedAt) : null,
+  };
+}
+
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const apiKeys = [
@@ -1198,6 +1235,37 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     operations: {
+      getDashboardAnalytics: async ({
+        dateFrom,
+        dateTo,
+        statuses = [],
+        technicianId = null,
+        unassigned = false,
+        cityValues = [],
+        slaRisk = false,
+      } = {}) => {
+        const normalizedTechnicianId = Number(technicianId);
+        const uniqueStrings = (values) => [...new Set(
+          (Array.isArray(values) ? values : [])
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+        )];
+        const { body } = await request("rpc/operations_dashboard_analytics", {
+          method: "POST",
+          body: {
+            p_date_from: String(dateFrom || "").slice(0, 10),
+            p_date_to: String(dateTo || "").slice(0, 10),
+            p_statuses: uniqueStrings(statuses),
+            p_technician_id: Number.isInteger(normalizedTechnicianId) && normalizedTechnicianId > 0
+              ? normalizedTechnicianId
+              : null,
+            p_unassigned: Boolean(unassigned),
+            p_city_values: uniqueStrings(cityValues),
+            p_sla_risk: Boolean(slaRisk),
+          },
+        });
+        return normalizeOperationsAnalytics(body);
+      },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
         const { body } = await request("rpc/apply_auto_assignment_batch", {
           method: "POST",
