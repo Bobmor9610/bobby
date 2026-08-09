@@ -33,6 +33,29 @@ export function createMemoryQueryCache(maxEntries = 10) {
   const results = new Map();
   const inFlight = new Map();
   const rateLimits = new Map();
+  const generations = new Map();
+
+  const pruneGenerations = (protectedKey) => {
+    while (generations.size > limit) {
+      const removableKey = Array.from(generations.keys()).find((key) => key !== protectedKey && !inFlight.has(key));
+      if (removableKey === undefined) return;
+      results.delete(removableKey);
+      generations.get(removableKey).valid = false;
+      generations.delete(removableKey);
+    }
+  };
+
+  const touchGeneration = (key, generation) => {
+    generations.delete(key);
+    generations.set(key, generation);
+    pruneGenerations(key);
+    return generation;
+  };
+
+  const getGeneration = (key) => {
+    const current = generations.get(key);
+    return touchGeneration(key, current || { valid: true });
+  };
 
   const touch = (key, value) => {
     results.delete(key);
@@ -45,6 +68,7 @@ export function createMemoryQueryCache(maxEntries = 10) {
     },
     delete(key) {
       results.delete(key);
+      pruneGenerations();
     },
     get(key) {
       if (!results.has(key)) return undefined;
@@ -55,18 +79,33 @@ export function createMemoryQueryCache(maxEntries = 10) {
     peek(key) {
       return results.get(key);
     },
-    set(key, value) {
+    set(key, value, generation) {
+      if (generation && !(generation.valid && generations.get(key) === generation)) return false;
       touch(key, value);
       while (results.size > limit) results.delete(results.keys().next().value);
+      pruneGenerations(key);
+      return true;
+    },
+    getGeneration,
+    invalidate(key) {
+      results.delete(key);
+      const previous = generations.get(key);
+      if (previous) previous.valid = false;
+      return touchGeneration(key, { valid: true });
+    },
+    isGenerationCurrent(key, generation) {
+      return Boolean(generation?.valid && generations.get(key) === generation);
     },
     getInFlight(key) {
       return inFlight.get(key);
     },
     setInFlight(key, value) {
       inFlight.set(key, value);
+      pruneGenerations(key);
     },
     deleteInFlight(key, value) {
       if (inFlight.get(key) === value) inFlight.delete(key);
+      pruneGenerations();
     },
     getRateLimitedUntil(key, now) {
       const deadline = Number(rateLimits.get(key) || 0);
@@ -131,7 +170,11 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
       (data) => {
         if (active?.key === key && active.entry === entry) {
           active = null;
-          publish({ data, error: null, key, loading: false, rateLimitedUntil: 0, updatedAt: Number(now()) });
+          if (cache.isGenerationCurrent(key, entry.generation)) {
+            publish({ data, error: null, key, loading: false, rateLimitedUntil: 0, updatedAt: Number(now()) });
+          } else {
+            publish({ error: null, key, loading: false, updatedAt: 0 });
+          }
         }
       },
       (error) => {
@@ -153,7 +196,11 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     const queryKey = String(key);
     const currentTime = Number(now());
     if (active && active.key !== queryKey) releaseActive();
-    if (active?.key === queryKey) return active.entry.promise;
+    const generation = cache.getGeneration(queryKey);
+    if (active?.key === queryKey && cache.isGenerationCurrent(queryKey, active.entry.generation)) {
+      return active.entry.promise;
+    }
+    if (active?.key === queryKey) releaseActive();
     const keyChanged = Boolean(state.key && state.key !== queryKey);
     const changedKeyState = keyChanged ? { data: null, error: null, updatedAt: 0 } : {};
 
@@ -170,13 +217,13 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     }
 
     let entry = cache.getInFlight(queryKey);
-    if (entry?.abortController.signal.aborted) {
+    if (entry && (entry.abortController.signal.aborted || !cache.isGenerationCurrent(queryKey, entry.generation))) {
       cache.deleteInFlight(queryKey, entry);
       entry = null;
     }
     if (!entry) {
       const abortController = new AbortController();
-      entry = { abortController, consumers: new Set(), promise: null };
+      entry = { abortController, consumers: new Set(), generation, promise: null };
       let request;
       try {
         request = fetcher(input, { key: queryKey, signal: abortController.signal });
@@ -185,11 +232,11 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
       }
       entry.promise = Promise.resolve(request)
         .then((data) => {
-          cache.set(queryKey, { data, updatedAt: Number(now()) });
+          cache.set(queryKey, { data, updatedAt: Number(now()) }, entry.generation);
           return data;
         })
         .catch((error) => {
-          if (Number(error?.response?.status || 0) === 429) {
+          if (cache.isGenerationCurrent(queryKey, entry.generation) && Number(error?.response?.status || 0) === 429) {
             const deadline = parseRetryAfter(readHeader(error?.response?.headers, 'retry-after'), Number(now()));
             if (deadline > Number(now())) cache.setRateLimitedUntil(queryKey, deadline);
           }
@@ -213,7 +260,7 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     },
     getState: () => state,
     invalidate(key = state.key) {
-      if (key) cache.delete(String(key));
+      if (key) cache.invalidate(String(key));
       if (String(key) === state.key) publish({ updatedAt: 0 });
     },
     load,

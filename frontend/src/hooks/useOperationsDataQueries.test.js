@@ -272,6 +272,98 @@ describe('operations data query controllers', () => {
     expect(controller.invalidate).toHaveBeenCalledTimes(2);
   });
 
+  test('keeps a hidden invalidation stale when the pre-invalidation request completes', async () => {
+    jest.useFakeTimers();
+    const requests = [];
+    const fetcher = jest.fn((input, { signal }) => {
+      const pending = deferred();
+      requests.push({ ...pending, input, signal });
+      return pending.promise;
+    });
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const query = { input: { version: 'current' }, key: 'tasks:a' };
+    const oldRequest = controller.load(query.key, { version: 'old' });
+    const cleanup = attachOperationsQueryLifecycle({
+      controller,
+      documentObject: document,
+      getQuery: () => query,
+      staleMs: TASK_STALE_MS,
+      windowObject: window,
+    });
+
+    window.dispatchEvent(new Event('operations-updated'));
+    jest.advanceTimersByTime(600);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    requests[0].resolve({ orders: [{ id: 'old' }] });
+    await oldRequest;
+    await flushMicrotasks();
+    expect(controller.getState()).toMatchObject({ data: null, updatedAt: 0 });
+
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(requests[1].input).toEqual({ version: 'current' });
+    requests[1].resolve({ orders: [{ id: 'fresh' }] });
+    await flushMicrotasks();
+    expect(controller.getState().data).toEqual({ orders: [{ id: 'fresh' }] });
+
+    cleanup();
+  });
+
+  test('visible invalidation replaces a pending generation and old finally preserves the new entry', async () => {
+    jest.useFakeTimers();
+    const requests = [];
+    const fetcher = jest.fn((input, { signal }) => {
+      const pending = deferred();
+      requests.push({ ...pending, input, signal });
+      return pending.promise;
+    });
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const query = { input: { version: 'fresh' }, key: 'tasks:a' };
+    const oldRequest = controller.load(query.key, { version: 'old' });
+    const cleanup = attachOperationsQueryLifecycle({
+      controller,
+      documentObject: document,
+      getQuery: () => query,
+      staleMs: TASK_STALE_MS,
+      windowObject: window,
+    });
+
+    window.dispatchEvent(new Event('operations-updated'));
+    jest.advanceTimersByTime(600);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].input).toEqual({ version: 'fresh' });
+
+    requests[0].resolve({ orders: [{ id: 'old' }] });
+    await oldRequest;
+    await flushMicrotasks();
+    const freshRequest = controller.load(query.key, query.input, { force: true });
+    const sameFreshRequest = controller.load(query.key, query.input, { force: true });
+    expect(sameFreshRequest).toBe(freshRequest);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    requests[1].resolve({ orders: [{ id: 'fresh' }] });
+    await freshRequest;
+    expect(controller.getState()).toMatchObject({
+      data: { orders: [{ id: 'fresh' }] },
+      key: 'tasks:a',
+    });
+
+    cleanup();
+  });
+
   test.each([
     ['analytics', createOperationsAnalyticsController],
     ['reference data', createOperationsReferenceController],
@@ -348,5 +440,24 @@ describe('operations data query controllers', () => {
     expect(cache.get('tasks:1')).toBeUndefined();
     expect(cache.get('tasks:2').data.orders).toEqual([{ id: 2 }]);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  test('generation tracking preserves the ten-key task LRU behavior', async () => {
+    const fetcher = jest.fn(async (input) => ({ orders: [{ id: input.id }] }));
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(TASK_CACHE_MAX_KEYS),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+    for (let id = 1; id <= 11; id += 1) {
+      await controller.load(`tasks:${id}`, { id });
+    }
+    expect(fetcher).toHaveBeenCalledTimes(11);
+
+    await controller.load('tasks:11', { id: 11 });
+    expect(fetcher).toHaveBeenCalledTimes(11);
+
+    await controller.load('tasks:1', { id: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(12);
   });
 });
