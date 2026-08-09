@@ -14,7 +14,7 @@ const loadProductionHelper = () => fs
   .replaceAll('export const createPdfExportRoot', 'window.createPdfExportRoot')
   .replaceAll('export const preparePdfClone', 'window.preparePdfClone');
 
-test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export roots', async () => {
+test('html2pdf capture preserves Arabic RTL and English LTR direction and ink alignment', async () => {
   assert.ok(fs.existsSync(helperPath), `Missing production helper: ${helperPath}`);
   assert.ok(fs.existsSync(html2pdfBundlePath), `Missing installed html2pdf bundle: ${html2pdfBundlePath}`);
 
@@ -26,12 +26,21 @@ test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export
     await page.addScriptTag({ path: html2pdfBundlePath });
 
     for (const sample of [
-      { direction: 'rtl', text: 'تقرير متابعة الطلبات العربية' },
-      { direction: 'ltr', text: 'English order monitoring report' },
+      { direction: 'rtl', text: 'اتجاه' },
+      { direction: 'ltr', text: 'DIRECTION' },
     ]) {
       const result = await page.evaluate(async ({ direction, text }) => {
-        const root = window.createPdfExportRoot({ direction, fontFamily: 'Arial, sans-serif', minimumHeight: 240 });
-        root.innerHTML = `<h1>${text}</h1><p>${text}</p>`;
+        let captureDirection = null;
+        const root = window.createPdfExportRoot({
+          direction,
+          fontFamily: 'Arial, sans-serif',
+          minimumHeight: 240,
+        });
+        root.innerHTML = [
+          '<div style="box-sizing:border-box;width:auto;margin-right:320px;',
+          'font-size:42px;font-weight:700;line-height:1.2;text-align:start;',
+          `color:#000;background:#fff">${text}</div>`,
+        ].join('');
         document.body.appendChild(root);
 
         try {
@@ -41,7 +50,15 @@ test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export
               html2canvas: {
                 backgroundColor: '#ffffff',
                 logging: false,
-                onclone: window.preparePdfClone,
+                onclone: (clonedDocument) => {
+                  window.preparePdfClone(clonedDocument);
+                  const captureRoot = clonedDocument.querySelector(
+                    '.html2pdf__container [data-pdf-export="true"]'
+                  );
+                  captureDirection = captureRoot
+                    ? clonedDocument.defaultView.getComputedStyle(captureRoot).direction
+                    : null;
+                },
                 scale: 1,
                 windowWidth: 1120,
               },
@@ -51,11 +68,22 @@ test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export
           await worker.toCanvas();
           const canvas = await worker.get('canvas');
           const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-          let hasNonWhitePixel = false;
-          for (let index = 0; index < pixels.length; index += 4) {
-            if (pixels[index] < 245 || pixels[index + 1] < 245 || pixels[index + 2] < 245) {
-              hasNonWhitePixel = true;
-              break;
+          let darkPixelCount = 0;
+          let inkMinX = canvas.width;
+          let inkMaxX = -1;
+          for (let y = 0; y < canvas.height; y += 1) {
+            for (let x = 0; x < canvas.width; x += 1) {
+              const index = (y * canvas.width + x) * 4;
+              if (
+                pixels[index + 3] > 0
+                && pixels[index] < 160
+                && pixels[index + 1] < 160
+                && pixels[index + 2] < 160
+              ) {
+                darkPixelCount += 1;
+                inkMinX = Math.min(inkMinX, x);
+                inkMaxX = Math.max(inkMaxX, x);
+              }
             }
           }
           await worker.toPdf();
@@ -63,7 +91,10 @@ test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export
           return {
             canvasHeight: canvas.height,
             canvasWidth: canvas.width,
-            hasNonWhitePixel,
+            captureDirection,
+            darkPixelCount,
+            inkMinX,
+            inkMaxX,
             pdfHeader: Array.from(new Uint8Array(pdf.slice(0, 5))),
           };
         } finally {
@@ -73,8 +104,31 @@ test('html2pdf toCanvas has raster content for Arabic RTL and English LTR export
 
       assert.ok(result.canvasWidth > 0, `${sample.direction}: canvas width must be non-zero`);
       assert.ok(result.canvasHeight > 0, `${sample.direction}: canvas height must be non-zero`);
-      assert.equal(result.hasNonWhitePixel, true, `${sample.direction}: canvas must contain report ink`);
-      assert.deepEqual(result.pdfHeader, [37, 80, 68, 70, 45], `${sample.direction}: generated artifact must be a PDF`);
+      assert.ok(
+        result.darkPixelCount > 50,
+        `${sample.direction}: canvas must contain enough report ink ${JSON.stringify(result)}`
+      );
+      if (sample.direction === 'rtl') {
+        assert.ok(
+          result.inkMinX > result.canvasWidth * 0.55,
+          'rtl: ink must occupy the right side of the canvas'
+        );
+      } else {
+        assert.ok(
+          result.inkMaxX < result.canvasWidth * 0.45,
+          'ltr: ink must occupy the left side of the canvas'
+        );
+      }
+      assert.equal(
+        result.captureDirection,
+        sample.direction,
+        `${sample.direction}: captured root direction must be preserved`
+      );
+      assert.deepEqual(
+        result.pdfHeader,
+        [37, 80, 68, 70, 45],
+        `${sample.direction}: generated artifact must have a PDF signature`
+      );
     }
   } finally {
     await browser.close();
