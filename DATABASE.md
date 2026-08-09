@@ -34,6 +34,10 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
+The operations task-list read is a bounded raw-row contract: its default page size is 40 and its maximum is 100. Ordinary browsing does not request an exact PostgREST count and returns `total = null`; callers that genuinely render an exact total must opt in with `includeTotal=true`. Continuation uses the primary sort value plus immutable `id` in the same direction. Effective task-date pagination is an operations-only opt-in that merges three mutually exclusive, fixed `pageSize + 1` reads (`scheduled_date`, then `preferred_date`, then `created_at`); generic service-order consumers remain on the single-column read path.
+
+Server filters are composed rather than overwritten: date, search, SLA-risk, region/city, technician/unassigned, authorization, and cursor predicates all remain conjunctive. Region keys expand to the configured city aliases before persistence. Search is bounded to 2–80 characters and only checks order references, phones, and customer names using exact/prefix-compatible predicates; leading-wildcard customer substring search is disabled until a representative Staging query plan proves it safe. Do not add an index for this path without measured `EXPLAIN` evidence.
+
 ### Import and provider integration
 
 - `import_jobs`, `import_job_chunks`, `import_previews`.

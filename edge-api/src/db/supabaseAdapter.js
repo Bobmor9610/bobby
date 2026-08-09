@@ -813,7 +813,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
     return {
       results: pageRows.map((row) => mergeTechnician(withServiceOrderCursorValue(row, sort), techniciansById)),
-      total,
+      total: includeTotal ? total : null,
       hasMore: cursor
         ? pageWindow.length > pageSize
         : includeTotal
@@ -958,6 +958,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   }
 
   function applySupabaseServiceOrderFilters(params, filters = {}) {
+    const booleanExpressions = [];
     if (filters.status) {
       const statuses = String(filters.status)
         .split(",")
@@ -968,8 +969,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         params.status = `in.(${statuses.join(",")})`;
       }
     }
-    if (filters.city) {
-      const cityValues = getSupabaseCityFilterValues(filters.city);
+    if (filters.city || (Array.isArray(filters.cityValues) && filters.cityValues.length)) {
+      const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
+        ? uniqueStringValues(filters.cityValues)
+        : getSupabaseCityFilterValues(filters.city);
       if (cityValues.length > 1) {
         params.city = `in.(${cityValues.map(formatPostgrestInValue).join(",")})`;
       } else if (cityValues.length === 1) {
@@ -985,9 +988,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     if (technicianIds.length) {
       params.technician_id = `in.(${technicianIds.join(",")})`;
     } else if (filters.technicianId) {
-      const technicianId = Number(filters.technicianId);
-      if (Number.isInteger(technicianId) && technicianId > 0) {
-        params.technician_id = `eq.${String(technicianId)}`;
+      if (filters.technicianId === "unassigned") {
+        params.technician_id = "is.null";
+      } else {
+        const technicianId = Number(filters.technicianId);
+        if (Number.isInteger(technicianId) && technicianId > 0) {
+          params.technician_id = `eq.${String(technicianId)}`;
+        }
       }
     }
     if (filters.search) {
@@ -997,8 +1004,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         .replace(/\s+/g, " ")
         .slice(0, 80);
       if (search) {
-        const pattern = `*${search.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}*`;
-        params.or = [
+        const pattern = formatPostgrestFilterValue(`${search}*`);
+        booleanExpressions.push(`or(${[
           `request_number.ilike.${pattern}`,
           `external_order_id.ilike.${pattern}`,
           `external_work_order_id.ilike.${pattern}`,
@@ -1006,18 +1013,24 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           `secondary_phone.ilike.${pattern}`,
           `whatsapp_phone.ilike.${pattern}`,
           `customer_name.ilike.${pattern}`,
-        ].join(",");
-        params.or = `(${params.or})`;
+        ].join(",")})`);
       }
     }
-    applySupabaseServiceOrderDateFilter(params, filters);
+    const dateExpression = buildSupabaseServiceOrderDateExpression(filters);
+    if (dateExpression) booleanExpressions.push(dateExpression);
+    if (filters.slaRisk) {
+      booleanExpressions.push("or(status.in.(delayed,suspended),notes.ilike.*completed exceed sla:*yes*)");
+    }
+    for (const expression of booleanExpressions) {
+      appendPostgrestBooleanExpression(params, expression);
+    }
   }
 
-  function applySupabaseServiceOrderDateFilter(params, filters = {}) {
+  function buildSupabaseServiceOrderDateExpression(filters = {}) {
     const dateFrom = filters.dateFrom ? String(filters.dateFrom).slice(0, 10) : "";
     const dateTo = filters.dateTo ? String(filters.dateTo).slice(0, 10) : "";
     if (!dateFrom && !dateTo) {
-      return;
+      return "";
     }
 
     const dateComparisons = (column) => [
@@ -1034,7 +1047,32 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       `and(scheduled_date.is.null,${dateComparisons("preferred_date")})`,
       `and(scheduled_date.is.null,preferred_date.is.null,${createdAtComparisons})`,
     ].filter((item) => !item.includes("and()"));
-    params.or = `(${conditions.join(",")})`;
+    return `or(${conditions.join(",")})`;
+  }
+
+  function appendPostgrestBooleanExpression(params, expression) {
+    const normalized = String(expression || "").trim();
+    if (!normalized) return;
+
+    if (params.or) {
+      const existingOr = `or${params.or}`;
+      delete params.or;
+      const existingAnd = String(params.and || "").replace(/^\(|\)$/g, "");
+      params.and = `(${[existingAnd, existingOr, normalized].filter(Boolean).join(",")})`;
+      return;
+    }
+
+    if (params.and) {
+      const existingAnd = String(params.and).replace(/^\(|\)$/g, "");
+      params.and = `(${[existingAnd, normalized].filter(Boolean).join(",")})`;
+      return;
+    }
+
+    if (normalized.startsWith("or(")) {
+      params.or = `(${normalized.slice(3, -1)})`;
+      return;
+    }
+    params.and = `(${normalized})`;
   }
 
   async function applySupabaseServiceOrderUserFilter(params, user = {}) {
@@ -1104,12 +1142,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
     const value = formatPostgrestFilterValue(cursor.value);
     const cursorExpression = `or(${column}.${operator}.${value},and(${column}.eq.${value},id.${operator}.${Number(cursor.id)}))`;
-    if (params.or) {
-      params.and = `(or${params.or},${cursorExpression})`;
-      delete params.or;
-      return;
-    }
-    params.or = `(${cursorExpression.slice(3, -1)})`;
+    appendPostgrestBooleanExpression(params, cursorExpression);
   }
 
   function applySupabaseEffectiveTaskDateCursor(params, cursor, column, direction) {
@@ -1138,16 +1171,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   }
 
   function appendPostgrestCursorExpression(params, expression) {
-    if (params.or) {
-      params.and = `(or${params.or},${expression})`;
-      delete params.or;
-      return;
-    }
-    if (expression.startsWith("or(")) {
-      params.or = `(${expression.slice(3, -1)})`;
-      return;
-    }
-    params.and = `(${expression})`;
+    appendPostgrestBooleanExpression(params, expression);
   }
 
   function parseSupabaseContentRangeTotal(headers, fallback = 0) {
@@ -1844,6 +1868,14 @@ function normalizeIds(values = []) {
   );
 }
 
+function uniqueStringValues(values = []) {
+  return Array.from(new Set(
+    (Array.isArray(values) ? values : [])
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  ));
+}
+
 function filterNotificationRows(rows = [], role = "", sinceId = 0) {
   const roleText = String(role || "");
   const minId = Number(sinceId || 0);
@@ -1864,14 +1896,24 @@ function filterServiceOrders(rows = [], filters = {}) {
         return false;
       }
     }
-    if (filters.city && normalizeSupabaseCityKey(row.city) !== normalizeSupabaseCityKey(filters.city)) {
-      return false;
+    const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
+      ? filters.cityValues
+      : filters.city
+        ? [filters.city]
+        : [];
+    if (cityValues.length) {
+      const acceptedCityKeys = new Set(cityValues.map(normalizeSupabaseCityKey));
+      if (!acceptedCityKeys.has(normalizeSupabaseCityKey(row.city))) return false;
     }
     if (filters.source && String(row.source || "").toLowerCase() !== String(filters.source).toLowerCase()) {
       return false;
     }
-    if (filters.technicianId && Number(row.technician_id || 0) !== Number(filters.technicianId)) {
-      return false;
+    if (filters.technicianId) {
+      if (filters.technicianId === "unassigned") {
+        if (row.technician_id !== null && row.technician_id !== undefined && row.technician_id !== "") return false;
+      } else if (Number(row.technician_id || 0) !== Number(filters.technicianId)) {
+        return false;
+      }
     }
     const taskDate = getServiceOrderTaskDate(row);
     if (filters.dateFrom && taskDate < String(filters.dateFrom).slice(0, 10)) {
@@ -1882,7 +1924,7 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();
-      const haystack = [
+      const values = [
         row.request_number,
         row.external_order_id,
         row.external_work_order_id,
@@ -1891,11 +1933,15 @@ function filterServiceOrders(rows = [], filters = {}) {
         row.whatsapp_phone,
         row.customer_name,
       ]
-        .map((value) => String(value || "").toLowerCase())
-        .join(" ");
-      if (!haystack.includes(needle)) {
+        .map((value) => String(value || "").toLowerCase());
+      if (!values.some((value) => value.startsWith(needle))) {
         return false;
       }
+    }
+    if (filters.slaRisk) {
+      const status = String(row.status || "").toLowerCase();
+      const notes = String(row.notes || "").toLowerCase();
+      if (!['delayed', 'suspended'].includes(status) && !notes.includes('completed exceed sla: yes')) return false;
     }
     return true;
   });

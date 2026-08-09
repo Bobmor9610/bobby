@@ -663,6 +663,8 @@ describe("Supabase adapter", () => {
         assert.match(search, /customer_name\.ilike/);
         assert.doesNotMatch(search, /notes\.ilike/);
         assert.doesNotMatch(search, /city\.ilike/);
+        assert.doesNotMatch(search, /\.ilike\.\*/);
+        assert.match(search, /request_number\.ilike\."Alya\.v2\*"/);
         return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.pathname.endsWith("/technicians")) {
@@ -676,12 +678,102 @@ describe("Supabase adapter", () => {
     });
 
     await adapter.operations.listServiceOrderRowsForApi({
-      filters: { search: "Alya" },
+      filters: { search: "Alya.v2" },
       sort: { by: "id", direction: "desc" },
       pagination: { pageSize: 40, offset: 0 },
       includeTotal: false,
       user: { role: "operations_manager" },
     });
+  });
+
+  it("preserves region, unassigned, date, search, SLA, and cursor filters together", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+      serviceOrderRequests.push(url);
+      return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: {
+        city: "east",
+        cityValues: ["Dammam", "الدمام", "Khobar", "الخبر"],
+        technicianId: "unassigned",
+        dateFrom: "2026-08-09",
+        dateTo: "2026-08-10",
+        search: "SO-42",
+        slaRisk: true,
+      },
+      sort: { by: "customerName", direction: "asc" },
+      cursor: { sortBy: "customerName", direction: "asc", value: "Mona", id: 9 },
+      pagination: { pageSize: 40, offset: 0 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+
+    assert.equal(page.total, null);
+    assert.equal(serviceOrderRequests.length, 1);
+    const url = serviceOrderRequests[0];
+    assert.equal(url.searchParams.get("technician_id"), "is.null");
+    assert.match(url.searchParams.get("city") || "", /^in\.\(/);
+    const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
+    assert.match(booleanFilters, /request_number\.ilike\."SO-42\*"/);
+    assert.match(booleanFilters, /scheduled_date\.gte\.2026-08-09/);
+    assert.match(booleanFilters, /status\.in\.\(delayed,suspended\)/);
+    assert.match(booleanFilters, /customer_name\.gt/);
+  });
+
+  it("applies the bounded filters in the compatibility fallback", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify({ message: "relation service_orders does not exist" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/orders")) {
+        return new Response(JSON.stringify([
+          { id: 1, order_number: "SO-42-ONE", customer_name: "Mona", customer_phone: "0500000000", city: "Dammam", notes: "", order_status: { code: "pending" } },
+          { id: 2, order_number: "X-SO-42", customer_name: "Alya", customer_phone: "0511111111", city: "Dammam", notes: "", order_status: { code: "pending" } },
+          { id: 3, order_number: "SO-42-TWO", customer_name: "Sara", customer_phone: "0522222222", city: "Khobar", notes: "Completed exceed SLA: yes", order_status: { code: "suspended" } },
+        ]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: {
+        cityValues: ["Dammam", "Khobar"],
+        technicianId: "unassigned",
+        search: "SO-42",
+        slaRisk: true,
+      },
+      sort: { by: "id", direction: "asc" },
+      pagination: { pageSize: 40, offset: 0 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+
+    assert.deepEqual(page.results.map((row) => row.id), [3]);
+    assert.equal(page.total, null);
   });
 
   it("reads dashboard summary through the summary RPC", async () => {

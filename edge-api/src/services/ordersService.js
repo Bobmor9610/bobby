@@ -79,8 +79,11 @@ export function createServiceOrdersService(deps = {}) {
 
     const db = getDatabase(env);
     if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
+      const persistenceFilters = filters.city
+        ? { ...filters, cityValues: resolveServiceOrderCityFilter(filters.city).cities }
+        : filters;
       const { results, total, hasMore } = await db.operations.listServiceOrderRowsForApi({
-        filters,
+        filters: persistenceFilters,
         sort,
         cursor,
         pagination,
@@ -97,7 +100,7 @@ export function createServiceOrdersService(deps = {}) {
       const items = rawRows.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
       );
-      const reportedTotal = includeTotal ? Number(total || 0) : pagination.offset + items.length + (hasMore ? 1 : 0);
+      const reportedTotal = includeTotal ? Number(total || 0) : null;
       const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(reportedTotal / pagination.pageSize) : null;
       const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
@@ -174,7 +177,7 @@ export function createServiceOrdersService(deps = {}) {
     const items = rawRows.map((row) =>
       mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
     );
-    const reportedTotal = includeTotal ? total : pagination.offset + items.length + (hasMore ? 1 : 0);
+    const reportedTotal = includeTotal ? total : null;
     const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(total / pagination.pageSize) : null;
     const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
@@ -4224,7 +4227,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (filters.search) {
-      const searchValue = `%${filters.search.replace(/[%_]/g, "\\$&")}%`;
+      const searchValue = `${filters.search.replace(/[%_]/g, "\\$&")}%`;
       clauses.push(
         `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.secondary_phone LIKE ? ESCAPE '\\' OR o.whatsapp_phone LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\')`
       );
@@ -4232,11 +4235,21 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (filters.technicianId) {
-      const technicianId = Number(filters.technicianId);
-      if (Number.isInteger(technicianId) && technicianId > 0) {
-        clauses.push("o.technician_id = ?");
-        bindings.push(technicianId);
+      if (filters.technicianId === "unassigned") {
+        clauses.push("o.technician_id IS NULL");
+      } else {
+        const technicianId = Number(filters.technicianId);
+        if (Number.isInteger(technicianId) && technicianId > 0) {
+          clauses.push("o.technician_id = ?");
+          bindings.push(technicianId);
+        }
       }
+    }
+
+    if (filters.slaRisk) {
+      clauses.push(
+        "(o.status IN ('delayed', 'suspended') OR LOWER(COALESCE(o.notes, '')) LIKE '%completed exceed sla:%yes%')"
+      );
     }
 
     if (user.role === "technician") {

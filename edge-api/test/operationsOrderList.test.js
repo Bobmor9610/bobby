@@ -23,6 +23,73 @@ function createService(overrides = {}) {
 }
 
 describe("operations order list", () => {
+  it("keeps count-free totals null and expands region filters before Supabase", async () => {
+    let received;
+    const database = {
+      provider: "supabase",
+      operations: {
+        listServiceOrderRowsForApi: async (options) => {
+          received = options;
+          return { results: [], total: null, hasMore: false };
+        },
+      },
+    };
+    const coverage = new Map([
+      ["east", { key: "east", type: "region" }],
+      ["dammam", { key: "dammam", type: "city", ar: "الدمام", en: "Dammam", aliases: ["dammam"] }],
+      ["khobar", { key: "khobar", type: "city", ar: "الخبر", en: "Khobar", aliases: ["khobar"] }],
+    ]);
+    const service = createService({
+      getDatabase: () => database,
+      getTechnicianCoverageByKey: (value) => coverage.get(String(value || "").toLowerCase()) || null,
+      technicianCoverageRegionMembers: { east: ["dammam", "khobar"] },
+    });
+    const url = new URL("https://api.example.test/api/operations/orders?city=east&includeTotal=false");
+
+    const response = await service.listServiceOrders(new Request(url), url, {});
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.total, null);
+    assert.equal(response.data.totalPages, null);
+    assert.equal(response.data.totalExact, false);
+    assert.deepEqual(received.filters.cityValues, ["الدمام", "Dammam", "dammam", "الخبر", "Khobar", "khobar"]);
+  });
+
+  it("applies unassigned SLA and prefix-only search filters in D1", async () => {
+    const statements = [];
+    const database = {
+      prepare(sql) {
+        const statement = { sql, bindings: [] };
+        statements.push(statement);
+        return {
+          bind(...bindings) {
+            statement.bindings = bindings;
+            return {
+              first: async () => null,
+              all: async () => ({ results: [] }),
+            };
+          },
+        };
+      },
+    };
+    const service = createService();
+    const url = new URL(
+      "https://api.example.test/api/operations/orders?technicianId=unassigned&slaRisk=true&search=SO-42&includeTotal=false"
+    );
+
+    const response = await service.listServiceOrders(new Request(url), url, { DB: database });
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.total, null);
+    const rows = statements.find(({ sql }) => /SELECT\s+o\.id,/i.test(sql));
+    assert.match(rows.sql, /o\.technician_id IS NULL/);
+    assert.match(rows.sql, /o\.status IN \('delayed', 'suspended'\)/);
+    assert.match(rows.sql, /LOWER\(COALESCE\(o\.notes, ''\)\) LIKE/);
+    assert.match(rows.sql, /o\.request_number LIKE \? ESCAPE/);
+    assert.deepEqual(rows.bindings.slice(0, 7), Array(7).fill("SO-42%"));
+    assert.doesNotMatch(rows.bindings.join(" "), /%SO-42%/);
+  });
+
   it("passes the validated cursor into the Supabase adapter", async () => {
     const cursor = { sortBy: "customerName", direction: "asc", value: "Alya", id: 42 };
     let received;
