@@ -107,6 +107,7 @@ import {
   enqueueAssignmentPushNotifications,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
+import { createOperationsReadService } from "./operationsReadService.js";
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -299,6 +300,9 @@ function createRouteHandlerDependencies() {
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     listServiceOrders,
+    getOperationsAnalytics,
+    getOperationsReferenceData,
+    getOperationsOrderById,
     getOperationsSummary,
     getServiceTimeStandards,
     updateServiceTimeStandards,
@@ -4947,6 +4951,19 @@ const {
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
   });
+
+const {
+  getOperationsAnalytics,
+  getOperationsReferenceData,
+  getOperationsOrderById,
+} = createOperationsReadService({
+  json,
+  requireRoles,
+  getDatabase,
+  readTechnicians,
+  readInternalAreaClusters,
+  readServiceOrderById,
+});
 
 const {
   getTechnicianZamilWorkOrder,

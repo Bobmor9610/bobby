@@ -65,6 +65,37 @@ describe("route handlers", () => {
     assert.equal(await handlers.providerSyncOrders({ request, env }), "provider-sync-response");
   });
 
+  it("forwards focused operations read routes to their dependencies", async () => {
+    const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
+    const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
+    const orderRequest = new Request("https://api.example.test/api/operations/orders/42");
+    const analyticsUrl = new URL(analyticsRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getOperationsAnalytics: async (request, url, nextEnv) => {
+        assert.equal(request, analyticsRequest);
+        assert.equal(url, analyticsUrl);
+        assert.equal(nextEnv, env);
+        return "analytics-response";
+      },
+      getOperationsReferenceData: async (request, nextEnv) => {
+        assert.equal(request, referenceRequest);
+        assert.equal(nextEnv, env);
+        return "reference-response";
+      },
+      getOperationsOrderById: async (request, id, nextEnv) => {
+        assert.equal(request, orderRequest);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "order-response";
+      },
+    });
+
+    assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
+    assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
+    assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "42", env }), "order-response");
+  });
+
   it("forwards service order photo view requests to the photo dependency", async () => {
     const request = new Request("https://api.example.test/api/operations/order-photos/photo-12/view");
     const env = { name: "env" };

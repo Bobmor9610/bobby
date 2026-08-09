@@ -64,8 +64,11 @@ Successful authentication returns the active user and assigned workspace roles. 
 ## Operations
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
+- Aggregate analytics: `GET /api/operations/analytics?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD` (optional `status`, `technicianId`, `city`, and `slaRisk` filters)
+- Filter references: `GET /api/operations/reference-data`
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
+- Single order: `GET /api/operations/orders/:id`
 - Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
 - Status and lifecycle: `/status`, `/close-request`, `/close-otp`, `/close-approve`, `/cancel`
 - Assignment: `/auto-assign`, `/auto-unassign`, `/assignment-review`, `/rematch-excel-codes`
@@ -75,6 +78,8 @@ Successful authentication returns the active user and assigned workspace roles. 
 - Internal messages and WhatsApp chat: `/api/operations/orders/:id/messages` and `/whatsapp-chat`
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
+
+The focused analytics, reference-data, and single-order reads require an `admin` or `operations_manager` session. Analytics ranges are inclusive and limited to 31 calendar days; unknown filters are rejected. Analytics returns aggregate totals and bounded distributions only, never raw order rows. Reference data contains filter-only technician and area fields, while the single-order route returns the canonical `{ order }` representation or `404`.
 
 ## Imports and Provider Synchronization
 
