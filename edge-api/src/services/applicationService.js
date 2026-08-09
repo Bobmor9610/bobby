@@ -6848,28 +6848,32 @@ async function rematchExcelTechnicianCodes(request, env) {
   }
 
   const body = await readJson(request);
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 7)).slice(0, 10);
   const technicians = await readTechnicians(env);
   const technicianCodeLookup = buildMappedTechnicianExcelCodeLookup(technicians);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, customer_name, city, district, notes, audit_log_json, status, technician_id
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
+  const candidatePage = await readAutoAssignmentCandidatePage(env.DB, {
+    taskDateSql,
+    dateFrom,
+    dateTo,
+    afterOrderId,
+  });
+  const orders = candidatePage.items;
 
-  let acceptedCount = 0;
   let reviewCount = 0;
   let skippedCount = 0;
   const skippedOrders = [];
+  const pendingAssignments = [];
+  const plannedAssignmentsByOrderId = new Map();
 
-  for (const order of results || []) {
+  for (const order of orders) {
     const classified = classifyOrderAssignmentReview(order, technicianCodeLookup);
     const target = resolveExcelReviewAcceptTarget(order, technicianCodeLookup, classified);
 
@@ -6902,60 +6906,56 @@ async function rematchExcelTechnicianCodes(request, env) {
       excelTechnicianCode: target.excelTechnicianCode,
     };
     const assignmentAuditEntry = buildImportedAssignmentAuditEntry(normalized, technician, "excel_code", null);
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-
-    const updateResult = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    const changedRows = Number(updateResult?.meta?.changes || updateResult?.changes || 0);
-    if (changedRows <= 0) {
-      skippedCount += 1;
-      skippedOrders.push({
-        id: Number(order.id),
-        requestNumber: order.request_number || String(order.id),
-        reason: "already_assigned_or_changed",
-        excelTechnicianCode: target.excelTechnicianCode || "",
-      });
-      continue;
-    }
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor,
-      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
-      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
-    });
-
     const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم قبول مطابقة الإكسل وإسناد مهمة لك",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
-
-    acceptedCount += 1;
+    const mutation = {
+      orderId: Number(order.id),
+      requestNumber: String(order.request_number || order.id),
+      technicianId: Number(technician.id),
+      technicianName: String(technician.name || ""),
+      source: "excel_code",
+      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
+      auditEntry: assignmentAuditEntry,
+      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
+      notification: technicianUserId > 0
+        ? {
+            userId: technicianUserId,
+            title: "تم قبول مطابقة الإكسل وإسناد مهمة لك",
+            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`,
+            kind: "assignment",
+            targetRole: "technician",
+          }
+        : null,
+    };
+    pendingAssignments.push(mutation);
+    plannedAssignmentsByOrderId.set(Number(order.id), mutation);
   }
+
+  const database = getDatabase(env);
+  let batchResult = { assignments: [], skipped: [], pushDispatchStatus: "complete", pushQueuedCount: 0, pushPendingCount: 0 };
+  if (pendingAssignments.length) {
+    try {
+      batchResult = await applyAutoAssignmentMutationPage(env, {
+        assignments: pendingAssignments,
+        reviews: [],
+        actor,
+        requestContext: buildAssignmentRequestContext(request),
+      }, database);
+    } catch (error) {
+      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+        return json({ message: error.message, code: error.code, ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: "excel_code" }) }, 503, request, env);
+      }
+      throw error;
+    }
+  }
+  const appliedAssignments = batchResult.assignments;
+  const rpcSkipped = Array.isArray(batchResult.skipped) ? batchResult.skipped : [];
+  skippedCount += rpcSkipped.length;
+  for (const item of rpcSkipped) {
+    if (skippedOrders.length >= 25) break;
+    skippedOrders.push({ id: Number(item?.orderId || 0) || null, reason: String(item?.reason || "state_changed"), requestNumber: String(orders.find((order) => Number(order.id) === Number(item?.orderId))?.request_number || item?.orderId || "") });
+  }
+  const acceptedCount = appliedAssignments.filter((item) => plannedAssignmentsByOrderId.has(Number(item?.orderId))).length;
 
   return json(
     {
@@ -6966,7 +6966,15 @@ async function rematchExcelTechnicianCodes(request, env) {
       reviewCount,
       skippedCount,
       skippedOrders,
-      scannedCount: (results || []).length,
+      scannedCount: candidatePage.scannedCount,
+      completionStatus: candidatePage.completionStatus,
+      hasMoreCandidates: candidatePage.hasMoreCandidates,
+      pageLimit: candidatePage.pageLimit,
+      afterOrderId: candidatePage.afterOrderId,
+      nextAfterOrderId: candidatePage.nextAfterOrderId,
+      pushDispatchStatus: batchResult.pushDispatchStatus,
+      pushQueuedCount: batchResult.pushQueuedCount,
+      pushPendingCount: batchResult.pushPendingCount,
       excelCodeOnly: true,
       dateFrom,
       dateTo,
