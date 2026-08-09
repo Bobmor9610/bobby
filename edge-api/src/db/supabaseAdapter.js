@@ -1304,21 +1304,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             .map((value) => String(value || "").trim())
             .filter(Boolean)
         )];
-        const { body } = await request("rpc/operations_dashboard_analytics", {
-          method: "POST",
-          body: {
-            p_date_from: String(dateFrom || "").slice(0, 10),
-            p_date_to: String(dateTo || "").slice(0, 10),
-            p_statuses: uniqueStrings(statuses),
-            p_technician_id: Number.isInteger(normalizedTechnicianId) && normalizedTechnicianId > 0
-              ? normalizedTechnicianId
-              : null,
-            p_unassigned: Boolean(unassigned),
-            p_city_values: uniqueStrings(cityValues),
-            p_sla_risk: Boolean(slaRisk),
-          },
-        });
-        return normalizeOperationsAnalytics(body);
+        try {
+          const { body } = await request("rpc/operations_dashboard_analytics", {
+            method: "POST",
+            body: {
+              p_date_from: String(dateFrom || "").slice(0, 10),
+              p_date_to: String(dateTo || "").slice(0, 10),
+              p_statuses: uniqueStrings(statuses),
+              p_technician_id: Number.isInteger(normalizedTechnicianId) && normalizedTechnicianId > 0
+                ? normalizedTechnicianId
+                : null,
+              p_unassigned: Boolean(unassigned),
+              p_city_values: uniqueStrings(cityValues),
+              p_sla_risk: Boolean(slaRisk),
+            },
+          });
+          return normalizeOperationsAnalytics(body);
+        } catch (error) {
+          const message = String(error?.message || error || "");
+          if (error?.supabaseCode === "PGRST202" || /could not find the function|function .* does not exist|schema cache/i.test(message)) {
+            const contractError = new Error(
+              "Supabase operations analytics RPC is required. Apply migration 20260809040920_operations_dashboard_analytics.sql before serving analytics.",
+              { cause: error }
+            );
+            contractError.code = "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING";
+            contractError.status = 503;
+            throw contractError;
+          }
+          throw error;
+        }
       },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
         const body = await requestAssignmentTransactionRpc("apply_auto_assignment_batch", {

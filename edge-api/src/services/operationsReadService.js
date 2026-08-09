@@ -134,15 +134,27 @@ export function createOperationsReadService({
     const query = readAnalyticsQuery(url);
     const city = boundedText(query.city, 80).replace(/\s+/g, " ");
     if (city.includes(",")) throw badRequest("Invalid city filter");
-    const analytics = await getDatabase(env).operations.getDashboardAnalytics({
-      dateFrom: query.dateFrom,
-      dateTo: query.dateTo,
-      statuses: query.statuses,
-      technicianId: query.technicianId,
-      unassigned: query.unassigned,
-      cityValues: city ? [city] : [],
-      slaRisk: query.slaRisk,
-    });
+    let analytics;
+    try {
+      analytics = await getDatabase(env).operations.getDashboardAnalytics({
+        dateFrom: query.dateFrom,
+        dateTo: query.dateTo,
+        statuses: query.statuses,
+        technicianId: query.technicianId,
+        unassigned: query.unassigned,
+        cityValues: city ? [city] : [],
+        slaRisk: query.slaRisk,
+      });
+    } catch (error) {
+      if (error?.code === "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING") {
+        return json({
+          message: error.message,
+          code: error.code,
+          migration: "20260809040920_operations_dashboard_analytics.sql",
+        }, 503, request, env);
+      }
+      throw error;
+    }
     return json(normalizeAnalytics(analytics), 200, request, env);
   }
 

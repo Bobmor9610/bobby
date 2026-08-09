@@ -78,6 +78,24 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("fails closed with a migration-specific code when the analytics RPC is missing", async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      code: "PGRST202",
+      message: "Could not find the function public.operations_dashboard_analytics in the schema cache",
+    }), { status: 404, headers: { "content-type": "application/json" } });
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.getDashboardAnalytics({ dateFrom: "2026-08-10", dateTo: "2026-08-11" }),
+      (error) => error?.status === 503
+        && error?.code === "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING"
+        && /20260809040920_operations_dashboard_analytics\.sql/.test(error.message)
+    );
+  });
+
   it("calls every assignment transaction RPC with its exact PostgREST contract", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

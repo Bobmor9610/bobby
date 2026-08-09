@@ -105,6 +105,28 @@ describe("operations read service", () => {
     assert.equal("orders" in response.data, false);
   });
 
+  it("returns an actionable 503 instead of a generic 500 when analytics migration is missing", async () => {
+    const missingMigrationService = createOperationsReadService({
+      json,
+      requireRoles: async () => ({ id: 7, role: "operations_manager" }),
+      getDatabase: () => ({
+        operations: {
+          getDashboardAnalytics: async () => {
+            const error = new Error("Supabase operations analytics RPC is required");
+            error.code = "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING";
+            error.status = 503;
+            throw error;
+          },
+        },
+      }),
+    });
+    const request = new Request("https://example.test/api/operations/analytics?dateFrom=2026-08-10&dateTo=2026-08-11");
+    const response = await missingMigrationService.getOperationsAnalytics(request, new URL(request.url), {});
+    assert.equal(response.status, 503);
+    assert.equal(response.data.code, "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING");
+    assert.equal(response.data.migration, "20260809040920_operations_dashboard_analytics.sql");
+  });
+
   it("returns bounded filter-only reference data", async () => {
     const { service } = createService();
     const request = new Request("https://example.test/api/operations/reference-data");
