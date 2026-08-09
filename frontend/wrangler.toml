@@ -19,6 +19,22 @@ html_handling = "none"
 [[services]]
 binding = "EDGE_API"
 service = "tarkeeb-pro-edge-api"
+environment = "production"
+
+[observability]
+enabled = true
+head_sampling_rate = 0.25
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 0.25
+invocation_logs = false
+persist = true
+
+[observability.traces]
+enabled = false
+head_sampling_rate = 0
+persist = false
 
 # Frontend-specific security
 [vars]
