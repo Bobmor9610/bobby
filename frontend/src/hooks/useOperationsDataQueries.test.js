@@ -11,6 +11,11 @@ import {
 } from './useOperationsTaskList';
 import { createOperationsAnalyticsController } from './useOperationsAnalyticsData';
 import { createOperationsReferenceController } from './useOperationsReferenceData';
+import {
+  createOperationsEventOrigin,
+  createOperationsEventOriginGuard,
+  dispatchOperationsUpdate,
+} from '../utils/operations/events';
 
 const deferred = () => {
   let resolve;
@@ -324,6 +329,50 @@ describe('operations data query controllers', () => {
     window.dispatchEvent(new Event('operations-updated'));
     jest.advanceTimersByTime(600);
     expect(controller.invalidate).toHaveBeenCalledTimes(2);
+  });
+
+  test('service-origin event is suppressed only for its owning lifecycle while external events still refetch', async () => {
+    jest.useFakeTimers();
+    const fetcher = jest.fn(async () => ({ orders: [{ id: 41, status: 'scheduled' }] }));
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+    const query = { input: { pageSize: 40 }, key: 'tasks:dashboard' };
+    await controller.load(query.key, query.input);
+    const originGuard = createOperationsEventOriginGuard();
+    const originToken = createOperationsEventOrigin();
+    originGuard.remember(originToken);
+    const cleanup = attachOperationsQueryLifecycle({
+      controller,
+      documentObject: document,
+      getQuery: () => query,
+      shouldIgnoreEvent: originGuard.shouldIgnore,
+      staleMs: TASK_STALE_MS,
+      windowObject: window,
+    });
+
+    dispatchOperationsUpdate('technician-status-updated', { originToken });
+    jest.advanceTimersByTime(600);
+    await flushMicrotasks();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(controller.getState().data.orders[0]).toMatchObject({ id: 41, status: 'scheduled' });
+
+    dispatchOperationsUpdate('external-sync');
+    jest.advanceTimersByTime(600);
+    await flushMicrotasks();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const secondOrigin = createOperationsEventOrigin();
+    originGuard.remember(secondOrigin);
+    dispatchOperationsUpdate('external-sync-while-mutating');
+    dispatchOperationsUpdate('technician-status-updated', { originToken: secondOrigin });
+    jest.advanceTimersByTime(600);
+    await flushMicrotasks();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    cleanup();
   });
 
   test('keeps a hidden invalidation stale when the pre-invalidation request completes', async () => {

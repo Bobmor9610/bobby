@@ -36,10 +36,11 @@ export const coreRepository = {
       return getPayloadData(await operationsService.updateOrderStatus(orderId, status));
     },
 
-    async updateReturnPhase(orderId, returnPhase, reason = '') {
+    async updateReturnPhase(orderId, returnPhase, reason = '', options = {}) {
       return getPayloadData(await operationsService.updateTechnicianStatus(orderId, {
         returnPhase,
         reason,
+        eventOriginToken: options.eventOriginToken,
       }));
     },
 

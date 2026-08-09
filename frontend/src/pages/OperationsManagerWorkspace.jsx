@@ -57,6 +57,7 @@ import {
   normalizeTechnicianCoverageKey,
 } from '../utils/technicianCoverage';
 import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { createOperationsEventOrigin } from '../utils/operations/events';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 import copy from '../constants/operationsWorkspaceCopy';
@@ -109,6 +110,11 @@ function OperationsDashboardWorkspace() {
     dateTo: tomorrowDate,
   }, { enabled: true });
   const workbenchQuery = useOperationsTaskList(taskState, { enabled: true });
+  const analyticsInvalidate = analyticsQuery.invalidate;
+  const suppressAnalyticsUpdate = analyticsQuery.suppressUpdateOrigin;
+  const applyWorkbenchMutation = workbenchQuery.applyMutation;
+  const retryWorkbench = workbenchQuery.retry;
+  const suppressWorkbenchUpdate = workbenchQuery.suppressUpdateOrigin;
   const selectedOrder = useMemo(
     () => workbenchQuery.orders.find((order) => String(order.id) === selectedOrderId) || null,
     [selectedOrderId, workbenchQuery.orders]
@@ -121,17 +127,20 @@ function OperationsDashboardWorkspace() {
   const closeOrder = useCallback(() => setSelectedOrderId(''), []);
   const handleReturnPhaseChange = useCallback(async (orderId, returnPhase, reason) => {
     const before = workbenchQuery.orders.find((order) => String(order.id) === String(orderId));
+    const eventOriginToken = createOperationsEventOrigin();
+    suppressWorkbenchUpdate(eventOriginToken);
+    suppressAnalyticsUpdate(eventOriginToken);
     try {
       setUpdatingOrderId(String(orderId));
-      const data = await coreRepository.orders.updateReturnPhase(orderId, returnPhase, reason);
+      const data = await coreRepository.orders.updateReturnPhase(orderId, returnPhase, reason, { eventOriginToken });
       const after = data?.order;
       await settleDashboardMutation({
         after,
-        applyTaskMutation: workbenchQuery.applyMutation,
+        applyTaskMutation: applyWorkbenchMutation,
         before,
         getOrderById: coreRepository.operations.getOrderById,
-        invalidateAnalytics: analyticsQuery.invalidate,
-        retryTask: workbenchQuery.retry,
+        invalidateAnalytics: analyticsInvalidate,
+        retryTask: retryWorkbench,
       });
       if (returnPhase !== 'open') closeOrder();
       toast.success(t.statusSaved);
@@ -140,7 +149,7 @@ function OperationsDashboardWorkspace() {
     } finally {
       setUpdatingOrderId('');
     }
-  }, [analyticsQuery.invalidate, closeOrder, t.statusSaved, t.statusUpdateError, workbenchQuery.applyMutation, workbenchQuery.orders, workbenchQuery.retry]);
+  }, [analyticsInvalidate, applyWorkbenchMutation, closeOrder, retryWorkbench, suppressAnalyticsUpdate, suppressWorkbenchUpdate, t.statusSaved, t.statusUpdateError, workbenchQuery.orders]);
 
   return (
     <section className="page-shell operations-manager-shell ops-view-dashboard" dir={isRTL ? 'rtl' : 'ltr'}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
-import { subscribeToOperationsUpdates } from '../utils/operations/events';
+import { createOperationsEventOriginGuard, subscribeToOperationsUpdates } from '../utils/operations/events';
 import {
   buildTaskListParams,
   classifyTaskMutation,
@@ -291,6 +291,7 @@ export function attachOperationsQueryLifecycle({
   controller,
   documentObject = document,
   getQuery,
+  shouldIgnoreEvent,
   staleMs,
   windowObject = window,
 }) {
@@ -325,6 +326,7 @@ export function attachOperationsQueryLifecycle({
     debounceMs: 600,
     includeDate: true,
     includeStorage: true,
+    shouldIgnoreEvent,
   });
 
   documentObject.addEventListener('visibilitychange', onVisibilityChange);
@@ -356,8 +358,10 @@ export default function useOperationsTaskList(state = {}, options = {}) {
   const queryRef = useRef({ input: params, key });
   queryRef.current = { input: params, key };
   const controllerRef = useRef(null);
+  const eventOriginGuardRef = useRef(null);
   if (enabled && !controllerRef.current) {
     controllerRef.current = createOperationsQueryController({ cache: taskCache, fetcher: taskFetcher, staleMs: TASK_STALE_MS });
+    eventOriginGuardRef.current = createOperationsEventOriginGuard();
   }
   const [queryState, setQueryState] = useState(initialQueryState);
 
@@ -375,6 +379,7 @@ export default function useOperationsTaskList(state = {}, options = {}) {
     const detachLifecycle = attachOperationsQueryLifecycle({
       controller,
       getQuery: () => queryRef.current,
+      shouldIgnoreEvent: eventOriginGuardRef.current?.shouldIgnore,
       staleMs: TASK_STALE_MS,
     });
     return () => {
@@ -386,17 +391,20 @@ export default function useOperationsTaskList(state = {}, options = {}) {
   useEffect(() => () => {
     controllerRef.current?.dispose();
     controllerRef.current = null;
+    eventOriginGuardRef.current = null;
   }, []);
 
   useEffect(() => {
     if (!enabled && controllerRef.current) {
       controllerRef.current.dispose();
       controllerRef.current = null;
+      eventOriginGuardRef.current = null;
       setQueryState(initialQueryState);
     }
   }, [enabled]);
 
   const retry = useCallback(() => controllerRef.current?.load(key, queryRef.current.input, { force: true }), [key]);
+  const suppressUpdateOrigin = useCallback((token) => eventOriginGuardRef.current?.remember(token) || false, []);
   const nextPage = useCallback(() => {
     const nextCursor = queryState.data?.nextCursor;
     if (!nextCursor) return false;
@@ -448,5 +456,6 @@ export default function useOperationsTaskList(state = {}, options = {}) {
     previousPage,
     previousAvailable: cursorNavigation.previous.length > 0,
     retry,
+    suppressUpdateOrigin,
   };
 }

@@ -11,8 +11,8 @@ import { createLocalStateStore } from './localStateStore';
 import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
 import { createRemoteSettingsApi } from './settingsApi';
+import { dispatchOperationsUpdate } from '../utils/operations/events';
 
-const OPERATIONS_REFRESH_EVENT_KEY = 'tarkeeb-pro-operations-refresh-event';
 const SESSION_STORAGE_KEYS = new Set(['authToken', 'authUser']);
 
 const getBrowserStorage = (key) => (SESSION_STORAGE_KEYS.has(key) ? window.sessionStorage : window.localStorage);
@@ -57,28 +57,8 @@ const removeStorage = (key) => {
   }
 };
 
-const broadcastOperationsRefresh = (reason = 'operations-updated') => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  const payload = {
-    reason,
-    at: new Date().toISOString(),
-  };
-
-  try {
-    window.dispatchEvent(new CustomEvent('operations-updated', { detail: payload }));
-  } catch {
-    window.dispatchEvent(new CustomEvent('operations-updated'));
-  }
-
-  try {
-    window.localStorage.setItem(OPERATIONS_REFRESH_EVENT_KEY, JSON.stringify(payload));
-  } catch {
-    return;
-  }
-};
+const broadcastOperationsRefresh = (reason = 'operations-updated', options = {}) =>
+  dispatchOperationsUpdate(reason, options);
 
 const safeJson = (value, fallback) => {
   try {
@@ -1376,8 +1356,10 @@ export const operationsService = {
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.updateTechnicianStatus(orderId, { status, ...extra });
-        window.dispatchEvent(new CustomEvent('operations-updated'));
+        const combined = typeof status === 'object' && status !== null ? { ...status, ...extra } : { status, ...extra };
+        const { eventOriginToken, ...payload } = combined;
+        const response = await remoteOperationsService.updateTechnicianStatus(orderId, payload);
+        broadcastOperationsRefresh('technician-status-updated', { originToken: eventOriginToken });
         return {
           ...response,
           data: {

@@ -8,6 +8,7 @@ jest.mock('../services/api', () => ({
     getReferenceData: jest.fn(),
     getOrderById: jest.fn(),
     listTaskPage: jest.fn(),
+    updateTechnicianStatus: jest.fn(),
   },
 }));
 
@@ -16,6 +17,7 @@ const mockGetAnalytics = operationsService.getAnalytics;
 const mockGetReferenceData = operationsService.getReferenceData;
 const mockGetOrderById = operationsService.getOrderById;
 const mockListTaskPage = operationsService.listTaskPage;
+const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
 
 describe('focused operations repository clients', () => {
   beforeEach(() => {
@@ -46,6 +48,16 @@ describe('focused operations repository clients', () => {
       byArea: [],
     });
     await expect(coreRepository.operations.getOrderById('8', { signal })).resolves.toEqual({ id: 8 });
+  });
+
+  test('forwards the dashboard mutation origin without adding it to order data', async () => {
+    mockUpdateTechnicianStatus.mockResolvedValue({ data: { order: { id: 41, returnPhase: 'received' } } });
+    await coreRepository.orders.updateReturnPhase(41, 'received', 'done', { eventOriginToken: 'dashboard-41' });
+    expect(mockUpdateTechnicianStatus).toHaveBeenCalledWith(41, {
+      eventOriginToken: 'dashboard-41',
+      reason: 'done',
+      returnPhase: 'received',
+    });
   });
 
   test('legacy range walkers use bounded cursor pages without exact counts', async () => {
