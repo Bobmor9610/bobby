@@ -9230,9 +9230,10 @@ async function updateServiceOrder(request, id, env) {
     const technicianId = body.technicianId === "" || body.technicianId === null
       ? null
       : String(body.technicianId).trim();
+    let targetManager = null;
     if (technicianId) {
-      const targetManager = await env.DB.prepare(
-        "SELECT id FROM technicians WHERE id = ? AND team_role = 'manager' AND manager_technician_id IS NULL"
+      targetManager = await env.DB.prepare(
+        "SELECT id, user_id, name FROM technicians WHERE id = ? AND team_role = 'manager' AND manager_technician_id IS NULL"
       ).bind(Number(technicianId)).first();
       if (!targetManager) return json({ message: "Orders must first be assigned to a regional technician manager" }, 409, request, env);
     }
@@ -9242,11 +9243,78 @@ async function updateServiceOrder(request, id, env) {
         role: isAdmin ? "admin" : "operations_manager",
       });
       if (!updated) return json({ message: "Order not found" }, 404, request, env);
+      if (updated.assignmentChange?.changed) {
+        const previousTechnicianId = Number(updated.assignmentChange.previousTechnicianId || 0) || null;
+        const previousTechnician = previousTechnicianId
+          ? await env.DB.prepare("SELECT id, user_id, name FROM technicians WHERE id = ?").bind(previousTechnicianId).first()
+          : null;
+        const orderId = Number(updated.id || id);
+        const orderReference = String(updated.request_number || updated.external_order_id || id);
+        await writeAuditLog(env, request, {
+          eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+          actor,
+          action: targetManager ? AUDIT_ACTIONS.ASSIGNED_TECHNICIAN : AUDIT_ACTIONS.UNASSIGNED_TECHNICIAN,
+          targetType: "service_order",
+          targetId: String(orderId),
+          targetLabel: orderReference,
+          before: {
+            technicianId: previousTechnicianId,
+            technicianName: String(previousTechnician?.name || ""),
+          },
+          after: {
+            technicianId: targetManager ? Number(targetManager.id) : null,
+            technicianName: String(targetManager?.name || ""),
+          },
+          metadata: { source: "manual", transfer: Boolean(previousTechnicianId && targetManager) },
+        });
+        const notificationJobs = [];
+        if (targetManager?.user_id) {
+          notificationJobs.push((async () => createNotification(
+            env,
+            targetManager.user_id,
+            "تم إسناد الطلب لك",
+            await buildTechnicianTaskNotificationBody(
+              env,
+              targetManager.id,
+              `تم إسناد الطلب رقم ${orderReference} لك من مدير العمليات.`
+            ),
+            "assignment",
+            orderId,
+            "technician"
+          ))());
+        }
+        if (previousTechnician?.user_id && Number(previousTechnician.id) !== Number(targetManager?.id || 0)) {
+          notificationJobs.push((async () => createNotification(
+            env,
+            previousTechnician.user_id,
+            "تم نقل الطلب من قائمتك",
+            await buildTechnicianTaskNotificationBody(
+              env,
+              previousTechnician.id,
+              `تم نقل الطلب رقم ${orderReference} من فريقك.`
+            ),
+            "assignment",
+            orderId,
+            "technician"
+          ))());
+        }
+        const notificationResults = await Promise.allSettled(notificationJobs);
+        notificationResults.forEach((result, index) => {
+          if (result.status === "rejected") {
+            console.warn("Assignment notification failed", {
+              orderId,
+              notificationIndex: index,
+              message: result.reason?.message || String(result.reason),
+            });
+          }
+        });
+      }
       const areaClusters = await readInternalAreaClusters(env);
       return json({ order: mapServiceOrderRow(updated, areaClusters, []) }, 200, request, env);
     } catch (error) {
       const message = error?.message || "Unable to assign technician";
-      return json({ message }, /Technician not found/i.test(message) ? 404 : 500, request, env);
+      const status = Number(error?.status) || (/Technician not found/i.test(message) ? 404 : 500);
+      return json({ message, ...(error?.code ? { code: error.code } : {}) }, status, request, env);
     }
   }
 

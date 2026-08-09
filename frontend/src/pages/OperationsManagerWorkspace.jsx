@@ -422,7 +422,7 @@ function OperationsLegacyWorkspace() {
       }
       return true;
     } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.assignmentUpdateError);
+      toast.error(error?.response?.data?.message || error?.message || t.assignmentUpdateError);
       return false;
     } finally {
       setUpdatingOrderId('');
@@ -444,6 +444,7 @@ function OperationsLegacyWorkspace() {
       technicianId,
       options,
       orderReference: order ? getOperationsOrderReference(order) : String(orderId),
+      previousTechnicianName: order?.technicianName || t.unassigned,
       technicianName: technician?.name || t.unassigned,
     });
     return false;
@@ -851,6 +852,7 @@ function OperationsLegacyWorkspace() {
           pendingAssignment
             ? t.assignmentConfirmDescription({
                 order: pendingAssignment.orderReference,
+                previousTechnician: pendingAssignment.previousTechnicianName,
                 technician: pendingAssignment.technicianName,
               })
             : ''

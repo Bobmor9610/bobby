@@ -91,7 +91,7 @@ function OperationsTaskCard({
       <div className="ops-task-actions">
         <div className="ops-task-assignment-control">
           <div className="ops-task-assignment-head"><span><FiUserCheck aria-hidden="true" /> {t.assignmentControl}</span><strong>{order.technicianName || t.unassigned}</strong></div>
-          <select className="input" disabled={updating} value={order.technicianId || ''} onChange={(event) => onAssignOrder(order.id, event.target.value)}>
+          <select className="input" disabled={updating || isOrderClosedStatus(order.status)} value={order.technicianId || ''} onChange={(event) => onAssignOrder(order.id, event.target.value)}>
             <option value="">{t.unassigned}</option>
             {assignableTechnicians.map((technician) => <option key={technician.id} value={technician.id}>{technician.name}</option>)}
           </select>

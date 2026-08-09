@@ -9,6 +9,95 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("moves a manual assignment only when the previous team still owns the order", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([{ id: 9 }]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (init.method === "PATCH") {
+        return new Response(JSON.stringify([{ id: 41, technician_id: 9, status: "scheduled" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify([{ id: 41, technician_id: 7, status: "scheduled", audit_log_json: [] }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const updated = await adapter.operations.assignOrder(41, 9, { role: "operations_manager" });
+
+    const patchRequest = requests.find(({ init }) => init.method === "PATCH");
+    assert.equal(patchRequest.url.searchParams.get("technician_id"), "eq.7");
+    assert.equal(patchRequest.init.headers.Prefer, "return=representation");
+    const patch = JSON.parse(patchRequest.init.body);
+    assert.equal(patch.technician_id, 9);
+    assert.deepEqual(patch.audit_log_json[0], {
+      type: "assignment",
+      actor: "operations_manager",
+      source: "manual",
+      previousTechnicianId: 7,
+      technicianId: 9,
+      createdAt: patch.audit_log_json[0].createdAt,
+    });
+    assert.equal(updated.technician_id, 9);
+    assert.deepEqual(updated.assignmentChange, { changed: true, previousTechnicianId: 7 });
+  });
+
+  it("rejects a manual assignment when another manager changed it first", async () => {
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([{ id: 9 }]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (init.method === "PATCH") {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify([{ id: 41, technician_id: 7, status: "scheduled", audit_log_json: [] }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.assignOrder(41, 9, { role: "operations_manager" }),
+      (error) => error?.status === 409 && error?.code === "ORDER_ASSIGNMENT_CONFLICT"
+    );
+  });
+
+  it("does not move a terminal order to another team", async () => {
+    let requestCount = 0;
+    globalThis.fetch = async () => {
+      requestCount += 1;
+      return new Response(JSON.stringify([{ id: 41, technician_id: 7, status: "completed", audit_log_json: [] }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.assignOrder(41, 9, { role: "operations_manager" }),
+      (error) => error?.status === 409 && error?.code === "ORDER_ASSIGNMENT_TERMINAL"
+    );
+    assert.equal(requestCount, 1);
+  });
+
   it("records an order export through one atomic RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

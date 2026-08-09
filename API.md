@@ -69,7 +69,7 @@ Successful authentication returns the active user and assigned workspace roles. 
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
 - Single order: `GET /api/operations/orders/:id`
-- Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
+- Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`. Manual team transfers are manager-only, reject terminal orders, and return `409 ORDER_ASSIGNMENT_CONFLICT` if the current assignment changed before the guarded update.
 - Status and lifecycle: `/status`, `/close-request`, `/close-otp`, `/close-approve`, `/cancel`
 - Assignment: `/auto-assign`, `/auto-unassign`, `/assignment-review`, `/rematch-excel-codes`
 - Assignment configuration: `GET|PUT /api/operations/assignment-settings`

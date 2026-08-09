@@ -4,6 +4,7 @@ import {
   fetchAllOrdersForDateRange,
   getOrderManagerStatusOptions,
   getOrderInstallationDate,
+  getOrderServiceLabel,
   isDeliveryOnlyTaskOrder,
   isOrderCanceledStatus,
   isOrderClosedStatus,
@@ -94,6 +95,20 @@ describe('order status semantics', () => {
       deliveryDate: '2026-08-10',
       workType: 'Delivery',
     })).toBe(true);
+  });
+
+  it('labels a pickup-status order as installation when its task basis says installation', () => {
+    const order = {
+      externalStatus: 'Ready To Pickup',
+      workType: 'Delivery',
+      taskDateBasis: 'installation',
+      installationDate: '2026-08-10',
+      notes: 'Task date basis: installation',
+    };
+
+    expect(isDeliveryOnlyTaskOrder(order)).toBe(false);
+    expect(getOrderServiceLabel(order, 'ar')).toBe('تركيب');
+    expect(getOrderServiceLabel(order, 'en')).toBe('Installation');
   });
 });
 

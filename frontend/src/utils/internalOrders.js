@@ -489,11 +489,17 @@ export const isDeliveryOnlyTaskOrder = (order = {}) => {
   );
 };
 
-export const isDeliveryTaskOrder = (order = {}) =>
-  deliveryTaskStatuses.has(getOrderExternalStatus(order).toLowerCase()) || isDeliveryOnlyTaskOrder(order);
+export const isDeliveryTaskOrder = (order = {}) => isDeliveryOnlyTaskOrder(order);
 
 export const getOrderServiceLabel = (order = {}, lang = 'ar') => {
   const rawService = String(order?.serviceSummary || order?.workType || order?.work_type || '').trim();
+  if (!isDeliveryOnlyTaskOrder(order) && (
+    getOrderInstallationDate(order)
+    || getOrderTaskDateBasis(order) === 'installation'
+    || /installation|install\b|تركيب/i.test(String(order?.serviceCategory || order?.service_category || ''))
+  )) {
+    return lang === 'ar' ? 'تركيب' : 'Installation';
+  }
   if (isDeliveryTaskOrder(order) && /^installation$/i.test(rawService)) {
     return lang === 'ar' ? 'توصيل' : 'Delivery';
   }

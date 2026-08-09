@@ -691,6 +691,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         id: `eq.${String(orderId)}`,
       });
       if (!currentServiceOrder) return null;
+      const currentTechnicianId = Number(currentServiceOrder.technician_id || 0) || null;
+      const nextTechnicianId = Number(technicianId || 0) || null;
+      const currentStatus = String(currentServiceOrder.status || "").trim().toLowerCase();
+      if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(currentStatus)) {
+        const error = new Error("Closed orders cannot be reassigned");
+        error.status = 409;
+        error.code = "ORDER_ASSIGNMENT_TERMINAL";
+        throw error;
+      }
+      if (currentTechnicianId === nextTechnicianId) {
+        return { ...currentServiceOrder, assignmentChange: { changed: false, previousTechnicianId: currentTechnicianId } };
+      }
       if (technicianId) {
         const technician = await first("technicians", { select: "id", id: `eq.${String(technicianId)}` });
         if (!technician) throw new Error("Technician not found");
@@ -698,33 +710,47 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       const auditLog = Array.isArray(currentServiceOrder.audit_log_json)
         ? currentServiceOrder.audit_log_json
         : safeJsonParse(currentServiceOrder.audit_log_json || "[]");
-      await request("service_orders", {
+      const { body: updatedRows } = await request("service_orders", {
         method: "PATCH",
-        params: { id: `eq.${String(orderId)}` },
-        headers: { Prefer: "return=minimal" },
+        params: {
+          id: `eq.${String(orderId)}`,
+          technician_id: currentTechnicianId === null ? "is.null" : `eq.${String(currentTechnicianId)}`,
+        },
+        headers: { Prefer: "return=representation" },
         body: {
-          technician_id: technicianId || null,
+          technician_id: nextTechnicianId,
           audit_log_json: [
             ...(Array.isArray(auditLog) ? auditLog : []),
             {
               type: "assignment",
               actor: actor.role || "operations_manager",
-              technicianId: technicianId || null,
+              source: "manual",
+              previousTechnicianId: currentTechnicianId,
+              technicianId: nextTechnicianId,
               createdAt: new Date().toISOString(),
             },
           ],
           updated_at: new Date().toISOString(),
         },
       });
-      return await first("service_orders", {
-        select: SERVICE_ORDER_COLUMNS,
-        id: `eq.${String(orderId)}`,
-      });
+      if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+        const error = new Error("Assignment changed by another user; refresh and try again");
+        error.status = 409;
+        error.code = "ORDER_ASSIGNMENT_CONFLICT";
+        throw error;
+      }
+      return {
+        ...updatedRows[0],
+        assignmentChange: { changed: true, previousTechnicianId: currentTechnicianId },
+      };
     } catch (error) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
     }
 
-    const current = await first("orders", { select: "id,metadata", id: `eq.${String(orderId)}` });
+    const current = await first("orders", {
+      select: "id,metadata,current_technician_id,external_status",
+      id: `eq.${String(orderId)}`,
+    });
     if (!current) return null;
     if (technicianId) {
       const technician = await first("technicians", { select: "id", id: `eq.${String(technicianId)}` });
@@ -732,12 +758,29 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
     const oldMetadata = current.metadata && typeof current.metadata === "object" ? current.metadata : {};
     const auditLog = Array.isArray(oldMetadata.audit_log) ? oldMetadata.audit_log : [];
-    await request("orders", {
+    const currentTechnicianId = Number(current.current_technician_id || 0) || null;
+    const nextTechnicianId = Number(technicianId || 0) || null;
+    if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(normalizeOpsioStatus(current.external_status))) {
+      const error = new Error("Closed orders cannot be reassigned");
+      error.status = 409;
+      error.code = "ORDER_ASSIGNMENT_TERMINAL";
+      throw error;
+    }
+    if (currentTechnicianId === nextTechnicianId) {
+      return {
+        ...mapOpsioOrderToServiceOrder(current),
+        assignmentChange: { changed: false, previousTechnicianId: currentTechnicianId },
+      };
+    }
+    const { body: updatedRows } = await request("orders", {
       method: "PATCH",
-      params: { id: `eq.${String(orderId)}` },
-      headers: { Prefer: "return=minimal" },
+      params: {
+        id: `eq.${String(orderId)}`,
+        current_technician_id: currentTechnicianId === null ? "is.null" : `eq.${String(currentTechnicianId)}`,
+      },
+      headers: { Prefer: "return=representation" },
       body: {
-        current_technician_id: technicianId || null,
+        current_technician_id: nextTechnicianId,
         metadata: {
           ...oldMetadata,
           audit_log: [
@@ -745,7 +788,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             {
               type: "assignment",
               actor: actor.role || "operations_manager",
-              technicianId: technicianId || null,
+              source: "manual",
+              previousTechnicianId: currentTechnicianId,
+              technicianId: nextTechnicianId,
               createdAt: new Date().toISOString(),
             },
           ],
@@ -753,11 +798,20 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         updated_at: new Date().toISOString(),
       },
     });
+    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+      const error = new Error("Assignment changed by another user; refresh and try again");
+      error.status = 409;
+      error.code = "ORDER_ASSIGNMENT_CONFLICT";
+      throw error;
+    }
     const updated = await first("orders", {
       select: "id,order_number,customer_name,customer_phone,city,appointment_at,device_count,device_type,service_type,status_id,current_technician_id,priority,notes,metadata,external_status,source,created_at,updated_at,order_status(code,name_ar)",
       id: `eq.${String(orderId)}`,
     });
-    return updated ? mapOpsioOrderToServiceOrder(updated) : null;
+    return updated ? {
+      ...mapOpsioOrderToServiceOrder(updated),
+      assignmentChange: { changed: true, previousTechnicianId: currentTechnicianId },
+    } : null;
   }
 
   function mergeTechnician(order, techniciansById) {
