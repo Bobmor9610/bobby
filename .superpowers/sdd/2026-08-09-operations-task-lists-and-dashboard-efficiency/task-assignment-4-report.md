@@ -36,3 +36,12 @@ Base: `589893a`
 - `staging:gate`: passed; config resolves to isolated Staging ref `dfxmvsydcjabmlkzmsru` with `APP_ENABLED=false`.
 - `staging:dry-run`: passed; no deployment performed.
 - No Task 5 source behavior and no remote resource were changed.
+
+## Review fix round on `be15266`
+
+- RED: an HTTP 503 changed VPS status to `failed`, causing the next invocation to discard the saved page; a missing bookkeeping RPC threw after Queue acceptance and the wrapper replaced the accepted count with zero.
+- GREEN: failed HTTP pages persist `retryPending` with the exact `afterOrderId`, `dateFrom`, `dateTo`, and `mode`; the next VPS request retries that same page even while status is `failed`.
+- GREEN: assignment 503 bodies now carry the bounded page retry contract, and the VPS stores it through the same normalized settings path.
+- GREEN: bookkeeping failure returns structured `partial` dispatch accounting. Queue-accepted messages remain in `pushQueuedCount`, while durable unrecorded work remains in `pushPendingCount`; no lossy wrapper remains.
+- Review-round verification: focused 69/69; full Worker 296/296; lint, `staging:gate`, and `staging:dry-run` passed.
+- Task 3, Task 5, remote resources, and deployment remain untouched.

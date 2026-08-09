@@ -36,21 +36,12 @@ export async function applyAutoAssignmentMutationPage(
   const appliedReviews = Array.isArray(batchResult?.reviews) ? batchResult.reviews : [];
   const skipped = Array.isArray(batchResult?.skipped) ? batchResult.skipped : [];
   const duplicateReviewCount = skipped.filter((item) => item?.reason === "duplicate_review").length;
-  let dispatch = { status: "complete", enqueuedCount: 0, pendingCount: 0 };
-  if (appliedAssignments.length) {
-    try {
-      dispatch = await dispatchAssignmentPushOutbox(env, {
+  const dispatch = appliedAssignments.length
+    ? await dispatchAssignmentPushOutbox(env, {
         outboxIds: appliedAssignments.map((item) => item?.outboxId),
         requestId: requestContext?.requestId,
-      }, database);
-    } catch {
-      dispatch = {
-        status: "unavailable",
-        enqueuedCount: 0,
-        pendingCount: appliedAssignments.length,
-      };
-    }
-  }
+      }, database)
+    : { status: "complete", enqueuedCount: 0, pendingCount: 0 };
 
   return {
     assignments: appliedAssignments,
@@ -142,10 +133,7 @@ export async function dispatchAssignmentPushOutbox(
       if (Number.isSafeInteger(chunkRecordedCount) && chunkRecordedCount > 0) {
         recordedCount += Math.min(chunkIds.length, chunkRecordedCount);
       }
-    } catch (error) {
-      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
-        throw error;
-      }
+    } catch {
       failedBatchIndex = batchIndex;
       failedStage = "bookkeeping";
       pendingStartIndex = index;

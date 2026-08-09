@@ -4,6 +4,7 @@ import { signJwt } from "../src/services/authService.js";
 import { createAuthRequestHelpers } from "../src/middleware/authRequest.js";
 import {
   ASSIGNMENT_OPERATION_ROLES,
+  buildAssignmentPageRetryContract,
   buildAssignmentReviewFingerprint,
   getAssignmentOperationRoles,
   parseAssignmentPageRequest,
@@ -129,5 +130,30 @@ describe("assignment operations service", () => {
     assert.deepEqual(second.items.map(({ id }) => id), [501]);
     assert.equal(second.completionStatus, "complete");
     assert.equal(second.nextAfterOrderId, null);
+  });
+
+  it("keeps the exact failed HTTP page in the retry contract", () => {
+    assert.deepEqual(buildAssignmentPageRetryContract({
+      completionStatus: "partial",
+      hasMoreCandidates: true,
+      pageLimit: 500,
+      afterOrderId: 500,
+      nextAfterOrderId: 1000,
+      scannedCount: 500,
+    }, {
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+    }), {
+      completionStatus: "partial",
+      hasMoreCandidates: true,
+      pageLimit: 500,
+      afterOrderId: 500,
+      nextAfterOrderId: 1000,
+      scannedCount: 500,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+    });
   });
 });

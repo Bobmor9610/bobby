@@ -80,7 +80,7 @@ describe("assignment batch service", () => {
     assert.equal(fallbackWrites, 0);
   });
 
-  it("does not turn a committed assignment into an error when dispatch bookkeeping is unavailable", async () => {
+  it("preserves Queue-accepted accounting when dispatch bookkeeping is unavailable", async () => {
     let queueCalls = 0;
     const database = {
       operations: {
@@ -107,8 +107,8 @@ describe("assignment batch service", () => {
 
     assert.equal(queueCalls, 1);
     assert.equal(result.assignments.length, 1);
-    assert.equal(result.pushDispatchStatus, "unavailable");
-    assert.equal(result.pushQueuedCount, 0);
+    assert.equal(result.pushDispatchStatus, "partial");
+    assert.equal(result.pushQueuedCount, 1);
     assert.equal(result.pushPendingCount, 1);
   });
 
@@ -282,7 +282,7 @@ describe("assignment batch service", () => {
     assert.equal(sentIds.includes(501), false);
   });
 
-  it("rethrows a missing bookkeeping RPC after Queue acceptance", async () => {
+  it("returns structured accounting when the bookkeeping RPC is missing after Queue acceptance", async () => {
     let sendCalls = 0;
     const env = {
       IMPORT_JOBS_QUEUE: {
@@ -301,11 +301,18 @@ describe("assignment batch service", () => {
       },
     };
 
-    await assert.rejects(
-      dispatchAssignmentPushOutbox(env, { outboxIds: [1, 2] }, database),
-      (error) => error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED"
-    );
+    const result = await dispatchAssignmentPushOutbox(env, { outboxIds: [1, 2] }, database);
+
     assert.equal(sendCalls, 1);
+    assert.deepEqual(result, {
+      status: "partial",
+      consideredCount: 2,
+      enqueuedCount: 2,
+      recordedCount: 0,
+      pendingCount: 2,
+      failedBatchIndex: 0,
+      failedStage: "bookkeeping",
+    });
   });
 
   it("counts Queue-accepted messages without claiming failed bookkeeping was recorded", async () => {

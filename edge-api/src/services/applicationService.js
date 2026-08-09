@@ -42,6 +42,7 @@ import {
 } from "./dashboardService.js";
 import {
   buildVpsAutomaticAssignmentPageRequest,
+  buildVpsAutomaticAssignmentRunSummary,
   getDefaultHomeSettings,
   getVpsAutomaticAssignmentDueState,
   getVpsAutomaticAssignmentRunOutcome,
@@ -109,6 +110,7 @@ import {
   buildAssignmentRequestContext,
 } from "./assignmentBatchService.js";
 import {
+  buildAssignmentPageRetryContract,
   buildAssignmentReviewFingerprint,
   getAssignmentOperationRoles,
   parseAssignmentPageRequest,
@@ -6479,6 +6481,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
     return json({
       message: "Required assignment transaction RPC is unavailable",
       code: "ASSIGNMENT_TRANSACTION_RPC_REQUIRED",
+      ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: effectiveMode }),
     }, 503, request, env);
   }
   const pendingAssignments = [];
@@ -6594,7 +6597,11 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }, database);
     } catch (error) {
       if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
-        return json({ message: error.message, code: error.code }, 503, request, env);
+        return json({
+          message: error.message,
+          code: error.code,
+          ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: effectiveMode }),
+        }, 503, request, env);
       }
       throw error;
     }
@@ -6730,7 +6737,11 @@ async function runVpsAutomaticAssignment(request, env) {
       lastAutomaticRunAt: startedAt,
       lastAutomaticRunStatus: runOutcome.status,
       lastAutomaticRunError: runOutcome.error,
-      lastAutomaticRunSummary: succeeded ? assignmentResult : currentSettings.lastAutomaticRunSummary,
+      lastAutomaticRunSummary: buildVpsAutomaticAssignmentRunSummary(
+        succeeded,
+        assignmentResult,
+        currentSettings.lastAutomaticRunSummary
+      ),
     });
 
     return json({

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildVpsAutomaticAssignmentPageRequest,
+  buildVpsAutomaticAssignmentRunSummary,
   getDefaultAssignmentSettings,
   getVpsAutomaticAssignmentRunOutcome,
   getVpsAutomaticAssignmentDueState,
@@ -103,6 +104,7 @@ describe("assignment settings", () => {
       afterOrderId: 0,
       nextAfterOrderId: 9182,
       hasMoreCandidates: true,
+      retryPending: false,
     });
   });
 
@@ -160,6 +162,33 @@ describe("assignment settings", () => {
       hasMoreCandidates: false,
       failedCount: 0,
     }), { status: "success", error: "" });
+  });
+
+  it("retries the exact same page after an HTTP 503 assignment failure", () => {
+    const failedResponse = {
+      message: "Required assignment transaction RPC is unavailable",
+      code: "ASSIGNMENT_TRANSACTION_RPC_REQUIRED",
+      afterOrderId: 500,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+      hasMoreCandidates: true,
+      nextAfterOrderId: 1000,
+      scannedCount: 500,
+    };
+    const savedSummary = buildVpsAutomaticAssignmentRunSummary(false, failedResponse, null);
+    const nextRequest = buildVpsAutomaticAssignmentPageRequest({
+      lastAutomaticRunStatus: "failed",
+      lastAutomaticRunSummary: savedSummary,
+    });
+
+    assert.equal(savedSummary.retryPending, true);
+    assert.deepEqual(nextRequest, {
+      afterOrderId: 500,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+    });
   });
 
   it("runs VPS automation after the interval and blocks concurrent runs", () => {

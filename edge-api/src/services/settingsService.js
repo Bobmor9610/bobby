@@ -172,14 +172,13 @@ export function getVpsAutomaticAssignmentDueState(settings = {}, now = new Date(
 export function buildVpsAutomaticAssignmentPageRequest(settings = {}) {
   const normalized = normalizeAssignmentSettings(settings);
   const summary = normalized.lastAutomaticRunSummary;
-  if (
-    normalized.lastAutomaticRunStatus !== "partial"
-    || !summary
-    || (summary.hasMoreCandidates !== true && summary.failedCount <= 0)
-  ) {
+  const retryingFailedPage = normalized.lastAutomaticRunStatus === "failed" && summary?.retryPending === true;
+  const continuingPartialPage = normalized.lastAutomaticRunStatus === "partial"
+    && (summary?.hasMoreCandidates === true || summary?.failedCount > 0);
+  if (!summary || (!retryingFailedPage && !continuingPartialPage)) {
     return {};
   }
-  const afterOrderId = summary.hasMoreCandidates === true
+  const afterOrderId = continuingPartialPage && summary.hasMoreCandidates === true
     ? summary.nextAfterOrderId
     : summary.afterOrderId;
   if (!Number.isSafeInteger(afterOrderId) || afterOrderId < 0) {
@@ -190,6 +189,33 @@ export function buildVpsAutomaticAssignmentPageRequest(settings = {}) {
     dateFrom: summary.dateFrom,
     dateTo: summary.dateTo,
     mode: summary.mode,
+  };
+}
+
+export function buildVpsAutomaticAssignmentRunSummary(succeeded, result = {}, previousSummary = null) {
+  if (succeeded) {
+    return { ...result, retryPending: false };
+  }
+  const afterOrderId = Number(result?.afterOrderId);
+  const dateFrom = String(result?.dateFrom || "").slice(0, 10);
+  const dateTo = String(result?.dateTo || "").slice(0, 10);
+  const mode = String(result?.mode || "").trim();
+  if (
+    !Number.isSafeInteger(afterOrderId)
+    || afterOrderId < 0
+    || !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(dateTo)
+    || !["excel_code", "excel_then_coverage", "coverage_only"].includes(mode)
+  ) {
+    return previousSummary;
+  }
+  return {
+    ...result,
+    afterOrderId,
+    dateFrom,
+    dateTo,
+    mode,
+    retryPending: true,
   };
 }
 
@@ -262,6 +288,7 @@ function normalizeAutomaticRunSummary(value) {
       ? Number(value.nextAfterOrderId)
       : null,
     hasMoreCandidates: value.hasMoreCandidates === true,
+    retryPending: value.retryPending === true,
   };
 }
 

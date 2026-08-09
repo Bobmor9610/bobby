@@ -54,6 +54,23 @@ export function splitAssignmentCandidatePage(rows = [], afterOrderId = 0) {
   };
 }
 
+export function buildAssignmentPageRetryContract(
+  candidatePage = {},
+  { dateFrom = "", dateTo = "", mode = "" } = {}
+) {
+  return {
+    completionStatus: candidatePage.completionStatus,
+    hasMoreCandidates: candidatePage.hasMoreCandidates === true,
+    pageLimit: candidatePage.pageLimit,
+    afterOrderId: candidatePage.afterOrderId,
+    nextAfterOrderId: candidatePage.nextAfterOrderId,
+    scannedCount: candidatePage.scannedCount,
+    dateFrom,
+    dateTo,
+    mode,
+  };
+}
+
 export async function readAutoAssignmentCandidatePage(db, {
   taskDateSql,
   dateFrom,
