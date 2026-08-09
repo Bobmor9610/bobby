@@ -766,7 +766,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const techniciansById = await fetchTechniciansById();
 
     return {
-      results: pageRows.map((row) => mergeTechnician(row, techniciansById)),
+      results: pageRows.map((row) => mergeTechnician(withServiceOrderCursorValue(row, sort), techniciansById)),
       total,
       hasMore: cursor
         ? pageWindow.length > pageSize
@@ -784,11 +784,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const includeTotal = options.includeTotal !== false;
     const user = options.user || {};
 
-    if (!canUsePagedServiceOrderQuery(filters, user, cursor)) {
-      return null;
-    }
-
     try {
+      if (!sort.by || sort.by === "scheduledDate") {
+        return await listEffectiveTaskDateRowsWithSupabaseFilters({
+          filters,
+          sort: { ...sort, by: "scheduledDate" },
+          cursor,
+          pagination,
+          includeTotal,
+          user,
+        });
+      }
+
       const pageSize = Math.max(1, Number(pagination.pageSize || 50));
       const rowsLimit = includeTotal && !cursor ? pageSize : pageSize + 1;
       const params = {
@@ -802,14 +809,24 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       await applySupabaseServiceOrderUserFilter(params, user);
       applySupabaseServiceOrderCursor(params, cursor, sort);
 
-      const { body, headers } = await request("service_orders", {
-        params,
-        headers: includeTotal ? { Prefer: "count=exact" } : undefined,
-      });
+      const totalPromise = includeTotal && cursor
+        ? readFilteredServiceOrderTotal(filters, user)
+        : Promise.resolve(null);
+      const [{ body, headers }, cursorTotal] = await Promise.all([
+        request("service_orders", {
+          params,
+          headers: includeTotal && !cursor ? { Prefer: "count=exact" } : undefined,
+        }),
+        totalPromise,
+      ]);
       const rows = Array.isArray(body) ? body : [];
       const rawRows = includeTotal && !cursor ? rows : rows.slice(0, pageSize);
       const techniciansById = await fetchTechniciansById();
-      const total = includeTotal ? parseSupabaseContentRangeTotal(headers, rows.length) : null;
+      const total = includeTotal
+        ? cursor
+          ? cursorTotal
+          : parseSupabaseContentRangeTotal(headers, rows.length)
+        : null;
 
       return {
         results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
@@ -826,23 +843,71 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
   }
 
-  function canUsePagedServiceOrderQuery(filters = {}, user = {}, cursor = null) {
-    if (cursor) {
-      return true;
+  async function listEffectiveTaskDateRowsWithSupabaseFilters(options = {}) {
+    const filters = options.filters || {};
+    const sort = options.sort || { by: "scheduledDate", direction: "desc" };
+    const cursor = options.cursor || null;
+    const pagination = options.pagination || { pageSize: 50, offset: 0 };
+    const includeTotal = options.includeTotal !== false;
+    const user = options.user || {};
+    const direction = sort.direction === "asc" ? "asc" : "desc";
+    const pageSize = Math.max(1, Number(pagination.pageSize || 50));
+    const rowsLimit = pageSize + 1;
+    const baseParams = {
+      select: SERVICE_ORDER_COLUMNS,
+      limit: String(rowsLimit),
+      offset: "0",
+    };
+    applySupabaseServiceOrderFilters(baseParams, filters);
+    await applySupabaseServiceOrderUserFilter(baseParams, user);
+
+    const branches = [
+      { column: "scheduled_date", filters: { scheduled_date: "not.is.null" } },
+      { column: "preferred_date", filters: { scheduled_date: "is.null", preferred_date: "not.is.null" } },
+      { column: "created_at", filters: { scheduled_date: "is.null", preferred_date: "is.null" } },
+    ];
+    const totalPromise = includeTotal ? readFilteredServiceOrderTotal(filters, user) : Promise.resolve(null);
+    const [branchResponses, total] = await Promise.all([
+      Promise.all(
+        branches.map(async (branch) => {
+          const params = {
+            ...baseParams,
+            ...branch.filters,
+            order: `${branch.column}.${direction},id.${direction}`,
+          };
+          applySupabaseEffectiveTaskDateCursor(params, cursor, branch.column, direction);
+          const { body } = await request("service_orders", { params });
+          return (Array.isArray(body) ? body : []).map((row) =>
+            withEffectiveTaskDateCursorValue(row, branch.column)
+          );
+        })
+      ),
+      totalPromise,
+    ]);
+
+    const candidatesById = new Map();
+    for (const row of branchResponses.flat()) {
+      candidatesById.set(String(row.id), row);
     }
-    if (user.role === "technician") {
-      return true;
-    }
-    return Boolean(
-      filters.search ||
-        filters.status ||
-        filters.city ||
-        filters.source ||
-        filters.technicianId ||
-        (Array.isArray(filters.technicianIds) && filters.technicianIds.length) ||
-        filters.dateFrom ||
-        filters.dateTo
-    );
+    const candidates = sortRowsByCursorValue([...candidatesById.values()], direction);
+    const rawRows = candidates.slice(0, pageSize);
+    const techniciansById = await fetchTechniciansById();
+    return {
+      results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
+      total: includeTotal ? total : null,
+      hasMore: candidates.length > pageSize,
+    };
+  }
+
+  async function readFilteredServiceOrderTotal(filters = {}, user = {}) {
+    const params = { select: "id", limit: "1", offset: "0" };
+    applySupabaseServiceOrderFilters(params, filters);
+    await applySupabaseServiceOrderUserFilter(params, user);
+    const { body, headers } = await request("service_orders", {
+      params,
+      headers: { Prefer: "count=exact" },
+    });
+    return parseSupabaseContentRangeTotal(headers, Array.isArray(body) ? body.length : 0);
   }
 
   function applySupabaseServiceOrderFilters(params, filters = {}) {
@@ -998,6 +1063,44 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       return;
     }
     params.or = `(${cursorExpression.slice(3, -1)})`;
+  }
+
+  function applySupabaseEffectiveTaskDateCursor(params, cursor, column, direction) {
+    if (!cursor) return;
+    const operator = direction === "asc" ? "gt" : "lt";
+    const normalized = normalizeEffectiveTaskDateSortValue(cursor.value, "created_at");
+    if (column === "created_at") {
+      appendPostgrestCursorExpression(
+        params,
+        `or(${column}.${operator}.${formatPostgrestFilterValue(normalized)},and(${column}.eq.${formatPostgrestFilterValue(normalized)},id.${operator}.${Number(cursor.id)}))`
+      );
+      return;
+    }
+
+    const date = normalized.slice(0, 10);
+    const dayStart = `${date}T00:00:00.000Z`;
+    if (normalized === dayStart) {
+      appendPostgrestCursorExpression(
+        params,
+        `or(${column}.${operator}.${formatPostgrestFilterValue(date)},and(${column}.eq.${formatPostgrestFilterValue(date)},id.${operator}.${Number(cursor.id)}))`
+      );
+      return;
+    }
+    const comparison = direction === "asc" ? "gt" : "lte";
+    appendPostgrestCursorExpression(params, `${column}.${comparison}.${formatPostgrestFilterValue(date)}`);
+  }
+
+  function appendPostgrestCursorExpression(params, expression) {
+    if (params.or) {
+      params.and = `(or${params.or},${expression})`;
+      delete params.or;
+      return;
+    }
+    if (expression.startsWith("or(")) {
+      params.or = `(${expression.slice(3, -1)})`;
+      return;
+    }
+    params.and = `(${expression})`;
   }
 
   function parseSupabaseContentRangeTotal(headers, fallback = 0) {
@@ -1798,7 +1901,44 @@ function getServiceOrderSortValue(row, sortBy) {
   if (sortBy === "status") return String(row.status || "");
   if (sortBy === "city") return String(row.city || "");
   if (sortBy === "customerName") return String(row.customer_name || "");
-  return getServiceOrderTaskDate(row);
+  return normalizeEffectiveTaskDateSortValue(
+    row.scheduled_date || row.preferred_date || row.created_at,
+    row.scheduled_date ? "scheduled_date" : row.preferred_date ? "preferred_date" : "created_at"
+  );
+}
+
+function normalizeEffectiveTaskDateSortValue(value, column) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  if (column !== "created_at") {
+    return `${text.slice(0, 10)}T00:00:00.000Z`;
+  }
+  const timestamp = new Date(text);
+  return Number.isNaN(timestamp.getTime()) ? text : timestamp.toISOString();
+}
+
+function withEffectiveTaskDateCursorValue(row, column) {
+  return {
+    ...row,
+    operations_cursor_value: normalizeEffectiveTaskDateSortValue(row?.[column], column),
+  };
+}
+
+function withServiceOrderCursorValue(row, sort = {}) {
+  if ((sort.by || "scheduledDate") !== "scheduledDate") return row;
+  const column = row.scheduled_date ? "scheduled_date" : row.preferred_date ? "preferred_date" : "created_at";
+  return withEffectiveTaskDateCursorValue(row, column);
+}
+
+function sortRowsByCursorValue(rows = [], direction = "desc") {
+  const multiplier = direction === "asc" ? 1 : -1;
+  return [...rows].sort((left, right) => {
+    const leftValue = String(left.operations_cursor_value || "");
+    const rightValue = String(right.operations_cursor_value || "");
+    if (leftValue < rightValue) return -1 * multiplier;
+    if (leftValue > rightValue) return multiplier;
+    return (Number(left.id || 0) - Number(right.id || 0)) * multiplier;
+  });
 }
 
 function applyServiceOrderCursor(rows = [], cursor, sort = {}) {

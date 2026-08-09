@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
-import { encodeOperationsCursor } from "../src/services/operationsReadContract.js";
+import { decodeOperationsCursor, encodeOperationsCursor } from "../src/services/operationsReadContract.js";
 
 function createService(overrides = {}) {
   return createServiceOrdersService({
     json: (data, status) => ({ data, status }),
     requireRoles: async () => ({ id: 7, role: "operations_manager" }),
     readInternalAreaClusters: async () => [],
+    readServiceOrderReferenceIds: () => ({}),
+    readImportedTechnicianAssignment: () => ({}),
+    parseJsonArray: () => [],
+    deriveOrderAssignmentPresentation: () => ({}),
+    extractImportReferenceValue: () => "",
+    resolveInternalAreaCluster: () => ({}),
+    extractExcelStatusFromNotes: () => "",
+    normalizeDeliveryType: (value) => value || "standard",
+    normalizeServiceItems: (value) => value,
     getDatabase: () => ({ provider: "d1" }),
     ...overrides,
   });
@@ -83,5 +92,42 @@ describe("operations order list", () => {
     assert.doesNotMatch(rowsSql.sql, /o\.notes LIKE/);
     assert.doesNotMatch(rowsSql.sql, /o\.city LIKE/);
     assert.deepEqual(rowsSql.bindings.slice(-2), [3, 0]);
+  });
+
+  it("emits the exact Supabase effective-date sort value in the next cursor", async () => {
+    const database = {
+      provider: "supabase",
+      operations: {
+        listServiceOrderRowsForApi: async () => ({
+          results: [
+            {
+              id: 7,
+              request_number: "SO-7",
+              customer_name: "Customer",
+              status: "pending",
+              scheduled_date: null,
+              preferred_date: "2026-08-09",
+              created_at: "2026-08-08T11:00:00.000Z",
+              operations_cursor_value: "2026-08-09T00:00:00.000Z",
+            },
+          ],
+          total: null,
+          hasMore: true,
+        }),
+        listServiceOrderPhotoRows: async () => ({ results: [] }),
+      },
+    };
+    const service = createService({ getDatabase: () => database });
+    const url = new URL("https://api.example.test/api/operations/orders?pageSize=1&sortBy=scheduledDate&sortDir=asc");
+
+    const response = await service.listServiceOrders(new Request(url), url, {});
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(decodeOperationsCursor(response.data.nextCursor, { by: "scheduledDate", direction: "asc" }), {
+      sortBy: "scheduledDate",
+      direction: "asc",
+      value: "2026-08-09T00:00:00.000Z",
+      id: 7,
+    });
   });
 });

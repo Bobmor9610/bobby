@@ -4335,7 +4335,10 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function createOrdersCursor(row, sort) {
-    const tuple = getOrderCursorTuple({ ...row, taskDate: getOrderTaskDate(row) }, sort);
+    const taskDate = sort.by === "scheduledDate" && row.operations_cursor_value
+      ? String(row.operations_cursor_value)
+      : getOrderTaskDate(row);
+    const tuple = getOrderCursorTuple({ ...row, taskDate }, sort);
     return tuple ? encodeOperationsCursor(tuple) : null;
   }
 

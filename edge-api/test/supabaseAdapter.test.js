@@ -107,10 +107,24 @@ describe("Supabase adapter", () => {
       requests.push({ url, init });
 
       if (url.pathname.endsWith("/service_orders")) {
-        assert.equal(url.searchParams.get("limit"), "200");
+        if (url.searchParams.get("select") === "id") {
+          assert.equal(url.searchParams.get("limit"), "1");
+          assert.equal(init.headers?.Prefer, "count=exact");
+          return new Response(JSON.stringify([{ id: 7 }]), {
+            status: 200,
+            headers: { "content-type": "application/json", "content-range": "0-0/1" },
+          });
+        }
+        assert.equal(url.searchParams.get("limit"), "201");
         assert.equal(url.searchParams.get("offset"), "0");
         assert.match(url.searchParams.get("or") || "", /scheduled_date\.gte\.2026-07-11/);
-        assert.equal(init.headers?.Prefer, "count=exact");
+        assert.equal(init.headers?.Prefer, undefined);
+        if (url.searchParams.get("scheduled_date") === "is.null") {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
         return new Response(
           JSON.stringify([
             {
@@ -127,7 +141,7 @@ describe("Supabase adapter", () => {
           ]),
           {
             status: 200,
-            headers: { "content-type": "application/json", "content-range": "0-0/1" },
+            headers: { "content-type": "application/json" },
           }
         );
       }
@@ -160,7 +174,7 @@ describe("Supabase adapter", () => {
       user: { role: "operations_manager" },
     });
 
-    assert.equal(requests.filter((request) => request.url.pathname.endsWith("/service_orders")).length, 1);
+    assert.equal(requests.filter((request) => request.url.pathname.endsWith("/service_orders")).length, 4);
     assert.equal(result.total, 1);
     assert.equal(result.hasMore, false);
     assert.equal(result.results[0].id, 7);
@@ -213,6 +227,128 @@ describe("Supabase adapter", () => {
     assert.deepEqual(page.results.map((row) => row.id), [43, 44]);
     assert.equal(page.hasMore, true);
     assert.equal(requests.filter((url) => url.pathname.endsWith("/service_orders")).length, 1);
+  });
+
+  it("traverses bounded effective-date branches without skipping tied or fallback rows", async () => {
+    const sourceRows = [
+      { id: 1, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T08:00:00.000Z" },
+      { id: 2, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T09:00:00.000Z" },
+      { id: 3, scheduled_date: null, preferred_date: "2026-08-09", created_at: "2026-08-02T08:00:00.000Z" },
+      { id: 4, scheduled_date: null, preferred_date: "2026-08-10", created_at: "2026-08-02T09:00:00.000Z" },
+      { id: 5, scheduled_date: null, preferred_date: null, created_at: "2026-08-11T05:00:00.000Z" },
+      { id: 6, scheduled_date: null, preferred_date: null, created_at: "2026-08-11T05:00:00.000Z" },
+    ].map((row) => ({ ...row, request_number: `SO-${row.id}`, customer_name: `Customer ${row.id}`, status: "pending" }));
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+
+      serviceOrderRequests.push(url);
+      const order = url.searchParams.get("order") || "";
+      const field = order.split(".")[0];
+      assert.match(field, /^(scheduled_date|preferred_date|created_at)$/);
+      assert.equal(url.searchParams.get("limit"), "3");
+      let rows = sourceRows.filter((row) => {
+        if (field === "scheduled_date") return Boolean(row.scheduled_date);
+        if (field === "preferred_date") return !row.scheduled_date && Boolean(row.preferred_date);
+        return !row.scheduled_date && !row.preferred_date;
+      });
+
+      const cursorExpression = url.searchParams.get("or") || "";
+      const tuple = cursorExpression.match(new RegExp(`${field}\\.gt\\.\\"([^\\"]+)\\".*id\\.gt\\.(\\d+)`));
+      if (tuple) {
+        const [, value, id] = tuple;
+        rows = rows.filter((row) => {
+          const fieldValue = String(row[field]);
+          return fieldValue > value || (fieldValue === value && row.id > Number(id));
+        });
+      }
+      rows.sort((left, right) => String(left[field]).localeCompare(String(right[field])) || left.id - right.id);
+      return new Response(JSON.stringify(rows.slice(0, 3)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const seenIds = [];
+    let cursor = null;
+
+    for (;;) {
+      const page = await adapter.operations.listServiceOrderRowsForApi({
+        filters: {},
+        sort: { by: "scheduledDate", direction: "asc" },
+        cursor,
+        pagination: { pageSize: 2, offset: 0 },
+        includeTotal: false,
+        user: { role: "operations_manager" },
+      });
+      seenIds.push(...page.results.map((row) => row.id));
+      if (!page.hasMore) break;
+      const last = page.results.at(-1);
+      cursor = {
+        sortBy: "scheduledDate",
+        direction: "asc",
+        value: last.operations_cursor_value,
+        id: last.id,
+      };
+    }
+
+    assert.deepEqual(seenIds, [1, 2, 3, 4, 5, 6]);
+    assert.equal(new Set(seenIds).size, sourceRows.length);
+    assert.equal(serviceOrderRequests.length, 9);
+  });
+
+  it("keeps the exact filtered total independent from a later-page cursor", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+      serviceOrderRequests.push({ url, init });
+      if (url.searchParams.get("select") === "id") {
+        assert.equal(url.searchParams.has("or"), false);
+        assert.equal(init.headers?.Prefer, "count=exact");
+        return new Response(JSON.stringify([{ id: 1 }]), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-range": "0-0/7" },
+        });
+      }
+      assert.match(url.searchParams.get("or") || "", /customer_name\.gt/);
+      assert.equal(init.headers?.Prefer, undefined);
+      return new Response(JSON.stringify([{ id: 7, customer_name: "Zara", status: "pending" }]), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-0/1" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: { status: "pending" },
+      sort: { by: "customerName", direction: "asc" },
+      cursor: { sortBy: "customerName", direction: "asc", value: "Yara", id: 6 },
+      pagination: { pageSize: 2, offset: 0 },
+      includeTotal: true,
+      user: { role: "operations_manager" },
+    });
+
+    assert.equal(page.total, 7);
+    assert.equal(page.hasMore, false);
+    assert.equal(serviceOrderRequests.length, 2);
   });
 
   it("keeps cursor order stable in the in-memory compatibility fallback", async () => {
