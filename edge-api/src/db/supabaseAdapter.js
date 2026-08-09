@@ -157,6 +157,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
       const message = body?.message || body?.hint || text || `Supabase REST request failed with ${response.status}`;
       lastError = new Error(`Supabase ${table} read failed: ${message}`);
+      lastError.supabaseCode = String(body?.code || "");
+      lastError.status = response.status;
       if (!shouldRetrySupabaseKey(message, response.status)) {
         throw lastError;
       }
@@ -1232,6 +1234,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     throw contractError;
   }
 
+  async function requestAssignmentTransactionRpc(name, body) {
+    try {
+      const result = await request(`rpc/${name}`, { method: "POST", body });
+      return result.body;
+    } catch (error) {
+      const message = String(error?.message || error || "");
+      if (
+        error?.supabaseCode === "PGRST202"
+        || /could not find the function|function .* does not exist|schema cache/i.test(message)
+      ) {
+        const contractError = new Error(`Required assignment transaction RPC is unavailable: ${name}`, {
+          cause: error,
+        });
+        contractError.code = "ASSIGNMENT_TRANSACTION_RPC_REQUIRED";
+        throw contractError;
+      }
+      throw error;
+    }
+  }
+
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
@@ -1299,17 +1321,55 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return normalizeOperationsAnalytics(body);
       },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
-        const { body } = await request("rpc/apply_auto_assignment_batch", {
-          method: "POST",
-          body: {
-            p_assignments: assignments,
-            p_reviews: reviews,
-            p_actor: actor,
-            p_request_context: requestContext,
-          },
+        const body = await requestAssignmentTransactionRpc("apply_auto_assignment_batch", {
+          p_assignments: assignments,
+          p_reviews: reviews,
+          p_actor: actor,
+          p_request_context: requestContext,
         });
         return body || { assignments: [], reviews: [], skipped: [] };
       },
+      applyAutoUnassignmentBatch: async ({ unassignments = [], actor = {}, requestContext = {} } = {}) => {
+        const body = await requestAssignmentTransactionRpc("apply_auto_unassignment_batch", {
+          p_unassignments: unassignments,
+          p_actor: actor,
+          p_request_context: requestContext,
+        });
+        return body || { unassignments: [], skipped: [] };
+      },
+      listPendingAssignmentPushOutbox: async ({ limit = 500 } = {}) => {
+        const body = await requestAssignmentTransactionRpc("list_pending_assignment_push_outbox", {
+          p_limit: limit,
+        });
+        return Array.isArray(body) ? body : [];
+      },
+      recordAssignmentPushEnqueued: async ({ outboxIds = [] } = {}) => {
+        const body = await requestAssignmentTransactionRpc("record_assignment_push_enqueued", {
+          p_outbox_ids: outboxIds,
+        });
+        return body || { recordedCount: 0 };
+      },
+      claimAssignmentPushOutbox: async ({ outboxId, leaseToken, leaseSeconds } = {}) =>
+        requestAssignmentTransactionRpc("claim_assignment_push_outbox", {
+          p_outbox_id: outboxId,
+          p_lease_token: leaseToken,
+          p_lease_seconds: leaseSeconds,
+        }),
+      finishAssignmentPushOutbox: async ({
+        outboxId,
+        leaseToken,
+        outcome,
+        deliverySummary = {},
+        error = "",
+        retryDelaySeconds,
+      } = {}) => requestAssignmentTransactionRpc("finish_assignment_push_outbox", {
+        p_outbox_id: outboxId,
+        p_lease_token: leaseToken,
+        p_outcome: outcome,
+        p_delivery_summary: deliverySummary,
+        p_error: error,
+        p_retry_delay_seconds: retryDelaySeconds,
+      }),
       listEndOfDaySnapshotRows: async ({ operationalDate = "", limit = 20 } = {}) => {
         try {
           const { results } = await all("operations_day_snapshots", {

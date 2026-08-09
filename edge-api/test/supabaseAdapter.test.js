@@ -78,12 +78,30 @@ describe("Supabase adapter", () => {
     });
   });
 
-  it("applies an automatic assignment batch in one RPC request", async () => {
+  it("calls every assignment transaction RPC with its exact PostgREST contract", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
       requests.push({ url, init });
-      return new Response(JSON.stringify({ assignments: [{ orderId: 7 }], reviews: [], skipped: [] }), {
+      const responses = {
+        apply_auto_assignment_batch: {
+          assignments: [{ orderId: 7, notificationId: 70, outboxId: 700 }],
+          reviews: [],
+          skipped: [],
+        },
+        apply_auto_unassignment_batch: { unassignments: [{ orderId: 8 }], skipped: [] },
+        list_pending_assignment_push_outbox: [{ outboxId: 700 }],
+        record_assignment_push_enqueued: { recordedCount: 1 },
+        claim_assignment_push_outbox: { claimed: true, outboxId: 700, leaseToken: "lease-1" },
+        finish_assignment_push_outbox: {
+          outboxId: 700,
+          status: "pending",
+          attemptCount: 2,
+          availableAt: "2026-08-09T12:00:00.000Z",
+        },
+      };
+      const name = url.pathname.split("/").at(-1);
+      return new Response(JSON.stringify(responses[name]), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -99,18 +117,91 @@ describe("Supabase adapter", () => {
       requestContext: { ipAddress: "127.0.0.1" },
     };
 
-    const result = await adapter.operations.applyAutoAssignmentBatch(payload);
-
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/apply_auto_assignment_batch");
-    assert.equal(requests[0].init.method, "POST");
-    assert.deepEqual(JSON.parse(requests[0].init.body), {
-      p_assignments: payload.assignments,
-      p_reviews: payload.reviews,
-      p_actor: payload.actor,
-      p_request_context: payload.requestContext,
+    const assignment = await adapter.operations.applyAutoAssignmentBatch(payload);
+    const unassignment = await adapter.operations.applyAutoUnassignmentBatch({
+      unassignments: [{ orderId: 8, expectedTechnicianId: 4 }],
+      actor: payload.actor,
+      requestContext: payload.requestContext,
     });
-    assert.deepEqual(result.assignments, [{ orderId: 7 }]);
+    const pending = await adapter.operations.listPendingAssignmentPushOutbox({ limit: 501 });
+    const recorded = await adapter.operations.recordAssignmentPushEnqueued({ outboxIds: [700] });
+    const claimed = await adapter.operations.claimAssignmentPushOutbox({
+      outboxId: 700,
+      leaseToken: "lease-1",
+      leaseSeconds: 120,
+    });
+    const finished = await adapter.operations.finishAssignmentPushOutbox({
+      outboxId: 700,
+      leaseToken: "lease-1",
+      outcome: "retry",
+      deliverySummary: { retryableFailureCount: 1 },
+      error: "temporary",
+      retryDelaySeconds: 60,
+    });
+
+    assert.deepEqual(requests.map(({ url, init }) => [
+      url.pathname,
+      init.method,
+      JSON.parse(init.body),
+    ]), [
+      ["/rest/v1/rpc/apply_auto_assignment_batch", "POST", {
+        p_assignments: payload.assignments,
+        p_reviews: payload.reviews,
+        p_actor: payload.actor,
+        p_request_context: payload.requestContext,
+      }],
+      ["/rest/v1/rpc/apply_auto_unassignment_batch", "POST", {
+        p_unassignments: [{ orderId: 8, expectedTechnicianId: 4 }],
+        p_actor: payload.actor,
+        p_request_context: payload.requestContext,
+      }],
+      ["/rest/v1/rpc/list_pending_assignment_push_outbox", "POST", { p_limit: 501 }],
+      ["/rest/v1/rpc/record_assignment_push_enqueued", "POST", { p_outbox_ids: [700] }],
+      ["/rest/v1/rpc/claim_assignment_push_outbox", "POST", {
+        p_outbox_id: 700,
+        p_lease_token: "lease-1",
+        p_lease_seconds: 120,
+      }],
+      ["/rest/v1/rpc/finish_assignment_push_outbox", "POST", {
+        p_outbox_id: 700,
+        p_lease_token: "lease-1",
+        p_outcome: "retry",
+        p_delivery_summary: { retryableFailureCount: 1 },
+        p_error: "temporary",
+        p_retry_delay_seconds: 60,
+      }],
+    ]);
+    assert.equal(assignment.assignments[0].outboxId, 700);
+    assert.deepEqual(unassignment.unassignments, [{ orderId: 8 }]);
+    assert.deepEqual(pending, [{ outboxId: 700 }]);
+    assert.equal(recorded.recordedCount, 1);
+    assert.equal(claimed.outboxId, 700);
+    assert.deepEqual(finished, {
+      outboxId: 700,
+      status: "pending",
+      attemptCount: 2,
+      availableAt: "2026-08-09T12:00:00.000Z",
+    });
+  });
+
+  it("fails closed when an assignment transaction RPC is absent", async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      code: "PGRST202",
+      message: "Could not find the function public.apply_auto_unassignment_batch in the schema cache",
+    }), {
+      status: 404,
+      headers: { "content-type": "application/json" },
+    });
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await assert.rejects(
+      adapter.operations.applyAutoUnassignmentBatch({ unassignments: [{ orderId: 8 }] }),
+      (error) => error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED"
+        && /apply_auto_unassignment_batch/.test(error.message)
+    );
   });
 
   it("marks only a role-visible notification as read", async () => {

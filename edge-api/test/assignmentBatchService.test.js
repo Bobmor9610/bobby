@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildAssignmentRequestContext,
+  dispatchAssignmentPushOutbox,
   enqueueAssignmentPushNotifications,
 } from "../src/services/assignmentBatchService.js";
 
@@ -21,8 +22,9 @@ describe("assignment batch service", () => {
     });
   });
 
-  it("queues assignment pushes in batches of at most 100 messages", async () => {
+  it("dispatches 205 outbox IDs as 100, 100, and 5 ID-only messages", async () => {
     const batches = [];
+    const recorded = [];
     const env = {
       IMPORT_JOBS_QUEUE: {
         async sendBatch(messages) {
@@ -30,53 +32,174 @@ describe("assignment batch service", () => {
         },
       },
     };
-    const assignments = Array.from({ length: 205 }, (_, index) => ({
-      orderId: index + 1,
-      notificationId: index + 1000,
-      notification: {
-        userId: index + 10,
-        title: "Assignment",
-        body: `Order ${index + 1}`,
-        kind: "assignment",
-        targetRole: "technician",
+    const database = {
+      operations: {
+        async recordAssignmentPushEnqueued({ outboxIds }) {
+          recorded.push(outboxIds);
+          return { recordedCount: outboxIds.length };
+        },
       },
-    }));
+    };
+    const outboxIds = Array.from({ length: 205 }, (_, index) => index + 1);
 
-    const queued = await enqueueAssignmentPushNotifications(env, assignments, { requestId: "phase3-request" });
-
-    assert.equal(queued, 205);
-    assert.deepEqual(batches.map((batch) => batch.length), [100, 100, 5]);
-    assert.deepEqual(batches[0][0].body, {
-      type: "assignmentPush",
+    const result = await dispatchAssignmentPushOutbox(env, {
+      outboxIds,
       requestId: "phase3-request",
-      userId: 10,
-      payload: {
-        title: "Assignment",
-        body: "Order 1",
-        kind: "assignment",
-        notificationId: 1000,
-        relatedOrderId: 1,
-        role: "technician",
-      },
+    }, database);
+
+    assert.deepEqual(result, {
+      status: "complete",
+      consideredCount: 205,
+      enqueuedCount: 205,
+      pendingCount: 0,
+      failedBatchIndex: null,
+    });
+    assert.deepEqual(batches.map((batch) => batch.length), [100, 100, 5]);
+    assert.deepEqual(recorded.map((ids) => ids.length), [100, 100, 5]);
+    assert.deepEqual(batches[0][0].body, {
+      type: "assignmentPushOutbox",
+      outboxId: 1,
+      requestId: "phase3-request",
     });
   });
 
-  it("does not enqueue assignments without a notification recipient", async () => {
-    let called = false;
+  it("records only the first successful chunk and stops after a later Queue failure", async () => {
+    const batches = [];
+    const recorded = [];
     const env = {
       IMPORT_JOBS_QUEUE: {
-        async sendBatch() {
-          called = true;
+        async sendBatch(messages) {
+          batches.push(messages);
+          if (batches.length === 2) throw new Error("Queue unavailable");
+        },
+      },
+    };
+    const database = {
+      operations: {
+        async recordAssignmentPushEnqueued({ outboxIds }) {
+          recorded.push(outboxIds);
+          return { recordedCount: outboxIds.length };
         },
       },
     };
 
-    const queued = await enqueueAssignmentPushNotifications(env, [
-      { orderId: 1, notification: null },
-      { orderId: 2, notification: { userId: 0 } },
-    ]);
+    const result = await dispatchAssignmentPushOutbox(env, {
+      outboxIds: Array.from({ length: 205 }, (_, index) => index + 1),
+    }, database);
 
-    assert.equal(queued, 0);
-    assert.equal(called, false);
+    assert.deepEqual(batches.map((batch) => batch.length), [100, 100]);
+    assert.deepEqual(recorded.map((ids) => ids.length), [100]);
+    assert.deepEqual(result, {
+      status: "partial",
+      consideredCount: 205,
+      enqueuedCount: 100,
+      pendingCount: 105,
+      failedBatchIndex: 1,
+    });
+  });
+
+  it("reports unavailable and keeps all work pending when Queue binding is absent", async () => {
+    let recordCalls = 0;
+    const database = {
+      operations: {
+        async recordAssignmentPushEnqueued() {
+          recordCalls += 1;
+        },
+      },
+    };
+
+    const result = await dispatchAssignmentPushOutbox({}, { outboxIds: [1, 2, 3] }, database);
+
+    assert.deepEqual(result, {
+      status: "unavailable",
+      consideredCount: 3,
+      enqueuedCount: 0,
+      pendingCount: 3,
+      failedBatchIndex: null,
+    });
+    assert.equal(recordCalls, 0);
+  });
+
+  it("sanitizes and deduplicates positive safe IDs before applying the 500 cap", async () => {
+    const sentIds = [];
+    const database = {
+      operations: {
+        async recordAssignmentPushEnqueued() {},
+      },
+    };
+    const env = {
+      IMPORT_JOBS_QUEUE: {
+        async sendBatch(messages) {
+          sentIds.push(...messages.map((message) => message.body.outboxId));
+        },
+      },
+    };
+    const noisyIds = [0, -1, 1.2, "invalid", null, 1, "2", 2, 1, ...Array.from({ length: 600 }, (_, i) => i + 3)];
+
+    const result = await dispatchAssignmentPushOutbox(env, { outboxIds: noisyIds }, database);
+
+    assert.equal(result.consideredCount, 500);
+    assert.equal(result.enqueuedCount, 500);
+    assert.equal(new Set(sentIds).size, 500);
+    assert.deepEqual(sentIds.slice(0, 4), [1, 2, 3, 4]);
+    assert.equal(sentIds.at(-1), 500);
+  });
+
+  it("considers at most 500 rows when the database returns 501", async () => {
+    const sentIds = [];
+    const database = {
+      operations: {
+        async listPendingAssignmentPushOutbox({ limit }) {
+          assert.equal(limit, 500);
+          return Array.from({ length: 501 }, (_, index) => ({ outboxId: index + 1 }));
+        },
+        async recordAssignmentPushEnqueued() {},
+      },
+    };
+    const env = {
+      IMPORT_JOBS_QUEUE: {
+        async sendBatch(messages) {
+          sentIds.push(...messages.map((message) => message.body.outboxId));
+        },
+      },
+    };
+
+    const result = await dispatchAssignmentPushOutbox(env, {}, database);
+
+    assert.equal(result.consideredCount, 500);
+    assert.equal(result.enqueuedCount, 500);
+    assert.equal(sentIds.includes(501), false);
+  });
+
+  it("keeps the existing assignment bridge ID-only while routes migrate to dispatcher results", async () => {
+    const messages = [];
+    const recorded = [];
+    const env = {
+      IMPORT_JOBS_QUEUE: {
+        async sendBatch(batch) {
+          messages.push(...batch);
+        },
+      },
+    };
+    const database = {
+      operations: {
+        async recordAssignmentPushEnqueued({ outboxIds }) {
+          recorded.push(...outboxIds);
+        },
+      },
+    };
+
+    const queued = await enqueueAssignmentPushNotifications(env, [{
+      orderId: 99,
+      notificationId: 88,
+      outboxId: 77,
+      notification: { userId: 66, title: "sensitive", body: "customer data" },
+    }], { requestId: "request-1" }, database);
+
+    assert.equal(queued, 1);
+    assert.deepEqual(recorded, [77]);
+    assert.deepEqual(messages, [{
+      body: { type: "assignmentPushOutbox", outboxId: 77, requestId: "request-1" },
+    }]);
   });
 });
