@@ -43,7 +43,6 @@ export function createServiceOrdersService(deps = {}) {
     parseStoredServiceItems,
     normalizeAuditLogEntries,
     mapOrderStatusLabel,
-    calculateElapsedMinutes,
     createNotification,
     notifyUsersByRoles,
     notifyOperationsManagersAboutNewOrder,
@@ -3391,10 +3390,9 @@ export function createServiceOrdersService(deps = {}) {
 
     const order = await env.DB.prepare(
       `SELECT
-        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.external_work_order_id,
+        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status,
+        o.work_started_at, o.delay_note, o.external_work_order_id,
         o.external_order_id, o.request_number, o.notes,
-        (SELECT COUNT(*) FROM service_order_photos p WHERE p.order_id = o.id) AS photo_count,
         t.user_id AS technician_user_id, t.name AS technician_name
        FROM service_orders o
        LEFT JOIN technicians t ON t.id = o.technician_id
@@ -3415,32 +3413,20 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order cannot enter the closure flow" }, 409, request, env);
     }
 
-    if (Number(order.photo_count || 0) < 1) {
-      return json({ message: "At least one installation photo is required before closing the order" }, 422, request, env);
-    }
-
     const workOrderId = resolveClosureWorkOrderId(order);
     if (!workOrderId) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
 
     const body = await readJson(request);
-    const completionNote = String(body.completionNote || "").trim();
-    const delayReason = String(body.delayReason || "").trim();
     const delayNote = String(body.delayNote || "").trim();
     const workStartedAt = order.work_started_at || new Date().toISOString();
-    const elapsedMinutes = calculateElapsedMinutes(workStartedAt, null);
-    const standardDurationMinutes = Math.max(1, Number(order.standard_duration_minutes) || 120);
-
-    if (elapsedMinutes > standardDurationMinutes && !delayReason) {
-      return json({ message: "Delay reason is required before closing an overdue task" }, 400, request, env);
-    }
 
     try {
       await requestProvider(
         env,
         `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`,
-        { method: "POST", body: { status: "installed", notes: completionNote } }
+        { method: "POST", body: { status: "installed", notes: "" } }
       );
     } catch (error) {
       return providerClosureErrorResponse(error, request, env, json, false);
@@ -3459,7 +3445,7 @@ export function createServiceOrdersService(deps = {}) {
 
     await env.DB.prepare(
       `UPDATE service_orders
-       SET status = ?, work_started_at = ?, completion_note = ?, delay_reason = ?, delay_note = ?, zamil_closure_status = 'requested',
+       SET status = ?, work_started_at = ?, delay_note = ?, zamil_closure_status = 'requested',
            zamil_close_requested_at = ?, zamil_otp_code = '', zamil_otp_submitted_at = NULL, zamil_closed_at = NULL,
            approval_status = 'pending', proof_status = 'pending_review', audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`
@@ -3467,8 +3453,6 @@ export function createServiceOrdersService(deps = {}) {
       .bind(
         ["pending", "scheduled"].includes(String(order.status || "")) ? "in_transit" : String(order.status || "in_transit"),
         workStartedAt,
-        completionNote,
-        delayReason,
         delayNote,
         requestedAt,
         JSON.stringify(nextAuditLog),

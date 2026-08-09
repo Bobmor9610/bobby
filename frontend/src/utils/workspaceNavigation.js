@@ -57,6 +57,8 @@ function item(to, label, iconKey, options = {}) {
 
 const KUMEELTECH_APP_OWNER_EMAIL = 'komeil9610@gmail.com';
 
+export const isTechnicianOrderPath = (pathname) => /^\/technician\/orders\/[^/]+\/?$/.test(String(pathname || ''));
+
 const canManageTechnicianTeam = (user = {}) => {
   const technician = user?.technician || {};
   return (

@@ -5,19 +5,21 @@ import {
   FiBell,
   FiClock,
   FiFileText,
-  FiMap,
   FiMapPin,
-  FiMessageCircle,
   FiPhone,
   FiShare2,
   FiTool,
 } from 'react-icons/fi';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import CopySoIdButton from '../components/CopySoIdButton';
 import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
+import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
+import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
+import TechnicianOrderPage from '../components/TechnicianOrderPage';
+import TechnicianOrderPreview from '../components/TechnicianOrderPreview';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
@@ -52,6 +54,7 @@ import {
 } from '../utils/orderBoardFilters';
 import { getTechnicianCoverageLabel } from '../utils/technicianCoverage';
 import { shareOrderSummary } from '../utils/orderSharing';
+import { getTechnicianClosureAction } from '../utils/technicianClosure';
 import operationsCopy from '../constants/operationsWorkspaceCopy';
 
 const regionalCopy = {
@@ -137,15 +140,11 @@ const regionalCopy = {
     quickActions: 'Quick actions',
     accountHint: 'Keep your availability updated so operations manager can distribute new orders correctly.',
     openDetails: 'Open full details',
+    allDetails: 'All details',
     backToTasks: 'Back to tasks',
     closeDetails: 'Close',
     selectedTaskLabel: 'Current task',
     routeCount: 'Stops',
-    workflowTitle: 'Task progress',
-    assignedStage: 'Assigned',
-    transitStage: 'On the way',
-    completeStage: 'Completed',
-    suspendedStage: 'Needs review',
     proofStatus: 'Proof status',
     zamilStatus: 'Zamil close',
     taskType: 'Task type',
@@ -162,30 +161,20 @@ const regionalCopy = {
     supportSaved: 'Support request sent to operations.',
     quickStatusTitle: 'Fast update',
     closureTitle: 'Task closure',
-    closureHint: 'Upload at least one proof photo, then request the Zamil closure flow from the same task.',
+    closureHint: 'Request the Zamil OTP, then enter it to close the task on site. Proof photos are optional.',
     proofPhotos: 'Proof photos',
     uploadProof: 'Upload proof photo',
     uploadingProof: 'Uploading proof...',
-    closureNoteLabel: 'Completion note',
-    closureNotePlaceholder: 'Write a short note about what was completed at the site.',
-    closureDelayReasonLabel: 'Delay reason',
-    closureDelayNoteLabel: 'Delay note',
-    closureDelayNotePlaceholder: 'Add any note if the task took longer than expected.',
     requestClosure: 'Request Zamil OTP',
-    requestingClosure: 'Requesting...',
-    otpLabel: 'OTP code',
-    otpPlaceholder: 'Enter OTP after receiving it',
-    submitOtp: 'Submit OTP',
-    submittingOtp: 'Submitting...',
+    enterClosureOtp: 'Enter OTP',
     proofUploaded: 'Proof photo uploaded.',
-    closureRequested: 'Closure request sent.',
-    otpSubmitted: 'OTP sent successfully.',
     proofEmpty: 'No proof photos uploaded yet.',
     photoHint: 'Use the phone camera or a saved image. The photo will be optimized before upload.',
     closureLocked: 'This task is waiting for review or already closed.',
     zamilRequested: 'OTP requested',
     zamilSubmitted: 'OTP submitted',
     zamilClosed: 'Closure approved',
+    orderNotFound: 'This assigned order is unavailable or no longer visible to your account.',
     searchLabel: 'Search assigned orders',
     searchPlaceholder: 'Order number or customer mobile',
     searchHint: 'Searches all assigned orders, including completed work.',
@@ -197,6 +186,8 @@ const regionalCopy = {
     oldestFirst: 'Oldest first',
     exportPdf: 'Export PDF',
     exportExcel: 'Export Excel',
+    exportOrder: 'Export order',
+    exportingOrder: 'Exporting...',
     exportHint: 'Exports the orders shown in the current section.',
     delegateTitle: 'Delegate to field technician',
     delegateHint: 'Keep the order with you to close it yourself, or assign it to a technician in your regional team.',
@@ -296,15 +287,11 @@ const regionalCopy = {
     quickActions: 'إجراءات سريعة',
     accountHint: 'حدّث حالة التوفر أولاً بأول حتى يعرف مدير العمليات توزيع الطلبات الجديدة بشكل صحيح.',
     openDetails: 'فتح التفاصيل',
+    allDetails: 'كافة التفاصيل',
     backToTasks: 'العودة للمهام',
     closeDetails: 'إغلاق',
     selectedTaskLabel: 'المهمة الحالية',
     routeCount: 'المشوار',
-    workflowTitle: 'مسار المهمة',
-    assignedStage: 'تم الإسناد',
-    transitStage: 'في الطريق',
-    completeStage: 'مكتمل',
-    suspendedStage: 'تحتاج مراجعة',
     proofStatus: 'حالة الإثبات',
     zamilStatus: 'إغلاق الزامل',
     taskType: 'نوع المهمة',
@@ -321,30 +308,20 @@ const regionalCopy = {
     supportSaved: 'تم إرسال طلب الدعم إلى مدير العمليات.',
     quickStatusTitle: 'تحديث سريع',
     closureTitle: 'إغلاق المهمة',
-    closureHint: 'ارفع صورة إثبات واحدة على الأقل، ثم ابدأ طلب إغلاق الزامل من نفس المهمة.',
+    closureHint: 'اطلب رمز OTP من الزامل، ثم أدخل الرمز لإغلاق المهمة في الموقع. صور الإثبات اختيارية.',
     proofPhotos: 'صور الإثبات',
     uploadProof: 'رفع صورة إثبات',
     uploadingProof: 'جارٍ رفع الإثبات...',
-    closureNoteLabel: 'ملاحظة الإنجاز',
-    closureNotePlaceholder: 'اكتب ملاحظة قصيرة عما تم إنجازه في الموقع.',
-    closureDelayReasonLabel: 'سبب التأخير',
-    closureDelayNoteLabel: 'ملاحظة التأخير',
-    closureDelayNotePlaceholder: 'أضف ملاحظة إذا استغرقت المهمة وقتًا أطول من المتوقع.',
     requestClosure: 'طلب OTP من الزامل',
-    requestingClosure: 'جارٍ الطلب...',
-    otpLabel: 'رمز OTP',
-    otpPlaceholder: 'أدخل رمز OTP بعد استلامه',
-    submitOtp: 'إرسال OTP',
-    submittingOtp: 'جارٍ الإرسال...',
+    enterClosureOtp: 'إدخال OTP',
     proofUploaded: 'تم رفع صورة الإثبات.',
-    closureRequested: 'تم إرسال طلب الإغلاق.',
-    otpSubmitted: 'تم إرسال OTP بنجاح.',
     proofEmpty: 'لا توجد صور إثبات مرفوعة حتى الآن.',
     photoHint: 'استخدم كاميرا الجوال أو صورة محفوظة، وسيتم تحسينها قبل الرفع.',
     closureLocked: 'هذه المهمة بانتظار المراجعة أو أُغلقت بالفعل.',
     zamilRequested: 'تم طلب OTP',
     zamilSubmitted: 'تم إرسال OTP',
     zamilClosed: 'تم اعتماد الإغلاق',
+    orderNotFound: 'هذا الطلب غير متاح أو لم يعد ظاهراً ضمن الطلبات المسندة إلى حسابك.',
     searchLabel: 'البحث في طلباتي',
     searchPlaceholder: 'رقم الطلب أو جوال العميل',
     searchHint: 'يبحث في كل الطلبات المسندة، بما فيها الطلبات المكتملة.',
@@ -356,6 +333,8 @@ const regionalCopy = {
     oldestFirst: 'الأقدم أولاً',
     exportPdf: 'تصدير PDF',
     exportExcel: 'تصدير إكسل',
+    exportOrder: 'تصدير الطلب',
+    exportingOrder: 'جارٍ التصدير...',
     exportHint: 'يُصدّر الطلبات الظاهرة في القسم الحالي.',
     delegateTitle: 'توزيع على الفني الميداني',
     delegateHint: 'أبقِ الطلب عندك لتنفيذه وإغلاقه بنفسك، أو اسنده إلى فني من فريق منطقتك.',
@@ -500,25 +479,11 @@ const orderMatchesTechnicianSearch = (order, query) => {
     .some((value) => normalizeSearchToken(value).includes(token));
 };
 
-const buildProgressSteps = (order, t) => {
-  const status = String(order?.status || '').trim();
-  return [
-    {
-      key: 'assigned',
-      label: t.assignedStage,
-      active: ['pending', 'scheduled', 'in_transit', 'completed', 'suspended'].includes(status),
-    },
-    {
-      key: 'transit',
-      label: t.transitStage,
-      active: ['in_transit', 'completed'].includes(status),
-    },
-    {
-      key: 'completed',
-      label: status === 'suspended' ? t.suspendedStage : t.completeStage,
-      active: ['completed', 'suspended'].includes(status),
-    },
-  ];
+const orderMatchesTechnicianRouteId = (order, routeId) => {
+  const target = String(routeId || '').trim();
+  if (!target) return false;
+  return [order?.id, order?.numericId, order?.requestNumber, order?.soId, order?.woId]
+    .some((value) => String(value || '').trim() === target);
 };
 
 const getAvailableQuickActions = (order) => {
@@ -743,7 +708,8 @@ export default function TechnicianWorkspace() {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const navigate = useNavigate();
-  const { viewKey = '' } = useParams();
+  const location = useLocation();
+  const { viewKey = '', orderId = '' } = useParams();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [payload, setPayload] = useState(null);
@@ -765,17 +731,14 @@ export default function TechnicianWorkspace() {
   const [supportReason, setSupportReason] = useState('');
   const [supportNote, setSupportNote] = useState('');
   const [uploadingProof, setUploadingProof] = useState(false);
-  const [requestingClosure, setRequestingClosure] = useState(false);
-  const [submittingOtp, setSubmittingOtp] = useState(false);
-  const [closureNote, setClosureNote] = useState('');
-  const [closureDelayReason, setClosureDelayReason] = useState('');
-  const [closureDelayNote, setClosureDelayNote] = useState('');
-  const [otpCode, setOtpCode] = useState('');
+  const [closureDialogOrder, setClosureDialogOrder] = useState(null);
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
   const weekEndDate = nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(operationalDate))))));
   const detailPanelRef = useRef(null);
   const lastSearchAutoOpenRef = useRef('');
+  const closureTriggerRef = useRef(null);
+  const isFullOrderPage = Boolean(String(orderId || '').trim());
 
   const technician = payload?.technician || user?.technician || null;
   const isRegionalLead = Boolean(payload?.isRegionalLead);
@@ -792,40 +755,42 @@ export default function TechnicianWorkspace() {
     [technician?.coverageKeys, technician?.zone]
   );
 
-  useEffect(() => {
-    const load = async (silent = false) => {
-      try {
-        if (!silent) {
-          setLoading(true);
-        }
-        const workspaceData = await coreRepository.technicians.getWorkspace(user?.technicianId);
-        setPayload(workspaceData || null);
-        setLoadError(null);
-      } catch (error) {
-        const message = error?.response?.data?.message || error.message || 'Unable to load technician workspace';
+  const refreshWorkspace = useCallback(async ({ silent = false } = {}) => {
+    try {
+      if (!silent) {
+        setLoading(true);
+      }
+      const workspaceData = await coreRepository.technicians.getWorkspace(user?.technicianId);
+      setPayload(workspaceData || null);
+      setLoadError(null);
+      return workspaceData || null;
+    } catch (error) {
+      const message = error?.response?.data?.message || error.message || 'Unable to load technician workspace';
+      if (!silent) {
         setLoadError({
           status: Number(error?.response?.status || 0),
           message,
         });
-        if (!silent) {
-          toast.error(message);
-        }
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
+        toast.error(message);
       }
-    };
+      throw error;
+    } finally {
+      if (!silent) {
+        setLoading(false);
+      }
+    }
+  }, [user?.technicianId]);
 
-    load();
-    const onUpdate = () => load(true);
+  useEffect(() => {
+    refreshWorkspace().catch(() => {});
+    const onUpdate = () => refreshWorkspace({ silent: true }).catch(() => {});
     window.addEventListener('operations-updated', onUpdate);
     window.addEventListener('operations-date-updated', onUpdate);
     return () => {
       window.removeEventListener('operations-updated', onUpdate);
       window.removeEventListener('operations-date-updated', onUpdate);
     };
-  }, [user?.technicianId]);
+  }, [refreshWorkspace]);
 
   useEffect(() => {
     const loadAnnouncements = async () => {
@@ -998,7 +963,11 @@ export default function TechnicianWorkspace() {
     setSelectedOrderId(nextSelected ? String(nextSelected.id) : '');
   }, [displayedOrders, isDetailDismissed, selectedOrderId, visibleOrders]);
 
+  const routedOrder = isFullOrderPage
+    ? orders.find((order) => orderMatchesTechnicianRouteId(order, orderId)) || null
+    : null;
   const selectedOrder =
+    routedOrder ||
     displayedOrders.find((order) => String(order.id) === String(selectedOrderId)) ||
     orders.find((order) => String(order.id) === String(selectedOrderId)) ||
     null;
@@ -1009,7 +978,6 @@ export default function TechnicianWorkspace() {
 
   const selectedReference = selectedOrder ? getOrderPrimaryReference(selectedOrder) : '—';
   const selectedSmartAddress = useMemo(() => getOrderSmartAddress(selectedOrder), [selectedOrder]);
-  const selectedProgressSteps = useMemo(() => buildProgressSteps(selectedOrder, t), [selectedOrder, t]);
   const selectedQuickActions = useMemo(() => getAvailableQuickActions(selectedOrder), [selectedOrder]);
   const tabCounts = {
     overview: activeOrders.length,
@@ -1072,18 +1040,10 @@ export default function TechnicianWorkspace() {
   useEffect(() => {
     setSupportReason(selectedOrder?.suspensionReason || '');
     setSupportNote(selectedOrder?.suspensionNote || '');
-    setClosureNote(selectedOrder?.completionNote || '');
-    setClosureDelayReason(selectedOrder?.delayReason || '');
-    setClosureDelayNote(selectedOrder?.delayNote || '');
-    setOtpCode(selectedOrder?.zamilOtpCode || '');
   }, [
-    selectedOrder?.completionNote,
-    selectedOrder?.delayNote,
-    selectedOrder?.delayReason,
     selectedOrder?.id,
     selectedOrder?.suspensionNote,
     selectedOrder?.suspensionReason,
-    selectedOrder?.zamilOtpCode,
   ]);
 
   const replaceOrder = (nextOrder) => {
@@ -1106,10 +1066,47 @@ export default function TechnicianWorkspace() {
     });
   };
 
-  const handleSelectOrder = (orderId) => {
+  const openFullOrderPage = (order) => {
+    if (!order?.id) return;
+    setIsDetailOpen(false);
+    navigate(`/technician/orders/${encodeURIComponent(order.id)}`, {
+      state: { from: isFullOrderPage ? '/technician' : location.pathname },
+    });
+  };
+
+  const handleSelectOrder = (targetOrderId) => {
+    const targetOrder = orders.find((order) => String(order.id) === String(targetOrderId));
+    if (isMobile && targetOrder) {
+      openFullOrderPage(targetOrder);
+      return;
+    }
     setIsDetailDismissed(false);
-    setSelectedOrderId(String(orderId));
+    setSelectedOrderId(String(targetOrderId));
     setIsDetailOpen(true);
+  };
+
+  const handleOrderPageBack = () => {
+    const from = String(location.state?.from || '').trim();
+    navigate(from.startsWith('/technician') && !from.startsWith('/technician/orders/') ? from : '/technician');
+  };
+
+  const openClosureDialog = (order, triggerElement) => {
+    closureTriggerRef.current = triggerElement || null;
+    setClosureDialogOrder(order);
+  };
+
+  const closeClosureDialog = () => {
+    setClosureDialogOrder(null);
+  };
+
+  const requestClosureOtp = async (order) => {
+    const data = await coreRepository.technicians.requestClosure(order.id, { delayNote: '' });
+    return data?.order || null;
+  };
+
+  const verifyClosureOtp = async (order, otp) => {
+    const data = await coreRepository.technicians.submitClosureOtp(order.id, otp);
+    return data?.order || null;
   };
 
   const handleCloseDetails = () => {
@@ -1208,6 +1205,27 @@ export default function TechnicianWorkspace() {
       toast.success(lang === 'ar' ? 'تم تصدير التقرير بنجاح.' : 'Report exported successfully.');
     } catch (error) {
       toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير التقرير.' : 'Unable to export report.'));
+    } finally {
+      setPrintingFormat('');
+    }
+  };
+
+  const handleExportSingleOrder = async (order) => {
+    if (!order?.id) return;
+    const exportKey = `order-${order.id}`;
+    try {
+      setPrintingFormat(exportKey);
+      await exportOrdersReport({
+        orders: [order],
+        lang,
+        scopeLabel: 'technician-order',
+        fileDate: getOrderTaskDate(order) || operationalDate,
+        format: 'pdf',
+        reportTitle: lang === 'ar' ? 'تفاصيل طلب الفني' : 'Technician order details',
+      });
+      toast.success(lang === 'ar' ? 'تم تصدير الطلب بنجاح.' : 'Order exported successfully.');
+    } catch (error) {
+      toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير الطلب.' : 'Unable to export the order.'));
     } finally {
       setPrintingFormat('');
     }
@@ -1334,50 +1352,6 @@ export default function TechnicianWorkspace() {
     }
   };
 
-  const handleRequestClosure = async () => {
-    if (!selectedOrder?.id) {
-      return;
-    }
-
-    try {
-      setRequestingClosure(true);
-      const data = await coreRepository.technicians.requestClosure(selectedOrder.id, {
-        completionNote: closureNote.trim(),
-        delayReason: closureDelayReason.trim(),
-        delayNote: closureDelayNote.trim(),
-      });
-      const nextOrder = data?.order || selectedOrder;
-      replaceOrder(nextOrder);
-      setSelectedOrderId(String(nextOrder.id));
-      toast.success(t.closureRequested);
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.updating);
-    } finally {
-      setRequestingClosure(false);
-    }
-  };
-
-  const handleSubmitOtp = async () => {
-    if (!selectedOrder?.id || !otpCode.trim()) {
-      toast.error(lang === 'ar' ? 'أدخل رمز OTP أولاً.' : 'Enter the OTP code first.');
-      return;
-    }
-
-    try {
-      setSubmittingOtp(true);
-      const data = await coreRepository.technicians.submitClosureOtp(selectedOrder.id, otpCode.trim());
-      const nextOrder = data?.order || selectedOrder;
-      replaceOrder(nextOrder);
-      setSelectedOrderId(String(nextOrder.id));
-      setOtpCode(nextOrder.zamilOtpCode || otpCode.trim());
-      toast.success(t.otpSubmitted);
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.updating);
-    } finally {
-      setSubmittingOtp(false);
-    }
-  };
-
   const renderOrderDetailContent = () => {
     if (!selectedOrder) {
       return <div className="tech-empty-state">{t.noSelection}</div>;
@@ -1385,13 +1359,6 @@ export default function TechnicianWorkspace() {
 
     return (
       <div className="task-detail-stack">
-        <div className="technician-detail-primary-actions">
-          <button className="btn-secondary" onClick={() => handleShareOrder(selectedOrder)} type="button">
-            <FiShare2 aria-hidden="true" />
-            {t.shareOrder}
-          </button>
-          <CopySoIdButton lang={lang} order={selectedOrder} />
-        </div>
         <article className="detail-card drawer-task-content">
           <OrderDetailCoreSections
             contactActions={buildDefaultOrderContactActions({
@@ -1449,37 +1416,6 @@ export default function TechnicianWorkspace() {
             </button>
           </article>
         ) : null}
-
-        <article className="detail-card technician-progress-panel">
-          <div className="task-detail-head compact">
-            <div>
-              <h4>{t.workflowTitle}</h4>
-              <p className="muted">{selectedReference}</p>
-            </div>
-          </div>
-          <div className="status-rail compact-status-rail">
-            {selectedProgressSteps.map((step, index) => (
-              <div className={`status-step${step.active ? ' active' : ''}`} key={step.key}>
-                <span>{index + 1}</span>
-                <strong>{step.label}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="task-status-chip-row">
-            <div className="task-status-chip">
-              <span>{t.status}</span>
-              <strong>{getOrderDisplayStatus(selectedOrder, lang) || '—'}</strong>
-            </div>
-            <div className="task-status-chip">
-              <span>{t.proofStatus}</span>
-              <strong>{formatStatusChipLabel(selectedOrder.proofStatus)}</strong>
-            </div>
-            <div className="task-status-chip">
-              <span>{t.zamilStatus}</span>
-              <strong>{formatStatusChipLabel(selectedOrder.zamilClosureStatus)}</strong>
-            </div>
-          </div>
-        </article>
 
         <OrderInternalChatPanel lang={lang} order={selectedOrder} />
 
@@ -1628,71 +1564,7 @@ export default function TechnicianWorkspace() {
               <strong>{t.zamilClosed}</strong>
               <p className="muted">{t.closureLocked}</p>
             </div>
-          ) : (
-            <>
-              <div className="support-request-grid">
-                <label className="field">
-                  <span className="field-label">{t.closureNoteLabel}</span>
-                  <textarea
-                    className="input"
-                    placeholder={t.closureNotePlaceholder}
-                    rows={3}
-                    value={closureNote}
-                    onChange={(event) => setClosureNote(event.target.value)}
-                  />
-                </label>
-                <label className="field">
-                  <span className="field-label">{t.closureDelayReasonLabel}</span>
-                  <select className="input" value={closureDelayReason} onChange={(event) => setClosureDelayReason(event.target.value)}>
-                    <option value="">{lang === 'ar' ? 'اختياري' : 'Optional'}</option>
-                    {delayReasonOptions.map((option) => (
-                      <option key={option.value} value={lang === 'ar' ? option.arLabel : option.label}>
-                        {lang === 'ar' ? option.arLabel : option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span className="field-label">{t.closureDelayNoteLabel}</span>
-                  <textarea
-                    className="input"
-                    placeholder={t.closureDelayNotePlaceholder}
-                    rows={2}
-                    value={closureDelayNote}
-                    onChange={(event) => setClosureDelayNote(event.target.value)}
-                  />
-                </label>
-              </div>
-
-              <button
-                className="btn-primary"
-                disabled={requestingClosure || uploadingProof || !(selectedOrder.photos || []).length}
-                onClick={handleRequestClosure}
-                type="button"
-              >
-                {requestingClosure ? t.requestingClosure : t.requestClosure}
-              </button>
-
-              {['requested', 'otp_submitted'].includes(String(selectedOrder.zamilClosureStatus || '').trim()) ? (
-                <div className="otp-submit-row">
-                  <label className="field">
-                    <span className="field-label">{t.otpLabel}</span>
-                    <input
-                      className="input otp-code-input"
-                      inputMode="numeric"
-                      maxLength={8}
-                      placeholder={t.otpPlaceholder}
-                      value={otpCode}
-                      onChange={(event) => setOtpCode(event.target.value.replace(/\s+/g, ''))}
-                    />
-                  </label>
-                  <button className="btn-secondary" disabled={submittingOtp || !otpCode.trim()} onClick={handleSubmitOtp} type="button">
-                    {submittingOtp ? t.submittingOtp : t.submitOtp}
-                  </button>
-                </div>
-              ) : null}
-            </>
-          )}
+          ) : null}
         </article>
 
         <article className="detail-card">
@@ -1740,6 +1612,61 @@ export default function TechnicianWorkspace() {
             {t.retry}
           </button>
         </div>
+      </section>
+    );
+  }
+
+  if (isFullOrderPage) {
+    if (!selectedOrder) {
+      return (
+        <section className="page-shell technician-app-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+          <div className="section-card tech-error-panel">
+            <h1>{t.selectedTask}</h1>
+            <p className="muted">{t.orderNotFound}</p>
+            <button className="btn-primary" onClick={handleOrderPageBack} type="button">{t.backToTasks}</button>
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section className="page-shell technician-app-shell technician-order-page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+        <TechnicianOrderPage
+          actions={(
+            <>
+              <button className="btn-secondary" onClick={() => handleShareOrder(selectedOrder)} type="button">
+                <FiShare2 aria-hidden="true" />{t.shareOrder}
+              </button>
+              <button className="btn-light" disabled={printingFormat === `order-${selectedOrder.id}`} onClick={() => handleExportSingleOrder(selectedOrder)} type="button">
+                <FiFileText aria-hidden="true" />{printingFormat === `order-${selectedOrder.id}` ? t.exportingOrder : t.exportOrder}
+              </button>
+              <CopySoIdButton lang={lang} order={selectedOrder} />
+              <button className="btn-light" onClick={() => safeOpen(`tel:${selectedOrder.phone || ''}`)} type="button">{t.call}</button>
+              <button className="btn-primary" onClick={() => safeOpen(getOrderMapsLink(selectedOrder))} type="button">{t.openMap}</button>
+            </>
+          )}
+          backLabel={t.backToTasks}
+          eyebrow={t.selectedTask}
+          onBack={handleOrderPageBack}
+          status={getOrderDisplayStatus(selectedOrder, lang)}
+          subtitle={selectedOrder.customerName || '—'}
+          title={selectedReference}
+        >
+          <div className="task-detail-panel technician-detail-panel" ref={detailPanelRef}>
+            {renderOrderDetailContent()}
+          </div>
+        </TechnicianOrderPage>
+        <TechnicianClosureDialog
+          lang={lang}
+          onClose={closeClosureDialog}
+          onOrderUpdated={replaceOrder}
+          onRefresh={() => refreshWorkspace({ silent: true })}
+          onRequest={requestClosureOtp}
+          onVerify={verifyClosureOtp}
+          open={Boolean(closureDialogOrder)}
+          order={closureDialogOrder}
+          triggerRef={closureTriggerRef}
+        />
       </section>
     );
   }
@@ -2170,43 +2097,47 @@ export default function TechnicianWorkspace() {
                               <span className="tech-job-open-hint">{t.openDetails}</span>
                             </button>
 
-                            <div className="tech-job-inline-actions">
-                              {isRegionalLead && teamTechnicians.length && String(order.status || '').trim() !== 'completed' ? (
-                                <label className="field technician-inline-delegate">
-                                  <span className="field-label">{t.assignedTechnician}</span>
-                                  <select
-                                    className="input compact-input"
-                                    disabled={delegatingOrderId === String(order.id)}
-                                    value={String(order.technicianId || technician?.id || '')}
-                                    onChange={(event) => handleDelegateOrder(order, event.target.value)}
-                                  >
-                                    <option value={String(technician?.id || '')}>{t.delegateSelf}</option>
-                                    {teamTechnicians.map((member) => (
-                                      <option key={member.id} value={String(member.id)}>
-                                        {member.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                              ) : null}
-                              <button className="btn-secondary" onClick={() => handleShareOrder(order)} type="button">
-                                <FiShare2 aria-hidden="true" />
-                                {t.shareOrder}
-                              </button>
-                              <CopySoIdButton lang={lang} order={order} />
-                              <button className="btn-primary" onClick={() => safeOpen(getOrderMapsLink(order))} type="button">
-                                <FiMap aria-hidden="true" />
-                                {t.openMap}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(buildWhatsAppUrl(order.whatsappPhone || order.phone))} type="button">
-                                <FiMessageCircle aria-hidden="true" />
-                                {t.whatsapp}
-                              </button>
-                              <button className="btn-light" onClick={() => safeOpen(`tel:${order.phone || ''}`)} type="button">
-                                <FiPhone aria-hidden="true" />
-                                {t.call}
-                              </button>
-                            </div>
+                            {isRegionalLead && teamTechnicians.length && String(order.status || '').trim() !== 'completed' ? (
+                              <label className="field technician-inline-delegate">
+                                <span className="field-label">{t.assignedTechnician}</span>
+                                <select
+                                  className="input compact-input"
+                                  disabled={delegatingOrderId === String(order.id)}
+                                  value={String(order.technicianId || technician?.id || '')}
+                                  onChange={(event) => handleDelegateOrder(order, event.target.value)}
+                                >
+                                  <option value={String(technician?.id || '')}>{t.delegateSelf}</option>
+                                  {teamTechnicians.map((member) => (
+                                    <option key={member.id} value={String(member.id)}>
+                                      {member.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            ) : null}
+                            <TechnicianOrderCardActions
+                              closureAction={getTechnicianClosureAction(order)}
+                              exporting={printingFormat === `order-${order.id}`}
+                              labels={{
+                                call: t.call,
+                                closed: t.zamilClosed,
+                                enterOtp: t.enterClosureOtp,
+                                exportOrder: t.exportOrder,
+                                exporting: t.exportingOrder,
+                                openMap: t.openMap,
+                                requestOtp: t.requestClosure,
+                                shareOrder: t.shareOrder,
+                                whatsapp: t.whatsapp,
+                              }}
+                              lang={lang}
+                              onCall={() => safeOpen(`tel:${order.phone || ''}`)}
+                              onExport={() => handleExportSingleOrder(order)}
+                              onMap={() => safeOpen(getOrderMapsLink(order))}
+                              onOpenClosure={(triggerElement) => openClosureDialog(order, triggerElement)}
+                              onShare={() => handleShareOrder(order)}
+                              onWhatsApp={() => safeOpen(buildWhatsAppUrl(order.whatsappPhone || order.phone))}
+                              order={order}
+                            />
                           </article>
                         );
                       })}
@@ -2238,9 +2169,26 @@ export default function TechnicianWorkspace() {
           subtitle={selectedOrder ? `${selectedReference} - ${selectedOrder.customerName || '—'}` : t.noSelection}
           title={t.selectedTask}
         >
-          <div className="task-detail-panel technician-detail-panel" ref={detailPanelRef}>
-            {renderOrderDetailContent()}
-          </div>
+          <TechnicianOrderPreview
+            labels={{
+              address: t.address,
+              allDetails: t.allDetails,
+              assignedTechnician: t.assignedTechnician,
+              call: t.call,
+              customer: t.customer,
+              customerMobile: t.customerMobile,
+              devices: t.devices,
+              openMap: t.openMap,
+              taskDate: t.taskDate,
+              whatsapp: t.whatsapp,
+            }}
+            lang={lang}
+            onAllDetails={() => openFullOrderPage(selectedOrder)}
+            onCall={() => safeOpen(`tel:${selectedOrder?.phone || ''}`)}
+            onMap={() => safeOpen(getOrderMapsLink(selectedOrder))}
+            onWhatsApp={() => safeOpen(buildWhatsAppUrl(selectedOrder?.whatsappPhone || selectedOrder?.phone))}
+            order={selectedOrder}
+          />
         </TechnicianOrderDetailDrawer>
 
         <nav
@@ -2256,6 +2204,18 @@ export default function TechnicianWorkspace() {
           ))}
         </nav>
       </div>
+
+      <TechnicianClosureDialog
+        lang={lang}
+        onClose={closeClosureDialog}
+        onOrderUpdated={replaceOrder}
+        onRefresh={() => refreshWorkspace({ silent: true })}
+        onRequest={requestClosureOtp}
+        onVerify={verifyClosureOtp}
+        open={Boolean(closureDialogOrder)}
+        order={closureDialogOrder}
+        triggerRef={closureTriggerRef}
+      />
 
       <ActionDialog
         cancelLabel={t.delegateConfirmCancel}
