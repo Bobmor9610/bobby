@@ -6,6 +6,7 @@ import {
 
 describe('technician closure rules', () => {
   it('maps each order state to the safe card action', () => {
+    expect(getTechnicianClosureAction(null)).toBe('request');
     expect(getTechnicianClosureAction({ status: 'scheduled' })).toBe('request');
     expect(getTechnicianClosureAction({ status: 'scheduled', zamilClosureStatus: 'idle' })).toBe('request');
     expect(getTechnicianClosureAction({ status: 'in_transit', zamilClosureStatus: 'requested' })).toBe('otp');
