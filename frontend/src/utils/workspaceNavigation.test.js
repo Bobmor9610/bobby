@@ -1,4 +1,4 @@
-import { getWorkspaceNavSections } from './workspaceNavigation';
+import { getWorkspaceNavSections, isTechnicianOrderPath } from './workspaceNavigation';
 
 const labels = {
   account: 'Account',
@@ -17,6 +17,13 @@ const labels = {
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
 
 describe('workspace technician navigation', () => {
+  it('recognizes only the dedicated technician order detail path', () => {
+    expect(isTechnicianOrderPath('/technician/orders/ORD-12')).toBe(true);
+    expect(isTechnicianOrderPath('/technician/orders/60845197496')).toBe(true);
+    expect(isTechnicianOrderPath('/technician/orders')).toBe(false);
+    expect(isTechnicianOrderPath('/technician/today')).toBe(false);
+  });
+
   it('shows team management only to technician team managers', () => {
     const managerSections = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: {

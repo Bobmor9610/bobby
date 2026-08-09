@@ -11,38 +11,48 @@ function requestFor(path, body) {
 }
 
 describe("technician order closure security", () => {
-  it("requires an uploaded photo before contacting the provider", async () => {
-    let providerCalled = false;
+  it("requests the provider OTP without photos or closure metadata", async () => {
+    let providerBody = null;
     const service = createServiceOrdersService({
       requireRoles: async () => ({ role: "technician", sub: "42" }),
-      readJson: async () => ({ completionNote: "تم التركيب" }),
+      readJson: async () => ({}),
+      readInternalAreaClusters: async () => [],
+      parseJsonArray: (value) => JSON.parse(value || "[]"),
+      normalizeAuditLogEntries: (entries) => entries.filter(Boolean),
       json: (data, status) => ({ data, status }),
-      requestProvider: async () => { providerCalled = true; },
+      requestProvider: async (_env, _path, options) => { providerBody = options.body; },
     });
+    const order = {
+      id: 12,
+      status: "in_transit",
+      technician_user_id: 42,
+      photo_count: 0,
+      external_work_order_id: "52216241355",
+      work_started_at: "2020-01-01T00:00:00.000Z",
+      standard_duration_minutes: 1,
+      audit_log_json: "[]",
+    };
+    let readCount = 0;
     const env = {
       DB: {
         prepare: () => ({
           bind: () => ({
-            first: async () => ({
-              id: 12,
-              status: "in_transit",
-              technician_user_id: 42,
-              photo_count: 0,
-              external_work_order_id: "52216241355",
-            }),
+            first: async () => (++readCount === 1 ? order : null),
+            all: async () => ({ results: [] }),
+            run: async () => ({ success: true }),
           }),
         }),
       },
     };
 
     const response = await service.requestServiceOrderClosure(
-      requestFor("/api/operations/orders/12/close-request", { completionNote: "تم التركيب" }),
+      requestFor("/api/operations/orders/12/close-request", {}),
       "12",
       env,
     );
 
-    assert.equal(response.status, 422);
-    assert.equal(providerCalled, false);
+    assert.equal(response.status, 200);
+    assert.deepEqual(providerBody, { status: "installed", notes: "" });
   });
 
   it("never queues or writes an OTP when the provider result is unknown", async () => {
