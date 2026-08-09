@@ -95,25 +95,29 @@ describe("operations order list", () => {
   });
 
   it("emits the exact Supabase effective-date sort value in the next cursor", async () => {
+    let receivedOptions;
     const database = {
       provider: "supabase",
       operations: {
-        listServiceOrderRowsForApi: async () => ({
-          results: [
-            {
-              id: 7,
-              request_number: "SO-7",
-              customer_name: "Customer",
-              status: "pending",
-              scheduled_date: null,
-              preferred_date: "2026-08-09",
-              created_at: "2026-08-08T11:00:00.000Z",
-              operations_cursor_value: "2026-08-09T00:00:00.000Z",
-            },
-          ],
-          total: null,
-          hasMore: true,
-        }),
+        listServiceOrderRowsForApi: async (options) => {
+          receivedOptions = options;
+          return {
+            results: [
+              {
+                id: 7,
+                request_number: "SO-7",
+                customer_name: "Customer",
+                status: "pending",
+                scheduled_date: null,
+                preferred_date: "2026-08-09",
+                created_at: "2026-08-08T11:00:00.000Z",
+                operations_cursor_value: "2026-08-09T00:00:00.000Z",
+              },
+            ],
+            total: null,
+            hasMore: true,
+          };
+        },
         listServiceOrderPhotoRows: async () => ({ results: [] }),
       },
     };
@@ -123,6 +127,7 @@ describe("operations order list", () => {
     const response = await service.listServiceOrders(new Request(url), url, {});
 
     assert.equal(response.status, 200);
+    assert.equal(receivedOptions.useEffectiveTaskDatePagination, true);
     assert.deepEqual(decodeOperationsCursor(response.data.nextCursor, { by: "scheduledDate", direction: "asc" }), {
       sortBy: "scheduledDate",
       direction: "asc",

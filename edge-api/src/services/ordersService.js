@@ -86,6 +86,7 @@ export function createServiceOrdersService(deps = {}) {
         pagination,
         includeTotal,
         user,
+        useEffectiveTaskDatePagination: sort.by === "scheduledDate",
       });
       const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
       const areaClusters = await readInternalAreaClusters(env);

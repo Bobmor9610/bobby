@@ -767,8 +767,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const pagination = options.pagination || { pageSize: 50, offset: 0 };
     const includeTotal = options.includeTotal !== false;
     const user = options.user || {};
+    const useEffectiveTaskDatePagination = options.useEffectiveTaskDatePagination === true;
 
-    const pagedRows = await listServiceOrderRowsWithSupabaseFilters({ filters, sort, cursor, pagination, includeTotal, user });
+    const pagedRows = await listServiceOrderRowsWithSupabaseFilters({
+      filters,
+      sort,
+      cursor,
+      pagination,
+      includeTotal,
+      user,
+      useEffectiveTaskDatePagination,
+    });
     if (pagedRows) {
       return pagedRows;
     }
@@ -820,9 +829,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const pagination = options.pagination || { pageSize: 50, offset: 0 };
     const includeTotal = options.includeTotal !== false;
     const user = options.user || {};
+    const useEffectiveTaskDatePagination = options.useEffectiveTaskDatePagination === true;
 
     try {
-      if (!sort.by || sort.by === "scheduledDate") {
+      if (useEffectiveTaskDatePagination && (!sort.by || sort.by === "scheduledDate")) {
         return await listEffectiveTaskDateRowsWithSupabaseFilters({
           filters,
           sort: { ...sort, by: "scheduledDate" },

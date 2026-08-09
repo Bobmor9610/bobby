@@ -231,6 +231,7 @@ describe("Supabase adapter", () => {
     });
 
     const result = await adapter.operations.listServiceOrderRowsForApi({
+      useEffectiveTaskDatePagination: true,
       filters: {
         dateFrom: "2026-07-11",
         dateTo: "2026-07-11",
@@ -352,6 +353,7 @@ describe("Supabase adapter", () => {
 
     for (;;) {
       const page = await adapter.operations.listServiceOrderRowsForApi({
+        useEffectiveTaskDatePagination: true,
         filters: {},
         sort: { by: "scheduledDate", direction: "asc" },
         cursor,
@@ -435,6 +437,7 @@ describe("Supabase adapter", () => {
     ]) {
       const requestStart = serviceOrderRequests.length;
       const page = await adapter.operations.listServiceOrderRowsForApi({
+        useEffectiveTaskDatePagination: true,
         filters: {},
         sort: { by: "scheduledDate", direction },
         cursor: null,
@@ -453,6 +456,108 @@ describe("Supabase adapter", () => {
       assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("offset")), ["0", "0", "0"]);
       assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("limit")), ["3", "3", "3"]);
     }
+  });
+
+  it("preserves the generic scheduled-date offset for technician page two", async () => {
+    const sourceRows = [1, 2, 3, 4, 5].map((id) => ({
+      id,
+      request_number: `SO-${id}`,
+      customer_name: `Customer ${id}`,
+      status: "pending",
+      scheduled_date: `2026-08-${String(8 + id).padStart(2, "0")}`,
+      technician_id: 9,
+    }));
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([{ id: 9, name: "Tech", user_id: 42 }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+
+      serviceOrderRequests.push(url);
+      const rows = url.searchParams.get("scheduled_date") === "is.null" ? [] : sourceRows;
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const limit = Number(url.searchParams.get("limit") || rows.length);
+      return new Response(JSON.stringify(rows.slice(offset, offset + limit)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: { technicianIds: [9] },
+      sort: { by: "scheduledDate", direction: "asc" },
+      pagination: { page: 2, pageSize: 2, offset: 2 },
+      includeTotal: false,
+      user: { role: "technician", technicianIds: [9] },
+    });
+
+    assert.deepEqual(page.results.map((row) => row.id), [3, 4]);
+    assert.equal(page.hasMore, true);
+    assert.equal(serviceOrderRequests.length, 1);
+    assert.equal(serviceOrderRequests[0].searchParams.get("technician_id"), "in.(9)");
+    assert.equal(serviceOrderRequests[0].searchParams.get("order"), "scheduled_date.asc,id.asc");
+    assert.equal(serviceOrderRequests[0].searchParams.get("offset"), "2");
+    assert.equal(serviceOrderRequests[0].searchParams.get("limit"), "3");
+  });
+
+  it("advances generic scheduled-date offsets across end-of-day snapshot batches", async () => {
+    const sourceRows = [1, 2, 3, 4, 5].map((id) => ({
+      id,
+      request_number: `SO-${id}`,
+      customer_name: `Customer ${id}`,
+      status: "pending",
+      scheduled_date: `2026-08-${String(8 + id).padStart(2, "0")}`,
+    }));
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+
+      serviceOrderRequests.push(url);
+      const rows = url.searchParams.get("scheduled_date") === "is.null" ? [] : sourceRows;
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const limit = Number(url.searchParams.get("limit") || rows.length);
+      return new Response(JSON.stringify(rows.slice(offset, offset + limit)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const seenIds = [];
+
+    for (const offset of [0, 2]) {
+      const page = await adapter.operations.listServiceOrderRowsForApi({
+        filters: {},
+        sort: { by: "scheduledDate", direction: "asc" },
+        pagination: { pageSize: 2, offset },
+        includeTotal: false,
+      });
+      seenIds.push(...page.results.map((row) => row.id));
+    }
+
+    assert.deepEqual(seenIds, [1, 2, 3, 4]);
+    assert.equal(new Set(seenIds).size, 4);
+    assert.deepEqual(serviceOrderRequests.map((url) => url.searchParams.get("offset")), ["0", "2"]);
+    assert.deepEqual(serviceOrderRequests.map((url) => url.searchParams.get("limit")), ["3", "3"]);
   });
 
   it("keeps the exact filtered total independent from a later-page cursor", async () => {
