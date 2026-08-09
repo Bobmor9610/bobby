@@ -88,11 +88,12 @@ export default function OperationsOrderDrawer({
   lang = 'en',
   onClose,
   onReturnPhaseChange,
+  open = false,
   order,
   updating = false,
 }) {
   const t = copy[lang] || copy.en;
-  const open = Boolean(order?.id);
+  const isOpen = Boolean(open && order?.id);
   const photosCount = Array.isArray(order?.photos) ? order.photos.length : 0;
   const zamilStatus = getOrderExternalStatus(order) || order?.zamilStatus || '';
   const siteStatus = String(order?.status || '').trim();
@@ -104,7 +105,7 @@ export default function OperationsOrderDrawer({
   const woId = getOrderWoId(order);
 
   useEffect(() => {
-    if (!open || typeof document === 'undefined') return undefined;
+    if (!isOpen || typeof document === 'undefined') return undefined;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event) => {
@@ -115,9 +116,9 @@ export default function OperationsOrderDrawer({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose, open]);
+  }, [isOpen, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleReturnPhase = (returnPhase) => {
     onReturnPhaseChange?.(

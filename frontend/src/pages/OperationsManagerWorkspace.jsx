@@ -1000,6 +1000,7 @@ export default function OperationsManagerWorkspace() {
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}
         onReturnPhaseChange={handleReturnPhaseChange}
+        open={Boolean(selectedWorkbenchOrder)}
         order={selectedWorkbenchOrder}
         updating={Boolean(updatingOrderId && String(updatingOrderId) === String(selectedWorkbenchOrder?.id || ''))}
       />

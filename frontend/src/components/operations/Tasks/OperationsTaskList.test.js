@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import OperationsTaskFilters from './OperationsTaskFilters';
 import OperationsTaskList from './OperationsTaskList';
 import OperationsOrderPageView from './OperationsOrderPageView';
+import OperationsOrderDrawer from '../Workbench/OperationsOrderDrawer';
 
 const order = (id) => ({
   id,
@@ -133,5 +134,22 @@ describe('Operations task surface interactions', () => {
     await act(async () => { await Promise.resolve(); });
     expect(host.textContent).toContain('Order not found');
     expect(host.textContent).not.toContain('Customer 4');
+  });
+
+  it('honors the explicit drawer open contract and closes on Escape', () => {
+    const closes = [];
+    render(<OperationsOrderDrawer lang="en" onClose={() => closes.push('close')} open={false} order={order(9)} />);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+
+    render(<OperationsOrderDrawer lang="en" onClose={() => closes.push('close')} open order={order(9)} />);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.body.style.overflow).toBe('hidden');
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    expect(closes).toEqual(['close']);
+
+    render(<OperationsOrderDrawer lang="en" onClose={() => closes.push('close')} open={false} order={order(9)} />);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.style.overflow).toBe('');
   });
 });

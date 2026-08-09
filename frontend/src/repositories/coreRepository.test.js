@@ -85,6 +85,26 @@ describe('focused operations repository clients', () => {
     ]);
   });
 
+  test('range export traversal forwards every server-side task filter', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: false, nextCursor: null } });
+
+    await coreRepository.operations.listOrdersForDateRange({
+      dateFrom: '2026-08-12',
+      dateTo: '2026-08-12',
+      technicianId: '7',
+      city: 'Riyadh',
+      slaRisk: true,
+      search: 'SO-41',
+    });
+
+    expect(mockGetOrders).toHaveBeenCalledWith(expect.objectContaining({
+      technicianId: '7',
+      city: 'Riyadh',
+      slaRisk: true,
+      search: 'SO-41',
+    }));
+  });
+
   test('daily traversal uses cursors without a count and stops on a repeated cursor', async () => {
     mockGetOrders
       .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })

@@ -8,10 +8,12 @@ import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import useOperationsReferenceData from '../hooks/useOperationsReferenceData';
 import useOperationsTaskList from '../hooks/useOperationsTaskList';
+import useCanonicalTaskSearch from '../hooks/useCanonicalTaskSearch';
 import coreRepository from '../repositories/coreRepository';
 import { exportOrdersReport, getOperationalDate } from '../utils/internalOrders';
 import { fetchBoundedTaskExport } from '../utils/operations/taskExport';
 import { buildTaskFilterReplacement, normalizeTaskSearchParams } from '../utils/operations/taskQuery';
+import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
 import { canUserPrintTaskReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
@@ -81,23 +83,34 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const exportSortBy = filterState.sortBy;
   const exportSortDir = filterState.sortDir;
   const exportStatus = filterState.status;
+  const exportTechnician = filterState.technician;
+  const exportCity = filterState.city;
+  const exportSlaRisk = filterState.slaRisk;
+  const exportSearch = filterState.search;
 
-  useEffect(() => {
-    if (needsCanonicalReplace) setSearchParams(canonicalSearch, { replace: true });
-  }, [canonicalSearch, needsCanonicalReplace, setSearchParams]);
+  useCanonicalTaskSearch({ canonicalSearch, changed: needsCanonicalReplace, rawSearch, replace: setSearchParams });
 
   const replaceFilter = useCallback((name, value) => {
     setSearchParams(buildTaskFilterReplacement({ canonicalSearch, mode, name, operationalDate, value }), { replace: true });
   }, [canonicalSearch, mode, operationalDate, setSearchParams]);
 
   const navigateOrder = useCallback((order) => {
-    navigate(`${workspaceBasePath}/operations/orders/${order.id}`, { state: { order } });
-  }, [navigate, workspaceBasePath]);
+    navigate(getOperationsOrderRoute(user?.role, order.id), { state: { order } });
+  }, [navigate, user?.role]);
 
   const exportReport = useCallback(async (format) => {
     try {
       setExportingFormat(format);
-      const exportState = { activeDate: exportActiveDate, sortBy: exportSortBy, sortDir: exportSortDir, status: exportStatus };
+      const exportState = {
+        activeDate: exportActiveDate,
+        city: exportCity,
+        search: exportSearch,
+        slaRisk: exportSlaRisk,
+        sortBy: exportSortBy,
+        sortDir: exportSortDir,
+        status: exportStatus,
+        technician: exportTechnician,
+      };
       const reportOrders = await fetchBoundedTaskExport(coreRepository, exportState);
       await exportOrdersReport({ orders: reportOrders, lang, scopeLabel: `${mode}-tasks`, fileDate: exportActiveDate, format });
       toast.success(t.exportSuccess);
@@ -106,7 +119,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
     } finally {
       setExportingFormat('');
     }
-  }, [exportActiveDate, exportSortBy, exportSortDir, exportStatus, lang, mode, t.exportFailed, t.exportSuccess]);
+  }, [exportActiveDate, exportCity, exportSearch, exportSlaRisk, exportSortBy, exportSortDir, exportStatus, exportTechnician, lang, mode, t.exportFailed, t.exportSuccess]);
 
   return (
     <section className="page-shell daily-tasks-page operations-task-page" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -149,7 +162,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         orders={taskQuery.orders}
         previousAvailable={taskQuery.previousAvailable}
       />
-      <OperationsOrderDrawer isRTL={isRTL} lang={lang} onClose={() => setSelectedOrder(null)} order={selectedOrder} />
+      <OperationsOrderDrawer isRTL={isRTL} lang={lang} onClose={() => setSelectedOrder(null)} open={Boolean(selectedOrder)} order={selectedOrder} />
     </section>
   );
 }
