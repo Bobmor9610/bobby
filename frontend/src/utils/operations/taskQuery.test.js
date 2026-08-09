@@ -1,5 +1,6 @@
 import {
   buildTaskListParams,
+  buildTaskFilterReplacement,
   classifyTaskMutation,
   getTaskQueryKey,
   normalizeTaskSearchParams,
@@ -45,6 +46,18 @@ describe('operations task query contract', () => {
     );
     expect(result.changed).toBe(true);
     expect(result.state.activeDate).toBe('2026-08-12');
+  });
+
+  test('replaces a controlled filter canonically and resets cursor navigation', () => {
+    const result = buildTaskFilterReplacement({
+      canonicalSearch: 'week=2026-08-10&day=2026-08-12&cursor=next',
+      mode: 'weekly',
+      name: 'search',
+      operationalDate: '2026-08-09',
+      value: 'SO-22',
+    });
+
+    expect(result).toBe('week=2026-08-10&day=2026-08-12&search=SO-22');
   });
 
   test('canonicalizes equivalent multi-status filters to one stable value', () => {

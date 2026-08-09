@@ -398,6 +398,7 @@ export default function useOperationsTaskList(state = {}, options = {}) {
     nextPage,
     orders: visibleQueryState.data?.orders || visibleQueryState.data?.items || [],
     previousPage,
+    previousAvailable: cursorNavigation.previous.length > 0,
     retry,
   };
 }

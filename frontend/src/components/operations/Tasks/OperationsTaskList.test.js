@@ -1,0 +1,137 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import OperationsTaskFilters from './OperationsTaskFilters';
+import OperationsTaskList from './OperationsTaskList';
+import OperationsOrderPageView from './OperationsOrderPageView';
+
+const order = (id) => ({
+  id,
+  customerName: `Customer ${id}`,
+  city: 'Riyadh',
+  phone: '0500000000',
+  scheduledDate: '2026-08-09',
+  status: 'scheduled',
+  soId: `SO-${id}`,
+});
+
+const labels = {
+  city: 'City',
+  close: 'Close',
+  customer: 'Customer',
+  date: 'Date',
+  empty: 'No tasks',
+  next: 'Next',
+  previous: 'Previous',
+  retry: 'Retry list',
+  search: 'Search orders',
+  slaRisk: 'SLA risk',
+  sort: 'Sort',
+  status: 'Status',
+  technician: 'Technician',
+};
+
+let host;
+let root;
+window.IS_REACT_ACT_ENVIRONMENT = true;
+
+const render = (node) => {
+  act(() => {
+    root.render(node);
+  });
+};
+
+const click = (element) => act(() => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+describe('Operations task surface interactions', () => {
+  it('renders one controlled toolbar and delegates search without filtering rows locally', () => {
+    const changes = [];
+    render(
+      <>
+        <OperationsTaskFilters
+          areas={['Riyadh']}
+          labels={labels}
+          onChange={(name, value) => changes.push([name, value])}
+          technicians={[]}
+          value={{ activeDate: '2026-08-09', city: 'all', search: '', sortBy: 'scheduledDate', sortDir: 'asc', status: 'all', technician: 'all' }}
+        />
+        <OperationsTaskList labels={labels} orders={[order(1), order(2)]} />
+      </>
+    );
+
+    expect(host.querySelectorAll('.operations-task-toolbar')).toHaveLength(1);
+    expect(host.querySelectorAll('.daily-summary-grid, .daily-region-grid, .weekly-command-summary, .weekly-day-grid, .weekly-technician-list')).toHaveLength(0);
+    const search = host.querySelector('input[type="search"]');
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(search, 'SO-2');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(changes).toContainEqual(['search', 'SO-2']);
+    expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
+  });
+
+  it('caps a page at 40 rows and keeps retry and cursor navigation panel-local', () => {
+    const calls = [];
+    render(
+      <OperationsTaskList
+        error={new Error('network')}
+        hasMore
+        labels={labels}
+        onNext={() => calls.push('next')}
+        onPrevious={() => calls.push('previous')}
+        onRetry={() => calls.push('retry')}
+        orders={Array.from({ length: 45 }, (_, index) => order(index + 1))}
+        previousAvailable
+      />
+    );
+
+    expect(host.querySelectorAll('[data-order-row]')).toHaveLength(40);
+    click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Retry list')));
+    click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Next')));
+    click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Previous')));
+    expect(calls).toEqual(['retry', 'next', 'previous']);
+  });
+
+  it('opens desktop details and navigates compact rows to the full route', () => {
+    const opened = [];
+    const navigated = [];
+    const props = { labels, orders: [order(7)], onOpenOrder: (value) => opened.push(value.id), onNavigateOrder: (value) => navigated.push(value.id) };
+
+    render(<OperationsTaskList {...props} compact={false} />);
+    click(host.querySelector('[data-order-row]'));
+    expect(opened).toEqual([7]);
+    expect(navigated).toEqual([]);
+
+    render(<OperationsTaskList {...props} compact />);
+    click(host.querySelector('[data-order-row]'));
+    expect(navigated).toEqual([7]);
+  });
+
+  it('shows route state immediately, reconciles it, and replaces it on a 404', async () => {
+    let resolveOrder;
+    const pending = new Promise((resolve) => { resolveOrder = resolve; });
+    render(<OperationsOrderPageView initialOrder={order(3)} labels={labels} lang="en" loadOrder={() => pending} orderId="3" />);
+    expect(host.textContent).toContain('Customer 3');
+
+    await act(async () => resolveOrder({ ...order(3), customerName: 'Reconciled customer' }));
+    expect(host.textContent).toContain('Reconciled customer');
+
+    const notFound = Object.assign(new Error('missing'), { response: { status: 404 } });
+    render(<OperationsOrderPageView initialOrder={order(4)} labels={labels} lang="en" loadOrder={() => Promise.reject(notFound)} orderId="4" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(host.textContent).toContain('Order not found');
+    expect(host.textContent).not.toContain('Customer 4');
+  });
+});

@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FiAlertTriangle, FiCamera, FiCheckCircle, FiRefreshCw, FiX } from 'react-icons/fi';
 
-import CopySoIdButton from '../../CopySoIdButton';
-import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
-import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
+import OperationsOrderDetails from './OperationsOrderDetails';
 import {
   formatOrderReturnSlaLabel,
   getOrderDeviceCount,
@@ -105,13 +103,6 @@ export default function OperationsOrderDrawer({
   const soId = getOrderSoId(order);
   const woId = getOrderWoId(order);
 
-  const contactActions = useMemo(() => buildDefaultOrderContactActions({
-    lang,
-    labels: { call: t.call, whatsapp: t.whatsapp, map: t.map },
-    getOrderReference: getOperationsOrderReference,
-    formatSaudiPhoneDisplay,
-  }), [lang, t.call, t.map, t.whatsapp]);
-
   useEffect(() => {
     if (!open || typeof document === 'undefined') return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -188,30 +179,7 @@ export default function OperationsOrderDrawer({
             </div>
           ) : null}
 
-          <div className="ops-intel-quick-actions">
-            <CopySoIdButton lang={lang} order={order} />
-            <a className="btn-light" href={`tel:${order.phone || ''}`}>{t.call}</a>
-            <a className="btn-light" href={buildWhatsAppUrl(order.whatsappPhone || order.phone, `SO ID: ${getOperationsOrderReference(order)}`)} rel="noreferrer" target="_blank">{t.whatsapp}</a>
-          </div>
-
-          <OrderDetailCoreSections
-            contactActions={contactActions}
-            getOrderReference={getOperationsOrderReference}
-            labels={{
-              preferred: t.preferredSlot,
-              scheduled: t.scheduledSlot,
-              deviceCount: t.devices,
-              devicesTitle: t.orderDevicesTitle,
-              serviceTitle: t.serviceTitle,
-              notes: t.fullAuditTrail,
-            }}
-            lang={lang}
-            order={order}
-            trailingSections={<div className="ops-intel-extra-grid">
-              <span>{t.assignment}: <strong>{order.technicianName || t.unassigned}</strong></span>
-              <span>{t.source}: <strong>{order.sourceChannel || order.source || order.importSource || '—'}</strong></span>
-            </div>}
-          />
+          <OperationsOrderDetails lang={lang} order={order} />
         </div>
       </aside>
     </div>,

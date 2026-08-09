@@ -130,6 +130,22 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
   };
 }
 
+export function buildTaskFilterReplacement({ canonicalSearch, mode, name, operationalDate, value }) {
+  const next = new URLSearchParams(canonicalSearch);
+  next.delete('cursor');
+  if (name === 'weekStart' && mode === 'weekly') {
+    next.set('week', String(value || ''));
+    next.set('day', String(value || ''));
+  } else if (name === 'activeDate') next.set(mode === 'weekly' ? 'day' : 'date', String(value || ''));
+  else if (name === 'slaRisk') value ? next.set('slaRisk', 'true') : next.delete('slaRisk');
+  else if (name === 'technician') value === 'all' ? next.delete('technician') : next.set('technician', String(value || ''));
+  else if (name === 'status' || name === 'city') value === 'all' ? next.delete(name) : next.set(name, String(value || ''));
+  else if (name === 'search') value ? next.set('search', String(value)) : next.delete('search');
+  else if (name === 'sortBy') value === 'scheduledDate' ? next.delete('sortBy') : next.set('sortBy', String(value || ''));
+  else if (name === 'sortDir') value === 'asc' ? next.delete('sortDir') : next.set('sortDir', String(value || ''));
+  return normalizeTaskSearchParams(mode, next, operationalDate).canonicalSearch;
+}
+
 export function selectWeeklyActiveDay(metadata, week, operationalDate) {
   const normalizedWeek = resolveWeek(week, operationalDate);
   if (isDate(operationalDate) && operationalDate >= normalizedWeek.startDate && operationalDate <= normalizedWeek.endDate) {
