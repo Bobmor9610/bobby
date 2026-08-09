@@ -1079,27 +1079,28 @@ const buildReportTitle = (scopeLabel, lang) => {
 
 export const fetchAllOrdersForDateRange = async (
   operationsService,
-  { dateFrom, dateTo, status, sortBy = 'scheduledDate', sortDir = 'asc', pageSize = 200, maxPages = 50 } = {}
+  { dateFrom, dateTo, status, sortBy = 'scheduledDate', sortDir = 'asc', pageSize = 40, maxPages = 50 } = {}
 ) => {
   const items = [];
   let cursor = '';
+  const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
 
   for (let page = 1; page <= maxPages; page += 1) {
     const response = await operationsService.getOrders({
       page,
-      pageSize,
+      pageSize: boundedPageSize,
       cursor: cursor || undefined,
       dateFrom,
       dateTo,
       status: status || undefined,
       sortBy,
       sortDir,
-      includeTotal: page === 1,
+      includeTotal: false,
     });
     const pageItems = response.data?.orders || response.data?.items || [];
     items.push(...pageItems);
     cursor = response.data?.nextCursor || '';
-    if (!response.data?.hasMore || pageItems.length < pageSize) {
+    if (!response.data?.hasMore) {
       break;
     }
   }

@@ -112,7 +112,7 @@ const fetchOrdersForScope = async (scopeMeta) =>
     dateTo: scopeMeta.endDate,
     sortBy: 'scheduledDate',
     sortDir: 'asc',
-    pageSize: 200,
+    pageSize: 100,
     maxPages: 50,
   });
 

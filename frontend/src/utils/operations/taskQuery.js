@@ -1,0 +1,247 @@
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const STATUS_ORDER = [
+  'pending',
+  'scheduled',
+  'in_transit',
+  'completed',
+  'canceled',
+  'return_request',
+  'return',
+  'suspended',
+];
+const STATUS_VALUES = new Set(STATUS_ORDER);
+const SORT_VALUES = new Set(['id', 'createdAt', 'updatedAt', 'scheduledDate', 'status', 'city', 'customerName']);
+const SORT_DIRECTIONS = new Set(['asc', 'desc']);
+
+const isDate = (value) => {
+  const text = String(value || '').trim();
+  if (!DATE_PATTERN.test(text)) return false;
+  const date = new Date(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+};
+
+const shiftDate = (value, amount) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+};
+
+const startOfWeek = (value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  const mondayOffset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - mondayOffset);
+  return date.toISOString().slice(0, 10);
+};
+
+const safeText = (value, maxLength) => {
+  const text = String(value || '').trim().replace(/\s+/g, ' ');
+  const hasControls = Array.from(text).some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+  return text && text.length <= maxLength && !hasControls ? text : '';
+};
+
+const resolveWeek = (week, operationalDate) => {
+  const rawStart = typeof week === 'string' ? week : week?.startDate || week?.start;
+  const fallbackDate = isDate(operationalDate) ? operationalDate : '1970-01-01';
+  const startDate = isDate(rawStart) ? startOfWeek(rawStart) : startOfWeek(fallbackDate);
+  const rawEnd = typeof week === 'object' ? week?.endDate || week?.end : '';
+  const endDate = isDate(rawEnd) && rawEnd >= startDate ? rawEnd : shiftDate(startDate, 6);
+  return { startDate, endDate };
+};
+
+const readSourceParams = (params) => {
+  if (params instanceof URLSearchParams) return new URLSearchParams(params);
+  if (typeof params === 'string') return new URLSearchParams(params.replace(/^\?/, ''));
+  const result = new URLSearchParams();
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') result.set(key, String(value));
+  });
+  return result;
+};
+
+const isPositiveId = (value) => /^[1-9]\d*$/.test(String(value || '').trim());
+
+export function normalizeTaskSearchParams(mode, params, operationalDate) {
+  const normalizedMode = mode === 'weekly' ? 'weekly' : 'daily';
+  const source = readSourceParams(params);
+  const safeOperationalDate = isDate(operationalDate) ? operationalDate : '1970-01-01';
+  const week = resolveWeek(source.get('week') || safeOperationalDate, safeOperationalDate);
+  const rawDate = normalizedMode === 'weekly' ? source.get('day') : source.get('date');
+  const fallbackDate = normalizedMode === 'weekly' && safeOperationalDate >= week.startDate && safeOperationalDate <= week.endDate
+    ? safeOperationalDate
+    : normalizedMode === 'weekly' ? week.startDate : safeOperationalDate;
+  const activeDate = isDate(rawDate) && (normalizedMode !== 'weekly' || (rawDate >= week.startDate && rawDate <= week.endDate))
+    ? rawDate
+    : fallbackDate;
+  const rawStatus = safeText(source.get('status'), 160);
+  const statuses = rawStatus.split(',').filter(Boolean);
+  const status = statuses.length > 0 && statuses.length <= 12 && statuses.every((value) => STATUS_VALUES.has(value))
+    ? STATUS_ORDER.filter((value) => statuses.includes(value)).join(',')
+    : 'all';
+  const rawTechnician = safeText(source.get('technician') || source.get('technicianId'), 32);
+  const technician = rawTechnician === 'unassigned' || isPositiveId(rawTechnician) ? rawTechnician : 'all';
+  const cityValue = safeText(source.get('city'), 80);
+  const city = cityValue && !cityValue.includes(',') ? cityValue : 'all';
+  const searchValue = safeText(source.get('search'), 80);
+  const search = searchValue.length >= 2 ? searchValue : '';
+  const sortByValue = safeText(source.get('sortBy'), 32);
+  const sortBy = SORT_VALUES.has(sortByValue) ? sortByValue : 'scheduledDate';
+  const sortDirValue = safeText(source.get('sortDir'), 8).toLowerCase();
+  const sortDir = SORT_DIRECTIONS.has(sortDirValue) ? sortDirValue : 'asc';
+  const cursor = safeText(source.get('cursor'), 2048);
+  const slaRisk = String(source.get('slaRisk') || '').trim().toLowerCase() === 'true';
+
+  const canonical = new URLSearchParams();
+  if (normalizedMode === 'weekly') {
+    canonical.set('week', week.startDate);
+    canonical.set('day', activeDate);
+  } else {
+    canonical.set('date', activeDate);
+  }
+  if (status !== 'all') canonical.set('status', status);
+  if (technician !== 'all') canonical.set('technician', technician);
+  if (city !== 'all') canonical.set('city', city);
+  if (slaRisk) canonical.set('slaRisk', 'true');
+  if (search) canonical.set('search', search);
+  if (sortBy !== 'scheduledDate') canonical.set('sortBy', sortBy);
+  if (sortDir !== 'asc') canonical.set('sortDir', sortDir);
+  if (cursor) canonical.set('cursor', cursor);
+
+  const canonicalSearch = canonical.toString();
+  return {
+    state: {
+      mode: normalizedMode,
+      activeDate,
+      weekStart: normalizedMode === 'weekly' ? week.startDate : '',
+      status,
+      technician,
+      city,
+      slaRisk,
+      search,
+      sortBy,
+      sortDir,
+      cursor,
+    },
+    searchParams: canonical,
+    canonicalSearch,
+    changed: source.toString() !== canonicalSearch,
+  };
+}
+
+export function selectWeeklyActiveDay(metadata, week, operationalDate) {
+  const normalizedWeek = resolveWeek(week, operationalDate);
+  if (isDate(operationalDate) && operationalDate >= normalizedWeek.startDate && operationalDate <= normalizedWeek.endDate) {
+    return operationalDate;
+  }
+
+  const days = (Array.isArray(metadata?.days) ? metadata.days : Array.isArray(metadata?.byDate) ? metadata.byDate : [])
+    .filter((day) => isDate(day?.date) && day.date >= normalizedWeek.startDate && day.date <= normalizedWeek.endDate)
+    .slice()
+    .sort((left, right) => left.date.localeCompare(right.date));
+  const actionable = days.find((day) => Number(day?.actionable) > 0);
+  if (actionable) return actionable.date;
+  const historical = days.find((day) => Number(day?.historical) > 0);
+  return historical?.date || normalizedWeek.startDate;
+}
+
+const compactObject = (entries) => Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+
+export function buildTaskListParams(state = {}) {
+  const activeDate = isDate(state.activeDate) ? state.activeDate : '';
+  const search = safeText(state.search, 80);
+  return compactObject([
+    ['dateFrom', activeDate || undefined],
+    ['dateTo', activeDate || undefined],
+    ['pageSize', 40],
+    ['includeTotal', false],
+    ['status', state.status && state.status !== 'all' ? state.status : undefined],
+    ['technicianId', state.technician && state.technician !== 'all' ? state.technician : undefined],
+    ['city', state.city && state.city !== 'all' ? safeText(state.city, 80) || undefined : undefined],
+    ['slaRisk', state.slaRisk ? true : undefined],
+    ['search', search.length >= 2 ? search : undefined],
+    ['cursor', safeText(state.cursor, 2048) || undefined],
+    ['sortBy', SORT_VALUES.has(state.sortBy) ? state.sortBy : 'scheduledDate'],
+    ['sortDir', SORT_DIRECTIONS.has(state.sortDir) ? state.sortDir : 'asc'],
+  ]);
+}
+
+export function getTaskQueryKey(state = {}) {
+  const params = buildTaskListParams(state);
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => query.set(key, String(value)));
+  return `operations-tasks?${query.toString()}`;
+}
+
+const readOrderDate = (order) => String(
+  order?.taskDate || order?.task_date || order?.installationDate || order?.installation_date ||
+  order?.scheduledDate || order?.scheduled_date || order?.preferredDate || order?.preferred_date || ''
+).slice(0, 10);
+
+const readTechnician = (order) => String(order?.technicianId ?? order?.technician_id ?? order?.technician?.id ?? '');
+const readSlaRisk = (order) => {
+  const value = order?.slaRisk ?? order?.sla_risk ?? order?.exceedSLA ?? order?.exceed_sla;
+  if (value === true || value === 1) return true;
+  return ['true', 'yes', 'exceed', 'exceeded', 'risk'].includes(String(value || '').trim().toLowerCase());
+};
+const readSearchText = (order) => [
+  order?.id,
+  order?.soId,
+  order?.so_id,
+  order?.woId,
+  order?.wo_id,
+  order?.requestNumber,
+  order?.customerName,
+  order?.customer_name,
+  order?.customerPhone,
+  order?.customer_phone,
+  order?.phone,
+].filter(Boolean).join(' ').toLocaleLowerCase();
+
+const sortValue = (order, sortBy) => ({
+  id: order?.id,
+  createdAt: order?.createdAt || order?.created_at,
+  updatedAt: order?.updatedAt || order?.updated_at,
+  scheduledDate: readOrderDate(order),
+  status: order?.status,
+  city: order?.city,
+  customerName: order?.customerName || order?.customer_name,
+}[sortBy]);
+
+const isCompleteMutationRow = (order) => Boolean(
+  order && (order.id || order.id === 0) && readOrderDate(order) && String(order.status || '').trim() &&
+  Object.prototype.hasOwnProperty.call(order, 'city')
+);
+
+const belongsToState = (order, state) => {
+  if (state.activeDate && readOrderDate(order) !== state.activeDate) return false;
+  if (state.status && state.status !== 'all' && !String(state.status).split(',').includes(String(order.status || ''))) return false;
+  if (state.technician === 'unassigned' && readTechnician(order)) return false;
+  if (state.technician && state.technician !== 'all' && state.technician !== 'unassigned' && readTechnician(order) !== String(state.technician)) return false;
+  if (state.city && state.city !== 'all' && String(order.city || '') !== state.city) return false;
+  if (state.slaRisk && !readSlaRisk(order)) return false;
+  const search = safeText(state.search, 80).toLocaleLowerCase();
+  if (search.length >= 2 && !readSearchText(order).includes(search)) return false;
+  return true;
+};
+
+export function classifyTaskMutation(before, after, state = {}) {
+  if (!isCompleteMutationRow(before) || !isCompleteMutationRow(after) || String(before.id) !== String(after.id)) {
+    return 'uncertain';
+  }
+  if (!belongsToState(after, state)) return 'refetch';
+
+  const membershipValues = (order) => [
+    readOrderDate(order),
+    String(order.status || ''),
+    readTechnician(order),
+    String(order.city || ''),
+    readSlaRisk(order),
+    safeText(state.search, 80).length >= 2 ? readSearchText(order) : '',
+  ];
+  if (JSON.stringify(membershipValues(before)) !== JSON.stringify(membershipValues(after))) return 'refetch';
+
+  const activeSort = SORT_VALUES.has(state.sortBy) ? state.sortBy : 'scheduledDate';
+  return String(sortValue(before, activeSort) ?? '') === String(sortValue(after, activeSort) ?? '') ? 'replace' : 'refetch';
+}

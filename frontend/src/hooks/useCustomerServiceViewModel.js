@@ -136,7 +136,7 @@ export default function useCustomerServiceViewModel() {
   }, []);
 
   const loadReturns = useCallback(async () => {
-    const orders = await customerServiceRepository.listOpenReturns({ pageSize: 200, maxPages: 8 });
+    const orders = await customerServiceRepository.listOpenReturns({ pageSize: 100, maxPages: 8 });
     setReturnOrders(orders);
     return orders;
   }, []);

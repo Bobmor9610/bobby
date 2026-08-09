@@ -25,7 +25,7 @@ const fetchOperationalDayOrders = async (date) =>
     dateTo: date,
     sortBy: 'scheduledDate',
     sortDir: 'asc',
-    pageSize: 200,
+    pageSize: 100,
     maxPages: 12,
   });
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;

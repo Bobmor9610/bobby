@@ -1,6 +1,7 @@
 import {
   CLOSED_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
+  fetchAllOrdersForDateRange,
   getOrderManagerStatusOptions,
   isOrderCanceledStatus,
   isOrderClosedStatus,
@@ -58,5 +59,31 @@ describe('order status semantics', () => {
   it('adds return-request handling when the order carries return metadata', () => {
     const actions = getOrderManagerStatusOptions({ status: 'pending', hasOpenReturn: true, sourceChannel: 'complaint' }).map((action) => action.status);
     expect(actions).toEqual(['scheduled', 'return_request', 'canceled']);
+  });
+});
+
+describe('bounded report order reads', () => {
+  it('uses capped cursor pages and never requests an unused exact total', async () => {
+    const calls = [];
+    const responses = [
+      { data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'next' } },
+      { data: { orders: [{ id: 2 }], hasMore: false, nextCursor: null } },
+    ];
+    const operationsService = {
+      getOrders: async (params) => {
+        calls.push(params);
+        return responses.shift();
+      },
+    };
+
+    await expect(fetchAllOrdersForDateRange(operationsService, {
+      dateFrom: '2026-08-10',
+      dateTo: '2026-08-16',
+      pageSize: 200,
+    })).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+    expect(calls.map(({ page, pageSize, cursor, includeTotal }) => ({ page, pageSize, cursor, includeTotal }))).toEqual([
+      { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
+      { page: 2, pageSize: 100, cursor: 'next', includeTotal: false },
+    ]);
   });
 });

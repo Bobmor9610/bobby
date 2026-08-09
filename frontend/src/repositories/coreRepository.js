@@ -102,6 +102,37 @@ export const coreRepository = {
   },
 
   operations: {
+    async getAnalytics(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.getAnalytics(params, config));
+      return {
+        ...data,
+        byStatus: Array.isArray(data.byStatus) ? data.byStatus : [],
+        byDate: Array.isArray(data.byDate) ? data.byDate : [],
+        byTechnician: Array.isArray(data.byTechnician) ? data.byTechnician : [],
+        byArea: Array.isArray(data.byArea) ? data.byArea : [],
+      };
+    },
+
+    async getReferenceData(config = {}) {
+      const data = getPayloadData(await operationsService.getReferenceData(config));
+      return {
+        ...data,
+        technicians: Array.isArray(data.technicians) ? data.technicians : [],
+        areas: Array.isArray(data.areas) ? data.areas : [],
+      };
+    },
+
+    async getOrderById(orderId, config = {}) {
+      const data = getPayloadData(await operationsService.getOrderById(orderId, config));
+      return data.order || null;
+    },
+
+    async listTaskPage(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.listTaskPage(params, config));
+      const orders = Array.isArray(data.orders) ? data.orders : Array.isArray(data.items) ? data.items : [];
+      return { ...data, orders, items: orders };
+    },
+
     async getDashboard(params = {}) {
       return getPayloadData(await operationsService.getDashboard(params));
     },
@@ -149,10 +180,11 @@ export const coreRepository = {
       return getPayloadData(await operationsService.sendAnnouncement(payload));
     },
 
-    async listOrdersForDate(date, { pageSize = 200, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
+    async listOrdersForDate(date, { pageSize = 40, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
       const firstData = await coreRepository.orders.list({
         page: 1,
-        pageSize,
+        pageSize: boundedPageSize,
         dateFrom: date,
         dateTo: date,
         status: status || undefined,
@@ -167,7 +199,7 @@ export const coreRepository = {
       for (let page = 2; page <= totalPages && firstData.hasMore; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           dateFrom: date,
           dateTo: date,
@@ -179,7 +211,7 @@ export const coreRepository = {
         const pageOrders = data.orders || data.items || [];
         orders.push(...pageOrders);
         cursor = data.nextCursor || '';
-        if (!data.hasMore || pageOrders.length < pageSize) {
+        if (!data.hasMore) {
           break;
         }
       }
@@ -188,7 +220,7 @@ export const coreRepository = {
         orders,
         items: orders,
         page: 1,
-        pageSize,
+        pageSize: boundedPageSize,
         hasMore: false,
       };
     },
@@ -199,28 +231,29 @@ export const coreRepository = {
       status,
       sortBy = 'scheduledDate',
       sortDir = 'asc',
-      pageSize = 200,
+      pageSize = 40,
       maxPages = 12,
     } = {}) {
       const items = [];
       let cursor = '';
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
 
       for (let page = 1; page <= maxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           dateFrom,
           dateTo,
           status: status || undefined,
           sortBy,
           sortDir,
-          includeTotal: page === 1,
+          includeTotal: false,
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
         cursor = data.nextCursor || '';
-        if (!data.hasMore || pageItems.length < pageSize) {
+        if (!data.hasMore) {
           break;
         }
       }
@@ -238,24 +271,25 @@ export const coreRepository = {
       );
     },
 
-    async listOpenReturns({ pageSize = 200, maxPages = 8 } = {}) {
+    async listOpenReturns({ pageSize = 40, maxPages = 8 } = {}) {
       const items = [];
       let cursor = '';
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
 
       for (let page = 1; page <= maxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           status: 'return_request',
           sortBy: 'updatedAt',
           sortDir: 'desc',
-          includeTotal: page === 1,
+          includeTotal: false,
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
         cursor = data.nextCursor || '';
-        if (!data.hasMore || pageItems.length < pageSize) {
+        if (!data.hasMore) {
           break;
         }
       }

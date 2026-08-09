@@ -73,7 +73,7 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
       const [tomorrowResponse, reviewResponse, returnOrders] = await Promise.all([
         fetchDateOrders(tomorrowDate),
         coreRepository.operations.getAssignmentReview({ dateFrom: operationalDate, dateTo: addDaysToDateString(operationalDate, 6), limit: 80 }),
-        coreRepository.operations.listOpenReturns({ pageSize: 200, maxPages: 8 }),
+        coreRepository.operations.listOpenReturns({ pageSize: 100, maxPages: 8 }),
       ]);
       if (!dashboardStateGuardRef.current.canApply(requestToken)) {
         setSyncStatus('idle');

@@ -936,6 +936,34 @@ export const auditService = {
 };
 
 export const operationsService = {
+  getAnalytics: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getAnalytics(params, config),
+      async () => ({ data: {} })
+    ),
+  getReferenceData: (config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getReferenceData(config),
+      async () => ({ data: { technicians: [], areas: [], updatedAt: null } })
+    ),
+  getOrderById: (orderId, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.getOrderById(orderId, config);
+        return { data: { ...response.data, order: response.data?.order ? mapRemoteOrder(response.data.order) : null } };
+      },
+      async () => ({ data: { order: null } })
+    ),
+  listTaskPage: (params = {}, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.listTaskPage(params, config);
+        const orders = (Array.isArray(response.data?.orders) ? response.data.orders : Array.isArray(response.data?.items) ? response.data.items : [])
+          .map(mapRemoteOrder);
+        return { data: { ...response.data, orders, items: orders } };
+      },
+      () => localOperationsService.getOrders(params)
+    ),
   getDashboard: (params = {}) =>
     withFallback(
       async () => {
@@ -1326,7 +1354,7 @@ export const operationsService = {
         const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
           completedLimit: 50,
           includeCompleted: true,
-          pageSize: 200,
+          pageSize: 100,
           status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
         });
         const ordersById = new Map();

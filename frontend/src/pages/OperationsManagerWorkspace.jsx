@@ -108,7 +108,7 @@ export default function OperationsManagerWorkspace() {
   const [selectedWorkbenchOrderId, setSelectedWorkbenchOrderId] = useState('');
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
-  const ordersPageSize = isCompactViewport ? 80 : 140;
+  const ordersPageSize = isCompactViewport ? 80 : 100;
   const {
     assignmentReviewQueue,
     dashboard,

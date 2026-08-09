@@ -3,6 +3,10 @@ const compactOrderId = (orderId) => String(orderId).replace(/^ORD-/, '');
 export function createRemoteOperationsApi(apiClient) {
   return {
     getDashboard: (params = {}) => apiClient.get('/operations/dashboard', { params }),
+    getAnalytics: (params = {}, config = {}) => apiClient.get('/operations/analytics', { ...config, params }),
+    getReferenceData: (config = {}) => apiClient.get('/operations/reference-data', { ...config }),
+    getOrderById: (orderId, config = {}) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}`, { ...config }),
+    listTaskPage: (params = {}, config = {}) => apiClient.get('/operations/orders', { ...config, params }),
     getAssignmentSettings: () => apiClient.get('/operations/assignment-settings'),
     updateAssignmentSettings: (data = {}) => apiClient.put('/operations/assignment-settings', data),
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),

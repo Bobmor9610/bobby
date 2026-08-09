@@ -1,0 +1,87 @@
+import { operationsService } from '../services/api';
+import { coreRepository } from './coreRepository';
+
+jest.mock('../services/api', () => ({
+  operationsService: {
+    getOrders: jest.fn(),
+    getAnalytics: jest.fn(),
+    getReferenceData: jest.fn(),
+    getOrderById: jest.fn(),
+    listTaskPage: jest.fn(),
+  },
+}));
+
+const mockGetOrders = operationsService.getOrders;
+const mockGetAnalytics = operationsService.getAnalytics;
+const mockGetReferenceData = operationsService.getReferenceData;
+const mockGetOrderById = operationsService.getOrderById;
+const mockListTaskPage = operationsService.listTaskPage;
+
+describe('focused operations repository clients', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('normalizes arrays while preserving a null server total', async () => {
+    const signal = new AbortController().signal;
+    mockListTaskPage.mockResolvedValue({ data: { orders: 'bad', hasMore: false, nextCursor: null, total: null, totalExact: false } });
+    mockGetReferenceData.mockResolvedValue({ data: { technicians: null, areas: 'bad', updatedAt: null } });
+    mockGetAnalytics.mockResolvedValue({ data: { totals: { orders: 5 }, byDate: null } });
+    mockGetOrderById.mockResolvedValue({ data: { order: { id: 8 } } });
+
+    await expect(coreRepository.operations.listTaskPage({ pageSize: 40 }, { signal })).resolves.toEqual({
+      orders: [],
+      items: [],
+      hasMore: false,
+      nextCursor: null,
+      total: null,
+      totalExact: false,
+    });
+    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({ technicians: [], areas: [], updatedAt: null });
+    await expect(coreRepository.operations.getAnalytics({}, { signal })).resolves.toEqual({
+      totals: { orders: 5 },
+      byStatus: [],
+      byDate: [],
+      byTechnician: [],
+      byArea: [],
+    });
+    await expect(coreRepository.operations.getOrderById('8', { signal })).resolves.toEqual({ id: 8 });
+  });
+
+  test('legacy range walkers use bounded cursor pages without exact counts', async () => {
+    mockGetOrders
+      .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })
+      .mockResolvedValueOnce({ data: { orders: [{ id: 2 }], hasMore: false, nextCursor: null, total: null } });
+
+    await expect(coreRepository.operations.listOrdersForDateRange({
+      dateFrom: '2026-08-10',
+      dateTo: '2026-08-16',
+      pageSize: 200,
+    })).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+
+    expect(mockGetOrders.mock.calls.map(([params]) => params)).toEqual([
+      {
+        page: 1,
+        pageSize: 100,
+        cursor: undefined,
+        dateFrom: '2026-08-10',
+        dateTo: '2026-08-16',
+        status: undefined,
+        sortBy: 'scheduledDate',
+        sortDir: 'asc',
+        includeTotal: false,
+      },
+      {
+        page: 2,
+        pageSize: 100,
+        cursor: 'cursor-1',
+        dateFrom: '2026-08-10',
+        dateTo: '2026-08-16',
+        status: undefined,
+        sortBy: 'scheduledDate',
+        sortDir: 'asc',
+        includeTotal: false,
+      },
+    ]);
+  });
+});
