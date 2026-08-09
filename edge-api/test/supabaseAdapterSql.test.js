@@ -12,7 +12,6 @@ const analyticsMigration = readFileSync(
 test("operations analytics migration keeps the aggregate RPC bounded and least-privileged", () => {
   assert.match(analyticsMigration, /security\s+invoker/i);
   assert.doesNotMatch(analyticsMigration, /security\s+definer/i);
-  assert.match(analyticsMigration, /p_date_to\s*-\s*p_date_from\s*>\s*30/i);
   assert.match(analyticsMigration, /limit\s+20/gi);
   assert.equal((analyticsMigration.match(/limit\s+20/gi) || []).length >= 2, true);
   assert.match(analyticsMigration, /revoke\s+all\s+on\s+function[\s\S]+from\s+public/i);
@@ -23,6 +22,28 @@ test("operations analytics migration keeps the aggregate RPC bounded and least-p
   assert.match(analyticsMigration, /'byDate'/);
   assert.match(analyticsMigration, /'byTechnician'/);
   assert.match(analyticsMigration, /'byArea'/);
+});
+
+test("operations analytics RPC raises before aggregation for every invalid range", () => {
+  assert.match(analyticsMigration, /language\s+plpgsql/i);
+  assert.match(
+    analyticsMigration,
+    /if\s+p_date_from\s+is\s+null\s+or\s+p_date_to\s+is\s+null\s+then[\s\S]*?raise\s+exception[\s\S]*?errcode\s*=\s*'22023'[\s\S]*?end\s+if/i
+  );
+  assert.match(
+    analyticsMigration,
+    /if\s+p_date_to\s*<\s*p_date_from\s+then[\s\S]*?raise\s+exception[\s\S]*?errcode\s*=\s*'22023'[\s\S]*?end\s+if/i
+  );
+  assert.match(
+    analyticsMigration,
+    /if\s+p_date_to\s*-\s*p_date_from\s*>\s*30\s+then[\s\S]*?raise\s+exception[\s\S]*?errcode\s*=\s*'22023'[\s\S]*?end\s+if/i
+  );
+  assert.doesNotMatch(analyticsMigration, /p_date_to\s*-\s*p_date_from\s*>=\s*30/i);
+
+  const lastGuard = analyticsMigration.toLowerCase().lastIndexOf("end if;");
+  const aggregation = analyticsMigration.toLowerCase().indexOf("with bounded as materialized");
+  assert.ok(lastGuard > 0, "the executable range guards must be present");
+  assert.ok(aggregation > lastGuard, "all range guards must run before aggregation begins");
 });
 
 test("translateSql converts SQLite datetime helpers to Postgres expressions", () => {
