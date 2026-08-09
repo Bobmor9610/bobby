@@ -341,6 +341,27 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { message: "Service authentication required" });
   });
 
+  it("rejects a bad VPS token before parsing an invalid assignment cursor", async () => {
+    let dispatched = false;
+    const fetchHandler = createFetchHandler({
+      runVpsAutomaticAssignment: async () => {
+        dispatched = true;
+        throw new Error("must not dispatch");
+      },
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/internal/operations/orders/auto-assign", {
+        method: "POST",
+        headers: { "x-vps-automation-token": "wrong", "Content-Type": "application/json" },
+        body: JSON.stringify({ afterOrderId: -1 }),
+      }),
+      { ENVIRONMENT: "production", VPS_AUTOMATION_TOKEN: "vps-secret" }
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(dispatched, false);
+  });
+
   it("routes public settings endpoint with mocked dependency", async () => {
     const fetchHandler = createFetchHandler({
       getFooterSettings: async (request, env) => json({ footer: { ok: true, envName: env.name } }, 200, request, env),

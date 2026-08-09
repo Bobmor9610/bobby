@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildVpsAutomaticAssignmentPageRequest,
   getDefaultAssignmentSettings,
+  getVpsAutomaticAssignmentRunOutcome,
   getVpsAutomaticAssignmentDueState,
   normalizeAssignmentSettings,
   writeAssignmentSettings,
@@ -70,6 +72,94 @@ describe("assignment settings", () => {
     assert.equal(normalized.automationIntervalMinutes, 5);
     assert.equal(normalized.runOnNewOrders, false);
     assert.equal(normalized.lastAutomaticRunStatus, "partial");
+  });
+
+  it("preserves the exact bounded VPS continuation contract", () => {
+    const normalized = normalizeAssignmentSettings({
+      lastAutomaticRunSummary: {
+        scannedCount: 500,
+        assignedCount: 470,
+        reviewCount: 20,
+        unassignedCount: 10,
+        failedCount: 0,
+        dateFrom: "2026-08-09-extra",
+        dateTo: "2026-08-10-extra",
+        mode: "coverage_only",
+        afterOrderId: 0,
+        nextAfterOrderId: 9182,
+        hasMoreCandidates: true,
+      },
+    });
+
+    assert.deepEqual(normalized.lastAutomaticRunSummary, {
+      scannedCount: 500,
+      assignedCount: 470,
+      reviewCount: 20,
+      unassignedCount: 10,
+      failedCount: 0,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+      afterOrderId: 0,
+      nextAfterOrderId: 9182,
+      hasMoreCandidates: true,
+    });
+  });
+
+  it("advances exactly one saved VPS page with the original range and mode", () => {
+    assert.deepEqual(buildVpsAutomaticAssignmentPageRequest({
+      lastAutomaticRunStatus: "partial",
+      lastAutomaticRunSummary: {
+        hasMoreCandidates: true,
+        nextAfterOrderId: 9182,
+        dateFrom: "2026-08-09",
+        dateTo: "2026-08-10",
+        mode: "coverage_only",
+      },
+    }), {
+      afterOrderId: 9182,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "coverage_only",
+    });
+    assert.deepEqual(buildVpsAutomaticAssignmentPageRequest({
+      lastAutomaticRunStatus: "success",
+      lastAutomaticRunSummary: { hasMoreCandidates: false, nextAfterOrderId: null },
+    }), {});
+    assert.deepEqual(buildVpsAutomaticAssignmentPageRequest({
+      lastAutomaticRunStatus: "partial",
+      lastAutomaticRunSummary: {
+        failedCount: 1,
+        hasMoreCandidates: false,
+        afterOrderId: 500,
+        nextAfterOrderId: null,
+        dateFrom: "2026-08-09",
+        dateTo: "2026-08-10",
+        mode: "excel_then_coverage",
+      },
+    }), {
+      afterOrderId: 500,
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-10",
+      mode: "excel_then_coverage",
+    });
+  });
+
+  it("reports a VPS page as partial when continuation or failures remain", () => {
+    assert.deepEqual(getVpsAutomaticAssignmentRunOutcome(true, {
+      hasMoreCandidates: true,
+      failedCount: 0,
+      errors: [],
+    }), { status: "partial", error: "More assignment candidates remain" });
+    assert.deepEqual(getVpsAutomaticAssignmentRunOutcome(true, {
+      hasMoreCandidates: false,
+      failedCount: 1,
+      errors: [{ message: "one row failed" }],
+    }), { status: "partial", error: "one row failed" });
+    assert.deepEqual(getVpsAutomaticAssignmentRunOutcome(true, {
+      hasMoreCandidates: false,
+      failedCount: 0,
+    }), { status: "success", error: "" });
   });
 
   it("runs VPS automation after the interval and blocks concurrent runs", () => {

@@ -1,12 +1,117 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  applyAutoAssignmentMutationPage,
   buildAssignmentRequestContext,
   dispatchAssignmentPushOutbox,
   enqueueAssignmentPushNotifications,
 } from "../src/services/assignmentBatchService.js";
 
 describe("assignment batch service", () => {
+  it("uses one transactional RPC and merges duplicate-review and durable dispatch accounting", async () => {
+    let rpcCalls = 0;
+    const batches = [];
+    const database = {
+      operations: {
+        async applyAutoAssignmentBatch(payload) {
+          rpcCalls += 1;
+          assert.equal(payload.assignments.length, 2);
+          assert.equal(payload.reviews.length, 2);
+          return {
+            assignments: [{ orderId: 1, outboxId: 91 }],
+            reviews: [{ orderId: 3, reviewFingerprint: "fingerprint" }],
+            skipped: [
+              { orderId: 2, operation: "assignment", reason: "state_changed" },
+              { orderId: 4, operation: "review", reason: "duplicate_review" },
+            ],
+          };
+        },
+        async recordAssignmentPushEnqueued({ outboxIds }) {
+          return { recordedCount: outboxIds.length };
+        },
+      },
+    };
+    const env = {
+      IMPORT_JOBS_QUEUE: {
+        async sendBatch(messages) {
+          batches.push(messages);
+        },
+      },
+    };
+
+    const result = await applyAutoAssignmentMutationPage(env, {
+      assignments: [{ orderId: 1 }, { orderId: 2 }],
+      reviews: [{ orderId: 3 }, { orderId: 4 }],
+      actor: { role: "operations_manager" },
+      requestContext: { requestId: "page-1" },
+    }, database);
+
+    assert.equal(rpcCalls, 1);
+    assert.equal(batches.length, 1);
+    assert.deepEqual(result, {
+      assignments: [{ orderId: 1, outboxId: 91 }],
+      reviews: [{ orderId: 3, reviewFingerprint: "fingerprint" }],
+      skipped: [
+        { orderId: 2, operation: "assignment", reason: "state_changed" },
+        { orderId: 4, operation: "review", reason: "duplicate_review" },
+      ],
+      skippedMutationCount: 2,
+      duplicateReviewCount: 1,
+      appliedReviewCount: 1,
+      pushDispatchStatus: "complete",
+      pushQueuedCount: 1,
+      pushPendingCount: 0,
+    });
+  });
+
+  it("fails closed before mutation when the assignment transaction RPC is unavailable", async () => {
+    let fallbackWrites = 0;
+    const database = {
+      operations: {
+        async updateOrder() { fallbackWrites += 1; },
+        async writeAuditLog() { fallbackWrites += 1; },
+      },
+    };
+
+    await assert.rejects(
+      applyAutoAssignmentMutationPage({}, { assignments: [{ orderId: 1 }] }, database),
+      (error) => error?.status === 503 && error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED"
+    );
+    assert.equal(fallbackWrites, 0);
+  });
+
+  it("does not turn a committed assignment into an error when dispatch bookkeeping is unavailable", async () => {
+    let queueCalls = 0;
+    const database = {
+      operations: {
+        async applyAutoAssignmentBatch() {
+          return { assignments: [{ orderId: 1, outboxId: 44 }], reviews: [], skipped: [] };
+        },
+        async recordAssignmentPushEnqueued() {
+          const error = new Error("RPC unavailable");
+          error.code = "ASSIGNMENT_TRANSACTION_RPC_REQUIRED";
+          throw error;
+        },
+      },
+    };
+    const env = {
+      IMPORT_JOBS_QUEUE: {
+        async sendBatch() { queueCalls += 1; },
+      },
+    };
+
+    const result = await applyAutoAssignmentMutationPage(env, {
+      assignments: [{ orderId: 1 }],
+      requestContext: { requestId: "committed-page" },
+    }, database);
+
+    assert.equal(queueCalls, 1);
+    assert.equal(result.assignments.length, 1);
+    assert.equal(result.pushDispatchStatus, "unavailable");
+    assert.equal(result.pushQueuedCount, 0);
+    assert.equal(result.pushPendingCount, 1);
+  });
+
   it("builds a bounded request context from forwarded headers", () => {
     const request = new Request("https://api.example.test/api/auto-assign", {
       headers: {

@@ -41,8 +41,10 @@ import {
   resolveInternalAreaCluster,
 } from "./dashboardService.js";
 import {
+  buildVpsAutomaticAssignmentPageRequest,
   getDefaultHomeSettings,
   getVpsAutomaticAssignmentDueState,
+  getVpsAutomaticAssignmentRunOutcome,
   isLegacyHomeGalleryImageUrl,
   readAssignmentSettings,
   readFooterSettings,
@@ -103,9 +105,15 @@ import {
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import {
+  applyAutoAssignmentMutationPage,
   buildAssignmentRequestContext,
-  enqueueAssignmentPushNotifications,
 } from "./assignmentBatchService.js";
+import {
+  buildAssignmentReviewFingerprint,
+  getAssignmentOperationRoles,
+  parseAssignmentPageRequest,
+  readAutoAssignmentCandidatePage,
+} from "./assignmentOperationsService.js";
 import {
   handleAssignmentPushOutboxMessage,
   handleLegacyAssignmentPushMessage,
@@ -6405,14 +6413,20 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       request,
       env,
       runtime.forceExcelCodeOnly === true
-        ? ["admin", "operations_manager", "excel_uploader"]
-        : ["admin", "operations_manager"]
+        ? getAssignmentOperationRoles("rematchExcel")
+        : getAssignmentOperationRoles("autoAssign")
     );
   if (!actor) {
     return json({ message: "Operations manager access required" }, 403, request, env);
   }
 
   const body = runtime.prefetchedBody || (await readJson(request));
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const previewOnly = body?.previewOnly === true || body?.dryRun === true;
   const assignmentSettings = await readAssignmentSettings(env);
   if (!assignmentSettings.enabled && !previewOnly && runtime.forceExcelCodeOnly !== true) {
@@ -6439,21 +6453,13 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
         : shiftRiyadhDateString(dateFrom, 1))
   ).slice(0, 10);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, city, district, notes, audit_log_json,
-            scheduled_date, preferred_date, created_at, ac_count
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC
-     LIMIT 501`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
-  const candidateRows = results || [];
-  const hasMoreCandidates = candidateRows.length > 500;
-  const orders = candidateRows.slice(0, 500);
+  const candidatePage = await readAutoAssignmentCandidatePage(env.DB, {
+    taskDateSql,
+    dateFrom,
+    dateTo,
+    afterOrderId,
+  });
+  const orders = candidatePage.items;
   const technicianCodeLookup = await readTechnicianExcelCodeLookup(env);
   const areaClusters = await readInternalAreaClusters(env);
   const autoAssignmentContext = await readTechnicianAutoAssignmentContext(env, areaClusters, orders);
@@ -6469,9 +6475,12 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   const errors = [];
   const previewItems = [];
   const database = getDatabase(env);
-  const useSupabaseBatch = !previewOnly
-    && database.provider === "supabase"
-    && typeof database.operations?.applyAutoAssignmentBatch === "function";
+  if (!previewOnly && typeof database.operations?.applyAutoAssignmentBatch !== "function") {
+    return json({
+      message: "Required assignment transaction RPC is unavailable",
+      code: "ASSIGNMENT_TRANSACTION_RPC_REQUIRED",
+    }, 503, request, env);
+  }
   const pendingAssignments = [];
   const pendingReviews = [];
   const plannedAssignmentsByOrderId = new Map();
@@ -6496,13 +6505,9 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }
       appendAutoAssignmentPreviewItem(previewItems, order, assignmentTarget, decision.outcome);
       if (!previewOnly) {
-        if (useSupabaseBatch) {
-          const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
-          if (reviewMutation) {
-            pendingReviews.push(reviewMutation);
-          }
-        } else {
-          await markOrderForAutoAssignmentReview(request, env, actor, order, assignmentTarget, decision.reviewReason);
+        const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
+        if (reviewMutation) {
+          pendingReviews.push(reviewMutation);
         }
       }
       continue;
@@ -6531,13 +6536,8 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       assignmentTarget.source,
       assignmentTarget.assignmentMatch
     );
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-    if (useSupabaseBatch) {
-      const technicianUserId = Number(technician.userId || technician.user_id || 0);
-      const mutation = {
+    const technicianUserId = Number(technician.userId || technician.user_id || 0);
+    const mutation = {
         orderId: Number(order.id),
         requestNumber: String(order.request_number || order.id),
         technicianId: Number(technician.id),
@@ -6561,65 +6561,10 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
               targetRole: "technician",
             }
           : null,
-      };
-      pendingAssignments.push(mutation);
-      plannedAssignmentsByOrderId.set(Number(order.id), mutation);
-      registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-      continue;
-    }
-
-    const assignmentUpdate = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-    const changedRows = Number(assignmentUpdate?.meta?.changes ?? assignmentUpdate?.changes);
-    if (Number.isFinite(changedRows) && changedRows < 1) {
-      continue;
-    }
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor: {
-        ...actor,
-        id: Number(actor?.id || actor?.sub || 0) || null,
-      },
-      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
-      metadata: {
-        source: assignmentTarget.source,
-        executionSource: runtime.executionSource || "manual",
-        dateFrom,
-        dateTo,
-      },
-    });
+    };
+    pendingAssignments.push(mutation);
+    plannedAssignmentsByOrderId.set(Number(order.id), mutation);
     registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-    assignedCount += 1;
-    if (assignmentTarget.source === "excel_code") {
-      excelCodeAssignedCount += 1;
-    } else {
-      coverageAssignedCount += 1;
-    }
-
-    const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم إسناد مهمة لك تلقائيًا",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
     } catch (error) {
       failedCount += 1;
       if (errors.length < 10) {
@@ -6634,16 +6579,29 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   }
 
   let pushQueuedCount = 0;
+  let pushPendingCount = 0;
+  let pushDispatchStatus = "complete";
   let skippedMutationCount = 0;
-  if (useSupabaseBatch && (pendingAssignments.length || pendingReviews.length)) {
-    const batchResult = await database.operations.applyAutoAssignmentBatch({
-      assignments: pendingAssignments,
-      reviews: pendingReviews,
-      actor,
-      requestContext: assignmentRequestContext,
-    });
-    const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
-    skippedMutationCount = Array.isArray(batchResult?.skipped) ? batchResult.skipped.length : 0;
+  let duplicateReviewCount = 0;
+  if (!previewOnly && (pendingAssignments.length || pendingReviews.length)) {
+    let batchResult;
+    try {
+      batchResult = await applyAutoAssignmentMutationPage(env, {
+        assignments: pendingAssignments,
+        reviews: pendingReviews,
+        actor,
+        requestContext: assignmentRequestContext,
+      }, database);
+    } catch (error) {
+      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+        return json({ message: error.message, code: error.code }, 503, request, env);
+      }
+      throw error;
+    }
+    const appliedAssignments = batchResult.assignments;
+    skippedMutationCount = batchResult.skippedMutationCount;
+    duplicateReviewCount = batchResult.duplicateReviewCount;
+    reviewCount = reviewCount - pendingReviews.length + batchResult.appliedReviewCount;
 
     for (const applied of appliedAssignments) {
       const planned = plannedAssignmentsByOrderId.get(Number(applied?.orderId));
@@ -6656,7 +6614,9 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }
     }
 
-    pushQueuedCount = await enqueueAssignmentPushNotifications(env, appliedAssignments, assignmentRequestContext);
+    pushQueuedCount = batchResult.pushQueuedCount;
+    pushPendingCount = batchResult.pushPendingCount;
+    pushDispatchStatus = batchResult.pushDispatchStatus;
   }
 
   const durationMs = Date.now() - assignmentStartedAtMs;
@@ -6672,10 +6632,17 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
     unassignedCount,
     failedCount,
     skippedMutationCount,
+    duplicateReviewCount,
+    completionStatus: candidatePage.completionStatus,
+    pageLimit: candidatePage.pageLimit,
+    afterOrderId: candidatePage.afterOrderId,
+    nextAfterOrderId: candidatePage.nextAfterOrderId,
     pushQueuedCount,
+    pushPendingCount,
+    pushDispatchStatus,
     errors,
-    scannedCount: orders.length,
-    hasMoreCandidates,
+    scannedCount: candidatePage.scannedCount,
+    hasMoreCandidates: candidatePage.hasMoreCandidates,
     previewOnly,
     previewItems,
     mode: effectiveMode,
@@ -6697,7 +6664,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
     failedCount,
     skippedMutationCount,
     pushQueuedCount,
-    hasMoreCandidates,
+    hasMoreCandidates: candidatePage.hasMoreCandidates,
     previewOnly,
     createdAt: new Date().toISOString(),
   }));
@@ -6752,19 +6719,17 @@ async function runVpsAutomaticAssignment(request, env) {
     const assignmentResponse = await autoAssignServiceOrders(request, env, {
       actor,
       executionSource: "vps_automatic",
-      prefetchedBody: {},
+      prefetchedBody: buildVpsAutomaticAssignmentPageRequest(settings),
     });
     const assignmentResult = await assignmentResponse.json();
     const currentSettings = await readAssignmentSettings(env);
     const succeeded = assignmentResponse.ok;
-    const partial = succeeded && Number(assignmentResult?.failedCount || 0) > 0;
+    const runOutcome = getVpsAutomaticAssignmentRunOutcome(succeeded, assignmentResult);
     const nextSettings = await writeAssignmentSettings(env, {
       ...currentSettings,
       lastAutomaticRunAt: startedAt,
-      lastAutomaticRunStatus: partial ? "partial" : succeeded ? "success" : "failed",
-      lastAutomaticRunError: partial
-        ? String(assignmentResult?.errors?.[0]?.message || "Some orders could not be assigned")
-        : succeeded ? "" : String(assignmentResult?.message || "Automatic assignment failed"),
+      lastAutomaticRunStatus: runOutcome.status,
+      lastAutomaticRunError: runOutcome.error,
       lastAutomaticRunSummary: succeeded ? assignmentResult : currentSettings.lastAutomaticRunSummary,
     });
 
@@ -6786,48 +6751,27 @@ async function runVpsAutomaticAssignment(request, env) {
   }
 }
 
-async function markOrderForAutoAssignmentReview(request, env, actor, order = {}, assignmentTarget = {}, reason = "") {
-  const mutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, reason);
-  if (!mutation) {
-    return;
-  }
-  const nextAuditLog = mutation.auditLog;
-  await env.DB.prepare(
-    "UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-  )
-    .bind(JSON.stringify(nextAuditLog), Number(order.id))
-    .run();
-  await writeAuditLog(env, request, {
-    eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-    actor,
-    action: "auto_assignment_review",
-    targetType: "service_order",
-    targetId: String(order.id),
-    targetLabel: order.request_number || String(order.id),
-    before: { technicianId: null },
-    after: { technicianId: null, reviewReason: reason },
-    metadata: mutation.metadata,
-  });
-}
-
 function buildAutoAssignmentReviewMutation(order = {}, assignmentTarget = {}, reason = "") {
   const auditEntry = buildAutoAssignmentReviewAuditEntry(order, assignmentTarget, reason);
-  const currentAuditLog = parseJsonArray(order.audit_log_json);
-  const latestAssignment = extractLatestAssignmentMetadata(currentAuditLog);
-  if (latestAssignment.source === auditEntry.source && latestAssignment.reason === auditEntry.message) {
-    return null;
-  }
+  const reviewFingerprint = buildAssignmentReviewFingerprint({
+    source: auditEntry.source,
+    reviewReason: reason,
+    matchType: auditEntry.matchType,
+    excelTechnicianCode: auditEntry.excelTechnicianCode,
+  });
+  auditEntry.reviewFingerprint = reviewFingerprint;
   return {
     orderId: Number(order.id),
     requestNumber: String(order.request_number || order.id),
     reviewReason: String(reason || ""),
+    reviewFingerprint,
     eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-    auditLog: normalizeAuditLogEntries([...currentAuditLog, auditEntry]),
     auditEntry,
     metadata: {
       source: auditEntry.source,
       matchType: auditEntry.matchType,
       excelTechnicianCode: auditEntry.excelTechnicianCode,
+      reviewFingerprint,
     },
   };
 }
@@ -6886,7 +6830,7 @@ function appendAutoAssignmentPreviewItem(items = [], order = {}, assignmentTarge
 }
 
 async function rematchExcelTechnicianCodes(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager", "excel_uploader"]);
+  const actor = await requireRoles(request, env, getAssignmentOperationRoles("rematchExcel"));
   if (!actor) {
     return json({ message: "Operations access required" }, 403, request, env);
   }
@@ -7310,7 +7254,7 @@ async function readSupabaseAssignmentReviewCandidateRows(env, dateFrom, dateTo) 
 const normalizeExcelTechnicianCode = normalizeExcelTechnicianCodeSingle;
 
 async function autoUnassignServiceOrders(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  const actor = await requireRoles(request, env, getAssignmentOperationRoles("autoUnassign"));
   if (!actor) {
     return json({ message: "Operations manager access required" }, 403, request, env);
   }

@@ -14,6 +14,64 @@ export function buildAssignmentRequestContext(request) {
   };
 }
 
+export async function applyAutoAssignmentMutationPage(
+  env,
+  { assignments = [], reviews = [], actor = {}, requestContext = {} } = {},
+  database = getDatabase(env)
+) {
+  if (typeof database?.operations?.applyAutoAssignmentBatch !== "function") {
+    throw assignmentTransactionRpcRequiredError();
+  }
+
+  let batchResult;
+  try {
+    batchResult = await database.operations.applyAutoAssignmentBatch({ assignments, reviews, actor, requestContext });
+  } catch (error) {
+    if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+      error.status = 503;
+    }
+    throw error;
+  }
+  const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
+  const appliedReviews = Array.isArray(batchResult?.reviews) ? batchResult.reviews : [];
+  const skipped = Array.isArray(batchResult?.skipped) ? batchResult.skipped : [];
+  const duplicateReviewCount = skipped.filter((item) => item?.reason === "duplicate_review").length;
+  let dispatch = { status: "complete", enqueuedCount: 0, pendingCount: 0 };
+  if (appliedAssignments.length) {
+    try {
+      dispatch = await dispatchAssignmentPushOutbox(env, {
+        outboxIds: appliedAssignments.map((item) => item?.outboxId),
+        requestId: requestContext?.requestId,
+      }, database);
+    } catch {
+      dispatch = {
+        status: "unavailable",
+        enqueuedCount: 0,
+        pendingCount: appliedAssignments.length,
+      };
+    }
+  }
+
+  return {
+    assignments: appliedAssignments,
+    reviews: appliedReviews,
+    skipped,
+    skippedMutationCount: skipped.length,
+    duplicateReviewCount,
+    appliedReviewCount: appliedReviews.length,
+    pushDispatchStatus: dispatch.status,
+    pushQueuedCount: dispatch.enqueuedCount,
+    pushPendingCount: dispatch.pendingCount,
+  };
+}
+
+function assignmentTransactionRpcRequiredError() {
+  const error = new Error("Required assignment transaction RPC is unavailable");
+  error.status = 503;
+  error.code = "ASSIGNMENT_TRANSACTION_RPC_REQUIRED";
+  return error;
+}
+
 export async function dispatchAssignmentPushOutbox(
   env,
   { outboxIds = null, limit = MAX_OUTBOX_DISPATCH, requestId = "" } = {},

@@ -169,6 +169,43 @@ export function getVpsAutomaticAssignmentDueState(settings = {}, now = new Date(
   };
 }
 
+export function buildVpsAutomaticAssignmentPageRequest(settings = {}) {
+  const normalized = normalizeAssignmentSettings(settings);
+  const summary = normalized.lastAutomaticRunSummary;
+  if (
+    normalized.lastAutomaticRunStatus !== "partial"
+    || !summary
+    || (summary.hasMoreCandidates !== true && summary.failedCount <= 0)
+  ) {
+    return {};
+  }
+  const afterOrderId = summary.hasMoreCandidates === true
+    ? summary.nextAfterOrderId
+    : summary.afterOrderId;
+  if (!Number.isSafeInteger(afterOrderId) || afterOrderId < 0) {
+    return {};
+  }
+  return {
+    afterOrderId,
+    dateFrom: summary.dateFrom,
+    dateTo: summary.dateTo,
+    mode: summary.mode,
+  };
+}
+
+export function getVpsAutomaticAssignmentRunOutcome(succeeded, result = {}) {
+  if (!succeeded) {
+    return { status: "failed", error: String(result?.message || "Automatic assignment failed") };
+  }
+  if (result?.hasMoreCandidates === true || Number(result?.failedCount || 0) > 0) {
+    return {
+      status: "partial",
+      error: String(result?.errors?.[0]?.message || "More assignment candidates remain"),
+    };
+  }
+  return { status: "success", error: "" };
+}
+
 export async function readAssignmentSettings(env, database = getDatabase(env)) {
   try {
     const row = await database.settings.getAssignmentSettingsRow();
@@ -215,6 +252,16 @@ function normalizeAutomaticRunSummary(value) {
     failedCount: Math.max(0, Number(value.failedCount || 0)),
     dateFrom: String(value.dateFrom || "").slice(0, 10),
     dateTo: String(value.dateTo || "").slice(0, 10),
+    mode: ["excel_code", "excel_then_coverage", "coverage_only"].includes(String(value.mode || "").trim())
+      ? String(value.mode).trim()
+      : "excel_code",
+    afterOrderId: Number.isSafeInteger(Number(value.afterOrderId)) && Number(value.afterOrderId) >= 0
+      ? Number(value.afterOrderId)
+      : 0,
+    nextAfterOrderId: Number.isSafeInteger(Number(value.nextAfterOrderId)) && Number(value.nextAfterOrderId) > 0
+      ? Number(value.nextAfterOrderId)
+      : null,
+    hasMoreCandidates: value.hasMoreCandidates === true,
   };
 }
 
