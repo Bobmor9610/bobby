@@ -8,7 +8,7 @@ import { subscribeToOperationsUpdates } from '../utils/operations/events';
 const BOARD_STATUS_FILTER = 'pending,scheduled,in_transit,suspended,completed,return_request';
 const OPERATIONS_DASHBOARD_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
-export default function useOperationsWorkspaceData({ lang, operationalDate, ordersPageSize, tomorrowDate }) {
+export default function useOperationsWorkspaceData({ lang, operationalDate, ordersPageSize, tomorrowDate, workspaceView }) {
   const [loading, setLoading] = useState(true);
   const [dashboard, setDashboardState] = useState(null);
   const [syncStatus, setSyncStatus] = useState('idle');
@@ -48,9 +48,13 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
         sortDir: 'asc',
       });
 
+      const needsToday = ['assignments', 'teams', 'follow-up'].includes(workspaceView);
+      const needsTomorrow = ['assignments', 'teams', 'follow-up'].includes(workspaceView);
+      const needsAssignmentReview = ['assignments', 'follow-up'].includes(workspaceView);
+      const needsReturns = ['returns', 'follow-up'].includes(workspaceView);
       const [dashboardResponse, todayResponse] = await Promise.all([
         coreRepository.operations.getDashboard({ includeOrders: false }),
-        fetchDateOrders(operationalDate),
+        needsToday ? fetchDateOrders(operationalDate) : Promise.resolve({ orders: [] }),
       ]);
       if (!dashboardStateGuardRef.current.canApply(requestToken)) {
         setSyncStatus('idle');
@@ -68,9 +72,11 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
       setLastUpdatedAt(new Date());
 
       const [tomorrowResponse, reviewResponse, returnOrders] = await Promise.all([
-        fetchDateOrders(tomorrowDate),
-        coreRepository.operations.getAssignmentReview({ dateFrom: operationalDate, dateTo: addDaysToDateString(operationalDate, 6), limit: 80 }),
-        coreRepository.operations.listOpenReturns({ pageSize: 100, maxPages: 8 }),
+        needsTomorrow ? fetchDateOrders(tomorrowDate) : Promise.resolve({ orders: [] }),
+        needsAssignmentReview
+          ? coreRepository.operations.getAssignmentReview({ dateFrom: operationalDate, dateTo: addDaysToDateString(operationalDate, 6), limit: 80 })
+          : Promise.resolve({ orders: [] }),
+        needsReturns ? coreRepository.operations.listOpenReturns({ pageSize: 100, maxPages: 8 }) : Promise.resolve([]),
       ]);
       if (!dashboardStateGuardRef.current.canApply(requestToken)) {
         setSyncStatus('idle');
@@ -106,7 +112,7 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
         window.setTimeout(() => load(true), 250);
       }
     }
-  }, [lang, operationalDate, ordersPageSize, tomorrowDate]);
+  }, [lang, operationalDate, ordersPageSize, tomorrowDate, workspaceView]);
 
   useEffect(() => {
     load();

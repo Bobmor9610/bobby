@@ -103,6 +103,9 @@ export default function OperationsWorkbench({
   defaultView = 'all',
   enabledViews = viewFilters,
   lang = 'en',
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onOpenOrder,
   orders = [],
   sectionId = 'operations-workbench',
@@ -150,7 +153,7 @@ export default function OperationsWorkbench({
       })
       .slice()
       .sort(compareWorkbenchOrders)
-      .slice(0, 80);
+      .slice(0, 40);
   }, [orders, query, view]);
 
   const renderMetricIcon = (key) => {
@@ -238,6 +241,13 @@ export default function OperationsWorkbench({
           <div className="ops-workbench-empty">{t.none}</div>
         )}
       </div>
+      {hasMore ? (
+        <div className="helper-actions ops-workbench-pagination">
+          <button className="btn-light" disabled={loadingMore} type="button" onClick={onLoadMore}>
+            {loadingMore ? '…' : lang === 'ar' ? 'تحميل الصفحة التالية' : 'Load next page'}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

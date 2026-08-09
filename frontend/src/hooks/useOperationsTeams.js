@@ -5,19 +5,19 @@ import { doesTechnicianCoverCity } from '../utils/technicianCoverage';
 import { buildAvailabilityDraftForCoverage, createTeamForm } from '../utils/operations/workspace';
 import { getOrderDeviceCount, isOrderClosedStatus } from '../utils/internalOrders';
 
-export default function useOperationsTeams({ lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders }) {
+export default function useOperationsTeams({ enabled = true, lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders }) {
   const [teamForm, setTeamForm] = useState(() => createTeamForm());
   const [editingTechnicianId, setEditingTechnicianId] = useState('');
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [deletingTechnicianId, setDeletingTechnicianId] = useState('');
   const [updatingTechnicianId, setUpdatingTechnicianId] = useState('');
   const [teamCoverageFilter, setTeamCoverageFilter] = useState('all');
-  const technicianWorkloads = useMemo(() => technicians.map((technician) => {
+  const technicianWorkloads = useMemo(() => (enabled ? technicians : []).map((technician) => {
     const today = todayOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const tomorrow = tomorrowOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const active = orders.filter((order) => String(order.technicianId || '') === String(technician.id) && !isOrderClosedStatus(order.status));
     return { ...technician, todayOrdersCount: today.length, tomorrowOrdersCount: tomorrow.length, activeOrdersCount: active.length, todayDevicesCount: today.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), tomorrowDevicesCount: tomorrow.reduce((sum, order) => sum + getOrderDeviceCount(order), 0) };
-  }).sort((a, b) => b.todayOrdersCount - a.todayOrdersCount || b.tomorrowOrdersCount - a.tomorrowOrdersCount || b.activeOrdersCount - a.activeOrdersCount || String(a.name || '').localeCompare(String(b.name || ''), 'ar')), [orders, technicians, todayOrders, tomorrowOrders]);
+  }).sort((a, b) => b.todayOrdersCount - a.todayOrdersCount || b.tomorrowOrdersCount - a.tomorrowOrdersCount || b.activeOrdersCount - a.activeOrdersCount || String(a.name || '').localeCompare(String(b.name || ''), 'ar')), [enabled, orders, technicians, todayOrders, tomorrowOrders]);
   const filteredTechnicianWorkloads = useMemo(() => teamCoverageFilter === 'all' ? technicianWorkloads : technicianWorkloads.filter((technician) => doesTechnicianCoverCity(technician.coverageKeys || technician.zone, teamCoverageFilter)), [teamCoverageFilter, technicianWorkloads]);
   const replaceTechnician = (technician) => setDashboard((current) => {
     if (!current || !technician) return current;

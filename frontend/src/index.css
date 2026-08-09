@@ -12238,6 +12238,45 @@ textarea:focus {
   padding: 20px;
 }
 
+.ops-dashboard-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+  gap: 1rem;
+}
+
+.ops-dashboard-header h1 {
+  margin: 0.2rem 0;
+}
+
+button.ops-bi-kpi-card {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  text-align: inherit;
+  width: 100%;
+}
+
+button.ops-bi-kpi-card:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary-color, #1f6b4f) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.ops-analytics-placeholder {
+  min-height: 280px;
+}
+
+.ops-analytics-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+.ops-workbench-pagination {
+  justify-content: center;
+  margin-top: 1rem;
+}
+
 .ops-bi-header,
 .ops-bi-critical-head {
   align-items: center;

@@ -6,14 +6,14 @@ import { defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils
 import { doesTechnicianCoverCity } from '../utils/technicianCoverage';
 import { addDaysToDateString, compareTasksForMobile, wait } from '../utils/operations/workspace';
 
-export default function useAssignmentReview({ assignmentReviewQueue, handleAssignOrder, lang, operationalDate, setRateLimitedFor, t, technicians, todayOrders, tomorrowOrders }) {
+export default function useAssignmentReview({ assignmentReviewQueue, enabled = true, handleAssignOrder, lang, operationalDate, setRateLimitedFor, t, technicians, todayOrders, tomorrowOrders }) {
   const [showAllAssignmentReview, setShowAllAssignmentReview] = useState(false);
   const [rematchingReviewCodes, setRematchingReviewCodes] = useState(false);
   const [previewingAutoAssignment, setPreviewingAutoAssignment] = useState(false);
   const [runningAutoAssignment, setRunningAutoAssignment] = useState(false);
   const [autoAssignmentPreview, setAutoAssignmentPreview] = useState(null);
   const [assignmentSettings, setAssignmentSettings] = useState(defaultAssignmentSettings);
-  const [assignmentSettingsLoading, setAssignmentSettingsLoading] = useState(true);
+  const [assignmentSettingsLoading, setAssignmentSettingsLoading] = useState(enabled);
 
   const refreshAssignmentSettings = useCallback(async () => {
     setAssignmentSettingsLoading(true);
@@ -28,8 +28,13 @@ export default function useAssignmentReview({ assignmentReviewQueue, handleAssig
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      setAssignmentSettingsLoading(false);
+      return undefined;
+    }
     refreshAssignmentSettings().catch(() => undefined);
-  }, [refreshAssignmentSettings]);
+    return undefined;
+  }, [enabled, refreshAssignmentSettings]);
   const assignmentReviewReasonLabels = useMemo(() => ({
     cancelled_auto_assign: t.assignmentReviewReasonCancelled,
     unknown_technician_code: t.assignmentReviewReasonUnknownCode,
