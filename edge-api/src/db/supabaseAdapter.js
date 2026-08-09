@@ -726,11 +726,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   async function listServiceOrderRowsForApi(options = {}) {
     const filters = options.filters || {};
     const sort = options.sort || {};
+    const cursor = options.cursor || null;
     const pagination = options.pagination || { pageSize: 50, offset: 0 };
     const includeTotal = options.includeTotal !== false;
     const user = options.user || {};
 
-    const pagedRows = await listServiceOrderRowsWithSupabaseFilters({ filters, sort, pagination, includeTotal, user });
+    const pagedRows = await listServiceOrderRowsWithSupabaseFilters({ filters, sort, cursor, pagination, includeTotal, user });
     if (pagedRows) {
       return pagedRows;
     }
@@ -757,57 +758,67 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
     rows = sortServiceOrders(rows, sort);
     const total = rows.length;
-    const offset = Math.max(0, Number(pagination.offset || 0));
+    rows = applyServiceOrderCursor(rows, cursor, sort);
+    const offset = cursor ? 0 : Math.max(0, Number(pagination.offset || 0));
     const pageSize = Math.max(1, Number(pagination.pageSize || 50));
-    const pageRows = rows.slice(offset, offset + (includeTotal ? pageSize : pageSize + 1));
+    const pageWindow = rows.slice(offset, offset + (includeTotal && !cursor ? pageSize : pageSize + 1));
+    const pageRows = includeTotal && !cursor ? pageWindow : pageWindow.slice(0, pageSize);
     const techniciansById = await fetchTechniciansById();
 
     return {
       results: pageRows.map((row) => mergeTechnician(row, techniciansById)),
       total,
-      hasMore: includeTotal ? offset + pageRows.length < total : pageRows.length > pageSize,
+      hasMore: cursor
+        ? pageWindow.length > pageSize
+        : includeTotal
+          ? offset + pageRows.length < total
+          : pageWindow.length > pageSize,
     };
   }
 
   async function listServiceOrderRowsWithSupabaseFilters(options = {}) {
     const filters = options.filters || {};
     const sort = options.sort || {};
+    const cursor = options.cursor || null;
     const pagination = options.pagination || { pageSize: 50, offset: 0 };
     const includeTotal = options.includeTotal !== false;
     const user = options.user || {};
 
-    if (!canUsePagedServiceOrderQuery(filters, user)) {
+    if (!canUsePagedServiceOrderQuery(filters, user, cursor)) {
       return null;
     }
 
     try {
       const pageSize = Math.max(1, Number(pagination.pageSize || 50));
-      const rowsLimit = includeTotal ? pageSize : pageSize + 1;
+      const rowsLimit = includeTotal && !cursor ? pageSize : pageSize + 1;
       const params = {
         select: SERVICE_ORDER_COLUMNS,
         limit: String(rowsLimit),
-        offset: String(Math.max(0, Number(pagination.offset || 0))),
+        offset: String(cursor ? 0 : Math.max(0, Number(pagination.offset || 0))),
         order: buildSupabaseServiceOrderSort(sort),
       };
 
       applySupabaseServiceOrderFilters(params, filters);
       await applySupabaseServiceOrderUserFilter(params, user);
+      applySupabaseServiceOrderCursor(params, cursor, sort);
 
       const { body, headers } = await request("service_orders", {
         params,
         headers: includeTotal ? { Prefer: "count=exact" } : undefined,
       });
       const rows = Array.isArray(body) ? body : [];
-      const rawRows = includeTotal ? rows : rows.slice(0, pageSize);
+      const rawRows = includeTotal && !cursor ? rows : rows.slice(0, pageSize);
       const techniciansById = await fetchTechniciansById();
       const total = includeTotal ? parseSupabaseContentRangeTotal(headers, rows.length) : null;
 
       return {
         results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
         total: includeTotal ? total : null,
-        hasMore: includeTotal
-          ? Math.max(0, Number(pagination.offset || 0)) + rawRows.length < total
-          : rows.length > pageSize,
+        hasMore: cursor
+          ? rows.length > pageSize
+          : includeTotal
+            ? Math.max(0, Number(pagination.offset || 0)) + rawRows.length < total
+            : rows.length > pageSize,
       };
     } catch (error) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
@@ -815,7 +826,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
   }
 
-  function canUsePagedServiceOrderQuery(filters = {}, user = {}) {
+  function canUsePagedServiceOrderQuery(filters = {}, user = {}, cursor = null) {
+    if (cursor) {
+      return true;
+    }
     if (user.role === "technician") {
       return true;
     }
@@ -876,9 +890,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           `request_number.ilike.${pattern}`,
           `external_order_id.ilike.${pattern}`,
           `external_work_order_id.ilike.${pattern}`,
-          `customer_name.ilike.${pattern}`,
           `phone.ilike.${pattern}`,
-          `city.ilike.${pattern}`,
+          `secondary_phone.ilike.${pattern}`,
+          `whatsapp_phone.ilike.${pattern}`,
+          `customer_name.ilike.${pattern}`,
         ].join(",");
         params.or = `(${params.or})`;
       }
@@ -954,7 +969,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       customerName: "customer_name",
     };
     const column = columns[sort.by] || columns.scheduledDate;
-    return `${column}.${direction},id.desc`;
+    return column === "id" ? `id.${direction}` : `${column}.${direction},id.${direction}`;
+  }
+
+  function applySupabaseServiceOrderCursor(params, cursor, sort = {}) {
+    if (!cursor) return;
+    const columns = {
+      id: "id",
+      createdAt: "created_at",
+      updatedAt: "updated_at",
+      scheduledDate: "scheduled_date",
+      status: "status",
+      city: "city",
+      customerName: "customer_name",
+    };
+    const column = columns[sort.by] || columns.scheduledDate;
+    const operator = sort.direction === "asc" ? "gt" : "lt";
+    if (column === "id") {
+      params.id = `${operator}.${Number(cursor.id)}`;
+      return;
+    }
+
+    const value = formatPostgrestFilterValue(cursor.value);
+    const cursorExpression = `or(${column}.${operator}.${value},and(${column}.eq.${value},id.${operator}.${Number(cursor.id)}))`;
+    if (params.or) {
+      params.and = `(or${params.or},${cursorExpression})`;
+      delete params.or;
+      return;
+    }
+    params.or = `(${cursorExpression.slice(3, -1)})`;
   }
 
   function parseSupabaseContentRangeTotal(headers, fallback = 0) {
@@ -1658,7 +1701,15 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();
-      const haystack = [row.request_number, row.customer_name, row.phone, row.notes, row.city]
+      const haystack = [
+        row.request_number,
+        row.external_order_id,
+        row.external_work_order_id,
+        row.phone,
+        row.secondary_phone,
+        row.whatsapp_phone,
+        row.customer_name,
+      ]
         .map((value) => String(value || "").toLowerCase())
         .join(" ");
       if (!haystack.includes(needle)) {
@@ -1736,25 +1787,44 @@ function formatPostgrestInValue(value) {
   return `"${String(value || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+function formatPostgrestFilterValue(value) {
+  return formatPostgrestInValue(value);
+}
+
+function getServiceOrderSortValue(row, sortBy) {
+  if (sortBy === "id") return Number(row.id || 0);
+  if (sortBy === "createdAt") return String(row.created_at || "");
+  if (sortBy === "updatedAt") return String(row.updated_at || "");
+  if (sortBy === "status") return String(row.status || "");
+  if (sortBy === "city") return String(row.city || "");
+  if (sortBy === "customerName") return String(row.customer_name || "");
+  return getServiceOrderTaskDate(row);
+}
+
+function applyServiceOrderCursor(rows = [], cursor, sort = {}) {
+  if (!cursor) return rows;
+  const direction = sort.direction === "asc" ? 1 : -1;
+  const sortBy = sort.by || "scheduledDate";
+  const cursorValue = sortBy === "id" ? Number(cursor.value) : String(cursor.value || "");
+  return rows.filter((row) => {
+    const rowValue = getServiceOrderSortValue(row, sortBy);
+    if (rowValue < cursorValue) return direction < 0;
+    if (rowValue > cursorValue) return direction > 0;
+    const idDifference = Number(row.id || 0) - Number(cursor.id || 0);
+    return direction > 0 ? idDifference > 0 : idDifference < 0;
+  });
+}
+
 function sortServiceOrders(rows = [], sort = {}) {
   const direction = sort.direction === "asc" ? 1 : -1;
   const sortBy = sort.by || "scheduledDate";
-  const getValue = (row) => {
-    if (sortBy === "id") return Number(row.id || 0);
-    if (sortBy === "createdAt") return String(row.created_at || "");
-    if (sortBy === "updatedAt") return String(row.updated_at || "");
-    if (sortBy === "status") return String(row.status || "");
-    if (sortBy === "city") return String(row.city || "");
-    if (sortBy === "customerName") return String(row.customer_name || "");
-    return getServiceOrderTaskDate(row);
-  };
 
   return [...rows].sort((left, right) => {
-    const leftValue = getValue(left);
-    const rightValue = getValue(right);
+    const leftValue = getServiceOrderSortValue(left, sortBy);
+    const rightValue = getServiceOrderSortValue(right, sortBy);
     if (leftValue < rightValue) return -1 * direction;
     if (leftValue > rightValue) return 1 * direction;
-    return Number(right.id || 0) - Number(left.id || 0);
+    return (Number(left.id || 0) - Number(right.id || 0)) * direction;
   });
 }
 

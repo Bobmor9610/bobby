@@ -152,12 +152,15 @@ export function createWorkerFetchHandler(options = {}) {
       });
       return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
+      const responseStatus = Number(error?.status) === 400 ? 400 : 500;
       const response = jsonResponse(
-        {
-          message: "Internal error",
-          error: isProduction(runtimeEnv) ? "Request failed" : error?.message || "Unknown error",
-        },
-        500,
+        responseStatus === 400
+          ? { message: String(error?.message || "Invalid request").slice(0, 120) }
+          : {
+              message: "Internal error",
+              error: isProduction(runtimeEnv) ? "Request failed" : error?.message || "Unknown error",
+            },
+        responseStatus,
         request,
         runtimeEnv
       );

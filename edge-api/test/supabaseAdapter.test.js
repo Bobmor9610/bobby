@@ -167,6 +167,133 @@ describe("Supabase adapter", () => {
     assert.equal(result.results[0].technician_name, "Tech");
   });
 
+  it("continues tied ascending rows with a same-direction PostgREST cursor", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+
+      if (url.pathname.endsWith("/service_orders")) {
+        assert.equal(url.searchParams.get("order"), "customer_name.asc,id.asc");
+        assert.equal(url.searchParams.get("offset"), "0");
+        assert.equal(
+          url.searchParams.get("or"),
+          '(customer_name.gt."Alya",and(customer_name.eq."Alya",id.gt.42))'
+        );
+        return new Response(
+          JSON.stringify([
+            { id: 43, customer_name: "Alya", status: "pending" },
+            { id: 44, customer_name: "Alya", status: "pending" },
+            { id: 45, customer_name: "Alya", status: "pending" },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: { status: "pending" },
+      sort: { by: "customerName", direction: "asc" },
+      cursor: { sortBy: "customerName", direction: "asc", value: "Alya", id: 42 },
+      pagination: { pageSize: 2, offset: 80 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+
+    assert.deepEqual(page.results.map((row) => row.id), [43, 44]);
+    assert.equal(page.hasMore, true);
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/service_orders")).length, 1);
+  });
+
+  it("keeps cursor order stable in the in-memory compatibility fallback", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify({ message: "relation service_orders does not exist" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/orders")) {
+        return new Response(
+          JSON.stringify([
+            { id: 1, customer_name: "Alya", order_number: "SO-1", order_status: { code: "pending" } },
+            { id: 2, customer_name: "Alya", order_number: "SO-2", order_status: { code: "pending" } },
+            { id: 3, customer_name: "Alya", order_number: "SO-3", order_status: { code: "pending" } },
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: {},
+      sort: { by: "customerName", direction: "asc" },
+      cursor: { sortBy: "customerName", direction: "asc", value: "Alya", id: 1 },
+      pagination: { pageSize: 1, offset: 40 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+
+    assert.deepEqual(page.results.map((row) => row.id), [2]);
+    assert.equal(page.hasMore, true);
+  });
+
+  it("restricts PostgREST search to approved reference phone and customer fields", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        const search = url.searchParams.get("or") || "";
+        assert.match(search, /request_number\.ilike/);
+        assert.match(search, /external_order_id\.ilike/);
+        assert.match(search, /external_work_order_id\.ilike/);
+        assert.match(search, /phone\.ilike/);
+        assert.match(search, /secondary_phone\.ilike/);
+        assert.match(search, /whatsapp_phone\.ilike/);
+        assert.match(search, /customer_name\.ilike/);
+        assert.doesNotMatch(search, /notes\.ilike/);
+        assert.doesNotMatch(search, /city\.ilike/);
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: { search: "Alya" },
+      sort: { by: "id", direction: "desc" },
+      pagination: { pageSize: 40, offset: 0 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+  });
+
   it("reads dashboard summary through the summary RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

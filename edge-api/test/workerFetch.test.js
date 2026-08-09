@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createWorkerFetchHandler } from "../src/workerFetch.js";
 import { json } from "../src/modules/responseHelpers.js";
+import { readOperationsListQuery } from "../src/services/operationsReadContract.js";
 
 function createFetchHandler(deps = {}) {
   return createWorkerFetchHandler({
@@ -164,6 +165,31 @@ describe("worker fetch flow", () => {
     assert.equal(response.status, 429);
     assert.equal(response.headers.get("Retry-After"), "45");
     assert.deepEqual(await response.json(), { message: "Too many requests" });
+  });
+
+  it("returns a malformed operations cursor as HTTP 400", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => {
+          readOperationsListQuery(url);
+          return Response.json({ ok: true });
+        },
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?cursor=broken"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "d1" }
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { message: "Invalid cursor" });
   });
 
   it("records monitored incidents for 500 API responses", async () => {

@@ -82,6 +82,7 @@ export function createServiceOrdersService(deps = {}) {
       const { results, total, hasMore } = await db.operations.listServiceOrderRowsForApi({
         filters,
         sort,
+        cursor,
         pagination,
         includeTotal,
         user,
@@ -133,7 +134,7 @@ export function createServiceOrdersService(deps = {}) {
           .first()
       : null;
     const total = includeTotal ? Number(countRow?.total || 0) : null;
-    const rowsLimit = includeTotal ? pagination.pageSize : pagination.pageSize + 1;
+    const rowsLimit = includeTotal && !cursor ? pagination.pageSize : pagination.pageSize + 1;
 
     const rowsStatement = env.DB.prepare(
       `SELECT
@@ -158,10 +159,12 @@ export function createServiceOrdersService(deps = {}) {
     ).bind(...queryWhere.bindings, rowsLimit, cursor ? 0 : pagination.offset);
 
     const { results } = await rowsStatement.all();
-    const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
-    const hasMore = includeTotal
-      ? pagination.offset + (results || []).length < total
-      : (results || []).length > pagination.pageSize;
+    const rawRows = includeTotal && !cursor ? results || [] : (results || []).slice(0, pagination.pageSize);
+    const hasMore = cursor
+      ? (results || []).length > pagination.pageSize
+      : includeTotal
+        ? pagination.offset + (results || []).length < total
+        : (results || []).length > pagination.pageSize;
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
       env,
@@ -4222,9 +4225,9 @@ export function createServiceOrdersService(deps = {}) {
     if (filters.search) {
       const searchValue = `%${filters.search.replace(/[%_]/g, "\\$&")}%`;
       clauses.push(
-        `(o.request_number LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.notes LIKE ? ESCAPE '\\' OR o.city LIKE ? ESCAPE '\\')`
+        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.secondary_phone LIKE ? ESCAPE '\\' OR o.whatsapp_phone LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\')`
       );
-      bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue);
+      bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
     if (filters.technicianId) {
