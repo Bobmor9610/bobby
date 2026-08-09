@@ -1000,8 +1000,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     if (filters.search) {
       const search = String(filters.search || "")
         .trim()
-        .replace(/[,*()]/g, " ")
-        .replace(/\s+/g, " ")
         .slice(0, 80);
       if (search) {
         const pattern = formatPostgrestFilterValue(`${search}*`);
@@ -1940,8 +1938,8 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.slaRisk) {
       const status = String(row.status || "").toLowerCase();
-      const notes = String(row.notes || "").toLowerCase();
-      if (!['delayed', 'suspended'].includes(status) && !notes.includes('completed exceed sla: yes')) return false;
+      const notes = String(row.notes || "");
+      if (!["delayed", "suspended"].includes(status) && !/completed exceed sla:[\s\S]*yes/i.test(notes)) return false;
     }
     return true;
   });

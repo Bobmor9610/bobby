@@ -664,7 +664,7 @@ describe("Supabase adapter", () => {
         assert.doesNotMatch(search, /notes\.ilike/);
         assert.doesNotMatch(search, /city\.ilike/);
         assert.doesNotMatch(search, /\.ilike\.\*/);
-        assert.match(search, /request_number\.ilike\."Alya\.v2\*"/);
+        assert.match(search, /request_number\.ilike\."Alya,  v2\*"/);
         return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.pathname.endsWith("/technicians")) {
@@ -678,7 +678,7 @@ describe("Supabase adapter", () => {
     });
 
     await adapter.operations.listServiceOrderRowsForApi({
-      filters: { search: "Alya.v2" },
+      filters: { search: "Alya,  v2" },
       sort: { by: "id", direction: "desc" },
       pagination: { pageSize: 40, offset: 0 },
       includeTotal: false,
@@ -744,9 +744,9 @@ describe("Supabase adapter", () => {
       }
       if (url.pathname.endsWith("/orders")) {
         return new Response(JSON.stringify([
-          { id: 1, order_number: "SO-42-ONE", customer_name: "Mona", customer_phone: "0500000000", city: "Dammam", notes: "", order_status: { code: "pending" } },
-          { id: 2, order_number: "X-SO-42", customer_name: "Alya", customer_phone: "0511111111", city: "Dammam", notes: "", order_status: { code: "pending" } },
-          { id: 3, order_number: "SO-42-TWO", customer_name: "Sara", customer_phone: "0522222222", city: "Khobar", notes: "Completed exceed SLA: yes", order_status: { code: "suspended" } },
+          { id: 1, order_number: "SO,42-ONE", customer_name: "Mona", customer_phone: "0500000000", city: "Dammam", notes: "", order_status: { code: "pending" } },
+          { id: 2, order_number: "X-SO,42", customer_name: "Alya", customer_phone: "0511111111", city: "Dammam", notes: "", order_status: { code: "pending" } },
+          { id: 3, order_number: "SO,42-TWO", customer_name: "Sara", customer_phone: "0522222222", city: "Khobar", notes: "Completed exceed SLA:   yes", order_status: { code: "pending" } },
         ]), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.pathname.endsWith("/technicians")) {
@@ -763,7 +763,7 @@ describe("Supabase adapter", () => {
       filters: {
         cityValues: ["Dammam", "Khobar"],
         technicianId: "unassigned",
-        search: "SO-42",
+        search: "SO,42",
         slaRisk: true,
       },
       sort: { by: "id", direction: "asc" },

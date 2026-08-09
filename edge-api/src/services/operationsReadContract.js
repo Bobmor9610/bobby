@@ -81,7 +81,7 @@ function readSort(url) {
 
 function readSearch(url) {
   const search = readText(url, "search", 80) || readText(url, "q", 80);
-  if (search && search.length < 2) throw badRequest("Invalid search");
+  if (search && (search.length < 2 || /[*%_]/.test(search))) throw badRequest("Invalid search");
   return search;
 }
 

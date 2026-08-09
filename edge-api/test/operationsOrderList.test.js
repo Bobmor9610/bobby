@@ -74,7 +74,7 @@ describe("operations order list", () => {
     };
     const service = createService();
     const url = new URL(
-      "https://api.example.test/api/operations/orders?technicianId=unassigned&slaRisk=true&search=SO-42&includeTotal=false"
+      "https://api.example.test/api/operations/orders?technicianId=unassigned&slaRisk=true&search=SO%2C42&includeTotal=false"
     );
 
     const response = await service.listServiceOrders(new Request(url), url, { DB: database });
@@ -86,8 +86,8 @@ describe("operations order list", () => {
     assert.match(rows.sql, /o\.status IN \('delayed', 'suspended'\)/);
     assert.match(rows.sql, /LOWER\(COALESCE\(o\.notes, ''\)\) LIKE/);
     assert.match(rows.sql, /o\.request_number LIKE \? ESCAPE/);
-    assert.deepEqual(rows.bindings.slice(0, 7), Array(7).fill("SO-42%"));
-    assert.doesNotMatch(rows.bindings.join(" "), /%SO-42%/);
+    assert.deepEqual(rows.bindings.slice(0, 7), Array(7).fill("SO,42%"));
+    assert.doesNotMatch(rows.bindings.join(" "), /%SO,42%/);
   });
 
   it("passes the validated cursor into the Supabase adapter", async () => {

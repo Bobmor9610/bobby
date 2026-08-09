@@ -192,6 +192,34 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { message: "Invalid cursor" });
   });
 
+  it("preserves safe search punctuation and rejects wildcard controls at the public boundary", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => Response.json(readOperationsListQuery(url).filters),
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const preserved = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?search=SO%2C42"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+    assert.equal(preserved.status, 200);
+    assert.equal((await preserved.json()).search, "SO,42");
+
+    const rejected = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?search=SO*42"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { message: "Invalid search" });
+  });
+
   it("requires a cursor after page one of the effective-date order list", async () => {
     const fetchHandler = createWorkerFetchHandler({
       createHandlers: () => ({
