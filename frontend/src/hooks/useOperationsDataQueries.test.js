@@ -7,6 +7,7 @@ import {
   createMemoryQueryCache,
   createOperationsQueryController,
   parseRetryAfter,
+  selectQueryStateForKey,
 } from './useOperationsTaskList';
 import { createOperationsAnalyticsController } from './useOperationsAnalyticsData';
 import { createOperationsReferenceController } from './useOperationsReferenceData';
@@ -77,6 +78,86 @@ describe('operations data query controllers', () => {
     requests.get('tasks:b').resolve({ orders: [{ id: 2 }] });
     await current;
     expect(controller.getState()).toMatchObject({ key: 'tasks:b', error: null });
+  });
+
+  test('starts a fresh request when navigation returns to an aborted in-flight key', async () => {
+    const requests = [];
+    const fetcher = jest.fn((input, { signal, key }) => {
+      const pending = deferred();
+      const request = { ...pending, input, key, signal };
+      requests.push(request);
+      signal.addEventListener('abort', () => {
+        const error = new Error(`aborted ${key}`);
+        error.name = 'AbortError';
+        pending.reject(error);
+      }, { once: true });
+      return pending.promise;
+    });
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher,
+      staleMs: TASK_STALE_MS,
+    });
+
+    const firstA = controller.load('tasks:a', { version: 1 });
+    const requestB = controller.load('tasks:b', { version: 1 });
+    const secondA = controller.load('tasks:a', { version: 2 });
+
+    expect(secondA).not.toBe(firstA);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].signal.aborted).toBe(true);
+    expect(requests[2]).toMatchObject({ input: { version: 2 }, key: 'tasks:a' });
+    expect(requests[2].signal.aborted).toBe(false);
+
+    requests[2].resolve({ orders: [{ id: 'fresh-a' }] });
+    await expect(secondA).resolves.toEqual({ orders: [{ id: 'fresh-a' }] });
+    const settled = await Promise.allSettled([firstA, requestB]);
+    expect(settled.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+    expect(controller.getState()).toMatchObject({
+      data: { orders: [{ id: 'fresh-a' }] },
+      error: null,
+      key: 'tasks:a',
+    });
+  });
+
+  test('clears old data as soon as a different query key starts loading', async () => {
+    const next = deferred();
+    const controller = createOperationsQueryController({
+      cache: createMemoryQueryCache(10),
+      fetcher: jest.fn((input) => input.key === 'a'
+        ? Promise.resolve({ orders: [{ id: 'a-only' }] })
+        : next.promise),
+      staleMs: TASK_STALE_MS,
+    });
+    await controller.load('tasks:a', { key: 'a' });
+    expect(controller.getState().data).toEqual({ orders: [{ id: 'a-only' }] });
+
+    const loadingB = controller.load('tasks:b', { key: 'b' });
+    expect(controller.getState()).toMatchObject({ key: 'tasks:b', loading: true });
+    expect(controller.getState().data).toBeNull();
+
+    next.resolve({ orders: [{ id: 'b-only' }] });
+    await loadingB;
+    expect(controller.getState().data).toEqual({ orders: [{ id: 'b-only' }] });
+  });
+
+  test('does not select a previous key result during the render before the next load effect', () => {
+    const selected = selectQueryStateForKey({
+      data: { orders: [{ id: 'a-only' }] },
+      error: new Error('old error'),
+      key: 'tasks:a',
+      loading: false,
+      updatedAt: 123,
+    }, 'tasks:b');
+
+    expect(selected).toMatchObject({
+      data: null,
+      error: null,
+      key: 'tasks:b',
+      loading: true,
+      updatedAt: 0,
+    });
   });
 
   test('does not surface an abort-like failure as an error', async () => {
@@ -152,7 +233,7 @@ describe('operations data query controllers', () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
-  test('coalesces invalidations while visible and ignores update events while hidden', () => {
+  test('invalidates hidden updates without fetching and refreshes immediately when visible', () => {
     jest.useFakeTimers();
     const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const controller = {
@@ -171,21 +252,24 @@ describe('operations data query controllers', () => {
     window.dispatchEvent(new Event('operations-updated'));
     window.dispatchEvent(new Event('operations-updated'));
     jest.advanceTimersByTime(600);
-    expect(controller.invalidate).not.toHaveBeenCalled();
+    expect(controller.invalidate).toHaveBeenCalledTimes(1);
     expect(controller.load).not.toHaveBeenCalled();
 
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
+    expect(controller.refreshIfStale).toHaveBeenCalledTimes(1);
+    expect(controller.refreshIfStale).toHaveBeenCalledWith('tasks:a', { page: 1 });
+
     window.dispatchEvent(new Event('operations-updated'));
     window.dispatchEvent(new Event('operations-updated'));
     jest.advanceTimersByTime(600);
-    expect(controller.invalidate).toHaveBeenCalledTimes(1);
+    expect(controller.invalidate).toHaveBeenCalledTimes(2);
     expect(controller.load).toHaveBeenCalledTimes(1);
 
     cleanup();
     window.dispatchEvent(new Event('operations-updated'));
     jest.advanceTimersByTime(600);
-    expect(controller.invalidate).toHaveBeenCalledTimes(1);
+    expect(controller.invalidate).toHaveBeenCalledTimes(2);
   });
 
   test.each([

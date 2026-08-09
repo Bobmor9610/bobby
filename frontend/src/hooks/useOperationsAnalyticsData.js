@@ -5,6 +5,7 @@ import {
   attachOperationsQueryLifecycle,
   createMemoryQueryCache,
   createOperationsQueryController,
+  selectQueryStateForKey,
 } from './useOperationsTaskList';
 
 const analyticsCache = createMemoryQueryCache(10);
@@ -55,5 +56,12 @@ export default function useOperationsAnalyticsData(range = {}, options = {}) {
   }, [enabled]);
   const retry = useCallback(() => controllerRef.current?.load(key, queryRef.current.input, { force: true }), [key]);
   const invalidate = useCallback(() => controllerRef.current?.invalidate(key), [key]);
-  return { analytics: queryState.data, error: queryState.error, invalidate, loading: enabled ? queryState.loading : false, retry };
+  const visibleQueryState = enabled ? selectQueryStateForKey(queryState, key) : emptyState;
+  return {
+    analytics: visibleQueryState.data,
+    error: visibleQueryState.error,
+    invalidate,
+    loading: visibleQueryState.loading,
+    retry,
+  };
 }

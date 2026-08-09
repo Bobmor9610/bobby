@@ -95,6 +95,17 @@ const initialQueryState = {
   updatedAt: 0,
 };
 
+export const selectQueryStateForKey = (queryState, key) => queryState?.key === String(key)
+  ? queryState
+  : {
+      ...(queryState || initialQueryState),
+      data: null,
+      error: null,
+      key: String(key),
+      loading: true,
+      updatedAt: 0,
+    };
+
 export function createOperationsQueryController({ cache, fetcher, now = Date.now, staleMs }) {
   let state = { ...initialQueryState };
   let active = null;
@@ -143,10 +154,12 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     const currentTime = Number(now());
     if (active && active.key !== queryKey) releaseActive();
     if (active?.key === queryKey) return active.entry.promise;
+    const keyChanged = Boolean(state.key && state.key !== queryKey);
+    const changedKeyState = keyChanged ? { data: null, error: null, updatedAt: 0 } : {};
 
     const rateLimitedUntil = cache.getRateLimitedUntil(queryKey, currentTime);
     if (rateLimitedUntil > currentTime) {
-      publish({ key: queryKey, loading: false, rateLimitedUntil });
+      publish({ ...changedKeyState, key: queryKey, loading: false, rateLimitedUntil });
       return Promise.resolve(null);
     }
 
@@ -157,6 +170,10 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     }
 
     let entry = cache.getInFlight(queryKey);
+    if (entry?.abortController.signal.aborted) {
+      cache.deleteInFlight(queryKey, entry);
+      entry = null;
+    }
     if (!entry) {
       const abortController = new AbortController();
       entry = { abortController, consumers: new Set(), promise: null };
@@ -183,7 +200,7 @@ export function createOperationsQueryController({ cache, fetcher, now = Date.now
     }
     entry.consumers.add(consumer);
     active = { entry, input, key: queryKey };
-    publish({ error: null, key: queryKey, loading: true, rateLimitedUntil: 0 });
+    publish({ ...changedKeyState, error: null, key: queryKey, loading: true, rateLimitedUntil: 0 });
     observe(queryKey, entry);
     return entry.promise;
   };
@@ -250,10 +267,10 @@ export function attachOperationsQueryLifecycle({
     refreshIfStale();
   };
   const invalidate = () => {
-    if (documentObject.visibilityState === 'hidden') return;
     const query = getQuery();
     if (!query?.key) return;
     controller.invalidate(query.key);
+    if (documentObject.visibilityState === 'hidden') return;
     controller.load(query.key, query.input, { force: true });
   };
   const unsubscribeEvents = subscribeToOperationsUpdates(invalidate, {
@@ -371,14 +388,15 @@ export default function useOperationsTaskList(state = {}, options = {}) {
     }
     return action;
   }, [baseKey, key, state]);
+  const visibleQueryState = enabled ? selectQueryStateForKey(queryState, key) : initialQueryState;
 
   return {
     applyMutation,
-    error: queryState.error,
-    hasMore: Boolean(queryState.data?.hasMore),
-    loading: enabled ? queryState.loading : false,
+    error: visibleQueryState.error,
+    hasMore: Boolean(visibleQueryState.data?.hasMore),
+    loading: visibleQueryState.loading,
     nextPage,
-    orders: queryState.data?.orders || queryState.data?.items || [],
+    orders: visibleQueryState.data?.orders || visibleQueryState.data?.items || [],
     previousPage,
     retry,
   };
