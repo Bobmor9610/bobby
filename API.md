@@ -81,6 +81,8 @@ The internal automation endpoint is `POST /api/internal/operations/orders/auto-a
 
 The focused analytics, reference-data, and single-order reads require an `admin` or `operations_manager` session. Analytics ranges are inclusive and limited to 31 calendar days; unknown filters are rejected. Analytics returns aggregate totals and bounded distributions only, never raw order rows. Reference data contains filter-only technician and area fields, while the single-order route returns the canonical `{ order }` representation or `404`.
 
+The operations performance acceptance contract measures the initial dashboard at no more than two operations requests and the initial task list at no more than three operations requests or 40 raw rows. Worker latency budgets apply independently to analytics and list endpoints (p95 at most 500 ms and p99 at most 1,000 ms), alongside the per-endpoint 10% p95 no-regression rule. These are acceptance thresholds, not current runtime claims; isolated-Staging evidence has not yet been measured. See `docs/operations-performance-evidence.md`.
+
 ## Imports and Provider Synchronization
 
 - Excel preview/upload: `POST /api/operations/excel-import/preview-upload` and `/upload`

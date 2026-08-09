@@ -38,6 +38,8 @@ The operations task-list read is a bounded raw-row contract: its default page si
 
 Server filters are composed rather than overwritten: date, search, SLA-risk, region/city, technician/unassigned, authorization, and cursor predicates all remain conjunctive. Region keys expand to the configured city aliases before persistence. Search is bounded to 2–80 characters and only checks order references, phones, and customer names using exact/prefix-compatible predicates. Safe punctuation is preserved inside quoted PostgREST values, while raw wildcard controls (`*`, `%`, `_`) are rejected with HTTP 400 so D1, PostgREST, and the compatibility fallback share one meaning. Leading-wildcard customer substring search is disabled until a representative Staging query plan proves it safe. Do not add an index for this path without measured `EXPLAIN` evidence.
 
+The operations aggregate and list database-query acceptance budget is p95 at or below 250 ms for each query shape, with neither allowed to regress more than 10% from its own comparable baseline. The local evaluator enforces those numbers but does not measure Postgres. Representative isolated-Staging query plans and advisor evidence are still required before claiming the database performance is verified; see `docs/operations-performance-evidence.md`.
+
 ### Import and provider integration
 
 - `import_jobs`, `import_job_chunks`, `import_previews`.
