@@ -852,7 +852,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const user = options.user || {};
     const direction = sort.direction === "asc" ? "asc" : "desc";
     const pageSize = Math.max(1, Number(pagination.pageSize || 50));
-    const rowsLimit = pageSize + 1;
+    const globalOffset = cursor ? 0 : Math.max(0, Number(pagination.offset || 0));
+    const rowsLimit = globalOffset + pageSize + 1;
     const baseParams = {
       select: SERVICE_ORDER_COLUMNS,
       limit: String(rowsLimit),
@@ -890,12 +891,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       candidatesById.set(String(row.id), row);
     }
     const candidates = sortRowsByCursorValue([...candidatesById.values()], direction);
-    const rawRows = candidates.slice(0, pageSize);
+    const pageWindow = candidates.slice(globalOffset, globalOffset + pageSize + 1);
+    const rawRows = pageWindow.slice(0, pageSize);
     const techniciansById = await fetchTechniciansById();
     return {
       results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
       total: includeTotal ? total : null,
-      hasMore: candidates.length > pageSize,
+      hasMore: pageWindow.length > pageSize,
     };
   }
 

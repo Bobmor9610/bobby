@@ -306,6 +306,86 @@ describe("Supabase adapter", () => {
     assert.equal(serviceOrderRequests.length, 9);
   });
 
+  it("applies page offsets after globally merging effective-date branches in both directions", async () => {
+    const sourceRows = [
+      { id: 1, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T08:00:00.000Z" },
+      { id: 2, scheduled_date: "2026-08-09", preferred_date: null, created_at: "2026-08-01T09:00:00.000Z" },
+      { id: 3, scheduled_date: null, preferred_date: "2026-08-09", created_at: "2026-08-02T08:00:00.000Z" },
+      { id: 4, scheduled_date: null, preferred_date: "2026-08-10", created_at: "2026-08-02T09:00:00.000Z" },
+      { id: 5, scheduled_date: null, preferred_date: null, created_at: "2026-08-11T05:00:00.000Z" },
+      { id: 6, scheduled_date: null, preferred_date: null, created_at: "2026-08-11T05:00:00.000Z" },
+    ].map((row) => ({ ...row, request_number: `SO-${row.id}`, customer_name: `Customer ${row.id}`, status: "pending" }));
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (!url.pathname.endsWith("/service_orders")) {
+        throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+      }
+
+      serviceOrderRequests.push({ url, init });
+      if (url.searchParams.get("select") === "id") {
+        return new Response(JSON.stringify([{ id: 1 }]), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-range": "0-0/6" },
+        });
+      }
+
+      const order = url.searchParams.get("order") || "";
+      const [field, direction] = order.split(",")[0].split(".");
+      assert.match(field, /^(scheduled_date|preferred_date|created_at)$/);
+      const idDirection = order.split(",")[1]?.split(".")[1];
+      assert.equal(idDirection, direction);
+      let rows = sourceRows.filter((row) => {
+        if (field === "scheduled_date") return Boolean(row.scheduled_date);
+        if (field === "preferred_date") return !row.scheduled_date && Boolean(row.preferred_date);
+        return !row.scheduled_date && !row.preferred_date;
+      });
+      const multiplier = direction === "asc" ? 1 : -1;
+      rows.sort(
+        (left, right) =>
+          (String(left[field]).localeCompare(String(right[field])) || left.id - right.id) * multiplier
+      );
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const limit = Number(url.searchParams.get("limit") || rows.length);
+      return new Response(JSON.stringify(rows.slice(offset, offset + limit)), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    for (const [direction, expectedIds] of [
+      ["asc", [3, 4]],
+      ["desc", [4, 3]],
+    ]) {
+      const requestStart = serviceOrderRequests.length;
+      const page = await adapter.operations.listServiceOrderRowsForApi({
+        filters: {},
+        sort: { by: "scheduledDate", direction },
+        cursor: null,
+        pagination: { page: 2, pageSize: 2, offset: 2 },
+        includeTotal: true,
+        user: { role: "operations_manager" },
+      });
+
+      assert.deepEqual(page.results.map((row) => row.id), expectedIds);
+      assert.equal(page.total, 6);
+      assert.equal(page.hasMore, true);
+      const rowRequests = serviceOrderRequests
+        .slice(requestStart)
+        .filter(({ url }) => url.searchParams.get("select") !== "id");
+      assert.equal(rowRequests.length, 3);
+      assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("offset")), ["0", "0", "0"]);
+      assert.deepEqual(rowRequests.map(({ url }) => url.searchParams.get("limit")), ["5", "5", "5"]);
+    }
+  });
+
   it("keeps the exact filtered total independent from a later-page cursor", async () => {
     const serviceOrderRequests = [];
     globalThis.fetch = async (input, init = {}) => {
