@@ -230,4 +230,15 @@ export const addDaysToDateString = (dateValue, days) => {
   return baseDate.toISOString().slice(0, 10);
 };
 
+export const buildWorkspaceOrdersPageState = ({ pageSize, responsesByDate = {} } = {}) => {
+  const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
+  const entries = Object.entries(responsesByDate || {});
+  return {
+    page: 1,
+    pageSize: boundedPageSize,
+    hasMore: entries.some(([, response]) => Boolean(response?.hasMore)),
+    nextCursorByDate: Object.fromEntries(entries.map(([date, response]) => [date, response?.nextCursor || null])),
+  };
+};
+
 export const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));

@@ -182,21 +182,15 @@ export const coreRepository = {
 
     async listOrdersForDate(date, { pageSize = 40, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
       const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
-      const firstData = await coreRepository.orders.list({
-        page: 1,
-        pageSize: boundedPageSize,
-        dateFrom: date,
-        dateTo: date,
-        status: status || undefined,
-        sortBy,
-        sortDir,
-        includeTotal: true,
-      });
-      const firstOrders = firstData.orders || firstData.items || [];
-      const orders = [...firstOrders];
-      let cursor = firstData.nextCursor || '';
-      const totalPages = Math.min(Math.max(1, Number(firstData.totalPages || 1)), Math.max(1, Number(maxPages || 1)));
-      for (let page = 2; page <= totalPages && firstData.hasMore; page += 1) {
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 10));
+      const seenCursors = new Set();
+      const orders = [];
+      let cursor = '';
+      let firstData = null;
+      let hasMore = false;
+      let nextCursor = null;
+
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
           pageSize: boundedPageSize,
@@ -208,20 +202,24 @@ export const coreRepository = {
           sortDir,
           includeTotal: false,
         });
+        if (!firstData) firstData = data;
         const pageOrders = data.orders || data.items || [];
         orders.push(...pageOrders);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore) {
-          break;
-        }
+        hasMore = Boolean(data.hasMore);
+        nextCursor = data.nextCursor || null;
+        if (!hasMore) break;
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
       return {
-        ...firstData,
+        ...(firstData || {}),
         orders,
         items: orders,
         page: 1,
         pageSize: boundedPageSize,
-        hasMore: false,
+        hasMore,
+        nextCursor: hasMore ? nextCursor : null,
       };
     },
 

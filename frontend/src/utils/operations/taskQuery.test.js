@@ -119,7 +119,7 @@ describe('operations task query contract', () => {
   });
 
   test('classifies a status change as a refetch even under the all filter', () => {
-    const before = { id: 7, taskDate: '2026-08-11', status: 'scheduled', technicianId: 2, city: 'Riyadh', exceedSLA: false };
+    const before = { id: 7, taskDate: '2026-08-11', status: 'scheduled', technicianId: 2, city: 'Riyadh', exceedSLA: false, customerName: 'Before' };
     const state = { activeDate: '2026-08-11', status: 'all', technician: 'all', city: 'all', slaRisk: false, search: '', sortBy: 'scheduledDate', sortDir: 'asc' };
 
     expect(classifyTaskMutation(before, { ...before, status: 'completed' }, state)).toBe('refetch');
@@ -134,7 +134,7 @@ describe('operations task query contract', () => {
   });
 
   test('refetches for changed sort tuple or filter membership and marks incomplete results uncertain', () => {
-    const before = { id: 7, taskDate: '2026-08-11', status: 'scheduled', technicianId: 2, city: 'Riyadh', exceedSLA: false };
+    const before = { id: 7, taskDate: '2026-08-11', status: 'scheduled', technicianId: 2, city: 'Riyadh', exceedSLA: false, customerName: 'Before' };
     const state = { activeDate: '2026-08-11', status: 'scheduled', technician: '2', city: 'Riyadh', slaRisk: false, search: '', sortBy: 'customerName', sortDir: 'asc' };
 
     expect(classifyTaskMutation(before, { ...before, customerName: 'Changed' }, state)).toBe('refetch');
@@ -148,4 +148,14 @@ describe('operations task query contract', () => {
 
     expect(classifyTaskMutation(before, { ...before, exceedSLA: 'Yes' }, state)).toBe('refetch');
   });
+
+  test.each(['customerName', 'createdAt', 'updatedAt'])(
+    'marks a mutation uncertain when the active %s sort field is absent',
+    (sortBy) => {
+      const before = { id: 7, taskDate: '2026-08-11', status: 'scheduled', technicianId: 2, city: 'Riyadh', exceedSLA: false };
+      const state = { activeDate: '2026-08-11', status: 'all', technician: 'all', city: 'all', slaRisk: false, search: '', sortBy, sortDir: 'asc' };
+
+      expect(classifyTaskMutation(before, { ...before, notes: 'updated' }, state)).toBe('uncertain');
+    }
+  );
 });

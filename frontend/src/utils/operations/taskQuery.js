@@ -201,13 +201,30 @@ const readSearchText = (order) => [
 
 const sortValue = (order, sortBy) => ({
   id: order?.id,
-  createdAt: order?.createdAt || order?.created_at,
-  updatedAt: order?.updatedAt || order?.updated_at,
+  createdAt: order?.createdAt ?? order?.created_at,
+  updatedAt: order?.updatedAt ?? order?.updated_at,
   scheduledDate: readOrderDate(order),
   status: order?.status,
   city: order?.city,
-  customerName: order?.customerName || order?.customer_name,
+  customerName: order?.customerName ?? order?.customer_name,
 }[sortBy]);
+
+const hasOwnValue = (order, keys) => keys.some((key) =>
+  Object.prototype.hasOwnProperty.call(order, key) && order[key] !== undefined && order[key] !== null
+);
+
+const hasSortValue = (order, sortBy) => {
+  const aliases = {
+    id: ['id'],
+    createdAt: ['createdAt', 'created_at'],
+    updatedAt: ['updatedAt', 'updated_at'],
+    status: ['status'],
+    city: ['city'],
+    customerName: ['customerName', 'customer_name'],
+  };
+  if (sortBy === 'scheduledDate') return Boolean(readOrderDate(order));
+  return hasOwnValue(order, aliases[sortBy] || []);
+};
 
 const isCompleteMutationRow = (order) => Boolean(
   order && (order.id || order.id === 0) && readOrderDate(order) && String(order.status || '').trim() &&
@@ -230,6 +247,8 @@ export function classifyTaskMutation(before, after, state = {}) {
   if (!isCompleteMutationRow(before) || !isCompleteMutationRow(after) || String(before.id) !== String(after.id)) {
     return 'uncertain';
   }
+  const activeSort = SORT_VALUES.has(state.sortBy) ? state.sortBy : 'scheduledDate';
+  if (!hasSortValue(before, activeSort) || !hasSortValue(after, activeSort)) return 'uncertain';
   if (!belongsToState(after, state)) return 'refetch';
 
   const membershipValues = (order) => [
@@ -242,6 +261,5 @@ export function classifyTaskMutation(before, after, state = {}) {
   ];
   if (JSON.stringify(membershipValues(before)) !== JSON.stringify(membershipValues(after))) return 'refetch';
 
-  const activeSort = SORT_VALUES.has(state.sortBy) ? state.sortBy : 'scheduledDate';
   return String(sortValue(before, activeSort) ?? '') === String(sortValue(after, activeSort) ?? '') ? 'replace' : 'refetch';
 }

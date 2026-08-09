@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import coreRepository from '../repositories/coreRepository';
-import { addDaysToDateString } from '../utils/operations/workspace';
+import { addDaysToDateString, buildWorkspaceOrdersPageState } from '../utils/operations/workspace';
 import { createAsyncStateGuard } from '../utils/asyncStateGuard';
 import { subscribeToOperationsUpdates } from '../utils/operations/events';
 
@@ -60,13 +60,10 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
       setDashboardState({
         ...(dashboardResponse || {}),
         orders: todayOrders,
-        ordersPage: {
-          page: 1,
+        ordersPage: buildWorkspaceOrdersPageState({
           pageSize: ordersPageSize,
-          total: Number(todayResponse.total || 0),
-          totalPages: Number(todayResponse.totalPages || 0),
-          hasMore: Boolean(todayResponse.hasMore),
-        },
+          responsesByDate: { [operationalDate]: todayResponse },
+        }),
       });
       setLastUpdatedAt(new Date());
 
@@ -88,13 +85,13 @@ export default function useOperationsWorkspaceData({ lang, operationalDate, orde
       setDashboardState((current) => ({
         ...(current || dashboardResponse || {}),
         orders: Array.from(ordersById.values()),
-        ordersPage: {
-          page: 1,
+        ordersPage: buildWorkspaceOrdersPageState({
           pageSize: ordersPageSize,
-          total: Number(todayResponse.total || 0) + Number(tomorrowResponse.total || 0),
-          totalPages: Math.max(Number(todayResponse.totalPages || 0), Number(tomorrowResponse.totalPages || 0)),
-          hasMore: Boolean(todayResponse.hasMore || tomorrowResponse.hasMore),
-        },
+          responsesByDate: {
+            [operationalDate]: todayResponse,
+            [tomorrowDate]: tomorrowResponse,
+          },
+        }),
       }));
       setSyncStatus('synced');
     } catch (error) {

@@ -84,4 +84,31 @@ describe('focused operations repository clients', () => {
       },
     ]);
   });
+
+  test('daily traversal uses cursors without a count and stops on a repeated cursor', async () => {
+    mockGetOrders
+      .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })
+      .mockResolvedValueOnce({ data: { orders: [{ id: 2 }], hasMore: true, nextCursor: 'cursor-1', total: null } });
+
+    await expect(coreRepository.operations.listOrdersForDate('2026-08-10', {
+      pageSize: 200,
+      maxPages: 50,
+    })).resolves.toEqual(expect.objectContaining({
+      orders: [{ id: 1 }, { id: 2 }],
+      pageSize: 100,
+      hasMore: true,
+      nextCursor: 'cursor-1',
+      total: null,
+    }));
+
+    expect(mockGetOrders.mock.calls.map(([params]) => ({
+      page: params.page,
+      pageSize: params.pageSize,
+      cursor: params.cursor,
+      includeTotal: params.includeTotal,
+    }))).toEqual([
+      { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
+      { page: 2, pageSize: 100, cursor: 'cursor-1', includeTotal: false },
+    ]);
+  });
 });
