@@ -6578,10 +6578,10 @@ h1 {
 
 .tech-job-sequence {
   align-items: center;
-  background: var(--brand-dark);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: #f4faf7;
+  border: 1px solid #9cc7b3;
   border-radius: 9px;
-  color: #fff;
+  color: #123f31;
   display: inline-flex;
   flex: 0 0 auto;
   font-size: 0.76rem;
@@ -6985,6 +6985,7 @@ html[dir="rtl"] .coverage-chip {
 }
 
 .tech-job-reference,
+.tech-job-references,
 .tech-job-phone-chip,
 .tech-job-spotlight span,
 .tech-job-meta-grid span {
@@ -6997,6 +6998,22 @@ html[dir="rtl"] .coverage-chip {
   align-items: center;
   display: inline-flex;
   gap: 7px;
+}
+
+.tech-job-references {
+  display: grid;
+  gap: 3px;
+  max-width: 66%;
+}
+
+.tech-job-references .tech-job-reference {
+  max-width: none;
+}
+
+.tech-job-references small {
+  color: #52645d;
+  font-size: 0.75rem;
+  font-weight: 800;
 }
 
 .tech-job-reference {
@@ -7357,6 +7374,50 @@ html[dir="rtl"] .tech-job-open-hint::after {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 10px;
   justify-content: flex-start;
+}
+
+.technician-task-scope {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(17, 120, 100, 0.16);
+  border-radius: 14px;
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+}
+
+.technician-task-scope-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.technician-task-scope-options button {
+  background: #f5f8f6;
+  border: 1px solid #cad8d1;
+  border-radius: 12px;
+  color: #334b42;
+  cursor: pointer;
+  font-weight: 850;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.technician-task-scope-options button.is-active {
+  background: #e5f3ec;
+  border-color: #4f9072;
+  color: #123f31;
+}
+
+.technician-task-custom-date {
+  display: grid;
+  gap: 7px;
+}
+
+.technician-task-custom-date span {
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 900;
 }
 
 .technician-section-nav {
@@ -7745,6 +7806,12 @@ html[dir="rtl"] .tech-job-open-hint::after {
 
 .closure-file-label {
   width: fit-content;
+}
+
+.closure-photo-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .proof-photo-grid {
@@ -10587,6 +10654,10 @@ button.dashboard-stat-link {
     gap: 10px;
   }
 
+  .technician-task-scope-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .tech-summary-card {
     grid-column: span 3;
     min-width: 0;
@@ -10659,7 +10730,7 @@ button.dashboard-stat-link {
     align-items: flex-start;
   }
 
-  .tech-job-reference {
+  .tech-job-references {
     max-width: 58%;
   }
 

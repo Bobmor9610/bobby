@@ -8,6 +8,7 @@ import {
   FiFileText,
   FiGrid,
   FiHome,
+  FiList,
   FiMessageSquare,
   FiPlusCircle,
   FiRefreshCw,
@@ -32,6 +33,7 @@ const ICONS = {
   fileText: FiFileText,
   grid: FiGrid,
   home: FiHome,
+  list: FiList,
   message: FiMessageSquare,
   plus: FiPlusCircle,
   refresh: FiRefreshCw,
@@ -164,10 +166,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'technician') {
     const taskItems = [
-      item(workspaceBasePath, labels.taskOverview, 'grid', { end: true }),
-      item(`${workspaceBasePath}/today`, labels.daily, 'calendar'),
-      item(`${workspaceBasePath}/tomorrow`, labels.tomorrow, 'clipboard'),
-      item(`${workspaceBasePath}/week`, labels.weekly, 'barChart'),
+      item(workspaceBasePath, labels.taskOverview, 'list', { end: true }),
+      item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),

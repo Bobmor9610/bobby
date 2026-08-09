@@ -19,6 +19,8 @@ import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
 import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
 import TechnicianOrderPage from '../components/TechnicianOrderPage';
+import TechnicianPhotoPicker from '../components/TechnicianPhotoPicker';
+import TechnicianTaskScopePicker from '../components/TechnicianTaskScopePicker';
 import TechnicianOrderPreview from '../components/TechnicianOrderPreview';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
@@ -41,6 +43,7 @@ import {
   getOrderPrimaryReference,
   getOrderReturnDaysRemaining,
   getOrderSmartAddress,
+  getOrderSoId,
   getOrderTaskDate,
   isDeliveryOnlyTaskOrder,
   isOrderOpenReturn,
@@ -137,6 +140,8 @@ const regionalCopy = {
     busy: 'Busy',
     noSelection: 'Choose a task to view its full details.',
     allTasks: 'All tasks',
+    taskRange: 'Task range',
+    customDate: 'Choose date',
     quickActions: 'Quick actions',
     accountHint: 'Keep your availability updated so operations manager can distribute new orders correctly.',
     openDetails: 'Open full details',
@@ -164,6 +169,8 @@ const regionalCopy = {
     closureHint: 'Request the Zamil OTP, then enter it to close the task on site. Proof photos are optional.',
     proofPhotos: 'Proof photos',
     uploadProof: 'Upload proof photo',
+    takeProofPhoto: 'Take photo',
+    chooseProofFromGallery: 'Choose from gallery',
     uploadingProof: 'Uploading proof...',
     requestClosure: 'Request Zamil OTP',
     enterClosureOtp: 'Enter OTP',
@@ -292,6 +299,8 @@ const regionalCopy = {
     busy: 'مشغول',
     noSelection: 'اختر طلبًا من القائمة لعرض كل تفاصيله.',
     allTasks: 'كل المهام',
+    taskRange: 'نطاق المهام',
+    customDate: 'اختيار تاريخ',
     quickActions: 'إجراءات سريعة',
     accountHint: 'حدّث حالة التوفر أولاً بأول حتى يعرف مدير العمليات توزيع الطلبات الجديدة بشكل صحيح.',
     openDetails: 'فتح التفاصيل',
@@ -319,6 +328,8 @@ const regionalCopy = {
     closureHint: 'اطلب رمز OTP من الزامل، ثم أدخل الرمز لإغلاق المهمة في الموقع. صور الإثبات اختيارية.',
     proofPhotos: 'صور الإثبات',
     uploadProof: 'رفع صورة إثبات',
+    takeProofPhoto: 'التقاط صورة',
+    chooseProofFromGallery: 'اختيار من الاستوديو',
     uploadingProof: 'جارٍ رفع الإثبات...',
     requestClosure: 'طلب OTP من الزامل',
     enterClosureOtp: 'إدخال OTP',
@@ -666,37 +677,6 @@ const safeOpen = (targetUrl) => {
   window.open(targetUrl, '_blank', 'noopener,noreferrer');
 };
 
-const formatWeekDateOptionLabel = (dateValue, lang = 'ar') => {
-  const normalizedDate = String(dateValue || '').slice(0, 10);
-  if (!normalizedDate) {
-    return '';
-  }
-  try {
-    const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
-    const label = new Intl.DateTimeFormat(locale, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }).format(new Date(`${normalizedDate}T12:00:00`));
-    return `${label} · ${normalizedDate}`;
-  } catch {
-    return normalizedDate;
-  }
-};
-
-const buildWeekDateOptions = (startDate, lang = 'ar') => {
-  const options = [];
-  let cursor = String(startDate || '').slice(0, 10);
-  for (let index = 0; index < 7 && cursor; index += 1) {
-    options.push({
-      value: cursor,
-      label: formatWeekDateOptionLabel(cursor, lang),
-    });
-    cursor = nextDateString(cursor);
-  }
-  return options;
-};
-
 const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, activeOrdersCount, isSearchingOrders) => {
   if (isSearchingOrders) {
     return { title: t.searchResults, subtitle: t.searchHint };
@@ -760,6 +740,11 @@ export default function TechnicianWorkspace() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [closureDialogOrder, setClosureDialogOrder] = useState(null);
   const operationalDate = getOperationalDate();
+  const initialTaskScope = ['today', 'tomorrow', 'week'].includes(String(viewKey || '').trim())
+    ? String(viewKey).trim()
+    : 'today';
+  const [taskScope, setTaskScope] = useState(initialTaskScope);
+  const [customTaskDate, setCustomTaskDate] = useState(operationalDate);
   const tomorrowDate = nextDateString(operationalDate);
   const weekEndDate = nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(operationalDate))))));
   const detailPanelRef = useRef(null);
@@ -896,10 +881,15 @@ export default function TechnicianWorkspace() {
     tomorrowOrders,
   });
   const busyTeamMembers = useMemo(() => teamTechnicians.filter((item) => item.status === 'busy').length, [teamTechnicians]);
-  const weekOrders = useMemo(
-    () => activeOrders.filter((order) => isOrderWithinTaskDateRange(order, operationalDate, weekEndDate)),
-    [activeOrders, operationalDate, weekEndDate]
-  );
+  const scopedTaskOrders = useMemo(() => {
+    const dateFrom = taskScope === 'tomorrow'
+      ? tomorrowDate
+      : taskScope === 'custom'
+        ? customTaskDate || operationalDate
+        : operationalDate;
+    const dateTo = taskScope === 'week' ? weekEndDate : dateFrom;
+    return activeOrders.filter((order) => isOrderWithinTaskDateRange(order, dateFrom, dateTo));
+  }, [activeOrders, customTaskDate, operationalDate, taskScope, tomorrowDate, weekEndDate]);
   const returnOrders = useMemo(() => activeOrders.filter((order) => isOrderOpenReturn(order)).sort(sortReturnOrders), [activeOrders]);
   const followUpOrders = useMemo(
     () => {
@@ -918,27 +908,20 @@ export default function TechnicianWorkspace() {
     },
     [activeOrders, followUpSortDir, operationalDate]
   );
-  const requestedSectionKey = String(viewKey || '').trim();
-  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
+  const rawSectionKey = String(viewKey || '').trim();
+  const requestedSectionKey = ['today', 'tomorrow', 'week'].includes(rawSectionKey) ? '' : rawSectionKey;
+  const allowedSectionKeys = ['follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
   const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
   const isOrderSection = !['account', 'announcements', 'team'].includes(activeSectionKey);
-  const visibleOrders =
-    activeSectionKey === 'today'
-      ? todayOrders
-      : activeSectionKey === 'tomorrow'
-        ? tomorrowOrders
-        : activeSectionKey === 'week'
-          ? weekOrders
-          : activeSectionKey === 'follow-up'
-            ? followUpOrders
-            : activeSectionKey === 'returns'
-              ? returnOrders
-              : activeSectionKey === 'completed'
-                ? completedOrders
-              : activeOrders;
-  const weekDateOptions = useMemo(() => buildWeekDateOptions(operationalDate, lang), [lang, operationalDate]);
+  const visibleOrders = activeSectionKey === 'follow-up'
+    ? followUpOrders
+    : activeSectionKey === 'returns'
+      ? returnOrders
+      : activeSectionKey === 'completed'
+        ? completedOrders
+        : scopedTaskOrders;
   const filterOptions = useMemo(() => buildOrderFilterOptions(visibleOrders, boardFilters), [boardFilters, visibleOrders]);
   const filteredVisibleOrders = useMemo(
     () =>
@@ -959,8 +942,6 @@ export default function TechnicianWorkspace() {
         : filteredVisibleOrders,
     [filteredVisibleOrders, isOrderSection, isSearchingOrders, orders, trimmedOrderSearch]
   );
-  const todayDevices = useMemo(() => todayOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), [todayOrders]);
-
   useEffect(() => {
     if (!isSearchingOrders || displayedOrders.length !== 1 || !isOrderSection) {
       if (!trimmedOrderSearch) {
@@ -1007,10 +988,7 @@ export default function TechnicianWorkspace() {
   const selectedSmartAddress = useMemo(() => getOrderSmartAddress(selectedOrder), [selectedOrder]);
   const selectedQuickActions = useMemo(() => getAvailableQuickActions(selectedOrder), [selectedOrder]);
   const tabCounts = {
-    overview: activeOrders.length,
-    today: todayOrders.length,
-    tomorrow: tomorrowOrders.length,
-    week: weekOrders.length,
+    overview: scopedTaskOrders.length,
     followUp: followUpOrders.length,
     returns: returnOrders.length,
     completed: completedOrders.length,
@@ -1018,9 +996,6 @@ export default function TechnicianWorkspace() {
   };
   const tabs = [
     { key: 'overview', label: t.allTasks, count: tabCounts.overview, path: '/technician' },
-    { key: 'today', label: t.today, count: tabCounts.today, path: '/technician/today' },
-    { key: 'tomorrow', label: t.tomorrow, count: tabCounts.tomorrow, path: '/technician/tomorrow' },
-    { key: 'week', label: t.week, count: tabCounts.week, path: '/technician/week' },
     { key: 'follow-up', label: t.followUpJobs, count: tabCounts.followUp, path: '/technician/follow-up' },
     { key: 'returns', label: t.returnJobs, count: tabCounts.returns, path: '/technician/returns' },
     { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
@@ -1053,7 +1028,7 @@ export default function TechnicianWorkspace() {
     t,
     operationalDate,
     tomorrowDate,
-    activeOrders.length,
+    scopedTaskOrders.length,
     isSearchingOrders
   );
 
@@ -1573,20 +1548,12 @@ export default function TechnicianWorkspace() {
           </div>
 
           <div className="closure-uploader-row">
-            <label className="btn-light ops-file-label closure-file-label">
-              <input
-                accept="image/*"
-                capture="environment"
-                hidden
-                type="file"
-                onChange={(event) => {
-                  const nextFile = event.target.files?.[0] || null;
-                  handleProofUpload(nextFile);
-                  event.target.value = '';
-                }}
-              />
-              {uploadingProof ? t.uploadingProof : t.uploadProof}
-            </label>
+            <TechnicianPhotoPicker
+              cameraLabel={uploadingProof ? t.uploadingProof : t.takeProofPhoto}
+              disabled={uploadingProof}
+              galleryLabel={uploadingProof ? t.uploadingProof : t.chooseProofFromGallery}
+              onSelect={handleProofUpload}
+            />
             <p className="muted">{t.photoHint}</p>
           </div>
 
@@ -1739,105 +1706,6 @@ export default function TechnicianWorkspace() {
             </div>
           ) : null}
 
-          <div className="technician-simple-summary">
-            <button
-              className={`tech-summary-card total interactive-summary-card${activeSectionKey === 'overview' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician')}
-              type="button"
-            >
-              <span>{t.activeOrders}</span>
-              <strong>{activeOrders.length}</strong>
-              <small>{t.activeOrdersHint.replace('{count}', activeOrders.length)}</small>
-            </button>
-            <button
-              className={`tech-summary-card interactive-summary-card${activeSectionKey === 'today' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/today')}
-              type="button"
-            >
-              <span>{t.todayOrders}</span>
-              <strong>{todayOrders.length}</strong>
-              <small>{operationalDate}</small>
-            </button>
-            <article className="tech-summary-card attention" aria-label={t.todayDevices}>
-              <span>{t.todayDevices}</span>
-              <strong>{todayDevices}</strong>
-              <small>{operationalDate}</small>
-            </article>
-            <button
-              className={`tech-summary-card success interactive-summary-card${activeSectionKey === 'tomorrow' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/tomorrow')}
-              type="button"
-            >
-              <span>{t.tomorrowOrders}</span>
-              <strong>{tomorrowOrders.length}</strong>
-              <small>{tomorrowDate}</small>
-            </button>
-            <button
-              className={`tech-summary-card success interactive-summary-card${activeSectionKey === 'week' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/week')}
-              type="button"
-            >
-              <span>{t.weekOrders}</span>
-              <strong>{weekOrders.length}</strong>
-              <small>{`${operationalDate} - ${weekEndDate}`}</small>
-            </button>
-            <button
-              className={`tech-summary-card follow-up interactive-summary-card${activeSectionKey === 'follow-up' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/follow-up')}
-              type="button"
-            >
-              <span>{t.followUpJobs}</span>
-              <strong>{followUpOrders.length}</strong>
-              <small>{t.followUpReason}</small>
-            </button>
-            <button
-              className={`tech-summary-card attention interactive-summary-card${activeSectionKey === 'returns' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/returns')}
-              type="button"
-            >
-              <span>{t.returnJobs}</span>
-              <strong>{returnOrders.length}</strong>
-              <small>{t.openReturns}</small>
-            </button>
-            <button
-              className={`tech-summary-card completed interactive-summary-card${activeSectionKey === 'completed' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/completed')}
-              type="button"
-            >
-              <span>{t.completedOrders}</span>
-              <strong>{completedOrders.length}</strong>
-              <small>{t.completedOrdersHint}</small>
-            </button>
-            <button
-              className={`tech-summary-card attention interactive-summary-card${activeSectionKey === 'announcements' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/announcements')}
-              type="button"
-            >
-              <span>{t.announcements}</span>
-              <strong>{announcements.length}</strong>
-              <small>{t.announcementsHint}</small>
-            </button>
-            {isRegionalLead ? (
-              <button
-                className={`tech-summary-card interactive-summary-card${activeSectionKey === 'team' ? ' is-active' : ''}`}
-                onClick={() => navigate('/technician/team')}
-                type="button"
-              >
-                <span>{t.teamsTitle}</span>
-                <strong>{teamTechnicians.length}</strong>
-                <small>{busyTeamMembers} {t.busyTeams}</small>
-              </button>
-            ) : null}
-            <button
-              className={`tech-summary-card account interactive-summary-card${activeSectionKey === 'account' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/account')}
-              type="button"
-            >
-              <span>{t.myAccount}</span>
-              <strong>•</strong>
-              <small>{technician?.name || user?.name}</small>
-            </button>
-          </div>
         </header>
 
         <nav className="technician-section-nav" aria-label={t.title}>
@@ -1993,6 +1861,26 @@ export default function TechnicianWorkspace() {
                 </div>
               ) : (
                 <>
+                  {activeSectionKey === 'overview' ? (
+                    <TechnicianTaskScopePicker
+                      customDate={customTaskDate}
+                      labels={t}
+                      onCustomDateChange={(value) => {
+                        setCustomTaskDate(value || operationalDate);
+                        setBoardFilters(createOrderBoardFilters());
+                      }}
+                      onScopeChange={(value) => {
+                        setTaskScope(value);
+                        setOrderSearch('');
+                        setBoardFilters(createOrderBoardFilters());
+                        if (['today', 'tomorrow', 'week'].includes(rawSectionKey)) {
+                          navigate('/technician', { replace: true });
+                        }
+                      }}
+                      scope={taskScope}
+                    />
+                  ) : null}
+
                   <div className="technician-search-panel">
                     <label className="technician-search-field">
                       <span>{t.searchLabel}</span>
@@ -2035,7 +1923,6 @@ export default function TechnicianWorkspace() {
                     className="technician-order-filter-panel"
                     filters={boardFilters}
                     filterOptions={filterOptions}
-                    dateOptions={activeSectionKey === 'week' ? weekDateOptions : undefined}
                     lang={lang}
                     onFilterChange={updateBoardFilter}
                     onReset={() => setBoardFilters(createOrderBoardFilters())}
@@ -2045,7 +1932,7 @@ export default function TechnicianWorkspace() {
                     showReturnSla={false}
                     showSearch={false}
                     showSla={false}
-                    showStatus={false}
+                    showStatus={activeSectionKey === 'overview'}
                     showTechnician={false}
                     variant="compact"
                   />
@@ -2069,9 +1956,12 @@ export default function TechnicianWorkspace() {
                                   <span className="tech-job-sequence" aria-label={`${t.taskSequence}: ${taskSequence}`} title={t.taskSequence}>
                                     {String(taskSequence).padStart(2, '0')}
                                   </span>
-                                  <span className="tech-job-reference">
-                                    <FiFileText aria-hidden="true" />
-                                    {getOrderPrimaryReference(order)}
+                                  <span className="tech-job-references">
+                                    <span className="tech-job-reference">
+                                      <FiFileText aria-hidden="true" />
+                                      {getOrderPrimaryReference(order)}
+                                    </span>
+                                    <small>SO ID: {getOrderSoId(order) || '—'}</small>
                                   </span>
                                 </div>
                                 <div className="tech-job-badges">

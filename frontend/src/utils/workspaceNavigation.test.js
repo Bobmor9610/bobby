@@ -3,6 +3,7 @@ import { getWorkspaceNavSections, isTechnicianOrderPath } from './workspaceNavig
 const labels = {
   account: 'Account',
   announcements: 'Announcements',
+  completedOrders: 'Completed orders',
   daily: 'Daily',
   followUp: 'Follow up',
   installationTeams: 'Installation teams',
@@ -41,5 +42,16 @@ describe('workspace technician navigation', () => {
 
     expect(flattenItems(managerSections).some((item) => item.to === '/technician/team')).toBe(true);
     expect(flattenItems(memberSections).some((item) => item.to === '/technician/team')).toBe(false);
+  });
+
+  it('uses one task list entry while date ranges stay inside the technician page', () => {
+    const sections = getWorkspaceNavSections('technician', labels, '/technician', {});
+    const paths = flattenItems(sections).map((item) => item.to);
+
+    expect(paths).toContain('/technician');
+    expect(paths).toContain('/technician/completed');
+    expect(paths).not.toContain('/technician/today');
+    expect(paths).not.toContain('/technician/tomorrow');
+    expect(paths).not.toContain('/technician/week');
   });
 });
