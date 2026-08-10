@@ -76,6 +76,7 @@ export function createWorkerFetchHandler(options = {}) {
         path !== "/api/health" &&
         path !== "/api/technician/runtime" &&
         path !== "/api/kumeeltech/app-status" &&
+        path !== "/api/tarkib-pro/app-status" &&
         !isEnabled(runtimeEnv)
       ) {
         return observeResponse(

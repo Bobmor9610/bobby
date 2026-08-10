@@ -51,6 +51,24 @@ describe("route handlers", () => {
     assert.equal(await handlers.accountingLicenseCheck({ request, env }), "license-response");
   });
 
+  it("keeps Tarkib Pro control routes separate from Kumeeltech", async () => {
+    const request = new Request("https://api.example.test/api/tarkib-pro/app-status", { method: "POST" });
+    const url = new URL(`${request.url}?deviceId=tarkib-device`);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTarkibProAppStatus: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextUrl, url);
+        assert.equal(nextEnv, env);
+        return "tarkib-status";
+      },
+      getKumeeltechAppStatus: async () => "kumeeltech-status",
+    });
+
+    assert.equal(await handlers.tarkibProAppStatus({ request, url, env }), "tarkib-status");
+    assert.equal(await handlers.kumeeltechAppStatus({ request, url, env }), "kumeeltech-status");
+  });
+
   it("forwards provider sync requests to the provider sync dependency", async () => {
     const request = new Request("https://api.example.test/api/provider-sync/orders", { method: "POST" });
     const env = { name: "env" };

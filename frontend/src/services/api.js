@@ -585,8 +585,10 @@ const postMultipartForm = async (url, formData) => {
   };
 };
 
-const isExcelPreviewGatewayError = (error) => {
-  const status = Number(error?.response?.status || 0);
+export const getErrorStatus = (error) => Number(error?.response?.status ?? 0);
+
+export const isExcelPreviewGatewayError = (error) => {
+  const status = getErrorStatus(error);
   const message = String(error?.response?.data?.message || error?.message || '').toLowerCase();
   const code = String(error?.response?.data?.code || '').toLowerCase();
   return (
@@ -637,7 +639,7 @@ const wait = (delayMs = 0) =>
     window.setTimeout(resolve, Math.max(0, Number(delayMs) || 0));
   });
 
-const isTransientImportError = (error) => [502, 503, 504].includes(Number(error?.response?.status || 0));
+const isTransientImportError = (error) => [502, 503, 504].includes(getErrorStatus(error));
 
 const buildImportProgressPayload = ({ job, jobId, chunkSize, totalChunks, fallbackTotalRows }) => ({
   currentChunk: Math.min(totalChunks, Math.ceil((Number(job?.processedRows) || 0) / chunkSize) || 1),
@@ -1241,7 +1243,8 @@ export const operationsService = {
       if (isExcelPreviewGatewayError(error)) {
         return buildLocalExcelPreview(file);
       }
-      if (!backendApiClient || (error?.response?.status && error.response.status < 500 && error.response.status !== 404)) {
+      const status = getErrorStatus(error);
+      if (!backendApiClient || (status && status < 500 && status !== 404)) {
         throw error;
       }
       try {
@@ -1632,6 +1635,14 @@ export const kumeeltechAppControlService = {
   updateControl: (payload) => remoteSettingsService.updateKumeeltechAppControl(payload),
   listDevices: (params = {}) => remoteSettingsService.listKumeeltechDevices(params),
   updateDevice: (deviceId, payload) => remoteSettingsService.updateKumeeltechDevice(deviceId, payload),
+};
+
+export const tarkibProAppControlService = {
+  get: () => remoteSettingsService.getTarkibProAppControl(),
+  updateControl: (payload) => remoteSettingsService.updateTarkibProAppControl(payload),
+  listDevices: (params = {}) => remoteSettingsService.listTarkibProDevices(params),
+  updateDevice: (deviceId, payload) => remoteSettingsService.updateTarkibProDevice(deviceId, payload),
+  listLogs: (params = {}) => remoteSettingsService.listTarkibProLogs(params),
 };
 
 export default apiClient;

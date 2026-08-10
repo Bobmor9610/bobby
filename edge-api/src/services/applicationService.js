@@ -383,6 +383,12 @@ function createRouteHandlerDependencies() {
     updateAdminKumeeltechAppControl,
     listAdminKumeeltechDevices,
     updateAdminKumeeltechDevice,
+    getTarkibProAppStatus,
+    getAdminTarkibProAppControl,
+    updateAdminTarkibProAppControl,
+    listAdminTarkibProDevices,
+    updateAdminTarkibProDevice,
+    listAdminTarkibProLogs,
     getAdminOrderSources,
     getAdminOrderSourceDiagnostics,
     updateAdminOrderSource,
@@ -403,6 +409,8 @@ function createRouteHandlerDependencies() {
 const DEFAULT_EMAIL_ALERT_SUBJECT_PREFIX = "[Kumeel Al Nahab]";
 const KUMEELTECH_APP_OWNER_EMAIL = "komeil9610@gmail.com";
 const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤقتاً من الإدارة.";
+const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
+const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
 const DEFAULT_INBOUND_EMAIL_ADDRESSES = [
   "hashimaldrweish@kumeelalnahab.com",
   "bookings@kumeelalnahab.com",
@@ -2135,7 +2143,7 @@ async function getKumeeltechAppStatus(request, url, env) {
 }
 
 async function getAdminKumeeltechAppControl(request, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2150,7 +2158,7 @@ async function getAdminKumeeltechAppControl(request, env) {
 }
 
 async function updateAdminKumeeltechAppControl(request, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2179,7 +2187,7 @@ async function updateAdminKumeeltechAppControl(request, env) {
 }
 
 async function listAdminKumeeltechDevices(request, url, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2192,7 +2200,7 @@ async function listAdminKumeeltechDevices(request, url, env) {
 }
 
 async function updateAdminKumeeltechDevice(request, id, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2228,7 +2236,7 @@ async function updateAdminKumeeltechDevice(request, id, env) {
   return json({ device }, 200, request, env);
 }
 
-async function requireKumeeltechAppOwner(request, env) {
+async function requireAndroidAppOwner(request, env) {
   const admin = await requireAdmin(request, env);
   const email = String(admin?.email || "").trim().toLowerCase();
   return email === KUMEELTECH_APP_OWNER_EMAIL ? admin : null;
@@ -2553,6 +2561,389 @@ function mapKumeeltechDeviceRow(row = {}) {
     lastIp: cleanString(row.last_ip || row.lastIp || "", 120),
     lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300),
     updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
+    updatedAt: row.updated_at || row.updatedAt || null,
+  };
+}
+
+async function getTarkibProAppStatus(request, url, env) {
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  const deviceInput = await readTarkibProDeviceFromRequest(request);
+  if (!deviceInput.deviceId || deviceInput.packageName !== TARKIB_PRO_PACKAGE_NAME) {
+    return json({ message: "A valid Tarkib Pro device identity is required" }, 400, request, env);
+  }
+  try {
+    const [control, existingDevice] = await Promise.all([
+      readTarkibProAppControl(runtimeEnv),
+      deviceInput.deviceId ? readTarkibProAppDevice(runtimeEnv, deviceInput.deviceId) : null,
+    ]);
+    const blockedByDevice = existingDevice?.allowed === false;
+    const blockedByVersion =
+      Number(control.minVersionCode || 0) > 0 &&
+      Number(deviceInput.appVersionCode || 0) > 0 &&
+      Number(deviceInput.appVersionCode || 0) < Number(control.minVersionCode || 0);
+    const enabled = control.enabled !== false && !blockedByDevice && !blockedByVersion;
+    await upsertTarkibProAppDevice(runtimeEnv, { ...deviceInput, lastRuntimeEnabled: enabled }, existingDevice);
+    const message = blockedByDevice
+      ? "تم إيقاف هذا الجهاز من الإدارة."
+      : blockedByVersion
+        ? "يرجى تحديث تطبيق تركيب برو إلى الإصدار المعتمد."
+        : control.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE;
+
+    const runtimeChanged = existingDevice && existingDevice.lastRuntimeEnabled !== enabled;
+    if (!existingDevice || runtimeChanged) {
+      await writeTarkibProAppEvent(runtimeEnv, {
+        eventType: !existingDevice ? "device_registered" : enabled ? "runtime_restored" : "runtime_blocked",
+        deviceId: deviceInput.deviceId,
+        userLabel: deviceInput.userLabel,
+        message: !existingDevice ? "سُجل جهاز جديد لتطبيق تركيب برو." : enabled ? "استعاد الجهاز تصريح التشغيل." : message,
+        metadata: {
+          enabled,
+          blockedByDevice,
+          blockedByVersion,
+          appVersionName: deviceInput.appVersionName,
+          appVersionCode: deviceInput.appVersionCode,
+        },
+      });
+    }
+
+    return json({
+      enabled,
+      message,
+      checkIntervalMinutes: control.checkIntervalMinutes,
+      minVersionCode: control.minVersionCode,
+      minVersionName: control.minVersionName,
+      checkedAt: new Date().toISOString(),
+    }, 200, request, env);
+  } catch (error) {
+    console.error("Tarkib Pro app status failed", { message: error?.message || String(error) });
+    return json({
+      enabled: false,
+      message: "تعذر التحقق من تصريح تشغيل تطبيق تركيب برو. حاول مجدداً.",
+      retryable: true,
+      checkIntervalMinutes: 15,
+    }, 503, request, env);
+  }
+}
+
+async function getAdminTarkibProAppControl(request, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  const [control, devices, logs] = await Promise.all([
+    readTarkibProAppControl(runtimeEnv),
+    readTarkibProAppDevices(runtimeEnv, { limit: 50 }),
+    readTarkibProAppEvents(runtimeEnv, { limit: 50 }),
+  ]);
+  return json({ control, devices, logs }, 200, request, env);
+}
+
+async function updateAdminTarkibProAppControl(request, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const previous = await readTarkibProAppControl(createRuntimeDatabaseEnv(env));
+  const body = await readJson(request);
+  const control = await writeTarkibProAppControl(createRuntimeDatabaseEnv(env), {
+    enabled: body.enabled !== false,
+    message: cleanString(body.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    minVersionName: cleanString(body.minVersionName || "", 40),
+    minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
+    checkIntervalMinutes: Math.max(15, Math.min(10080, Number(body.checkIntervalMinutes || 360) || 360)),
+    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+  });
+  await Promise.all([
+    writeAuditLog(env, request, {
+      eventType: "tarkib_pro_app_control",
+      actor: admin,
+      action: control.enabled ? "enable_tarkib_pro_android" : "disable_tarkib_pro_android",
+      targetType: "tarkib_pro_android_app",
+      targetId: "global",
+      targetLabel: "Tarkib Pro Android app",
+      before: previous,
+      after: control,
+    }),
+    writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
+      eventType: "control_updated",
+      userLabel: admin.email || admin.name || "owner",
+      message: control.enabled ? "تم تشغيل تطبيق تركيب برو." : "تم إيقاف تطبيق تركيب برو.",
+      metadata: { enabled: control.enabled, minVersionCode: control.minVersionCode },
+    }),
+  ]);
+  return json({ control }, 200, request, env);
+}
+
+async function listAdminTarkibProDevices(request, url, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  return json({ devices: await readTarkibProAppDevices(createRuntimeDatabaseEnv(env), {
+    limit: url.searchParams.get("limit"),
+    q: url.searchParams.get("q"),
+  }) }, 200, request, env);
+}
+
+async function updateAdminTarkibProDevice(request, id, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const body = await readJson(request);
+  const deviceId = cleanString(decodeURIComponent(String(id || "")), 160);
+  if (!deviceId) return json({ message: "Device id is required" }, 400, request, env);
+  try {
+    const device = await updateTarkibProAppDevice(createRuntimeDatabaseEnv(env), {
+      deviceId,
+      allowed: body.allowed !== false,
+      userLabel: cleanString(body.userLabel || "", 160),
+      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    });
+    await writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
+      eventType: "device_updated",
+      deviceId,
+      userLabel: admin.email || admin.name || "owner",
+      message: device.allowed ? "تم السماح للجهاز." : "تم حظر الجهاز.",
+      metadata: { allowed: device.allowed, targetLabel: device.userLabel },
+    });
+    return json({ device }, 200, request, env);
+  } catch (error) {
+    return json({ message: error?.message || "Unable to update device" }, /not found/i.test(error?.message || "") ? 404 : 400, request, env);
+  }
+}
+
+async function listAdminTarkibProLogs(request, url, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const logs = await readTarkibProAppEvents(createRuntimeDatabaseEnv(env), {
+    limit: url.searchParams.get("limit"),
+    q: url.searchParams.get("q"),
+  });
+  return json({ logs }, 200, request, env);
+}
+
+async function readTarkibProDeviceFromRequest(request) {
+  const body = await readJson(request);
+  return {
+    deviceId: cleanString(body.deviceId || request.headers.get("x-device-id") || "", 160),
+    userLabel: cleanString(body.userLabel || "", 160),
+    userEmail: cleanString(body.userEmail || "", 160),
+    appVersionName: cleanString(body.appVersionName || "", 40),
+    appVersionCode: Math.max(0, Number(body.appVersionCode || 0) || 0),
+    packageName: cleanString(body.packageName || "", 160),
+    manufacturer: cleanString(body.manufacturer || "", 80),
+    model: cleanString(body.model || "", 120),
+    androidSdk: Math.max(0, Number(body.androidSdk || 0) || 0),
+    ipAddress: cleanString(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "", 120),
+    userAgent: cleanString(request.headers.get("User-Agent") || "", 300),
+  };
+}
+
+async function ensureTarkibProAppTables(env) {
+  if (shouldUseSupabaseRest(env)) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_control (
+    id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 1, message TEXT NOT NULL DEFAULT '',
+    min_version_name TEXT NOT NULL DEFAULT '', min_version_code INTEGER NOT NULL DEFAULT 0,
+    check_interval_minutes INTEGER NOT NULL DEFAULT 360, updated_by_email TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_devices (
+    device_id TEXT PRIMARY KEY, allowed INTEGER NOT NULL DEFAULT 1, user_label TEXT NOT NULL DEFAULT '',
+    user_email TEXT NOT NULL DEFAULT '', app_version_name TEXT NOT NULL DEFAULT '', app_version_code INTEGER NOT NULL DEFAULT 0,
+    package_name TEXT NOT NULL DEFAULT '', manufacturer TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', android_sdk INTEGER NOT NULL DEFAULT 0,
+    last_runtime_enabled INTEGER,
+    first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_ip TEXT NOT NULL DEFAULT '', last_user_agent TEXT NOT NULL DEFAULT '', updated_by_email TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_events (
+    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', user_label TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`INSERT INTO tarkib_pro_app_control (id, enabled, message, check_interval_minutes)
+    VALUES (1, 1, ?, 360) ON CONFLICT(id) DO NOTHING`).bind(TARKIB_PRO_DEFAULT_DISABLED_MESSAGE).run();
+}
+
+async function readTarkibProAppControl(env) {
+  await ensureTarkibProAppTables(env);
+  if (shouldUseSupabaseRest(env)) {
+    const rows = await supabaseRestRows(env, "tarkib_pro_app_control", { select: "*", id: "eq.1", limit: "1" });
+    if (!rows[0]) return writeTarkibProAppControl(env, {});
+    return mapTarkibProControlRow(rows[0]);
+  }
+  return mapTarkibProControlRow(await env.DB.prepare("SELECT * FROM tarkib_pro_app_control WHERE id = 1").first() || {});
+}
+
+async function writeTarkibProAppControl(env, input = {}) {
+  await ensureTarkibProAppTables(env);
+  const body = {
+    id: 1,
+    enabled: input.enabled !== false,
+    message: cleanString(input.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    min_version_name: cleanString(input.minVersionName || "", 40),
+    min_version_code: Math.max(0, Number(input.minVersionCode || 0) || 0),
+    check_interval_minutes: Math.max(15, Math.min(10080, Number(input.checkIntervalMinutes || 360) || 360)),
+    updated_by_email: cleanString(input.updatedByEmail || "", 160),
+    updated_at: new Date().toISOString(),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_control", {
+      method: "POST", params: { on_conflict: "id" }, headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body,
+    });
+    return mapTarkibProControlRow(Array.isArray(result) ? result[0] : body);
+  }
+  const saved = await env.DB.prepare(`INSERT INTO tarkib_pro_app_control
+    (id, enabled, message, min_version_name, min_version_code, check_interval_minutes, updated_by_email, updated_at)
+    VALUES (1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, message=excluded.message,
+    min_version_name=excluded.min_version_name, min_version_code=excluded.min_version_code,
+    check_interval_minutes=excluded.check_interval_minutes, updated_by_email=excluded.updated_by_email,
+    updated_at=CURRENT_TIMESTAMP RETURNING *`)
+    .bind(body.enabled ? 1 : 0, body.message, body.min_version_name, body.min_version_code, body.check_interval_minutes, body.updated_by_email).first();
+  return mapTarkibProControlRow(saved);
+}
+
+async function readTarkibProAppDevice(env, deviceId) {
+  await ensureTarkibProAppTables(env);
+  if (shouldUseSupabaseRest(env)) {
+    const rows = await supabaseRestRows(env, "tarkib_pro_app_devices", { select: "*", device_id: `eq.${deviceId}`, limit: "1" });
+    return rows[0] ? mapTarkibProDeviceRow(rows[0]) : null;
+  }
+  const row = await env.DB.prepare("SELECT * FROM tarkib_pro_app_devices WHERE device_id = ?").bind(deviceId).first();
+  return row ? mapTarkibProDeviceRow(row) : null;
+}
+
+async function upsertTarkibProAppDevice(env, input, existing = null) {
+  await ensureTarkibProAppTables(env);
+  const now = new Date().toISOString();
+  const body = {
+    device_id: input.deviceId,
+    allowed: existing?.allowed !== false,
+    user_label: input.userLabel || existing?.userLabel || "",
+    user_email: input.userEmail || existing?.userEmail || "",
+    app_version_name: input.appVersionName,
+    app_version_code: input.appVersionCode,
+    package_name: input.packageName || TARKIB_PRO_PACKAGE_NAME,
+    manufacturer: input.manufacturer,
+    model: input.model,
+    android_sdk: input.androidSdk,
+    last_runtime_enabled: input.lastRuntimeEnabled === true,
+    last_seen_at: now,
+    last_ip: input.ipAddress,
+    last_user_agent: input.userAgent,
+    updated_at: now,
+    ...(!existing ? { first_seen_at: now } : {}),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    if (existing) {
+      const heartbeat = { ...body };
+      delete heartbeat.allowed;
+      delete heartbeat.first_seen_at;
+      const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+        method: "PATCH",
+        params: { device_id: `eq.${input.deviceId}` },
+        headers: { Prefer: "return=representation" },
+        body: heartbeat,
+      });
+      return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : { ...existing, ...heartbeat });
+    }
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+      method: "POST", params: { on_conflict: "device_id" }, headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body,
+    });
+    return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : body);
+  }
+  const row = await env.DB.prepare(`INSERT INTO tarkib_pro_app_devices
+    (device_id, allowed, user_label, user_email, app_version_name, app_version_code, package_name, manufacturer, model, android_sdk, last_runtime_enabled,
+     first_seen_at, last_seen_at, last_ip, last_user_agent, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(device_id) DO UPDATE SET user_label=CASE WHEN excluded.user_label != '' THEN excluded.user_label ELSE tarkib_pro_app_devices.user_label END,
+    user_email=CASE WHEN excluded.user_email != '' THEN excluded.user_email ELSE tarkib_pro_app_devices.user_email END,
+    app_version_name=excluded.app_version_name, app_version_code=excluded.app_version_code, package_name=excluded.package_name,
+    manufacturer=excluded.manufacturer, model=excluded.model, android_sdk=excluded.android_sdk, last_runtime_enabled=excluded.last_runtime_enabled, last_seen_at=CURRENT_TIMESTAMP,
+    last_ip=excluded.last_ip, last_user_agent=excluded.last_user_agent, updated_at=CURRENT_TIMESTAMP RETURNING *`)
+    .bind(body.device_id, body.allowed ? 1 : 0, body.user_label, body.user_email, body.app_version_name, body.app_version_code,
+      body.package_name, body.manufacturer, body.model, body.android_sdk, body.last_runtime_enabled ? 1 : 0, body.last_ip, body.last_user_agent).first();
+  return mapTarkibProDeviceRow(row);
+}
+
+async function readTarkibProAppDevices(env, options = {}) {
+  await ensureTarkibProAppTables(env);
+  const limit = Math.max(1, Math.min(200, Number(options.limit || 100) || 100));
+  const q = cleanString(options.q || "", 80).toLowerCase();
+  const rows = shouldUseSupabaseRest(env)
+    ? await supabaseRestRows(env, "tarkib_pro_app_devices", { select: "*", order: "last_seen_at.desc", limit: String(limit) })
+    : (await env.DB.prepare("SELECT * FROM tarkib_pro_app_devices ORDER BY last_seen_at DESC LIMIT ?").bind(limit).all()).results || [];
+  return rows.map(mapTarkibProDeviceRow).filter((device) => !q || [device.deviceId, device.userLabel, device.userEmail, device.model, device.appVersionName]
+    .some((value) => String(value || "").toLowerCase().includes(q)));
+}
+
+async function updateTarkibProAppDevice(env, input) {
+  const existing = await readTarkibProAppDevice(env, input.deviceId);
+  if (!existing) throw new Error("Device not found");
+  const body = { allowed: input.allowed !== false, user_label: input.userLabel || existing.userLabel || "", updated_by_email: input.updatedByEmail || "", updated_at: new Date().toISOString() };
+  if (shouldUseSupabaseRest(env)) {
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+      method: "PATCH", params: { device_id: `eq.${input.deviceId}` }, headers: { Prefer: "return=representation" }, body,
+    });
+    return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : { ...existing, ...body });
+  }
+  return mapTarkibProDeviceRow(await env.DB.prepare(`UPDATE tarkib_pro_app_devices SET allowed=?, user_label=?, updated_by_email=?, updated_at=CURRENT_TIMESTAMP
+    WHERE device_id=? RETURNING *`).bind(body.allowed ? 1 : 0, body.user_label, body.updated_by_email, input.deviceId).first());
+}
+
+async function writeTarkibProAppEvent(env, input = {}) {
+  await ensureTarkibProAppTables(env);
+  const body = {
+    id: crypto.randomUUID(), event_type: cleanString(input.eventType || "event", 80), device_id: cleanString(input.deviceId || "", 160),
+    user_label: cleanString(input.userLabel || "", 160), message: cleanString(input.message || "", 500),
+    metadata_json: input.metadata && typeof input.metadata === "object" ? input.metadata : {}, created_at: new Date().toISOString(),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    await supabaseRestRequest(env, "tarkib_pro_app_events", { method: "POST", headers: { Prefer: "return=minimal" }, body });
+  } else {
+    await env.DB.prepare(`INSERT INTO tarkib_pro_app_events (id,event_type,device_id,user_label,message,metadata_json,created_at)
+      VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(body.id, body.event_type, body.device_id, body.user_label, body.message, JSON.stringify(body.metadata_json)).run();
+  }
+}
+
+async function readTarkibProAppEvents(env, options = {}) {
+  await ensureTarkibProAppTables(env);
+  const limit = Math.max(1, Math.min(200, Number(options.limit || 100) || 100));
+  const q = cleanString(options.q || "", 80).toLowerCase();
+  const rows = shouldUseSupabaseRest(env)
+    ? await supabaseRestRows(env, "tarkib_pro_app_events", { select: "*", order: "created_at.desc", limit: String(limit) })
+    : (await env.DB.prepare("SELECT * FROM tarkib_pro_app_events ORDER BY created_at DESC LIMIT ?").bind(limit).all()).results || [];
+  return rows.map((row) => ({
+    id: row.id, eventType: row.event_type || row.eventType || "", deviceId: row.device_id || row.deviceId || "",
+    userLabel: row.user_label || row.userLabel || "", message: row.message || "",
+    metadata: parseTarkibProEventMetadata(row.metadata_json || row.metadata || {}), createdAt: row.created_at || row.createdAt || null,
+  })).filter((event) => !q || [event.eventType, event.deviceId, event.userLabel, event.message].some((value) => String(value || "").toLowerCase().includes(q)));
+}
+
+function parseTarkibProEventMetadata(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(String(value || "{}"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function mapTarkibProControlRow(row = {}) {
+  return {
+    enabled: row.enabled === undefined ? true : row.enabled === true || row.enabled === 1,
+    message: cleanString(row.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    minVersionName: cleanString(row.min_version_name || row.minVersionName || "", 40),
+    minVersionCode: Math.max(0, Number(row.min_version_code ?? row.minVersionCode ?? 0) || 0),
+    checkIntervalMinutes: Math.max(15, Math.min(10080, Number(row.check_interval_minutes ?? row.checkIntervalMinutes ?? 360) || 360)),
+    updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
+    updatedAt: row.updated_at || row.updatedAt || null,
+  };
+}
+
+function mapTarkibProDeviceRow(row = {}) {
+  return {
+    deviceId: cleanString(row.device_id || row.deviceId || "", 160), allowed: row.allowed === undefined ? true : row.allowed === true || row.allowed === 1,
+    userLabel: cleanString(row.user_label || row.userLabel || "", 160), userEmail: cleanString(row.user_email || row.userEmail || "", 160),
+    appVersionName: cleanString(row.app_version_name || row.appVersionName || "", 40), appVersionCode: Math.max(0, Number(row.app_version_code ?? row.appVersionCode ?? 0) || 0),
+    packageName: cleanString(row.package_name || row.packageName || "", 160), manufacturer: cleanString(row.manufacturer || "", 80), model: cleanString(row.model || "", 120),
+    androidSdk: Math.max(0, Number(row.android_sdk ?? row.androidSdk ?? 0) || 0),
+    lastRuntimeEnabled: row.last_runtime_enabled === null || row.last_runtime_enabled === undefined ? null : row.last_runtime_enabled === true || row.last_runtime_enabled === 1,
+    firstSeenAt: row.first_seen_at || row.firstSeenAt || null,
+    lastSeenAt: row.last_seen_at || row.lastSeenAt || null, lastIp: cleanString(row.last_ip || row.lastIp || "", 120),
+    lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300), updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
     updatedAt: row.updated_at || row.updatedAt || null,
   };
 }

@@ -43,3 +43,19 @@ describe('workspace technician navigation', () => {
     expect(flattenItems(memberSections).some((item) => item.to === '/technician/team')).toBe(false);
   });
 });
+
+describe('workspace Android application controls', () => {
+  it('keeps the Tarkib Pro and Kumeeltech owner controls as separate routes', () => {
+    const ownerLabels = { ...labels, appControl: 'Kumeeltech', tarkibProControl: 'Tarkib Pro' };
+    const ownerItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
+      email: 'komeil9610@gmail.com',
+    }));
+    const regularAdminItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
+      email: 'admin@example.com',
+    }));
+
+    expect(ownerItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
+    expect(ownerItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
+    expect(regularAdminItems.some((item) => item.to.includes('app-control'))).toBe(false);
+  });
+});

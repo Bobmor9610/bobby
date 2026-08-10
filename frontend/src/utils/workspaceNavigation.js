@@ -79,6 +79,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     ];
     if (ownerEmail === KUMEELTECH_APP_OWNER_EMAIL) {
       systemItems.splice(2, 0, item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'));
+      systemItems.splice(3, 0, item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'));
     }
 
     return [

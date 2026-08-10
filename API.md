@@ -96,6 +96,9 @@ Imports are size- and row-bounded. Background jobs may be retried, so clients sh
 - Availability: `PUT /api/operations/technicians/:id/status`
 
 Photo and closure flows validate order ownership before provider or storage actions.
+Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
+changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
+response closes the order in RentIT immediately.
 
 ## Customer Service, Products, and Bookings
 
@@ -120,6 +123,17 @@ Web Push and FCM credentials are server secrets. Expired device tokens are disab
 ## Settings and Administration
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
+
+### Tarkib Pro Android control
+
+Tarkib Pro (`com.tarkibpro.operations`) is controlled independently from the older Kumeeltech application (`com.example.kumeeltech`).
+
+- `POST /api/tarkib-pro/app-status` is the bounded runtime heartbeat. Device and version metadata are sent in a JSON body, never a query string. Production accepts it only through the trusted same-origin frontend proxy; the APK does not embed an administrative secret.
+- `GET|PUT /api/admin/tarkib-pro/app-control` reads or updates the global switch, minimum version, disabled message, and check interval.
+- `GET /api/admin/tarkib-pro/devices` and `PUT /api/admin/tarkib-pro/devices/:id` list, allow, or block individual installations.
+- `GET /api/admin/tarkib-pro/logs` returns a bounded application event log.
+
+The administrative endpoints require the authenticated owner account. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
 
 ## Desktop License Control
 

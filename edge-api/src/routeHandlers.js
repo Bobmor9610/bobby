@@ -116,6 +116,12 @@ export function createRouteHandlers(deps = {}) {
     updateAdminKumeeltechAppControl,
     listAdminKumeeltechDevices,
     updateAdminKumeeltechDevice,
+    getTarkibProAppStatus,
+    getAdminTarkibProAppControl,
+    updateAdminTarkibProAppControl,
+    listAdminTarkibProDevices,
+    updateAdminTarkibProDevice,
+    listAdminTarkibProLogs,
   } = deps;
 
   return {
@@ -167,6 +173,7 @@ export function createRouteHandlers(deps = {}) {
     technicianInstallationPhotosUpload: ({ request, id, env }) => uploadTechnicianInstallationPhotos(request, id, env),
     technicianRuntime: ({ request, env }) => getTechnicianRuntimeStatus(request, env),
     kumeeltechAppStatus: ({ request, url, env }) => getKumeeltechAppStatus(request, url, env),
+    tarkibProAppStatus: ({ request, url, env }) => getTarkibProAppStatus(request, url, env),
     technicianSyncProcess: ({ request, env }) => processTechnicianZamilSyncQueue(request, env),
     orderMessagesGet: ({ request, id, env }) => getOrderMessages(request, id, env),
     orderMessagesSend: ({ request, id, env }) => sendOrderMessage(request, id, env),
@@ -224,6 +231,11 @@ export function createRouteHandlers(deps = {}) {
     adminKumeeltechAppControlUpdate: ({ request, env }) => updateAdminKumeeltechAppControl(request, env),
     adminKumeeltechDevicesList: ({ request, url, env }) => listAdminKumeeltechDevices(request, url, env),
     adminKumeeltechDeviceUpdate: ({ request, id, env }) => updateAdminKumeeltechDevice(request, id, env),
+    adminTarkibProAppControlGet: ({ request, env }) => getAdminTarkibProAppControl(request, env),
+    adminTarkibProAppControlUpdate: ({ request, env }) => updateAdminTarkibProAppControl(request, env),
+    adminTarkibProDevicesList: ({ request, url, env }) => listAdminTarkibProDevices(request, url, env),
+    adminTarkibProDeviceUpdate: ({ request, id, env }) => updateAdminTarkibProDevice(request, id, env),
+    adminTarkibProLogsList: ({ request, url, env }) => listAdminTarkibProLogs(request, url, env),
     adminOrderSourcesGet: ({ request, env }) => getAdminOrderSources(request, env),
     adminOrderSourceDiagnostics: ({ request, url, id, env }) => getAdminOrderSourceDiagnostics(request, url, id, env),
     adminOrderSourceUpdate: ({ request, id, env }) => updateAdminOrderSource(request, id, env),
