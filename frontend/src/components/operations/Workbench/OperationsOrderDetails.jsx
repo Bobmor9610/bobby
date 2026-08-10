@@ -1,11 +1,14 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import CopySoIdButton from '../../CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
+import OrderInternalChatPanel from '../../OrderInternalChatPanel';
+import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
 import { getOrderSoId } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 
-export default function OperationsOrderDetails({ lang = 'ar', order }) {
+export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onOrderUpdated, order }) {
+  const [displayOrder, setDisplayOrder] = useState(order);
   const isArabic = lang === 'ar';
   const labels = useMemo(() => ({
     call: isArabic ? 'اتصال' : 'Call',
@@ -25,18 +28,20 @@ export default function OperationsOrderDetails({ lang = 'ar', order }) {
     formatSaudiPhoneDisplay,
   }), [labels, lang]);
 
-  if (!order) return null;
+  useEffect(() => setDisplayOrder(order), [order]);
+
+  if (!displayOrder) return null;
 
   return (
     <div className="operations-order-details">
       <header className="operations-order-details-customer">
-        <h2>{order.customerName || '—'}</h2>
-        <p>{[order.phone, order.city, order.district].filter(Boolean).join(' • ') || '—'}</p>
+        <h2>{displayOrder.customerName || '—'}</h2>
+        <p>{[displayOrder.phone, displayOrder.city, displayOrder.district].filter(Boolean).join(' • ') || '—'}</p>
       </header>
       <div className="ops-intel-quick-actions">
-        <CopySoIdButton lang={lang} order={order} />
-        <a className="btn-light" href={`tel:${order.phone || ''}`}>{labels.call}</a>
-        <a className="btn-light" href={buildWhatsAppUrl(order.whatsappPhone || order.phone, `SO ID: ${getOrderSoId(order) || order.id}`)} rel="noreferrer" target="_blank">{labels.whatsapp}</a>
+        <CopySoIdButton lang={lang} order={displayOrder} />
+        <a className="btn-light" href={`tel:${displayOrder.phone || ''}`}>{labels.call}</a>
+        <a className="btn-light" href={buildWhatsAppUrl(displayOrder.whatsappPhone || displayOrder.phone, `SO ID: ${getOrderSoId(displayOrder) || displayOrder.id}`)} rel="noreferrer" target="_blank">{labels.whatsapp}</a>
       </div>
       <OrderDetailCoreSections
         contactActions={contactActions}
@@ -50,8 +55,17 @@ export default function OperationsOrderDetails({ lang = 'ar', order }) {
           notes: labels.fullAuditTrail,
         }}
         lang={lang}
-        order={order}
+        order={displayOrder}
       />
+      {canManageAssignment ? (
+        <OperationsOrderAssignmentPanel
+          lang={lang}
+          onLocalOrderChange={setDisplayOrder}
+          onOrderUpdated={onOrderUpdated}
+          order={displayOrder}
+        />
+      ) : null}
+      <OrderInternalChatPanel lang={lang} order={displayOrder} />
     </div>
   );
 }

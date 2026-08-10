@@ -98,6 +98,7 @@ export async function settleDashboardMutation({
 }
 
 function OperationsDashboardWorkspace() {
+  const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const t = copy[lang] || copy.en;
   const operationalDate = getOperationalDate();
@@ -150,6 +151,11 @@ function OperationsDashboardWorkspace() {
       setUpdatingOrderId('');
     }
   }, [analyticsInvalidate, applyWorkbenchMutation, closeOrder, retryWorkbench, suppressAnalyticsUpdate, suppressWorkbenchUpdate, t.statusSaved, t.statusUpdateError, workbenchQuery.orders]);
+  const handleAssignmentUpdated = useCallback(async (after, before) => {
+    const action = applyWorkbenchMutation(before, after);
+    if (action === 'uncertain') await retryWorkbench();
+    analyticsInvalidate();
+  }, [analyticsInvalidate, applyWorkbenchMutation, retryWorkbench]);
 
   return (
     <section className="page-shell operations-manager-shell ops-view-dashboard" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -185,10 +191,12 @@ function OperationsDashboardWorkspace() {
       />
 
       <OperationsOrderDrawer
+        canManageAssignment={canUserManageOperationsTeams(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
         onReturnPhaseChange={handleReturnPhaseChange}
+        onOrderUpdated={handleAssignmentUpdated}
         open={Boolean(selectedOrder)}
         order={selectedOrder}
         updating={Boolean(updatingOrderId && updatingOrderId === selectedOrderId)}
@@ -836,10 +844,12 @@ function OperationsLegacyWorkspace() {
       </div>
 
       <OperationsOrderDrawer
+        canManageAssignment={canManageTeams}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}
         onReturnPhaseChange={handleReturnPhaseChange}
+        onOrderUpdated={replaceOrder}
         open={Boolean(selectedWorkbenchOrder)}
         order={selectedWorkbenchOrder}
         updating={Boolean(updatingOrderId && String(updatingOrderId) === String(selectedWorkbenchOrder?.id || ''))}

@@ -86,6 +86,7 @@ function normalizeTechnicianReference(item) {
     name,
     status: boundedText(item?.status, 40),
     coverageKeys: normalizeCoverageKeys(item?.coverageKeys),
+    assignmentEligible: String(item?.teamRole || "manager") === "manager" && !item?.managerTechnicianId,
   };
 }
 

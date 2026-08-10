@@ -32,7 +32,12 @@ function createService(overrides = {}) {
       {
         id: "7", name: "Technician", status: "available",
         coverageKeys: Array.from({ length: 30 }, (_, index) => `coverage-${index}`),
+        teamRole: "manager", managerTechnicianId: null,
         phone: "0500000000", email: "private@example.test", notes: "private",
+      },
+      {
+        id: "8", name: "Team member", status: "available", coverageKeys: [],
+        teamRole: "member", managerTechnicianId: "7",
       },
     ]),
     readInternalAreaClusters: overrides.readInternalAreaClusters || (async () => [
@@ -135,6 +140,9 @@ describe("operations read service", () => {
     assert.deepEqual(response.data.technicians, [{
       id: "7", name: "Technician", status: "available",
       coverageKeys: Array.from({ length: 20 }, (_, index) => `coverage-${index}`),
+      assignmentEligible: true,
+    }, {
+      id: "8", name: "Team member", status: "available", coverageKeys: [], assignmentEligible: false,
     }]);
     assert.deepEqual(response.data.areas, [{ key: "riyadh-central", label: "Riyadh Central", arLabel: "وسط الرياض", city: "Riyadh", district: "Central" }]);
     assert.equal(response.data.updatedAt, "2026-08-09T13:00:00.000Z");

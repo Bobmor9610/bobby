@@ -84,9 +84,11 @@ const copy = {
 const normalizeStatusText = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, '_');
 
 export default function OperationsOrderDrawer({
+  canManageAssignment = false,
   isRTL = false,
   lang = 'en',
   onClose,
+  onOrderUpdated,
   onReturnPhaseChange,
   open = false,
   order,
@@ -180,7 +182,12 @@ export default function OperationsOrderDrawer({
             </div>
           ) : null}
 
-          <OperationsOrderDetails lang={lang} order={order} />
+          <OperationsOrderDetails
+            canManageAssignment={canManageAssignment}
+            lang={lang}
+            onOrderUpdated={onOrderUpdated}
+            order={order}
+          />
         </div>
       </aside>
     </div>,

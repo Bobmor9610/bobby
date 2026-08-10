@@ -14,7 +14,7 @@ import { exportOrdersReport, getOperationalDate } from '../utils/internalOrders'
 import { fetchBoundedTaskExport } from '../utils/operations/taskExport';
 import { buildTaskFilterReplacement, normalizeTaskSearchParams } from '../utils/operations/taskQuery';
 import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
-import { canUserPrintTaskReports } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserPrintTaskReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 const MOBILE_QUERY = '(max-width: 820px)';
@@ -162,7 +162,18 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         orders={taskQuery.orders}
         previousAvailable={taskQuery.previousAvailable}
       />
-      <OperationsOrderDrawer isRTL={isRTL} lang={lang} onClose={() => setSelectedOrder(null)} open={Boolean(selectedOrder)} order={selectedOrder} />
+      <OperationsOrderDrawer
+        canManageAssignment={canUserManageOperationsTeams(user)}
+        isRTL={isRTL}
+        lang={lang}
+        onClose={() => setSelectedOrder(null)}
+        onOrderUpdated={(after, before) => {
+          taskQuery.applyMutation(before, after);
+          setSelectedOrder(after);
+        }}
+        open={Boolean(selectedOrder)}
+        order={selectedOrder}
+      />
     </section>
   );
 }

@@ -6,6 +6,13 @@ import OperationsTaskList from './OperationsTaskList';
 import OperationsOrderPageView from './OperationsOrderPageView';
 import OperationsOrderDrawer from '../Workbench/OperationsOrderDrawer';
 
+jest.mock('../../../repositories/coreRepository', () => ({
+  __esModule: true,
+  default: {
+    chats: { getInternal: jest.fn(async () => ({ messages: [] })) },
+  },
+}));
+
 const order = (id) => ({
   id,
   customerName: `Customer ${id}`,
