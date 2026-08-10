@@ -142,6 +142,11 @@ export const coreRepository = {
       return getPayloadData(await operationsService.getDashboard(params));
     },
 
+    async getDailyReport(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.getDailyReport(params, config));
+      return data.report || null;
+    },
+
     async getSummary() {
       return getPayloadData(await operationsService.getSummary());
     },

@@ -962,6 +962,13 @@ export const operationsService = {
       },
       () => localOperationsService.getDashboard(params)
     ),
+  getDailyReport: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getDailyReport(params, config),
+      async () => {
+        throw new Error('Daily operations reports require the remote operations service');
+      }
+    ),
   listEndOfDaySnapshots: (params = {}) =>
     withFallback(
       () => remoteOperationsService.listEndOfDaySnapshots(params),

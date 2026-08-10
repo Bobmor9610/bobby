@@ -102,13 +102,12 @@ function OperationsDashboardWorkspace() {
   const { lang, isRTL } = useLang();
   const t = copy[lang] || copy.en;
   const operationalDate = getOperationalDate();
-  const tomorrowDate = nextDateString(operationalDate);
   const [taskState, setTaskState] = useState(() => createDashboardTaskState(operationalDate));
   const [selectedOrderId, setSelectedOrderId] = useState('');
   const [updatingOrderId, setUpdatingOrderId] = useState('');
   const analyticsQuery = useOperationsAnalyticsData({
     dateFrom: operationalDate,
-    dateTo: tomorrowDate,
+    dateTo: operationalDate,
   }, { enabled: true });
   const workbenchQuery = useOperationsTaskList(taskState, { enabled: true });
   const analyticsInvalidate = analyticsQuery.invalidate;

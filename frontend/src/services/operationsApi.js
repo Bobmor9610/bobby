@@ -4,6 +4,7 @@ export function createRemoteOperationsApi(apiClient) {
   return {
     getDashboard: (params = {}) => apiClient.get('/operations/dashboard', { params }),
     getAnalytics: (params = {}, config = {}) => apiClient.get('/operations/analytics', { ...config, params }),
+    getDailyReport: (params = {}, config = {}) => apiClient.get('/operations/daily-report', { ...config, params }),
     getReferenceData: (config = {}) => apiClient.get('/operations/reference-data', { ...config }),
     getOrderById: (orderId, config = {}) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}`, { ...config }),
     listTaskPage: (params = {}, config = {}) => apiClient.get('/operations/orders', { ...config, params }),

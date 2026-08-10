@@ -65,6 +65,7 @@ Successful authentication returns the active user and assigned workspace roles. 
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
 - Aggregate analytics: `GET /api/operations/analytics?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD` (optional `status`, `technicianId`, `city`, and `slaRisk` filters)
+- Canonical daily report: `GET /api/operations/daily-report?date=YYYY-MM-DD&mode=monitoring|end_of_day&limit=40&cursor=...` (admin/operations manager only; exact summary plus deterministic issue pagination; `includeOrders=true` is reserved for an explicit export action)
 - Filter references: `GET /api/operations/reference-data`
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`

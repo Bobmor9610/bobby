@@ -210,6 +210,21 @@ describe("route handlers", () => {
     assert.equal(await handlers.endOfDaySnapshotCreate({ request: createRequest, env }), "snapshot-create");
   });
 
+  it("forwards the canonical daily report route with its parsed URL", async () => {
+    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10&mode=monitoring");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getDailyOperationsReport: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextUrl, url);
+        assert.equal(nextEnv, env);
+        return "daily-report";
+      },
+    });
+    assert.equal(await handlers.operationsDailyReport({ request, url, env }), "daily-report");
+  });
+
   it("forwards customer service routes to their dependencies", async () => {
     const calls = [];
     const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");

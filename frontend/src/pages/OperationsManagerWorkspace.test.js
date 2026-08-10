@@ -89,6 +89,8 @@ test('dashboard reads aggregate analytics and one bounded task page only', async
   });
 
   expect(coreRepository.operations.getAnalytics).toHaveBeenCalledTimes(1);
+  const analyticsRange = coreRepository.operations.getAnalytics.mock.calls[0][0];
+  expect(analyticsRange.dateFrom).toBe(analyticsRange.dateTo);
   expect(coreRepository.operations.listTaskPage).toHaveBeenCalledTimes(1);
   expect(coreRepository.operations.listTaskPage.mock.calls[0][0]).toMatchObject({
     includeTotal: false,

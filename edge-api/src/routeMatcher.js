@@ -14,6 +14,7 @@ const routeDefinitions = [
   { id: "login", method: "POST", path: "/api/auth/login" },
   { id: "logout", method: "POST", path: "/api/auth/logout" },
   { id: "operationsDashboard", method: "GET", path: "/api/operations/dashboard" },
+  { id: "operationsDailyReport", method: "GET", path: "/api/operations/daily-report" },
   { id: "endOfDaySnapshotsList", method: "GET", path: "/api/operations/end-of-day-snapshots" },
   { id: "endOfDaySnapshotCreate", method: "POST", path: "/api/operations/end-of-day-snapshots" },
   { id: "operationsOrdersList", method: "GET", paths: ["/api/operations/orders", "/api/orders"] },

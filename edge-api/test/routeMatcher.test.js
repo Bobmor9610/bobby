@@ -10,6 +10,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/auth/logout", "logout", {}],
     ["GET", "/api/operations/orders", "operationsOrdersList", {}],
     ["GET", "/api/operations/analytics", "operationsAnalytics", {}],
+    ["GET", "/api/operations/daily-report", "operationsDailyReport", {}],
     ["GET", "/api/operations/reference-data", "operationsReferenceData", {}],
     ["GET", "/api/operations/orders/42", "operationsOrderGet", { id: "42" }],
     ["GET", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotsList", {}],

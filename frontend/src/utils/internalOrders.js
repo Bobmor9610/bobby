@@ -300,6 +300,7 @@ export const getOrderExternalStatus = (order = {}) =>
     || order?.externalStatus
     || order?.excelStatus
     || order?.importMeta?.excelStatus
+    || ''
   ).trim();
 
 const isWarehouseReviewStatus = (value) => {

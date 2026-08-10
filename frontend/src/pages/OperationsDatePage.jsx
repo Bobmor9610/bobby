@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -6,28 +6,14 @@ import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import {
   exportOrdersReport,
-  getOrderDeviceCount,
   getOrderDisplayStatus,
-  getOrderExternalStatus,
   getOperationalDate,
   getOrderSoId,
   getOrderWoId,
-  isOrderOpenReturn,
-  isOrderTerminalStatus,
-  orderMatchesDailyTaskDate,
 } from '../utils/internalOrders';
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
-const fetchOperationalDayOrders = async (date) =>
-  coreRepository.operations.listOrdersForDateRange({
-    dateFrom: date,
-    dateTo: date,
-    sortBy: 'scheduledDate',
-    sortDir: 'asc',
-    pageSize: 100,
-    maxPages: 12,
-  });
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
 const readInitialOperationalDate = () => {
@@ -39,113 +25,6 @@ const readInitialOperationalDate = () => {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(queryDate || '').trim()) ? queryDate : getOperationalDate();
 };
 
-const percent = (value, total) => (total ? Math.round((value / total) * 100) : 0);
-
-const upsertSummaryRow = (map, key, seed = {}) => {
-  const normalizedKey = String(key || '').trim() || seed.fallback || 'Unassigned';
-  if (!map.has(normalizedKey)) {
-    map.set(normalizedKey, {
-      key: normalizedKey,
-      label: normalizedKey,
-      total: 0,
-      completed: 0,
-      open: 0,
-      canceled: 0,
-      returns: 0,
-      devices: 0,
-      ...seed,
-    });
-  }
-  return map.get(normalizedKey);
-};
-
-const buildEndOfDaySnapshot = (orders = [], lang = 'ar') => {
-  const technicianMap = new Map();
-  const cityMap = new Map();
-  const statusMap = new Map();
-  let completed = 0;
-  let canceled = 0;
-  let open = 0;
-  let unassigned = 0;
-  let returnOpen = 0;
-  let devices = 0;
-
-  orders.forEach((order) => {
-    const status = String(order.status || '').trim().toLowerCase();
-    const displayStatus = getOrderDisplayStatus(order, lang);
-    const isCompleted = status === 'completed';
-    const isCanceled = status === 'canceled' || status === 'cancelled';
-    const isOpen = !isOrderTerminalStatus(status);
-    const hasReturn = isOrderOpenReturn(order);
-    const orderDevices = getOrderDeviceCount(order);
-    const technician = String(order.technicianName || order.excelTechnicianCode || order.importedExcelCode || '').trim();
-    const city = String(order.city || '').trim() || (lang === 'ar' ? 'مدينة غير محددة' : 'Unspecified city');
-
-    completed += isCompleted ? 1 : 0;
-    canceled += isCanceled ? 1 : 0;
-    open += isOpen ? 1 : 0;
-    unassigned += technician ? 0 : 1;
-    returnOpen += hasReturn ? 1 : 0;
-    devices += orderDevices;
-
-    const technicianRow = upsertSummaryRow(technicianMap, technician, {
-      label: technician || (lang === 'ar' ? 'غير مسند' : 'Unassigned'),
-    });
-    const cityRow = upsertSummaryRow(cityMap, city);
-    const statusRow = upsertSummaryRow(statusMap, displayStatus);
-
-    [technicianRow, cityRow, statusRow].forEach((row) => {
-      row.total += 1;
-      row.completed += isCompleted ? 1 : 0;
-      row.canceled += isCanceled ? 1 : 0;
-      row.open += isOpen ? 1 : 0;
-      row.returns += hasReturn ? 1 : 0;
-      row.devices += orderDevices;
-    });
-  });
-
-  const sortRows = (rows) => rows.sort((left, right) => {
-    const openDiff = Number(right.open || 0) - Number(left.open || 0);
-    if (openDiff) return openDiff;
-    const totalDiff = Number(right.total || 0) - Number(left.total || 0);
-    if (totalDiff) return totalDiff;
-    return String(left.label || '').localeCompare(String(right.label || ''), lang === 'ar' ? 'ar' : 'en');
-  });
-
-  const attentionOrders = orders
-    .filter((order) => {
-      const externalStatus = getOrderExternalStatus(order).toLowerCase();
-      return (
-        !isOrderTerminalStatus(order.status)
-        || isOrderOpenReturn(order)
-        || !String(order.technicianName || '').trim()
-        || externalStatus.includes('return')
-        || externalStatus.includes('cancel')
-      );
-    })
-    .slice()
-    .sort((left, right) => {
-      const leftScore = (isOrderOpenReturn(left) ? 10 : 0) + (!left.technicianName ? 5 : 0);
-      const rightScore = (isOrderOpenReturn(right) ? 10 : 0) + (!right.technicianName ? 5 : 0);
-      return rightScore - leftScore;
-    })
-    .slice(0, 24);
-
-  return {
-    total: orders.length,
-    completed,
-    canceled,
-    open,
-    unassigned,
-    returnOpen,
-    devices,
-    completionRate: percent(completed, orders.length),
-    technicianRows: sortRows(Array.from(technicianMap.values())).slice(0, 18),
-    cityRows: sortRows(Array.from(cityMap.values())).slice(0, 18),
-    statusRows: sortRows(Array.from(statusMap.values())),
-    attentionOrders,
-  };
-};
 
 const copy = {
   en: {
@@ -252,14 +131,16 @@ const copy = {
   },
 };
 
-export default function OperationsDatePage() {
+export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const t = copy[lang] || copy.en;
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
   const canPrintReports = canUserPrintEndOfDayReports(user);
+  const isMonitoring = mode === 'monitoring';
   const [loading, setLoading] = useState(true);
-  const [orders, setOrders] = useState([]);
+  const [report, setReport] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [operationalDate, setOperationalDateState] = useState(() => readInitialOperationalDate());
   const [draftDate, setDraftDate] = useState(() => readInitialOperationalDate());
   const [exportingFormat, setExportingFormat] = useState('');
@@ -290,11 +171,15 @@ export default function OperationsDatePage() {
         }
         const requestToken = requestTokenRef.current + 1;
         requestTokenRef.current = requestToken;
-        const dayOrders = await fetchOperationalDayOrders(operationalDate);
+        const nextReport = await coreRepository.operations.getDailyReport({
+          date: operationalDate,
+          mode: isMonitoring ? 'monitoring' : 'end_of_day',
+          limit: 40,
+        });
         if (requestToken !== requestTokenRef.current) {
           return;
         }
-        setOrders(dayOrders);
+        setReport(nextReport);
       } catch (error) {
         if (Number(error?.response?.status || 0) === 429) {
           rateLimitedUntilRef.current = Date.now() + 15000;
@@ -343,11 +228,15 @@ export default function OperationsDatePage() {
         window.clearTimeout(refreshDebounceTimerRef.current);
       }
     };
-  }, [operationalDate]);
+  }, [isMonitoring, operationalDate]);
 
   useEffect(() => {
     let cancelled = false;
     const loadSnapshots = async () => {
+      if (isMonitoring) {
+        setSnapshots([]);
+        return;
+      }
       try {
         const items = await coreRepository.operations.listEndOfDaySnapshots({ date: operationalDate, limit: 12 });
         if (!cancelled) {
@@ -364,23 +253,61 @@ export default function OperationsDatePage() {
     return () => {
       cancelled = true;
     };
-  }, [operationalDate]);
+  }, [isMonitoring, operationalDate]);
 
-  const reportOrders = useMemo(() => orders.slice(), [orders]);
-  const dailyOrders = useMemo(
-    () => reportOrders.filter((order) => orderMatchesDailyTaskDate(order, operationalDate)),
-    [operationalDate, reportOrders]
-  );
-  const reportSnapshot = useMemo(() => buildEndOfDaySnapshot(dailyOrders, lang), [dailyOrders, lang]);
-  const reportTitle = `${t.title} - ${operationalDate}`;
+  const reportSummary = report?.summary || {};
+  const reportIssues = report?.issues || { total: 0, items: [], hasMore: false, nextCursor: '' };
+  const pageTitle = isMonitoring
+    ? (lang === 'ar' ? 'تقرير متابعة اليوم' : 'Daily monitoring report')
+    : t.title;
+  const pageSubtitle = isMonitoring
+    ? (lang === 'ar' ? 'متابعة لحظية لمخاطر مهام اليوم فقط، دون إقفال اليوم.' : 'Live risk follow-up for today only, without closing the day.')
+    : t.subtitle;
+  const pageHint = isMonitoring
+    ? (lang === 'ar' ? 'يعرض الطلبات التي تحتاج تدخلاً فعليًا؛ الطلب المفتوح المنتظم يبقى في قائمة مهام اليوم.' : 'Shows tasks that need intervention; healthy open work remains in the daily task list.')
+    : t.hint;
+  const attentionTitle = isMonitoring
+    ? (lang === 'ar' ? 'طلبات تحتاج متابعة الآن' : 'Tasks needing attention now')
+    : t.attentionTitle;
+  const reportTitle = `${pageTitle} - ${operationalDate}`;
+
+  const loadMoreIssues = async () => {
+    if (!reportIssues.hasMore || !reportIssues.nextCursor || loadingMore) return;
+    try {
+      setLoadingMore(true);
+      const nextReport = await coreRepository.operations.getDailyReport({
+        date: operationalDate,
+        mode: isMonitoring ? 'monitoring' : 'end_of_day',
+        limit: 40,
+        cursor: reportIssues.nextCursor,
+      });
+      setReport((current) => ({
+        ...nextReport,
+        issues: {
+          ...nextReport.issues,
+          items: [...(current?.issues?.items || []), ...(nextReport?.issues?.items || [])],
+        },
+      }));
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر تحميل بقية النقاط.' : 'Unable to load more items.'));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const exportCurrentDay = async (format, showToast = true) => {
     try {
       setExportingFormat(format);
+      const exportReport = await coreRepository.operations.getDailyReport({
+        date: operationalDate,
+        mode: isMonitoring ? 'monitoring' : 'end_of_day',
+        limit: 100,
+        includeOrders: true,
+      });
       await exportOrdersReport({
-        orders: dailyOrders,
+        orders: exportReport?.orders || [],
         lang,
-        scopeLabel: 'end-of-day-report',
+        scopeLabel: isMonitoring ? 'daily-monitoring-report' : 'end-of-day-report',
         fileDate: operationalDate,
         format,
         reportTitle,
@@ -435,7 +362,7 @@ export default function OperationsDatePage() {
     }
   };
 
-  if (loading) {
+  if (loading || !report) {
     return (
       <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="panel">
@@ -448,16 +375,16 @@ export default function OperationsDatePage() {
   return (
     <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="section-heading">
-        <p className="eyebrow">{t.eyebrow}</p>
-        <h1>{t.title}</h1>
-        <p className="section-subtitle">{t.subtitle}</p>
+        <p className="eyebrow">{isMonitoring ? (lang === 'ar' ? 'المتابعة اليومية' : 'Daily follow-up') : t.eyebrow}</p>
+        <h1>{pageTitle}</h1>
+        <p className="section-subtitle">{pageSubtitle}</p>
       </div>
 
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2>{t.title}</h2>
-            <p>{t.hint}</p>
+            <h2>{pageTitle}</h2>
+            <p>{pageHint}</p>
           </div>
           <div className="helper-actions">
             <Link className="btn-light" to={workspaceBasePath}>
@@ -489,19 +416,21 @@ export default function OperationsDatePage() {
               <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('excel')}>
                 {exportingFormat === 'excel' ? '...' : t.exportDayExcel}
               </button>
-              <button className="btn-primary" disabled={Boolean(exportingFormat) || savingSnapshot} type="button" onClick={onSaveSnapshot}>
-                {savingSnapshot ? t.savingSnapshot : t.saveSnapshot}
-              </button>
+              {isMonitoring ? null : (
+                <button className="btn-primary" disabled={Boolean(exportingFormat) || savingSnapshot} type="button" onClick={onSaveSnapshot}>
+                  {savingSnapshot ? t.savingSnapshot : t.saveSnapshot}
+                </button>
+              )}
             </>
           ) : null}
-          <p className="muted">{t.hint}</p>
+          <p className="muted">{pageHint}</p>
           {canPrintReports ? null : (
             <p className="muted">{t.printRestricted}</p>
           )}
         </div>
       </section>
 
-      <section className="panel operations-end-day-panel">
+      {isMonitoring ? null : <section className="panel operations-end-day-panel">
         <div className="panel-header">
           <div>
             <h2>{t.savedSnapshots}</h2>
@@ -529,7 +458,7 @@ export default function OperationsDatePage() {
         ) : (
           <p className="muted">{t.noSnapshots}</p>
         )}
-      </section>
+      </section>}
 
       <section className="panel operations-end-day-panel">
         <div className="panel-header">
@@ -537,19 +466,19 @@ export default function OperationsDatePage() {
             <h2>{t.reportSummary}</h2>
             <p>{operationalDate}</p>
           </div>
-          <span className="user-chip">{reportSnapshot.total}</span>
+          <span className="user-chip">{reportSummary.total || 0}</span>
         </div>
 
         <div className="operations-end-day-kpis">
           {[
-            [t.totalOrders, reportSnapshot.total],
-            [t.completedOrders, reportSnapshot.completed],
-            [t.openOrders, reportSnapshot.open],
-            [t.canceledOrders, reportSnapshot.canceled],
-            [t.completionRate, `${reportSnapshot.completionRate}%`],
-            [t.totalDevices, reportSnapshot.devices],
-            [t.unassignedOrders, reportSnapshot.unassigned],
-            [t.openReturns, reportSnapshot.returnOpen],
+            [t.totalOrders, reportSummary.total || 0],
+            [t.completedOrders, reportSummary.completed || 0],
+            [t.openOrders, reportSummary.open || 0],
+            [t.canceledOrders, reportSummary.canceled || 0],
+            [t.completionRate, `${reportSummary.completionRate || 0}%`],
+            [t.totalDevices, reportSummary.devices || 0],
+            [t.unassignedOrders, reportSummary.unassigned || 0],
+            [t.openReturns, reportSummary.returnOpen || 0],
           ].map(([label, value]) => (
             <article className="operations-end-day-kpi" key={label}>
               <span>{label}</span>
@@ -558,11 +487,11 @@ export default function OperationsDatePage() {
           ))}
         </div>
 
-        {reportSnapshot.total ? (
+        {reportSummary.total ? (
           <div className="operations-end-day-grid">
-            <SummaryTable title={t.technicianSummary} rows={reportSnapshot.technicianRows} t={t} />
-            <SummaryTable title={t.citySummary} rows={reportSnapshot.cityRows} t={t} />
-            <SummaryTable title={t.statusSummary} rows={reportSnapshot.statusRows} t={t} />
+            <SummaryTable title={t.technicianSummary} rows={report.technicianRows || []} t={t} />
+            <SummaryTable title={t.citySummary} rows={report.cityRows || []} t={t} />
+            <SummaryTable title={t.statusSummary} rows={report.statusRows || []} t={t} />
           </div>
         ) : (
           <p className="muted">{t.noOrders}</p>
@@ -572,12 +501,12 @@ export default function OperationsDatePage() {
       <section className="panel operations-end-day-panel">
         <div className="panel-header">
           <div>
-            <h2>{t.attentionTitle}</h2>
-            <p>{t.hint}</p>
+            <h2>{attentionTitle}</h2>
+            <p>{pageHint}</p>
           </div>
-          <span className="user-chip">{reportSnapshot.attentionOrders.length}</span>
+          <span className="user-chip">{reportIssues.total}</span>
         </div>
-        {reportSnapshot.attentionOrders.length ? (
+        {reportIssues.items.length ? (
           <div className="operations-end-day-table-wrap">
             <table className="operations-end-day-table">
               <thead>
@@ -591,13 +520,20 @@ export default function OperationsDatePage() {
                 </tr>
               </thead>
               <tbody>
-                {reportSnapshot.attentionOrders.map((order) => {
-                  const reasons = [
-                    !isOrderTerminalStatus(order.status) ? t.openOrders : '',
-                    !String(order.technicianName || '').trim() ? t.unassignedOrders : '',
-                    isOrderOpenReturn(order) ? t.openReturns : '',
-                    getOrderExternalStatus(order) ? getOrderExternalStatus(order) : '',
-                  ].filter(Boolean);
+                {reportIssues.items.map((order) => {
+                  const reasonLabels = {
+                    open: t.openOrders,
+                    unassigned: t.unassignedOrders,
+                    delayed_or_suspended: lang === 'ar' ? 'متأخر أو معلّق' : 'Delayed or suspended',
+                    urgent: lang === 'ar' ? 'عاجل' : 'Urgent',
+                    sla_exceeded: lang === 'ar' ? 'تجاوز SLA' : 'SLA exceeded',
+                    open_return: t.openReturns,
+                    overdue_return: lang === 'ar' ? 'استرجاع متأخر' : 'Overdue return',
+                    status_mismatch: lang === 'ar' ? 'عدم تطابق الحالة' : 'Status mismatch',
+                    external_closure_pending: lang === 'ar' ? 'الإغلاق الخارجي غير مكتمل' : 'External closure pending',
+                    missing_schedule: lang === 'ar' ? 'بلا موعد' : 'Missing schedule',
+                  };
+                  const reasons = (order.reasons || []).map((reason) => reasonLabels[reason] || reason);
                   return (
                     <tr key={order.id || getOrderSoId(order) || getOrderWoId(order)}>
                       <td>{[getOrderSoId(order), getOrderWoId(order)].filter(Boolean).join(' / ') || order.requestNumber || order.id}</td>
@@ -615,6 +551,14 @@ export default function OperationsDatePage() {
         ) : (
           <p className="muted">{t.noAttention}</p>
         )}
+        {reportIssues.hasMore ? (
+          <div className="helper-actions">
+            <button className="btn-light" type="button" disabled={loadingMore} onClick={loadMoreIssues}>
+              {loadingMore ? '...' : (lang === 'ar' ? 'تحميل المزيد' : 'Load more')}
+            </button>
+            <span className="muted">{reportIssues.items.length} / {reportIssues.total}</span>
+          </div>
+        ) : null}
       </section>
     </section>
   );

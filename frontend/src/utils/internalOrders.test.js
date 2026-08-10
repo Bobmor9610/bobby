@@ -4,6 +4,7 @@ import {
   fetchAllOrdersForDateRange,
   getOrderManagerStatusOptions,
   getOrderInstallationDate,
+  getOrderExternalStatus,
   getOrderServiceLabel,
   isDeliveryOnlyTaskOrder,
   isOrderCanceledStatus,
@@ -43,6 +44,10 @@ describe('order status semantics', () => {
     expect(isOrderCanceledStatus('canceled')).toBe(true);
     expect(isOrderCanceledStatus('cancelled')).toBe(true);
     expect(isOrderCanceledStatus('completed')).toBe(false);
+  });
+
+  it('does not render a missing external status as the word undefined', () => {
+    expect(getOrderExternalStatus({ status: 'pending' })).toBe('');
   });
 
   it('advances through the operational workflow in a logical sequence', () => {

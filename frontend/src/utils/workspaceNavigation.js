@@ -75,7 +75,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     const systemItems = [
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
-      item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+      item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
@@ -140,7 +140,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.reports,
         grouped: true,
         items: [
-          item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+          item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
       },
