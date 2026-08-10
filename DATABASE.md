@@ -52,6 +52,7 @@ The operations aggregate and list database-query acceptance budget is p95 at or 
 
 - `desktop_license_apps`, `desktop_license_devices`.
 - `app_runtime_flags`, `kumeeltech_app_control`, `kumeeltech_app_devices`.
+- `tarkib_pro_app_control`, `tarkib_pro_app_devices`, `tarkib_pro_app_events` hold the independent Tarkib Pro Android switch, registered installations/users, and bounded operational audit feed. Device heartbeats retain only the latest runtime decision and create events on registration or decision transitions, not on every check. Browser roles have no direct table grants; the authorized Worker is the persistence boundary.
 - `technician_app_audit_events`, `technician_app_sync_queue`.
 
 ## Database Functions

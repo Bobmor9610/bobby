@@ -94,6 +94,7 @@ New behavior should enter through these boundaries rather than extending the his
 - Workspace roles are checked server-side; a client header selects context but does not grant a role.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
+- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
 - Database RLS blocks unintended direct Data API access.
 
 ## Environment Isolation

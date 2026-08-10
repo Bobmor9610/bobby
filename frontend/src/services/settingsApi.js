@@ -15,5 +15,11 @@ export function createRemoteSettingsApi(apiClient) {
     listKumeeltechDevices: (params = {}) => apiClient.get('/admin/kumeeltech/devices', { params }),
     updateKumeeltechDevice: (deviceId, payload) =>
       apiClient.put(`/admin/kumeeltech/devices/${encodeURIComponent(String(deviceId))}`, payload),
+    getTarkibProAppControl: () => apiClient.get('/admin/tarkib-pro/app-control'),
+    updateTarkibProAppControl: (payload) => apiClient.put('/admin/tarkib-pro/app-control', payload),
+    listTarkibProDevices: (params = {}) => apiClient.get('/admin/tarkib-pro/devices', { params }),
+    updateTarkibProDevice: (deviceId, payload) =>
+      apiClient.put(`/admin/tarkib-pro/devices/${encodeURIComponent(String(deviceId))}`, payload),
+    listTarkibProLogs: (params = {}) => apiClient.get('/admin/tarkib-pro/logs', { params }),
   };
 }

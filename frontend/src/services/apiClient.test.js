@@ -1,4 +1,5 @@
 import { resolveApiBaseUrl } from './apiClient';
+import { getErrorStatus, isExcelPreviewGatewayError } from './api';
 
 describe('API base URL safety', () => {
   test.each([
@@ -33,5 +34,14 @@ describe('API base URL safety', () => {
         isLocalhost: true,
       })
     ).toBe('http://127.0.0.1:8787/api');
+  });
+});
+
+describe('error guards', () => {
+  test('handles null and missing response objects without dereferencing them', () => {
+    expect(getErrorStatus(null)).toBe(0);
+    expect(getErrorStatus({ response: null })).toBe(0);
+    expect(() => isExcelPreviewGatewayError(null)).not.toThrow();
+    expect(isExcelPreviewGatewayError(null)).toBe(true);
   });
 });

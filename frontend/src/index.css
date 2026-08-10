@@ -14119,7 +14119,7 @@ button.ops-bi-kpi-card:focus-visible {
 }
 
 .app-control-status-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .app-control-panel {
@@ -14176,13 +14176,17 @@ button.ops-bi-kpi-card:focus-visible {
 
 .app-control-device-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) minmax(120px, 0.7fr) minmax(160px, 0.8fr) minmax(100px, 0.6fr) auto;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(120px, 0.7fr) minmax(130px, 0.65fr) minmax(160px, 0.8fr) minmax(100px, 0.6fr) auto;
   align-items: center;
   gap: 12px;
   padding: 14px;
   border: 1px solid rgba(15, 23, 42, 0.1);
   border-radius: 8px;
   background: #fff;
+}
+
+.app-control-log-row {
+  grid-template-columns: minmax(260px, 1.5fr) minmax(180px, 1fr) minmax(160px, 0.8fr) minmax(180px, 0.8fr);
 }
 
 .app-control-device-row strong,

@@ -150,6 +150,27 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { enabled: false });
   });
 
+  it("keeps the independent Tarkib Pro switch reachable while the website switch is disabled", async () => {
+    const fetchHandler = createFetchHandler({
+      getTarkibProAppStatus: async (request) => json({ enabled: false, message: "owner switch" }, 200, request, {}),
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/tarkib-pro/app-status", {
+        method: "POST",
+        headers: { "x-tarkeeb-pro-proxy-secret": "secret" },
+      }),
+      {
+        ENVIRONMENT: "production",
+        APP_ENABLED: "false",
+        INTERNAL_PROXY_SECRET: "secret",
+        JWT_SECRET: "jwt-secret",
+      }
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { enabled: false, message: "owner switch" });
+  });
+
   it("returns 429 when the security rate limit denies a request", async () => {
     const fetchHandler = createWorkerFetchHandler({
       createHandlers: () => ({ health: () => Response.json({ ok: true }) }),
