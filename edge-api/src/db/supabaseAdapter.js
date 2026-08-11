@@ -1658,7 +1658,15 @@ function filterServiceOrders(rows = [], filters = {}) {
     }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();
-      const haystack = [row.request_number, row.customer_name, row.phone, row.notes, row.city]
+      const haystack = [
+        row.request_number,
+        row.external_order_id,
+        row.external_work_order_id,
+        row.customer_name,
+        row.phone,
+        row.notes,
+        row.city,
+      ]
         .map((value) => String(value || "").toLowerCase())
         .join(" ");
       if (!haystack.includes(needle)) {

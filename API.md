@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-11
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -73,6 +73,11 @@ Successful authentication returns the active user and assigned workspace roles. 
 - Planning reference data: `GET|PUT /api/operations/time-standards`, `GET|PUT /api/operations/area-clusters`
 - Announcements: `POST /api/operations/announcements`
 - Internal messages and WhatsApp chat: `/api/operations/orders/:id/messages` and `/whatsapp-chat`
+
+`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
+`technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
+references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
+order history into memory.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 

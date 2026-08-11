@@ -4229,9 +4229,9 @@ export function createServiceOrdersService(deps = {}) {
     if (filters.search) {
       const searchValue = `%${filters.search.replace(/[%_]/g, "\\$&")}%`;
       clauses.push(
-        `(o.request_number LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.notes LIKE ? ESCAPE '\\' OR o.city LIKE ? ESCAPE '\\')`
+        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.notes LIKE ? ESCAPE '\\' OR o.city LIKE ? ESCAPE '\\')`
       );
-      bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue);
+      bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
     if (filters.technicianId) {

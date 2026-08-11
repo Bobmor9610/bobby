@@ -21,9 +21,11 @@ export default function OrderMasterDetail({
   renderResultsSummary,
   renderOrderDetails,
   renderRowActions,
+  pageSize = 0,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const hasRowActions = typeof renderRowActions === 'function';
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -40,6 +42,19 @@ export default function OrderMasterDetail({
     () => visibleOrders.find((order) => String(order.id) === String(selectedOrderId)) || null,
     [selectedOrderId, visibleOrders]
   );
+  const resolvedPageSize = Math.max(0, Number(pageSize) || 0);
+  const totalPages = resolvedPageSize ? Math.max(1, Math.ceil(visibleOrders.length / resolvedPageSize)) : 1;
+  const pagedOrders = resolvedPageSize
+    ? visibleOrders.slice((currentPage - 1) * resolvedPageSize, currentPage * resolvedPageSize)
+    : visibleOrders;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [normalizedQuery, orders]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   useEffect(() => {
     if (!selectedOrderId) {
@@ -158,7 +173,7 @@ export default function OrderMasterDetail({
             </div>
 
             <div className="order-compact-body" role="rowgroup">
-              {visibleOrders.map((order) => {
+              {pagedOrders.map((order) => {
                 const isSelected = String(selectedOrderId) === String(order.id);
 
                 return (
@@ -206,6 +221,17 @@ export default function OrderMasterDetail({
                 );
               })}
             </div>
+            {totalPages > 1 ? (
+              <nav className="order-list-pagination" aria-label={labels.pagination || 'Pagination'}>
+                <button className="btn-light" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => page - 1)} type="button">
+                  {labels.previous || 'Previous'}
+                </button>
+                <span>{labels.page ? labels.page(currentPage, totalPages) : `${currentPage} / ${totalPages}`}</span>
+                <button className="btn-light" disabled={currentPage === totalPages} onClick={() => setCurrentPage((page) => page + 1)} type="button">
+                  {labels.next || 'Next'}
+                </button>
+              </nav>
+            ) : null}
           </div>
         ) : (
           <p className="muted">{normalizedQuery ? emptySearchText || emptyText : emptyText}</p>
