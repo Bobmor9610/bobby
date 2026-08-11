@@ -168,6 +168,13 @@ const deliveryTypeLabels = {
   express_24h: { ar: 'توصيل سريع خلال 24 ساعة', en: 'Fast delivery within 24 hours' },
 };
 
+const serviceTypeLabels = {
+  installation: { ar: 'تركيب', en: 'Installation' },
+  delivery: { ar: 'توصيل', en: 'Delivery' },
+  pickup: { ar: 'استلام', en: 'Pickup' },
+  unknown: { ar: 'غير محدد', en: 'Unknown' },
+};
+
 const customerActionLabels = {
   none: { ar: 'لا يوجد', en: 'None' },
   reschedule_requested: { ar: 'طلب إعادة جدولة', en: 'Reschedule requested' },
@@ -490,21 +497,56 @@ export const isDeliveryOnlyTaskOrder = (order = {}) => {
   );
 };
 
-export const isDeliveryTaskOrder = (order = {}) => isDeliveryOnlyTaskOrder(order);
+export const isDeliveryTaskOrder = (order = {}) =>
+  ['delivery', 'pickup'].includes(getOrderServiceType(order));
+
+const inferServiceTypeFromText = (value = '') => {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (!normalized) return '';
+  if (/installation|install|\bfit(?:ting)?\b|تركيب/.test(normalized)) return 'installation';
+  if (/pickup|pick\s*up|استلام/.test(normalized)) return 'pickup';
+  if (/delivery|deliver|توصيل|تسليم/.test(normalized)) return 'delivery';
+  return '';
+};
+
+export const getOrderServiceType = (order = {}) => {
+  const taskDateBasis = getOrderTaskDateBasis(order);
+  const installationDate = getOrderInstallationDate(order);
+
+  // Installation evidence remains authoritative even when a later provider status says delivered.
+  if (installationDate || taskDateBasis === 'installation') return 'installation';
+  if (taskDateBasis === 'pickup') return 'pickup';
+  if (taskDateBasis === 'delivery') return 'delivery';
+
+  const storedType = [order?.workType, order?.work_type, order?.serviceCategory, order?.service_category]
+    .map(inferServiceTypeFromText)
+    .find(Boolean);
+  if (storedType) return storedType;
+
+  if (getOrderPickupDate(order)) return 'pickup';
+  if (getOrderDeliveryDate(order) || String(order?.deliveryType || 'none').trim().toLowerCase() !== 'none') return 'delivery';
+
+  const externalStatus = getOrderExternalStatus(order).toLowerCase();
+  if (['ready to pickup', 'pickuprequested', 'pick up requested'].includes(externalStatus)) return 'pickup';
+  if (['shipped', 'delivered'].includes(externalStatus)) return 'delivery';
+
+  // Older records can carry the type in serviceSummary. Accept only a type-like value,
+  // never a device description.
+  const legacySummary = String(order?.serviceSummary || '').trim();
+  if (/^(installation|install|تركيب|delivery|توصيل|تسليم|pickup|pick\s*up|استلام)$/i.test(legacySummary)) {
+    return inferServiceTypeFromText(legacySummary) || 'unknown';
+  }
+
+  return 'unknown';
+};
+
+export const getOrderServiceTypeLabel = (order = {}, lang = 'ar') =>
+  serviceTypeLabels[getOrderServiceType(order)]?.[lang] || serviceTypeLabels.unknown[lang] || serviceTypeLabels.unknown.en;
 
 export const getOrderServiceLabel = (order = {}, lang = 'ar') => {
-  const rawService = String(order?.serviceSummary || order?.workType || order?.work_type || '').trim();
-  if (!isDeliveryOnlyTaskOrder(order) && (
-    getOrderInstallationDate(order)
-    || getOrderTaskDateBasis(order) === 'installation'
-    || /installation|install\b|تركيب/i.test(String(order?.serviceCategory || order?.service_category || ''))
-  )) {
-    return lang === 'ar' ? 'تركيب' : 'Installation';
-  }
-  if (isDeliveryTaskOrder(order) && /^installation$/i.test(rawService)) {
-    return lang === 'ar' ? 'توصيل' : 'Delivery';
-  }
-  return rawService || (lang === 'ar' ? 'غير محدد' : 'Unknown');
+  const serviceType = getOrderServiceType(order);
+  if (serviceType !== 'unknown') return getOrderServiceTypeLabel(order, lang);
+  return String(order?.workType || order?.work_type || order?.serviceSummary || '').trim() || serviceTypeLabels.unknown[lang];
 };
 
 export const getOrderTaskDate = (order = {}) => {
@@ -1248,6 +1290,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'عدد الأجهزة',
           'تفاصيل الأجهزة',
           'الأولوية',
+          'نوع الخدمة',
           'نوع التوصيل',
           'تاريخ التوصيل',
           'تاريخ الاستلام',
@@ -1295,6 +1338,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'Device Count',
           'Device Details',
           'Priority',
+          'Service Type',
           'Delivery Type',
           'Delivery Date',
           'Pickup Date',
@@ -1343,6 +1387,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     getOrderDeviceCount(order),
     getOrderDeviceLines(order, lang).join(' • ') || '—',
     getPriorityLabel(order.priority, lang),
+    getOrderServiceTypeLabel(order, lang),
     getDeliveryTypeLabel(order.deliveryType, lang),
     getOrderDeliveryDate(order) || '—',
     getOrderPickupDate(order) || '—',
@@ -1356,7 +1401,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     getOrderTechCode(order) || '—',
     getOrderAreaName(order) || '—',
     getOrderTechShortName(order) || '—',
-    order.serviceSummary || order.workType || '—',
+    order.serviceSummary || '—',
     getOrderWithinSLA(order) || '—',
     getOrderExceedSLA(order) || '—',
     getOrderCourier(order) || '—',
@@ -1442,7 +1487,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     makeExcelSheet(
     'All Orders',
     [payload.excelHeader, ...payload.excelRows],
-    [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
+    [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
     ),
   ];
 
@@ -1453,7 +1498,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     });
 
     sheets.push(
-      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
+      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
     );
   });
 
@@ -1501,7 +1546,8 @@ const buildPdfSections = (payload, lang) =>
               <td>${escapeHtml(getOrderDeviceLines(order, lang).join(' • ') || '—')}</td>
               <td>${escapeHtml(getOrderTaskScheduleLabel(order, lang))}</td>
               <td>${escapeHtml(order.technicianName || '—')}</td>
-              <td>${escapeHtml(order.serviceSummary || order.workType || '—')}</td>
+              <td>${escapeHtml(getOrderServiceTypeLabel(order, lang))}</td>
+              <td>${escapeHtml(order.serviceSummary || '—')}</td>
               <td>${escapeHtml(
                 [
                   getOrderExternalStatus(order) ? `${lang === 'ar' ? 'حالة خارجية' : 'External'}: ${getOrderExternalStatus(order)}` : '',
@@ -1534,7 +1580,8 @@ const buildPdfSections = (payload, lang) =>
                 <th> ${escapeHtml(lang === 'ar' ? 'الأجهزة' : 'Devices')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'نوع وتاريخ المهمة' : 'Task type and date')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'الفني' : 'Technician')} </th>
-                <th> ${escapeHtml(lang === 'ar' ? 'الخدمة' : 'Service')} </th>
+                <th> ${escapeHtml(lang === 'ar' ? 'نوع الخدمة' : 'Service type')} </th>
+                <th> ${escapeHtml(lang === 'ar' ? 'ملخص الخدمة' : 'Service summary')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'تفاصيل وملاحظات' : 'Details and notes')} </th>
               </tr>
             </thead>

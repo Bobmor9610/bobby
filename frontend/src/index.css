@@ -1387,6 +1387,119 @@ body.ui-desktop .daily-tasks-page {
   white-space: nowrap;
 }
 
+.ops-global-search-panel {
+  border: 1px solid rgba(24, 90, 66, 0.16);
+  display: grid;
+  gap: 16px;
+}
+
+.ops-global-search-head,
+.ops-global-search-results-head,
+.ops-global-search-pagination {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.ops-global-search-head h2 {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.ops-global-search-head p {
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+
+.ops-global-search-form {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.ops-global-search-form > svg {
+  color: var(--accent);
+  height: 20px;
+  width: 20px;
+}
+
+.ops-global-search-form .input {
+  min-height: 48px;
+}
+
+.ops-global-search-form .btn-primary {
+  min-height: 48px;
+  min-width: 112px;
+}
+
+.ops-global-search-error {
+  background: #fff0f0;
+  border: 1px solid #f2c2c2;
+  border-radius: 12px;
+  color: #9f2d2d;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.ops-global-search-results {
+  border-top: 1px solid rgba(17, 24, 39, 0.08);
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+}
+
+.ops-global-search-results-head span,
+.ops-global-search-pagination span {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.ops-global-search-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ops-global-search-list > button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid rgba(17, 24, 39, 0.09);
+  border-radius: 14px;
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(160px, 1.2fr) minmax(160px, 1fr) auto;
+  padding: 12px 14px;
+  text-align: start;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.ops-global-search-list > button:hover,
+.ops-global-search-list > button:focus-visible {
+  border-color: rgba(24, 90, 66, 0.42);
+  box-shadow: 0 10px 24px rgba(20, 73, 54, 0.09);
+  outline: none;
+  transform: translateY(-1px);
+}
+
+.ops-global-search-list > button > span:not(.status-pill) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ops-global-search-list small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ops-manager-command-actions {
   justify-content: flex-end;
   max-width: 520px;
@@ -3025,6 +3138,37 @@ body.ui-desktop .daily-tasks-page {
 
 .ops-board-filter-grid {
   grid-template-columns: minmax(180px, 1.4fr) repeat(6, minmax(120px, 1fr));
+}
+
+.internal-task-filter-panel.ops-board-filter-panel-compact {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.internal-task-filter-panel .ops-board-filter-grid-compact {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.internal-task-filter-panel .ops-board-filter-grid-compact .field {
+  flex: 1 1 170px;
+  max-width: 240px;
+}
+
+.internal-task-filter-panel .ops-board-filter-grid-compact .field:first-child {
+  flex-basis: 240px;
+  max-width: 320px;
+}
+
+@media (max-width: 720px) {
+  .internal-task-filter-panel .ops-board-filter-grid-compact .field,
+  .internal-task-filter-panel .ops-board-filter-grid-compact .field:first-child {
+    flex-basis: 100%;
+    max-width: none;
+  }
 }
 
 @media (max-width: 1100px) {
@@ -9756,6 +9900,33 @@ button.dashboard-stat-link {
   margin-bottom: 16px;
 }
 
+.planning-controls-range {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.planning-range-action {
+  align-content: end;
+  display: grid;
+  gap: 5px;
+}
+
+.planning-range-action small {
+  color: var(--muted);
+}
+
+.order-list-pagination {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  padding: 16px;
+}
+
+.order-list-pagination span {
+  color: var(--muted);
+  font-weight: 800;
+}
+
 .daily-region-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -12102,6 +12273,44 @@ body.workspace-nav-open {
 
   .ops-command-search button {
     grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .ops-global-search-head,
+  .ops-global-search-results-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ops-global-search-head .btn-light {
+    align-self: flex-start;
+  }
+
+  .ops-global-search-form {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .ops-global-search-form .btn-primary {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .ops-global-search-list > button {
+    grid-template-columns: 1fr;
+  }
+
+  .ops-global-search-list .status-pill {
+    justify-self: start;
+  }
+
+  .ops-global-search-pagination {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .ops-global-search-pagination span {
+    order: -1;
+    text-align: center;
     width: 100%;
   }
 

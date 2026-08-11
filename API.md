@@ -81,6 +81,11 @@ Successful authentication returns the active user and assigned workspace roles. 
 
 The export-audit endpoint accepts `format` (`pdf` or `excel`), the active `tabKey`, and the one-based `tabPosition`. It is available only to the assigned technician or that technician's regional manager. The position is a snapshot of the selected view at export time; SO/WO remains the permanent order identity. A successful response returns the updated export summary for the order.
 
+`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
+`technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches approved request, SO/WO, phone,
+and customer reference prefixes. Browser-wide search must use this endpoint instead of loading the full order
+history into memory.
+
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
 The focused analytics, reference-data, and single-order reads require an `admin` or `operations_manager` session. Analytics ranges are inclusive and limited to 31 calendar days; unknown filters are rejected. Analytics returns aggregate totals and bounded distributions only, never raw order rows. Reference data contains bounded technician and area fields; each technician includes an `assignmentEligible` boolean so the operations assignment control can exclude team members that the guarded update route would reject. The single-order route returns the canonical `{ order }` representation or `404`.

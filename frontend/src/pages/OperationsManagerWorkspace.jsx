@@ -12,6 +12,7 @@ import {
 } from 'react-icons/fi';
 
 import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
+import OperationsGlobalSearch from '../components/operations/OperationsGlobalSearch';
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
@@ -26,6 +27,7 @@ import useOperationsNavigation from '../hooks/useOperationsNavigation';
 import useOperationsTeams from '../hooks/useOperationsTeams';
 import useOperationsWorkspaceData from '../hooks/useOperationsWorkspaceData';
 import useOperationsAnalyticsData from '../hooks/useOperationsAnalyticsData';
+import useOperationsGlobalSearch from '../hooks/useOperationsGlobalSearch';
 import useOperationsTaskList from '../hooks/useOperationsTaskList';
 
 import coreRepository from '../repositories/coreRepository';
@@ -104,27 +106,36 @@ function OperationsDashboardWorkspace() {
   const operationalDate = getOperationalDate();
   const [taskState, setTaskState] = useState(() => createDashboardTaskState(operationalDate));
   const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
   const [updatingOrderId, setUpdatingOrderId] = useState('');
   const analyticsQuery = useOperationsAnalyticsData({
     dateFrom: operationalDate,
     dateTo: operationalDate,
   }, { enabled: true });
   const workbenchQuery = useOperationsTaskList(taskState, { enabled: true });
+  const globalSearch = useOperationsGlobalSearch();
   const analyticsInvalidate = analyticsQuery.invalidate;
   const suppressAnalyticsUpdate = analyticsQuery.suppressUpdateOrigin;
   const applyWorkbenchMutation = workbenchQuery.applyMutation;
   const retryWorkbench = workbenchQuery.retry;
   const suppressWorkbenchUpdate = workbenchQuery.suppressUpdateOrigin;
   const selectedOrder = useMemo(
-    () => workbenchQuery.orders.find((order) => String(order.id) === selectedOrderId) || null,
-    [selectedOrderId, workbenchQuery.orders]
+    () => workbenchQuery.orders.find((order) => String(order.id) === selectedOrderId)
+      || (String(selectedOrderSnapshot?.id || '') === selectedOrderId ? selectedOrderSnapshot : null),
+    [selectedOrderId, selectedOrderSnapshot, workbenchQuery.orders]
   );
 
   const showCriticalOrders = useCallback(() => {
     setTaskState((current) => current.slaRisk ? current : { ...current, cursor: '', slaRisk: true });
   }, []);
-  const openOrder = useCallback((order) => setSelectedOrderId(String(order?.id || '')), []);
-  const closeOrder = useCallback(() => setSelectedOrderId(''), []);
+  const openOrder = useCallback((order) => {
+    setSelectedOrderSnapshot(order || null);
+    setSelectedOrderId(String(order?.id || ''));
+  }, []);
+  const closeOrder = useCallback(() => {
+    setSelectedOrderId('');
+    setSelectedOrderSnapshot(null);
+  }, []);
   const handleReturnPhaseChange = useCallback(async (orderId, returnPhase, reason) => {
     const before = workbenchQuery.orders.find((order) => String(order.id) === String(orderId));
     const eventOriginToken = createOperationsEventOrigin();
@@ -169,6 +180,20 @@ function OperationsDashboardWorkspace() {
           {t.refresh}
         </button>
       </header>
+
+      <OperationsGlobalSearch
+        error={globalSearch.error}
+        hasSearched={globalSearch.hasSearched}
+        lang={lang}
+        loading={globalSearch.loading}
+        onClear={globalSearch.clearSearch}
+        onOpenOrder={openOrder}
+        onPageChange={globalSearch.runSearch}
+        onQueryChange={globalSearch.setQuery}
+        onSubmit={globalSearch.handleSubmit}
+        query={globalSearch.query}
+        result={globalSearch.result}
+      />
 
       <OperationsAnalyticsPanel
         analytics={analyticsQuery.analytics}

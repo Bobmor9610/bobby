@@ -11,6 +11,27 @@ const copy = {
     search: 'بحث',
     status: 'الحالة',
     allStatuses: 'كل الحالات',
+    assignment: 'الإسناد',
+    allAssignments: 'كل الطلبات',
+    assigned: 'مسندة',
+    unassigned: 'غير مسندة',
+    serviceType: 'نوع الخدمة',
+    allServiceTypes: 'كل أنواع الخدمة',
+    installation: 'تركيب',
+    delivery: 'توصيل',
+    pickup: 'استلام',
+    unknownService: 'غير محدد',
+    source: 'مصدر الطلب',
+    allSources: 'كل المصادر',
+    priority: 'الأولوية',
+    allPriorities: 'كل الأولويات',
+    normalPriority: 'عادي',
+    highPriority: 'مرتفع',
+    urgentPriority: 'عاجل',
+    photos: 'صور الإثبات',
+    allPhotos: 'بكل حالات الصور',
+    withPhotos: 'يوجد صور',
+    withoutPhotos: 'بدون صور',
     city: 'مدينة الطلب',
     allCities: 'كل المدن',
     district: 'الحي',
@@ -39,6 +60,27 @@ const copy = {
     search: 'Search',
     status: 'Status',
     allStatuses: 'All statuses',
+    assignment: 'Assignment',
+    allAssignments: 'All orders',
+    assigned: 'Assigned',
+    unassigned: 'Unassigned',
+    serviceType: 'Service type',
+    allServiceTypes: 'All service types',
+    installation: 'Installation',
+    delivery: 'Delivery',
+    pickup: 'Pickup',
+    unknownService: 'Unspecified',
+    source: 'Order source',
+    allSources: 'All sources',
+    priority: 'Priority',
+    allPriorities: 'All priorities',
+    normalPriority: 'Normal',
+    highPriority: 'High',
+    urgentPriority: 'Urgent',
+    photos: 'Proof photos',
+    allPhotos: 'All photo states',
+    withPhotos: 'With photos',
+    withoutPhotos: 'Without photos',
     city: 'Order city',
     allCities: 'All cities',
     district: 'District',
@@ -73,6 +115,11 @@ export default function OrderBoardFilterBar({
   showDate = true,
   showSearch = true,
   showStatus = true,
+  showAssignment = false,
+  showServiceType = false,
+  showSource = false,
+  showPriority = false,
+  showPhotos = false,
   showCity = true,
   showDistrict = true,
   showTechnician = true,
@@ -82,6 +129,8 @@ export default function OrderBoardFilterBar({
   showReturnSla = true,
   className = '',
   title,
+  statusLabel,
+  allStatusesLabel,
 }) {
   const t = copy[lang] || copy.en;
   const isCompact = variant === 'compact';
@@ -150,14 +199,75 @@ export default function OrderBoardFilterBar({
 
         {showStatus ? (
           <label className="field">
-            <span className="field-label">{t.status}</span>
+            <span className="field-label">{statusLabel || t.status}</span>
             <select className="input" value={filters.status} onChange={(event) => onFilterChange('status', event.target.value)}>
-              <option value="all">{t.allStatuses}</option>
+              <option value="all">{allStatusesLabel || t.allStatuses}</option>
               {(filterOptions?.statuses || []).map((status) => (
                 <option key={status} value={status}>
                   {status}
                 </option>
               ))}
+            </select>
+          </label>
+        ) : null}
+
+        {showAssignment ? (
+          <label className="field">
+            <span className="field-label">{t.assignment}</span>
+            <select className="input" value={filters.assignment} onChange={(event) => onFilterChange('assignment', event.target.value)}>
+              <option value="all">{t.allAssignments}</option>
+              <option value="assigned">{t.assigned}</option>
+              <option value="unassigned">{t.unassigned}</option>
+            </select>
+          </label>
+        ) : null}
+
+        {showServiceType ? (
+          <label className="field">
+            <span className="field-label">{t.serviceType}</span>
+            <select className="input" value={filters.serviceType} onChange={(event) => onFilterChange('serviceType', event.target.value)}>
+              <option value="all">{t.allServiceTypes}</option>
+              <option value="installation">{t.installation}</option>
+              <option value="delivery">{t.delivery}</option>
+              <option value="pickup">{t.pickup}</option>
+              <option value="unknown">{t.unknownService}</option>
+            </select>
+          </label>
+        ) : null}
+
+        {showSource ? (
+          <label className="field">
+            <span className="field-label">{t.source}</span>
+            <select className="input" value={filters.source} onChange={(event) => onFilterChange('source', event.target.value)}>
+              <option value="all">{t.allSources}</option>
+              {(filterOptions?.sources || []).map((source) => (
+                <option key={source} value={source}>
+                  {source}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {showPriority ? (
+          <label className="field">
+            <span className="field-label">{t.priority}</span>
+            <select className="input" value={filters.priority} onChange={(event) => onFilterChange('priority', event.target.value)}>
+              <option value="all">{t.allPriorities}</option>
+              <option value="normal">{t.normalPriority}</option>
+              <option value="high">{t.highPriority}</option>
+              <option value="urgent">{t.urgentPriority}</option>
+            </select>
+          </label>
+        ) : null}
+
+        {showPhotos ? (
+          <label className="field">
+            <span className="field-label">{t.photos}</span>
+            <select className="input" value={filters.photos} onChange={(event) => onFilterChange('photos', event.target.value)}>
+              <option value="all">{t.allPhotos}</option>
+              <option value="with">{t.withPhotos}</option>
+              <option value="without">{t.withoutPhotos}</option>
             </select>
           </label>
         ) : null}
@@ -208,7 +318,7 @@ export default function OrderBoardFilterBar({
           </label>
         ) : null}
 
-        {showArea && !isCompact ? (
+        {showArea ? (
           <label className="field">
             <span className="field-label">{t.area}</span>
             <select className="input" value={filters.area} onChange={(event) => onFilterChange('area', event.target.value)}>
@@ -222,7 +332,7 @@ export default function OrderBoardFilterBar({
           </label>
         ) : null}
 
-        {showCourier && !isCompact ? (
+        {showCourier ? (
           <label className="field">
             <span className="field-label">{t.courier}</span>
             <select className="input" value={filters.courier} onChange={(event) => onFilterChange('courier', event.target.value)}>
@@ -236,7 +346,7 @@ export default function OrderBoardFilterBar({
           </label>
         ) : null}
 
-        {showSla && !isCompact ? (
+        {showSla ? (
           <label className="field">
             <span className="field-label">{t.sla}</span>
             <select className="input" value={filters.sla} onChange={(event) => onFilterChange('sla', event.target.value)}>
@@ -247,7 +357,7 @@ export default function OrderBoardFilterBar({
           </label>
         ) : null}
 
-        {showReturnSla && !isCompact ? (
+        {showReturnSla ? (
           <label className="field">
             <span className="field-label">{t.returnSla}</span>
             <select className="input" value={filters.returnSla} onChange={(event) => onFilterChange('returnSla', event.target.value)}>

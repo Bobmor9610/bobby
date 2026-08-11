@@ -6,7 +6,10 @@ import {
   getOrderInstallationDate,
   getOrderExternalStatus,
   getOrderServiceLabel,
+  getOrderServiceType,
+  getOrderServiceTypeLabel,
   isDeliveryOnlyTaskOrder,
+  isDeliveryTaskOrder,
   isOrderCanceledStatus,
   isOrderClosedStatus,
   isOrderTerminalStatus,
@@ -140,5 +143,53 @@ describe('bounded report order reads', () => {
       { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
       { page: 2, pageSize: 100, cursor: 'next', includeTotal: false },
     ]);
+  });
+});
+
+describe('order service type semantics', () => {
+  it('keeps installation evidence authoritative over a delivered provider status', () => {
+    const order = {
+      installationDate: '2026-08-11',
+      externalStatus: 'Delivered',
+      workType: 'Delivery',
+      serviceSummary: '2x Split AC',
+    };
+
+    expect(getOrderServiceType(order)).toBe('installation');
+    expect(getOrderServiceTypeLabel(order, 'ar')).toBe('تركيب');
+    expect(isDeliveryTaskOrder(order)).toBe(false);
+  });
+
+  it.each([
+    [{ taskDateBasis: 'delivery', serviceSummary: 'Split AC' }, 'delivery', 'توصيل'],
+    [{ taskDateBasis: 'pickup', serviceSummary: 'Window AC' }, 'pickup', 'استلام'],
+    [{ workType: 'Installation', serviceSummary: 'Cassette AC' }, 'installation', 'تركيب'],
+    [{ serviceSummary: '2x Split AC' }, 'unknown', 'غير محدد'],
+  ])('resolves %# without treating device descriptions as a service type', (order, key, arabicLabel) => {
+    expect(getOrderServiceType(order)).toBe(key);
+    expect(getOrderServiceTypeLabel(order, 'ar')).toBe(arabicLabel);
+  });
+
+  it('exports service type separately from delivery type and service summary', () => {
+    const payload = buildOrdersReportPayload(
+      [{
+        id: 'ord-1',
+        status: 'scheduled',
+        taskDateBasis: 'installation',
+        deliveryType: 'standard',
+        serviceSummary: '2x Split AC',
+      }],
+      'ar',
+      'daily-tasks',
+      '2026-08-11'
+    );
+    const serviceTypeIndex = payload.excelHeader.indexOf('نوع الخدمة');
+    const deliveryTypeIndex = payload.excelHeader.indexOf('نوع التوصيل');
+    const summaryIndex = payload.excelHeader.indexOf('ملخص الخدمة');
+
+    expect(payload.excelRows[0]).toHaveLength(payload.excelHeader.length);
+    expect(payload.excelRows[0][serviceTypeIndex]).toBe('تركيب');
+    expect(payload.excelRows[0][deliveryTypeIndex]).toBe('توصيل عادي');
+    expect(payload.excelRows[0][summaryIndex]).toBe('2x Split AC');
   });
 });

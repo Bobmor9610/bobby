@@ -5,6 +5,7 @@ import {
   getOrderExceedSLA,
   getOrderExternalStatus,
   getOrderSoId,
+  getOrderServiceType,
   getOrderTaskDate,
   getOrderTechCode,
   getOrderTechId,
@@ -29,6 +30,11 @@ export const createOrderBoardFilters = () => ({
   city: 'all',
   district: 'all',
   technician: 'all',
+  assignment: 'all',
+  serviceType: 'all',
+  source: 'all',
+  priority: 'all',
+  photos: 'all',
   area: 'all',
   courier: 'all',
   sla: 'all',
@@ -53,9 +59,18 @@ const buildCityFilterOptions = (orders = []) => {
 };
 
 export const getOrderTechnicianFilterValue = (order = {}) =>
-  getOrderTechId(order) || getOrderTechCode(order) || getOrderTechShortName(order) || order.technicianName || '';
+  order.technicianName || getOrderTechShortName(order) || getOrderTechCode(order) || getOrderTechId(order) || '';
 
 export const getOrderAreaFilterValue = (order = {}) => getOrderAreaCode(order) || getOrderAreaName(order) || '';
+
+export const getOrderSourceFilterValue = (order = {}) =>
+  String(order.sourceChannel || order.source || order.importSource || order.import_source || '').trim();
+
+export const getOrderProofPhotoCount = (order = {}) => {
+  const attachedPhotos = Array.isArray(order.photos) ? order.photos.length : 0;
+  const reportedPhotos = Number(order.photoCount || order.photosCount || order.proofPhotoCount) || 0;
+  return Math.max(0, attachedPhotos, reportedPhotos);
+};
 
 export const orderMatchesBoardSearch = (order = {}, query = '') => {
   const search = String(query || '').trim().toLowerCase();
@@ -102,6 +117,7 @@ export const buildOrderFilterOptions = (orders = [], filters = {}) => {
     technicians: uniqueSorted(orders.map((order) => getOrderTechnicianFilterValue(order))),
     areas: uniqueSorted(orders.map((order) => getOrderAreaFilterValue(order))),
     couriers: uniqueSorted(orders.map((order) => getOrderCourier(order))),
+    sources: uniqueSorted(orders.map((order) => getOrderSourceFilterValue(order))),
   };
 };
 
@@ -128,6 +144,35 @@ export const applyOrderBoardFilters = (orders = [], filters = {}, options = {}) 
 
     const technicianValue = getOrderTechnicianFilterValue(order);
     if (filters.technician !== 'all' && String(technicianValue) !== filters.technician) {
+      return false;
+    }
+
+    if (filters.assignment === 'assigned' && !String(order.technicianId || '').trim()) {
+      return false;
+    }
+
+    if (filters.assignment === 'unassigned' && String(order.technicianId || '').trim()) {
+      return false;
+    }
+
+    if (filters.serviceType !== 'all' && getOrderServiceType(order) !== filters.serviceType) {
+      return false;
+    }
+
+    if (filters.source !== 'all' && getOrderSourceFilterValue(order) !== filters.source) {
+      return false;
+    }
+
+    if (filters.priority !== 'all' && String(order.priority || 'normal').trim().toLowerCase() !== filters.priority) {
+      return false;
+    }
+
+    const proofPhotoCount = getOrderProofPhotoCount(order);
+    if (filters.photos === 'with' && proofPhotoCount === 0) {
+      return false;
+    }
+
+    if (filters.photos === 'without' && proofPhotoCount > 0) {
       return false;
     }
 
