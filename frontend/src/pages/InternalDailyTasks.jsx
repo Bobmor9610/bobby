@@ -34,6 +34,11 @@ import {
   orderMatchesDisplayStatus,
 } from '../utils/internalOrders';
 import { getTechnicianCoverageLabel, normalizeTechnicianCoverageKey } from '../utils/technicianCoverage';
+import {
+  createDefaultOrderDateRange,
+  MAX_ORDER_DATE_RANGE_DAYS,
+  validateOrderDateRange,
+} from '../utils/orderDateRange';
 
 const operationsRegions = [
   {
@@ -85,10 +90,11 @@ const getInitialScopeValue = (mode) => {
   return operationalDate;
 };
 
-const getScopeMeta = (mode, scopeValue) => {
+const getScopeMeta = (mode, scopeValue, scopeEndValue = '') => {
   if (mode === 'weekly') {
-    const startDate = startOfWeekString(scopeValue);
-    const endDate = shiftDateString(startDate, 6);
+    const fallbackRange = createDefaultOrderDateRange(getOperationalDate());
+    const startDate = isDateString(scopeValue) ? scopeValue : fallbackRange.from;
+    const endDate = isDateString(scopeEndValue) ? scopeEndValue : shiftDateString(startDate, 6);
     return { inputType: 'date', startDate, endDate, exportLabel: `${startDate}-to-${endDate}` };
   }
 
@@ -195,10 +201,10 @@ const copy = {
         scopeLabel: 'Task date',
       },
       weekly: {
-        eyebrow: 'Upcoming week',
-        title: 'Next-week task board',
-        subtitle: 'A structured weekly view that ignores today and starts planning from tomorrow onward.',
-        scopeLabel: 'Week start',
+        eyebrow: 'All orders',
+        title: 'All orders',
+        subtitle: 'Filter the complete order list by an approved date range and operational criteria.',
+        scopeLabel: 'From date',
       },
       monthly: {
         eyebrow: 'Capacity and readiness',
@@ -214,7 +220,7 @@ const copy = {
     print: 'Print page',
     tabs: {
       daily: 'Daily',
-      weekly: 'Weekly',
+      weekly: 'All orders',
       monthly: 'Readiness',
     },
     regionsTitle: 'Technicians',
@@ -261,6 +267,10 @@ const copy = {
       close: 'Close',
       results: (shown, total) => `${shown} of ${total} orders`,
       emptySearch: 'No orders match this search.',
+      pagination: 'Order pages',
+      previous: 'Previous',
+      next: 'Next',
+      page: (current, total) => `Page ${current} of ${total}`,
     },
     quickStatus: {
       placeholder: 'Change status',
@@ -288,16 +298,22 @@ const copy = {
     contactCustomer: 'Called customer',
     assignTechnician: 'Assign technician',
     contactPrompt: 'Write the call note for the customer',
-    weeklyCommandTitle: 'Weekly Operations Planner',
-    weeklyCommandHint: 'Balance the upcoming week before execution starts and resolve assignment or SLA risks early.',
-    weeklyRange: 'Planning range',
-    weeklyOpenTasks: 'Open tasks',
-    weeklyWorkload: 'Weekly devices',
+    weeklyCommandTitle: 'Order range overview',
+    weeklyCommandHint: 'Review workload, assignment gaps, and SLA risk across the approved date range.',
+    weeklyRange: 'Selected range',
+    weeklyOpenTasks: 'Open orders',
+    weeklyWorkload: 'Devices in range',
     weeklyUnassigned: 'Needs assignment',
     weeklySlaRisk: 'SLA risk',
-    weeklyDayDistribution: 'Daily distribution',
+    weeklyDayDistribution: 'Busiest days',
     weeklyTechnicianLoad: 'Technician load',
-    weeklyNoTechnicianLoad: 'No assigned technician load is available for this week.',
+    weeklyNoTechnicianLoad: 'No assigned technician load is available for this range.',
+    rangeFrom: 'From date',
+    rangeTo: 'To date',
+    applyRange: 'Apply range',
+    rangeInvalid: 'Select a valid start and end date.',
+    rangeReversed: 'The end date must be on or after the start date.',
+    rangeTooLong: `Choose a range of ${MAX_ORDER_DATE_RANGE_DAYS} days or less.`,
     readinessTitle: 'Capacity & Readiness Planner',
     readinessHint: 'Anticipate pressure, assignment gaps, and scheduling risks before they affect field execution.',
     readinessOpenTasks: 'Open tasks',
@@ -328,10 +344,10 @@ const copy = {
         scopeLabel: 'تاريخ المهام',
       },
       weekly: {
-        eyebrow: 'مهام الأسبوع القادم',
-        title: 'صفحة مهام أسبوعية قادمة',
-        subtitle: 'عرض أسبوعي يبدأ من الغد ويتجاهل مهام اليوم الحالي عند التخطيط والمتابعة.',
-        scopeLabel: 'بداية الأسبوع',
+        eyebrow: 'جميع الطلبات',
+        title: 'جميع الطلبات',
+        subtitle: 'فلترة كاملة للطلبات حسب فترة زمنية معتمدة والمعايير التشغيلية.',
+        scopeLabel: 'من تاريخ',
       },
       monthly: {
         eyebrow: 'الطاقة والجاهزية',
@@ -347,7 +363,7 @@ const copy = {
     print: 'طباعة الصفحة',
     tabs: {
       daily: 'مهام اليوم',
-      weekly: 'الأسبوعية',
+      weekly: 'جميع الطلبات',
       monthly: 'الجاهزية',
     },
     regionsTitle: 'الفنيون',
@@ -394,6 +410,10 @@ const copy = {
       close: 'إغلاق',
       results: (shown, total) => `${shown} من أصل ${total} طلب`,
       emptySearch: 'لا توجد طلبات مطابقة لهذا البحث.',
+      pagination: 'صفحات الطلبات',
+      previous: 'السابق',
+      next: 'التالي',
+      page: (current, total) => `صفحة ${current} من ${total}`,
     },
     quickStatus: {
       placeholder: 'تغيير الحالة',
@@ -421,16 +441,22 @@ const copy = {
     contactCustomer: 'تم التواصل مع العميل',
     assignTechnician: 'إسناد لفني',
     contactPrompt: 'اكتب ملاحظة الاتصال مع العميل',
-    weeklyCommandTitle: 'Weekly Operations Planner',
-    weeklyCommandHint: 'وازن حمل الأسبوع القادم قبل بدء التنفيذ وعالج مخاطر التعيين وSLA مبكرًا.',
-    weeklyRange: 'نطاق التخطيط',
-    weeklyOpenTasks: 'المهام المفتوحة',
-    weeklyWorkload: 'أجهزة الأسبوع',
+    weeklyCommandTitle: 'ملخص نطاق الطلبات',
+    weeklyCommandHint: 'راجع حجم العمل وفجوات الإسناد ومخاطر SLA خلال الفترة المعتمدة.',
+    weeklyRange: 'الفترة المحددة',
+    weeklyOpenTasks: 'الطلبات المفتوحة',
+    weeklyWorkload: 'الأجهزة خلال الفترة',
     weeklyUnassigned: 'بحاجة إسناد',
     weeklySlaRisk: 'مخاطر SLA',
-    weeklyDayDistribution: 'توزيع الأيام',
+    weeklyDayDistribution: 'أكثر الأيام ازدحاماً',
     weeklyTechnicianLoad: 'حمل الفنيين',
-    weeklyNoTechnicianLoad: 'لا يوجد حمل معيّن للفنيين خلال هذا الأسبوع.',
+    weeklyNoTechnicianLoad: 'لا يوجد حمل مسند للفنيين خلال هذه الفترة.',
+    rangeFrom: 'من تاريخ',
+    rangeTo: 'إلى تاريخ',
+    applyRange: 'تطبيق الفترة',
+    rangeInvalid: 'حدد تاريخي بداية ونهاية صحيحين.',
+    rangeReversed: 'يجب أن يكون تاريخ النهاية مساوياً أو بعد تاريخ البداية.',
+    rangeTooLong: `اختر فترة لا تتجاوز ${MAX_ORDER_DATE_RANGE_DAYS} يوماً.`,
     readinessTitle: 'Capacity & Readiness Planner',
     readinessHint: 'استبق ضغط التنفيذ وفجوات الإسناد والجدولة قبل أن تؤثر على العمل الميداني.',
     readinessOpenTasks: 'المهام المفتوحة',
@@ -462,6 +488,15 @@ const getInitialDailyScopeValue = (searchParams) => {
   return getOperationalDate();
 };
 
+const getInitialWeeklyScope = (searchParams) => {
+  const from = searchParams?.get?.('from');
+  const to = searchParams?.get?.('to');
+  if (validateOrderDateRange(from, to).valid) {
+    return { from, to };
+  }
+  return createDefaultOrderDateRange(getOperationalDate());
+};
+
 export function InternalTaskPlanner({ mode = 'daily' }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
@@ -470,10 +505,19 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const modeCopy = t.modes[mode] || t.modes.daily;
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
   const canPrintReports = canUserPrintTaskReports(user);
+  const initialSearchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const [scopeValue, setScopeValue] = useState(() =>
-    mode === 'daily' ? getInitialDailyScopeValue(typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null) : getInitialScopeValue(mode)
+    mode === 'daily'
+      ? getInitialDailyScopeValue(initialSearchParams)
+      : mode === 'weekly'
+        ? getInitialWeeklyScope(initialSearchParams).from
+        : getInitialScopeValue(mode)
+  );
+  const [scopeEndValue, setScopeEndValue] = useState(() =>
+    mode === 'weekly' ? getInitialWeeklyScope(initialSearchParams).to : ''
   );
   const [draftScopeValue, setDraftScopeValue] = useState(scopeValue);
+  const [draftScopeEndValue, setDraftScopeEndValue] = useState(scopeEndValue);
   const [selectedTechnician, setSelectedTechnician] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [selectedTaskDate, setSelectedTaskDate] = useState('all');
@@ -489,7 +533,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const isTechnicianWorkspace = ['admin', 'operations_manager'].includes(user?.role);
   const resultsSectionRef = useRef(null);
   const loadRequestRef = useRef(0);
-  const scopeMeta = useMemo(() => getScopeMeta(mode, scopeValue), [mode, scopeValue]);
+  const scopeMeta = useMemo(() => getScopeMeta(mode, scopeValue, scopeEndValue), [mode, scopeEndValue, scopeValue]);
 
   const applyScopeValue = (nextValue) => {
     setScopeValue(nextValue);
@@ -498,9 +542,13 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
 
   useEffect(() => {
     setDraftScopeValue(scopeValue);
-  }, [scopeValue]);
+    setDraftScopeEndValue(scopeEndValue);
+  }, [scopeEndValue, scopeValue]);
 
   useEffect(() => {
+    if (mode === 'weekly') {
+      return undefined;
+    }
     const valid = mode === 'monthly' ? isMonthString(draftScopeValue) : isDateString(draftScopeValue);
     if (!valid || draftScopeValue === scopeValue) {
       return undefined;
@@ -513,6 +561,15 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   }, [draftScopeValue, mode, scopeValue]);
 
   useEffect(() => {
+    if (mode === 'weekly') {
+      const urlFrom = searchParams.get('from');
+      const urlTo = searchParams.get('to');
+      if (validateOrderDateRange(urlFrom, urlTo).valid && (urlFrom !== scopeValue || urlTo !== scopeEndValue)) {
+        setScopeValue(urlFrom);
+        setScopeEndValue(urlTo);
+      }
+      return;
+    }
     if (mode !== 'daily') {
       return;
     }
@@ -520,9 +577,22 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
     if (isDateString(urlDate) && urlDate !== scopeValue) {
       applyScopeValue(urlDate);
     }
-  }, [mode, scopeValue, searchParams]);
+  }, [mode, scopeEndValue, scopeValue, searchParams]);
 
   useEffect(() => {
+    if (mode === 'weekly') {
+      if (!validateOrderDateRange(scopeValue, scopeEndValue).valid) {
+        return;
+      }
+      if (searchParams.get('from') !== scopeValue || searchParams.get('to') !== scopeEndValue) {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('date');
+        nextParams.set('from', scopeValue);
+        nextParams.set('to', scopeEndValue);
+        setSearchParams(nextParams, { replace: true });
+      }
+      return;
+    }
     if (mode !== 'daily' || !isDateString(scopeValue)) {
       return;
     }
@@ -531,7 +601,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       nextParams.set('date', scopeValue);
       setSearchParams(nextParams, { replace: true });
     }
-  }, [mode, scopeValue, searchParams, setSearchParams]);
+  }, [mode, scopeEndValue, scopeValue, searchParams, setSearchParams]);
 
   useEffect(() => {
     setSelectedTaskDate('all');
@@ -574,7 +644,11 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       if (mode === 'daily') {
         applyScopeValue(operationalDate);
       } else if (mode === 'weekly') {
-        applyScopeValue(startOfWeekString(operationalDate));
+        const nextRange = createDefaultOrderDateRange(operationalDate);
+        setScopeValue(nextRange.from);
+        setScopeEndValue(nextRange.to);
+        setDraftScopeValue(nextRange.from);
+        setDraftScopeEndValue(nextRange.to);
       } else {
         applyScopeValue(operationalDate.slice(0, 7));
       }
@@ -713,6 +787,22 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
     });
   };
 
+  const applyDraftDateRange = () => {
+    const validation = validateOrderDateRange(draftScopeValue, draftScopeEndValue);
+    if (!validation.valid) {
+      const message =
+        validation.reason === 'reversed'
+          ? t.rangeReversed
+          : validation.reason === 'too_long'
+            ? t.rangeTooLong
+            : t.rangeInvalid;
+      toast.error(message);
+      return;
+    }
+    setScopeValue(draftScopeValue);
+    setScopeEndValue(draftScopeEndValue);
+  };
+
   const summary = useMemo(() => getFilteredSummary(boardScopedOrders, lang), [boardScopedOrders, lang]);
   const visibleSummaryBuckets = useMemo(() => summary.buckets, [summary.buckets]);
   const weeklyCommand = useMemo(() => {
@@ -721,11 +811,16 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         ['completed', 'canceled', 'cancelled', 'returned'].includes(String(status || '').trim().toLowerCase())
       );
     const activeOrders = rangeOrders.filter((order) => !isClosed(order));
-    const dayDistribution = Array.from({ length: 7 }, (_, index) => {
-      const date = shiftDateString(scopeMeta.startDate, index);
-      const count = rangeOrders.filter((order) => getOrderTaskDate(order) === date).length;
-      return { date, count };
-    });
+    const dayDistribution = Array.from(
+      rangeOrders.reduce((result, order) => {
+        const date = getOrderTaskDate(order);
+        if (date) result.set(date, (result.get(date) || 0) + 1);
+        return result;
+      }, new Map())
+    )
+      .map(([date, count]) => ({ date, count }))
+      .sort((left, right) => right.count - left.count || left.date.localeCompare(right.date))
+      .slice(0, 7);
     const technicianLoad = Array.from(
       activeOrders.reduce((result, order) => {
         const label = order.technicianName || t.unassignedTechnician;
@@ -745,7 +840,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       dayDistribution,
       technicianLoad,
     };
-  }, [rangeOrders, scopeMeta.startDate, t.unassignedTechnician]);
+  }, [rangeOrders, t.unassignedTechnician]);
   const readinessPlanner = useMemo(() => {
     const isClosed = (order) =>
       [order.status, getOrderExternalStatus(order)].some((status) =>
@@ -1117,17 +1212,54 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       ) : null}
 
       <section className="panel print-hidden">
-        <div className="planning-controls">
-          <div>
-            <label htmlFor="internal-task-scope">{modeCopy.scopeLabel}</label>
-            <input
-              id="internal-task-scope"
-              className="input"
-              type={scopeMeta.inputType}
-              value={draftScopeValue}
-              onChange={(event) => setDraftScopeValue(event.target.value)}
-            />
-          </div>
+        <div className={`planning-controls ${mode === 'weekly' ? 'planning-controls-range' : ''}`.trim()}>
+          {mode === 'weekly' ? (
+            <>
+              <div>
+                <label htmlFor="internal-task-scope-from">{t.rangeFrom}</label>
+                <input
+                  id="internal-task-scope-from"
+                  className="input"
+                  type="date"
+                  value={draftScopeValue}
+                  onChange={(event) => setDraftScopeValue(event.target.value)}
+                />
+              </div>
+              <div>
+                <label htmlFor="internal-task-scope-to">{t.rangeTo}</label>
+                <input
+                  id="internal-task-scope-to"
+                  className="input"
+                  min={draftScopeValue}
+                  type="date"
+                  value={draftScopeEndValue}
+                  onChange={(event) => setDraftScopeEndValue(event.target.value)}
+                />
+              </div>
+              <div className="planning-range-action">
+                <button
+                  className="btn-primary"
+                  disabled={loading || (draftScopeValue === scopeValue && draftScopeEndValue === scopeEndValue)}
+                  onClick={applyDraftDateRange}
+                  type="button"
+                >
+                  {t.applyRange}
+                </button>
+                <small>{lang === 'ar' ? `الحد الأقصى ${MAX_ORDER_DATE_RANGE_DAYS} يوماً` : `Maximum ${MAX_ORDER_DATE_RANGE_DAYS} days`}</small>
+              </div>
+            </>
+          ) : (
+            <div>
+              <label htmlFor="internal-task-scope">{modeCopy.scopeLabel}</label>
+              <input
+                id="internal-task-scope"
+                className="input"
+                type={scopeMeta.inputType}
+                value={draftScopeValue}
+                onChange={(event) => setDraftScopeValue(event.target.value)}
+              />
+            </div>
+          )}
           <div>
             <label htmlFor="internal-task-sort">{t.sortBy}</label>
             <select id="internal-task-sort" className="input" value={sortKey} onChange={(event) => setSortKey(event.target.value)}>
@@ -1159,12 +1291,21 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
           onFilterChange={updateBoardFilter}
           onReset={() => setBoardFilters(createOrderBoardFilters())}
           showDate={false}
-          showStatus={false}
-          showTechnician={false}
-          showArea={false}
-          showCourier={false}
-          showSla={false}
-          showReturnSla={false}
+          showAssignment
+          showPhotos
+          showPriority
+          showServiceType
+          showSource
+          statusLabel={lang === 'ar' ? 'حالة زامل' : 'Zamil status'}
+          title={
+            mode === 'daily'
+              ? lang === 'ar'
+                ? 'فلاتر مهام اليوم'
+                : 'Today task filters'
+              : lang === 'ar'
+                ? 'فلاتر الفترة'
+                : 'Period filters'
+          }
           variant="compact"
         />
 
@@ -1323,6 +1464,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
           isRTL={isRTL}
           labels={t.compactList}
           orders={filteredOrders}
+          pageSize={mode === 'weekly' ? 50 : 0}
           renderCustomerCell={(order) => (
             <div className="order-compact-cell-stack">
               <strong>{order.customerName || '—'}</strong>

@@ -13,6 +13,12 @@ const orders = [
     district: 'Olaya',
     status: 'scheduled',
     taskDate: '2026-06-22',
+    technicianId: 'tech-1',
+    technicianName: 'Ahmed Tech',
+    installationDate: '2026-06-22',
+    sourceChannel: 'zamil',
+    priority: 'urgent',
+    photos: [{ id: 'photo-1' }],
   },
   {
     id: '2',
@@ -22,6 +28,10 @@ const orders = [
     district: 'Malaz',
     status: 'in_transit',
     taskDate: '2026-06-23',
+    deliveryDate: '2026-06-23',
+    sourceChannel: 'manual',
+    priority: 'high',
+    photoCount: 2,
   },
   {
     id: '3',
@@ -31,6 +41,12 @@ const orders = [
     district: 'Al Safa',
     status: 'pending',
     taskDate: '2026-06-24',
+    technicianId: 'tech-3',
+    technicianName: 'Fahad Tech',
+    pickupDate: '2026-06-24',
+    sourceChannel: 'zamil',
+    priority: 'normal',
+    photos: [],
   },
 ];
 
@@ -67,5 +83,51 @@ describe('order board filters', () => {
 
     expect(options.cities.find((city) => city.value === 'riyadh')?.label).toBe('الرياض');
     expect(applyOrderBoardFilters(mixedCityOrders, filters).map((order) => order.id)).toEqual(['1', '2', '4']);
+  });
+
+  it('filters assigned and unassigned orders', () => {
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), assignment: 'assigned' }).map((order) => order.id)
+    ).toEqual(['1', '3']);
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), assignment: 'unassigned' }).map((order) => order.id)
+    ).toEqual(['2']);
+  });
+
+  it('uses the canonical service type for installation, delivery, and pickup filters', () => {
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), serviceType: 'installation' }).map((order) => order.id)
+    ).toEqual(['1']);
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), serviceType: 'delivery' }).map((order) => order.id)
+    ).toEqual(['2']);
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), serviceType: 'pickup' }).map((order) => order.id)
+    ).toEqual(['3']);
+  });
+
+  it('filters by source and normalized priority', () => {
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), source: 'zamil' }).map((order) => order.id)
+    ).toEqual(['1', '3']);
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), priority: 'urgent' }).map((order) => order.id)
+    ).toEqual(['1']);
+  });
+
+  it('filters orders with and without proof photos', () => {
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), photos: 'with' }).map((order) => order.id)
+    ).toEqual(['1', '2']);
+    expect(
+      applyOrderBoardFilters(orders, { ...createOrderBoardFilters(), photos: 'without' }).map((order) => order.id)
+    ).toEqual(['3']);
+  });
+
+  it('uses readable technician names and exposes order sources as filter options', () => {
+    const options = buildOrderFilterOptions(orders, createOrderBoardFilters());
+
+    expect(options.technicians).toEqual(['Ahmed Tech', 'Fahad Tech']);
+    expect(options.sources).toEqual(['manual', 'zamil']);
   });
 });

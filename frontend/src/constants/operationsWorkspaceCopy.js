@@ -407,7 +407,7 @@ const copy = {
     returnRequestStatus: 'Return request',
     quickLinksTitle: 'Quick links',
     quickLinksHint: 'Shortcuts to detailed planning pages.',
-    weeklyLink: 'Weekly',
+    weeklyLink: 'All orders',
   },
   ar: {
     eyebrow: 'مدير العمليات',
@@ -817,7 +817,7 @@ const copy = {
     returnRequestStatus: 'طلب استرجاع',
     quickLinksTitle: 'أوامر سريعة',
     quickLinksHint: 'اختصارات لصفحات المهام المفصلة والتخطيط.',
-    weeklyLink: 'الأسبوع',
+    weeklyLink: 'جميع الطلبات',
   },
 };
 

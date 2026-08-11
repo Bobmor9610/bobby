@@ -12,6 +12,7 @@ import {
 } from 'react-icons/fi';
 
 import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
+import OperationsGlobalSearch from '../components/operations/OperationsGlobalSearch';
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
 import MonitoringReportPanel from '../components/operations/Monitoring/MonitoringReportPanel';
@@ -31,6 +32,7 @@ import useOperationsMonitoringReport from '../hooks/useOperationsMonitoringRepor
 import useOperationsNavigation from '../hooks/useOperationsNavigation';
 import useOperationsOverview from '../hooks/useOperationsOverview';
 import useOperationsPlanning from '../hooks/useOperationsPlanning';
+import useOperationsGlobalSearch from '../hooks/useOperationsGlobalSearch';
 import useOperationsSummaryActions from '../hooks/useOperationsSummaryActions';
 import useOperationsTeams from '../hooks/useOperationsTeams';
 import useOperationsWorkspaceData from '../hooks/useOperationsWorkspaceData';
@@ -63,7 +65,6 @@ import {
   getOperationsOrderReference,
   suggestTechniciansForOrder,
 } from '../utils/operations/workspace';
-import { canRunOrderLookup, rankOrderLookupResults } from '../utils/orderLookup';
 import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
@@ -105,12 +106,7 @@ export default function OperationsManagerWorkspace() {
   const [announcementForm, setAnnouncementForm] = useState({ title: '', message: '' });
   const [pendingAssignment, setPendingAssignment] = useState(null);
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
-  const [selectedWorkbenchOrderId, setSelectedWorkbenchOrderId] = useState('');
-  const [lookupQuery, setLookupQuery] = useState('');
-  const [lookupResults, setLookupResults] = useState([]);
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupSearched, setLookupSearched] = useState(false);
-  const [lookupMessage, setLookupMessage] = useState('');
+  const [selectedWorkbenchOrder, setSelectedWorkbenchOrder] = useState(null);
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
   const ordersPageSize = isCompactViewport ? 80 : 140;
@@ -285,16 +281,15 @@ export default function OperationsManagerWorkspace() {
     [todayOrders, tomorrowOrders]
   );
   const todayUnassignedCount = useMemo(() => todayOrders.filter((order) => !order.technicianId).length, [todayOrders]);
-  const selectedWorkbenchOrder = useMemo(
-    () => orders.find((order) => String(order.id) === String(selectedWorkbenchOrderId)) || null,
-    [orders, selectedWorkbenchOrderId]
-  );
   const replaceOrder = useCallback((updatedOrder) => {
     if (!updatedOrder?.id) return;
     setDashboard((current) => current ? {
       ...current,
       orders: (current.orders || []).map((order) => String(order.id) === String(updatedOrder.id) ? updatedOrder : order),
     } : current);
+    setSelectedWorkbenchOrder((current) =>
+      current && String(current.id) === String(updatedOrder.id) ? updatedOrder : current
+    );
   }, [setDashboard]);
   const executeAssignOrder = useCallback(async (orderId, technicianId, options = {}) => {
     const order = orders.find((item) => String(item.id) === String(orderId));
@@ -453,7 +448,7 @@ export default function OperationsManagerWorkspace() {
       const data = await coreRepository.orders.updateReturnPhase(orderId, returnPhase, reason);
       replaceOrder(data?.order);
       if (returnPhase !== 'open') {
-        setSelectedWorkbenchOrderId('');
+        setSelectedWorkbenchOrder(null);
       }
       toast.success(t.statusSaved);
     } catch (error) {
@@ -528,6 +523,8 @@ export default function OperationsManagerWorkspace() {
     setBoardFilters,
     tomorrowDate,
   });
+  const globalSearch = useOperationsGlobalSearch();
+
   const { summaryCards, pulseCards } = useOperationsOverview({
     todayOrders,
     todayRemainingOrders,
@@ -545,55 +542,8 @@ export default function OperationsManagerWorkspace() {
 
   const handleWorkbenchOpenOrder = useCallback((order) => {
     if (!order?.id) return;
-    setSelectedWorkbenchOrderId(String(order.id));
+    setSelectedWorkbenchOrder(order);
   }, []);
-
-  const handleLookupSelect = useCallback((order) => {
-    if (!order?.id) return;
-    setDashboard((current) => {
-      const currentOrders = current?.orders || [];
-      const ordersById = new Map(currentOrders.map((item) => [String(item.id), item]));
-      ordersById.set(String(order.id), order);
-      return { ...(current || {}), orders: Array.from(ordersById.values()) };
-    });
-    setSelectedWorkbenchOrderId(String(order.id));
-    setLookupResults([]);
-    setLookupSearched(false);
-  }, [setDashboard]);
-
-  const handleOrderLookup = useCallback(async (event) => {
-    event.preventDefault();
-    const query = lookupQuery.trim();
-    setLookupMessage('');
-    if (!canRunOrderLookup(query)) {
-      setLookupResults([]);
-      setLookupSearched(false);
-      setLookupMessage(t.orderLookupMinChars);
-      return;
-    }
-    try {
-      setLookupLoading(true);
-      setLookupSearched(false);
-      const response = await coreRepository.orders.list({
-        search: query,
-        page: 1,
-        pageSize: 20,
-        includeTotal: false,
-        sortBy: 'updatedAt',
-        sortDir: 'desc',
-      });
-      const results = rankOrderLookupResults(response.orders || [], query).slice(0, 20);
-      setLookupResults(results);
-      setLookupSearched(true);
-      if (results.length === 1) handleLookupSelect(results[0]);
-    } catch (error) {
-      setLookupResults([]);
-      setLookupSearched(false);
-      setLookupMessage(error?.response?.data?.message || error.message || t.orderLookupError);
-    } finally {
-      setLookupLoading(false);
-    }
-  }, [handleLookupSelect, lookupQuery, t.orderLookupError, t.orderLookupMinChars]);
 
   if (loading) {
     return (
@@ -607,6 +557,20 @@ export default function OperationsManagerWorkspace() {
 
   return (
     <section className={`page-shell operations-manager-shell ops-view-${workspaceView}`} dir={isRTL ? 'rtl' : 'ltr'}>
+      <OperationsGlobalSearch
+        error={globalSearch.error}
+        hasSearched={globalSearch.hasSearched}
+        lang={lang}
+        loading={globalSearch.loading}
+        onClear={globalSearch.clearSearch}
+        onOpenOrder={handleWorkbenchOpenOrder}
+        onPageChange={globalSearch.runSearch}
+        onQueryChange={globalSearch.setQuery}
+        onSubmit={globalSearch.handleSubmit}
+        query={globalSearch.query}
+        result={globalSearch.result}
+      />
+
       {isDashboardView ? (
         <>
           <section className="ops-manager-command" id="operations-overview" ref={(node) => registerSectionNode('operations-overview', node)}>
@@ -622,21 +586,7 @@ export default function OperationsManagerWorkspace() {
               formatLastUpdatedAt={formatLastUpdatedAt}
               canPrintReports={canPrintReports}
               printingFormat={printingFormat}
-              lookup={{
-                loading: lookupLoading,
-                message: lookupMessage,
-                onQueryChange: (value) => {
-                  setLookupQuery(value);
-                  setLookupMessage('');
-                  setLookupResults([]);
-                  setLookupSearched(false);
-                },
-                onSelect: handleLookupSelect,
-                onSubmit: handleOrderLookup,
-                query: lookupQuery,
-                results: lookupResults,
-                searched: lookupSearched,
-              }}
+
               handleDailyMonitoringExport={handleDailyMonitoringExport}
               handleRefresh={handleRefresh}
             />
@@ -1045,7 +995,7 @@ export default function OperationsManagerWorkspace() {
       <OperationsOrderDrawer
         isRTL={isRTL}
         lang={lang}
-        onClose={() => setSelectedWorkbenchOrderId('')}
+        onClose={() => setSelectedWorkbenchOrder(null)}
         onReturnPhaseChange={handleReturnPhaseChange}
         order={selectedWorkbenchOrder}
         updating={Boolean(updatingOrderId && String(updatingOrderId) === String(selectedWorkbenchOrder?.id || ''))}

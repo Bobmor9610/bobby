@@ -1,4 +1,8 @@
-import { buildDailyMonitoringReportPayload } from './dailyMonitoringReport';
+import {
+  buildDailyMonitoringReportPayload,
+  buildMonitoringDetailedOrderHeader,
+  buildMonitoringDetailedOrderRow,
+} from './dailyMonitoringReport';
 
 describe('buildDailyMonitoringReportPayload', () => {
   it('builds an exportable empty report instead of failing when the day has no tasks', () => {
@@ -33,5 +37,22 @@ describe('buildDailyMonitoringReportPayload', () => {
 
     expect(payload.technicianRows).toHaveLength(1);
     expect(payload.technicianRows[0].technicianName).toBe('Team Riyadh');
+  });
+
+  it('exports the canonical service type separately in monitoring rows', () => {
+    const order = {
+      installationDate: '2026-08-11',
+      externalStatus: 'Delivered',
+      workType: 'Delivery',
+      deliveryType: 'standard',
+      serviceSummary: '2x Split AC',
+    };
+    const header = buildMonitoringDetailedOrderHeader('ar');
+    const row = buildMonitoringDetailedOrderRow(order, 'ar');
+
+    expect(row).toHaveLength(header.length);
+    expect(row[header.indexOf('نوع الخدمة')]).toBe('تركيب');
+    expect(row[header.indexOf('نوع التوصيل')]).toBe('standard');
+    expect(row[header.indexOf('ملخص الخدمة')]).toBe('2x Split AC');
   });
 });

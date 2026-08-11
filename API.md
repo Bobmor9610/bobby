@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-04
+Last reviewed: 2026-08-11
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -76,6 +76,11 @@ Successful authentication returns the active user and assigned workspace roles. 
 - Technician export audit: `POST /api/operations/orders/:id/exports`
 
 The export-audit endpoint accepts `format` (`pdf` or `excel`), the active `tabKey`, and the one-based `tabPosition`. It is available only to the assigned technician or that technician's regional manager. The position is a snapshot of the selected view at export time; SO/WO remains the permanent order identity. A successful response returns the updated export summary for the order.
+
+`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
+`technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
+references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
+order history into memory.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 

@@ -6,7 +6,6 @@ import {
   FiDownload,
   FiRefreshCw,
 } from 'react-icons/fi';
-import OperationsOrderLookup from './OperationsOrderLookup';
 
 export default function OperationsHeader({
   t,
@@ -20,7 +19,6 @@ export default function OperationsHeader({
   formatLastUpdatedAt,
   canPrintReports,
   printingFormat,
-  lookup,
   handleDailyMonitoringExport,
   handleRefresh,
 }) {
@@ -35,17 +33,6 @@ export default function OperationsHeader({
           <span><FiCalendar aria-hidden="true" /> {operationalDate}</span>
           <span>{user?.email}</span>
         </div>
-        <OperationsOrderLookup
-          labels={{
-            action: t.quickOrderSearch,
-            loading: t.orderLookupLoading,
-            minChars: t.orderLookupMinChars,
-            noResults: t.orderLookupEmpty,
-            placeholder: t.quickOrderSearchPlaceholder,
-            title: t.quickOrderSearch,
-          }}
-          {...lookup}
-        />
       </div>
       <div className="ops-manager-command-actions">
         <div className={`ops-sync-state status-${syncStatus}`}>

@@ -19,6 +19,7 @@ import {
   getOrderAreaName,
   getOrderTechShortName,
   getOrderReturnPhase,
+  getOrderServiceTypeLabel,
   getOrderWithinSLA,
   isOrderOpenReturn,
   orderMatchesDailyTaskDate,
@@ -172,7 +173,7 @@ const getTechnicianStatusFlag = (row, t) => {
   return t.healthy;
 };
 
-const buildDetailedOrderHeader = (lang = 'ar') =>
+export const buildMonitoringDetailedOrderHeader = (lang = 'ar') =>
   lang === 'ar'
     ? [
         'المرجع',
@@ -189,6 +190,7 @@ const buildDetailedOrderHeader = (lang = 'ar') =>
         'العنوان',
         'عدد الأجهزة',
         'تفاصيل الأجهزة',
+        'نوع الخدمة',
         'نوع التوصيل',
         'تاريخ التوصيل',
         'تاريخ الاستلام',
@@ -224,6 +226,7 @@ const buildDetailedOrderHeader = (lang = 'ar') =>
         'Address',
         'Device Count',
         'Device Details',
+        'Service Type',
         'Delivery Type',
         'Delivery Date',
         'Pickup Date',
@@ -245,7 +248,7 @@ const buildDetailedOrderHeader = (lang = 'ar') =>
         'Notes',
       ];
 
-const buildDetailedOrderRow = (order = {}, lang = 'ar') => [
+export const buildMonitoringDetailedOrderRow = (order = {}, lang = 'ar') => [
   getOrderPrimaryReference(order),
   getOrderSoId(order) || '—',
   getOrderWoId(order) || '—',
@@ -260,6 +263,7 @@ const buildDetailedOrderRow = (order = {}, lang = 'ar') => [
   order.addressText || order.address || '—',
   getOrderDeviceCount(order),
   getOrderDeviceLines(order, lang).join(' • ') || '—',
+  getOrderServiceTypeLabel(order, lang),
   order.deliveryType || 'none',
   getOrderDeliveryDate(order) || '—',
   getOrderPickupDate(order) || '—',
@@ -277,7 +281,7 @@ const buildDetailedOrderRow = (order = {}, lang = 'ar') => [
   getOrderExceedSLA(order) || '—',
   getOrderReturnPhase(order) || '—',
   formatOrderReturnSlaLabel(order, lang) || '—',
-  order.serviceSummary || order.workType || '—',
+  order.serviceSummary || '—',
   order.notes || '—',
 ];
 
@@ -448,10 +452,10 @@ const exportMonitoringExcel = async (payload, lang) => {
   sheets.push(makeExcelSheet(
     t.sheetOrders,
     [
-      buildDetailedOrderHeader(lang),
-      ...payload.dayOrders.map((order) => buildDetailedOrderRow(order, lang)),
+      buildMonitoringDetailedOrderHeader(lang),
+      ...payload.dayOrders.map((order) => buildMonitoringDetailedOrderRow(order, lang)),
     ],
-    [20, 18, 18, 22, 16, 16, 20, 16, 18, 14, 14, 34, 12, 34, 16, 16, 16, 16, 22, 22, 20, 18, 16, 16, 16, 18, 18, 12, 12, 18, 18, 34, 44]
+    [20, 18, 18, 22, 16, 16, 20, 16, 18, 14, 14, 34, 12, 34, 16, 16, 16, 16, 16, 22, 22, 20, 18, 16, 16, 16, 18, 18, 12, 12, 18, 18, 34, 44]
   ));
 
   await writeExcelFile(sheets).toFile(`daily-monitoring-${payload.fileDate}.xlsx`);
@@ -584,18 +588,19 @@ const exportMonitoringPdf = async (payload, lang) => {
               ].filter((value, index, values) => value && value !== '—' && values.indexOf(value) === index).join(' / ') || '—'
             )}</td>
             <td>${escapeHtml(order.technicianName || t.unassigned)}</td>
+            <td>${escapeHtml(getOrderServiceTypeLabel(order, lang))}</td>
             <td>${escapeHtml(
               [
                 getOrderExternalStatus(order) ? `${lang === 'ar' ? 'خارجي' : 'External'}: ${getOrderExternalStatus(order)}` : '',
                 getOrderReturnPhase(order) ? `${lang === 'ar' ? 'استرجاع' : 'Return'}: ${getOrderReturnPhase(order)} ${formatOrderReturnSlaLabel(order, lang) || ''}` : '',
-                order.serviceSummary || order.workType || '',
+                order.serviceSummary || '',
                 order.notes || '',
               ].filter(Boolean).join(' | ') || '—'
             )}</td>
           </tr>
         `)
         .join('')
-    : `<tr><td colspan="10">${escapeHtml(t.noOrders)}</td></tr>`;
+    : `<tr><td colspan="11">${escapeHtml(t.noOrders)}</td></tr>`;
 
   const wrapper = createPdfExportRoot({
     direction: lang === 'ar' ? 'rtl' : 'ltr',
@@ -671,6 +676,7 @@ const exportMonitoringPdf = async (payload, lang) => {
             <th>${escapeHtml(t.devices)}</th>
             <th>${escapeHtml(lang === 'ar' ? 'المواعيد' : 'Slots')}</th>
             <th>${escapeHtml(t.technician)}</th>
+            <th>${escapeHtml(lang === 'ar' ? 'نوع الخدمة' : 'Service type')}</th>
             <th>${escapeHtml(lang === 'ar' ? 'تفاصيل وملاحظات' : 'Details and notes')}</th>
           </tr>
         </thead>
