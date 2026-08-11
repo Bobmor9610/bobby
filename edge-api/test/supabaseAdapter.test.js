@@ -424,7 +424,9 @@ describe("Supabase adapter", () => {
         }
         assert.equal(url.searchParams.get("limit"), "201");
         assert.equal(url.searchParams.get("offset"), "0");
-        assert.match(url.searchParams.get("or") || "", /scheduled_date\.gte\.2026-07-11/);
+        const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
+        assert.match(booleanFilters, /scheduled_date\.gte\.2026-07-11/);
+        assert.match(booleanFilters, /city\.ilike\."Riyadh"/);
         assert.equal(init.headers?.Prefer, undefined);
         if (url.searchParams.get("scheduled_date") === "is.null") {
           return new Response(JSON.stringify([]), {
@@ -963,12 +965,50 @@ describe("Supabase adapter", () => {
     assert.equal(serviceOrderRequests.length, 1);
     const url = serviceOrderRequests[0];
     assert.equal(url.searchParams.get("technician_id"), "is.null");
-    assert.match(url.searchParams.get("city") || "", /^in\.\(/);
     const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
+    assert.equal(url.searchParams.get("city"), null);
+    assert.match(booleanFilters, /city\.ilike\."Dammam"/);
+    assert.match(booleanFilters, /city\.ilike\."Khobar"/);
     assert.match(booleanFilters, /request_number\.ilike\."SO-42\*"/);
     assert.match(booleanFilters, /scheduled_date\.gte\.2026-08-09/);
     assert.match(booleanFilters, /status\.in\.\(delayed,suspended\)/);
     assert.match(booleanFilters, /customer_name\.gt/);
+  });
+
+  it("matches Buraydah city aliases without case-sensitive data loss", async () => {
+    const serviceOrderRequests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        serviceOrderRequests.push(url);
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: { city: "buraidah", cityValues: ["بريدة", "Buraydah", "buraydah"] },
+      sort: { by: "scheduledDate", direction: "asc" },
+      pagination: { pageSize: 40, offset: 0 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+
+    assert.equal(serviceOrderRequests.length, 1);
+    const booleanFilters = `${serviceOrderRequests[0].searchParams.get("or") || ""} ${serviceOrderRequests[0].searchParams.get("and") || ""}`;
+    assert.match(booleanFilters, /city\.ilike\."Buraydah"/);
+    assert.match(booleanFilters, /city\.ilike\."buraydah"/);
+    assert.doesNotMatch(booleanFilters, /technician_id/);
   });
 
   it("applies the bounded filters in the compatibility fallback", async () => {

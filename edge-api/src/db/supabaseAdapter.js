@@ -1037,10 +1037,14 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
         ? uniqueStringValues(filters.cityValues)
         : getSupabaseCityFilterValues(filters.city);
-      if (cityValues.length > 1) {
-        params.city = `in.(${cityValues.map(formatPostgrestInValue).join(",")})`;
-      } else if (cityValues.length === 1) {
-        params.city = `eq.${cityValues[0]}`;
+      if (cityValues.length) {
+        // Imported city names are not consistently cased (for example
+        // Buraydah/buraydah and Medina/medina). PostgREST `eq`/`in` is
+        // case-sensitive, so match the bounded alias set with exact `ilike`
+        // expressions instead of silently dropping valid orders.
+        booleanExpressions.push(`or(${cityValues
+          .map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`)
+          .join(",")})`);
       }
     }
     if (filters.source) {
@@ -2236,7 +2240,7 @@ const SUPABASE_CITY_OPTIONS = [
   { key: "sabya", ar: "صبيا", en: "Sabya", aliases: ["sabya", "صبيا"] },
   { key: "bisha", ar: "بيشة", en: "Bisha", aliases: ["bisha", "بيشة"] },
   { key: "al_baha", ar: "الباحة", en: "Al Baha", aliases: ["baha", "al baha", "al_baha", "الباحة"] },
-  { key: "buraidah", ar: "بريدة", en: "Buraidah", aliases: ["bur", "br", "buraidah", "buraida", "buraydah", "بريدة"] },
+  { key: "buraidah", ar: "بريدة", en: "Buraydah", aliases: ["bur", "br", "buraidah", "buraida", "buraydah", "بريدة"] },
   { key: "unaizah", ar: "عنيزة", en: "Unaizah", aliases: ["unaizah", "unaiza", "عنيزة"] },
   { key: "qassim", ar: "القصيم", en: "Qassim", aliases: ["qas", "qassim", "القصيم"] },
   { key: "hail", ar: "حائل", en: "Hail", aliases: ["hail", "حائل"] },
