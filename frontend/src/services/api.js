@@ -11,9 +11,8 @@ import { createLocalStateStore } from './localStateStore';
 import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
 import { createRemoteSettingsApi } from './settingsApi';
-import { buildTechnicianWorkspaceRequestParams } from '../utils/technicianWorkspaceRequest';
+import { dispatchOperationsUpdate } from '../utils/operations/events';
 
-const OPERATIONS_REFRESH_EVENT_KEY = 'tarkeeb-pro-operations-refresh-event';
 const SESSION_STORAGE_KEYS = new Set(['authToken', 'authUser']);
 
 const getBrowserStorage = (key) => (SESSION_STORAGE_KEYS.has(key) ? window.sessionStorage : window.localStorage);
@@ -58,28 +57,8 @@ const removeStorage = (key) => {
   }
 };
 
-const broadcastOperationsRefresh = (reason = 'operations-updated') => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  const payload = {
-    reason,
-    at: new Date().toISOString(),
-  };
-
-  try {
-    window.dispatchEvent(new CustomEvent('operations-updated', { detail: payload }));
-  } catch {
-    window.dispatchEvent(new CustomEvent('operations-updated'));
-  }
-
-  try {
-    window.localStorage.setItem(OPERATIONS_REFRESH_EVENT_KEY, JSON.stringify(payload));
-  } catch {
-    return;
-  }
-};
+const broadcastOperationsRefresh = (reason = 'operations-updated', options = {}) =>
+  dispatchOperationsUpdate(reason, options);
 
 const safeJson = (value, fallback) => {
   try {
@@ -586,8 +565,10 @@ const postMultipartForm = async (url, formData) => {
   };
 };
 
-const isExcelPreviewGatewayError = (error) => {
-  const status = Number(error?.response?.status || 0);
+export const getErrorStatus = (error) => Number(error?.response?.status ?? 0);
+
+export const isExcelPreviewGatewayError = (error) => {
+  const status = getErrorStatus(error);
   const message = String(error?.response?.data?.message || error?.message || '').toLowerCase();
   const code = String(error?.response?.data?.code || '').toLowerCase();
   return (
@@ -638,7 +619,7 @@ const wait = (delayMs = 0) =>
     window.setTimeout(resolve, Math.max(0, Number(delayMs) || 0));
   });
 
-const isTransientImportError = (error) => [502, 503, 504].includes(Number(error?.response?.status || 0));
+const isTransientImportError = (error) => [502, 503, 504].includes(getErrorStatus(error));
 
 const buildImportProgressPayload = ({ job, jobId, chunkSize, totalChunks, fallbackTotalRows }) => ({
   currentChunk: Math.min(totalChunks, Math.ceil((Number(job?.processedRows) || 0) / chunkSize) || 1),
@@ -937,6 +918,34 @@ export const auditService = {
 };
 
 export const operationsService = {
+  getAnalytics: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getAnalytics(params, config),
+      async () => ({ data: {} })
+    ),
+  getReferenceData: (config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getReferenceData(config),
+      async () => ({ data: { technicians: [], areas: [], updatedAt: null } })
+    ),
+  getOrderById: (orderId, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.getOrderById(orderId, config);
+        return { data: { ...response.data, order: response.data?.order ? mapRemoteOrder(response.data.order) : null } };
+      },
+      async () => ({ data: { order: null } })
+    ),
+  listTaskPage: (params = {}, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.listTaskPage(params, config);
+        const orders = (Array.isArray(response.data?.orders) ? response.data.orders : Array.isArray(response.data?.items) ? response.data.items : [])
+          .map(mapRemoteOrder);
+        return { data: { ...response.data, orders, items: orders } };
+      },
+      () => localOperationsService.getOrders(params)
+    ),
   getDashboard: (params = {}) =>
     withFallback(
       async () => {
@@ -954,6 +963,13 @@ export const operationsService = {
         };
       },
       () => localOperationsService.getDashboard(params)
+    ),
+  getDailyReport: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getDailyReport(params, config),
+      async () => {
+        throw new Error('Daily operations reports require the remote operations service');
+      }
     ),
   listEndOfDaySnapshots: (params = {}) =>
     withFallback(
@@ -1242,7 +1258,8 @@ export const operationsService = {
       if (isExcelPreviewGatewayError(error)) {
         return buildLocalExcelPreview(file);
       }
-      if (!backendApiClient || (error?.response?.status && error.response.status < 500 && error.response.status !== 404)) {
+      const status = getErrorStatus(error);
+      if (!backendApiClient || (status && status < 500 && status !== 404)) {
         throw error;
       }
       try {
@@ -1321,13 +1338,15 @@ export const operationsService = {
       },
       () => localOperationsService.quickUpdateOrderStatus(orderId, status)
     ),
-  getTechnicianOrders: (technicianId, params = {}) =>
+  getTechnicianOrders: (technicianId) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.getTechnicianOrders(
-          technicianId,
-          buildTechnicianWorkspaceRequestParams(params)
-        );
+        const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
+          completedLimit: 50,
+          includeCompleted: true,
+          pageSize: 100,
+          status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
+        });
         const ordersById = new Map();
         [...(response.data?.orders || []), ...(response.data?.completedOrders || [])]
           .map(mapRemoteOrder)
@@ -1354,8 +1373,10 @@ export const operationsService = {
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.updateTechnicianStatus(orderId, { status, ...extra });
-        window.dispatchEvent(new CustomEvent('operations-updated'));
+        const combined = typeof status === 'object' && status !== null ? { ...status, ...extra } : { status, ...extra };
+        const { eventOriginToken, ...payload } = combined;
+        const response = await remoteOperationsService.updateTechnicianStatus(orderId, payload);
+        broadcastOperationsRefresh('technician-status-updated', { originToken: eventOriginToken });
         return {
           ...response,
           data: {
@@ -1638,6 +1659,14 @@ export const kumeeltechAppControlService = {
   updateControl: (payload) => remoteSettingsService.updateKumeeltechAppControl(payload),
   listDevices: (params = {}) => remoteSettingsService.listKumeeltechDevices(params),
   updateDevice: (deviceId, payload) => remoteSettingsService.updateKumeeltechDevice(deviceId, payload),
+};
+
+export const tarkibProAppControlService = {
+  get: () => remoteSettingsService.getTarkibProAppControl(),
+  updateControl: (payload) => remoteSettingsService.updateTarkibProAppControl(payload),
+  listDevices: (params = {}) => remoteSettingsService.listTarkibProDevices(params),
+  updateDevice: (deviceId, payload) => remoteSettingsService.updateTarkibProDevice(deviceId, payload),
+  listLogs: (params = {}) => remoteSettingsService.listTarkibProLogs(params),
 };
 
 export default apiClient;

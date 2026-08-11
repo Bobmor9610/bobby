@@ -6,14 +6,15 @@ import { defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils
 import { doesTechnicianCoverCity } from '../utils/technicianCoverage';
 import { addDaysToDateString, compareTasksForMobile, wait } from '../utils/operations/workspace';
 
-export default function useAssignmentReview({ assignmentReviewQueue, handleAssignOrder, lang, operationalDate, setRateLimitedFor, t, technicians, todayOrders, tomorrowOrders }) {
+export default function useAssignmentReview({ assignmentReviewQueue, enabled = true, handleAssignOrder, lang, operationalDate, setRateLimitedFor, t, technicians, todayOrders, tomorrowOrders }) {
   const [showAllAssignmentReview, setShowAllAssignmentReview] = useState(false);
   const [rematchingReviewCodes, setRematchingReviewCodes] = useState(false);
+  const [rematchAfterOrderId, setRematchAfterOrderId] = useState(0);
   const [previewingAutoAssignment, setPreviewingAutoAssignment] = useState(false);
   const [runningAutoAssignment, setRunningAutoAssignment] = useState(false);
   const [autoAssignmentPreview, setAutoAssignmentPreview] = useState(null);
   const [assignmentSettings, setAssignmentSettings] = useState(defaultAssignmentSettings);
-  const [assignmentSettingsLoading, setAssignmentSettingsLoading] = useState(true);
+  const [assignmentSettingsLoading, setAssignmentSettingsLoading] = useState(enabled);
 
   const refreshAssignmentSettings = useCallback(async () => {
     setAssignmentSettingsLoading(true);
@@ -28,8 +29,16 @@ export default function useAssignmentReview({ assignmentReviewQueue, handleAssig
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      setAssignmentSettingsLoading(false);
+      return undefined;
+    }
     refreshAssignmentSettings().catch(() => undefined);
-  }, [refreshAssignmentSettings]);
+    return undefined;
+  }, [enabled, refreshAssignmentSettings]);
+  useEffect(() => {
+    setRematchAfterOrderId(0);
+  }, [operationalDate]);
   const assignmentReviewReasonLabels = useMemo(() => ({
     cancelled_auto_assign: t.assignmentReviewReasonCancelled,
     unknown_technician_code: t.assignmentReviewReasonUnknownCode,
@@ -74,7 +83,11 @@ export default function useAssignmentReview({ assignmentReviewQueue, handleAssig
   const handleRematchReviewCodes = async () => {
     try {
       setRematchingReviewCodes(true);
-      const payload = { dateFrom: operationalDate, dateTo: addDaysToDateString(operationalDate, 6) };
+      const payload = {
+        dateFrom: operationalDate,
+        dateTo: addDaysToDateString(operationalDate, 6),
+        ...(rematchAfterOrderId > 0 ? { afterOrderId: rematchAfterOrderId } : {}),
+      };
       let rematchData;
       try { rematchData = await coreRepository.operations.rematchExcelCodes(payload); }
       catch (error) {
@@ -86,8 +99,11 @@ export default function useAssignmentReview({ assignmentReviewQueue, handleAssig
       }
       const assigned = Number(rematchData?.assignedCount || 0);
       const review = Number(rematchData?.reviewCount || 0);
+      const hasMore = rematchData?.hasMoreCandidates === true && Number(rematchData?.nextAfterOrderId || 0) > 0;
+      setRematchAfterOrderId(hasMore ? Number(rematchData.nextAfterOrderId) : 0);
       if (assigned > 0) toast.success(lang === 'ar' ? `تم قبول ${assigned} مطابقة من الإكسل${review ? `، و${review} ما زالت تحتاج مراجعة.` : '.'}` : `Accepted ${assigned} Excel match${assigned === 1 ? '' : 'es'}${review ? `; ${review} still need review.` : '.'}`);
       else if (review > 0) toast(lang === 'ar' ? `لم يتم قبول مطابقات جديدة؛ ${review} طلب ما زالت تحتاج مراجعة.` : `No new Excel matches were accepted; ${review} order${review === 1 ? '' : 's'} still need review.`, { icon: 'ℹ️' });
+      else if (hasMore) toast(lang === 'ar' ? 'تمت معالجة دفعة، اضغط الزر مرة أخرى لمتابعة بقية الطلبات.' : 'This batch is complete; press the button again to continue.', { icon: 'ℹ️' });
       else toast.success(lang === 'ar' ? 'لا توجد مطابقات جديدة للقبول من الإكسل.' : 'No new Excel matches were available to accept.');
       setRateLimitedFor(8000);
       window.setTimeout(() => window.dispatchEvent(new CustomEvent('operations-updated')), 8000);

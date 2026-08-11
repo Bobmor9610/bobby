@@ -9,6 +9,7 @@ let webPushConfigCacheKey = "";
 export function createNotificationService(deps = {}) {
   const { json, readJson, readActiveUser, requireAdmin, getWorkspacePathForRole, getDatabase } = deps;
   const fcmSender = deps.fcmSender || createFcmSender(deps.fcmSenderDeps);
+  const webpushImpl = deps.webpushImpl || webpush;
 
   function getWebPushConfig(env = {}) {
     const publicKey = String(env.WEB_PUSH_PUBLIC_KEY || DEFAULT_VAPID_PUBLIC_KEY || "").trim();
@@ -32,7 +33,7 @@ export function createNotificationService(deps = {}) {
 
     const cacheKey = `${config.publicKey}:${config.privateKey}:${config.contactEmail}`;
     if (webPushConfigCacheKey !== cacheKey) {
-      webpush.setVapidDetails(config.contactEmail, config.publicKey, config.privateKey);
+      webpushImpl.setVapidDetails(config.contactEmail, config.publicKey, config.privateKey);
       webPushConfigCacheKey = cacheKey;
     }
 
@@ -103,7 +104,7 @@ export function createNotificationService(deps = {}) {
     await Promise.allSettled(
       (results || []).map(async (subscription) => {
         try {
-          return await webpush.sendNotification(
+          return await webpushImpl.sendNotification(
             {
               endpoint: subscription.endpoint,
               keys: {
@@ -126,15 +127,17 @@ export function createNotificationService(deps = {}) {
   }
 
   async function sendPushToUser(env, userId, payload = {}) {
-    if (!userId) return;
-    await Promise.allSettled([
+    if (!userId) return aggregateDeliveryChannels(emptyChannelSummary(), emptyChannelSummary());
+    const [webPush, fcm] = await Promise.all([
       sendWebPushToUser(env, userId, payload),
       sendFcmToUser(env, userId, payload),
     ]);
+    return aggregateDeliveryChannels(webPush, fcm);
   }
 
   async function sendWebPushToUser(env, userId, payload = {}) {
-    if (!ensureWebPushConfigured(env)) return;
+    const configured = Boolean(ensureWebPushConfigured(env));
+    if (!env?.DB || typeof env.DB.prepare !== "function") return emptyChannelSummary();
 
     const { results } = await env.DB.prepare(
       `SELECT s.id, s.endpoint, s.p256dh, s.auth, u.role
@@ -145,7 +148,11 @@ export function createNotificationService(deps = {}) {
       .bind(Number(userId))
       .all();
 
-    if (!results?.length) return;
+    if (!results?.length) return emptyChannelSummary();
+
+    if (!configured) {
+      return summarizeRecipientStatuses(results.map(() => "not_configured"));
+    }
 
     const role = String(payload.role || results[0]?.role || "").trim();
     const targetUrl =
@@ -161,10 +168,10 @@ export function createNotificationService(deps = {}) {
       silent: false,
     });
 
-    await Promise.allSettled(
+    const statuses = await Promise.all(
       results.map(async (subscription) => {
         try {
-          await webpush.sendNotification(
+          await webpushImpl.sendNotification(
             {
               endpoint: subscription.endpoint,
               keys: {
@@ -174,13 +181,20 @@ export function createNotificationService(deps = {}) {
             },
             message
           );
+          return "sent";
         } catch (error) {
           if ([404, 410].includes(Number(error?.statusCode))) {
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(subscription.id).run();
+            await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(subscription.id).run().catch(() => {});
+            return "invalid_token";
           }
+          if (Number(error?.statusCode) === 429 || Number(error?.statusCode) >= 500 || !Number(error?.statusCode)) {
+            return "retryable_failure";
+          }
+          return "permanent_failure";
         }
       })
     );
+    return summarizeRecipientStatuses(statuses);
   }
 
   async function sendFcmToUser(env, userId, payload = {}) {
@@ -189,14 +203,21 @@ export function createNotificationService(deps = {}) {
       userId: Number(userId),
       role: String(payload.role || "").trim(),
     });
-    await Promise.allSettled(
+    const statuses = await Promise.all(
       (results || []).map(async ({ token }) => {
-        const result = await fcmSender.sendToToken(env, token, payload);
-        if (result.status === "invalid_token") {
-          await db.notifications.disableFcmDeviceToken({ token });
+        let result;
+        try {
+          result = await fcmSender.sendToToken(env, token, payload);
+        } catch {
+          return "retryable_failure";
         }
+        if (result.status === "invalid_token") {
+          await db.notifications.disableFcmDeviceToken({ token }).catch(() => {});
+        }
+        return result.status;
       }),
     );
+    return summarizeRecipientStatuses(statuses);
   }
 
   async function listNotifications(request, env) {
@@ -304,4 +325,50 @@ export function createNotificationService(deps = {}) {
     markNotificationRead,
     markAllNotificationsRead,
   };
+}
+
+function emptyChannelSummary() {
+  return {
+    outcome: "no_recipients",
+    sentCount: 0,
+    recipientCount: 0,
+    invalidRecipientCount: 0,
+    retryableFailureCount: 0,
+    permanentFailureCount: 0,
+  };
+}
+
+function summarizeRecipientStatuses(statuses = []) {
+  const summary = emptyChannelSummary();
+  summary.recipientCount = statuses.length;
+  for (const status of statuses) {
+    if (status === "sent") summary.sentCount += 1;
+    else if (status === "invalid_token") summary.invalidRecipientCount += 1;
+    else if (["retryable_failure", "not_configured"].includes(status)) summary.retryableFailureCount += 1;
+    else summary.permanentFailureCount += 1;
+  }
+  summary.outcome = classifyDeliveryOutcome(summary);
+  if (statuses.length > 0 && statuses.every((status) => status === "not_configured")) {
+    summary.outcome = "not_configured";
+  }
+  return summary;
+}
+
+function classifyDeliveryOutcome(summary) {
+  if (summary.sentCount > 0) return "delivered";
+  if (summary.recipientCount === 0) return "no_recipients";
+  if (summary.retryableFailureCount > 0) return "retryable_failure";
+  return "permanent_failure";
+}
+
+function aggregateDeliveryChannels(webPush, fcm) {
+  const aggregate = {
+    sentCount: webPush.sentCount + fcm.sentCount,
+    recipientCount: webPush.recipientCount + fcm.recipientCount,
+    invalidRecipientCount: webPush.invalidRecipientCount + fcm.invalidRecipientCount,
+    retryableFailureCount: webPush.retryableFailureCount + fcm.retryableFailureCount,
+    permanentFailureCount: webPush.permanentFailureCount + fcm.permanentFailureCount,
+    channels: { webPush, fcm },
+  };
+  return { outcome: classifyDeliveryOutcome(aggregate), ...aggregate };
 }

@@ -72,4 +72,62 @@ describe("FCM HTTP v1 sender", () => {
     assert.deepEqual(await sender.sendToToken({}, "device-token", {}), { status: "not_configured" });
     assert.equal(called, false);
   });
+
+  it("classifies throttling and server failures as retryable", async () => {
+    for (const status of [429, 500, 503]) {
+      const sender = createFcmSender({
+        accessTokenProvider: async () => "test-access-token",
+        fetchImpl: async () => new Response("{}", { status }),
+      });
+
+      assert.deepEqual(
+        await sender.sendToToken({ FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccount }, "device-token", {}),
+        { status: "retryable_failure", httpStatus: status },
+      );
+    }
+  });
+
+  it("classifies transport errors as retryable without exposing their message", async () => {
+    const sender = createFcmSender({
+      accessTokenProvider: async () => "test-access-token",
+      fetchImpl: async () => {
+        throw new Error("secret provider response");
+      },
+    });
+
+    assert.deepEqual(
+      await sender.sendToToken({ FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccount }, "device-token", {}),
+      { status: "retryable_failure" },
+    );
+  });
+
+  it("classifies non-token client failures as permanent", async () => {
+    const sender = createFcmSender({
+      accessTokenProvider: async () => "test-access-token",
+      fetchImpl: async () => new Response(JSON.stringify({ error: { message: "bad request" } }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+
+    assert.deepEqual(
+      await sender.sendToToken({ FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccount }, "device-token", {}),
+      { status: "permanent_failure", httpStatus: 400 },
+    );
+  });
+
+  it("classifies an OAuth client rejection as permanent", async () => {
+    const sender = createFcmSender({
+      accessTokenProvider: async () => {
+        const error = new Error("credential rejected");
+        error.httpStatus = 400;
+        throw error;
+      },
+    });
+
+    assert.deepEqual(
+      await sender.sendToToken({ FIREBASE_SERVICE_ACCOUNT_JSON: serviceAccount }, "device-token", {}),
+      { status: "permanent_failure", httpStatus: 400 },
+    );
+  });
 });

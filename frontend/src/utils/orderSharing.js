@@ -2,6 +2,7 @@ import {
   getOrderDeviceCount,
   getOrderDisplayStatus,
   getOrderPrimaryReference,
+  getOrderSoId,
   getOrderTaskDate,
 } from './internalOrders';
 
@@ -9,7 +10,7 @@ const shareLabels = {
   ar: {
     title: 'ملخص الطلب',
     reference: 'رقم الطلب',
-    customerMobile: 'جوال العميل',
+    soId: 'SO ID',
     status: 'الحالة',
     taskDate: 'تاريخ المهمة',
     appointment: 'الموعد',
@@ -20,7 +21,7 @@ const shareLabels = {
   en: {
     title: 'Order summary',
     reference: 'Order reference',
-    customerMobile: 'Customer mobile',
+    soId: 'SO ID',
     status: 'Status',
     taskDate: 'Task date',
     appointment: 'Appointment',
@@ -35,6 +36,7 @@ const cleanShareValue = (value) => String(value || '').replace(/[\r\n]+/g, ' ').
 export function buildOrderShareText(order = {}, lang = 'ar') {
   const labels = shareLabels[lang] || shareLabels.ar;
   const reference = cleanShareValue(getOrderPrimaryReference(order)) || '—';
+  const soId = cleanShareValue(getOrderSoId(order)) || '—';
   const appointment = [order.scheduledDate || order.preferredDate, order.scheduledTime || order.preferredTime]
     .map(cleanShareValue)
     .filter(Boolean)
@@ -43,7 +45,7 @@ export function buildOrderShareText(order = {}, lang = 'ar') {
   const rows = [
     labels.title,
     `${labels.reference}: ${reference}`,
-    `${labels.customerMobile}: ${cleanShareValue(order.phone || order.whatsappPhone) || '—'}`,
+    `${labels.soId}: ${soId}`,
     `${labels.status}: ${cleanShareValue(getOrderDisplayStatus(order, lang)) || '—'}`,
     `${labels.taskDate}: ${cleanShareValue(getOrderTaskDate(order)) || '—'}`,
     `${labels.appointment}: ${appointment || '—'}`,

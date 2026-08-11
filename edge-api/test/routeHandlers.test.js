@@ -51,6 +51,24 @@ describe("route handlers", () => {
     assert.equal(await handlers.accountingLicenseCheck({ request, env }), "license-response");
   });
 
+  it("keeps Tarkib Pro control routes separate from Kumeeltech", async () => {
+    const request = new Request("https://api.example.test/api/tarkib-pro/app-status", { method: "POST" });
+    const url = new URL(`${request.url}?deviceId=tarkib-device`);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTarkibProAppStatus: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextUrl, url);
+        assert.equal(nextEnv, env);
+        return "tarkib-status";
+      },
+      getKumeeltechAppStatus: async () => "kumeeltech-status",
+    });
+
+    assert.equal(await handlers.tarkibProAppStatus({ request, url, env }), "tarkib-status");
+    assert.equal(await handlers.kumeeltechAppStatus({ request, url, env }), "kumeeltech-status");
+  });
+
   it("forwards provider sync requests to the provider sync dependency", async () => {
     const request = new Request("https://api.example.test/api/provider-sync/orders", { method: "POST" });
     const env = { name: "env" };
@@ -63,6 +81,37 @@ describe("route handlers", () => {
     });
 
     assert.equal(await handlers.providerSyncOrders({ request, env }), "provider-sync-response");
+  });
+
+  it("forwards focused operations read routes to their dependencies", async () => {
+    const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
+    const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
+    const orderRequest = new Request("https://api.example.test/api/operations/orders/42");
+    const analyticsUrl = new URL(analyticsRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getOperationsAnalytics: async (request, url, nextEnv) => {
+        assert.equal(request, analyticsRequest);
+        assert.equal(url, analyticsUrl);
+        assert.equal(nextEnv, env);
+        return "analytics-response";
+      },
+      getOperationsReferenceData: async (request, nextEnv) => {
+        assert.equal(request, referenceRequest);
+        assert.equal(nextEnv, env);
+        return "reference-response";
+      },
+      getOperationsOrderById: async (request, id, nextEnv) => {
+        assert.equal(request, orderRequest);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "order-response";
+      },
+    });
+
+    assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
+    assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
+    assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "42", env }), "order-response");
   });
 
   it("forwards service order photo view requests to the photo dependency", async () => {
@@ -177,6 +226,21 @@ describe("route handlers", () => {
 
     assert.equal(await handlers.endOfDaySnapshotsList({ request: listRequest, url, env }), "snapshots-list");
     assert.equal(await handlers.endOfDaySnapshotCreate({ request: createRequest, env }), "snapshot-create");
+  });
+
+  it("forwards the canonical daily report route with its parsed URL", async () => {
+    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10&mode=monitoring");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getDailyOperationsReport: async (nextRequest, nextUrl, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextUrl, url);
+        assert.equal(nextEnv, env);
+        return "daily-report";
+      },
+    });
+    assert.equal(await handlers.operationsDailyReport({ request, url, env }), "daily-report");
   });
 
   it("forwards customer service routes to their dependencies", async () => {

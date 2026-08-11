@@ -128,6 +128,18 @@ describe("security gateway helpers", () => {
     assert.equal(isTrustedApiRequest(proxyOnlyRequest, env), false);
   });
 
+  it("accepts Tarkib Pro runtime checks only through the trusted site proxy", () => {
+    const env = { ENVIRONMENT: "production", INTERNAL_PROXY_SECRET: "proxy-secret" };
+    const directRequest = new Request("https://api.example.test/api/tarkib-pro/app-status", { method: "POST" });
+    const proxyRequest = new Request("https://api.example.test/api/tarkib-pro/app-status", {
+      method: "POST",
+      headers: { "x-tarkeeb-pro-proxy-secret": "proxy-secret" },
+    });
+
+    assert.equal(isTrustedApiRequest(directRequest, env), false);
+    assert.equal(isTrustedApiRequest(proxyRequest, env), true);
+  });
+
   it("reads the global application kill switch from APP_ENABLED", () => {
     assert.equal(isApplicationEnabled({ APP_ENABLED: "true" }), true);
     assert.equal(isApplicationEnabled({ APP_ENABLED: "false" }), false);

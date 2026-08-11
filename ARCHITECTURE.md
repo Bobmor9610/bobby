@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-04
+Last reviewed: 2026-08-03
 
 ## Purpose
 
@@ -52,8 +52,6 @@ Supabase Postgres is the source of truth for operational records. Schema history
 
 Technician order exports use an append-only audit event plus an atomic denormalized summary on the order. The event captures the actor, format, selected task tab, and one-based view position without mutating workflow status. The position supports review of a historical screen state; SO/WO remains the stable business identity.
 
-The technician workspace treats date selection as query state: today, tomorrow, seven days, or one custom date all use the same task surface and send bounded date filters to the Worker. Follow-up, returns, and completed history remain separate operational queues. The operations header performs a bounded server-side order lookup, while list search fields only filter data already loaded for the current view.
-
 Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Both Production and Staging access R2 through environment-specific native `FILES_BUCKET` bindings, so the Worker does not keep an R2 account token at runtime. Supabase Storage S3 credentials remain backend-only for the primary storage path. Clients must not receive storage or service-role credentials.
 
 ### Edge State and Async Work
@@ -96,6 +94,7 @@ New behavior should enter through these boundaries rather than extending the his
 - Workspace roles are checked server-side; a client header selects context but does not grant a role.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
+- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
 - Database RLS blocks unintended direct Data API access.
 
 ## Environment Isolation
@@ -121,6 +120,7 @@ KV namespace IDs, Durable Object namespaces, and all secrets are also separate. 
 - Cloudflare rate limits absorb abusive bursts; they are not a substitute for database query limits and indexes.
 - The Production observability gate requires persisted structured logs at a 25% head-sampling rate and rejects automatic URL-bearing invocation logs. Staging records the same safe events at 100% while isolated. Sampling is a diagnostic stream, not the source of truth for exact SLO counters.
 - Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
+- Operations dashboard and task-list changes have a deterministic local budget evaluator (`npm run ops:performance:check`) for request/row/byte/DOM and Worker/database latency thresholds. Local evaluator tests only validate the contract; runtime performance remains unverified until comparable baseline/candidate measurements and query-plan evidence pass in approved isolated Staging. See `docs/operations-performance-evidence.md`.
 - The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.
 - The `Staging Resilience Gate` keeps the kill switch closed while sampling the direct API, frontend Service Binding, Supabase connection, and realtime Queue backlog. It runs every six hours and on demand, enforces explicit availability and latency thresholds, uploads sanitized SLO evidence, and opens one GitHub issue on failure that is updated on repeated failures and closed after recovery.

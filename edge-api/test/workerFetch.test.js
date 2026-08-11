@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createWorkerFetchHandler } from "../src/workerFetch.js";
 import { json } from "../src/modules/responseHelpers.js";
+import { readOperationsListQuery } from "../src/services/operationsReadContract.js";
 
 function createFetchHandler(deps = {}) {
   return createWorkerFetchHandler({
@@ -149,6 +150,27 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { enabled: false });
   });
 
+  it("keeps the independent Tarkib Pro switch reachable while the website switch is disabled", async () => {
+    const fetchHandler = createFetchHandler({
+      getTarkibProAppStatus: async (request) => json({ enabled: false, message: "owner switch" }, 200, request, {}),
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/tarkib-pro/app-status", {
+        method: "POST",
+        headers: { "x-tarkeeb-pro-proxy-secret": "secret" },
+      }),
+      {
+        ENVIRONMENT: "production",
+        APP_ENABLED: "false",
+        INTERNAL_PROXY_SECRET: "secret",
+        JWT_SECRET: "jwt-secret",
+      }
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { enabled: false, message: "owner switch" });
+  });
+
   it("returns 429 when the security rate limit denies a request", async () => {
     const fetchHandler = createWorkerFetchHandler({
       createHandlers: () => ({ health: () => Response.json({ ok: true }) }),
@@ -164,6 +186,84 @@ describe("worker fetch flow", () => {
     assert.equal(response.status, 429);
     assert.equal(response.headers.get("Retry-After"), "45");
     assert.deepEqual(await response.json(), { message: "Too many requests" });
+  });
+
+  it("returns a malformed operations cursor as HTTP 400", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => {
+          readOperationsListQuery(url);
+          return Response.json({ ok: true });
+        },
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?cursor=broken"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "d1" }
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { message: "Invalid cursor" });
+  });
+
+  it("preserves safe search punctuation and rejects wildcard controls at the public boundary", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => Response.json(readOperationsListQuery(url).filters),
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const preserved = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?search=SO%2C42"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+    assert.equal(preserved.status, 200);
+    assert.equal((await preserved.json()).search, "SO,42");
+
+    const rejected = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?search=SO*42"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { message: "Invalid search" });
+  });
+
+  it("requires a cursor after page one of the effective-date order list", async () => {
+    const fetchHandler = createWorkerFetchHandler({
+      createHandlers: () => ({
+        operationsOrdersList: ({ url }) => {
+          readOperationsListQuery(url);
+          return Response.json({ ok: true });
+        },
+      }),
+      dispatch: async (route, handlers, context) => handlers[route.id](context),
+      getRouteHandlerDependencies: () => ({}),
+      isEnabled: () => true,
+      isProduction: () => false,
+      isTrustedApi: () => true,
+      rateLimit: async () => ({ allowed: true }),
+    });
+
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/orders?sortBy=scheduledDate&page=2&pageSize=40"),
+      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { message: "Cursor required after page 1 for scheduledDate" });
   });
 
   it("records monitored incidents for 500 API responses", async () => {
@@ -260,6 +360,27 @@ describe("worker fetch flow", () => {
 
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), { message: "Service authentication required" });
+  });
+
+  it("rejects a bad VPS token before parsing an invalid assignment cursor", async () => {
+    let dispatched = false;
+    const fetchHandler = createFetchHandler({
+      runVpsAutomaticAssignment: async () => {
+        dispatched = true;
+        throw new Error("must not dispatch");
+      },
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/internal/operations/orders/auto-assign", {
+        method: "POST",
+        headers: { "x-vps-automation-token": "wrong", "Content-Type": "application/json" },
+        body: JSON.stringify({ afterOrderId: -1 }),
+      }),
+      { ENVIRONMENT: "production", VPS_AUTOMATION_TOKEN: "vps-secret" }
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(dispatched, false);
   });
 
   it("routes public settings endpoint with mocked dependency", async () => {

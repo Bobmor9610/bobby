@@ -4,6 +4,7 @@ import { INPUT_METHODS, ORDER_STATUSES, SOURCE_COMPANIES, USER_ROLES } from "../
 import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFieldsFromSyncItem } from "./returnsService.js";
 import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
+import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -124,7 +125,6 @@ export function createServiceOrdersService(deps = {}) {
     parseStoredServiceItems,
     normalizeAuditLogEntries,
     mapOrderStatusLabel,
-    calculateElapsedMinutes,
     createNotification,
     notifyUsersByRoles,
     notifyOperationsManagersAboutNewOrder,
@@ -153,20 +153,23 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Internal access required" }, 403, request, env);
     }
 
-    const pagination = readOrdersPagination(url);
-    const filters = readOrdersFilters(url);
-    const sort = readOrdersSort(url);
-    const cursor = readOrdersCursor(url);
-    const includeTotal = String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
+    const query = readOperationsListQuery(url);
+    const { pagination, filters, cursor, includeTotal } = query;
+    const sort = buildOrdersSort(query.sort);
 
     const db = getDatabase(env);
     if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
+      const persistenceFilters = filters.city
+        ? { ...filters, cityValues: resolveServiceOrderCityFilter(filters.city).cities }
+        : filters;
       const { results, total, hasMore } = await db.operations.listServiceOrderRowsForApi({
-        filters,
+        filters: persistenceFilters,
         sort,
+        cursor,
         pagination,
         includeTotal,
         user,
+        useEffectiveTaskDatePagination: sort.by === "scheduledDate",
       });
       const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
       const areaClusters = await readInternalAreaClusters(env);
@@ -177,9 +180,9 @@ export function createServiceOrdersService(deps = {}) {
       const items = rawRows.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
       );
-      const reportedTotal = includeTotal ? Number(total || 0) : pagination.offset + items.length + (hasMore ? 1 : 0);
+      const reportedTotal = includeTotal ? Number(total || 0) : null;
       const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(reportedTotal / pagination.pageSize) : null;
-      const nextCursor = hasMore && rawRows.length && !cursor ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
+      const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
       return json(
         {
@@ -215,7 +218,7 @@ export function createServiceOrdersService(deps = {}) {
           .first()
       : null;
     const total = includeTotal ? Number(countRow?.total || 0) : null;
-    const rowsLimit = includeTotal ? pagination.pageSize : pagination.pageSize + 1;
+    const rowsLimit = includeTotal && !cursor ? pagination.pageSize : pagination.pageSize + 1;
 
     const rowsStatement = env.DB.prepare(
       `SELECT
@@ -240,10 +243,12 @@ export function createServiceOrdersService(deps = {}) {
     ).bind(...queryWhere.bindings, rowsLimit, cursor ? 0 : pagination.offset);
 
     const { results } = await rowsStatement.all();
-    const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
-    const hasMore = includeTotal
-      ? pagination.offset + (results || []).length < total
-      : (results || []).length > pagination.pageSize;
+    const rawRows = includeTotal && !cursor ? results || [] : (results || []).slice(0, pagination.pageSize);
+    const hasMore = cursor
+      ? (results || []).length > pagination.pageSize
+      : includeTotal
+        ? pagination.offset + (results || []).length < total
+        : (results || []).length > pagination.pageSize;
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
       env,
@@ -252,7 +257,7 @@ export function createServiceOrdersService(deps = {}) {
     const items = rawRows.map((row) =>
       mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
     );
-    const reportedTotal = includeTotal ? total : pagination.offset + items.length + (hasMore ? 1 : 0);
+    const reportedTotal = includeTotal ? total : null;
     const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(total / pagination.pageSize) : null;
     const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
@@ -3493,10 +3498,9 @@ export function createServiceOrdersService(deps = {}) {
 
     const order = await env.DB.prepare(
       `SELECT
-        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.external_work_order_id,
+        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status,
+        o.work_started_at, o.delay_note, o.external_work_order_id,
         o.external_order_id, o.request_number, o.notes,
-        (SELECT COUNT(*) FROM service_order_photos p WHERE p.order_id = o.id) AS photo_count,
         t.user_id AS technician_user_id, t.name AS technician_name
        FROM service_orders o
        LEFT JOIN technicians t ON t.id = o.technician_id
@@ -3517,32 +3521,20 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order cannot enter the closure flow" }, 409, request, env);
     }
 
-    if (Number(order.photo_count || 0) < 1) {
-      return json({ message: "At least one installation photo is required before closing the order" }, 422, request, env);
-    }
-
     const workOrderId = resolveClosureWorkOrderId(order);
     if (!workOrderId) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
 
     const body = await readJson(request);
-    const completionNote = String(body.completionNote || "").trim();
-    const delayReason = String(body.delayReason || "").trim();
     const delayNote = String(body.delayNote || "").trim();
     const workStartedAt = order.work_started_at || new Date().toISOString();
-    const elapsedMinutes = calculateElapsedMinutes(workStartedAt, null);
-    const standardDurationMinutes = Math.max(1, Number(order.standard_duration_minutes) || 120);
-
-    if (elapsedMinutes > standardDurationMinutes && !delayReason) {
-      return json({ message: "Delay reason is required before closing an overdue task" }, 400, request, env);
-    }
 
     try {
       await requestProvider(
         env,
         `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`,
-        { method: "POST", body: { status: "installed", notes: completionNote } }
+        { method: "POST", body: { status: "installed", notes: "" } }
       );
     } catch (error) {
       return providerClosureErrorResponse(error, request, env, json, false);
@@ -3561,7 +3553,7 @@ export function createServiceOrdersService(deps = {}) {
 
     await env.DB.prepare(
       `UPDATE service_orders
-       SET status = ?, work_started_at = ?, completion_note = ?, delay_reason = ?, delay_note = ?, zamil_closure_status = 'requested',
+       SET status = ?, work_started_at = ?, delay_note = ?, zamil_closure_status = 'requested',
            zamil_close_requested_at = ?, zamil_otp_code = '', zamil_otp_submitted_at = NULL, zamil_closed_at = NULL,
            approval_status = 'pending', proof_status = 'pending_review', audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`
@@ -3569,8 +3561,6 @@ export function createServiceOrdersService(deps = {}) {
       .bind(
         ["pending", "scheduled"].includes(String(order.status || "")) ? "in_transit" : String(order.status || "in_transit"),
         workStartedAt,
-        completionNote,
-        delayReason,
         delayNote,
         requestedAt,
         JSON.stringify(nextAuditLog),
@@ -4276,28 +4266,6 @@ export function createServiceOrdersService(deps = {}) {
     };
   }
 
-  function readOrdersCursor(url) {
-    const rawCursor = String(url.searchParams.get("cursor") || "").trim();
-    if (!rawCursor) {
-      return null;
-    }
-
-    try {
-      const decoded = JSON.parse(atob(rawCursor));
-      const id = Number(decoded?.id || 0);
-      const value = String(decoded?.value || "").trim();
-      const sortBy = String(decoded?.sortBy || "").trim();
-      const direction = String(decoded?.direction || "").trim().toLowerCase();
-      if (!Number.isInteger(id) || id <= 0 || !value || !sortBy || !["asc", "desc"].includes(direction)) {
-        return null;
-      }
-
-      return { id, value, sortBy, direction };
-    } catch {
-      return null;
-    }
-  }
-
   function readOrdersFilters(url) {
     const get = (key) => String(url.searchParams.get(key) || "").trim();
     const requestedWorkQueue = get("workQueue").toLowerCase();
@@ -4359,19 +4327,29 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (filters.search) {
-      const searchValue = `%${filters.search.replace(/[%_]/g, "\\$&")}%`;
+      const searchValue = `${filters.search.replace(/[%_]/g, "\\$&")}%`;
       clauses.push(
-        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.notes LIKE ? ESCAPE '\\' OR o.city LIKE ? ESCAPE '\\')`
+        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.secondary_phone LIKE ? ESCAPE '\\' OR o.whatsapp_phone LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\')`
       );
       bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
     if (filters.technicianId) {
-      const technicianId = Number(filters.technicianId);
-      if (Number.isInteger(technicianId) && technicianId > 0) {
-        clauses.push("o.technician_id = ?");
-        bindings.push(technicianId);
+      if (filters.technicianId === "unassigned") {
+        clauses.push("o.technician_id IS NULL");
+      } else {
+        const technicianId = Number(filters.technicianId);
+        if (Number.isInteger(technicianId) && technicianId > 0) {
+          clauses.push("o.technician_id = ?");
+          bindings.push(technicianId);
+        }
       }
+    }
+
+    if (filters.slaRisk) {
+      clauses.push(
+        "(o.status IN ('delayed', 'suspended') OR LOWER(COALESCE(o.notes, '')) LIKE '%completed exceed sla:%yes%')"
+      );
     }
 
     if (user.role === "technician") {
@@ -4423,9 +4401,7 @@ export function createServiceOrdersService(deps = {}) {
     return Array.from(new Set(values.map((item) => String(item || "").trim()).filter(Boolean)));
   }
 
-  function readOrdersSort(url) {
-    const sortBy = String(url.searchParams.get("sortBy") || "scheduledDate").trim();
-    const direction = String(url.searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+  function buildOrdersSort(sort) {
     const taskDateExpression = buildTaskDateSqlExpression();
     const sortColumns = {
       id: "o.id",
@@ -4436,13 +4412,12 @@ export function createServiceOrdersService(deps = {}) {
       city: "o.city",
       customerName: "o.customer_name",
     };
-    const column = sortColumns[sortBy] || sortColumns.scheduledDate;
-    const tieBreakDirection = direction === "asc" ? "ASC" : "DESC";
+    const column = sortColumns[sort.by];
+    const tieBreakDirection = sort.direction === "asc" ? "ASC" : "DESC";
     return {
-      by: sortColumns[sortBy] ? sortBy : "scheduledDate",
+      ...sort,
       column,
-      direction,
-      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id DESC`,
+      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id ${tieBreakDirection}`,
     };
   }
 
@@ -4453,7 +4428,7 @@ export function createServiceOrdersService(deps = {}) {
 
     const operator = sort.direction === "asc" ? ">" : "<";
     return {
-      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id < ?))`,
+      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id ${operator} ?))`,
       bindings: [cursor.value, cursor.value, cursor.id],
     };
   }
@@ -4474,26 +4449,11 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function createOrdersCursor(row, sort) {
-    const value =
-      sort.by === "id"
-        ? String(row.id || "")
-        : sort.by === "createdAt"
-          ? String(row.created_at || "")
-          : sort.by === "updatedAt"
-            ? String(row.updated_at || "")
-            : sort.by === "status"
-              ? String(row.status || "")
-              : sort.by === "city"
-                ? String(row.city || "")
-                : sort.by === "customerName"
-                  ? String(row.customer_name || "")
-                  : getOrderTaskDate(row);
-
-    if (!value || !row.id) {
-      return null;
-    }
-
-    return btoa(JSON.stringify({ sortBy: sort.by, direction: sort.direction, value, id: Number(row.id) }));
+    const taskDate = sort.by === "scheduledDate" && row.operations_cursor_value
+      ? String(row.operations_cursor_value)
+      : getOrderTaskDate(row);
+    const tuple = getOrderCursorTuple({ ...row, taskDate }, sort);
+    return tuple ? encodeOperationsCursor(tuple) : null;
   }
 
   function getOrderTaskDate(row) {

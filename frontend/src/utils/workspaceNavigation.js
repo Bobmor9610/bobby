@@ -8,6 +8,7 @@ import {
   FiFileText,
   FiGrid,
   FiHome,
+  FiList,
   FiMessageSquare,
   FiPlusCircle,
   FiRefreshCw,
@@ -32,6 +33,7 @@ const ICONS = {
   fileText: FiFileText,
   grid: FiGrid,
   home: FiHome,
+  list: FiList,
   message: FiMessageSquare,
   plus: FiPlusCircle,
   refresh: FiRefreshCw,
@@ -57,6 +59,8 @@ function item(to, label, iconKey, options = {}) {
 
 const KUMEELTECH_APP_OWNER_EMAIL = 'komeil9610@gmail.com';
 
+export const isTechnicianOrderPath = (pathname) => /^\/technician\/orders\/[^/]+\/?$/.test(String(pathname || ''));
+
 const canManageTechnicianTeam = (user = {}) => {
   const technician = user?.technician || {};
   return (
@@ -71,12 +75,13 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     const systemItems = [
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
-      item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+      item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
     if (ownerEmail === KUMEELTECH_APP_OWNER_EMAIL) {
       systemItems.splice(2, 0, item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'));
+      systemItems.splice(3, 0, item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'));
     }
 
     return [
@@ -136,7 +141,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.reports,
         grouped: true,
         items: [
-          item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+          item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
       },
@@ -161,15 +166,14 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
   }
 
   if (role === 'technician') {
-    const managesTeam = canManageTechnicianTeam(user);
     const taskItems = [
-      item(`${workspaceBasePath}/tasks`, managesTeam ? labels.teamTasks : labels.tasks, 'clipboard', { end: true }),
+      item(workspaceBasePath, labels.taskOverview, 'list', { end: true }),
       item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
-    if (managesTeam) {
+    if (canManageTechnicianTeam(user)) {
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
     }
 

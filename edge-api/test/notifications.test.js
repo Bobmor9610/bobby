@@ -171,11 +171,82 @@ describe("notification service wiring", () => {
     const env = { DB: {} };
     const payload = { title: "مهمة", role: "technician" };
 
-    await sendPushToUser(env, 77, payload);
+    const result = await sendPushToUser(env, 77, payload);
 
     assert.deepEqual(sent.map((item) => item.token), ["valid-token", "expired-token"]);
     assert.deepEqual(sent.map((item) => item.payload), [payload, payload]);
     assert.deepEqual(disabled, ["expired-token"]);
+    assert.equal(result.outcome, "delivered");
+    assert.equal(result.sentCount, 1);
+    assert.equal(result.invalidRecipientCount, 1);
+  });
+
+  it("reports no recipients when neither delivery channel has registrations", async () => {
+    const { service, env } = createAggregateNotificationFixture();
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "no_recipients");
+    assert.equal(result.recipientCount, 0);
+    assert.equal(result.sentCount, 0);
+  });
+
+  it("reports retryable failure when no channel sends and one recipient can be retried", async () => {
+    const { service, env } = createAggregateNotificationFixture({
+      fcmStatuses: ["retryable_failure"],
+    });
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "retryable_failure");
+    assert.equal(result.retryableFailureCount, 1);
+    assert.equal(result.sentCount, 0);
+  });
+
+  it("reports permanent failure when every recipient is invalid or permanently rejected", async () => {
+    const { service, env, disabled } = createAggregateNotificationFixture({
+      webStatuses: ["invalid_token"],
+      fcmStatuses: ["permanent_failure", "invalid_token"],
+    });
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "permanent_failure");
+    assert.equal(result.invalidRecipientCount, 2);
+    assert.equal(result.permanentFailureCount, 1);
+    assert.deepEqual(disabled, ["web-1", "fcm-1"]);
+  });
+
+  it("keeps channel failures in the summary when another channel delivers", async () => {
+    const { service, env } = createAggregateNotificationFixture({
+      webStatuses: ["sent"],
+      fcmStatuses: ["retryable_failure"],
+    });
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "delivered");
+    assert.equal(result.sentCount, 1);
+    assert.equal(result.retryableFailureCount, 1);
+    assert.equal(result.channels.webPush.sentCount, 1);
+    assert.equal(result.channels.fcm.retryableFailureCount, 1);
+  });
+
+  it("keeps registered recipients retryable while both providers are not configured", async () => {
+    const { service, env } = createAggregateNotificationFixture({
+      webStatuses: ["sent"],
+      fcmStatuses: ["not_configured"],
+      providersConfigured: false,
+    });
+
+    const result = await service.sendPushToUser(env, 77, { role: "technician" });
+
+    assert.equal(result.outcome, "retryable_failure");
+    assert.equal(result.recipientCount, 2);
+    assert.equal(result.retryableFailureCount, 2);
+    assert.equal(result.permanentFailureCount, 0);
+    assert.equal(result.channels.webPush.outcome, "not_configured");
+    assert.equal(result.channels.fcm.outcome, "not_configured");
   });
 
   it("notifyUsersByRoles targets every active workspace role match", async () => {
@@ -247,3 +318,56 @@ describe("notification service wiring", () => {
     assert.equal(body, "Order 13083 assigned.");
   });
 });
+
+function createAggregateNotificationFixture({ webStatuses = [], fcmStatuses = [], providersConfigured = true } = {}) {
+  const disabled = [];
+  const webRows = webStatuses.map((status, index) => ({
+    id: index + 1,
+    endpoint: `https://push.example.test/${index}`,
+    p256dh: `key-${index}`,
+    auth: `auth-${index}`,
+    role: "technician",
+    status,
+  }));
+  const fcmRows = fcmStatuses.map((status, index) => ({ token: `fcm-${index}`, status }));
+  const env = {
+    WEB_PUSH_PUBLIC_KEY: providersConfigured ? "public" : "",
+    WEB_PUSH_PRIVATE_KEY: providersConfigured ? "private" : "",
+    WEB_PUSH_CONTACT_EMAIL: providersConfigured ? "ops@example.test" : "",
+    DB: {
+      prepare: (sql) => ({
+        bind: (...params) => ({
+          all: async () => ({ results: webRows }),
+          run: async () => {
+            if (/DELETE FROM push_subscriptions/u.test(sql)) disabled.push(`web-${params[0]}`);
+          },
+        }),
+      }),
+    },
+  };
+  const service = createNotificationService({
+    getWorkspacePathForRole: () => "/technician",
+    webpushImpl: {
+      setVapidDetails: () => {},
+      sendNotification: async ({ endpoint }) => {
+        const row = webRows.find((item) => item.endpoint === endpoint);
+        if (row?.status === "sent") return { statusCode: 201 };
+        const error = new Error("provider detail must stay private");
+        error.statusCode = row?.status === "invalid_token" ? 410
+          : row?.status === "retryable_failure" ? 503
+            : 400;
+        throw error;
+      },
+    },
+    getDatabase: () => ({
+      notifications: {
+        listFcmDeviceTokensForUser: async () => ({ results: fcmRows }),
+        disableFcmDeviceToken: async ({ token }) => disabled.push(token),
+      },
+    }),
+    fcmSender: {
+      sendToToken: async (_env, token) => ({ status: fcmRows.find((item) => item.token === token)?.status }),
+    },
+  });
+  return { service, env, disabled };
+}

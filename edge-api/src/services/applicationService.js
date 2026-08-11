@@ -37,8 +37,11 @@ import {
   resolveInternalAreaCluster,
 } from "./dashboardService.js";
 import {
+  buildVpsAutomaticAssignmentPageRequest,
+  buildVpsAutomaticAssignmentRunSummary,
   getDefaultHomeSettings,
   getVpsAutomaticAssignmentDueState,
+  getVpsAutomaticAssignmentRunOutcome,
   isLegacyHomeGalleryImageUrl,
   readAssignmentSettings,
   readFooterSettings,
@@ -99,10 +102,28 @@ import {
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import {
+  applyAutoAssignmentMutationPage,
   buildAssignmentRequestContext,
-  enqueueAssignmentPushNotifications,
 } from "./assignmentBatchService.js";
+import {
+  buildAssignmentPageRetryContract,
+  buildAssignmentReviewFingerprint,
+  getAssignmentOperationRoles,
+  parseAssignmentPageRequest,
+  readAutoAssignmentCandidatePage,
+} from "./assignmentOperationsService.js";
+import {
+  handleAssignmentPushOutboxMessage,
+  handleLegacyAssignmentPushMessage,
+  scheduleAssignmentPushOutboxReplay,
+} from "./assignmentPushOutboxService.js";
+import { executeAutoUnassignmentPage } from "./autoUnassignmentService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
+import { createOperationsReadService } from "./operationsReadService.js";
+import {
+  buildDailyOperationsReport,
+  dailyReportToSnapshotStorage,
+} from "./dailyOperationsReportService.js";
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -177,36 +198,14 @@ export default {
       }
 
       const messageType = String(message?.body?.type || "").trim();
+      if (messageType === "assignmentPushOutbox") {
+        const runtimeEnv = createRuntimeDatabaseEnv(env);
+        await handleAssignmentPushOutboxMessage(message, runtimeEnv, { sendPushToUser });
+        continue;
+      }
+
       if (messageType === "assignmentPush") {
-        const pushStartedAtMs = Date.now();
-        const requestId = String(message.body?.requestId || "").slice(0, 100);
-        try {
-          const userId = Number(message.body?.userId || 0);
-          if (userId > 0) {
-            await sendPushToUser(createRuntimeDatabaseEnv(env), userId, message.body?.payload || {});
-          }
-          console.log(JSON.stringify({
-            event: "assignment_push_delivered",
-            requestId,
-            userId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            createdAt: new Date().toISOString(),
-          }));
-          message.ack();
-        } catch (error) {
-          console.error(JSON.stringify({
-            event: "assignment_push_failed",
-            requestId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            error: String(error?.message || error || "").slice(0, 300),
-            createdAt: new Date().toISOString(),
-          }));
-          message.retry();
-        }
+        await handleLegacyAssignmentPushMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
         continue;
       }
 
@@ -252,6 +251,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
     ctx.waitUntil(
       processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
         .catch((error) => console.error("Automatic order source sync failed", { error: String(error?.message || error || "") }))
@@ -292,9 +292,13 @@ function createRouteHandlerDependencies() {
     login,
     logout,
     getOperationsDashboard,
+    getDailyOperationsReport,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     listServiceOrders,
+    getOperationsAnalytics,
+    getOperationsReferenceData,
+    getOperationsOrderById,
     getOperationsSummary,
     getServiceTimeStandards,
     updateServiceTimeStandards,
@@ -380,6 +384,12 @@ function createRouteHandlerDependencies() {
     updateAdminKumeeltechAppControl,
     listAdminKumeeltechDevices,
     updateAdminKumeeltechDevice,
+    getTarkibProAppStatus,
+    getAdminTarkibProAppControl,
+    updateAdminTarkibProAppControl,
+    listAdminTarkibProDevices,
+    updateAdminTarkibProDevice,
+    listAdminTarkibProLogs,
     getAdminOrderSources,
     getAdminOrderSourceDiagnostics,
     updateAdminOrderSource,
@@ -400,6 +410,8 @@ function createRouteHandlerDependencies() {
 const DEFAULT_EMAIL_ALERT_SUBJECT_PREFIX = "[Kumeel Al Nahab]";
 const KUMEELTECH_APP_OWNER_EMAIL = "komeil9610@gmail.com";
 const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤقتاً من الإدارة.";
+const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
+const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
 const DEFAULT_INBOUND_EMAIL_ADDRESSES = [
   "hashimaldrweish@kumeelalnahab.com",
   "bookings@kumeelalnahab.com",
@@ -2132,7 +2144,7 @@ async function getKumeeltechAppStatus(request, url, env) {
 }
 
 async function getAdminKumeeltechAppControl(request, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2147,7 +2159,7 @@ async function getAdminKumeeltechAppControl(request, env) {
 }
 
 async function updateAdminKumeeltechAppControl(request, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2176,7 +2188,7 @@ async function updateAdminKumeeltechAppControl(request, env) {
 }
 
 async function listAdminKumeeltechDevices(request, url, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2189,7 +2201,7 @@ async function listAdminKumeeltechDevices(request, url, env) {
 }
 
 async function updateAdminKumeeltechDevice(request, id, env) {
-  const admin = await requireKumeeltechAppOwner(request, env);
+  const admin = await requireAndroidAppOwner(request, env);
   if (!admin) {
     return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
   }
@@ -2225,7 +2237,7 @@ async function updateAdminKumeeltechDevice(request, id, env) {
   return json({ device }, 200, request, env);
 }
 
-async function requireKumeeltechAppOwner(request, env) {
+async function requireAndroidAppOwner(request, env) {
   const admin = await requireAdmin(request, env);
   const email = String(admin?.email || "").trim().toLowerCase();
   return email === KUMEELTECH_APP_OWNER_EMAIL ? admin : null;
@@ -2550,6 +2562,389 @@ function mapKumeeltechDeviceRow(row = {}) {
     lastIp: cleanString(row.last_ip || row.lastIp || "", 120),
     lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300),
     updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
+    updatedAt: row.updated_at || row.updatedAt || null,
+  };
+}
+
+async function getTarkibProAppStatus(request, url, env) {
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  const deviceInput = await readTarkibProDeviceFromRequest(request);
+  if (!deviceInput.deviceId || deviceInput.packageName !== TARKIB_PRO_PACKAGE_NAME) {
+    return json({ message: "A valid Tarkib Pro device identity is required" }, 400, request, env);
+  }
+  try {
+    const [control, existingDevice] = await Promise.all([
+      readTarkibProAppControl(runtimeEnv),
+      deviceInput.deviceId ? readTarkibProAppDevice(runtimeEnv, deviceInput.deviceId) : null,
+    ]);
+    const blockedByDevice = existingDevice?.allowed === false;
+    const blockedByVersion =
+      Number(control.minVersionCode || 0) > 0 &&
+      Number(deviceInput.appVersionCode || 0) > 0 &&
+      Number(deviceInput.appVersionCode || 0) < Number(control.minVersionCode || 0);
+    const enabled = control.enabled !== false && !blockedByDevice && !blockedByVersion;
+    await upsertTarkibProAppDevice(runtimeEnv, { ...deviceInput, lastRuntimeEnabled: enabled }, existingDevice);
+    const message = blockedByDevice
+      ? "تم إيقاف هذا الجهاز من الإدارة."
+      : blockedByVersion
+        ? "يرجى تحديث تطبيق تركيب برو إلى الإصدار المعتمد."
+        : control.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE;
+
+    const runtimeChanged = existingDevice && existingDevice.lastRuntimeEnabled !== enabled;
+    if (!existingDevice || runtimeChanged) {
+      await writeTarkibProAppEvent(runtimeEnv, {
+        eventType: !existingDevice ? "device_registered" : enabled ? "runtime_restored" : "runtime_blocked",
+        deviceId: deviceInput.deviceId,
+        userLabel: deviceInput.userLabel,
+        message: !existingDevice ? "سُجل جهاز جديد لتطبيق تركيب برو." : enabled ? "استعاد الجهاز تصريح التشغيل." : message,
+        metadata: {
+          enabled,
+          blockedByDevice,
+          blockedByVersion,
+          appVersionName: deviceInput.appVersionName,
+          appVersionCode: deviceInput.appVersionCode,
+        },
+      });
+    }
+
+    return json({
+      enabled,
+      message,
+      checkIntervalMinutes: control.checkIntervalMinutes,
+      minVersionCode: control.minVersionCode,
+      minVersionName: control.minVersionName,
+      checkedAt: new Date().toISOString(),
+    }, 200, request, env);
+  } catch (error) {
+    console.error("Tarkib Pro app status failed", { message: error?.message || String(error) });
+    return json({
+      enabled: false,
+      message: "تعذر التحقق من تصريح تشغيل تطبيق تركيب برو. حاول مجدداً.",
+      retryable: true,
+      checkIntervalMinutes: 15,
+    }, 503, request, env);
+  }
+}
+
+async function getAdminTarkibProAppControl(request, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  const [control, devices, logs] = await Promise.all([
+    readTarkibProAppControl(runtimeEnv),
+    readTarkibProAppDevices(runtimeEnv, { limit: 50 }),
+    readTarkibProAppEvents(runtimeEnv, { limit: 50 }),
+  ]);
+  return json({ control, devices, logs }, 200, request, env);
+}
+
+async function updateAdminTarkibProAppControl(request, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const previous = await readTarkibProAppControl(createRuntimeDatabaseEnv(env));
+  const body = await readJson(request);
+  const control = await writeTarkibProAppControl(createRuntimeDatabaseEnv(env), {
+    enabled: body.enabled !== false,
+    message: cleanString(body.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    minVersionName: cleanString(body.minVersionName || "", 40),
+    minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
+    checkIntervalMinutes: Math.max(15, Math.min(10080, Number(body.checkIntervalMinutes || 360) || 360)),
+    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+  });
+  await Promise.all([
+    writeAuditLog(env, request, {
+      eventType: "tarkib_pro_app_control",
+      actor: admin,
+      action: control.enabled ? "enable_tarkib_pro_android" : "disable_tarkib_pro_android",
+      targetType: "tarkib_pro_android_app",
+      targetId: "global",
+      targetLabel: "Tarkib Pro Android app",
+      before: previous,
+      after: control,
+    }),
+    writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
+      eventType: "control_updated",
+      userLabel: admin.email || admin.name || "owner",
+      message: control.enabled ? "تم تشغيل تطبيق تركيب برو." : "تم إيقاف تطبيق تركيب برو.",
+      metadata: { enabled: control.enabled, minVersionCode: control.minVersionCode },
+    }),
+  ]);
+  return json({ control }, 200, request, env);
+}
+
+async function listAdminTarkibProDevices(request, url, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  return json({ devices: await readTarkibProAppDevices(createRuntimeDatabaseEnv(env), {
+    limit: url.searchParams.get("limit"),
+    q: url.searchParams.get("q"),
+  }) }, 200, request, env);
+}
+
+async function updateAdminTarkibProDevice(request, id, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const body = await readJson(request);
+  const deviceId = cleanString(decodeURIComponent(String(id || "")), 160);
+  if (!deviceId) return json({ message: "Device id is required" }, 400, request, env);
+  try {
+    const device = await updateTarkibProAppDevice(createRuntimeDatabaseEnv(env), {
+      deviceId,
+      allowed: body.allowed !== false,
+      userLabel: cleanString(body.userLabel || "", 160),
+      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    });
+    await writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
+      eventType: "device_updated",
+      deviceId,
+      userLabel: admin.email || admin.name || "owner",
+      message: device.allowed ? "تم السماح للجهاز." : "تم حظر الجهاز.",
+      metadata: { allowed: device.allowed, targetLabel: device.userLabel },
+    });
+    return json({ device }, 200, request, env);
+  } catch (error) {
+    return json({ message: error?.message || "Unable to update device" }, /not found/i.test(error?.message || "") ? 404 : 400, request, env);
+  }
+}
+
+async function listAdminTarkibProLogs(request, url, env) {
+  const admin = await requireAndroidAppOwner(request, env);
+  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const logs = await readTarkibProAppEvents(createRuntimeDatabaseEnv(env), {
+    limit: url.searchParams.get("limit"),
+    q: url.searchParams.get("q"),
+  });
+  return json({ logs }, 200, request, env);
+}
+
+async function readTarkibProDeviceFromRequest(request) {
+  const body = await readJson(request);
+  return {
+    deviceId: cleanString(body.deviceId || request.headers.get("x-device-id") || "", 160),
+    userLabel: cleanString(body.userLabel || "", 160),
+    userEmail: cleanString(body.userEmail || "", 160),
+    appVersionName: cleanString(body.appVersionName || "", 40),
+    appVersionCode: Math.max(0, Number(body.appVersionCode || 0) || 0),
+    packageName: cleanString(body.packageName || "", 160),
+    manufacturer: cleanString(body.manufacturer || "", 80),
+    model: cleanString(body.model || "", 120),
+    androidSdk: Math.max(0, Number(body.androidSdk || 0) || 0),
+    ipAddress: cleanString(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "", 120),
+    userAgent: cleanString(request.headers.get("User-Agent") || "", 300),
+  };
+}
+
+async function ensureTarkibProAppTables(env) {
+  if (shouldUseSupabaseRest(env)) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_control (
+    id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 1, message TEXT NOT NULL DEFAULT '',
+    min_version_name TEXT NOT NULL DEFAULT '', min_version_code INTEGER NOT NULL DEFAULT 0,
+    check_interval_minutes INTEGER NOT NULL DEFAULT 360, updated_by_email TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_devices (
+    device_id TEXT PRIMARY KEY, allowed INTEGER NOT NULL DEFAULT 1, user_label TEXT NOT NULL DEFAULT '',
+    user_email TEXT NOT NULL DEFAULT '', app_version_name TEXT NOT NULL DEFAULT '', app_version_code INTEGER NOT NULL DEFAULT 0,
+    package_name TEXT NOT NULL DEFAULT '', manufacturer TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', android_sdk INTEGER NOT NULL DEFAULT 0,
+    last_runtime_enabled INTEGER,
+    first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_ip TEXT NOT NULL DEFAULT '', last_user_agent TEXT NOT NULL DEFAULT '', updated_by_email TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS tarkib_pro_app_events (
+    id TEXT PRIMARY KEY, event_type TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', user_label TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`INSERT INTO tarkib_pro_app_control (id, enabled, message, check_interval_minutes)
+    VALUES (1, 1, ?, 360) ON CONFLICT(id) DO NOTHING`).bind(TARKIB_PRO_DEFAULT_DISABLED_MESSAGE).run();
+}
+
+async function readTarkibProAppControl(env) {
+  await ensureTarkibProAppTables(env);
+  if (shouldUseSupabaseRest(env)) {
+    const rows = await supabaseRestRows(env, "tarkib_pro_app_control", { select: "*", id: "eq.1", limit: "1" });
+    if (!rows[0]) return writeTarkibProAppControl(env, {});
+    return mapTarkibProControlRow(rows[0]);
+  }
+  return mapTarkibProControlRow(await env.DB.prepare("SELECT * FROM tarkib_pro_app_control WHERE id = 1").first() || {});
+}
+
+async function writeTarkibProAppControl(env, input = {}) {
+  await ensureTarkibProAppTables(env);
+  const body = {
+    id: 1,
+    enabled: input.enabled !== false,
+    message: cleanString(input.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    min_version_name: cleanString(input.minVersionName || "", 40),
+    min_version_code: Math.max(0, Number(input.minVersionCode || 0) || 0),
+    check_interval_minutes: Math.max(15, Math.min(10080, Number(input.checkIntervalMinutes || 360) || 360)),
+    updated_by_email: cleanString(input.updatedByEmail || "", 160),
+    updated_at: new Date().toISOString(),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_control", {
+      method: "POST", params: { on_conflict: "id" }, headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body,
+    });
+    return mapTarkibProControlRow(Array.isArray(result) ? result[0] : body);
+  }
+  const saved = await env.DB.prepare(`INSERT INTO tarkib_pro_app_control
+    (id, enabled, message, min_version_name, min_version_code, check_interval_minutes, updated_by_email, updated_at)
+    VALUES (1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled, message=excluded.message,
+    min_version_name=excluded.min_version_name, min_version_code=excluded.min_version_code,
+    check_interval_minutes=excluded.check_interval_minutes, updated_by_email=excluded.updated_by_email,
+    updated_at=CURRENT_TIMESTAMP RETURNING *`)
+    .bind(body.enabled ? 1 : 0, body.message, body.min_version_name, body.min_version_code, body.check_interval_minutes, body.updated_by_email).first();
+  return mapTarkibProControlRow(saved);
+}
+
+async function readTarkibProAppDevice(env, deviceId) {
+  await ensureTarkibProAppTables(env);
+  if (shouldUseSupabaseRest(env)) {
+    const rows = await supabaseRestRows(env, "tarkib_pro_app_devices", { select: "*", device_id: `eq.${deviceId}`, limit: "1" });
+    return rows[0] ? mapTarkibProDeviceRow(rows[0]) : null;
+  }
+  const row = await env.DB.prepare("SELECT * FROM tarkib_pro_app_devices WHERE device_id = ?").bind(deviceId).first();
+  return row ? mapTarkibProDeviceRow(row) : null;
+}
+
+async function upsertTarkibProAppDevice(env, input, existing = null) {
+  await ensureTarkibProAppTables(env);
+  const now = new Date().toISOString();
+  const body = {
+    device_id: input.deviceId,
+    allowed: existing?.allowed !== false,
+    user_label: input.userLabel || existing?.userLabel || "",
+    user_email: input.userEmail || existing?.userEmail || "",
+    app_version_name: input.appVersionName,
+    app_version_code: input.appVersionCode,
+    package_name: input.packageName || TARKIB_PRO_PACKAGE_NAME,
+    manufacturer: input.manufacturer,
+    model: input.model,
+    android_sdk: input.androidSdk,
+    last_runtime_enabled: input.lastRuntimeEnabled === true,
+    last_seen_at: now,
+    last_ip: input.ipAddress,
+    last_user_agent: input.userAgent,
+    updated_at: now,
+    ...(!existing ? { first_seen_at: now } : {}),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    if (existing) {
+      const heartbeat = { ...body };
+      delete heartbeat.allowed;
+      delete heartbeat.first_seen_at;
+      const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+        method: "PATCH",
+        params: { device_id: `eq.${input.deviceId}` },
+        headers: { Prefer: "return=representation" },
+        body: heartbeat,
+      });
+      return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : { ...existing, ...heartbeat });
+    }
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+      method: "POST", params: { on_conflict: "device_id" }, headers: { Prefer: "resolution=merge-duplicates,return=representation" }, body,
+    });
+    return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : body);
+  }
+  const row = await env.DB.prepare(`INSERT INTO tarkib_pro_app_devices
+    (device_id, allowed, user_label, user_email, app_version_name, app_version_code, package_name, manufacturer, model, android_sdk, last_runtime_enabled,
+     first_seen_at, last_seen_at, last_ip, last_user_agent, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(device_id) DO UPDATE SET user_label=CASE WHEN excluded.user_label != '' THEN excluded.user_label ELSE tarkib_pro_app_devices.user_label END,
+    user_email=CASE WHEN excluded.user_email != '' THEN excluded.user_email ELSE tarkib_pro_app_devices.user_email END,
+    app_version_name=excluded.app_version_name, app_version_code=excluded.app_version_code, package_name=excluded.package_name,
+    manufacturer=excluded.manufacturer, model=excluded.model, android_sdk=excluded.android_sdk, last_runtime_enabled=excluded.last_runtime_enabled, last_seen_at=CURRENT_TIMESTAMP,
+    last_ip=excluded.last_ip, last_user_agent=excluded.last_user_agent, updated_at=CURRENT_TIMESTAMP RETURNING *`)
+    .bind(body.device_id, body.allowed ? 1 : 0, body.user_label, body.user_email, body.app_version_name, body.app_version_code,
+      body.package_name, body.manufacturer, body.model, body.android_sdk, body.last_runtime_enabled ? 1 : 0, body.last_ip, body.last_user_agent).first();
+  return mapTarkibProDeviceRow(row);
+}
+
+async function readTarkibProAppDevices(env, options = {}) {
+  await ensureTarkibProAppTables(env);
+  const limit = Math.max(1, Math.min(200, Number(options.limit || 100) || 100));
+  const q = cleanString(options.q || "", 80).toLowerCase();
+  const rows = shouldUseSupabaseRest(env)
+    ? await supabaseRestRows(env, "tarkib_pro_app_devices", { select: "*", order: "last_seen_at.desc", limit: String(limit) })
+    : (await env.DB.prepare("SELECT * FROM tarkib_pro_app_devices ORDER BY last_seen_at DESC LIMIT ?").bind(limit).all()).results || [];
+  return rows.map(mapTarkibProDeviceRow).filter((device) => !q || [device.deviceId, device.userLabel, device.userEmail, device.model, device.appVersionName]
+    .some((value) => String(value || "").toLowerCase().includes(q)));
+}
+
+async function updateTarkibProAppDevice(env, input) {
+  const existing = await readTarkibProAppDevice(env, input.deviceId);
+  if (!existing) throw new Error("Device not found");
+  const body = { allowed: input.allowed !== false, user_label: input.userLabel || existing.userLabel || "", updated_by_email: input.updatedByEmail || "", updated_at: new Date().toISOString() };
+  if (shouldUseSupabaseRest(env)) {
+    const result = await supabaseRestRequest(env, "tarkib_pro_app_devices", {
+      method: "PATCH", params: { device_id: `eq.${input.deviceId}` }, headers: { Prefer: "return=representation" }, body,
+    });
+    return mapTarkibProDeviceRow(Array.isArray(result) ? result[0] : { ...existing, ...body });
+  }
+  return mapTarkibProDeviceRow(await env.DB.prepare(`UPDATE tarkib_pro_app_devices SET allowed=?, user_label=?, updated_by_email=?, updated_at=CURRENT_TIMESTAMP
+    WHERE device_id=? RETURNING *`).bind(body.allowed ? 1 : 0, body.user_label, body.updated_by_email, input.deviceId).first());
+}
+
+async function writeTarkibProAppEvent(env, input = {}) {
+  await ensureTarkibProAppTables(env);
+  const body = {
+    id: crypto.randomUUID(), event_type: cleanString(input.eventType || "event", 80), device_id: cleanString(input.deviceId || "", 160),
+    user_label: cleanString(input.userLabel || "", 160), message: cleanString(input.message || "", 500),
+    metadata_json: input.metadata && typeof input.metadata === "object" ? input.metadata : {}, created_at: new Date().toISOString(),
+  };
+  if (shouldUseSupabaseRest(env)) {
+    await supabaseRestRequest(env, "tarkib_pro_app_events", { method: "POST", headers: { Prefer: "return=minimal" }, body });
+  } else {
+    await env.DB.prepare(`INSERT INTO tarkib_pro_app_events (id,event_type,device_id,user_label,message,metadata_json,created_at)
+      VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)`).bind(body.id, body.event_type, body.device_id, body.user_label, body.message, JSON.stringify(body.metadata_json)).run();
+  }
+}
+
+async function readTarkibProAppEvents(env, options = {}) {
+  await ensureTarkibProAppTables(env);
+  const limit = Math.max(1, Math.min(200, Number(options.limit || 100) || 100));
+  const q = cleanString(options.q || "", 80).toLowerCase();
+  const rows = shouldUseSupabaseRest(env)
+    ? await supabaseRestRows(env, "tarkib_pro_app_events", { select: "*", order: "created_at.desc", limit: String(limit) })
+    : (await env.DB.prepare("SELECT * FROM tarkib_pro_app_events ORDER BY created_at DESC LIMIT ?").bind(limit).all()).results || [];
+  return rows.map((row) => ({
+    id: row.id, eventType: row.event_type || row.eventType || "", deviceId: row.device_id || row.deviceId || "",
+    userLabel: row.user_label || row.userLabel || "", message: row.message || "",
+    metadata: parseTarkibProEventMetadata(row.metadata_json || row.metadata || {}), createdAt: row.created_at || row.createdAt || null,
+  })).filter((event) => !q || [event.eventType, event.deviceId, event.userLabel, event.message].some((value) => String(value || "").toLowerCase().includes(q)));
+}
+
+function parseTarkibProEventMetadata(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(String(value || "{}"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function mapTarkibProControlRow(row = {}) {
+  return {
+    enabled: row.enabled === undefined ? true : row.enabled === true || row.enabled === 1,
+    message: cleanString(row.message || TARKIB_PRO_DEFAULT_DISABLED_MESSAGE, 500),
+    minVersionName: cleanString(row.min_version_name || row.minVersionName || "", 40),
+    minVersionCode: Math.max(0, Number(row.min_version_code ?? row.minVersionCode ?? 0) || 0),
+    checkIntervalMinutes: Math.max(15, Math.min(10080, Number(row.check_interval_minutes ?? row.checkIntervalMinutes ?? 360) || 360)),
+    updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
+    updatedAt: row.updated_at || row.updatedAt || null,
+  };
+}
+
+function mapTarkibProDeviceRow(row = {}) {
+  return {
+    deviceId: cleanString(row.device_id || row.deviceId || "", 160), allowed: row.allowed === undefined ? true : row.allowed === true || row.allowed === 1,
+    userLabel: cleanString(row.user_label || row.userLabel || "", 160), userEmail: cleanString(row.user_email || row.userEmail || "", 160),
+    appVersionName: cleanString(row.app_version_name || row.appVersionName || "", 40), appVersionCode: Math.max(0, Number(row.app_version_code ?? row.appVersionCode ?? 0) || 0),
+    packageName: cleanString(row.package_name || row.packageName || "", 160), manufacturer: cleanString(row.manufacturer || "", 80), model: cleanString(row.model || "", 120),
+    androidSdk: Math.max(0, Number(row.android_sdk ?? row.androidSdk ?? 0) || 0),
+    lastRuntimeEnabled: row.last_runtime_enabled === null || row.last_runtime_enabled === undefined ? null : row.last_runtime_enabled === true || row.last_runtime_enabled === 1,
+    firstSeenAt: row.first_seen_at || row.firstSeenAt || null,
+    lastSeenAt: row.last_seen_at || row.lastSeenAt || null, lastIp: cleanString(row.last_ip || row.lastIp || "", 120),
+    lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300), updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
     updatedAt: row.updated_at || row.updatedAt || null,
   };
 }
@@ -4953,6 +5348,19 @@ const { recordServiceOrderExport } = createOrderExportService({
 });
 
 const {
+  getOperationsAnalytics,
+  getOperationsReferenceData,
+  getOperationsOrderById,
+} = createOperationsReadService({
+  json,
+  requireRoles,
+  getDatabase,
+  readTechnicians,
+  readInternalAreaClusters,
+  readServiceOrderById,
+});
+
+const {
   getTechnicianZamilWorkOrder,
   searchTechnicianZamilWorkOrder,
   markTechnicianZamilInstalled,
@@ -5024,6 +5432,32 @@ async function listEndOfDaySnapshots(request, url, env) {
   }
 }
 
+async function getDailyOperationsReport(request, url, env) {
+  const user = await requireRoles(request, env, ["admin", "operations_manager"]);
+  if (!user) {
+    return json({ message: "Admin or operations manager access required" }, 403, request, env);
+  }
+
+  const operationalDate = normalizeReportDate(url.searchParams.get("date"));
+  if (!operationalDate) {
+    return json({ message: "Valid report date is required" }, 400, request, env);
+  }
+  const mode = String(url.searchParams.get("mode") || "end_of_day").trim();
+  if (!["monitoring", "end_of_day"].includes(mode)) {
+    return json({ message: "Report mode must be monitoring or end_of_day" }, 400, request, env);
+  }
+  const orders = await readServiceOrdersForReportDate(env, operationalDate);
+  const report = buildDailyOperationsReport({
+    operationalDate,
+    orders,
+    mode,
+    limit: Number(url.searchParams.get("limit") || 40),
+    cursor: url.searchParams.get("cursor") || "",
+    includeOrders: String(url.searchParams.get("includeOrders") || "false").toLowerCase() === "true",
+  });
+  return json({ report }, 200, request, env);
+}
+
 async function createEndOfDaySnapshot(request, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
@@ -5037,9 +5471,9 @@ async function createEndOfDaySnapshot(request, env) {
   }
 
   const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  const snapshot = buildEndOfDaySnapshotForStorage({
-    operationalDate,
-    orders,
+  const report = buildDailyOperationsReport({ operationalDate, orders, mode: "end_of_day", includeOrders: true, limit: 40 });
+  const snapshot = dailyReportToSnapshotStorage({
+    report,
     title: String(body.title || "").trim() || `End of day report - ${operationalDate}`,
     user,
   });
@@ -5079,6 +5513,12 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
       });
       const rows = Array.isArray(page?.results) ? page.results : [];
       orders.push(...rows.map((row) => mapServiceOrderRow(row, areaClusters, [])));
+      if (offset + pageSize >= 5000 && page?.hasMore) {
+        const error = new Error("Daily report exceeds the safe 5000-order read bound");
+        error.status = 503;
+        error.code = "DAILY_REPORT_READ_BOUND_EXCEEDED";
+        throw error;
+      }
       if (!page?.hasMore || rows.length < pageSize) {
         break;
       }
@@ -5092,145 +5532,6 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
 function normalizeReportDate(value) {
   const text = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
-}
-
-function isTerminalSnapshotStatus(status) {
-  return ["completed", "canceled", "cancelled", "returned", "refunded"].includes(String(status || "").trim().toLowerCase());
-}
-
-function isOpenReturnSnapshotOrder(order = {}) {
-  const status = String(order.status || "").trim().toLowerCase();
-  const externalStatus = String(order.externalStatus || order.zamilStatus || "").trim().toLowerCase();
-  const returnPhase = String(order.returnPhase || "").trim().toLowerCase();
-  if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(status)) return false;
-  if (status === "return_request" || returnPhase === "open") return true;
-  return externalStatus.includes("return") && !externalStatus.includes("completed");
-}
-
-function isOverdueReturnSnapshotOrder(order = {}, operationalDate = "") {
-  if (!isOpenReturnSnapshotOrder(order)) return false;
-  const deadline = normalizeReportDate(order.returnDeadline);
-  return Boolean(deadline && operationalDate && deadline < operationalDate);
-}
-
-function compactEndOfDayOrder(order = {}, operationalDate = "") {
-  const returnOpen = isOpenReturnSnapshotOrder(order);
-  const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-  return {
-    id: order.id,
-    numericId: order.numericId || null,
-    requestNumber: order.requestNumber || "",
-    soId: order.soId || "",
-    woId: order.woId || "",
-    customerName: order.customerName || "",
-    phone: order.phone || "",
-    city: order.city || "",
-    district: order.district || "",
-    status: order.status || "",
-    externalStatus: order.externalStatus || order.zamilStatus || "",
-    technicianId: order.technicianId || "",
-    technicianName: order.technicianName || "",
-    devices: Number(order.acCount || 0) || 0,
-    taskDate: order.taskDate || "",
-    returnOpen,
-    returnOverdue,
-    returnDeadline: order.returnDeadline || "",
-    completedAt: order.completedAt || "",
-    updatedAt: order.updatedAt || "",
-  };
-}
-
-function incrementSnapshotRow(map, key, order, operationalDate, fallbackLabel) {
-  const normalizedKey = String(key || fallbackLabel || "Unassigned").trim() || fallbackLabel || "Unassigned";
-  if (!map.has(normalizedKey)) {
-    map.set(normalizedKey, {
-      key: normalizedKey,
-      label: normalizedKey,
-      total: 0,
-      completed: 0,
-      open: 0,
-      canceled: 0,
-      returns: 0,
-      devices: 0,
-    });
-  }
-  const row = map.get(normalizedKey);
-  const status = String(order.status || "").trim().toLowerCase();
-  row.total += 1;
-  row.completed += status === "completed" ? 1 : 0;
-  row.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-  row.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-  row.returns += isOpenReturnSnapshotOrder(order) ? 1 : 0;
-  row.devices += Number(order.acCount || 0) || 0;
-  return row;
-}
-
-function buildEndOfDaySnapshotForStorage({ operationalDate, orders = [], title, user = {} } = {}) {
-  const technicianRows = new Map();
-  const cityRows = new Map();
-  const statusRows = new Map();
-  const compactOrders = orders.map((order) => compactEndOfDayOrder(order, operationalDate));
-  const attentionOrders = [];
-  const summary = {
-    total: orders.length,
-    completed: 0,
-    canceled: 0,
-    open: 0,
-    unassigned: 0,
-    returnOpen: 0,
-    returnOverdue: 0,
-    devices: 0,
-    completionRate: 0,
-  };
-
-  orders.forEach((order) => {
-    const status = String(order.status || "").trim().toLowerCase();
-    const returnOpen = isOpenReturnSnapshotOrder(order);
-    const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-    const isUnassigned = !String(order.technicianId || "").trim();
-    const devices = Number(order.acCount || 0) || 0;
-
-    summary.completed += status === "completed" ? 1 : 0;
-    summary.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-    summary.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-    summary.unassigned += isUnassigned ? 1 : 0;
-    summary.returnOpen += returnOpen ? 1 : 0;
-    summary.returnOverdue += returnOverdue ? 1 : 0;
-    summary.devices += devices;
-
-    incrementSnapshotRow(technicianRows, isUnassigned ? "" : order.technicianName, order, operationalDate, "Unassigned");
-    incrementSnapshotRow(cityRows, order.city, order, operationalDate, "Unspecified city");
-    incrementSnapshotRow(statusRows, order.status || order.externalStatus, order, operationalDate, "Unknown status");
-
-    if (!isTerminalSnapshotStatus(status) || isUnassigned || returnOpen || returnOverdue) {
-      attentionOrders.push({
-        ...compactEndOfDayOrder(order, operationalDate),
-        reasons: [
-          !isTerminalSnapshotStatus(status) ? "open" : "",
-          isUnassigned ? "unassigned" : "",
-          returnOpen ? "open_return" : "",
-          returnOverdue ? "overdue_return" : "",
-        ].filter(Boolean),
-      });
-    }
-  });
-
-  summary.completionRate = summary.total ? Math.round((summary.completed / summary.total) * 100) : 0;
-  const sortRows = (rows) => rows.sort((left, right) => (right.open - left.open) || (right.total - left.total) || left.label.localeCompare(right.label));
-
-  return {
-    operationalDate,
-    title,
-    summaryJson: JSON.stringify(summary),
-    technicianRowsJson: JSON.stringify(sortRows(Array.from(technicianRows.values()))),
-    cityRowsJson: JSON.stringify(sortRows(Array.from(cityRows.values()))),
-    statusRowsJson: JSON.stringify(sortRows(Array.from(statusRows.values()))),
-    attentionOrdersJson: JSON.stringify(attentionOrders.slice(0, 100)),
-    ordersJson: JSON.stringify(compactOrders),
-    createdByUserId: user.id || user.sub || null,
-    createdByRole: user.role || "",
-    createdByEmail: user.email || "",
-  };
 }
 
 function parseSnapshotJson(value, fallback) {
@@ -6408,14 +6709,20 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       request,
       env,
       runtime.forceExcelCodeOnly === true
-        ? ["admin", "operations_manager", "excel_uploader"]
-        : ["admin", "operations_manager"]
+        ? getAssignmentOperationRoles("rematchExcel")
+        : getAssignmentOperationRoles("autoAssign")
     );
   if (!actor) {
     return json({ message: "Operations manager access required" }, 403, request, env);
   }
 
   const body = runtime.prefetchedBody || (await readJson(request));
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const previewOnly = body?.previewOnly === true || body?.dryRun === true;
   const assignmentSettings = await readAssignmentSettings(env);
   if (!assignmentSettings.enabled && !previewOnly && runtime.forceExcelCodeOnly !== true) {
@@ -6442,21 +6749,13 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
         : shiftRiyadhDateString(dateFrom, 1))
   ).slice(0, 10);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, city, district, notes, audit_log_json,
-            scheduled_date, preferred_date, created_at, ac_count
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC
-     LIMIT 501`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
-  const candidateRows = results || [];
-  const hasMoreCandidates = candidateRows.length > 500;
-  const orders = candidateRows.slice(0, 500);
+  const candidatePage = await readAutoAssignmentCandidatePage(env.DB, {
+    taskDateSql,
+    dateFrom,
+    dateTo,
+    afterOrderId,
+  });
+  const orders = candidatePage.items;
   const technicianCodeLookup = await readTechnicianExcelCodeLookup(env);
   const areaClusters = await readInternalAreaClusters(env);
   const autoAssignmentContext = await readTechnicianAutoAssignmentContext(env, areaClusters, orders);
@@ -6472,9 +6771,13 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   const errors = [];
   const previewItems = [];
   const database = getDatabase(env);
-  const useSupabaseBatch = !previewOnly
-    && database.provider === "supabase"
-    && typeof database.operations?.applyAutoAssignmentBatch === "function";
+  if (!previewOnly && typeof database.operations?.applyAutoAssignmentBatch !== "function") {
+    return json({
+      message: "Required assignment transaction RPC is unavailable",
+      code: "ASSIGNMENT_TRANSACTION_RPC_REQUIRED",
+      ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: effectiveMode }),
+    }, 503, request, env);
+  }
   const pendingAssignments = [];
   const pendingReviews = [];
   const plannedAssignmentsByOrderId = new Map();
@@ -6499,13 +6802,9 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }
       appendAutoAssignmentPreviewItem(previewItems, order, assignmentTarget, decision.outcome);
       if (!previewOnly) {
-        if (useSupabaseBatch) {
-          const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
-          if (reviewMutation) {
-            pendingReviews.push(reviewMutation);
-          }
-        } else {
-          await markOrderForAutoAssignmentReview(request, env, actor, order, assignmentTarget, decision.reviewReason);
+        const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
+        if (reviewMutation) {
+          pendingReviews.push(reviewMutation);
         }
       }
       continue;
@@ -6534,13 +6833,8 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       assignmentTarget.source,
       assignmentTarget.assignmentMatch
     );
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-    if (useSupabaseBatch) {
-      const technicianUserId = Number(technician.userId || technician.user_id || 0);
-      const mutation = {
+    const technicianUserId = Number(technician.userId || technician.user_id || 0);
+    const mutation = {
         orderId: Number(order.id),
         requestNumber: String(order.request_number || order.id),
         technicianId: Number(technician.id),
@@ -6564,65 +6858,10 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
               targetRole: "technician",
             }
           : null,
-      };
-      pendingAssignments.push(mutation);
-      plannedAssignmentsByOrderId.set(Number(order.id), mutation);
-      registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-      continue;
-    }
-
-    const assignmentUpdate = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-    const changedRows = Number(assignmentUpdate?.meta?.changes ?? assignmentUpdate?.changes);
-    if (Number.isFinite(changedRows) && changedRows < 1) {
-      continue;
-    }
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor: {
-        ...actor,
-        id: Number(actor?.id || actor?.sub || 0) || null,
-      },
-      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
-      metadata: {
-        source: assignmentTarget.source,
-        executionSource: runtime.executionSource || "manual",
-        dateFrom,
-        dateTo,
-      },
-    });
+    };
+    pendingAssignments.push(mutation);
+    plannedAssignmentsByOrderId.set(Number(order.id), mutation);
     registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-    assignedCount += 1;
-    if (assignmentTarget.source === "excel_code") {
-      excelCodeAssignedCount += 1;
-    } else {
-      coverageAssignedCount += 1;
-    }
-
-    const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم إسناد مهمة لك تلقائيًا",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
     } catch (error) {
       failedCount += 1;
       if (errors.length < 10) {
@@ -6637,16 +6876,33 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   }
 
   let pushQueuedCount = 0;
+  let pushPendingCount = 0;
+  let pushDispatchStatus = "complete";
   let skippedMutationCount = 0;
-  if (useSupabaseBatch && (pendingAssignments.length || pendingReviews.length)) {
-    const batchResult = await database.operations.applyAutoAssignmentBatch({
-      assignments: pendingAssignments,
-      reviews: pendingReviews,
-      actor,
-      requestContext: assignmentRequestContext,
-    });
-    const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
-    skippedMutationCount = Array.isArray(batchResult?.skipped) ? batchResult.skipped.length : 0;
+  let duplicateReviewCount = 0;
+  if (!previewOnly && (pendingAssignments.length || pendingReviews.length)) {
+    let batchResult;
+    try {
+      batchResult = await applyAutoAssignmentMutationPage(env, {
+        assignments: pendingAssignments,
+        reviews: pendingReviews,
+        actor,
+        requestContext: assignmentRequestContext,
+      }, database);
+    } catch (error) {
+      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+        return json({
+          message: error.message,
+          code: error.code,
+          ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: effectiveMode }),
+        }, 503, request, env);
+      }
+      throw error;
+    }
+    const appliedAssignments = batchResult.assignments;
+    skippedMutationCount = batchResult.skippedMutationCount;
+    duplicateReviewCount = batchResult.duplicateReviewCount;
+    reviewCount = reviewCount - pendingReviews.length + batchResult.appliedReviewCount;
 
     for (const applied of appliedAssignments) {
       const planned = plannedAssignmentsByOrderId.get(Number(applied?.orderId));
@@ -6659,7 +6915,9 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }
     }
 
-    pushQueuedCount = await enqueueAssignmentPushNotifications(env, appliedAssignments, assignmentRequestContext);
+    pushQueuedCount = batchResult.pushQueuedCount;
+    pushPendingCount = batchResult.pushPendingCount;
+    pushDispatchStatus = batchResult.pushDispatchStatus;
   }
 
   const durationMs = Date.now() - assignmentStartedAtMs;
@@ -6675,10 +6933,17 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
     unassignedCount,
     failedCount,
     skippedMutationCount,
+    duplicateReviewCount,
+    completionStatus: candidatePage.completionStatus,
+    pageLimit: candidatePage.pageLimit,
+    afterOrderId: candidatePage.afterOrderId,
+    nextAfterOrderId: candidatePage.nextAfterOrderId,
     pushQueuedCount,
+    pushPendingCount,
+    pushDispatchStatus,
     errors,
-    scannedCount: orders.length,
-    hasMoreCandidates,
+    scannedCount: candidatePage.scannedCount,
+    hasMoreCandidates: candidatePage.hasMoreCandidates,
     previewOnly,
     previewItems,
     mode: effectiveMode,
@@ -6700,7 +6965,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
     failedCount,
     skippedMutationCount,
     pushQueuedCount,
-    hasMoreCandidates,
+    hasMoreCandidates: candidatePage.hasMoreCandidates,
     previewOnly,
     createdAt: new Date().toISOString(),
   }));
@@ -6755,20 +7020,22 @@ async function runVpsAutomaticAssignment(request, env) {
     const assignmentResponse = await autoAssignServiceOrders(request, env, {
       actor,
       executionSource: "vps_automatic",
-      prefetchedBody: {},
+      prefetchedBody: buildVpsAutomaticAssignmentPageRequest(settings),
     });
     const assignmentResult = await assignmentResponse.json();
     const currentSettings = await readAssignmentSettings(env);
     const succeeded = assignmentResponse.ok;
-    const partial = succeeded && Number(assignmentResult?.failedCount || 0) > 0;
+    const runOutcome = getVpsAutomaticAssignmentRunOutcome(succeeded, assignmentResult);
     const nextSettings = await writeAssignmentSettings(env, {
       ...currentSettings,
       lastAutomaticRunAt: startedAt,
-      lastAutomaticRunStatus: partial ? "partial" : succeeded ? "success" : "failed",
-      lastAutomaticRunError: partial
-        ? String(assignmentResult?.errors?.[0]?.message || "Some orders could not be assigned")
-        : succeeded ? "" : String(assignmentResult?.message || "Automatic assignment failed"),
-      lastAutomaticRunSummary: succeeded ? assignmentResult : currentSettings.lastAutomaticRunSummary,
+      lastAutomaticRunStatus: runOutcome.status,
+      lastAutomaticRunError: runOutcome.error,
+      lastAutomaticRunSummary: buildVpsAutomaticAssignmentRunSummary(
+        succeeded,
+        assignmentResult,
+        currentSettings.lastAutomaticRunSummary
+      ),
     });
 
     return json({
@@ -6789,48 +7056,27 @@ async function runVpsAutomaticAssignment(request, env) {
   }
 }
 
-async function markOrderForAutoAssignmentReview(request, env, actor, order = {}, assignmentTarget = {}, reason = "") {
-  const mutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, reason);
-  if (!mutation) {
-    return;
-  }
-  const nextAuditLog = mutation.auditLog;
-  await env.DB.prepare(
-    "UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-  )
-    .bind(JSON.stringify(nextAuditLog), Number(order.id))
-    .run();
-  await writeAuditLog(env, request, {
-    eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-    actor,
-    action: "auto_assignment_review",
-    targetType: "service_order",
-    targetId: String(order.id),
-    targetLabel: order.request_number || String(order.id),
-    before: { technicianId: null },
-    after: { technicianId: null, reviewReason: reason },
-    metadata: mutation.metadata,
-  });
-}
-
 function buildAutoAssignmentReviewMutation(order = {}, assignmentTarget = {}, reason = "") {
   const auditEntry = buildAutoAssignmentReviewAuditEntry(order, assignmentTarget, reason);
-  const currentAuditLog = parseJsonArray(order.audit_log_json);
-  const latestAssignment = extractLatestAssignmentMetadata(currentAuditLog);
-  if (latestAssignment.source === auditEntry.source && latestAssignment.reason === auditEntry.message) {
-    return null;
-  }
+  const reviewFingerprint = buildAssignmentReviewFingerprint({
+    source: auditEntry.source,
+    reviewReason: reason,
+    matchType: auditEntry.matchType,
+    excelTechnicianCode: auditEntry.excelTechnicianCode,
+  });
+  auditEntry.reviewFingerprint = reviewFingerprint;
   return {
     orderId: Number(order.id),
     requestNumber: String(order.request_number || order.id),
     reviewReason: String(reason || ""),
+    reviewFingerprint,
     eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-    auditLog: normalizeAuditLogEntries([...currentAuditLog, auditEntry]),
     auditEntry,
     metadata: {
       source: auditEntry.source,
       matchType: auditEntry.matchType,
       excelTechnicianCode: auditEntry.excelTechnicianCode,
+      reviewFingerprint,
     },
   };
 }
@@ -6889,34 +7135,38 @@ function appendAutoAssignmentPreviewItem(items = [], order = {}, assignmentTarge
 }
 
 async function rematchExcelTechnicianCodes(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager", "excel_uploader"]);
+  const actor = await requireRoles(request, env, getAssignmentOperationRoles("rematchExcel"));
   if (!actor) {
     return json({ message: "Operations access required" }, 403, request, env);
   }
 
   const body = await readJson(request);
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 7)).slice(0, 10);
   const technicians = await readTechnicians(env);
   const technicianCodeLookup = buildMappedTechnicianExcelCodeLookup(technicians);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, customer_name, city, district, notes, audit_log_json, status, technician_id
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
+  const candidatePage = await readAutoAssignmentCandidatePage(env.DB, {
+    taskDateSql,
+    dateFrom,
+    dateTo,
+    afterOrderId,
+  });
+  const orders = candidatePage.items;
 
-  let acceptedCount = 0;
   let reviewCount = 0;
   let skippedCount = 0;
   const skippedOrders = [];
+  const pendingAssignments = [];
+  const plannedAssignmentsByOrderId = new Map();
 
-  for (const order of results || []) {
+  for (const order of orders) {
     const classified = classifyOrderAssignmentReview(order, technicianCodeLookup);
     const target = resolveExcelReviewAcceptTarget(order, technicianCodeLookup, classified);
 
@@ -6949,60 +7199,56 @@ async function rematchExcelTechnicianCodes(request, env) {
       excelTechnicianCode: target.excelTechnicianCode,
     };
     const assignmentAuditEntry = buildImportedAssignmentAuditEntry(normalized, technician, "excel_code", null);
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-
-    const updateResult = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    const changedRows = Number(updateResult?.meta?.changes || updateResult?.changes || 0);
-    if (changedRows <= 0) {
-      skippedCount += 1;
-      skippedOrders.push({
-        id: Number(order.id),
-        requestNumber: order.request_number || String(order.id),
-        reason: "already_assigned_or_changed",
-        excelTechnicianCode: target.excelTechnicianCode || "",
-      });
-      continue;
-    }
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor,
-      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
-      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
-    });
-
     const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم قبول مطابقة الإكسل وإسناد مهمة لك",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
-
-    acceptedCount += 1;
+    const mutation = {
+      orderId: Number(order.id),
+      requestNumber: String(order.request_number || order.id),
+      technicianId: Number(technician.id),
+      technicianName: String(technician.name || ""),
+      source: "excel_code",
+      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
+      auditEntry: assignmentAuditEntry,
+      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
+      notification: technicianUserId > 0
+        ? {
+            userId: technicianUserId,
+            title: "تم قبول مطابقة الإكسل وإسناد مهمة لك",
+            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`,
+            kind: "assignment",
+            targetRole: "technician",
+          }
+        : null,
+    };
+    pendingAssignments.push(mutation);
+    plannedAssignmentsByOrderId.set(Number(order.id), mutation);
   }
+
+  const database = getDatabase(env);
+  let batchResult = { assignments: [], skipped: [], pushDispatchStatus: "complete", pushQueuedCount: 0, pushPendingCount: 0 };
+  if (pendingAssignments.length) {
+    try {
+      batchResult = await applyAutoAssignmentMutationPage(env, {
+        assignments: pendingAssignments,
+        reviews: [],
+        actor,
+        requestContext: buildAssignmentRequestContext(request),
+      }, database);
+    } catch (error) {
+      if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+        return json({ message: error.message, code: error.code, ...buildAssignmentPageRetryContract(candidatePage, { dateFrom, dateTo, mode: "excel_code" }) }, 503, request, env);
+      }
+      throw error;
+    }
+  }
+  const appliedAssignments = batchResult.assignments;
+  const rpcSkipped = Array.isArray(batchResult.skipped) ? batchResult.skipped : [];
+  skippedCount += rpcSkipped.length;
+  for (const item of rpcSkipped) {
+    if (skippedOrders.length >= 25) break;
+    skippedOrders.push({ id: Number(item?.orderId || 0) || null, reason: String(item?.reason || "state_changed"), requestNumber: String(orders.find((order) => Number(order.id) === Number(item?.orderId))?.request_number || item?.orderId || "") });
+  }
+  const acceptedCount = appliedAssignments.filter((item) => plannedAssignmentsByOrderId.has(Number(item?.orderId))).length;
 
   return json(
     {
@@ -7013,7 +7259,15 @@ async function rematchExcelTechnicianCodes(request, env) {
       reviewCount,
       skippedCount,
       skippedOrders,
-      scannedCount: (results || []).length,
+      scannedCount: candidatePage.scannedCount,
+      completionStatus: candidatePage.completionStatus,
+      hasMoreCandidates: candidatePage.hasMoreCandidates,
+      pageLimit: candidatePage.pageLimit,
+      afterOrderId: candidatePage.afterOrderId,
+      nextAfterOrderId: candidatePage.nextAfterOrderId,
+      pushDispatchStatus: batchResult.pushDispatchStatus,
+      pushQueuedCount: batchResult.pushQueuedCount,
+      pushPendingCount: batchResult.pushPendingCount,
       excelCodeOnly: true,
       dateFrom,
       dateTo,
@@ -7313,67 +7567,44 @@ async function readSupabaseAssignmentReviewCandidateRows(env, dateFrom, dateTo) 
 const normalizeExcelTechnicianCode = normalizeExcelTechnicianCodeSingle;
 
 async function autoUnassignServiceOrders(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  const actor = await requireRoles(request, env, getAssignmentOperationRoles("autoUnassign"));
   if (!actor) {
     return json({ message: "Operations manager access required" }, 403, request, env);
   }
 
   const body = await readJson(request);
+  let afterOrderId;
+  try {
+    ({ afterOrderId } = parseAssignmentPageRequest(body));
+  } catch (error) {
+    return json({ message: error.message, code: error.code }, 400, request, env);
+  }
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 1)).slice(0, 10);
   const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, notes, audit_log_json, technician_id
-     FROM service_orders
-     WHERE technician_id IS NOT NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
-
-  let removedCount = 0;
-  for (const order of results || []) {
-    const latestAssignment = extractLatestAssignmentMetadata(parseJsonArray(order.audit_log_json));
-    if (!isImportedAutomaticAssignmentMetadata(latestAssignment)) {
-      continue;
-    }
-
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      {
-        type: "assignment",
-        actor: actor.role === "admin" ? "admin" : "operations_manager",
-        source: "manual",
-        autoAssigned: false,
-        technicianId: null,
-        technicianName: "",
-        message: "تم إلغاء الإسناد التلقائي يدويًا من مدير العمليات.",
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = NULL, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+  const database = getDatabase(env);
+  try {
+    const result = await executeAutoUnassignmentPage({
+      db: env.DB,
+      database,
       actor,
-      action: AUDIT_ACTIONS.AUTO_UNASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: Number(order.technician_id || 0) || null },
-      after: { technicianId: null },
-      metadata: { source: "auto_unassign", dateFrom, dateTo },
+      requestContext: buildAssignmentRequestContext(request),
+      dateFrom,
+      dateTo,
+      afterOrderId,
+      taskDateSql,
     });
-    removedCount += 1;
+    return json(result, 200, request, env);
+  } catch (error) {
+    if (error?.code === "ASSIGNMENT_TRANSACTION_RPC_REQUIRED") {
+      return json({
+        message: error.message,
+        code: error.code,
+        ...buildAssignmentPageRetryContract(error.candidatePage || {}, { dateFrom, dateTo }),
+      }, 503, request, env);
+    }
+    throw error;
   }
-
-  return json({ removedCount, scannedCount: (results || []).length, dateFrom, dateTo }, 200, request, env);
 }
 
 async function createOperationsAnnouncement(request, env) {
@@ -9288,9 +9519,10 @@ async function updateServiceOrder(request, id, env) {
     const technicianId = body.technicianId === "" || body.technicianId === null
       ? null
       : String(body.technicianId).trim();
+    let targetManager = null;
     if (technicianId) {
-      const targetManager = await env.DB.prepare(
-        "SELECT id FROM technicians WHERE id = ? AND team_role = 'manager' AND manager_technician_id IS NULL"
+      targetManager = await env.DB.prepare(
+        "SELECT id, user_id, name FROM technicians WHERE id = ? AND team_role = 'manager' AND manager_technician_id IS NULL"
       ).bind(Number(technicianId)).first();
       if (!targetManager) return json({ message: "Orders must first be assigned to a regional technician manager" }, 409, request, env);
     }
@@ -9300,11 +9532,78 @@ async function updateServiceOrder(request, id, env) {
         role: isAdmin ? "admin" : "operations_manager",
       });
       if (!updated) return json({ message: "Order not found" }, 404, request, env);
+      if (updated.assignmentChange?.changed) {
+        const previousTechnicianId = Number(updated.assignmentChange.previousTechnicianId || 0) || null;
+        const previousTechnician = previousTechnicianId
+          ? await env.DB.prepare("SELECT id, user_id, name FROM technicians WHERE id = ?").bind(previousTechnicianId).first()
+          : null;
+        const orderId = Number(updated.id || id);
+        const orderReference = String(updated.request_number || updated.external_order_id || id);
+        await writeAuditLog(env, request, {
+          eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+          actor,
+          action: targetManager ? AUDIT_ACTIONS.ASSIGNED_TECHNICIAN : AUDIT_ACTIONS.UNASSIGNED_TECHNICIAN,
+          targetType: "service_order",
+          targetId: String(orderId),
+          targetLabel: orderReference,
+          before: {
+            technicianId: previousTechnicianId,
+            technicianName: String(previousTechnician?.name || ""),
+          },
+          after: {
+            technicianId: targetManager ? Number(targetManager.id) : null,
+            technicianName: String(targetManager?.name || ""),
+          },
+          metadata: { source: "manual", transfer: Boolean(previousTechnicianId && targetManager) },
+        });
+        const notificationJobs = [];
+        if (targetManager?.user_id) {
+          notificationJobs.push((async () => createNotification(
+            env,
+            targetManager.user_id,
+            "تم إسناد الطلب لك",
+            await buildTechnicianTaskNotificationBody(
+              env,
+              targetManager.id,
+              `تم إسناد الطلب رقم ${orderReference} لك من مدير العمليات.`
+            ),
+            "assignment",
+            orderId,
+            "technician"
+          ))());
+        }
+        if (previousTechnician?.user_id && Number(previousTechnician.id) !== Number(targetManager?.id || 0)) {
+          notificationJobs.push((async () => createNotification(
+            env,
+            previousTechnician.user_id,
+            "تم نقل الطلب من قائمتك",
+            await buildTechnicianTaskNotificationBody(
+              env,
+              previousTechnician.id,
+              `تم نقل الطلب رقم ${orderReference} من فريقك.`
+            ),
+            "assignment",
+            orderId,
+            "technician"
+          ))());
+        }
+        const notificationResults = await Promise.allSettled(notificationJobs);
+        notificationResults.forEach((result, index) => {
+          if (result.status === "rejected") {
+            console.warn("Assignment notification failed", {
+              orderId,
+              notificationIndex: index,
+              message: result.reason?.message || String(result.reason),
+            });
+          }
+        });
+      }
       const areaClusters = await readInternalAreaClusters(env);
       return json({ order: mapServiceOrderRow(updated, areaClusters, []) }, 200, request, env);
     } catch (error) {
       const message = error?.message || "Unable to assign technician";
-      return json({ message }, /Technician not found/i.test(message) ? 404 : 500, request, env);
+      const status = Number(error?.status) || (/Technician not found/i.test(message) ? 404 : 500);
+      return json({ message, ...(error?.code ? { code: error.code } : {}) }, status, request, env);
     }
   }
 

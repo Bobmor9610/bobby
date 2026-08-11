@@ -22,8 +22,7 @@ const copy = {
   en: {
     title: 'Operations workbench',
     hint: 'Dense control surface for Zamil status, returns, proof photos, and assignment gaps.',
-    search: 'Filter the loaded table',
-    searchPlaceholder: 'SO, WO, customer, phone, or city',
+    search: 'Search SO, WO, customer, phone, city',
     all: 'All active',
     returns: 'Returns',
     missingPhotos: 'Missing photos',
@@ -49,8 +48,7 @@ const copy = {
   ar: {
     title: 'منضدة تشغيل الطلبات',
     hint: 'سطح تحكم مكثف لحالة زامل، المسترجعات، صور الإثبات، وفجوات الإسناد.',
-    search: 'تصفية الجدول المحمّل',
-    searchPlaceholder: 'SO أو WO أو العميل أو الجوال أو المدينة',
+    search: 'بحث SO أو WO أو العميل أو الجوال أو المدينة',
     all: 'كل الطلبات النشطة',
     returns: 'المسترجعات',
     missingPhotos: 'بدون صور',
@@ -105,6 +103,9 @@ export default function OperationsWorkbench({
   defaultView = 'all',
   enabledViews = viewFilters,
   lang = 'en',
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onOpenOrder,
   orders = [],
   sectionId = 'operations-workbench',
@@ -152,7 +153,7 @@ export default function OperationsWorkbench({
       })
       .slice()
       .sort(compareWorkbenchOrders)
-      .slice(0, 80);
+      .slice(0, 40);
   }, [orders, query, view]);
 
   const renderMetricIcon = (key) => {
@@ -175,13 +176,12 @@ export default function OperationsWorkbench({
 
       <div className="ops-workbench-controls">
         <label className="ops-workbench-search">
-          <span>{t.search}</span>
           <FiSearch aria-hidden="true" />
           <input
             className="input"
             type="search"
             value={query}
-            placeholder={t.searchPlaceholder}
+            placeholder={t.search}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
@@ -241,6 +241,13 @@ export default function OperationsWorkbench({
           <div className="ops-workbench-empty">{t.none}</div>
         )}
       </div>
+      {hasMore ? (
+        <div className="helper-actions ops-workbench-pagination">
+          <button className="btn-light" disabled={loadingMore} type="button" onClick={onLoadMore}>
+            {loadingMore ? '…' : lang === 'ar' ? 'تحميل الصفحة التالية' : 'Load next page'}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

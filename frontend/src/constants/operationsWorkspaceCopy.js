@@ -262,7 +262,9 @@ const copy = {
     previewReady: (valid, invalid) => `${valid} valid rows ready${invalid ? `, ${invalid} need review` : ''}.`,
     assignmentSaved: 'Assignment updated.',
     assignmentConfirmTitle: 'Confirm assignment',
-    assignmentConfirmDescription: ({ order, technician }) => `Assign order ${order} to ${technician}?`,
+    assignmentConfirmDescription: ({ order, previousTechnician, technician }) => previousTechnician && previousTechnician !== technician
+      ? `Move order ${order} from ${previousTechnician} to ${technician}?`
+      : `Assign order ${order} to ${technician}?`,
     assignmentConfirmSubmit: 'Confirm assignment',
     assignmentConfirmCancel: 'Review again',
     statusSaved: 'Status updated.',
@@ -299,10 +301,6 @@ const copy = {
     searchFilter: 'Search SO / WO / customer / phone',
     quickOrderSearch: 'Find order',
     quickOrderSearchPlaceholder: 'SO, WO, customer, or phone',
-    orderLookupLoading: 'Searching...',
-    orderLookupMinChars: 'Enter at least 3 characters.',
-    orderLookupEmpty: 'No matching order was found.',
-    orderLookupError: 'Unable to search orders.',
     statusFilter: 'Excel status',
     dateFilter: 'Task date',
     allDates: 'All loaded dates',
@@ -672,7 +670,9 @@ const copy = {
     previewReady: (valid, invalid) => `المعاينة جاهزة. ${valid} صف صالح${invalid ? ` و${invalid} يحتاج مراجعة` : ''}.`,
     assignmentSaved: 'تم تحديث التعيين.',
     assignmentConfirmTitle: 'تأكيد إسناد الطلب',
-    assignmentConfirmDescription: ({ order, technician }) => `هل أنت متأكد من إسناد الطلب ${order} إلى ${technician}؟`,
+    assignmentConfirmDescription: ({ order, previousTechnician, technician }) => previousTechnician && previousTechnician !== technician
+      ? `هل أنت متأكد من نقل الطلب ${order} من ${previousTechnician} إلى ${technician}؟`
+      : `هل أنت متأكد من إسناد الطلب ${order} إلى ${technician}؟`,
     assignmentConfirmSubmit: 'تأكيد الإسناد',
     assignmentConfirmCancel: 'مراجعة مرة أخرى',
     statusSaved: 'تم تحديث الحالة.',
@@ -709,10 +709,6 @@ const copy = {
     searchFilter: 'بحث SO / WO / العميل / الجوال',
     quickOrderSearch: 'بحث الطلبات',
     quickOrderSearchPlaceholder: 'SO أو WO أو العميل أو الجوال',
-    orderLookupLoading: 'جارٍ البحث...',
-    orderLookupMinChars: 'أدخل 3 أحرف أو أرقام على الأقل.',
-    orderLookupEmpty: 'لم يتم العثور على طلب مطابق.',
-    orderLookupError: 'تعذر البحث في الطلبات.',
     statusFilter: 'حالة الإكسل',
     dateFilter: 'تاريخ المهمة',
     allDates: 'كل التواريخ المحملة',

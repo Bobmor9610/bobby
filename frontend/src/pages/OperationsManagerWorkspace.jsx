@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import toast from 'react-hot-toast';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 import {
   FiAlertTriangle,
@@ -15,11 +15,6 @@ import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
 import OperationsGlobalSearch from '../components/operations/OperationsGlobalSearch';
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
-import MonitoringReportPanel from '../components/operations/Monitoring/MonitoringReportPanel';
-import OperationsHeader from '../components/operations/Overview/OperationsHeader';
-import OperationsPulsePanel from '../components/operations/Overview/OperationsPulsePanel';
-import OperationsSummaryCards from '../components/operations/Overview/OperationsSummaryCards';
-import QuickSectionsNav from '../components/operations/Overview/QuickSectionsNav';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import OperationsOrderDrawer from '../components/operations/Workbench/OperationsOrderDrawer';
 import OperationsWorkbench from '../components/operations/Workbench/OperationsWorkbench';
@@ -28,22 +23,17 @@ import { ActionDialog } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import useAssignmentReview from '../hooks/useAssignmentReview';
-import useOperationsMonitoringReport from '../hooks/useOperationsMonitoringReport';
 import useOperationsNavigation from '../hooks/useOperationsNavigation';
-import useOperationsOverview from '../hooks/useOperationsOverview';
-import useOperationsPlanning from '../hooks/useOperationsPlanning';
-import useOperationsGlobalSearch from '../hooks/useOperationsGlobalSearch';
-import useOperationsSummaryActions from '../hooks/useOperationsSummaryActions';
 import useOperationsTeams from '../hooks/useOperationsTeams';
 import useOperationsWorkspaceData from '../hooks/useOperationsWorkspaceData';
+import useOperationsAnalyticsData from '../hooks/useOperationsAnalyticsData';
+import useOperationsGlobalSearch from '../hooks/useOperationsGlobalSearch';
+import useOperationsTaskList from '../hooks/useOperationsTaskList';
 
 import coreRepository from '../repositories/coreRepository';
-import { orderSourceService } from '../services/api';
 
-import { exportDailyMonitoringReport } from '../utils/dailyMonitoringReport';
 import {
   getOperationalDate,
-  getOrderDeviceCount,
   getOrderDisplayStatus,
   isOrderOpenReturn,
   getOrderReturnDaysRemaining,
@@ -61,7 +51,6 @@ import {
   buildTechnicianAssignmentAreas,
   buildAssignableTechniciansByCity,
   compareTasksForMobile,
-  formatLastUpdatedAt,
   getOperationsOrderReference,
   suggestTechniciansForOrder,
 } from '../utils/operations/workspace';
@@ -69,22 +58,191 @@ import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
 } from '../utils/technicianCoverage';
-import { canUserManageOperationsTeams, canUserPrintTaskReports } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { createOperationsEventOrigin } from '../utils/operations/events';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 import copy from '../constants/operationsWorkspaceCopy';
 
 const createBoardFilters = createOrderBoardFilters;
 
+const createDashboardTaskState = (activeDate) => ({
+  activeDate,
+  city: 'all',
+  cursor: '',
+  search: '',
+  slaRisk: false,
+  sortBy: 'scheduledDate',
+  sortDir: 'asc',
+  status: 'all',
+  technician: 'all',
+});
+
+export async function settleDashboardMutation({
+  after,
+  applyTaskMutation,
+  before,
+  getOrderById,
+  invalidateAnalytics,
+  retryTask,
+}) {
+  try {
+    let action = applyTaskMutation(before, after);
+    if (action === 'uncertain') {
+      const reconciled = await getOrderById(after?.id || before?.id);
+      action = applyTaskMutation(before, reconciled);
+      if (action === 'uncertain') await retryTask();
+    }
+    return action;
+  } finally {
+    invalidateAnalytics();
+  }
+}
+
+function OperationsDashboardWorkspace() {
+  const { user } = useAuth();
+  const { lang, isRTL } = useLang();
+  const t = copy[lang] || copy.en;
+  const operationalDate = getOperationalDate();
+  const [taskState, setTaskState] = useState(() => createDashboardTaskState(operationalDate));
+  const [selectedOrderId, setSelectedOrderId] = useState('');
+  const [selectedOrderSnapshot, setSelectedOrderSnapshot] = useState(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState('');
+  const analyticsQuery = useOperationsAnalyticsData({
+    dateFrom: operationalDate,
+    dateTo: operationalDate,
+  }, { enabled: true });
+  const workbenchQuery = useOperationsTaskList(taskState, { enabled: true });
+  const globalSearch = useOperationsGlobalSearch();
+  const analyticsInvalidate = analyticsQuery.invalidate;
+  const suppressAnalyticsUpdate = analyticsQuery.suppressUpdateOrigin;
+  const applyWorkbenchMutation = workbenchQuery.applyMutation;
+  const retryWorkbench = workbenchQuery.retry;
+  const suppressWorkbenchUpdate = workbenchQuery.suppressUpdateOrigin;
+  const selectedOrder = useMemo(
+    () => workbenchQuery.orders.find((order) => String(order.id) === selectedOrderId)
+      || (String(selectedOrderSnapshot?.id || '') === selectedOrderId ? selectedOrderSnapshot : null),
+    [selectedOrderId, selectedOrderSnapshot, workbenchQuery.orders]
+  );
+
+  const showCriticalOrders = useCallback(() => {
+    setTaskState((current) => current.slaRisk ? current : { ...current, cursor: '', slaRisk: true });
+  }, []);
+  const openOrder = useCallback((order) => {
+    setSelectedOrderSnapshot(order || null);
+    setSelectedOrderId(String(order?.id || ''));
+  }, []);
+  const closeOrder = useCallback(() => {
+    setSelectedOrderId('');
+    setSelectedOrderSnapshot(null);
+  }, []);
+  const handleReturnPhaseChange = useCallback(async (orderId, returnPhase, reason) => {
+    const before = workbenchQuery.orders.find((order) => String(order.id) === String(orderId));
+    const eventOriginToken = createOperationsEventOrigin();
+    suppressWorkbenchUpdate(eventOriginToken);
+    suppressAnalyticsUpdate(eventOriginToken);
+    try {
+      setUpdatingOrderId(String(orderId));
+      const data = await coreRepository.orders.updateReturnPhase(orderId, returnPhase, reason, { eventOriginToken });
+      const after = data?.order;
+      await settleDashboardMutation({
+        after,
+        applyTaskMutation: applyWorkbenchMutation,
+        before,
+        getOrderById: coreRepository.operations.getOrderById,
+        invalidateAnalytics: analyticsInvalidate,
+        retryTask: retryWorkbench,
+      });
+      if (returnPhase !== 'open') closeOrder();
+      toast.success(t.statusSaved);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || t.statusUpdateError);
+    } finally {
+      setUpdatingOrderId('');
+    }
+  }, [analyticsInvalidate, applyWorkbenchMutation, closeOrder, retryWorkbench, suppressAnalyticsUpdate, suppressWorkbenchUpdate, t.statusSaved, t.statusUpdateError, workbenchQuery.orders]);
+  const handleAssignmentUpdated = useCallback(async (after, before) => {
+    const action = applyWorkbenchMutation(before, after);
+    if (action === 'uncertain') await retryWorkbench();
+    analyticsInvalidate();
+  }, [analyticsInvalidate, applyWorkbenchMutation, retryWorkbench]);
+
+  return (
+    <section className="page-shell operations-manager-shell ops-view-dashboard" dir={isRTL ? 'rtl' : 'ltr'}>
+      <header className="panel ops-dashboard-header">
+        <div>
+          <p className="eyebrow">{lang === 'ar' ? 'لوحة العمليات' : 'Operations dashboard'}</p>
+          <h1>{lang === 'ar' ? 'التحكم والتحليل' : 'Control and analytics'}</h1>
+          <p className="muted">{lang === 'ar' ? 'بيانات مجمعة وقائمة عمل محدودة من الخادم.' : 'Aggregate insight with a bounded server-side work queue.'}</p>
+        </div>
+        <button className="btn-light" type="button" onClick={() => { analyticsQuery.retry(); workbenchQuery.retry(); }}>
+          <FiRefreshCw aria-hidden="true" />
+          {t.refresh}
+        </button>
+      </header>
+
+      <OperationsGlobalSearch
+        error={globalSearch.error}
+        hasSearched={globalSearch.hasSearched}
+        lang={lang}
+        loading={globalSearch.loading}
+        onClear={globalSearch.clearSearch}
+        onOpenOrder={openOrder}
+        onPageChange={globalSearch.runSearch}
+        onQueryChange={globalSearch.setQuery}
+        onSubmit={globalSearch.handleSubmit}
+        query={globalSearch.query}
+        result={globalSearch.result}
+      />
+
+      <OperationsAnalyticsPanel
+        analytics={analyticsQuery.analytics}
+        error={analyticsQuery.error}
+        lang={lang}
+        loading={analyticsQuery.loading}
+        onCriticalSelect={showCriticalOrders}
+        onRetry={analyticsQuery.retry}
+        t={t}
+      />
+
+      <OperationsWorkbench
+        hasMore={workbenchQuery.hasMore}
+        lang={lang}
+        loadingMore={workbenchQuery.loading}
+        onLoadMore={workbenchQuery.nextPage}
+        onOpenOrder={openOrder}
+        orders={workbenchQuery.orders}
+      />
+
+      <OperationsOrderDrawer
+        canManageAssignment={canUserManageOperationsTeams(user)}
+        isRTL={isRTL}
+        lang={lang}
+        onClose={closeOrder}
+        onReturnPhaseChange={handleReturnPhaseChange}
+        onOrderUpdated={handleAssignmentUpdated}
+        open={Boolean(selectedOrder)}
+        order={selectedOrder}
+        updating={Boolean(updatingOrderId && updatingOrderId === selectedOrderId)}
+      />
+    </section>
+  );
+}
+
 export default function OperationsManagerWorkspace() {
+  const location = useLocation();
+  const isDashboard = !['/assignments', '/teams', '/returns', '/follow-up']
+    .some((suffix) => location.pathname.endsWith(suffix));
+  return isDashboard ? <OperationsDashboardWorkspace /> : <OperationsLegacyWorkspace />;
+}
+
+function OperationsLegacyWorkspace() {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const location = useLocation();
-  const navigate = useNavigate();
   const t = copy[lang] || copy.en;
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
   const operationsWorkspacePath = user?.role === 'admin' ? `${workspaceBasePath}/operations` : workspaceBasePath;
-  const canPrintReports = canUserPrintTaskReports(user);
   const canManageTeams = canUserManageOperationsTeams(user);
   const workspaceView = location.pathname.endsWith('/assignments')
     ? 'assignments'
@@ -95,31 +253,26 @@ export default function OperationsManagerWorkspace() {
         : location.pathname.endsWith('/follow-up')
           ? 'follow-up'
           : 'dashboard';
-  const isDashboardView = workspaceView === 'dashboard';
   const isFollowUpView = workspaceView === 'follow-up';
-  const [printingFormat, setPrintingFormat] = useState('');
   const [updatingOrderId, setUpdatingOrderId] = useState('');
   const [boardFilters, setBoardFilters] = useState(() => createBoardFilters());
-  const [activeSummaryCard, setActiveSummaryCard] = useState('');
   const [isCompactViewport, setIsCompactViewport] = useState(false);
-  const [activeMobileSection, setActiveMobileSection] = useState('today');
   const [announcementForm, setAnnouncementForm] = useState({ title: '', message: '' });
   const [pendingAssignment, setPendingAssignment] = useState(null);
   const [sendingAnnouncement, setSendingAnnouncement] = useState(false);
-  const [selectedWorkbenchOrder, setSelectedWorkbenchOrder] = useState(null);
+  const [selectedWorkbenchOrderId, setSelectedWorkbenchOrderId] = useState('');
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
-  const ordersPageSize = isCompactViewport ? 80 : 140;
+  const ordersPageSize = isCompactViewport ? 80 : 100;
   const {
     assignmentReviewQueue,
     dashboard,
-    lastUpdatedAt,
     load,
     loading,
     setDashboard,
     setRateLimitedFor,
     syncStatus,
-  } = useOperationsWorkspaceData({ lang, operationalDate, ordersPageSize, tomorrowDate });
+  } = useOperationsWorkspaceData({ lang, operationalDate, ordersPageSize, tomorrowDate, workspaceView });
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -138,7 +291,7 @@ export default function OperationsManagerWorkspace() {
   }, []);
 
 
-  const { focusOrderDetails, registerSectionNode, scrollToOpsSection } = useOperationsNavigation({
+  const { registerSectionNode } = useOperationsNavigation({
     boardFilters,
     hash: location.hash,
     loading,
@@ -217,6 +370,11 @@ export default function OperationsManagerWorkspace() {
         .sort(compareTasksForMobile),
     [filteredBoardOrders, tomorrowDate]
   );
+  const todayRemainingOrders = useMemo(
+    () => todayOrders.filter((order) => !isOrderTerminalStatus(order.status)),
+    [todayOrders]
+  );
+  const availableTeams = useMemo(() => technicians.filter((item) => item.status === 'available').length, [technicians]);
   const operationalFollowUpItems = useMemo(() => {
     const itemsByOrderId = new Map();
     const addItem = (order, reason, tone = 'watch', rank = 50) => {
@@ -268,28 +426,17 @@ export default function OperationsManagerWorkspace() {
     todayOrders,
     tomorrowOrders,
   ]);
-  const tomorrowDevices = useMemo(() => tomorrowOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), [tomorrowOrders]);
-  const todayCompletedOrders = useMemo(() => todayOrders.filter((order) => order.status === 'completed'), [todayOrders]);
-  const todayRemainingOrders = useMemo(
-    () => todayOrders.filter((order) => !isOrderTerminalStatus(order.status)),
-    [todayOrders]
-  );
-  const availableTeams = useMemo(() => technicians.filter((item) => item.status === 'available').length, [technicians]);
   const busyTeams = useMemo(() => technicians.filter((item) => item.status === 'busy').length, [technicians]);
-  const unassignedOrders = useMemo(
-    () => [...todayOrders, ...tomorrowOrders].filter((order) => !order.technicianId).length,
-    [todayOrders, tomorrowOrders]
+  const selectedWorkbenchOrder = useMemo(
+    () => orders.find((order) => String(order.id) === String(selectedWorkbenchOrderId)) || null,
+    [orders, selectedWorkbenchOrderId]
   );
-  const todayUnassignedCount = useMemo(() => todayOrders.filter((order) => !order.technicianId).length, [todayOrders]);
   const replaceOrder = useCallback((updatedOrder) => {
     if (!updatedOrder?.id) return;
     setDashboard((current) => current ? {
       ...current,
       orders: (current.orders || []).map((order) => String(order.id) === String(updatedOrder.id) ? updatedOrder : order),
     } : current);
-    setSelectedWorkbenchOrder((current) =>
-      current && String(current.id) === String(updatedOrder.id) ? updatedOrder : current
-    );
   }, [setDashboard]);
   const executeAssignOrder = useCallback(async (orderId, technicianId, options = {}) => {
     const order = orders.find((item) => String(item.id) === String(orderId));
@@ -307,7 +454,7 @@ export default function OperationsManagerWorkspace() {
       }
       return true;
     } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.assignmentUpdateError);
+      toast.error(error?.response?.data?.message || error?.message || t.assignmentUpdateError);
       return false;
     } finally {
       setUpdatingOrderId('');
@@ -329,6 +476,7 @@ export default function OperationsManagerWorkspace() {
       technicianId,
       options,
       orderReference: order ? getOperationsOrderReference(order) : String(orderId),
+      previousTechnicianName: order?.technicianName || t.unassigned,
       technicianName: technician?.name || t.unassigned,
     });
     return false;
@@ -366,6 +514,7 @@ export default function OperationsManagerWorkspace() {
     showAllAssignmentReview,
   } = useAssignmentReview({
     assignmentReviewQueue,
+    enabled: workspaceView === 'assignments',
     handleAssignOrder,
     lang,
     operationalDate,
@@ -376,71 +525,12 @@ export default function OperationsManagerWorkspace() {
     tomorrowOrders,
   });
 
-  const operationsActivityEvents = useMemo(
-    () =>
-      orders
-        .flatMap((order) =>
-          (Array.isArray(order.auditLog) ? order.auditLog : []).map((entry, index) => ({
-            id: `${order.id}-${entry.id || index}`,
-            order,
-            entry,
-            createdAt: entry.createdAt || entry.timestamp || entry.time || order.updatedAt || '',
-          }))
-        )
-        .sort((left, right) => String(right.createdAt || '').localeCompare(String(left.createdAt || '')))
-        .slice(0, 30),
-    [orders]
-  );
-  const shouldShowAssignmentsPanel = workspaceView !== 'teams' && workspaceView !== 'returns' && workspaceView !== 'follow-up' && (!isCompactViewport || activeMobileSection !== 'teams');
+  const shouldShowAssignmentsPanel = workspaceView === 'assignments';
   const shouldShowReturnsPanel = workspaceView === 'returns';
-  const shouldShowTeamsPanel = workspaceView !== 'returns' && workspaceView !== 'follow-up' && (workspaceView === 'teams' || !isCompactViewport || activeMobileSection === 'teams');
-  const shouldShowActivityLog = isDashboardView && !loading;
-  const teams = useOperationsTeams({ lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders });
-  const { technicianWorkloads } = teams;
-  const {
-    operationsPulse,
-  } = useOperationsPlanning({
-    assignmentReviewOrders,
-    includePlanning: false,
-    operationalDate,
-    orders,
-    openReturnOrders,
-    technicianWorkloads,
-    technicians,
-    todayCompletedOrders,
-    todayOrders,
-    todayRemainingOrders,
-    tomorrowOrders,
-    tomorrowDate,
-    t,
-    unassignedOrders,
-  });
-  const dailyMonitoringReport = useOperationsMonitoringReport({
-    orders,
-    technicians,
-    operationalDate,
-    lang,
-  });
+  const shouldShowTeamsPanel = workspaceView === 'teams';
+  const teams = useOperationsTeams({ enabled: workspaceView === 'teams', lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders });
   const syncStatusLabel =
     syncStatus === 'syncing' ? t.syncing : syncStatus === 'error' ? t.syncError : syncStatus === 'synced' ? t.synced : t.refresh;
-
-  const handleRefresh = useCallback(async () => {
-    if (!['admin', 'operations_manager'].includes(user?.role)) {
-      window.dispatchEvent(new CustomEvent('operations-updated'));
-      return;
-    }
-
-    const loadingToast = toast.loading(lang === 'ar' ? 'جارٍ تحديث طلبات زامل...' : 'Syncing Zamil orders...');
-    try {
-      const response = await orderSourceService.sync('zamil');
-      toast.success(response.data?.sync?.message || (lang === 'ar' ? 'تم بدء مزامنة زامل.' : 'Zamil sync started.'), { id: loadingToast });
-      await load(true);
-      window.dispatchEvent(new CustomEvent('operations-updated'));
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر تحديث زامل. تم تحديث البيانات المحلية فقط.' : 'Unable to sync Zamil. Refreshed local data only.'), { id: loadingToast });
-      await load(true);
-    }
-  }, [lang, load, user?.role]);
 
   const handleReturnPhaseChange = useCallback(async (orderId, returnPhase, reason) => {
     try {
@@ -448,7 +538,7 @@ export default function OperationsManagerWorkspace() {
       const data = await coreRepository.orders.updateReturnPhase(orderId, returnPhase, reason);
       replaceOrder(data?.order);
       if (returnPhase !== 'open') {
-        setSelectedWorkbenchOrder(null);
+        setSelectedWorkbenchOrderId('');
       }
       toast.success(t.statusSaved);
     } catch (error) {
@@ -457,23 +547,6 @@ export default function OperationsManagerWorkspace() {
       setUpdatingOrderId('');
     }
   }, [replaceOrder, t.statusSaved, t.statusUpdateError]);
-  const handleDailyMonitoringExport = async (format) => {
-    try {
-      setPrintingFormat(format);
-      await exportDailyMonitoringReport({
-        orders,
-        technicians,
-        operationalDate,
-        lang,
-        format,
-      });
-      toast.success(t.monitoringExported);
-    } catch (error) {
-      toast.error(error?.message || t.monitoringExportError);
-    } finally {
-      setPrintingFormat('');
-    }
-  };
 
   const handleSendAnnouncement = async (event) => {
     event.preventDefault();
@@ -498,7 +571,6 @@ export default function OperationsManagerWorkspace() {
   };
 
   const updateBoardFilter = (key, value) => {
-    setActiveSummaryCard('');
     setBoardFilters((current) => {
       const next = { ...current, [key]: value };
       if (key === 'city' && value !== current.city) {
@@ -508,41 +580,9 @@ export default function OperationsManagerWorkspace() {
     });
   };
 
-  const { handleSummaryCardClick } = useOperationsSummaryActions({
-    focusOrderDetails,
-    navigate,
-    openReturnOrders,
-    operationalDate,
-    operationsWorkspacePath,
-    planningCompletedTodayOrders: todayCompletedOrders,
-    planningRemainingTodayOrders: todayRemainingOrders,
-    planningTodayOrders: todayOrders,
-    planningTomorrowOrders: tomorrowOrders,
-    scrollToOpsSection,
-    setActiveSummaryCard,
-    setBoardFilters,
-    tomorrowDate,
-  });
-  const globalSearch = useOperationsGlobalSearch();
-
-  const { summaryCards, pulseCards } = useOperationsOverview({
-    todayOrders,
-    todayRemainingOrders,
-    todayCompletedOrders,
-    tomorrowOrders,
-    tomorrowDevices,
-    availableTeams,
-    unassignedOrders,
-    openReturnOrders,
-    operationsPulse,
-    activeSummaryCard,
-    handleSummaryCardClick,
-    t,
-  });
-
   const handleWorkbenchOpenOrder = useCallback((order) => {
     if (!order?.id) return;
-    setSelectedWorkbenchOrder(order);
+    setSelectedWorkbenchOrderId(String(order.id));
   }, []);
 
   if (loading) {
@@ -557,127 +597,6 @@ export default function OperationsManagerWorkspace() {
 
   return (
     <section className={`page-shell operations-manager-shell ops-view-${workspaceView}`} dir={isRTL ? 'rtl' : 'ltr'}>
-      <OperationsGlobalSearch
-        error={globalSearch.error}
-        hasSearched={globalSearch.hasSearched}
-        lang={lang}
-        loading={globalSearch.loading}
-        onClear={globalSearch.clearSearch}
-        onOpenOrder={handleWorkbenchOpenOrder}
-        onPageChange={globalSearch.runSearch}
-        onQueryChange={globalSearch.setQuery}
-        onSubmit={globalSearch.handleSubmit}
-        query={globalSearch.query}
-        result={globalSearch.result}
-      />
-
-      {isDashboardView ? (
-        <>
-          <section className="ops-manager-command" id="operations-overview" ref={(node) => registerSectionNode('operations-overview', node)}>
-            <OperationsHeader
-              t={t}
-              user={user}
-              lang={lang}
-              isRTL={isRTL}
-              operationalDate={operationalDate}
-              syncStatus={syncStatus}
-              syncStatusLabel={syncStatusLabel}
-              lastUpdatedAt={lastUpdatedAt}
-              formatLastUpdatedAt={formatLastUpdatedAt}
-              canPrintReports={canPrintReports}
-              printingFormat={printingFormat}
-
-              handleDailyMonitoringExport={handleDailyMonitoringExport}
-              handleRefresh={handleRefresh}
-            />
-
-            <OperationsSummaryCards cards={summaryCards} />
-          </section>
-
-          <QuickSectionsNav t={t} />
-
-          <OperationsAnalyticsPanel
-            t={t}
-            filters={boardFilters}
-            filterOptions={filterOptions}
-            lang={lang}
-            onFilterChange={updateBoardFilter}
-            onResetFilters={() => setBoardFilters(createBoardFilters())}
-            operationalDate={operationalDate}
-            orders={filteredBoardOrders}
-            tomorrowDate={tomorrowDate}
-          />
-
-          <OperationsWorkbench
-            lang={lang}
-            onOpenOrder={handleWorkbenchOpenOrder}
-            orders={filteredBoardOrders}
-          />
-
-          <OperationsPulsePanel
-            t={t}
-            operationsPulse={operationsPulse}
-            activeSummaryCard={activeSummaryCard}
-            handleSummaryCardClick={handleSummaryCardClick}
-            pulseCards={pulseCards}
-            sectionRef={(node) => registerSectionNode('operations-pulse', node)}
-          />
-
-          <MonitoringReportPanel
-            t={t}
-            canPrintReports={canPrintReports}
-            printingFormat={printingFormat}
-            handleDailyMonitoringExport={handleDailyMonitoringExport}
-            dailyMonitoringReport={dailyMonitoringReport}
-            sectionRef={(node) => registerSectionNode('operations-monitoring-report', node)}
-          />
-
-          <section className="panel ops-mobile-quick-panel ops-dashboard-only">
-            <div className="panel-header">
-              <div>
-                <h2>{t.quickSections}</h2>
-                <p>{t.mobileQuickHint}</p>
-              </div>
-            </div>
-            <div className="ops-quick-grid">
-              <button
-                className={`ops-quick-card${activeMobileSection === 'today' ? ' is-active' : ''}`}
-                type="button"
-                onClick={() => setActiveMobileSection('today')}
-              >
-                <strong>{todayOrders.length}</strong>
-                <span>{t.jumpToday}</span>
-              </button>
-              <button
-                className={`ops-quick-card${activeMobileSection === 'tomorrow' ? ' is-active' : ''}`}
-                type="button"
-                onClick={() => setActiveMobileSection('tomorrow')}
-              >
-                <strong>{tomorrowOrders.length}</strong>
-                <span>{t.jumpTomorrow}</span>
-              </button>
-              <button
-                className={`ops-quick-card${activeMobileSection === 'teams' ? ' is-active' : ''}`}
-                type="button"
-                onClick={() => setActiveMobileSection('teams')}
-              >
-                <strong>{technicians.length}</strong>
-                <span>{t.jumpTeams}</span>
-              </button>
-              <article className="ops-quick-card muted">
-                <strong>{todayUnassignedCount}</strong>
-                <span>{t.todayUnassigned}</span>
-              </article>
-              <article className="ops-quick-card muted">
-                <strong>{availableTeams}</strong>
-                <span>{t.availableTeams}</span>
-              </article>
-            </div>
-            <p className="muted ops-device-mode-note">{isCompactViewport ? t.smartViewMobile : t.smartViewDesktop}</p>
-          </section>
-        </>
-      ) : null}
-
       {isFollowUpView ? (
         <section className="panel ops-follow-up-panel ops-section-panel">
           <div className="panel-header">
@@ -934,7 +853,6 @@ export default function OperationsManagerWorkspace() {
             lang={lang}
             onFilterChange={updateBoardFilter}
             onReset={() => {
-              setActiveSummaryCard('');
               setBoardFilters(createBoardFilters());
             }}
             operationalDate={operationalDate}
@@ -949,54 +867,14 @@ export default function OperationsManagerWorkspace() {
         ) : null}
       </div>
 
-      {shouldShowActivityLog ? (
-        <section className="panel ops-activity-log-panel ops-section-panel" id="operations-activity-log" ref={(node) => registerSectionNode('operations-activity-log', node)}>
-          <div className="ops-assignment-review-head">
-            <div>
-              <h2>{t.activityLogTitle}</h2>
-              <p>{t.activityLogSubtitle}</p>
-            </div>
-            <span className="status-pill status-info">{operationsActivityEvents.length}</span>
-          </div>
-          {operationsActivityEvents.length ? (
-            <div className="ops-activity-log-list">
-              {operationsActivityEvents.map(({ id, order, entry, createdAt }) => (
-                <article className="ops-activity-log-row" key={id}>
-                  <div>
-                    <strong>{getOperationsOrderReference(order)}</strong>
-                    <span>{order.customerName || '—'}</span>
-                  </div>
-                  <p>{entry.message || entry.label || entry.type || '—'}</p>
-                  <small>{[entry.actor, String(createdAt || '').slice(0, 16).replace('T', ' ')].filter(Boolean).join(' · ') || '—'}</small>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="muted ops-inline-note">{t.activityLogEmpty}</p>
-          )}
-        </section>
-      ) : null}
-
-      {isDashboardView ? (
-      <section className="panel ops-quick-links-panel">
-        <div className="panel-header">
-          <div>
-            <h2>{t.quickLinksTitle}</h2>
-            <p>{t.quickLinksHint}</p>
-          </div>
-          <div className="helper-actions">
-            <Link className="btn-light" to={`${workspaceBasePath}/daily`}>{t.today}</Link>
-            <Link className="btn-light" to={`${workspaceBasePath}/weekly`}>{t.weeklyLink}</Link>
-          </div>
-        </div>
-      </section>
-      ) : null}
-
       <OperationsOrderDrawer
+        canManageAssignment={canManageTeams}
         isRTL={isRTL}
         lang={lang}
-        onClose={() => setSelectedWorkbenchOrder(null)}
+        onClose={() => setSelectedWorkbenchOrderId('')}
         onReturnPhaseChange={handleReturnPhaseChange}
+        onOrderUpdated={replaceOrder}
+        open={Boolean(selectedWorkbenchOrder)}
         order={selectedWorkbenchOrder}
         updating={Boolean(updatingOrderId && String(updatingOrderId) === String(selectedWorkbenchOrder?.id || ''))}
       />
@@ -1008,6 +886,7 @@ export default function OperationsManagerWorkspace() {
           pendingAssignment
             ? t.assignmentConfirmDescription({
                 order: pendingAssignment.orderReference,
+                previousTechnician: pendingAssignment.previousTechnicianName,
                 technician: pendingAssignment.technicianName,
               })
             : ''

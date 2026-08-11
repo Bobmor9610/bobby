@@ -3,6 +3,8 @@ import { buildOrderShareText, buildOrderWhatsAppShareUrl, shareOrderSummary } fr
 const order = {
   id: 17,
   requestNumber: 'SO-170',
+  soId: '61783450253',
+  woId: '61783567670',
   status: 'completed',
   scheduledDate: '2026-08-04',
   scheduledTime: '10:30',
@@ -17,13 +19,14 @@ const order = {
 };
 
 describe('order sharing', () => {
-  it('builds an operational summary with the customer mobile but without internal fields', () => {
+  it('builds an operational summary without private contact or internal fields', () => {
     const text = buildOrderShareText(order, 'ar');
 
-    expect(text).toContain('SO-170');
+    expect(text).toContain('رقم الطلب: 61783567670');
+    expect(text).toContain('SO ID: 61783450253');
     expect(text).toContain('جدة');
     expect(text).toContain('فني الاختبار');
-    expect(text).toContain(order.phone);
+    expect(text).not.toContain(order.phone);
     expect(text).not.toContain(order.address);
     expect(text).not.toContain(order.notes);
     expect(text).not.toContain(order.zamilOtpCode);
@@ -32,8 +35,9 @@ describe('order sharing', () => {
   it('builds a WhatsApp share link with the safe summary', () => {
     const url = buildOrderWhatsAppShareUrl(order, 'en');
     expect(url).toMatch(/^https:\/\/wa\.me\/\?text=/);
-    expect(decodeURIComponent(url)).toContain('SO-170');
-    expect(decodeURIComponent(url)).toContain(order.phone);
+    expect(decodeURIComponent(url)).toContain('Order reference: 61783567670');
+    expect(decodeURIComponent(url)).toContain('SO ID: 61783450253');
+    expect(decodeURIComponent(url)).not.toContain(order.phone);
   });
 
   it('opens WhatsApp directly from the order action', async () => {

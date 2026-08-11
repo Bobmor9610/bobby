@@ -32,20 +32,18 @@ export const createPdfExportRoot = ({
 };
 
 export const preparePdfClone = (clonedDocument) => {
-  const clonedRoot = clonedDocument.querySelector(PDF_EXPORT_SELECTOR);
-  if (!clonedRoot) {
-    return;
-  }
-  Object.assign(clonedRoot.style, {
-    position: 'relative',
-    left: '0',
-    top: '0',
-    width: '1120px',
-    maxHeight: 'none',
-    overflow: 'visible',
-    opacity: '1',
-    visibility: 'visible',
-    zIndex: '1',
-    pointerEvents: 'auto',
+  clonedDocument.querySelectorAll(PDF_EXPORT_SELECTOR).forEach((clonedRoot) => {
+    Object.assign(clonedRoot.style, {
+      position: 'relative',
+      left: '0',
+      top: '0',
+      width: '1120px',
+      maxHeight: 'none',
+      overflow: 'visible',
+      opacity: '1',
+      visibility: 'visible',
+      zIndex: '1',
+      pointerEvents: 'auto',
+    });
   });
 };

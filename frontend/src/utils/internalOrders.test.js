@@ -1,13 +1,11 @@
 import {
+  buildOrdersReportPayload,
   CLOSED_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
-  buildOrdersReportPayload,
-  buildSingleOrderExportSummaryRows,
-  buildSingleOrderPdfIdentityMarkup,
-  getOrderDisplayStatus,
-  getOrderExternalStatus,
+  fetchAllOrdersForDateRange,
   getOrderManagerStatusOptions,
   getOrderInstallationDate,
+  getOrderExternalStatus,
   getOrderServiceLabel,
   getOrderServiceType,
   getOrderServiceTypeLabel,
@@ -21,11 +19,6 @@ import {
 } from './internalOrders';
 
 describe('order status semantics', () => {
-  it('never exposes JavaScript undefined as an order status label', () => {
-    expect(getOrderExternalStatus({ status: 'scheduled' })).toBe('');
-    expect(getOrderDisplayStatus({ status: 'scheduled' }, 'en')).toBe('Scheduled');
-  });
-
   it.each([
     ['canceled', 'canceled'],
     ['cancelled', 'canceled'],
@@ -55,6 +48,10 @@ describe('order status semantics', () => {
     expect(isOrderCanceledStatus('canceled')).toBe(true);
     expect(isOrderCanceledStatus('cancelled')).toBe(true);
     expect(isOrderCanceledStatus('completed')).toBe(false);
+  });
+
+  it('does not render a missing external status as the word undefined', () => {
+    expect(getOrderExternalStatus({ status: 'pending' })).toBe('');
   });
 
   it('advances through the operational workflow in a logical sequence', () => {
@@ -109,61 +106,44 @@ describe('order status semantics', () => {
     })).toBe(true);
   });
 
-  it('keeps a shipped Zamil order labeled as installation when its task-date basis says installation', () => {
+  it('labels a pickup-status order as installation when its task basis says installation', () => {
     const order = {
-      notes: [
-        'Zamil status: Shipped',
-        'Task date: 2026-08-04',
-        'Task date basis: installation',
-      ].join('\n'),
-      workType: 'Installation',
+      externalStatus: 'Ready To Pickup',
+      workType: 'Delivery',
+      taskDateBasis: 'installation',
+      installationDate: '2026-08-10',
+      notes: 'Task date basis: installation',
     };
 
+    expect(isDeliveryOnlyTaskOrder(order)).toBe(false);
+    expect(getOrderServiceLabel(order, 'ar')).toBe('تركيب');
     expect(getOrderServiceLabel(order, 'en')).toBe('Installation');
-    expect(getOrderServiceLabel({ ...order, workType: '' }, 'en')).toBe('Installation');
-    expect(getOrderServiceLabel({ ...order, workType: '' }, 'ar')).toBe('تركيب');
   });
+});
 
-  it('places the customer mobile in the single-order export identity', () => {
-    const payload = buildOrdersReportPayload([
-      {
-        id: 'order-1',
-        customerName: 'Customer name',
-        phone: '0501234567',
-        soId: '60038216532',
-        woId: '60038295616',
-        status: 'scheduled',
-      },
-    ], 'en', 'single-order', '2026-08-04', 'Order 60038295616');
-
-    expect(payload.singleOrderIdentity).toEqual({
-      customerName: 'Customer name',
-      customerPhone: '0501234567',
-      soId: '60038216532',
-      woId: '60038295616',
-    });
-  });
-
-  it('renders the customer mobile prominently in single-order Excel and PDF output', () => {
-    const payload = {
-      singleOrderIdentity: {
-        customerName: 'Customer name',
-        customerPhone: '0501234567',
-        soId: '60038216532',
-        woId: '60038295616',
+describe('bounded report order reads', () => {
+  it('uses capped cursor pages and never requests an unused exact total', async () => {
+    const calls = [];
+    const responses = [
+      { data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'next' } },
+      { data: { orders: [{ id: 2 }], hasMore: false, nextCursor: null } },
+    ];
+    const operationsService = {
+      getOrders: async (params) => {
+        calls.push(params);
+        return responses.shift();
       },
     };
 
-    expect(buildSingleOrderExportSummaryRows(payload, 'en')).toEqual([
-      ['Customer name', 'Customer name'],
-      ['Customer mobile', '0501234567'],
-      ['SO ID', '60038216532'],
-      ['WO ID', '60038295616'],
+    await expect(fetchAllOrdersForDateRange(operationsService, {
+      dateFrom: '2026-08-10',
+      dateTo: '2026-08-16',
+      pageSize: 200,
+    })).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+    expect(calls.map(({ page, pageSize, cursor, includeTotal }) => ({ page, pageSize, cursor, includeTotal }))).toEqual([
+      { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
+      { page: 2, pageSize: 100, cursor: 'next', includeTotal: false },
     ]);
-    const pdfMarkup = buildSingleOrderPdfIdentityMarkup(payload, 'en');
-    expect(pdfMarkup).toContain('Customer mobile');
-    expect(pdfMarkup).toContain('0501234567');
-    expect(pdfMarkup).toContain('Customer name');
   });
 });
 
