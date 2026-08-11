@@ -74,6 +74,7 @@ describe('Operations task surface interactions', () => {
       { value: 'dammam', label: 'Dammam' },
     ]);
     expect(options).toContainEqual({ value: 'riyadh', label: 'Riyadh' });
+    expect(options).toContainEqual({ value: 'buraidah', label: 'Buraydah' });
     expect(options).toContainEqual({ value: 'مدينة مخصصة', label: 'مدينة مخصصة' });
     expect(options.length).toBeGreaterThan(30);
   });
@@ -102,6 +103,14 @@ describe('Operations task surface interactions', () => {
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(changes).toContainEqual(['search', 'SO-2']);
+
+    const city = host.querySelector('select[name="city"]');
+    act(() => {
+      city.value = 'buraidah';
+      city.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(changes).toContainEqual(['city', 'buraidah']);
+    expect(changes).not.toContainEqual(['technician', 'buraidah']);
     expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
   });
 

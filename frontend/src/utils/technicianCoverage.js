@@ -26,7 +26,7 @@ export const technicianCoverageOptions = [
   { key: 'sabya', type: 'city', ar: 'صبيا', en: 'Sabya', aliases: ['sabya', 'صبيا'] },
   { key: 'bisha', type: 'city', ar: 'بيشة', en: 'Bisha', aliases: ['bisha', 'بيشة'] },
   { key: 'al_baha', type: 'city', ar: 'الباحة', en: 'Al Baha', aliases: ['baha', 'al baha', 'al_baha', 'الباحة'] },
-  { key: 'buraidah', type: 'city', ar: 'بريدة', en: 'Buraidah', aliases: ['bur', 'br', 'buraidah', 'buraida', 'buraydah', 'بريدة'] },
+  { key: 'buraidah', type: 'city', ar: 'بريدة', en: 'Buraydah', aliases: ['bur', 'br', 'buraidah', 'buraida', 'buraydah', 'بريدة'] },
   { key: 'unaizah', type: 'city', ar: 'عنيزة', en: 'Unaizah', aliases: ['unaizah', 'unaiza', 'عنيزة'] },
   { key: 'qassim', type: 'city', ar: 'القصيم', en: 'Qassim', aliases: ['qas', 'qassim', 'القصيم'] },
   { key: 'hail', type: 'city', ar: 'حائل', en: 'Hail', aliases: ['hail', 'حائل'] },
