@@ -7,6 +7,9 @@ describe('PDF export capture root', () => {
     expect(root.dataset.pdfExport).toBe('true');
     expect(root.dir).toBe('rtl');
     expect(root.style.position).toBe('relative');
+    expect(root.style.boxSizing).toBe('border-box');
+    expect(root.style.width).toBe('1060px');
+    expect(root.style.maxWidth).toBe('1060px');
     expect(root.style.minHeight).toBe('720px');
     expect(root.style.visibility).toBe('hidden');
     expect(root.style.display).not.toBe('none');
@@ -20,6 +23,8 @@ describe('PDF export capture root', () => {
 
     const root = clone.querySelector('[data-pdf-export="true"]');
     expect(root.style.position).toBe('relative');
+    expect(root.style.boxSizing).toBe('border-box');
+    expect(root.style.width).toBe('1060px');
     expect(root.style.overflow).toBe('visible');
     expect(root.style.visibility).toBe('visible');
     expect(root.style.pointerEvents).toBe('auto');

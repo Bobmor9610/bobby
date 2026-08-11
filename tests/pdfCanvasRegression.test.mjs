@@ -42,6 +42,7 @@ test('html2pdf capture preserves Arabic RTL and English LTR direction and ink al
           `color:#000;background:#fff">${text}</div>`,
         ].join('');
         document.body.appendChild(root);
+        const rootOuterWidth = root.getBoundingClientRect().width;
 
         try {
           const worker = window.html2pdf()
@@ -91,6 +92,7 @@ test('html2pdf capture preserves Arabic RTL and English LTR direction and ink al
           return {
             canvasHeight: canvas.height,
             canvasWidth: canvas.width,
+            rootOuterWidth,
             captureDirection,
             darkPixelCount,
             inkMinX,
@@ -103,6 +105,7 @@ test('html2pdf capture preserves Arabic RTL and English LTR direction and ink al
       }, sample);
 
       assert.ok(result.canvasWidth > 0, `${sample.direction}: canvas width must be non-zero`);
+      assert.equal(result.rootOuterWidth, 1060, `${sample.direction}: padding must stay inside the A4 capture width`);
       assert.ok(result.canvasHeight > 0, `${sample.direction}: canvas height must be non-zero`);
       assert.ok(
         result.darkPixelCount > 50,

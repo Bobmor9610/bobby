@@ -148,7 +148,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         <NavLink className={({ isActive }) => isActive ? 'active' : ''} to={`${workspaceBasePath}/weekly`}>{t.tabs.weekly}</NavLink>
       </nav>
       <section className="panel operations-task-filter-panel">
-        <OperationsTaskFilters areas={references.areas} labels={t} onChange={replaceFilter} technicians={references.technicians} value={filterState} />
+        <OperationsTaskFilters areas={references.areas} labels={t} lang={lang} onChange={replaceFilter} technicians={references.technicians} value={filterState} />
       </section>
       <OperationsTaskList
         compact={compact}
