@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import OperationsTaskFilters from './OperationsTaskFilters';
+import OperationsTaskFilters, { buildTaskCityOptions } from './OperationsTaskFilters';
 import OperationsTaskList from './OperationsTaskList';
 import OperationsOrderPageView from './OperationsOrderPageView';
 import OperationsOrderDrawer from '../Workbench/OperationsOrderDrawer';
@@ -63,6 +63,21 @@ afterEach(() => {
 });
 
 describe('Operations task surface interactions', () => {
+  it('lists every supported city once and keeps custom reference cities', () => {
+    const options = buildTaskCityOptions([
+      { city: 'Dammam', district: 'One' },
+      { city: 'dammam', district: 'Two' },
+      { city: 'مدينة مخصصة', district: 'Three' },
+    ], 'en');
+
+    expect(options.filter((option) => option.value === 'dammam')).toEqual([
+      { value: 'dammam', label: 'Dammam' },
+    ]);
+    expect(options).toContainEqual({ value: 'riyadh', label: 'Riyadh' });
+    expect(options).toContainEqual({ value: 'مدينة مخصصة', label: 'مدينة مخصصة' });
+    expect(options.length).toBeGreaterThan(30);
+  });
+
   it('renders one controlled toolbar and delegates search without filtering rows locally', () => {
     const changes = [];
     render(

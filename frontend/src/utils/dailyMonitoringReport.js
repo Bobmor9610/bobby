@@ -608,8 +608,8 @@ const exportMonitoringPdf = async (payload, lang) => {
   });
   wrapper.innerHTML = `
     <style>
-      table { width:100%; border-collapse:collapse; font-size:11px; margin-top:10px; }
-      th, td { border:1px solid #eadfcf; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; }
+      table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; margin-top:10px; }
+      th, td { border:1px solid #eadfcf; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; overflow-wrap:anywhere; word-break:break-word; }
       thead th { background:#f8f2e8; color:#6f4b25; font-weight:800; }
       h2 { margin:0 0 8px; font-size:18px; color:#2f2418; }
       section { margin-top:22px; }

@@ -1,12 +1,49 @@
 import React, { useEffect, useState } from 'react';
+import {
+  getTechnicianCoverageLabel,
+  getTechnicianCoverageOption,
+  normalizeTechnicianCoverageKey,
+  technicianCoverageOptions,
+} from '../../../utils/technicianCoverage';
 
 const statusOptions = ['pending', 'scheduled', 'in_transit', 'completed', 'canceled', 'return_request', 'return', 'suspended'];
 
 const readAreaValue = (area) => typeof area === 'string' ? area : area?.city || area?.name || area?.key || '';
 
-export default function OperationsTaskFilters({ areas = [], labels, onChange, technicians = [], value }) {
+export const buildTaskCityOptions = (areas = [], lang = 'ar') => {
+  const byValue = new Map();
+
+  technicianCoverageOptions
+    .filter((option) => option.type === 'city')
+    .forEach((option) => {
+      byValue.set(option.key, {
+        value: option.key,
+        label: getTechnicianCoverageLabel(option.key, lang),
+      });
+    });
+
+  areas.map(readAreaValue).filter(Boolean).forEach((area) => {
+    const rawValue = String(area || '').trim();
+    const coverageKey = normalizeTechnicianCoverageKey(rawValue);
+    const knownCity = getTechnicianCoverageOption(coverageKey)?.type === 'city';
+    const value = knownCity ? coverageKey : rawValue;
+    const dedupeKey = knownCity ? coverageKey : rawValue.toLocaleLowerCase('en');
+    if (!dedupeKey || byValue.has(dedupeKey)) return;
+    byValue.set(dedupeKey, {
+      value,
+      label: knownCity ? getTechnicianCoverageLabel(coverageKey, lang) : rawValue,
+    });
+  });
+
+  return Array.from(byValue.values()).sort((left, right) =>
+    left.label.localeCompare(right.label, lang === 'ar' ? 'ar' : 'en')
+  );
+};
+
+export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar', onChange, technicians = [], value }) {
   const externalSearch = value.search;
   const [searchDraft, setSearchDraft] = useState(externalSearch);
+  const cityOptions = buildTaskCityOptions(areas, lang);
   useEffect(() => setSearchDraft(externalSearch), [externalSearch]);
   const update = (event) => onChange(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
   const updateSearch = (event) => {
@@ -56,7 +93,7 @@ export default function OperationsTaskFilters({ areas = [], labels, onChange, te
         <span>{labels.city}</span>
         <select className="input" name="city" value={value.city} onChange={update}>
           <option value="all">{labels.all}</option>
-          {areas.map(readAreaValue).filter(Boolean).map((area) => <option key={area} value={area}>{area}</option>)}
+          {cityOptions.map((city) => <option key={city.value} value={city.value}>{city.label}</option>)}
         </select>
       </label>
       <label className="operations-task-search">

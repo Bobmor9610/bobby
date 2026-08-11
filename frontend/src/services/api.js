@@ -502,9 +502,11 @@ const isLocalhost =
 
 const allowDemoFallback = process.env.REACT_APP_ALLOW_DEMO_FALLBACK === 'true' && isLocalhost;
 
-const shouldInvalidateSession = (error) => {
+export const shouldInvalidateSession = (error) => {
   const status = Number(error?.response?.status || 0);
-  return status === 401 || status === 403;
+  // A 403 is an authenticated business/role denial and must not destroy the
+  // current session. Only a real authentication failure invalidates it.
+  return status === 401;
 };
 
 const notifyInvalidSession = () => {

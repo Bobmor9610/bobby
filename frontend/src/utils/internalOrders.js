@@ -1652,7 +1652,8 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0}
-      table th, table td{border:1px solid #eadfcf;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};}
+      table{table-layout:fixed;}
+      table th, table td{border:1px solid #eadfcf;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};overflow-wrap:anywhere;word-break:break-word;}
       table thead th{background:#f8f2e8;color:#6f4b25;font-weight:800;}
       table tbody tr:nth-child(even) td{background:#fcfaf7;}
     </style>

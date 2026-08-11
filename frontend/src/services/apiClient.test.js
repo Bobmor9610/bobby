@@ -1,5 +1,5 @@
 import { resolveApiBaseUrl } from './apiClient';
-import { getErrorStatus, isExcelPreviewGatewayError } from './api';
+import { getErrorStatus, isExcelPreviewGatewayError, shouldInvalidateSession } from './api';
 
 describe('API base URL safety', () => {
   test.each([
@@ -38,6 +38,12 @@ describe('API base URL safety', () => {
 });
 
 describe('error guards', () => {
+  test('invalidates only expired authentication and preserves the session on role/business denials', () => {
+    expect(shouldInvalidateSession({ response: { status: 401 } })).toBe(true);
+    expect(shouldInvalidateSession({ response: { status: 403 } })).toBe(false);
+    expect(shouldInvalidateSession({ response: { status: 409 } })).toBe(false);
+  });
+
   test('handles null and missing response objects without dereferencing them', () => {
     expect(getErrorStatus(null)).toBe(0);
     expect(getErrorStatus({ response: null })).toBe(0);
