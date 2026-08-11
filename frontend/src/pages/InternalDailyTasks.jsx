@@ -22,23 +22,23 @@ const MOBILE_QUERY = '(max-width: 820px)';
 const copy = {
   ar: {
     all: 'الكل', city: 'المدينة', customer: 'العميل', dailyHint: 'قائمة يومية محدودة بمرشحات تنفذ على الخادم.', dailyTitle: 'مهام اليوم',
-    date: 'تاريخ المهام', empty: 'لا توجد مهام مطابقة.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ التصدير...',
+    date: 'تاريخ المهام', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', empty: 'لا توجد مهام مطابقة.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ التصدير...',
     exportFailed: 'تعذر تصدير التقرير.', exportSuccess: 'تم تصدير التقرير بنجاح.', filters: 'مرشحات المهام', loadFailed: 'تعذر تحميل قائمة المهام.',
     loading: 'جارٍ تحميل المهام...', next: 'التالي', open: 'فتح الطلب', pagination: 'التنقل بين صفحات المهام', previous: 'السابق', retry: 'إعادة محاولة القائمة',
     scheduledDate: 'الموعد المجدول', search: 'البحث', searchPlaceholder: 'SO أو رقم الجوال أو اسم العميل', slaRisk: 'خطر تجاوز SLA', week: 'بداية الأسبوع',
     sort: 'الفرز', status: 'الحالة', technician: 'الفني', unassigned: 'غير معيّن', updatedAt: 'آخر تحديث',
-    weeklyHint: 'اختر يومًا واحدًا من الأسبوع لعرض قائمة محدودة دون تحميل الأسبوع كاملًا.', weeklyTitle: 'مهام الأسبوع',
+    weeklyHint: 'فلترة كاملة للطلبات ضمن نطاق من وإلى، مع تحميل محدود ومقسّم من الخادم.', weeklyTitle: 'طلبات حسب نطاق التاريخ',
     tabs: { daily: 'اليوم', weekly: 'الأسبوع' }, dashboard: 'لوحة التحكم',
     statuses: { pending: 'جديد', scheduled: 'مجدول', in_transit: 'في الطريق', completed: 'مكتمل', canceled: 'ملغي', return_request: 'طلب استرجاع', return: 'مسترجع', suspended: 'معلق' },
   },
   en: {
     all: 'All', city: 'City', customer: 'Customer', dailyHint: 'A bounded daily list with server-side filters.', dailyTitle: 'Daily tasks',
-    date: 'Task date', empty: 'No matching tasks.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Exporting...',
+    date: 'Task date', dateFrom: 'From date', dateTo: 'To date', empty: 'No matching tasks.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Exporting...',
     exportFailed: 'Unable to export report.', exportSuccess: 'Report exported successfully.', filters: 'Task filters', loadFailed: 'Unable to load the task list.',
     loading: 'Loading tasks...', next: 'Next', open: 'Open order', pagination: 'Task page navigation', previous: 'Previous', retry: 'Retry list',
     scheduledDate: 'Scheduled date', search: 'Search', searchPlaceholder: 'SO, phone, or customer name', slaRisk: 'SLA risk', week: 'Week start',
     sort: 'Sort', status: 'Status', technician: 'Technician', unassigned: 'Unassigned', updatedAt: 'Last update',
-    weeklyHint: 'Select one day in the week so the full week is never loaded as raw rows.', weeklyTitle: 'Weekly tasks',
+    weeklyHint: 'Filter all matching orders by a from/to range with bounded server-side pages.', weeklyTitle: 'Orders by date range',
     tabs: { daily: 'Daily', weekly: 'Weekly' }, dashboard: 'Dashboard',
     statuses: { pending: 'Pending', scheduled: 'Scheduled', in_transit: 'In transit', completed: 'Completed', canceled: 'Canceled', return_request: 'Return request', return: 'Returned', suspended: 'Suspended' },
   },
@@ -80,6 +80,8 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const [exportingFormat, setExportingFormat] = useState('');
   const canExport = canUserPrintTaskReports(user);
   const exportActiveDate = filterState.activeDate;
+  const exportDateFrom = filterState.dateFrom;
+  const exportDateTo = filterState.dateTo;
   const exportSortBy = filterState.sortBy;
   const exportSortDir = filterState.sortDir;
   const exportStatus = filterState.status;
@@ -103,6 +105,8 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       setExportingFormat(format);
       const exportState = {
         activeDate: exportActiveDate,
+        dateFrom: exportDateFrom,
+        dateTo: exportDateTo,
         city: exportCity,
         search: exportSearch,
         slaRisk: exportSlaRisk,
@@ -112,14 +116,14 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         technician: exportTechnician,
       };
       const reportOrders = await fetchBoundedTaskExport(coreRepository, exportState);
-      await exportOrdersReport({ orders: reportOrders, lang, scopeLabel: `${mode}-tasks`, fileDate: exportActiveDate, format });
+      await exportOrdersReport({ orders: reportOrders, lang, scopeLabel: `${mode}-tasks`, fileDate: exportDateFrom || exportActiveDate, format });
       toast.success(t.exportSuccess);
     } catch (error) {
       toast.error(error?.message || t.exportFailed);
     } finally {
       setExportingFormat('');
     }
-  }, [exportActiveDate, exportCity, exportSearch, exportSlaRisk, exportSortBy, exportSortDir, exportStatus, exportTechnician, lang, mode, t.exportFailed, t.exportSuccess]);
+  }, [exportActiveDate, exportCity, exportDateFrom, exportDateTo, exportSearch, exportSlaRisk, exportSortBy, exportSortDir, exportStatus, exportTechnician, lang, mode, t.exportFailed, t.exportSuccess]);
 
   return (
     <section className="page-shell daily-tasks-page operations-task-page" dir={isRTL ? 'rtl' : 'ltr'}>

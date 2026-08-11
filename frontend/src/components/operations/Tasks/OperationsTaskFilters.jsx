@@ -18,15 +18,23 @@ export default function OperationsTaskFilters({ areas = [], labels, onChange, te
   return (
     <form className="operations-task-toolbar" aria-label={labels.filters} onSubmit={(event) => event.preventDefault()}>
       {value.mode === 'weekly' ? (
+        <>
+          <label>
+            <span>{labels.dateFrom}</span>
+            <input className="input" name="dateFrom" type="date" value={value.dateFrom} onChange={update} />
+          </label>
+          <label>
+            <span>{labels.dateTo}</span>
+            <input className="input" min={value.dateFrom} name="dateTo" type="date" value={value.dateTo} onChange={update} />
+          </label>
+        </>
+      ) : null}
+      {value.mode !== 'weekly' ? (
         <label>
-          <span>{labels.week}</span>
-          <input className="input" name="weekStart" type="date" value={value.weekStart} onChange={update} />
+          <span>{labels.date}</span>
+          <input className="input" name="activeDate" type="date" value={value.activeDate} onChange={update} />
         </label>
       ) : null}
-      <label>
-        <span>{labels.date}</span>
-        <input className="input" name="activeDate" type="date" value={value.activeDate} onChange={update} />
-      </label>
       <label>
         <span>{labels.status}</span>
         <select className="input" name="status" value={value.status} onChange={update}>

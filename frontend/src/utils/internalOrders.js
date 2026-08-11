@@ -1430,6 +1430,8 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
   };
 };
 
+export const buildOrdersReportPayload = buildReportPayload;
+
 const makeSheetName = (value, fallback) => {
   const normalized = String(value || '').replace(/[\\/?*[\]:]/g, ' ').trim();
   return (normalized || fallback).slice(0, 31);

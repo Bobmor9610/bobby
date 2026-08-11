@@ -68,13 +68,17 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
   const source = readSourceParams(params);
   const safeOperationalDate = isDate(operationalDate) ? operationalDate : '1970-01-01';
   const week = resolveWeek(source.get('week') || safeOperationalDate, safeOperationalDate);
-  const rawDate = normalizedMode === 'weekly' ? source.get('day') : source.get('date');
-  const fallbackDate = normalizedMode === 'weekly' && safeOperationalDate >= week.startDate && safeOperationalDate <= week.endDate
-    ? safeOperationalDate
-    : normalizedMode === 'weekly' ? week.startDate : safeOperationalDate;
-  const activeDate = isDate(rawDate) && (normalizedMode !== 'weekly' || (rawDate >= week.startDate && rawDate <= week.endDate))
-    ? rawDate
-    : fallbackDate;
+  const rawDate = source.get('date');
+  const activeDate = normalizedMode === 'daily' && isDate(rawDate) ? rawDate : safeOperationalDate;
+  const requestedFrom = source.get('from') || source.get('day') || source.get('week');
+  const dateFrom = normalizedMode === 'weekly'
+    ? (isDate(requestedFrom) ? requestedFrom : week.startDate)
+    : '';
+  const requestedTo = source.get('to');
+  const maximumDateTo = normalizedMode === 'weekly' ? shiftDate(dateFrom, 30) : '';
+  const dateTo = normalizedMode === 'weekly' && isDate(requestedTo) && requestedTo >= dateFrom && requestedTo <= maximumDateTo
+    ? requestedTo
+    : normalizedMode === 'weekly' ? shiftDate(dateFrom, 6) : '';
   const rawStatus = safeText(source.get('status'), 160);
   const statuses = rawStatus.split(',').filter(Boolean);
   const status = statuses.length > 0 && statuses.length <= 12 && statuses.every((value) => STATUS_VALUES.has(value))
@@ -95,8 +99,8 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
 
   const canonical = new URLSearchParams();
   if (normalizedMode === 'weekly') {
-    canonical.set('week', week.startDate);
-    canonical.set('day', activeDate);
+    canonical.set('from', dateFrom);
+    canonical.set('to', dateTo);
   } else {
     canonical.set('date', activeDate);
   }
@@ -114,7 +118,8 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
     state: {
       mode: normalizedMode,
       activeDate,
-      weekStart: normalizedMode === 'weekly' ? week.startDate : '',
+      dateFrom,
+      dateTo,
       status,
       technician,
       city,
@@ -133,10 +138,16 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
 export function buildTaskFilterReplacement({ canonicalSearch, mode, name, operationalDate, value }) {
   const next = new URLSearchParams(canonicalSearch);
   next.delete('cursor');
-  if (name === 'weekStart' && mode === 'weekly') {
-    next.set('week', String(value || ''));
-    next.set('day', String(value || ''));
-  } else if (name === 'activeDate') next.set(mode === 'weekly' ? 'day' : 'date', String(value || ''));
+  if (name === 'dateFrom' && mode === 'weekly') {
+    const nextFrom = String(value || '');
+    if (!isDate(nextFrom)) return normalizeTaskSearchParams(mode, next, operationalDate).canonicalSearch;
+    next.set('from', nextFrom);
+    const currentTo = next.get('to');
+    if (!isDate(currentTo) || currentTo < nextFrom || currentTo > shiftDate(nextFrom, 30)) {
+      next.set('to', shiftDate(nextFrom, 6));
+    }
+  } else if (name === 'dateTo' && mode === 'weekly') next.set('to', String(value || ''));
+  else if (name === 'activeDate') next.set('date', String(value || ''));
   else if (name === 'slaRisk') value ? next.set('slaRisk', 'true') : next.delete('slaRisk');
   else if (name === 'technician') value === 'all' ? next.delete('technician') : next.set('technician', String(value || ''));
   else if (name === 'status' || name === 'city') value === 'all' ? next.delete(name) : next.set(name, String(value || ''));
@@ -166,10 +177,12 @@ const compactObject = (entries) => Object.fromEntries(entries.filter(([, value])
 
 export function buildTaskListParams(state = {}) {
   const activeDate = isDate(state.activeDate) ? state.activeDate : '';
+  const rangeFrom = state.mode === 'weekly' && isDate(state.dateFrom) ? state.dateFrom : activeDate;
+  const rangeTo = state.mode === 'weekly' && isDate(state.dateTo) ? state.dateTo : activeDate;
   const search = safeText(state.search, 80);
   return compactObject([
-    ['dateFrom', activeDate || undefined],
-    ['dateTo', activeDate || undefined],
+    ['dateFrom', rangeFrom || undefined],
+    ['dateTo', rangeTo || undefined],
     ['pageSize', 40],
     ['includeTotal', false],
     ['status', state.status && state.status !== 'all' ? state.status : undefined],
@@ -248,7 +261,11 @@ const isCompleteMutationRow = (order) => Boolean(
 );
 
 const belongsToState = (order, state) => {
-  if (state.activeDate && readOrderDate(order) !== state.activeDate) return false;
+  const orderDate = readOrderDate(order);
+  if (state.mode === 'weekly') {
+    if (state.dateFrom && orderDate < state.dateFrom) return false;
+    if (state.dateTo && orderDate > state.dateTo) return false;
+  } else if (state.activeDate && orderDate !== state.activeDate) return false;
   if (state.status && state.status !== 'all' && !String(state.status).split(',').includes(String(order.status || ''))) return false;
   if (state.technician === 'unassigned' && readTechnician(order)) return false;
   if (state.technician && state.technician !== 'all' && state.technician !== 'unassigned' && readTechnician(order) !== String(state.technician)) return false;

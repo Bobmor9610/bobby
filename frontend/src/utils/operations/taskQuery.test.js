@@ -20,7 +20,8 @@ describe('operations task query contract', () => {
     expect(result.state).toEqual({
       mode: 'daily',
       activeDate: '2026-08-09',
-      weekStart: '',
+      dateFrom: '',
+      dateTo: '',
       status: 'all',
       technician: 'all',
       city: 'all',
@@ -37,27 +38,41 @@ describe('operations task query contract', () => {
   test('keeps valid weekly filters in deterministic parameter order', () => {
     const result = normalizeTaskSearchParams(
       'weekly',
-      new URLSearchParams('cursor=next&sortDir=desc&city=Riyadh&search=SO-22&technician=unassigned&status=pending&day=2026-08-12&week=2026-08-10&slaRisk=true&sortBy=status'),
+      new URLSearchParams('cursor=next&sortDir=desc&city=Riyadh&search=SO-22&technician=unassigned&status=pending&from=2026-08-10&to=2026-08-16&slaRisk=true&sortBy=status'),
       '2026-08-09'
     );
 
     expect(result.canonicalSearch).toBe(
-      'week=2026-08-10&day=2026-08-12&status=pending&technician=unassigned&city=Riyadh&slaRisk=true&search=SO-22&sortBy=status&sortDir=desc&cursor=next'
+      'from=2026-08-10&to=2026-08-16&status=pending&technician=unassigned&city=Riyadh&slaRisk=true&search=SO-22&sortBy=status&sortDir=desc&cursor=next'
     );
     expect(result.changed).toBe(true);
-    expect(result.state.activeDate).toBe('2026-08-12');
+    expect(result.state.dateFrom).toBe('2026-08-10');
+    expect(result.state.dateTo).toBe('2026-08-16');
   });
 
   test('replaces a controlled filter canonically and resets cursor navigation', () => {
     const result = buildTaskFilterReplacement({
-      canonicalSearch: 'week=2026-08-10&day=2026-08-12&cursor=next',
+      canonicalSearch: 'from=2026-08-10&to=2026-08-16&cursor=next',
       mode: 'weekly',
       name: 'search',
       operationalDate: '2026-08-09',
       value: 'SO-22',
     });
 
-    expect(result).toBe('week=2026-08-10&day=2026-08-12&search=SO-22');
+    expect(result).toBe('from=2026-08-10&to=2026-08-16&search=SO-22');
+  });
+
+  test('builds one bounded server query for the selected weekly range', () => {
+    expect(buildTaskListParams({
+      mode: 'weekly',
+      dateFrom: '2026-08-10',
+      dateTo: '2026-08-16',
+      status: 'all',
+      technician: 'all',
+      city: 'all',
+      sortBy: 'scheduledDate',
+      sortDir: 'asc',
+    })).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', pageSize: 40, includeTotal: false });
   });
 
   test('canonicalizes equivalent multi-status filters to one stable value', () => {

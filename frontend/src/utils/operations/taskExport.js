@@ -2,8 +2,8 @@ export const TASK_EXPORT_PAGE_SIZE = 40;
 export const TASK_EXPORT_MAX_PAGES = 10;
 
 export const fetchBoundedTaskExport = (repository, state) => repository.operations.listOrdersForDateRange({
-  dateFrom: state.activeDate,
-  dateTo: state.activeDate,
+  dateFrom: state.dateFrom || state.activeDate,
+  dateTo: state.dateTo || state.activeDate,
   ...(state.city && state.city !== 'all' ? { city: state.city } : {}),
   maxPages: TASK_EXPORT_MAX_PAGES,
   pageSize: TASK_EXPORT_PAGE_SIZE,

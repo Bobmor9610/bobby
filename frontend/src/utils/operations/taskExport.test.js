@@ -35,3 +35,20 @@ test('fetches an explicit bounded export instead of reusing current-page rows', 
     technicianId: '7',
   }]);
 });
+
+test('exports the complete selected date range through bounded pages', async () => {
+  const calls = [];
+  const repository = { operations: { listOrdersForDateRange: async (params) => { calls.push(params); return []; } } };
+  await fetchBoundedTaskExport(repository, {
+    dateFrom: '2026-08-10',
+    dateTo: '2026-08-16',
+    city: 'all',
+    search: '',
+    slaRisk: false,
+    sortBy: 'scheduledDate',
+    sortDir: 'asc',
+    status: 'all',
+    technician: 'all',
+  });
+  expect(calls[0]).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', maxPages: 10, pageSize: 40 });
+});
