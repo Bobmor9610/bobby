@@ -55,4 +55,19 @@ describe('buildDailyMonitoringReportPayload', () => {
     expect(row[header.indexOf('نوع التوصيل')]).toBe('standard');
     expect(row[header.indexOf('ملخص الخدمة')]).toBe('2x Split AC');
   });
+
+  it('keeps internal and provider statuses distinct in monitoring exports', () => {
+    const order = {
+      status: 'scheduled',
+      externalStatus: 'Ready To Pickup',
+      returnDeadline: '2026-08-15',
+    };
+    const header = buildMonitoringDetailedOrderHeader('en');
+    const row = buildMonitoringDetailedOrderRow(order, 'en');
+
+    expect(row[header.indexOf('Internal Status')]).toBe('scheduled');
+    expect(row[header.indexOf('External Status')]).toBe('Ready To Pickup');
+    expect(row[header.indexOf('Display Status')]).toBe('Ready To Pickup');
+    expect(row[header.indexOf('Return Deadline')]).toBe('2026-08-15');
+  });
 });
