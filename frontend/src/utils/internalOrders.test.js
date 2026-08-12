@@ -193,4 +193,27 @@ describe('order service type semantics', () => {
     expect(payload.excelRows[0][deliveryTypeIndex]).toBe('توصيل عادي');
     expect(payload.excelRows[0][summaryIndex]).toBe('2x Split AC');
   });
+
+  it('exports internal external and display statuses as separate values', () => {
+    const payload = buildOrdersReportPayload(
+      [{
+        id: 'ord-status',
+        status: 'scheduled',
+        externalStatus: 'Ready To Pickup',
+        returnPhase: 'open',
+        returnDeadline: '2026-08-15',
+      }],
+      'en',
+      'technician-all',
+      '2026-08-12'
+    );
+    const row = payload.excelRows[0];
+
+    expect(row[payload.excelHeader.indexOf('Internal Status')]).toBe('scheduled');
+    expect(row[payload.excelHeader.indexOf('External Status')]).toBe('Ready To Pickup');
+    expect(row[payload.excelHeader.indexOf('Display Status')]).toBe('Return request');
+    expect(row[payload.excelHeader.indexOf('Status')]).toBe('Return request');
+    expect(row[payload.excelHeader.indexOf('Return Phase')]).toBe('open');
+    expect(row[payload.excelHeader.indexOf('Return Deadline')]).toBe('2026-08-15');
+  });
 });

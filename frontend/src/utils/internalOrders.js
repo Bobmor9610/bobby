@@ -1280,7 +1280,9 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'واتساب',
           'البريد الإلكتروني',
           'مصدر الطلب',
+          'الحالة الداخلية',
           'الحالة الخارجية',
+          'حالة العرض',
           'المنطقة',
           'المدينة',
           'الحي',
@@ -1310,6 +1312,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'شركة الشحن',
           'رقم الشحنة',
           'حالة الاسترجاع',
+          'الموعد النهائي للاسترجاع',
           'مهلة الاسترجاع',
           'إجراء خدمة العملاء',
           'سبب إعادة الجدولة',
@@ -1328,7 +1331,9 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'WhatsApp',
           'Email',
           'Order Source',
+          'Internal Status',
           'External Status',
+          'Display Status',
           'Region',
           'City',
           'District',
@@ -1358,6 +1363,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
           'Courier',
           'Courier Number',
           'Return Phase',
+          'Return Deadline',
           'Return SLA',
           'CSR Action',
           'Reschedule Reason',
@@ -1377,7 +1383,9 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     order.whatsappPhone || order.phone || '—',
     getOrderEmail(order) || '—',
     formatOrderSourceLabel(order, lang),
+    normalizeOrderStatus(order.status) || '—',
     getOrderExternalStatus(order) || '—',
+    getOrderDisplayStatus(order, lang),
     order.region || '—',
     order.city || '—',
     order.district || '—',
@@ -1407,6 +1415,7 @@ const buildReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = tod
     getOrderCourier(order) || '—',
     getOrderCourierNum(order) || '—',
     getOrderReturnPhase(order) || '—',
+    getOrderReturnDeadline(order) || '—',
     formatOrderReturnSlaLabel(order, lang) || '—',
     getCustomerActionLabel(order.customerAction, lang),
     order.rescheduleReason || '—',
@@ -1489,7 +1498,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     makeExcelSheet(
     'All Orders',
     [payload.excelHeader, ...payload.excelRows],
-    [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
+    [24, 18, 18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
     ),
   ];
 
@@ -1500,7 +1509,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     });
 
     sheets.push(
-      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
+      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
     );
   });
 
