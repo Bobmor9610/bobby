@@ -4,6 +4,7 @@ import {
   STAGING_SUPABASE_URL,
   assertStagingTarget,
   buildSeedAccounts,
+  buildStagingAuthPassword,
   seedStagingE2E,
 } from '../scripts/seed-staging-e2e.mjs';
 
@@ -29,6 +30,8 @@ test('seed plan contains distinct admin, technician, and customer accounts', () 
   const technician = accounts.find((account) => account.key === 'technician');
   assert.equal(technician.technician.excel_technician_code, 'E2E-TECH');
   assert.equal(technician.technician.team_role, 'member');
+  assert.equal(accounts.every((account) => account.password.startsWith('Aa1!')), true);
+  assert.equal(buildStagingAuthPassword('test-value'), 'Aa1!test-value');
 });
 
 test('dry run does not require or expose a service key', async () => {

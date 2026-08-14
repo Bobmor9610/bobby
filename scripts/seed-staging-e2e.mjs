@@ -29,8 +29,14 @@ function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+export function buildStagingAuthPassword(value) {
+  return `Aa1!${String(value || '')}`;
+}
+
 export function buildSeedAccounts(env = process.env) {
-  const sharedPassword = String(env.E2E_STAGING_PASSWORD || env.E2E_PASSWORD || '');
+  const sharedPassword = buildStagingAuthPassword(
+    env.E2E_STAGING_PASSWORD || env.E2E_PASSWORD || '',
+  );
   const definitions = [
     {
       key: 'admin',
@@ -41,7 +47,9 @@ export function buildSeedAccounts(env = process.env) {
           env.E2E_EMAIL ||
           'e2e.admin@staging.kumeelalnahab.com',
       ),
-      password: String(env.E2E_ADMIN_PASSWORD || sharedPassword),
+      password: env.E2E_ADMIN_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_ADMIN_PASSWORD)
+        : sharedPassword,
       role: 'admin',
       workspaceRoles: ['admin'],
     },
@@ -49,7 +57,9 @@ export function buildSeedAccounts(env = process.env) {
       key: 'technician',
       name: '[E2E] Staging Technician',
       email: normalizeEmail(env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.kumeelalnahab.com'),
-      password: String(env.E2E_TECHNICIAN_PASSWORD || sharedPassword),
+      password: env.E2E_TECHNICIAN_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_TECHNICIAN_PASSWORD)
+        : sharedPassword,
       role: 'technician',
       workspaceRoles: ['technician'],
       technician: {
@@ -67,7 +77,9 @@ export function buildSeedAccounts(env = process.env) {
       key: 'customer',
       name: '[E2E] Staging Customer',
       email: normalizeEmail(env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com'),
-      password: String(env.E2E_CUSTOMER_PASSWORD || sharedPassword),
+      password: env.E2E_CUSTOMER_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_CUSTOMER_PASSWORD)
+        : sharedPassword,
       role: 'customer',
       workspaceRoles: ['customer'],
     },

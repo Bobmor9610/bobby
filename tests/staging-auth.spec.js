@@ -1,10 +1,13 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
+import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
 
 const appEnabled = process.env.E2E_APP_ENABLED === 'true';
-const sharedPassword = String(process.env.E2E_STAGING_PASSWORD || process.env.E2E_PASSWORD || '');
+const sharedPassword = buildStagingAuthPassword(
+  process.env.E2E_STAGING_PASSWORD || process.env.E2E_PASSWORD || '',
+);
 const accounts = [
   {
     role: 'admin',
@@ -14,7 +17,9 @@ const accounts = [
         process.env.E2E_EMAIL ||
         'e2e.admin@staging.kumeelalnahab.com',
     ).trim(),
-    password: String(process.env.E2E_ADMIN_PASSWORD || sharedPassword),
+    password: process.env.E2E_ADMIN_PASSWORD
+      ? buildStagingAuthPassword(process.env.E2E_ADMIN_PASSWORD)
+      : sharedPassword,
     expectedPathPrefix: '/admin',
   },
   {
@@ -22,7 +27,9 @@ const accounts = [
     email: String(
       process.env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.kumeelalnahab.com',
     ).trim(),
-    password: String(process.env.E2E_TECHNICIAN_PASSWORD || sharedPassword),
+    password: process.env.E2E_TECHNICIAN_PASSWORD
+      ? buildStagingAuthPassword(process.env.E2E_TECHNICIAN_PASSWORD)
+      : sharedPassword,
     expectedPathPrefix: '/technician',
   },
   {
@@ -30,7 +37,9 @@ const accounts = [
     email: String(
       process.env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com',
     ).trim(),
-    password: String(process.env.E2E_CUSTOMER_PASSWORD || sharedPassword),
+    password: process.env.E2E_CUSTOMER_PASSWORD
+      ? buildStagingAuthPassword(process.env.E2E_CUSTOMER_PASSWORD)
+      : sharedPassword,
     expectedPathPrefix: '/customer',
   },
 ];
