@@ -1008,22 +1008,34 @@ async function loginWithSupabaseAuth(
   }
 
   const profileResponse = await fetch(
-    `${baseUrl}/rest/v1/users?id=eq.${encodeURIComponent(authBody.user.id)}&select=id,username,full_name,email,active,roles(code,name)`,
+    `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authBody.user.id)}&select=id,name,email,status,role`,
     { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
   );
   const profiles = await profileResponse.json().catch(() => []);
   const profile = Array.isArray(profiles) ? profiles[0] : null;
-  if (!profileResponse.ok || !profile || profile.active === false) {
-    return json({ message: profile?.active === false ? "This account is inactive" : "User profile is unavailable" }, 403, request, env);
+  if (!profileResponse.ok || !profile || String(profile.status || "active") !== "active") {
+    return json({
+      message: profile && String(profile.status || "active") !== "active"
+        ? "This account is inactive"
+        : "User profile is unavailable",
+    }, 403, request, env);
   }
 
-  const relationRole = Array.isArray(profile.roles) ? profile.roles[0]?.code : profile.roles?.code;
-  const profileRole = resolveSupabaseProfileRole(profile, relationRole);
+  const assignedRoles = await supabaseRestRows(env, "user_workspace_roles", {
+    select: "role",
+    user_id: `eq.${String(profile.id)}`,
+  });
   const metadataRoles = Array.isArray(authBody.user.app_metadata?.workspace_roles)
     ? authBody.user.app_metadata.workspace_roles
     : [];
   const privilegedRoles = getPrivilegedWorkspaceRolesForEmail(profile.email || email);
-  const rawRoles = normalizeRoleList([profileRole, authBody.user.app_metadata?.role, ...metadataRoles, ...privilegedRoles]);
+  const rawRoles = normalizeRoleList([
+    profile.role,
+    ...assignedRoles.map((item) => item.role),
+    authBody.user.app_metadata?.role,
+    ...metadataRoles,
+    ...privilegedRoles,
+  ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
 
@@ -1033,8 +1045,8 @@ async function loginWithSupabaseAuth(
       refreshToken: authBody.refresh_token,
       expiresAt: authBody.expires_at,
       user: {
-        id: authBody.user.id,
-        name: profile.full_name || profile.username || email,
+        id: String(profile.id),
+        name: profile.name || email,
         email: profile.email || email,
         role: activeRole,
         workspaceRoles,
@@ -11061,15 +11073,6 @@ function normalizeRoleList(roles = []) {
         .filter(Boolean)
     )
   );
-}
-
-function resolveSupabaseProfileRole(profile = {}, relationRole = "") {
-  const email = String(profile.email || "").trim().toLowerCase();
-  const username = String(profile.username || "").trim().toLowerCase();
-  if (email.includes("customerservice") || username.includes("customerservice") || username.includes("customer_service")) {
-    return "customer_service";
-  }
-  return relationRole === "team_manager" ? "operations_manager" : relationRole;
 }
 
 function resolveRequestedWorkspaceRole(requestedRole, availableRoles = []) {

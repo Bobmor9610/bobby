@@ -193,6 +193,54 @@ describe("auth request helpers", () => {
     assert.match(requestedUrls[0], /\/rest\/v1\/users/);
   });
 
+  it("maps a Supabase Auth identity to the numeric application user and its workspace roles", async () => {
+    const requestedUrls = [];
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: async (url) => {
+        const requestUrl = String(url);
+        requestedUrls.push(requestUrl);
+        if (requestUrl.endsWith("/auth/v1/user")) {
+          return Response.json({
+            id: "4aa49c80-6ed8-4525-aaca-5116be2a3a20",
+            email: "tech@example.com",
+            app_metadata: { role: "technician", workspace_roles: ["technician"] },
+          });
+        }
+        if (requestUrl.includes("/rest/v1/users?auth_user_id=")) {
+          return Response.json([{
+            id: 44,
+            name: "Application Technician",
+            email: "tech@example.com",
+            status: "active",
+            role: "technician",
+          }]);
+        }
+        if (requestUrl.includes("/rest/v1/user_workspace_roles?")) {
+          return Response.json([{ role: "technician" }]);
+        }
+        return Response.json({ message: "unexpected request" }, { status: 500 });
+      },
+    });
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: {
+        Authorization: "Bearer supabase-access-token",
+        "X-Workspace-Role": "technician",
+      },
+    });
+
+    const user = await helpers.readActiveUser(request, {
+      SUPABASE_URL: "https://staging-project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "publishable-key",
+      SUPABASE_SECRET_KEY: "secret-key",
+    });
+
+    assert.equal(user.sub, "44");
+    assert.equal(user.supabaseUserId, "4aa49c80-6ed8-4525-aaca-5116be2a3a20");
+    assert.equal(user.role, "technician");
+    assert.deepEqual(user.workspaceRoles, ["technician"]);
+    assert.equal(requestedUrls.length, 3);
+  });
+
   it("allows admin access to operations manager routes but blocks unrelated roles", async () => {
     const helpers = createHelpers();
     const adminRequest = await authRequest({ sub: 12, email: "owner@example.com", role: "customer" });

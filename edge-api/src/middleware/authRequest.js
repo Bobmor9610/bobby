@@ -38,23 +38,34 @@ export function createAuthRequestHelpers(deps = {}) {
     if (!authUser?.id) return null;
 
     const profileResponse = await fetchImpl(
-      `${baseUrl}/rest/v1/users?id=eq.${encodeURIComponent(authUser.id)}&select=id,username,full_name,email,active,roles(code)`,
+      `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role`,
       { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
     );
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
-    if (!profileResponse.ok || !profile || profile.active === false) return null;
-    const relationRole = Array.isArray(profile.roles) ? profile.roles[0]?.code : profile.roles?.code;
+    if (!profileResponse.ok || !profile || String(profile.status || "active") !== "active") return null;
+
+    const rolesResponse = await fetchImpl(
+      `${baseUrl}/rest/v1/user_workspace_roles?user_id=eq.${encodeURIComponent(profile.id)}&select=role`,
+      { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
+    );
+    const assignedRoles = await rolesResponse.json().catch(() => []);
+    if (!rolesResponse.ok || !Array.isArray(assignedRoles)) return null;
     const metadataRoles = Array.isArray(authUser.app_metadata?.workspace_roles)
       ? authUser.app_metadata.workspace_roles
       : [];
-    const roles = defaultNormalizeRoleList([relationRole, authUser.app_metadata?.role, ...metadataRoles])
+    const roles = defaultNormalizeRoleList([
+      profile.role,
+      ...assignedRoles.map((item) => item.role),
+      authUser.app_metadata?.role,
+      ...metadataRoles,
+    ])
       .map((role) => role === "team_manager" ? "operations_manager" : role);
 
     return {
-      sub: authUser.id,
+      sub: String(profile.id),
       email: profile.email || authUser.email || "",
-      name: profile.full_name || profile.username || authUser.email || "",
+      name: profile.name || authUser.email || "",
       role: roles[0] || "",
       roles,
       workspaceRoles: roles,

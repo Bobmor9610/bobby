@@ -17,7 +17,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 ### Identity and access
 
-- `users`: application identities, password hashes, state, and session version.
+- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth.
 - `user_workspace_roles`: many-to-many workspace roles.
 - `audit_logs`: security and operational audit trail.
 

@@ -115,7 +115,42 @@ function failOn(error, operation) {
   if (error) throw new Error(`${operation}: ${error.message}`);
 }
 
+async function upsertAuthIdentity(client, account) {
+  const { data: listed, error: listError } = await client.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000,
+  });
+  failOn(listError, `list ${account.key} auth identity`);
+
+  const existing = listed.users.find(
+    (candidate) => normalizeEmail(candidate.email) === account.email,
+  );
+  const attributes = {
+    email: account.email,
+    password: account.password,
+    email_confirm: true,
+    app_metadata: {
+      role: account.role,
+      workspace_roles: account.workspaceRoles,
+    },
+  };
+
+  if (existing) {
+    const { data, error } = await client.auth.admin.updateUserById(existing.id, attributes);
+    failOn(error, `update ${account.key} auth identity`);
+    return data.user;
+  }
+
+  const { data, error } = await client.auth.admin.createUser(attributes);
+  failOn(error, `create ${account.key} auth identity`);
+  return data.user;
+}
+
 async function upsertAccount(client, account) {
+  const authUser = await upsertAuthIdentity(client, account);
+  if (!authUser?.id) {
+    throw new Error(`Supabase Auth did not return an id for the ${account.key} identity.`);
+  }
   const passwordHash = await hashPassword(account.password, account.email);
   const { data: user, error: userError } = await client
     .from('users')
@@ -126,6 +161,7 @@ async function upsertAccount(client, account) {
         password_hash: passwordHash,
         role: account.role,
         status: 'active',
+        auth_user_id: authUser.id,
       },
       { onConflict: 'email' },
     )
