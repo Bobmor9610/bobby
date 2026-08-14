@@ -228,9 +228,19 @@ test.describe('Staging authenticated journey', () => {
     expect(logoutResponse.status()).toBe(200);
     expect(await logoutResponse.json()).toMatchObject({ ok: true });
 
-    const rejectedRefresh = await request.post('/api/mobile/auth/refresh', {
+    let rejectedRefresh = await request.post('/api/mobile/auth/refresh', {
       data: { refreshToken: refreshed.refreshToken },
     });
+    if (rejectedRefresh.status() === 429) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.min(65, Number(rejectedRefresh.headers()['retry-after']) || 60),
+      );
+      await new Promise((resolve) => setTimeout(resolve, (retryAfterSeconds + 1) * 1000));
+      rejectedRefresh = await request.post('/api/mobile/auth/refresh', {
+        data: { refreshToken: refreshed.refreshToken },
+      });
+    }
     expect(rejectedRefresh.status()).toBe(401);
     expect(rejectedRefresh.headers()['x-auth-invalidated']).toBe('true');
   });
