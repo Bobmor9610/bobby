@@ -130,7 +130,7 @@ test.describe('Staging authenticated journey', () => {
           status: 'active',
         },
       });
-      expect(created.status).toBe(201);
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
       expect(created.body.user).toMatchObject({ authManaged: true, status: 'active' });
       lifecycleUserId = String(created.body.user.id);
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, initialPassword)).status()).toBe(200);

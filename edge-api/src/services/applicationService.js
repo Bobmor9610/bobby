@@ -4677,6 +4677,7 @@ async function createAdminUser(request, env) {
   }
 
   let userId = 0;
+  let creationStage = "application_insert";
   try {
     const passwordHash = managedAuthEnabled
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
@@ -4693,16 +4694,19 @@ async function createAdminUser(request, env) {
           .bind(name, email, passwordHash, role, status)
           .run();
 
+    creationStage = "application_user_lookup";
     const insertedUser = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
     userId = Number(created?.meta?.last_row_id || insertedUser?.id || 0);
     if (!userId) {
       throw new Error("User was inserted but the new id could not be read");
     }
 
+    creationStage = "workspace_roles";
     await replaceUserWorkspaceRoles(env, userId, workspaceRoles);
 
     let technician = null;
     if (workspaceRoles.includes("technician")) {
+      creationStage = "technician_profile";
       const technicianResult = await ensureTechnicianProfileForUser(env, {
         userId,
         name,
@@ -4731,6 +4735,7 @@ async function createAdminUser(request, env) {
       technician: technician ? mapTechnician(technician) : null,
     };
 
+    creationStage = "audit";
     await writeAuditLog(env, request, {
       eventType: AUDIT_EVENT_TYPES.USER_CREATED,
       actor: admin,
@@ -4750,7 +4755,11 @@ async function createAdminUser(request, env) {
     return json(
       {
         message: error?.publicStatus ? error.message : "Unable to create account",
-        ...(error?.publicStatus ? {} : { error: "Account creation did not complete" }),
+        ...(error?.publicStatus ? {} : {
+          error: "Account creation did not complete",
+          code: "account_creation_failed",
+          stage: creationStage,
+        }),
       },
       error?.publicStatus || 500,
       request,
