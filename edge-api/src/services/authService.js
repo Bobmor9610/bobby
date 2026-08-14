@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 
 export const AUTH_COOKIE_NAME = "tarkeeb_session";
+export const REFRESH_COOKIE_NAME = "tarkeeb_refresh";
 const AUTH_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 export async function hashPassword(password, salt) {
@@ -88,6 +89,10 @@ export function readAuthTokenFromRequest(request) {
   return readCookie(request, AUTH_COOKIE_NAME);
 }
 
+export function readRefreshTokenFromRequest(request) {
+  return readCookie(request, REFRESH_COOKIE_NAME);
+}
+
 export function buildAuthCookie(token, request, { maxAge = AUTH_COOKIE_MAX_AGE_SECONDS } = {}) {
   const secure = isSecureRequest(request);
   const parts = [
@@ -107,6 +112,27 @@ export function buildAuthCookie(token, request, { maxAge = AUTH_COOKIE_MAX_AGE_S
 
 export function buildClearAuthCookie(request) {
   return buildAuthCookie("", request, { maxAge: 0 });
+}
+
+export function buildRefreshCookie(token, request, { maxAge = AUTH_COOKIE_MAX_AGE_SECONDS } = {}) {
+  const secure = isSecureRequest(request);
+  const parts = [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(String(token || ""))}`,
+    "Path=/api/auth",
+    "HttpOnly",
+    "SameSite=Strict",
+    `Max-Age=${Math.max(0, Number(maxAge) || 0)}`,
+  ];
+
+  if (secure) {
+    parts.push("Secure");
+  }
+
+  return parts.join("; ");
+}
+
+export function buildClearRefreshCookie(request) {
+  return buildRefreshCookie("", request, { maxAge: 0 });
 }
 
 export function base64UrlEncode(text) {

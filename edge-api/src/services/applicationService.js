@@ -62,13 +62,17 @@ import { createNotificationHelpers } from "./notificationsHelpers.js";
 import {
   base64UrlEncode,
   buildAuthCookie,
-  buildClearAuthCookie,
+  buildRefreshCookie,
   getJwtSecret,
   hashPassword,
   signJwt,
   verifyPassword,
 } from "./authService.js";
 import { createAuthRequestHelpers } from "../middleware/authRequest.js";
+import { createAuthSessionService } from "./authSessionService.js";
+import { createAuthRefreshService } from "./authRefreshService.js";
+import { createAuthLogoutService } from "./authLogoutService.js";
+import { buildLoginResponsePayload } from "./authLoginContract.js";
 import {
   buildCorsHeaders,
   buildSecurityHeaders,
@@ -294,6 +298,9 @@ function createRouteHandlerDependencies() {
     checkAccountingLicense,
     register,
     login,
+    getAuthSession,
+    refreshAuthSession,
+    refreshMobileSession,
     logout,
     getOperationsDashboard,
     listEndOfDaySnapshots,
@@ -532,6 +539,15 @@ const {
   resolveRequestedWorkspaceRole,
 });
 
+const { getAuthSession } = createAuthSessionService({
+  readActiveUser,
+  readTechnicianForUser: readLegacyLoginTechnician,
+  mapTechnician,
+});
+
+const { refreshAuthSession, refreshMobileSession } = createAuthRefreshService();
+const { logout } = createAuthLogoutService();
+
 const {
   getPushNotificationConfig,
   subscribe,
@@ -624,7 +640,7 @@ async function register(request, env) {
   return authJson({ token, user }, 201, request, env, token);
 }
 
-async function login(request, env) {
+async function login(request, env, { browserSessionOnly = false, nativeMobileSession = false } = {}) {
   const body = await readJson(request);
   const email = normalizeLoginEmail(body.email || "");
   const password = body.password || "";
@@ -636,14 +652,30 @@ async function login(request, env) {
   }
 
   if (String(env.SUPABASE_PUBLISHABLE_KEY || "").trim()) {
-    supabaseResponse = await loginWithSupabaseAuth(request, env, { email, password, requestedWorkspaceRole });
-    if (![401, 403].includes(supabaseResponse.status)) {
+    supabaseResponse = await loginWithSupabaseAuth(request, env, {
+      email,
+      password,
+      requestedWorkspaceRole,
+      browserSessionOnly,
+      nativeMobileSession,
+    });
+    if (nativeMobileSession || ![401, 403].includes(supabaseResponse.status)) {
       return supabaseResponse;
     }
   }
 
+  if (nativeMobileSession) {
+    return json({ message: "Supabase authentication is not configured" }, 500, request, env);
+  }
+
   try {
-    return await loginWithLegacyAuth(request, env, { email, password, requestedWorkspaceRole });
+    return await loginWithLegacyAuth(request, env, {
+      email,
+      password,
+      requestedWorkspaceRole,
+      browserSessionOnly,
+      nativeMobileSession,
+    });
   } catch (error) {
     if (supabaseResponse && isSupabaseBackendKeyError(error)) {
       return supabaseResponse;
@@ -657,13 +689,11 @@ function isSupabaseBackendKeyError(error) {
   return message.includes("invalid api key") || message.includes("supabase") && message.includes("api key");
 }
 
-async function logout(request, env) {
-  return json({ ok: true }, 200, request, env, {
-    "Set-Cookie": buildClearAuthCookie(request),
-  });
-}
-
-async function loginWithLegacyAuth(request, env, { email, password, requestedWorkspaceRole }) {
+async function loginWithLegacyAuth(
+  request,
+  env,
+  { email, password, requestedWorkspaceRole, browserSessionOnly, nativeMobileSession }
+) {
   const user = await readLegacyLoginUser(env, email);
 
   if (!user) {
@@ -759,7 +789,8 @@ async function loginWithLegacyAuth(request, env, { email, password, requestedWor
     200,
     request,
     env,
-    token
+    token,
+    { browserSessionOnly, nativeMobileSession }
   );
 }
 
@@ -954,7 +985,11 @@ function serviceOrderTaskDateSql(env = {}, alias = "") {
   return `COALESCE(NULLIF(${prefix}scheduled_date, ''), NULLIF(${prefix}preferred_date, ''), DATE(${prefix}created_at))`;
 }
 
-async function loginWithSupabaseAuth(request, env, { email, password, requestedWorkspaceRole }) {
+async function loginWithSupabaseAuth(
+  request,
+  env,
+  { email, password, requestedWorkspaceRole, browserSessionOnly, nativeMobileSession }
+) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
   const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
@@ -1014,14 +1049,40 @@ async function loginWithSupabaseAuth(request, env, { email, password, requestedW
     200,
     request,
     env,
-    authBody.access_token
+    authBody.access_token,
+    {
+      refreshToken: authBody.refresh_token,
+      accessMaxAge: authBody.expires_in,
+      browserSessionOnly,
+      nativeMobileSession,
+    }
   );
 }
 
-function authJson(data, status, request, env, token) {
-  return json(data, status, request, env, {
-    "Set-Cookie": buildAuthCookie(token, request),
-  });
+function authJson(
+  data,
+  status,
+  request,
+  env,
+  token,
+  { refreshToken = "", accessMaxAge, browserSessionOnly = false, nativeMobileSession = false } = {}
+) {
+  const headers = new Headers();
+  if (!nativeMobileSession) {
+    headers.append("Set-Cookie", buildAuthCookie(token, request, {
+      ...(accessMaxAge === undefined ? {} : { maxAge: accessMaxAge }),
+    }));
+    if (refreshToken) {
+      headers.append("Set-Cookie", buildRefreshCookie(refreshToken, request));
+    }
+  }
+  return json(
+    buildLoginResponsePayload(data, { browserSessionOnly, nativeMobileSession }),
+    status,
+    request,
+    env,
+    headers
+  );
 }
 
 function normalizeLoginEmail(value) {

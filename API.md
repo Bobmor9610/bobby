@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-11
+Last reviewed: 2026-08-15
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -15,8 +15,9 @@ The executable route inventory is `edge-api/src/routeMatcher.js`; this document 
 ## Common Conventions
 
 - JSON request bodies use `Content-Type: application/json` unless the endpoint uploads a file.
-- Authenticated browser requests use the secure session cookie or bearer token supported by the auth middleware.
+- Authenticated browser requests use HttpOnly access and refresh cookies. The native Android application uses the dedicated mobile session contract and sends its access token as a bearer token; legacy non-browser clients may continue to use `/api/auth/login` during migration.
 - `X-Workspace-Role` selects one of the roles already assigned to the authenticated user; it does not grant a role.
+- On `401`, the browser performs one single-flight refresh attempt and retries the original request once. A rejected refresh invalidates the browser session. `403` means the current identity lacks access; compatibility clients revalidate `/api/auth/session` before treating a legacy `403` response as an expired session.
 - Responses expose `X-Request-ID`, `Server-Timing`, and `Retry-After` where applicable.
 - API responses are private/no-store by default.
 - `429` indicates a rate limit; clients should honor `Retry-After`.
@@ -46,8 +47,14 @@ Cloudflare bindings are authoritative in deployed environments. KV is only the f
 ## Health and Authentication
 
 - `GET /api/health`
-- `POST /api/auth/register`
-- `POST /api/auth/login`
+- `POST /api/auth/register` — legacy direct-client registration; blocked by the browser gateway and not used by the current React application.
+- `POST /api/auth/browser/login` — cookie-only React login; the JSON response contains the safe user object and never contains access or refresh tokens.
+- `POST /api/mobile/auth/login` — Supabase-only native Android login; returns `accessToken`, the rotating `refreshToken`, `expiresAt`, and the safe user object without setting cookies.
+- `POST /api/mobile/auth/refresh` — exchanges `{ "refreshToken": "..." }` for a rotated access/refresh pair; invalid sessions return `401` with `X-Auth-Invalidated: true`, while provider/network failures return `503` without invalidating the client session.
+- `POST /api/mobile/auth/logout` — accepts the current refresh token in JSON, uses the bearer access token to request Supabase session revocation, and always permits local client cleanup.
+- `POST /api/auth/login` — legacy custom/Supabase bearer-token compatibility contract; blocked by the browser gateway and no longer used by the current Android application.
+- `GET /api/auth/session`
+- `POST /api/auth/refresh`
 - `POST /api/auth/logout`
 
 Example login body:
@@ -59,7 +66,15 @@ Example login body:
 }
 ```
 
-Successful authentication returns the active user and assigned workspace roles. Never log passwords or raw tokens.
+Successful browser authentication sets `tarkeeb_session` as an HttpOnly access cookie and `tarkeeb_refresh` as an HttpOnly, `SameSite=Strict` refresh cookie scoped to `/api/auth`. The browser JSON response is `{ "user": ... }`; React never receives either token. The access-cookie lifetime follows Supabase `expires_in` with a one-day safety cap; the refresh cookie has a seven-day browser lifetime. Supabase remains authoritative for the token's actual validity. Never log passwords or raw tokens.
+
+The legacy `/api/auth/login` response continues to expose bearer fields only for compatibility clients. The frontend Worker rejects both legacy `/api/auth/login` and `/api/auth/register`, preventing browser code from reaching token-bearing responses. The native Android routes pass through the same-origin frontend gateway but remain a separate JSON contract; they do not require or embed a shared application secret. Removing the legacy routes requires a separately verified migration of every remaining client.
+
+Android stores the mobile access token, rotating refresh token, expiry, and user session in an AES-GCM value protected by Android Keystore. It sends the access token only on protected requests. A protected-request `401` triggers one serialized refresh operation and one retry; concurrent failures reuse the newly rotated token. Only an explicit invalid-session response clears local state. Login and refresh never carry a previous bearer token, and mobile auth responses are `no-store`.
+
+The React application initializes authentication through `GET /api/auth/session`. If only the access token expired, it calls `POST /api/auth/refresh`, rotates both cookies, and retries session initialization once. A missing, expired, revoked, or inactive session returns `401`; invalid refresh state expires both cookies. Concurrent browser failures share one refresh request.
+
+`POST /api/auth/logout` asks Supabase Auth to revoke the current Supabase session when provider cookies are present, then expires both browser cookies. The mobile logout route performs the equivalent revocation using its bearer/JSON credentials. The transitional custom JWT path remains compatible but has no refresh token; its logout is cookie-local and its JWT lifetime remains seven days.
 
 ## Operations
 

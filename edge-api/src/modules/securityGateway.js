@@ -191,7 +191,7 @@ export async function enforceSecurityRateLimit(request, env = {}) {
 
 function resolveRateLimitPolicy(path) {
   if (!String(path || "").startsWith("/api/")) return "";
-  if (String(path).startsWith("/api/auth/")) return "auth";
+  if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
   if (EXCEL_RATE_LIMIT_PATHS.has(path)) return "excel";
   if (String(path).startsWith("/api/technician/") || path === "/api/operations/technician/orders") {
     return "technician";

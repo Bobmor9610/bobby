@@ -51,6 +51,85 @@ describe("route handlers", () => {
     assert.equal(await handlers.accountingLicenseCheck({ request, env }), "license-response");
   });
 
+  it("forwards auth session reads to the auth session dependency", async () => {
+    const request = new Request("https://api.example.test/api/auth/session");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getAuthSession: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "auth-session-response";
+      },
+    });
+
+    assert.equal(await handlers.authSession({ request, env }), "auth-session-response");
+  });
+
+  it("forwards auth refresh requests to the auth refresh dependency", async () => {
+    const request = new Request("https://api.example.test/api/auth/refresh", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      refreshAuthSession: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "auth-refresh-response";
+      },
+    });
+
+    assert.equal(await handlers.authRefresh({ request, env }), "auth-refresh-response");
+  });
+
+  it("marks browser login responses as cookie-only", async () => {
+    const request = new Request("https://api.example.test/api/auth/browser/login", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      login: async (nextRequest, nextEnv, options) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        assert.deepEqual(options, { browserSessionOnly: true });
+        return "browser-login-response";
+      },
+    });
+
+    assert.equal(await handlers.browserLogin({ request, env }), "browser-login-response");
+  });
+
+  it("uses the native mobile login contract", async () => {
+    const request = new Request("https://api.example.test/api/mobile/auth/login", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      login: async (nextRequest, nextEnv, options) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        assert.deepEqual(options, { nativeMobileSession: true });
+        return "mobile-login-response";
+      },
+    });
+
+    assert.equal(await handlers.mobileLogin({ request, env }), "mobile-login-response");
+  });
+
+  it("forwards native mobile refresh and logout requests", async () => {
+    const refreshRequest = new Request("https://api.example.test/api/mobile/auth/refresh", { method: "POST" });
+    const logoutRequest = new Request("https://api.example.test/api/mobile/auth/logout", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      refreshMobileSession: async (request, nextEnv) => {
+        assert.equal(request, refreshRequest);
+        assert.equal(nextEnv, env);
+        return "mobile-refresh-response";
+      },
+      logout: async (request, nextEnv) => {
+        assert.equal(request, logoutRequest);
+        assert.equal(nextEnv, env);
+        return "mobile-logout-response";
+      },
+    });
+
+    assert.equal(await handlers.mobileAuthRefresh({ request: refreshRequest, env }), "mobile-refresh-response");
+    assert.equal(await handlers.mobileLogout({ request: logoutRequest, env }), "mobile-logout-response");
+  });
+
   it("keeps Tarkib Pro control routes separate from Kumeeltech", async () => {
     const request = new Request("https://api.example.test/api/tarkib-pro/app-status", { method: "POST" });
     const url = new URL(`${request.url}?deviceId=tarkib-device`);

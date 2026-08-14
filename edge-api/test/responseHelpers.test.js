@@ -37,4 +37,23 @@ describe("response helpers", () => {
     assert.equal(response.headers.get("X-Frame-Options"), "DENY");
     assert.deepEqual(await response.json(), { ok: true });
   });
+
+  it("preserves multiple Set-Cookie headers", () => {
+    const headers = new Headers();
+    headers.append("Set-Cookie", "access=one; Path=/; HttpOnly");
+    headers.append("Set-Cookie", "refresh=two; Path=/api/auth; HttpOnly");
+
+    const response = json(
+      { ok: true },
+      200,
+      new Request("https://api.example.test/api/auth/refresh"),
+      {},
+      headers
+    );
+
+    assert.deepEqual(response.headers.getSetCookie(), [
+      "access=one; Path=/; HttpOnly",
+      "refresh=two; Path=/api/auth; HttpOnly",
+    ]);
+  });
 });

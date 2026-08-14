@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-15
 
 ## Purpose
 
@@ -9,7 +9,7 @@ RentIT manages service orders from intake through planning, technician execution
 ## Runtime Topology
 
 ```text
-Browser / Electron / Technician client
+Browser / Electron / Android client
                   |
                   v
 Cloudflare frontend Worker and static assets
@@ -88,6 +88,7 @@ New behavior should enter through these boundaries rather than extending the his
 - Production-like runtimes require the internal frontend-to-API proxy secret for ordinary browser API traffic.
 - Provider sync, VPS automation, and technician clients use distinct scoped tokens.
 - Workspace roles are checked server-side; a client header selects context but does not grant a role.
+- Browser authentication uses `/api/auth/browser/login` and receives Supabase access and refresh tokens only through HttpOnly cookies; its JSON response contains no tokens. Native Android uses `/api/mobile/auth/login|refresh|logout` through the same-origin frontend proxy, receives a Supabase session as JSON, and protects it with Android Keystore. The API Worker owns provider exchange, refresh-token rotation, and revocation for both clients. React and Android each serialize refresh attempts and retry a failed protected request at most once. Invalid provider sessions clear client state; transient provider/network failures preserve it. The frontend Worker blocks the historical browser-reachable token login and registration paths. The custom JWT remains a compatibility path only and is not used by the current React or Android login flows.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
 - Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.

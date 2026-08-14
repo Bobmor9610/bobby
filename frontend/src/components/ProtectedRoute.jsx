@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function ProtectedRoute({ children, adminOnly = false, allowedRoles = [] }) {
-  const { token, user, permissions, setActiveRole } = useAuth();
+  const { token, user, loading, permissions, setActiveRole } = useAuth();
   const location = useLocation();
   const workspaceRoles = Array.isArray(user?.workspaceRoles) ? user.workspaceRoles : [];
   const adminCanAccess =
@@ -23,6 +23,14 @@ export default function ProtectedRoute({ children, adminOnly = false, allowedRol
       setActiveRole(matchedRole);
     }
   }, [matchedRole, setActiveRole, user?.role]);
+
+  if (loading) {
+    return (
+      <div className="auth-session-loading" role="status" aria-live="polite" dir="rtl">
+        جارٍ التحقق من الجلسة...
+      </div>
+    );
+  }
 
   if (!token) {
     return <Navigate to="/signin" replace state={{ from: location.pathname }} />;

@@ -104,11 +104,19 @@ describe("security gateway helpers", () => {
         "x-workspace-role": "admin",
       },
     });
+    const browserLoginRequest = new Request("https://api.example.test/api/auth/browser/login", {
+      method: "POST",
+      headers: {
+        "x-technician-app-key": "app-secret",
+        "x-workspace-role": "technician",
+      },
+    });
 
     assert.equal(isTrustedApiRequest(loginRequest, env), true);
     assert.equal(isTrustedApiRequest(ordersRequest, env), true);
     assert.equal(isTrustedApiRequest(photoUploadRequest, env), true);
     assert.equal(isTrustedApiRequest(adminLoginRequest, env), false);
+    assert.equal(isTrustedApiRequest(browserLoginRequest, env), false);
   });
 
   it("requires an app key for the Kumeeltech app status endpoint", () => {
@@ -168,6 +176,23 @@ describe("security gateway helpers", () => {
       retryAfterSeconds: 60,
     });
     assert.deepEqual(keys, ["auth:ip:10.0.0.1", "auth:ip:10.0.0.1", "auth:ip:10.0.0.1"]);
+  });
+
+  it("applies the auth limiter to native mobile session routes", async () => {
+    let authCalls = 0;
+    let apiCalls = 0;
+    const request = new Request("https://api.example.test/api/mobile/auth/refresh", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "10.0.0.2" },
+    });
+    const env = {
+      AUTH_RATE_LIMITER: { limit: async () => { authCalls += 1; return { success: true }; } },
+      API_RATE_LIMITER: { limit: async () => { apiCalls += 1; return { success: true }; } },
+    };
+
+    assert.deepEqual(await enforceSecurityRateLimit(request, env), { allowed: true });
+    assert.equal(authCalls, 1);
+    assert.equal(apiCalls, 0);
   });
 
   it("uses configured limits only for the KV development fallback", async () => {

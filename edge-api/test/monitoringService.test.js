@@ -76,6 +76,18 @@ describe("monitoring service", () => {
     );
     assert.equal(loginIncident.category, "login_failed");
 
+    const browserLoginIncident = classifyMonitoringIncident(
+      new Request("https://api.example.test/api/auth/browser/login", { method: "POST" }),
+      new Response("failed", { status: 401 })
+    );
+    assert.equal(browserLoginIncident.category, "login_failed");
+
+    const mobileLoginIncident = classifyMonitoringIncident(
+      new Request("https://api.example.test/api/mobile/auth/login", { method: "POST" }),
+      new Response("failed", { status: 401 })
+    );
+    assert.equal(mobileLoginIncident.category, "login_failed");
+
     const rateLimitIncident = classifyMonitoringIncident(
       new Request("https://api.example.test/api/orders"),
       new Response("slow down", { status: 429 })

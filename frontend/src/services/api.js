@@ -524,7 +524,7 @@ const allowDemoFallback = process.env.REACT_APP_ALLOW_DEMO_FALLBACK === 'true' &
 
 const shouldInvalidateSession = (error) => {
   const status = Number(error?.response?.status || 0);
-  return status === 401 || status === 403;
+  return status === 401;
 };
 
 const notifyInvalidSession = () => {
@@ -874,6 +874,7 @@ const remoteNotificationsService = createRemoteNotificationsApi(apiClient);
 const remoteSettingsService = createRemoteSettingsApi(apiClient);
 
 export const authService = {
+  getSession: () => remoteAccountService.getSession(),
   login: (email, password, workspaceRole = '') =>
     withFallback(
       () => remoteAccountService.login(email, password, workspaceRole),

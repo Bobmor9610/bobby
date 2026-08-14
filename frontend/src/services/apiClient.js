@@ -79,7 +79,9 @@ export function createApiClients({
     : null;
 
   const addAuthHeaders = (config, { skipLogin = false } = {}) => {
-    const isLoginRequest = skipLogin && String(config.url || '').includes('/auth/login');
+    const requestPath = String(config.url || '');
+    const isLoginRequest = skipLogin && ['/auth/login', '/auth/browser/login']
+      .some((endpoint) => requestPath.includes(endpoint));
     const workspaceRole = readActiveWorkspaceRole?.();
     if (workspaceRole && !isLoginRequest) {
       config.headers['X-Workspace-Role'] = workspaceRole;
@@ -87,19 +89,92 @@ export function createApiClients({
     return config;
   };
 
-  const handleResponseError = (error) => {
-    if (shouldInvalidateSession?.(error)) {
-      notifyInvalidSession?.();
+  let sessionValidationPromise = null;
+  let sessionRefreshPromise = null;
+
+  const isAuthLifecycleRequest = (config = {}) => {
+    const path = String(config.url || '');
+    return ['/auth/login', '/auth/browser/login', '/auth/logout', '/auth/session', '/auth/refresh']
+      .some((endpoint) => path.includes(endpoint));
+  };
+
+  const canRefreshAfterUnauthorized = (error) => {
+    const config = error?.config;
+    const explicitlyAllowed = Boolean(config?.allowAuthRefresh);
+    return Boolean(
+      config &&
+      Number(error?.response?.status || 0) === 401 &&
+      !config.skipAuthRefresh &&
+      !config._authRetry &&
+      (explicitlyAllowed || (!config.skipAuthInvalidation && !isAuthLifecycleRequest(config)))
+    );
+  };
+
+  const refreshSession = () => {
+    if (!sessionRefreshPromise) {
+      sessionRefreshPromise = apiClient
+        .post('/auth/refresh', undefined, {
+          skipAuthInvalidation: true,
+          skipAuthRefresh: true,
+        })
+        .catch((refreshError) => {
+          if (shouldInvalidateSession?.(refreshError)) {
+            notifyInvalidSession?.();
+          }
+          throw refreshError;
+        })
+        .finally(() => {
+          sessionRefreshPromise = null;
+        });
     }
-    return Promise.reject(error);
+
+    return sessionRefreshPromise;
+  };
+
+  const validateSessionAfterForbidden = () => {
+    if (!sessionValidationPromise) {
+      sessionValidationPromise = apiClient
+        .get('/auth/session', { skipAuthInvalidation: true })
+        .catch((sessionError) => {
+          if (shouldInvalidateSession?.(sessionError)) {
+            notifyInvalidSession?.();
+          }
+        })
+        .finally(() => {
+          sessionValidationPromise = null;
+        });
+    }
+
+    return sessionValidationPromise;
+  };
+
+  const handleResponseError = async (error, client) => {
+    if (canRefreshAfterUnauthorized(error)) {
+      error.config._authRetry = true;
+      await refreshSession();
+      return client.request(error.config);
+    }
+
+    if (!error?.config?.skipAuthInvalidation) {
+      if (shouldInvalidateSession?.(error)) {
+        notifyInvalidSession?.();
+      } else if (Number(error?.response?.status || 0) === 403) {
+        void validateSessionAfterForbidden();
+      }
+    }
+
+    throw error;
   };
 
   apiClient.interceptors.request.use((config) => addAuthHeaders(config, { skipLogin: true }));
-  apiClient.interceptors.response.use((response) => response, handleResponseError);
+  apiClient.interceptors.response.use((response) => response, (error) => handleResponseError(error, apiClient));
 
   if (backendApiClient) {
     backendApiClient.interceptors.request.use((config) => addAuthHeaders(config));
-    backendApiClient.interceptors.response.use((response) => response, handleResponseError);
+    backendApiClient.interceptors.response.use(
+      (response) => response,
+      (error) => handleResponseError(error, backendApiClient)
+    );
   }
 
   return {

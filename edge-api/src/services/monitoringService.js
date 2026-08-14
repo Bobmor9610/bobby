@@ -24,7 +24,7 @@ export function classifyMonitoringIncident(request, response, error = null) {
   if (status === 429) {
     return { category: "rate_limit", severity: "warning", message: "Rate limit triggered" };
   }
-  if (path === "/api/auth/login" && [401, 403].includes(status)) {
+  if (["/api/auth/login", "/api/auth/browser/login", "/api/mobile/auth/login"].includes(path) && [401, 403].includes(status)) {
     return { category: "login_failed", severity: "warning", message: "Login failed" };
   }
   if (isPhotoUploadPath(path) && status >= 400) {

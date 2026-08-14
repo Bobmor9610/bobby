@@ -1,6 +1,14 @@
 export function createRemoteAccountApi(apiClient) {
   return {
-    login: (email, password, workspaceRole = '') => apiClient.post('/auth/login', { email, password, workspaceRole }),
+    login: (email, password, workspaceRole = '') => apiClient.post(
+      '/auth/browser/login',
+      { email, password, workspaceRole },
+      { skipAuthInvalidation: true, skipAuthRefresh: true }
+    ),
+    getSession: () => apiClient.get('/auth/session', {
+      skipAuthInvalidation: true,
+      allowAuthRefresh: true,
+    }),
     logout: () => apiClient.post('/auth/logout'),
     listUsers: () => apiClient.get('/admin/users'),
     createCustomer: (payload) => apiClient.post('/admin/users', { ...payload, role: 'customer' }),
