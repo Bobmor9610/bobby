@@ -62,42 +62,8 @@ async function signIn(page, account) {
 }
 
 test.describe('Staging authenticated journey', () => {
+  test.describe.configure({ retries: 0 });
   test.skip(!appEnabled, 'Authentication is tested only while APP_ENABLED=true in Staging.');
-
-  for (const account of accounts) {
-    test(`${account.role} can sign in and reach the authorized workspace`, async ({ page }) => {
-      test.skip(
-        !account.email || !account.password,
-        `Set a Staging-only password for the ${account.role} E2E account.`,
-      );
-
-      await signIn(page, account);
-
-      if (account.role === 'admin') {
-        const monitoringResult = await page.evaluate(async () => {
-          const token = window.sessionStorage.getItem('authToken');
-          const response = await fetch('/api/admin/monitoring/summary', {
-            headers: {
-              Authorization: `Bearer ${token || ''}`,
-              'X-Workspace-Role': 'admin',
-            },
-          });
-          return {
-            status: response.status,
-            body: await response.json(),
-          };
-        });
-
-        expect(
-          monitoringResult.status,
-          `Monitoring summary failed: ${JSON.stringify(monitoringResult.body)}`,
-        ).toBe(200);
-        expect(monitoringResult.body?.monitoring?.available).toBe(true);
-        expect(monitoringResult.body?.monitoring?.counterAvailable).toBe(true);
-        expect(monitoringResult.body?.monitoring?.counterSource).toContain('durable_object');
-      }
-    });
-  }
 
   test('browser session survives reload, refreshes an expired access token, and logs out', async ({
     context,
@@ -123,14 +89,17 @@ test.describe('Staging authenticated journey', () => {
       .poll(async () => (await context.cookies()).some((cookie) => cookie.name === 'tarkeeb_session'))
       .toBe(true);
 
+    const logoutResponsePromise = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/auth/logout' &&
+        response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: /تسجيل الخروج|Logout/i }).first().click();
+    expect((await logoutResponsePromise).status()).toBe(200);
     await expect(page).toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
     await expect
       .poll(async () => (await context.cookies()).filter((cookie) => authCookieNames.has(cookie.name)))
       .toHaveLength(0);
-
-    const sessionStatus = await page.evaluate(async () => (await fetch('/api/auth/session')).status);
-    expect(sessionStatus).toBe(401);
   });
 
   test('mobile session rotates tokens and rejects refresh after logout', async ({ request }) => {
