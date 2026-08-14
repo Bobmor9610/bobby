@@ -4607,7 +4607,15 @@ function managedAuthFailureResponse(result, request, env) {
 
 async function cleanupManagedAccountCreation(env, { userId = 0, authUserId = "" } = {}) {
   if (Number(userId)) {
-    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId)).run().catch(() => null);
+    if (shouldUseSupabaseRest(env)) {
+      await supabaseRestRequest(env, "users", {
+        method: "DELETE",
+        params: { id: `eq.${String(userId)}` },
+        headers: { Prefer: "return=minimal" },
+      }).catch(() => null);
+    } else {
+      await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId)).run().catch(() => null);
+    }
   }
   if (authUserId) {
     await supabaseAdminAuth.deleteIdentity(env, authUserId).catch(() => null);
@@ -4640,7 +4648,9 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
 
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const existing = shouldUseSupabaseRest(env)
+    ? (await supabaseRestRows(env, "users", { select: "id", email: `eq.${email}`, limit: "1" }))[0]
+    : await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
   if (existing) {
     return json({ message: "Email already exists" }, 409, request, env);
   }
@@ -4682,12 +4692,19 @@ async function createAdminUser(request, env) {
     const passwordHash = managedAuthEnabled
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
       : await hashPassword(password, email);
-    const created = managedAuthEnabled
-      ? await env.DB.prepare(
-          "INSERT INTO users (name, email, password_hash, role, status, auth_user_id) VALUES (?, ?, ?, ?, ?, ?)"
-        )
-          .bind(name, email, passwordHash, role, status, authUserId)
-          .run()
+    const created = shouldUseSupabaseRest(env)
+      ? await supabaseRestRequest(env, "users", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: {
+            name,
+            email,
+            password_hash: passwordHash,
+            role,
+            status,
+            ...(managedAuthEnabled ? { auth_user_id: authUserId } : {}),
+          },
+        })
       : await env.DB.prepare(
           "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
         )
@@ -4695,7 +4712,9 @@ async function createAdminUser(request, env) {
           .run();
 
     creationStage = "application_user_lookup";
-    const insertedUser = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+    const insertedUser = shouldUseSupabaseRest(env)
+      ? (Array.isArray(created) ? created[0] : null)
+      : await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
     userId = Number(created?.meta?.last_row_id || insertedUser?.id || 0);
     if (!userId) {
       throw new Error("User was inserted but the new id could not be read");
@@ -4915,6 +4934,14 @@ async function updateAdminUser(request, id, env) {
 }
 
 async function readManagedUserForAdminUpdate(env, userId) {
+  if (shouldUseSupabaseRest(env)) {
+    const rows = await supabaseRestRows(env, "users", {
+      select: "id,name,email,password_hash,role,status,auth_user_id,session_version",
+      id: `eq.${String(userId)}`,
+      limit: "1",
+    });
+    return rows[0] || null;
+  }
   try {
     return await env.DB.prepare(
       "SELECT id, name, email, password_hash, role, status, auth_user_id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
@@ -4970,9 +4997,12 @@ async function deleteAdminUser(request, id, env) {
     }
   }
 
-  await env.DB.prepare(
-    "UPDATE users SET status = 'inactive', session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
-  ).bind(userId).run();
+  await updateManagedUserAndRevokeSessions(env, {
+    id: userId,
+    name: existing.name,
+    role: existing.role,
+    status: "inactive",
+  });
 
   const authUserId = String(existing.auth_user_id || "").trim();
   if (authUserId) {
@@ -4982,7 +5012,15 @@ async function deleteAdminUser(request, id, env) {
     }
   }
 
-  await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
+  if (shouldUseSupabaseRest(env)) {
+    await supabaseRestRequest(env, "users", {
+      method: "DELETE",
+      params: { id: `eq.${String(userId)}` },
+      headers: { Prefer: "return=minimal" },
+    });
+  } else {
+    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
+  }
   await writeAuditLog(env, request, {
     eventType: AUDIT_EVENT_TYPES.USER_DELETED,
     actor: admin,
@@ -5003,6 +5041,27 @@ async function deleteAdminUser(request, id, env) {
 }
 
 async function updateManagedUserAndRevokeSessions(env, { id, name, passwordHash = "", role, status }) {
+  if (shouldUseSupabaseRest(env)) {
+    const currentRows = await supabaseRestRows(env, "users", {
+      select: "session_version",
+      id: `eq.${String(id)}`,
+      limit: "1",
+    });
+    const nextSessionVersion = Math.max(1, Number(currentRows[0]?.session_version || 1)) + 1;
+    await supabaseRestRequest(env, "users", {
+      method: "PATCH",
+      params: { id: `eq.${String(id)}` },
+      headers: { Prefer: "return=minimal" },
+      body: {
+        name,
+        role,
+        status,
+        ...(passwordHash ? { password_hash: passwordHash } : {}),
+        session_version: nextSessionVersion,
+      },
+    });
+    return;
+  }
   try {
     if (passwordHash) {
       await env.DB.prepare(
@@ -5046,6 +5105,20 @@ async function replaceUserWorkspaceRoles(env, userId, roles = []) {
     return;
   }
 
+  if (shouldUseSupabaseRest(env)) {
+    await supabaseRestRequest(env, "user_workspace_roles", {
+      method: "DELETE",
+      params: { user_id: `eq.${String(userId)}` },
+      headers: { Prefer: "return=minimal" },
+    });
+    await supabaseRestRequest(env, "user_workspace_roles", {
+      method: "POST",
+      headers: { Prefer: "return=minimal" },
+      body: normalizedRoles.map((role) => ({ user_id: Number(userId), role })),
+    });
+    return;
+  }
+
   try {
     await env.DB.prepare("DELETE FROM user_workspace_roles WHERE user_id = ?").bind(Number(userId)).run();
     for (const role of normalizedRoles) {
@@ -5063,6 +5136,10 @@ async function replaceUserWorkspaceRoles(env, userId, roles = []) {
 async function readTechnicianByUserId(env, userId) {
   if (!Number(userId)) {
     return null;
+  }
+
+  if (shouldUseSupabaseRest(env)) {
+    return readLegacyLoginTechnician(env, userId);
   }
 
   return env.DB.prepare(
