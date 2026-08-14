@@ -407,6 +407,21 @@ describe("route handlers", () => {
     assert.equal(await handlers.adminMonitoringSummary({ request, env }), "monitoring-summary");
   });
 
+  it("forwards managed account deletion with the exact user id", async () => {
+    const request = new Request("https://api.example.test/api/admin/users/42", { method: "DELETE" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      deleteAdminUser: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "account-deleted";
+      },
+    });
+
+    assert.equal(await handlers.adminUserDelete({ request, id: "42", env }), "account-deleted");
+  });
+
   it("forwards VPS automatic assignment to the protected service dependency", async () => {
     const request = new Request("https://api.example.test/api/internal/operations/orders/auto-assign", { method: "POST" });
     const env = { name: "env" };

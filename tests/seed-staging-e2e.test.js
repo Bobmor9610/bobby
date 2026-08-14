@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   STAGING_SUPABASE_URL,
+  STAGING_LIFECYCLE_EMAIL,
   assertStagingTarget,
   buildSeedAccounts,
   buildStagingAuthPassword,
@@ -20,6 +21,7 @@ test('seed safety gate accepts only the exact Staging Supabase origin', () => {
 });
 
 test('seed plan contains distinct admin, technician, and customer accounts', () => {
+  assert.equal(STAGING_LIFECYCLE_EMAIL, 'e2e.lifecycle@staging.kumeelalnahab.com');
   const accounts = buildSeedAccounts(seedEnv);
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
     { key: 'admin', role: 'admin' },

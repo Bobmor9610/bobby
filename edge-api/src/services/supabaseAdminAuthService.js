@@ -4,6 +4,10 @@ export function isRollingAuthMigrationEnabled(env = {}) {
   return String(env.AUTH_ROLLING_MIGRATION_ENABLED || "false").trim().toLowerCase() === "true";
 }
 
+export function isManagedAuthLifecycleEnabled(env = {}) {
+  return String(env.AUTH_ACCOUNT_LIFECYCLE_ENABLED || "false").trim().toLowerCase() === "true";
+}
+
 export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
   async function request(env, path, { method = "GET", body } = {}) {
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -32,7 +36,9 @@ export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
       const message = String(
         responseBody?.msg || responseBody?.message || responseBody?.error_description || "",
       ).toLowerCase();
-      const kind = /already|registered|exists|duplicate/.test(message)
+      const kind = response.status === 404
+        ? "not_found"
+        : /already|registered|exists|duplicate/.test(message)
         ? "duplicate"
         : /password|weak/.test(message)
           ? "password_policy"
@@ -46,13 +52,35 @@ export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
   }
 
   return {
-    createIdentity(env, { email, password, role, workspaceRoles = [] }) {
+    createIdentity(env, { email, password, role, workspaceRoles = [], status = "active" }) {
       return request(env, "", {
         method: "POST",
         body: {
           email,
           password,
           email_confirm: true,
+          ban_duration: status === "inactive" ? "876000h" : "none",
+          app_metadata: {
+            role,
+            workspace_roles: workspaceRoles,
+          },
+        },
+      });
+    },
+
+    updateIdentity(env, userId, {
+      email,
+      password,
+      role,
+      workspaceRoles = [],
+      status = "active",
+    } = {}) {
+      return request(env, `/${encodeURIComponent(String(userId || ""))}`, {
+        method: "PUT",
+        body: {
+          ...(email ? { email, email_confirm: true } : {}),
+          ...(password ? { password } : {}),
+          ban_duration: status === "inactive" ? "876000h" : "none",
           app_metadata: {
             role,
             workspace_roles: workspaceRoles,

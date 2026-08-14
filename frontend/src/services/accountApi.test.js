@@ -24,4 +24,21 @@ describe('remote account API contract', () => {
       workspaceRole: 'operations_manager',
     });
   });
+
+  test('uses the managed account delete contract', async () => {
+    const client = axios.create();
+    client.defaults.adapter = async (config) => ({
+      config,
+      data: { message: 'User deleted' },
+      headers: {},
+      status: 200,
+      statusText: 'OK',
+    });
+    const accountApi = createRemoteAccountApi(client);
+
+    const response = await accountApi.deleteUser(42);
+
+    expect(response.config.method).toBe('delete');
+    expect(response.config.url).toBe('/admin/users/42');
+  });
 });

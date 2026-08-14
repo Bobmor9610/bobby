@@ -46,6 +46,7 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/notifications", "notificationsList", {}],
     ["POST", "/api/notifications/fcm-token", "fcmTokenRegister", {}],
     ["PUT", "/api/notifications/88/read", "notificationRead", { id: "88" }],
+    ["DELETE", "/api/admin/users/42", "adminUserDelete", { id: "42" }],
     ["GET", "/api/admin/audit-logs", "adminAuditLogs", {}],
     ["GET", "/api/admin/tarkib-pro/app-control", "adminTarkibProAppControlGet", {}],
     ["PUT", "/api/admin/tarkib-pro/app-control", "adminTarkibProAppControlUpdate", {}],

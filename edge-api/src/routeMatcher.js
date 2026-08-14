@@ -104,6 +104,7 @@ const routeDefinitions = [
   { id: "adminUsersList", method: "GET", path: "/api/admin/users" },
   { id: "adminUserCreate", method: "POST", path: "/api/admin/users" },
   { id: "adminUserUpdate", method: "PUT", pattern: /^\/api\/admin\/users\/([^/]+)$/ },
+  { id: "adminUserDelete", method: "DELETE", pattern: /^\/api\/admin\/users\/([^/]+)$/ },
   { id: "adminAuditSummary", method: "GET", path: "/api/admin/audit-summary" },
   { id: "adminAuditLogs", method: "GET", path: "/api/admin/audit-logs" },
   { id: "adminMonitoringSummary", method: "GET", path: "/api/admin/monitoring/summary" },

@@ -76,6 +76,7 @@ import { buildLoginResponsePayload } from "./authLoginContract.js";
 import {
   SUPABASE_AUTH_MANAGED_PASSWORD_HASH,
   createSupabaseAdminAuthService,
+  isManagedAuthLifecycleEnabled,
   isRollingAuthMigrationEnabled,
 } from "./supabaseAdminAuthService.js";
 import {
@@ -387,6 +388,7 @@ function createRouteHandlerDependencies() {
     listAdminUsers,
     createAdminUser,
     updateAdminUser,
+    deleteAdminUser,
     getAdminAuditSummary,
     listAdminAuditLogs,
     getAdminMonitoringSummary,
@@ -2256,7 +2258,13 @@ async function listAdminUsers(request, env) {
   for (const user of results || []) {
     const technician = await readAdminUserTechnician(env, user.id);
     users.push({
-      ...user,
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      created_at: user.created_at,
+      authManaged: Boolean(user.auth_user_id),
       workspaceRoles: await readAdminUserWorkspaceRoles(env, user.id, user.role),
       technician: technician ? mapTechnician(technician) : null,
     });
@@ -2268,7 +2276,7 @@ async function listAdminUsers(request, env) {
 async function readAdminUserRows(env) {
   if (String(env.DB_PROVIDER || "").trim().toLowerCase() === "supabase") {
     return supabaseRestRows(env, "users", {
-      select: "id,name,email,role,status,created_at",
+      select: "id,name,email,role,status,auth_user_id,created_at",
       order: "id.desc",
     });
   }
@@ -4572,6 +4580,40 @@ function generatePassword(length = 12) {
   return `Kc-${body}!`;
 }
 
+function managedAuthFailureResponse(result, request, env) {
+  if (result?.kind === "password_policy") {
+    return json({
+      message: "Password does not meet the configured security policy",
+      code: "password_policy_violation",
+    }, 400, request, env);
+  }
+  if (result?.kind === "duplicate") {
+    return json({
+      message: "Email already exists in the authentication provider",
+      code: "auth_identity_exists",
+    }, 409, request, env);
+  }
+  if (result?.kind === "not_found") {
+    return json({
+      message: "The linked authentication identity was not found",
+      code: "auth_identity_missing",
+    }, 409, request, env);
+  }
+  return json({
+    message: "Authentication account management is temporarily unavailable",
+    code: "auth_lifecycle_unavailable",
+  }, 503, request, env);
+}
+
+async function cleanupManagedAccountCreation(env, { userId = 0, authUserId = "" } = {}) {
+  if (Number(userId)) {
+    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId)).run().catch(() => null);
+  }
+  if (authUserId) {
+    await supabaseAdminAuth.deleteIdentity(env, authUserId).catch(() => null);
+  }
+}
+
 async function createAdminUser(request, env) {
   const admin = await requireAdmin(request, env);
   if (!admin) {
@@ -4617,16 +4659,42 @@ async function createAdminUser(request, env) {
     }
   }
 
+  const managedAuthEnabled = isManagedAuthLifecycleEnabled(env);
+  let authUserId = "";
+  if (managedAuthEnabled) {
+    const authResult = await supabaseAdminAuth.createIdentity(env, {
+      email,
+      password,
+      role,
+      workspaceRoles,
+      status,
+    });
+    if (!authResult.ok) return managedAuthFailureResponse(authResult, request, env);
+    authUserId = String(authResult.user?.id || "").trim();
+    if (!authUserId) {
+      return managedAuthFailureResponse({ kind: "provider" }, request, env);
+    }
+  }
+
+  let userId = 0;
   try {
-    const passwordHash = await hashPassword(password, email);
-    const created = await env.DB.prepare(
-      "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
-    )
-      .bind(name, email, passwordHash, role, status)
-      .run();
+    const passwordHash = managedAuthEnabled
+      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+      : await hashPassword(password, email);
+    const created = managedAuthEnabled
+      ? await env.DB.prepare(
+          "INSERT INTO users (name, email, password_hash, role, status, auth_user_id) VALUES (?, ?, ?, ?, ?, ?)"
+        )
+          .bind(name, email, passwordHash, role, status, authUserId)
+          .run()
+      : await env.DB.prepare(
+          "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(name, email, passwordHash, role, status)
+          .run();
 
     const insertedUser = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-    const userId = Number(created?.meta?.last_row_id || insertedUser?.id || 0);
+    userId = Number(created?.meta?.last_row_id || insertedUser?.id || 0);
     if (!userId) {
       throw new Error("User was inserted but the new id could not be read");
     }
@@ -4645,7 +4713,9 @@ async function createAdminUser(request, env) {
         status: body.technicianStatus || "available",
       });
       if (technicianResult.error) {
-        return json({ message: technicianResult.error }, technicianResult.status || 400, request, env);
+        const error = new Error(technicianResult.error);
+        error.publicStatus = technicianResult.status || 400;
+        throw error;
       }
       technician = technicianResult.technician;
     }
@@ -4657,6 +4727,7 @@ async function createAdminUser(request, env) {
       role,
       status,
       workspaceRoles,
+      authManaged: managedAuthEnabled,
       technician: technician ? mapTechnician(technician) : null,
     };
 
@@ -4673,12 +4744,15 @@ async function createAdminUser(request, env) {
 
     return json({ user, credentials: { email, password } }, 201, request, env);
   } catch (error) {
+    if (managedAuthEnabled) {
+      await cleanupManagedAccountCreation(env, { userId, authUserId });
+    }
     return json(
       {
-        message: "Unable to create account",
-        error: error?.message || "Unknown account creation error",
+        message: error?.publicStatus ? error.message : "Unable to create account",
+        ...(error?.publicStatus ? {} : { error: "Account creation did not complete" }),
       },
-      500,
+      error?.publicStatus || 500,
       request,
       env
     );
@@ -4734,7 +4808,14 @@ async function updateAdminUser(request, id, env) {
     }
   }
 
-  const passwordHash = password ? await hashPassword(password, existing.email) : "";
+  const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
+  const authUserId = String(existing.auth_user_id || "").trim();
+  const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
+  const passwordHash = password
+    ? managedAuthLinked
+      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+      : await hashPassword(password, existing.email)
+    : "";
   await updateManagedUserAndRevokeSessions(env, {
     id: Number(id),
     name: name || existing.name,
@@ -4744,6 +4825,26 @@ async function updateAdminUser(request, id, env) {
   });
 
   await replaceUserWorkspaceRoles(env, Number(id), workspaceRoles);
+
+  if (managedAuthLinked) {
+    const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
+      password,
+      role,
+      workspaceRoles,
+      status,
+    });
+    if (!authResult.ok) {
+      await updateManagedUserAndRevokeSessions(env, {
+        id: Number(id),
+        name: existing.name,
+        passwordHash: existing.password_hash,
+        role: existing.role,
+        status: existing.status,
+      });
+      await replaceUserWorkspaceRoles(env, Number(id), previousWorkspaceRoles);
+      return managedAuthFailureResponse(authResult, request, env);
+    }
+  }
 
   if (workspaceRoles.includes("technician")) {
     const technicianResult = await ensureTechnicianProfileForUser(env, {
@@ -4794,6 +4895,7 @@ async function updateAdminUser(request, id, env) {
         role,
         status,
         workspaceRoles,
+        authManaged: Boolean(authUserId),
         technician: technician ? mapTechnician(technician) : null,
       },
     },
@@ -4806,16 +4908,89 @@ async function updateAdminUser(request, id, env) {
 async function readManagedUserForAdminUpdate(env, userId) {
   try {
     return await env.DB.prepare(
-      "SELECT id, name, email, role, status, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
+      "SELECT id, name, email, password_hash, role, status, auth_user_id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
     )
       .bind(Number(userId))
       .first();
   } catch (error) {
-    if (!isMissingSessionVersionColumnError(error)) throw error;
-    return env.DB.prepare("SELECT id, name, email, role, status FROM users WHERE id = ?")
+    if (!isMissingSessionVersionColumnError(error) && !isMissingAuthUserIdColumnError(error)) throw error;
+    return env.DB.prepare("SELECT id, name, email, password_hash, role, status FROM users WHERE id = ?")
       .bind(Number(userId))
       .first();
   }
+}
+
+async function deleteAdminUser(request, id, env) {
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ message: "Admin access required" }, 403, request, env);
+  }
+  if (!/^\d+$/.test(String(id))) {
+    return json({ message: "Invalid user id" }, 400, request, env);
+  }
+
+  const userId = Number(id);
+  if (Number(admin.sub || admin.id || 0) === userId) {
+    return json({ message: "You cannot delete the account used for this session" }, 409, request, env);
+  }
+  if (!isManagedAuthLifecycleEnabled(env)) {
+    return json({
+      message: "Managed account deletion is not enabled in this environment",
+      code: "auth_lifecycle_disabled",
+    }, 503, request, env);
+  }
+
+  const existing = await readManagedUserForAdminUpdate(env, userId);
+  if (!existing) {
+    return json({ message: "User not found" }, 404, request, env);
+  }
+
+  const technician = await readTechnicianByUserId(env, userId);
+  if (technician) {
+    const childTechnician = await env.DB.prepare(
+      "SELECT id FROM technicians WHERE manager_technician_id = ? LIMIT 1"
+    ).bind(Number(technician.id)).first();
+    if (childTechnician) {
+      return json({ message: "Cannot delete a technician manager with linked team members" }, 409, request, env);
+    }
+    const activeOrder = await env.DB.prepare(
+      "SELECT id FROM service_orders WHERE technician_id = ? AND status IN ('pending', 'scheduled', 'in_transit') LIMIT 1"
+    ).bind(Number(technician.id)).first();
+    if (activeOrder) {
+      return json({ message: "Cannot delete a technician with active assigned orders" }, 409, request, env);
+    }
+  }
+
+  await env.DB.prepare(
+    "UPDATE users SET status = 'inactive', session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
+  ).bind(userId).run();
+
+  const authUserId = String(existing.auth_user_id || "").trim();
+  if (authUserId) {
+    const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
+    if (!authResult.ok && authResult.kind !== "not_found") {
+      return managedAuthFailureResponse(authResult, request, env);
+    }
+  }
+
+  await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.USER_DELETED,
+    actor: admin,
+    action: AUDIT_ACTIONS.USER_DELETED,
+    targetType: "user",
+    targetId: String(userId),
+    targetLabel: existing.name,
+    before: {
+      name: existing.name,
+      email: existing.email,
+      role: existing.role,
+      status: existing.status,
+      authManaged: Boolean(authUserId),
+    },
+  });
+
+  return json({ message: "User deleted" }, 200, request, env);
 }
 
 async function updateManagedUserAndRevokeSessions(env, { id, name, passwordHash = "", role, status }) {
@@ -9512,7 +9687,7 @@ async function createTechnician(request, env) {
   const notes = writeTechnicianCoverageAvailability(rawNotes, availabilityByCoverage);
   const status = normalizeTechnicianStatus(body.status);
 
-  if (!firstName || !lastName || !email || !phone || !password || !coverageKeys.length || (!actingManager && !excelTechnicianCode)) {
+  if (!firstName || !lastName || !email || !phone || password.length < 8 || !coverageKeys.length || (!actingManager && !excelTechnicianCode)) {
     return json({ message: actingManager ? "All technician fields are required" : "All technician fields and the Excel technician code are required" }, 400, request, env);
   }
 
@@ -9529,74 +9704,95 @@ async function createTechnician(request, env) {
     return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
   }
 
-  const passwordHash = await hashPassword(password, email);
   const userName = `${firstName} ${lastName}`.trim();
+  const managedAuthEnabled = isManagedAuthLifecycleEnabled(env);
+  let authUserId = "";
+  if (managedAuthEnabled) {
+    const authResult = await supabaseAdminAuth.createIdentity(env, {
+      email,
+      password,
+      role: "technician",
+      workspaceRoles: ["technician"],
+      status: "active",
+    });
+    if (!authResult.ok) return managedAuthFailureResponse(authResult, request, env);
+    authUserId = String(authResult.user?.id || "").trim();
+    if (!authUserId) return managedAuthFailureResponse({ kind: "provider" }, request, env);
+  }
 
-  const createdUser = await env.DB.prepare(
-    "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
-  )
-    .bind(userName, email, passwordHash, "technician", "active")
-    .run();
+  let userId = 0;
+  try {
+    const passwordHash = managedAuthEnabled
+      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+      : await hashPassword(password, email);
+    const createdUser = managedAuthEnabled
+      ? await env.DB.prepare(
+          "INSERT INTO users (name, email, password_hash, role, status, auth_user_id) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(userName, email, passwordHash, "technician", "active", authUserId).run()
+      : await env.DB.prepare(
+          "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
+        ).bind(userName, email, passwordHash, "technician", "active").run();
 
-  const userId = createdUser.meta.last_row_id;
-  await env.DB.prepare(
-    `INSERT INTO technicians (
-      user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code, manager_technician_id, team_role
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
-      Number(userId), userName, phone, region, JSON.stringify(coverageKeys), status, notes, excelTechnicianCode,
-      actingManager ? Number(actingManager.id) : null, actingManager ? "member" : "manager"
+    userId = Number(createdUser.meta.last_row_id || 0);
+    if (!userId) throw new Error("Technician user id was not returned");
+    await replaceUserWorkspaceRoles(env, userId, ["technician"]);
+    await env.DB.prepare(
+      `INSERT INTO technicians (
+        user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code, manager_technician_id, team_role
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run();
+      .bind(
+        userId, userName, phone, region, JSON.stringify(coverageKeys), status, notes, excelTechnicianCode,
+        actingManager ? Number(actingManager.id) : null, actingManager ? "member" : "manager"
+      )
+      .run();
 
-  const technician = await env.DB.prepare(
-    `SELECT
-       id,
-       user_id,
-       name,
-       phone,
-       zone,
-       coverage_json,
-       status,
-       COALESCE(notes, '') AS notes,
-       COALESCE(excel_technician_code, '') AS excel_technician_code
-       , manager_technician_id, team_role
-     FROM technicians
-     WHERE user_id = ?`
-  )
-    .bind(Number(userId))
-    .first();
+    const technician = await env.DB.prepare(
+      `SELECT
+         id, user_id, name, phone, zone, coverage_json, status,
+         COALESCE(notes, '') AS notes,
+         COALESCE(excel_technician_code, '') AS excel_technician_code,
+         manager_technician_id, team_role
+       FROM technicians
+       WHERE user_id = ?`
+    ).bind(userId).first();
 
-  return json(
-    {
-      user: {
-        id: Number(userId),
-        firstName,
-        lastName,
-        name: userName,
-        email,
-        phone,
-        role: "technician",
-        technicianId: technician ? String(technician.id) : String(userId),
-        region,
-        coverageKeys,
-        notes,
-        excelTechnicianCode,
+    return json(
+      {
+        user: {
+          id: userId,
+          firstName,
+          lastName,
+          name: userName,
+          email,
+          phone,
+          role: "technician",
+          authManaged: managedAuthEnabled,
+          technicianId: technician ? String(technician.id) : String(userId),
+          region,
+          coverageKeys,
+          notes,
+          excelTechnicianCode,
+        },
+        technician: mapTechnician(technician || {
+          id: userId,
+          user_id: userId,
+          name: userName,
+          phone,
+          zone: region,
+          status,
+        }),
       },
-      technician: mapTechnician(technician || {
-        id: Number(userId),
-        user_id: Number(userId),
-        name: userName,
-        phone,
-        zone: region,
-        status,
-      }),
-    },
-    201,
-    request,
-    env
-  );
+      201,
+      request,
+      env
+    );
+  } catch {
+    if (managedAuthEnabled) {
+      await cleanupManagedAccountCreation(env, { userId, authUserId });
+    }
+    return json({ message: "Unable to create technician account" }, 500, request, env);
+  }
 }
 
 async function updateTechnician(request, technicianId, env) {
@@ -9623,7 +9819,10 @@ async function updateTechnician(request, technicianId, env) {
       COALESCE(t.excel_technician_code, '') AS excel_technician_code,
       t.manager_technician_id,
       t.team_role,
-      u.email
+      u.email,
+      u.password_hash,
+      u.status AS user_status,
+      u.auth_user_id
      FROM technicians t
      JOIN users u ON u.id = t.user_id
      WHERE t.id = ?`
@@ -9681,6 +9880,9 @@ async function updateTechnician(request, technicianId, env) {
   if (!name || !email || !phone || !coverageKeys.length || (manager.role !== "technician" && !excelTechnicianCode)) {
     return json({ message: "Name, email, phone, coverage, and the Excel technician code are required" }, 400, request, env);
   }
+  if (password && password.length < 8) {
+    return json({ message: "Password must be at least 8 characters" }, 400, request, env);
+  }
 
   const duplicate = await env.DB.prepare(
     "SELECT id FROM users WHERE email = ? AND id != ?"
@@ -9697,8 +9899,19 @@ async function updateTechnician(request, technicianId, env) {
     return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
   }
 
+  const authUserId = String(existing.auth_user_id || "").trim();
+  const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
+  if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
+    return json({
+      message: "A new password is required when changing email for an unlinked legacy account",
+      code: "password_required_for_auth_link",
+    }, 409, request, env);
+  }
+
   if (password) {
-    const passwordHash = await hashPassword(password, email);
+    const passwordHash = managedAuthLinked
+      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+      : await hashPassword(password, email);
     try {
       await env.DB.prepare(
         "UPDATE users SET name = ?, email = ?, password_hash = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
@@ -9724,6 +9937,36 @@ async function updateTechnician(request, technicianId, env) {
   )
     .bind(name, phone, region, JSON.stringify(coverageKeys), status, notes, excelTechnicianCode, id)
     .run();
+
+  if (managedAuthLinked) {
+    const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
+      email: email !== existing.email ? email : "",
+      password,
+      role: "technician",
+      workspaceRoles: ["technician"],
+      status: existing.user_status || "active",
+    });
+    if (!authResult.ok) {
+      await env.DB.prepare(
+        "UPDATE users SET name = ?, email = ?, password_hash = ? WHERE id = ?"
+      ).bind(existing.name, existing.email, existing.password_hash, Number(existing.user_id)).run();
+      await env.DB.prepare(
+        `UPDATE technicians
+         SET name = ?, phone = ?, zone = ?, coverage_json = ?, status = ?, notes = ?, excel_technician_code = ?
+         WHERE id = ?`
+      ).bind(
+        existing.name,
+        existing.phone,
+        existing.zone,
+        existing.coverage_json,
+        existing.status,
+        existing.notes,
+        existing.excel_technician_code,
+        id
+      ).run();
+      return managedAuthFailureResponse(authResult, request, env);
+    }
+  }
 
   const technician = await env.DB.prepare(
     `SELECT
@@ -9761,7 +10004,10 @@ async function deleteTechnician(request, technicianId, env) {
   }
 
   const technician = await env.DB.prepare(
-    "SELECT id, user_id, name, manager_technician_id, team_role FROM technicians WHERE id = ?"
+    `SELECT t.id, t.user_id, t.name, t.manager_technician_id, t.team_role, u.auth_user_id
+     FROM technicians t
+     JOIN users u ON u.id = t.user_id
+     WHERE t.id = ?`
   )
     .bind(id)
     .first();
@@ -9809,6 +10055,17 @@ async function deleteTechnician(request, technicianId, env) {
       request,
       env
     );
+  }
+
+  const authUserId = String(technician.auth_user_id || "").trim();
+  if (isManagedAuthLifecycleEnabled(env) && authUserId) {
+    await env.DB.prepare(
+      "UPDATE users SET status = 'inactive', session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
+    ).bind(Number(technician.user_id)).run();
+    const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
+    if (!authResult.ok && authResult.kind !== "not_found") {
+      return managedAuthFailureResponse(authResult, request, env);
+    }
   }
 
   await env.DB.prepare("DELETE FROM technicians WHERE id = ?").bind(id).run();

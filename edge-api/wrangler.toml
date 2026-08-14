@@ -44,6 +44,7 @@ SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
 AUTH_ROLLING_MIGRATION_ENABLED = "false"
+AUTH_ACCOUNT_LIFECYCLE_ENABLED = "false"
 # Temporary compatibility window for installed desktop clients. Query values
 # are never logged; telemetry records only accepted/rejected metadata. Disable
 # after a clean observation window confirms all clients use headers.
@@ -164,6 +165,7 @@ SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
 AUTH_ROLLING_MIGRATION_ENABLED = "true"
+AUTH_ACCOUNT_LIFECYCLE_ENABLED = "true"
 # Staging enforces the final header-only credential transport before Production
 # compatibility is retired.
 LEGACY_QUERY_CREDENTIALS_ENABLED = "false"

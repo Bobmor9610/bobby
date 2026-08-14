@@ -931,6 +931,7 @@ export const adminUsersService = {
       () => remoteAccountService.updateUser(userId, payload),
       async () => ({ data: { message: 'User updated locally' } })
     ),
+  remove: (userId) => remoteAccountService.deleteUser(userId),
 };
 
 export const auditService = {

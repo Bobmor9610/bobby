@@ -17,7 +17,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 ### Identity and access
 
-- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth. After a rolling migration succeeds, the legacy password hash is replaced by a non-secret managed marker and is no longer accepted by browser or native-mobile login.
+- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth. After rolling migration or managed account creation succeeds, the legacy password hash is replaced by a non-secret managed marker and is no longer accepted by browser or native-mobile login. Application `status` remains the immediate authorization gate even when Supabase access tokens have not yet expired.
 - `user_workspace_roles`: many-to-many workspace roles.
 - `audit_logs`: security and operational audit trail.
 

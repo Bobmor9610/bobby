@@ -8,6 +8,7 @@ import { hashPassword } from '../edge-api/src/services/authService.js';
 export const STAGING_PROJECT_REF = 'dfxmvsydcjabmlkzmsru';
 export const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const confirmationFlag = '--confirm-staging';
+export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 
 function loadLocalEnvFiles() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -222,6 +223,17 @@ async function upsertAccount(client, account) {
   return { key: account.key, id: String(user.id), role: user.role, status: user.status };
 }
 
+async function cleanupLifecycleAccount(client) {
+  const account = { key: 'lifecycle', email: STAGING_LIFECYCLE_EMAIL };
+  const authUser = await findAuthIdentity(client, account);
+  if (authUser) {
+    const { error } = await client.auth.admin.deleteUser(authUser.id);
+    failOn(error, 'delete stale lifecycle auth identity');
+  }
+  const { error: userError } = await client.from('users').delete().eq('email', STAGING_LIFECYCLE_EMAIL);
+  failOn(userError, 'delete stale lifecycle application user');
+}
+
 export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
   const url = assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const accounts = buildSeedAccounts(env);
@@ -234,6 +246,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
 
+  await cleanupLifecycleAccount(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   return { ok: true, dryRun: false, projectRef: STAGING_PROJECT_REF, accounts: seeded };

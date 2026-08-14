@@ -199,6 +199,12 @@ function validateLocalConfig() {
       readString(productionVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "false",
     { value: "staging=true,production=false" },
   );
+  addCheck(
+    "auth_account_lifecycle_staging_only",
+    readString(stagingVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true" &&
+      readString(productionVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "false",
+    { value: "staging=true,production=false" },
+  );
   const missingSecretDeclarations = REQUIRED_SECRETS.filter((name) => !requiredSecrets.includes(name));
   addCheck("staging_secret_declarations", missingSecretDeclarations.length === 0, {
     missing: missingSecretDeclarations,

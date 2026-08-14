@@ -1,6 +1,9 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
-import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+import {
+  STAGING_LIFECYCLE_EMAIL,
+  buildStagingAuthPassword,
+} from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -45,6 +48,27 @@ const accounts = [
 ];
 
 const authCookieNames = new Set(['tarkeeb_session', 'tarkeeb_refresh']);
+const supabaseUrl = String(process.env.STAGING_SUPABASE_URL || '').replace(/\/+$/, '');
+const supabasePublishableKey = String(process.env.SUPABASE_STAGING_PUBLISHABLE_KEY || '');
+
+async function pageApi(page, path, { method = 'GET', data } = {}) {
+  return page.evaluate(async ({ nextPath, nextMethod, nextData }) => {
+    const response = await fetch(nextPath, {
+      method: nextMethod,
+      credentials: 'same-origin',
+      headers: nextData === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: nextData === undefined ? undefined : JSON.stringify(nextData),
+    });
+    return { status: response.status, body: await response.json().catch(() => ({})) };
+  }, { nextPath: path, nextMethod: method, nextData: data });
+}
+
+async function directPasswordLogin(request, email, password) {
+  return request.post(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+    headers: { apikey: supabasePublishableKey },
+    data: { email, password },
+  });
+}
 
 async function signIn(page, account) {
   await page.goto('/signin');
@@ -65,12 +89,14 @@ test.describe('Staging authenticated journey', () => {
   test.describe.configure({ retries: 0 });
   test.skip(!appEnabled, 'Authentication is tested only while APP_ENABLED=true in Staging.');
 
-  test('legacy browser identity migrates, survives reload, refreshes, and logs out', async ({
+  test('legacy browser identity migrates and manages the full Supabase account lifecycle', async ({
     context,
     page,
+    request,
   }) => {
     const account = accounts[0];
     test.skip(!account.email || !account.password, 'Set a Staging-only password for the admin E2E account.');
+    test.skip(!supabaseUrl || !supabasePublishableKey, 'Supabase Staging publishable configuration is required.');
 
     await signIn(page, account);
 
@@ -88,6 +114,62 @@ test.describe('Staging authenticated journey', () => {
     await expect
       .poll(async () => (await context.cookies()).some((cookie) => cookie.name === 'tarkeeb_session'))
       .toBe(true);
+
+    const initialPassword = `${sharedPassword}Lifecycle1!`;
+    const changedPassword = `${sharedPassword}Lifecycle2!`;
+    let lifecycleUserId = '';
+    try {
+      const created = await pageApi(page, '/api/admin/users', {
+        method: 'POST',
+        data: {
+          name: '[E2E] Auth Lifecycle',
+          email: STAGING_LIFECYCLE_EMAIL,
+          password: initialPassword,
+          role: 'customer',
+          workspaceRoles: ['customer'],
+          status: 'active',
+        },
+      });
+      expect(created.status).toBe(201);
+      expect(created.body.user).toMatchObject({ authManaged: true, status: 'active' });
+      lifecycleUserId = String(created.body.user.id);
+      expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, initialPassword)).status()).toBe(200);
+
+      const disabled = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, {
+        method: 'PUT',
+        data: {
+          name: '[E2E] Auth Lifecycle Updated',
+          password: changedPassword,
+          role: 'customer',
+          workspaceRoles: ['customer'],
+          status: 'inactive',
+        },
+      });
+      expect(disabled.status).toBe(200);
+      expect(disabled.body.user).toMatchObject({ authManaged: true, status: 'inactive' });
+      expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, changedPassword)).status()).not.toBe(200);
+
+      const enabled = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, {
+        method: 'PUT',
+        data: {
+          name: '[E2E] Auth Lifecycle Updated',
+          role: 'customer',
+          workspaceRoles: ['customer'],
+          status: 'active',
+        },
+      });
+      expect(enabled.status).toBe(200);
+      expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, changedPassword)).status()).toBe(200);
+
+      const deleted = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, { method: 'DELETE' });
+      expect(deleted.status).toBe(200);
+      lifecycleUserId = '';
+      expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, changedPassword)).status()).not.toBe(200);
+    } finally {
+      if (lifecycleUserId) {
+        await pageApi(page, `/api/admin/users/${lifecycleUserId}`, { method: 'DELETE' }).catch(() => null);
+      }
+    }
 
     const logoutResponsePromise = page.waitForResponse(
       (response) =>
