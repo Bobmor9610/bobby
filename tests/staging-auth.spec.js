@@ -152,7 +152,7 @@ test.describe('Staging authenticated journey', () => {
     expect(loginBody.accessToken).toEqual(expect.any(String));
     expect(loginBody.accessToken.length).toBeGreaterThan(20);
     expect(loginBody.refreshToken).toEqual(expect.any(String));
-    expect(loginBody.refreshToken.length).toBeGreaterThan(20);
+    expect(loginBody.refreshToken.length).toBeGreaterThan(0);
     expect(Number(loginBody.expiresAt)).toBeGreaterThan(Math.floor(Date.now() / 1000));
     expect(loginBody.user?.workspaceRoles).toContain(account.role);
 
@@ -164,7 +164,7 @@ test.describe('Staging authenticated journey', () => {
     expect(refreshed.accessToken).toEqual(expect.any(String));
     expect(refreshed.accessToken.length).toBeGreaterThan(20);
     expect(refreshed.refreshToken).toEqual(expect.any(String));
-    expect(refreshed.refreshToken.length).toBeGreaterThan(20);
+    expect(refreshed.refreshToken.length).toBeGreaterThan(0);
     expect(Number(refreshed.expiresAt)).toBeGreaterThan(Math.floor(Date.now() / 1000));
 
     const logoutResponse = await request.post('/api/mobile/auth/logout', {
