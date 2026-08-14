@@ -27,6 +27,7 @@ test('seed plan contains distinct admin, technician, and customer accounts', () 
     { key: 'customer', role: 'customer' },
   ]);
   assert.equal(new Set(accounts.map((account) => account.email)).size, 3);
+  assert.equal(accounts.find((account) => account.key === 'admin').authMode, 'rolling_migration');
   const technician = accounts.find((account) => account.key === 'technician');
   assert.equal(technician.technician.excel_technician_code, 'E2E-TECH');
   assert.equal(technician.technician.team_role, 'member');

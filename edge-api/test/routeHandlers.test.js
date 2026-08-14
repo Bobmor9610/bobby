@@ -94,6 +94,24 @@ describe("route handlers", () => {
     assert.equal(await handlers.browserLogin({ request, env }), "browser-login-response");
   });
 
+  it("isolates the explicitly retained legacy bearer login contract", async () => {
+    let receivedOptions;
+    const handlers = createRouteHandlers({
+      login: async (_request, _env, options) => {
+        receivedOptions = options;
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const response = await handlers.login({
+      request: new Request("https://api.example.test/api/auth/login", { method: "POST" }),
+      env: {},
+    });
+
+    assert.equal(response.status, 204);
+    assert.deepEqual(receivedOptions, { legacyCompatibility: true });
+  });
+
   it("uses the native mobile login contract", async () => {
     const request = new Request("https://api.example.test/api/mobile/auth/login", { method: "POST" });
     const env = { name: "env" };

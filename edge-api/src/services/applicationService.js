@@ -74,6 +74,11 @@ import { createAuthRefreshService } from "./authRefreshService.js";
 import { createAuthLogoutService } from "./authLogoutService.js";
 import { buildLoginResponsePayload } from "./authLoginContract.js";
 import {
+  SUPABASE_AUTH_MANAGED_PASSWORD_HASH,
+  createSupabaseAdminAuthService,
+  isRollingAuthMigrationEnabled,
+} from "./supabaseAdminAuthService.js";
+import {
   buildCorsHeaders,
   buildSecurityHeaders,
   hasValidVpsAutomationToken,
@@ -547,6 +552,7 @@ const { getAuthSession } = createAuthSessionService({
 
 const { refreshAuthSession, refreshMobileSession } = createAuthRefreshService();
 const { logout } = createAuthLogoutService();
+const supabaseAdminAuth = createSupabaseAdminAuthService();
 
 const {
   getPushNotificationConfig,
@@ -640,7 +646,11 @@ async function register(request, env) {
   return authJson({ token, user }, 201, request, env, token);
 }
 
-async function login(request, env, { browserSessionOnly = false, nativeMobileSession = false } = {}) {
+async function login(
+  request,
+  env,
+  { browserSessionOnly = false, nativeMobileSession = false, legacyCompatibility = false } = {},
+) {
   const body = await readJson(request);
   const email = normalizeLoginEmail(body.email || "");
   const password = body.password || "";
@@ -659,12 +669,32 @@ async function login(request, env, { browserSessionOnly = false, nativeMobileSes
       browserSessionOnly,
       nativeMobileSession,
     });
-    if (nativeMobileSession || ![401, 403].includes(supabaseResponse.status)) {
+    if (![401, 403].includes(supabaseResponse.status)) {
       return supabaseResponse;
+    }
+
+    if (!legacyCompatibility && isRollingAuthMigrationEnabled(env)) {
+      const migrationResponse = await migrateLegacyLoginToSupabaseAuth(request, env, {
+        email,
+        password,
+        requestedWorkspaceRole,
+      });
+      if (migrationResponse) {
+        return migrationResponse.status === 204
+          ? loginWithSupabaseAuth(request, env, {
+              email,
+              password,
+              requestedWorkspaceRole,
+              browserSessionOnly,
+              nativeMobileSession,
+            })
+          : migrationResponse;
+      }
     }
   }
 
-  if (nativeMobileSession) {
+  if (!legacyCompatibility) {
+    if (supabaseResponse) return supabaseResponse;
     return json({ message: "Supabase authentication is not configured" }, 500, request, env);
   }
 
@@ -682,6 +712,87 @@ async function login(request, env, { browserSessionOnly = false, nativeMobileSes
     }
     throw error;
   }
+}
+
+async function migrateLegacyLoginToSupabaseAuth(
+  request,
+  env,
+  { email, password, requestedWorkspaceRole },
+) {
+  const user = await readLegacyLoginUser(env, email);
+  if (!user || user.auth_user_id) return null;
+  if (String(user.status || "active") !== "active") {
+    return json({ message: "This account is inactive" }, 403, request, env);
+  }
+
+  const passwordValid = await verifyPassword(password, user.email, user.password_hash);
+  if (!passwordValid) return null;
+
+  const workspaceRoles = await readLegacyLoginWorkspaceRoles(env, user.id, user.role);
+  const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const created = await supabaseAdminAuth.createIdentity(env, {
+    email: user.email,
+    password,
+    role: user.role,
+    workspaceRoles,
+  });
+  if (!created.ok) {
+    if (created.kind === "password_policy") {
+      return json({
+        message: "Password upgrade required. Ask an administrator to set a stronger password.",
+        code: "password_upgrade_required",
+      }, 409, request, env);
+    }
+    if (created.kind === "duplicate") {
+      return json({
+        message: "This account requires an administrator to complete its Auth link.",
+        code: "auth_link_required",
+      }, 409, request, env);
+    }
+    return json({ message: "Authentication migration is temporarily unavailable" }, 503, request, env);
+  }
+
+  const authUserId = String(created.user?.id || "").trim();
+  if (!authUserId) {
+    return json({ message: "Authentication migration is temporarily unavailable" }, 503, request, env);
+  }
+
+  let linkedRows = [];
+  try {
+    const result = await supabaseRestRequest(env, "users", {
+      method: "PATCH",
+      params: {
+        id: `eq.${String(user.id)}`,
+        auth_user_id: "is.null",
+        select: "id,auth_user_id",
+      },
+      headers: { Prefer: "return=representation" },
+      body: {
+        auth_user_id: authUserId,
+        password_hash: SUPABASE_AUTH_MANAGED_PASSWORD_HASH,
+      },
+    });
+    linkedRows = Array.isArray(result) ? result : [];
+  } catch {
+    linkedRows = [];
+  }
+
+  if (linkedRows.length !== 1 || String(linkedRows[0].auth_user_id || "") !== authUserId) {
+    await supabaseAdminAuth.deleteIdentity(env, authUserId);
+    return json({ message: "Authentication migration is temporarily unavailable" }, 503, request, env);
+  }
+
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.LOGIN,
+    actor: { id: user.id, name: user.name, email: user.email, role: activeRole },
+    action: AUDIT_ACTIONS.LOGIN,
+    targetType: "user",
+    targetId: String(user.id),
+    targetLabel: user.name,
+    metadata: { authMigration: "supabase", workspaceRole: activeRole, workspaceRoles },
+  });
+
+  return new Response(null, { status: 204 });
 }
 
 function isSupabaseBackendKeyError(error) {
@@ -815,12 +926,12 @@ async function readLegacyLoginUser(env, email) {
   let rows = [];
   try {
     rows = await supabaseRestRows(env, "users", {
-      select: "id,name,email,password_hash,role,status,session_version",
+      select: "id,name,email,password_hash,role,status,session_version,auth_user_id",
       email: `eq.${email}`,
       limit: "1",
     });
   } catch (error) {
-    if (!isMissingSessionVersionColumnError(error)) throw error;
+    if (!isMissingSessionVersionColumnError(error) && !isMissingAuthUserIdColumnError(error)) throw error;
     rows = await supabaseRestRows(env, "users", {
       select: "id,name,email,password_hash,role,status",
       email: `eq.${email}`,
@@ -833,6 +944,11 @@ async function readLegacyLoginUser(env, email) {
 function isMissingSessionVersionColumnError(error) {
   const message = String(error?.message || error || "").toLowerCase();
   return message.includes("session_version");
+}
+
+function isMissingAuthUserIdColumnError(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+  return message.includes("auth_user_id");
 }
 
 async function readLegacyLoginWorkspaceRoles(env, userId, fallbackRole) {
@@ -1025,15 +1141,10 @@ async function loginWithSupabaseAuth(
     select: "role",
     user_id: `eq.${String(profile.id)}`,
   });
-  const metadataRoles = Array.isArray(authBody.user.app_metadata?.workspace_roles)
-    ? authBody.user.app_metadata.workspace_roles
-    : [];
   const privilegedRoles = getPrivilegedWorkspaceRolesForEmail(profile.email || email);
   const rawRoles = normalizeRoleList([
     profile.role,
     ...assignedRoles.map((item) => item.role),
-    authBody.user.app_metadata?.role,
-    ...metadataRoles,
     ...privilegedRoles,
   ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));

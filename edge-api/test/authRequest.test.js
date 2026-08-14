@@ -203,7 +203,7 @@ describe("auth request helpers", () => {
           return Response.json({
             id: "4aa49c80-6ed8-4525-aaca-5116be2a3a20",
             email: "tech@example.com",
-            app_metadata: { role: "technician", workspace_roles: ["technician"] },
+            app_metadata: { role: "admin", workspace_roles: ["admin"] },
           });
         }
         if (requestUrl.includes("/rest/v1/users?auth_user_id=")) {

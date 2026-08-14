@@ -1,0 +1,68 @@
+export const SUPABASE_AUTH_MANAGED_PASSWORD_HASH = "supabase-auth-managed";
+
+export function isRollingAuthMigrationEnabled(env = {}) {
+  return String(env.AUTH_ROLLING_MIGRATION_ENABLED || "false").trim().toLowerCase() === "true";
+}
+
+export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
+  async function request(env, path, { method = "GET", body } = {}) {
+    const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+    const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    if (!baseUrl || !secretKey) {
+      return { ok: false, kind: "configuration", status: 500 };
+    }
+
+    let response;
+    try {
+      response = await fetchImpl(`${baseUrl}/auth/v1/admin/users${path}`, {
+        method,
+        headers: {
+          apikey: secretKey,
+          Authorization: `Bearer ${secretKey}`,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      return { ok: false, kind: "transient", status: 503 };
+    }
+
+    const responseBody = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = String(
+        responseBody?.msg || responseBody?.message || responseBody?.error_description || "",
+      ).toLowerCase();
+      const kind = /already|registered|exists|duplicate/.test(message)
+        ? "duplicate"
+        : /password|weak/.test(message)
+          ? "password_policy"
+          : response.status >= 500
+            ? "transient"
+            : "provider";
+      return { ok: false, kind, status: response.status };
+    }
+
+    return { ok: true, user: responseBody?.user || responseBody };
+  }
+
+  return {
+    createIdentity(env, { email, password, role, workspaceRoles = [] }) {
+      return request(env, "", {
+        method: "POST",
+        body: {
+          email,
+          password,
+          email_confirm: true,
+          app_metadata: {
+            role,
+            workspace_roles: workspaceRoles,
+          },
+        },
+      });
+    },
+
+    deleteIdentity(env, userId) {
+      return request(env, `/${encodeURIComponent(String(userId || ""))}`, { method: "DELETE" });
+    },
+  };
+}

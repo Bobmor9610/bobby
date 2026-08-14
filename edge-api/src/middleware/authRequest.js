@@ -51,14 +51,9 @@ export function createAuthRequestHelpers(deps = {}) {
     );
     const assignedRoles = await rolesResponse.json().catch(() => []);
     if (!rolesResponse.ok || !Array.isArray(assignedRoles)) return null;
-    const metadataRoles = Array.isArray(authUser.app_metadata?.workspace_roles)
-      ? authUser.app_metadata.workspace_roles
-      : [];
     const roles = defaultNormalizeRoleList([
       profile.role,
       ...assignedRoles.map((item) => item.role),
-      authUser.app_metadata?.role,
-      ...metadataRoles,
     ])
       .map((role) => role === "team_manager" ? "operations_manager" : role);
 

@@ -141,7 +141,7 @@ export function createRouteHandlers(deps = {}) {
     health: ({ request, env }) =>
       json({ message: "ok", service: "tarkeeb-pro-edge-api", date: new Date().toISOString() }, 200, request, env),
     register: ({ request, env }) => register(request, env),
-    login: ({ request, env }) => login(request, env),
+    login: ({ request, env }) => login(request, env, { legacyCompatibility: true }),
     browserLogin: ({ request, env }) => login(request, env, { browserSessionOnly: true }),
     mobileLogin: ({ request, env }) => login(request, env, { nativeMobileSession: true }),
     authSession: ({ request, env }) => getAuthSession(request, env),

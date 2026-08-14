@@ -52,6 +52,7 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'admin',
       workspaceRoles: ['admin'],
+      authMode: 'rolling_migration',
     },
     {
       key: 'technician',
@@ -127,16 +128,19 @@ function failOn(error, operation) {
   if (error) throw new Error(`${operation}: ${error.message}`);
 }
 
-async function upsertAuthIdentity(client, account) {
+async function findAuthIdentity(client, account) {
   const { data: listed, error: listError } = await client.auth.admin.listUsers({
     page: 1,
     perPage: 1000,
   });
   failOn(listError, `list ${account.key} auth identity`);
-
-  const existing = listed.users.find(
+  return listed.users.find(
     (candidate) => normalizeEmail(candidate.email) === account.email,
   );
+}
+
+async function upsertAuthIdentity(client, account) {
+  const existing = await findAuthIdentity(client, account);
   const attributes = {
     email: account.email,
     password: account.password,
@@ -159,9 +163,18 @@ async function upsertAuthIdentity(client, account) {
 }
 
 async function upsertAccount(client, account) {
-  const authUser = await upsertAuthIdentity(client, account);
-  if (!authUser?.id) {
-    throw new Error(`Supabase Auth did not return an id for the ${account.key} identity.`);
+  let authUser = null;
+  if (account.authMode === 'rolling_migration') {
+    const existingAuthUser = await findAuthIdentity(client, account);
+    if (existingAuthUser) {
+      const { error } = await client.auth.admin.deleteUser(existingAuthUser.id);
+      failOn(error, `reset ${account.key} rolling-migration identity`);
+    }
+  } else {
+    authUser = await upsertAuthIdentity(client, account);
+    if (!authUser?.id) {
+      throw new Error(`Supabase Auth did not return an id for the ${account.key} identity.`);
+    }
   }
   const passwordHash = await hashPassword(account.password, account.email);
   const { data: user, error: userError } = await client
@@ -173,7 +186,7 @@ async function upsertAccount(client, account) {
         password_hash: passwordHash,
         role: account.role,
         status: 'active',
-        auth_user_id: authUser.id,
+        auth_user_id: authUser?.id || null,
       },
       { onConflict: 'email' },
     )

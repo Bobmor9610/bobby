@@ -65,7 +65,7 @@ test.describe('Staging authenticated journey', () => {
   test.describe.configure({ retries: 0 });
   test.skip(!appEnabled, 'Authentication is tested only while APP_ENABLED=true in Staging.');
 
-  test('browser session survives reload, refreshes an expired access token, and logs out', async ({
+  test('legacy browser identity migrates, survives reload, refreshes, and logs out', async ({
     context,
     page,
   }) => {
