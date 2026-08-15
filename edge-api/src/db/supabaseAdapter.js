@@ -1138,6 +1138,46 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    imports: {
+      claimChunk: async ({ jobId, staleBefore, claimToken } = {}) => {
+        const { body } = await request("rpc/claim_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_stale_before: staleBefore,
+            p_claim_token: claimToken,
+          },
+        });
+        return body || { outcome: "not_found" };
+      },
+      completeChunk: async ({ jobId, chunkIndex, claimToken, processedCount, remainingOrders, report } = {}) => {
+        const { body } = await request("rpc/complete_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_chunk_index: Number(chunkIndex),
+            p_claim_token: claimToken,
+            p_processed_count: Number(processedCount || 0),
+            p_remaining_orders: Array.isArray(remainingOrders) ? remainingOrders : [],
+            p_report: report && typeof report === "object" ? report : {},
+          },
+        });
+        return body || { outcome: "claim_lost" };
+      },
+      failChunk: async ({ jobId, chunkIndex, claimToken, error, maxAttempts } = {}) => {
+        const { body } = await request("rpc/fail_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_chunk_index: Number(chunkIndex),
+            p_claim_token: claimToken,
+            p_error: String(error || "Import job failed").slice(0, 1000),
+            p_max_attempts: Number(maxAttempts || 3),
+          },
+        });
+        return body || { outcome: "claim_lost" };
+      },
+    },
     serviceOrders: {
       getById: getServiceOrderRowById,
       updateById: updateServiceOrderRowById,

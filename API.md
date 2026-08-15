@@ -113,6 +113,7 @@ The internal automation endpoint is `POST /api/internal/operations/orders/auto-a
 - Android status reconciliation: `POST /api/operations/orders/status-updates` and `/sync-from-android`
 
 Imports are size- and row-bounded. Background jobs may be retried, so clients should use returned job identifiers instead of assuming a single request completes the import.
+In Supabase environments, each processing request atomically claims one available chunk. Completion and failure must present the exact database claim token; job counters are incremented transactionally. A second Queue worker therefore receives a busy/no-progress result instead of processing the same active chunk.
 
 ## Technicians
 

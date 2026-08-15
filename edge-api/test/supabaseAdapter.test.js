@@ -9,6 +9,61 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("uses scoped RPCs for atomic import chunk claims, completion, and failure", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      const payload = JSON.parse(init.body || "{}");
+      requests.push({ url, init, payload });
+      const outcome = url.pathname.endsWith("/claim_import_job_chunk")
+        ? { outcome: "claimed", chunk: { chunk_index: 2 } }
+        : url.pathname.endsWith("/complete_import_job_chunk")
+          ? { outcome: "completed", job: { id: "job-1", status: "processing" } }
+          : { outcome: "retry", attempts: 1, job: { id: "job-1", status: "processing" } };
+      return new Response(JSON.stringify(outcome), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const claim = await adapter.imports.claimChunk({
+      jobId: "job-1",
+      staleBefore: "2026-08-15T01:00:00.000Z",
+      claimToken: "2026-08-15T02:00:00.000Z",
+    });
+    const completion = await adapter.imports.completeChunk({
+      jobId: "job-1",
+      chunkIndex: 2,
+      claimToken: "2026-08-15T02:00:00.000Z",
+      processedCount: 10,
+      remainingOrders: [{ requestNumber: "SO-1" }],
+      report: { importedCount: 10 },
+    });
+    const failure = await adapter.imports.failChunk({
+      jobId: "job-1",
+      chunkIndex: 2,
+      claimToken: "2026-08-15T02:00:00.000Z",
+      error: "temporary",
+      maxAttempts: 3,
+    });
+
+    assert.deepEqual(requests.map(({ url }) => url.pathname), [
+      "/rest/v1/rpc/claim_import_job_chunk",
+      "/rest/v1/rpc/complete_import_job_chunk",
+      "/rest/v1/rpc/fail_import_job_chunk",
+    ]);
+    assert.equal(requests.every(({ init }) => init.method === "POST"), true);
+    assert.equal(requests[1].payload.p_processed_count, 10);
+    assert.deepEqual(requests[1].payload.p_remaining_orders, [{ requestNumber: "SO-1" }]);
+    assert.equal(claim.outcome, "claimed");
+    assert.equal(completion.outcome, "completed");
+    assert.equal(failure.outcome, "retry");
+  });
+
   it("updates service orders through scoped PostgREST fields without SQL compatibility", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

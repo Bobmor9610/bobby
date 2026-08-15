@@ -8886,38 +8886,23 @@ async function processSupabaseImportJobStep(env, jobId, actor = null) {
     return { job: currentJob, progressed: false };
   }
 
-  const staleClaimBefore = new Date(Date.now() - IMPORT_CHUNK_CLAIM_TTL_MS).toISOString();
-  const staleClaimFilter = `(processing_at.is.null,processing_at.lt.${staleClaimBefore})`;
-  const chunks = await supabaseRestRows(env, "import_job_chunks", {
-    select: "chunk_index,row_count,orders_json,attempt_count,processing_at",
-    job_id: `eq.${String(jobId)}`,
-    processed_at: "is.null",
-    or: staleClaimFilter,
-    order: "chunk_index.asc",
-    limit: "1",
+  const claimToken = new Date().toISOString();
+  const claim = await getDatabase(env).imports.claimChunk({
+    jobId,
+    staleBefore: new Date(Date.now() - IMPORT_CHUNK_CLAIM_TTL_MS).toISOString(),
+    claimToken,
   });
-  const candidateChunk = chunks[0] || null;
-  if (!candidateChunk) {
-    const pendingChunks = await supabaseRestRows(env, "import_job_chunks", {
-      select: "chunk_index",
-      job_id: `eq.${String(jobId)}`,
-      processed_at: "is.null",
-      limit: "1",
-    });
-    if (pendingChunks[0]) {
-      return { job: currentJob, progressed: false };
-    }
-    await supabaseRestRequest(env, "import_jobs", {
-      method: "PATCH",
-      params: { id: `eq.${String(jobId)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        status: "completed",
-        completed_at: row.completed_at || new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    });
-    const job = await readImportJobById(env, jobId);
+  if (claim.outcome === "not_found") {
+    throw new Error("Import job not found");
+  }
+  if (claim.outcome === "terminal") {
+    return { job: mapImportJobRow(claim.job || row), progressed: false };
+  }
+  if (claim.outcome === "busy") {
+    return { job: mapImportJobRow(claim.job || row), progressed: false };
+  }
+  if (claim.outcome === "completed") {
+    const job = mapImportJobRow(claim.job || row);
     await tryLogExcelImportAudit(env, null, {
       actor: actor || { role: row.created_by_role, sub: row.created_by_user_id },
       job,
@@ -8925,114 +8910,54 @@ async function processSupabaseImportJobStep(env, jobId, actor = null) {
     });
     return { job, progressed: false };
   }
+  if (claim.outcome !== "claimed" || !claim.chunk) {
+    throw new Error(`Unexpected import chunk claim outcome: ${String(claim.outcome || "empty")}`);
+  }
 
-  const claimToken = new Date().toISOString();
-  await supabaseRestRequest(env, "import_job_chunks", {
-    method: "PATCH",
-    params: {
-      job_id: `eq.${String(jobId)}`,
-      chunk_index: `eq.${Number(candidateChunk.chunk_index || 0)}`,
-      processed_at: "is.null",
-      or: staleClaimFilter,
-    },
-    headers: { Prefer: "return=minimal" },
-    body: {
-      processing_at: claimToken,
-      attempt_count: Number(candidateChunk.attempt_count || 0) + 1,
-      last_error: "",
-    },
-  });
-
-  const nextChunkRow = {
-    ...candidateChunk,
-    attempt_count: Number(candidateChunk.attempt_count || 0) + 1,
-  };
-
-  await supabaseRestRequest(env, "import_jobs", {
-    method: "PATCH",
-    params: { id: `eq.${String(jobId)}` },
-    headers: { Prefer: "return=minimal" },
-    body: {
-      status: "processing",
-      started_at: row.started_at || new Date().toISOString(),
-      last_error: "",
-      updated_at: new Date().toISOString(),
-    },
-  });
+  const nextChunkRow = claim.chunk;
+  const claimedJobRow = claim.job || row;
 
   const createdByActor = actor || {
-    role: String(row.created_by_role || "customer_service"),
-    sub: Number(row.created_by_user_id || 0),
+    role: String(claimedJobRow.created_by_role || "customer_service"),
+    sub: Number(claimedJobRow.created_by_user_id || 0),
   };
   const nextChunk = parseJsonArray(nextChunkRow.orders_json);
   const batchOrders = nextChunk.slice(0, resolveSupabaseImportStepRowLimit(env));
   const remainingOrders = nextChunk.slice(batchOrders.length);
 
   if (!batchOrders.length) {
-    await supabaseRestRequest(env, "import_job_chunks", {
-      method: "PATCH",
-      params: { job_id: `eq.${String(jobId)}`, chunk_index: `eq.${Number(nextChunkRow.chunk_index || 0)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        processed_at: new Date().toISOString(),
-        processing_at: null,
-        last_error: "",
-      },
+    const completion = await getDatabase(env).imports.completeChunk({
+      jobId,
+      chunkIndex: nextChunkRow.chunk_index,
+      claimToken,
+      processedCount: 0,
+      remainingOrders: [],
+      report: {},
     });
-    return { job: await readImportJobById(env, jobId), progressed: true };
+    if (completion.outcome === "claim_lost") {
+      return { job: await readImportJobById(env, jobId), progressed: false };
+    }
+    return { job: mapImportJobRow(completion.job), progressed: true };
   }
 
   try {
     const report = await processImportedServiceOrders(env, batchOrders, createdByActor, {
-      fileName: row.file_name,
+      fileName: claimedJobRow.file_name,
       notify: false,
     });
-
-    await supabaseRestRequest(env, "import_job_chunks", {
-      method: "PATCH",
-      params: { job_id: `eq.${String(jobId)}`, chunk_index: `eq.${Number(nextChunkRow.chunk_index || 0)}` },
-      headers: { Prefer: "return=minimal" },
-      body: remainingOrders.length
-        ? {
-            orders_json: remainingOrders,
-            row_count: remainingOrders.length,
-            processing_at: null,
-            last_error: "",
-          }
-        : {
-            processed_at: new Date().toISOString(),
-            processing_at: null,
-            last_error: "",
-          },
+    const completion = await getDatabase(env).imports.completeChunk({
+      jobId,
+      chunkIndex: nextChunkRow.chunk_index,
+      claimToken,
+      processedCount: batchOrders.length,
+      remainingOrders,
+      report,
     });
-
-    const processedRows = Math.max(0, Number(row.processed_rows || 0)) + batchOrders.length;
-    const totalRows = Number(row.total_rows || 0);
-    const completed = processedRows >= totalRows;
-    const mergedSkippedOrders = [...parseJsonArray(row.skipped_orders_json), ...(report.skippedOrders || [])];
-    await supabaseRestRequest(env, "import_jobs", {
-      method: "PATCH",
-      params: { id: `eq.${String(jobId)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        status: completed ? "completed" : "processing",
-        processed_rows: processedRows,
-        imported_count: Number(row.imported_count || 0) + Number(report.importedCount || 0),
-        created_count: Number(row.created_count || 0) + Number(report.createdCount || 0),
-        updated_count: Number(row.updated_count || 0) + Number(report.updatedCount || 0),
-        archived_count: Number(row.archived_count || 0) + Number(report.archivedCount || 0),
-        restored_count: Number(row.restored_count || 0) + Number(report.restoredCount || 0),
-        unchanged_count: Number(row.unchanged_count || 0) + Number(report.unchangedCount || 0),
-        skipped_count: Number(row.skipped_count || 0) + Number(report.skippedCount || 0),
-        skipped_orders_json: mergedSkippedOrders,
-        completed_at: completed ? new Date().toISOString() : row.completed_at || null,
-        last_error: "",
-        updated_at: new Date().toISOString(),
-      },
-    });
-
-    const job = await readImportJobById(env, jobId);
-    if (completed) {
+    if (completion.outcome === "claim_lost") {
+      return { job: await readImportJobById(env, jobId), progressed: false };
+    }
+    const job = mapImportJobRow(completion.job);
+    if (job.status === "completed") {
       await tryLogExcelImportAudit(env, null, {
         actor: createdByActor,
         job,
@@ -9049,29 +8974,16 @@ async function processSupabaseImportJobStep(env, jobId, actor = null) {
       message,
       stack: error?.stack || null,
     });
-    const attempts = Number(nextChunkRow.attempt_count || 1);
-    const exhausted = attempts >= MAX_IMPORT_CHUNK_ATTEMPTS;
-    await supabaseRestRequest(env, "import_job_chunks", {
-      method: "PATCH",
-      params: { job_id: `eq.${String(jobId)}`, chunk_index: `eq.${Number(nextChunkRow.chunk_index || 0)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        processing_at: null,
-        last_error: message,
-      },
+    const failure = await getDatabase(env).imports.failChunk({
+      jobId,
+      chunkIndex: nextChunkRow.chunk_index,
+      claimToken,
+      error: message,
+      maxAttempts: MAX_IMPORT_CHUNK_ATTEMPTS,
     });
-    await supabaseRestRequest(env, "import_jobs", {
-      method: "PATCH",
-      params: { id: `eq.${String(jobId)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        status: exhausted ? "failed" : "processing",
-        last_error: message,
-        updated_at: new Date().toISOString(),
-      },
-    });
-    const failedJob = await readImportJobById(env, jobId);
-    if (exhausted) {
+    const attempts = Number(failure.attempts || nextChunkRow.attempt_count || 1);
+    const failedJob = failure.job ? mapImportJobRow(failure.job) : await readImportJobById(env, jobId);
+    if (failure.outcome === "failed") {
       await tryLogExcelImportAudit(env, null, {
         actor: createdByActor,
         job: failedJob,
