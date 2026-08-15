@@ -75,7 +75,6 @@ async function directPasswordLogin(request, email, password) {
 async function cleanupImportJobsByFileName(request, fileName) {
   const headers = {
     apikey: supabaseSecretKey,
-    Authorization: `Bearer ${supabaseSecretKey}`,
   };
   const filter = `eq.${fileName}`;
   const jobsResponse = await request.get(`${supabaseUrl}/rest/v1/import_jobs`, {
@@ -379,7 +378,6 @@ test.describe('Staging authenticated journey', () => {
       const chunksResponse = await request.get(`${supabaseUrl}/rest/v1/import_job_chunks`, {
         headers: {
           apikey: supabaseSecretKey,
-          Authorization: `Bearer ${supabaseSecretKey}`,
         },
         params: { select: 'job_id,chunk_index,row_count', job_id: `eq.${importJobId}` },
       });
