@@ -1153,10 +1153,61 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           });
         }
       },
+      getManagedUserById: async (userId) => {
+        try {
+          return await first("users", {
+            select: "id,name,email,password_hash,role,status,auth_user_id,session_version",
+            id: `eq.${Number(userId || 0)}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("users", {
+            select: "id,name,email,password_hash,role,status",
+            id: `eq.${Number(userId || 0)}`,
+          });
+        }
+      },
       listWorkspaceRoles: (userId) => all("user_workspace_roles", {
         select: "role",
         user_id: `eq.${Number(userId || 0)}`,
         order: "role.asc",
+      }),
+      replaceWorkspaceRoles: async (userId, roles = []) => {
+        const normalizedUserId = Number(userId || 0);
+        await request("user_workspace_roles", {
+          method: "DELETE",
+          params: { user_id: `eq.${normalizedUserId}` },
+          headers: { Prefer: "return=minimal" },
+        });
+        const normalizedRoles = Array.from(new Set(
+          (Array.isArray(roles) ? roles : []).map((role) => String(role || "").trim()).filter(Boolean)
+        ));
+        if (normalizedRoles.length) {
+          await request("user_workspace_roles", {
+            method: "POST",
+            headers: { Prefer: "return=minimal" },
+            body: normalizedRoles.map((role) => ({ user_id: normalizedUserId, role })),
+          });
+        }
+      },
+      updateManagedProfile: async ({ id, name, passwordHash = "", role, status, workspaceRoles } = {}) => {
+        const { body } = await request("rpc/update_managed_user_profile", {
+          method: "POST",
+          body: {
+            p_user_id: Number(id || 0),
+            p_name: String(name || ""),
+            p_password_hash: String(passwordHash || "") || null,
+            p_role: String(role || ""),
+            p_status: String(status || ""),
+            p_roles: Array.isArray(workspaceRoles) ? workspaceRoles : null,
+          },
+        });
+        return body || null;
+      },
+      deleteManagedUser: (userId) => request("users", {
+        method: "DELETE",
+        params: { id: `eq.${Number(userId || 0)}` },
+        headers: { Prefer: "return=minimal" },
       }),
       getTechnicianByUserId: async (userId) => {
         try {

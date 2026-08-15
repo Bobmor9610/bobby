@@ -73,6 +73,20 @@ export function createD1DatabaseAdapter(env = {}) {
           );
         }
       },
+      getManagedUserById: async (userId) => {
+        try {
+          return await first(
+            "SELECT id, name, email, password_hash, role, status, auth_user_id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?",
+            [Number(userId || 0)]
+          );
+        } catch (error) {
+          if (!/session_version|auth_user_id/i.test(String(error?.message || error || ""))) throw error;
+          return first(
+            "SELECT id, name, email, password_hash, role, status FROM users WHERE id = ?",
+            [Number(userId || 0)]
+          );
+        }
+      },
       listWorkspaceRoles: async (userId) => {
         try {
           return await all(
@@ -84,6 +98,72 @@ export function createD1DatabaseAdapter(env = {}) {
           return { results: [] };
         }
       },
+      replaceWorkspaceRoles: async (userId, roles = []) => {
+        const normalizedUserId = Number(userId || 0);
+        const normalizedRoles = Array.from(new Set(
+          (Array.isArray(roles) ? roles : []).map((role) => String(role || "").trim()).filter(Boolean)
+        ));
+        try {
+          await db.batch([
+            db.prepare("DELETE FROM user_workspace_roles WHERE user_id = ?").bind(normalizedUserId),
+            ...normalizedRoles.map((role) => db.prepare(
+              "INSERT INTO user_workspace_roles (user_id, role) VALUES (?, ?)"
+            ).bind(normalizedUserId, role)),
+          ]);
+        } catch (error) {
+          if (!/user_workspace_roles|no such table/i.test(String(error?.message || error || ""))) throw error;
+        }
+      },
+      updateManagedProfile: async ({ id, name, passwordHash = "", role, status, workspaceRoles } = {}) => {
+        const normalizedId = Number(id || 0);
+        let includeSessionVersion = true;
+        let includeWorkspaceRoles = Array.isArray(workspaceRoles);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const passwordSql = passwordHash ? ", password_hash = ?" : "";
+          const sessionSql = includeSessionVersion
+            ? ", session_version = COALESCE(session_version, 1) + 1"
+            : "";
+          const updateBindings = [String(name || "")];
+          if (passwordHash) updateBindings.push(String(passwordHash));
+          updateBindings.push(String(role || ""), String(status || ""), normalizedId);
+          const statements = [db.prepare(
+            `UPDATE users SET name = ?${passwordSql}, role = ?, status = ?${sessionSql} WHERE id = ?`
+          ).bind(...updateBindings)];
+          if (includeWorkspaceRoles) {
+            const normalizedRoles = Array.from(new Set(
+              workspaceRoles.map((item) => String(item || "").trim()).filter(Boolean)
+            ));
+            statements.push(
+              db.prepare("DELETE FROM user_workspace_roles WHERE user_id = ?").bind(normalizedId),
+              ...normalizedRoles.map((item) => db.prepare(
+                "INSERT INTO user_workspace_roles (user_id, role) VALUES (?, ?)"
+              ).bind(normalizedId, item))
+            );
+          }
+          try {
+            await db.batch(statements);
+            if (includeSessionVersion) {
+              return first("SELECT id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?", [normalizedId]);
+            }
+            const updated = await first("SELECT id FROM users WHERE id = ?", [normalizedId]);
+            return updated ? { ...updated, session_version: 1 } : null;
+          } catch (error) {
+            const message = String(error?.message || error || "");
+            if (includeSessionVersion && /session_version/i.test(message)) {
+              includeSessionVersion = false;
+              continue;
+            }
+            if (includeWorkspaceRoles && /user_workspace_roles|no such table/i.test(message)) {
+              includeWorkspaceRoles = false;
+              continue;
+            }
+            throw error;
+          }
+        }
+        throw new Error("Unable to update managed user profile");
+      },
+      deleteManagedUser: (userId) =>
+        db.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId || 0)).run(),
       getTechnicianByUserId: async (userId) => {
         try {
           return await first(

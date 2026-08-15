@@ -58,6 +58,44 @@ describe("Supabase adapter", () => {
     assert.equal(requests.at(-1).searchParams.get("user_id"), "eq.7");
   });
 
+  it("updates a managed identity and its roles through one transactional RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init, payload: JSON.parse(init.body || "{}") });
+      return new Response(JSON.stringify({ id: 7, session_version: 4 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const updated = await adapter.identity.updateManagedProfile({
+      id: 7,
+      name: "Managed User",
+      passwordHash: "managed-by-supabase-auth",
+      role: "technician",
+      status: "active",
+      workspaceRoles: ["technician", "operations_manager"],
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/update_managed_user_profile");
+    assert.equal(requests[0].init.method, "POST");
+    assert.deepEqual(requests[0].payload, {
+      p_user_id: 7,
+      p_name: "Managed User",
+      p_password_hash: "managed-by-supabase-auth",
+      p_role: "technician",
+      p_status: "active",
+      p_roles: ["technician", "operations_manager"],
+    });
+    assert.equal(updated.session_version, 4);
+  });
+
   it("uses scoped RPCs for atomic import chunk claims, completion, and failure", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

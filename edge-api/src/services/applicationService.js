@@ -905,11 +905,6 @@ function isMissingSessionVersionColumnError(error) {
   return message.includes("session_version");
 }
 
-function isMissingAuthUserIdColumnError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  return message.includes("auth_user_id");
-}
-
 async function readLegacyLoginWorkspaceRoles(env, userId, fallbackRole) {
   const { results } = await getDatabase(env).identity.listWorkspaceRoles(userId);
   return normalizeRoleList([fallbackRole, ...(results || []).map((row) => row.role)])
@@ -4425,15 +4420,7 @@ function managedAuthFailureResponse(result, request, env) {
 
 async function cleanupManagedAccountCreation(env, { userId = 0, authUserId = "" } = {}) {
   if (Number(userId)) {
-    if (shouldUseSupabaseRest(env)) {
-      await supabaseRestRequest(env, "users", {
-        method: "DELETE",
-        params: { id: `eq.${String(userId)}` },
-        headers: { Prefer: "return=minimal" },
-      }).catch(() => null);
-    } else {
-      await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId)).run().catch(() => null);
-    }
+    await getDatabase(env).identity.deleteManagedUser(userId).catch(() => null);
   }
   if (authUserId) {
     await supabaseAdminAuth.deleteIdentity(env, authUserId).catch(() => null);
@@ -4668,9 +4655,8 @@ async function updateAdminUser(request, id, env) {
     passwordHash,
     role,
     status,
+    workspaceRoles,
   });
-
-  await replaceUserWorkspaceRoles(env, Number(id), workspaceRoles);
 
   if (managedAuthLinked) {
     const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
@@ -4686,8 +4672,8 @@ async function updateAdminUser(request, id, env) {
         passwordHash: existing.password_hash,
         role: existing.role,
         status: existing.status,
+        workspaceRoles: previousWorkspaceRoles,
       });
-      await replaceUserWorkspaceRoles(env, Number(id), previousWorkspaceRoles);
       return managedAuthFailureResponse(authResult, request, env);
     }
   }
@@ -4752,26 +4738,7 @@ async function updateAdminUser(request, id, env) {
 }
 
 async function readManagedUserForAdminUpdate(env, userId) {
-  if (shouldUseSupabaseRest(env)) {
-    const rows = await supabaseRestRows(env, "users", {
-      select: "id,name,email,password_hash,role,status,auth_user_id,session_version",
-      id: `eq.${String(userId)}`,
-      limit: "1",
-    });
-    return rows[0] || null;
-  }
-  try {
-    return await env.DB.prepare(
-      "SELECT id, name, email, password_hash, role, status, auth_user_id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
-    )
-      .bind(Number(userId))
-      .first();
-  } catch (error) {
-    if (!isMissingSessionVersionColumnError(error) && !isMissingAuthUserIdColumnError(error)) throw error;
-    return env.DB.prepare("SELECT id, name, email, password_hash, role, status FROM users WHERE id = ?")
-      .bind(Number(userId))
-      .first();
-  }
+  return getDatabase(env).identity.getManagedUserById(userId);
 }
 
 async function deleteAdminUser(request, id, env) {
@@ -4826,15 +4793,7 @@ async function deleteAdminUser(request, id, env) {
     }
   }
 
-  if (shouldUseSupabaseRest(env)) {
-    await supabaseRestRequest(env, "users", {
-      method: "DELETE",
-      params: { id: `eq.${String(userId)}` },
-      headers: { Prefer: "return=minimal" },
-    });
-  } else {
-    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
-  }
+  await getDatabase(env).identity.deleteManagedUser(userId);
   await writeAuditLog(env, request, {
     eventType: AUDIT_EVENT_TYPES.USER_DELETED,
     actor: admin,
@@ -4854,54 +4813,18 @@ async function deleteAdminUser(request, id, env) {
   return json({ message: "User deleted" }, 200, request, env);
 }
 
-async function updateManagedUserAndRevokeSessions(env, { id, name, passwordHash = "", role, status }) {
-  if (shouldUseSupabaseRest(env)) {
-    const currentRows = await supabaseRestRows(env, "users", {
-      select: "session_version",
-      id: `eq.${String(id)}`,
-      limit: "1",
-    });
-    const nextSessionVersion = Math.max(1, Number(currentRows[0]?.session_version || 1)) + 1;
-    await supabaseRestRequest(env, "users", {
-      method: "PATCH",
-      params: { id: `eq.${String(id)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        name,
-        role,
-        status,
-        ...(passwordHash ? { password_hash: passwordHash } : {}),
-        session_version: nextSessionVersion,
-      },
-    });
-    return;
-  }
-  try {
-    if (passwordHash) {
-      await env.DB.prepare(
-        "UPDATE users SET name = ?, password_hash = ?, role = ?, status = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
-      )
-        .bind(name, passwordHash, role, status, Number(id))
-        .run();
-      return;
-    }
-    await env.DB.prepare(
-      "UPDATE users SET name = ?, role = ?, status = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
-    )
-      .bind(name, role, status, Number(id))
-      .run();
-  } catch (error) {
-    if (!isMissingSessionVersionColumnError(error)) throw error;
-    if (passwordHash) {
-      await env.DB.prepare("UPDATE users SET name = ?, password_hash = ?, role = ?, status = ? WHERE id = ?")
-        .bind(name, passwordHash, role, status, Number(id))
-        .run();
-      return;
-    }
-    await env.DB.prepare("UPDATE users SET name = ?, role = ?, status = ? WHERE id = ?")
-      .bind(name, role, status, Number(id))
-      .run();
-  }
+async function updateManagedUserAndRevokeSessions(
+  env,
+  { id, name, passwordHash = "", role, status, workspaceRoles } = {},
+) {
+  return getDatabase(env).identity.updateManagedProfile({
+    id,
+    name,
+    passwordHash,
+    role,
+    status,
+    workspaceRoles,
+  });
 }
 
 function isAllowedManagedRole(role) {
@@ -4919,32 +4842,7 @@ async function replaceUserWorkspaceRoles(env, userId, roles = []) {
     return;
   }
 
-  if (shouldUseSupabaseRest(env)) {
-    await supabaseRestRequest(env, "user_workspace_roles", {
-      method: "DELETE",
-      params: { user_id: `eq.${String(userId)}` },
-      headers: { Prefer: "return=minimal" },
-    });
-    await supabaseRestRequest(env, "user_workspace_roles", {
-      method: "POST",
-      headers: { Prefer: "return=minimal" },
-      body: normalizedRoles.map((role) => ({ user_id: Number(userId), role })),
-    });
-    return;
-  }
-
-  try {
-    await env.DB.prepare("DELETE FROM user_workspace_roles WHERE user_id = ?").bind(Number(userId)).run();
-    for (const role of normalizedRoles) {
-      await env.DB.prepare("INSERT INTO user_workspace_roles (user_id, role) VALUES (?, ?)")
-        .bind(Number(userId), role)
-        .run();
-    }
-  } catch (error) {
-    if (!isMissingUserWorkspaceRolesTableError(error)) {
-      throw error;
-    }
-  }
+  await getDatabase(env).identity.replaceWorkspaceRoles(userId, normalizedRoles);
 }
 
 async function readTechnicianByUserId(env, userId) {

@@ -52,6 +52,22 @@ test("legacy identity reads use named adapters instead of provider-specific pers
   assert.match(identityReads, /identity\.getTechnicianByUserId/);
 });
 
+test("managed identity writes use named adapters and an atomic profile operation", async () => {
+  const application = await source("services/applicationService.js");
+  const start = application.indexOf("async function readManagedUserForAdminUpdate");
+  const end = application.indexOf("async function readTechnicianByUserId", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const managedIdentity = application.slice(start, end);
+
+  assert.doesNotMatch(managedIdentity, /env\.DB\.(?:prepare|batch|exec)/);
+  assert.doesNotMatch(managedIdentity, /supabaseRest(?:Rows|Request)/);
+  assert.match(managedIdentity, /identity\.getManagedUserById/);
+  assert.match(managedIdentity, /identity\.updateManagedProfile/);
+  assert.match(managedIdentity, /identity\.deleteManagedUser/);
+  assert.match(managedIdentity, /identity\.replaceWorkspaceRoles/);
+});
+
 test("Supabase SQL compatibility is injected only behind the explicit migration flag", async () => {
   const workerFetch = await source("workerFetch.js");
   assert.match(workerFetch, /SUPABASE_SQL_COMPAT_ENABLED/);

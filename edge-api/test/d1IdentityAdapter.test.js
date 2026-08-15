@@ -48,3 +48,48 @@ test("D1 identity adapter owns legacy user, workspace-role, and technician reads
     [7],
   ]);
 });
+
+test("D1 managed identity update batches profile, session revocation, and role replacement", async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bindings: [],
+        bind(...bindings) {
+          statement.bindings = bindings;
+          return statement;
+        },
+        async first() {
+          return { id: 7, session_version: 4 };
+        },
+      };
+      return statement;
+    },
+    async batch(statements) {
+      batches.push(statements.map(({ sql, bindings }) => ({ sql, bindings })));
+      return [];
+    },
+  };
+  const adapter = createD1DatabaseAdapter({ DB: db });
+
+  const updated = await adapter.identity.updateManagedProfile({
+    id: 7,
+    name: "Managed User",
+    passwordHash: "managed-hash",
+    role: "technician",
+    status: "active",
+    workspaceRoles: ["technician", "operations_manager"],
+  });
+
+  assert.equal(updated.session_version, 4);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 4);
+  assert.match(batches[0][0].sql, /session_version = COALESCE\(session_version, 1\) \+ 1/);
+  assert.deepEqual(batches[0][0].bindings, ["Managed User", "managed-hash", "technician", "active", 7]);
+  assert.match(batches[0][1].sql, /DELETE FROM user_workspace_roles/);
+  assert.deepEqual(batches[0].slice(2).map(({ bindings }) => bindings), [
+    [7, "technician"],
+    [7, "operations_manager"],
+  ]);
+});
