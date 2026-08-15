@@ -339,6 +339,60 @@ test.describe('Staging authenticated journey', () => {
       }
     }
 
+    test.skip(!supabaseSecretKey, 'Supabase Staging backend configuration is required.');
+    const importFileName = `e2e-atomic-import-${Date.now()}.xlsx`;
+    try {
+      const createdImport = await pageApi(page, '/api/operations/orders/import-jobs', {
+        method: 'POST',
+        data: {
+          fileName: importFileName,
+          chunkSize: 10,
+          processMode: 'manual',
+          sourceChannel: 'e2e_staging',
+          importSource: 'e2e_staging',
+          providerId: 'e2e_staging',
+          orders: [{
+            requestNumber: `E2E-IMPORT-${Date.now()}`,
+            status: 'pending',
+            importStatus: 'pending',
+          }],
+        },
+      });
+      expect(createdImport.status, JSON.stringify(createdImport.body)).toBe(201);
+      expect(createdImport.body.job).toMatchObject({
+        fileName: importFileName,
+        status: 'pending',
+        totalRows: 1,
+      });
+      const importJobId = String(createdImport.body.job?.id || '');
+      expect(importJobId.length).toBeGreaterThan(10);
+
+      const readImport = await pageApi(page, `/api/operations/orders/import-jobs/${importJobId}`);
+      expect(readImport.status, JSON.stringify(readImport.body)).toBe(200);
+      expect(readImport.body.job).toMatchObject({
+        id: importJobId,
+        fileName: importFileName,
+        status: 'pending',
+        totalRows: 1,
+      });
+
+      const chunksResponse = await request.get(`${supabaseUrl}/rest/v1/import_job_chunks`, {
+        headers: {
+          apikey: supabaseSecretKey,
+          Authorization: `Bearer ${supabaseSecretKey}`,
+        },
+        params: { select: 'job_id,chunk_index,row_count', job_id: `eq.${importJobId}` },
+      });
+      expect(chunksResponse.status()).toBe(200);
+      expect(await chunksResponse.json()).toEqual([{
+        job_id: importJobId,
+        chunk_index: 0,
+        row_count: 1,
+      }]);
+    } finally {
+      await cleanupImportJobsByFileName(request, importFileName);
+    }
+
     const logoutResponsePromise = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === '/api/auth/logout' &&
@@ -423,50 +477,4 @@ test.describe('Staging authenticated journey', () => {
     expect(rejectedRefresh.headers()['x-auth-invalidated']).toBe('true');
   });
 
-  test('creates and reads an atomic import job without leaving Staging data', async ({ page, request }) => {
-    const account = accounts[0];
-    test.skip(!account.email || !account.password, 'Set a Staging-only password for the admin E2E account.');
-    test.skip(!supabaseUrl || !supabaseSecretKey, 'Supabase Staging backend configuration is required.');
-
-    const fileName = `e2e-atomic-import-${Date.now()}.xlsx`;
-    await signIn(page, account);
-    try {
-      const created = await pageApi(page, '/api/operations/orders/import-jobs', {
-        method: 'POST',
-        data: {
-          fileName,
-          chunkSize: 10,
-          processMode: 'manual',
-          sourceChannel: 'e2e_staging',
-          importSource: 'e2e_staging',
-          providerId: 'e2e_staging',
-          orders: [{
-            requestNumber: `E2E-IMPORT-${Date.now()}`,
-            status: 'pending',
-            importStatus: 'pending',
-          }],
-        },
-      });
-      expect(created.status, JSON.stringify(created.body)).toBe(201);
-      expect(created.body.job).toMatchObject({ fileName, status: 'pending', totalRows: 1 });
-      const jobId = String(created.body.job?.id || '');
-      expect(jobId.length).toBeGreaterThan(10);
-
-      const readBack = await pageApi(page, `/api/operations/orders/import-jobs/${jobId}`);
-      expect(readBack.status, JSON.stringify(readBack.body)).toBe(200);
-      expect(readBack.body.job).toMatchObject({ id: jobId, fileName, status: 'pending', totalRows: 1 });
-
-      const chunksResponse = await request.get(`${supabaseUrl}/rest/v1/import_job_chunks`, {
-        headers: {
-          apikey: supabaseSecretKey,
-          Authorization: `Bearer ${supabaseSecretKey}`,
-        },
-        params: { select: 'job_id,chunk_index,row_count', job_id: `eq.${jobId}` },
-      });
-      expect(chunksResponse.status()).toBe(200);
-      expect(await chunksResponse.json()).toEqual([{ job_id: jobId, chunk_index: 0, row_count: 1 }]);
-    } finally {
-      await cleanupImportJobsByFileName(request, fileName);
-    }
-  });
 });
