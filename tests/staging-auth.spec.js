@@ -136,11 +136,24 @@ async function cleanupConversationOrder(request) {
 
 async function signIn(page, account) {
   await page.goto('/signin');
-  await page.locator('input[name="email"]').fill(account.email);
-  const passwordInput = page.locator('input[name="password"]');
-  await passwordInput.fill(account.password);
-  await page.locator('button[type="submit"]').click();
-  await passwordInput.fill('').catch(() => {});
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await page.locator('input[name="email"]').fill(account.email);
+    const passwordInput = page.locator('input[name="password"]');
+    await passwordInput.fill(account.password);
+    await page.locator('button[type="submit"]').click();
+
+    await Promise.race([
+      page.waitForURL((url) => !/\/(?:login|signin)(?:[/?#]|$)/.test(url.pathname), { timeout: 7_000 }),
+      page.getByText('Service disabled by kill switch', { exact: true }).waitFor({ state: 'visible', timeout: 7_000 }),
+    ]).catch(() => {});
+    await passwordInput.fill('').catch(() => {});
+
+    if (!/\/(?:login|signin)(?:[/?#]|$)/.test(new URL(page.url()).pathname)) break;
+    const propagationDelay = await page.getByText('Service disabled by kill switch', { exact: true }).isVisible().catch(() => false);
+    if (!propagationDelay || attempt === 3) break;
+    await page.waitForTimeout(4_000);
+    await page.reload();
+  }
 
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
