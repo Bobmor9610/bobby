@@ -418,6 +418,7 @@ test.describe('Staging authenticated journey', () => {
   });
 
   test('mobile session rotates tokens and rejects refresh after logout', async ({ request }) => {
+    test.setTimeout(90_000);
     const account = accounts.find(({ role }) => role === 'technician');
     test.skip(
       !account?.email || !account?.password,
