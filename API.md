@@ -74,6 +74,8 @@ Staging also enables `AUTH_ACCOUNT_LIFECYCLE_ENABLED=true`. `POST /api/admin/use
 
 In Supabase environments, technician account creation, profile updates, uniqueness checks, hierarchy/order deletion guards, and deletion use scoped PostgREST table requests. These lifecycle routes do not depend on the generic `execute_compat` SQL bridge; the D1 statements remain only for the explicitly selected local D1 provider.
 
+Audit and notification routes use named database-adapter operations rather than SQL text: audit writes and filtered reads, notification creation and role recipients, task summaries, FCM/Web Push subscriptions, and notification read state are scoped through PostgREST in Supabase environments. The residual SQL compatibility binding is temporary, explicitly controlled by `SUPABASE_SQL_COMPAT_ENABLED`, and is not a permitted persistence path for new code.
+
 Android stores the mobile access token, rotating refresh token, expiry, and user session in an AES-GCM value protected by Android Keystore. It sends the access token only on protected requests. A protected-request `401` triggers one serialized refresh operation and one retry; concurrent failures reuse the newly rotated token. Only an explicit invalid-session response clears local state. Login and refresh never carry a previous bearer token, and mobile auth responses are `no-store`.
 
 The React application initializes authentication through `GET /api/auth/session`. If only the access token expired, it calls `POST /api/auth/refresh`, rotates both cookies, and retries session initialization once. A missing, expired, revoked, or inactive session returns `401`; invalid refresh state expires both cookies. Concurrent browser failures share one refresh request.

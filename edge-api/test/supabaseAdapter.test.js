@@ -75,6 +75,80 @@ describe("Supabase adapter", () => {
     assert.equal(requests[1].url.searchParams.get("user_id"), "eq.77");
   });
 
+  it("lists audit rows through bounded PostgREST filters with an exact total", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      return new Response(JSON.stringify([{ id: 9, event_type: "login", metadata_json: {} }]), {
+        status: 200,
+        headers: { "content-type": "application/json", "content-range": "0-0/17" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const result = await adapter.audit.listLogs({
+      pageSize: 20,
+      offset: 40,
+      eventType: "login",
+      targetType: "user",
+      q: "admin, unsafe(*)",
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/audit_logs");
+    assert.equal(requests[0].url.searchParams.get("limit"), "20");
+    assert.equal(requests[0].url.searchParams.get("offset"), "40");
+    assert.equal(requests[0].url.searchParams.get("event_type"), "eq.login");
+    assert.equal(requests[0].url.searchParams.get("target_type"), "eq.user");
+    assert.doesNotMatch(requests[0].url.searchParams.get("or") || "", /unsafe\(\*\)/);
+    assert.match(requests[0].url.searchParams.get("or") || "", /actor_email\.ilike\.\*admin unsafe \*/);
+    assert.equal(requests[0].init.headers.Prefer, "count=exact");
+    assert.equal(result.total, 17);
+    assert.equal(result.results[0].id, 9);
+  });
+
+  it("builds technician notification summaries from date-scoped PostgREST rows", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      return new Response(
+        JSON.stringify([
+          { status: "scheduled", ac_count: 2, scheduled_date: "2026-08-15", preferred_date: null, created_at: "2026-08-01T00:00:00Z" },
+          { status: "pending", ac_count: 1, scheduled_date: null, preferred_date: "2026-08-16", created_at: "2026-08-01T00:00:00Z" },
+        ]),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const summary = await adapter.notifications.getTechnicianTaskSummary({
+      technicianId: 44,
+      today: "2026-08-15",
+      tomorrow: "2026-08-16",
+    });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].searchParams.get("technician_id"), "eq.44");
+    assert.match(requests[0].searchParams.get("or") || "", /scheduled_date\.eq\.2026-08-15/);
+    assert.match(requests[0].searchParams.get("or") || "", /preferred_date\.eq\.2026-08-16/);
+    assert.deepEqual(summary, {
+      today: "2026-08-15",
+      tomorrow: "2026-08-16",
+      todayOrders: 1,
+      todayDevices: 2,
+      tomorrowOrders: 1,
+      tomorrowDevices: 1,
+    });
+  });
+
   it("upserts assignment settings through PostgREST", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

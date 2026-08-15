@@ -1,3 +1,5 @@
+import { getDatabase } from "../db/index.js";
+
 export const AUDIT_EVENT_TYPES = {
   LOGIN: "login",
   LOGIN_FAILED: "login_failed",
@@ -78,13 +80,16 @@ export function readActorId(actor = {}) {
 
 function safeAuditJson(value, fallback = {}) {
   try {
-    return JSON.stringify(value === undefined ? fallback : value ?? fallback);
+    return JSON.parse(JSON.stringify(value === undefined ? fallback : value ?? fallback));
   } catch {
-    return JSON.stringify(fallback);
+    return fallback;
   }
 }
 
 export function parseAuditJson(value) {
+  if (value && typeof value === "object") {
+    return value;
+  }
   try {
     return JSON.parse(value || "{}");
   } catch {
@@ -126,38 +131,25 @@ export function mapAuditLog(row = {}) {
 }
 
 export async function writeAuditLog(env, request, event = {}) {
-  if (!env?.DB) {
-    return;
-  }
-
   const actor = event.actor || {};
   const action = normalizeAuditAction(event.action || event.eventType || "activity");
   try {
-    await env.DB.prepare(
-      `INSERT INTO audit_logs (
-         event_type, actor_user_id, actor_name, actor_email, actor_role,
-         target_type, target_id, target_label, action,
-         before_json, after_json, metadata_json, ip_address, user_agent
-       )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(
-        String(event.eventType || event.event_type || "activity").trim(),
-        readActorId(actor),
-        String(event.actorName || actor.name || "").trim(),
-        String(event.actorEmail || actor.email || "").trim(),
-        String(event.actorRole || actor.role || "").trim(),
-        String(event.targetType || "").trim(),
-        String(event.targetId || "").trim(),
-        String(event.targetLabel || "").trim(),
-        action,
-        safeAuditJson(event.before),
-        safeAuditJson(event.after),
-        safeAuditJson(event.metadata),
-        getRequestIp(request),
-        getRequestUserAgent(request)
-      )
-      .run();
+    await getDatabase(env).audit.writeLog({
+      event_type: String(event.eventType || event.event_type || "activity").trim(),
+      actor_user_id: readActorId(actor),
+      actor_name: String(event.actorName || actor.name || "").trim(),
+      actor_email: String(event.actorEmail || actor.email || "").trim(),
+      actor_role: String(event.actorRole || actor.role || "").trim(),
+      target_type: String(event.targetType || "").trim(),
+      target_id: String(event.targetId || "").trim(),
+      target_label: String(event.targetLabel || "").trim(),
+      action,
+      before_json: safeAuditJson(event.before),
+      after_json: safeAuditJson(event.after),
+      metadata_json: safeAuditJson(event.metadata),
+      ip_address: getRequestIp(request),
+      user_agent: getRequestUserAgent(request),
+    });
   } catch (error) {
     console.error("Audit log write failed", error?.message || error);
   }
@@ -165,39 +157,17 @@ export async function writeAuditLog(env, request, event = {}) {
 
 export async function getAdminAuditSummaryData(env) {
   const riyadhToday = getRiyadhTodayString();
-  const registeredUsers = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
-  const todayLogins = await env.DB.prepare(
-    `SELECT COUNT(*) AS total
-     FROM audit_logs
-     WHERE event_type = ?
-       AND DATE(datetime(created_at, '+3 hours')) = ?`
-  )
-    .bind(AUDIT_EVENT_TYPES.LOGIN, riyadhToday)
-    .first();
-  const recentActivityActors = await env.DB.prepare(
-    `SELECT COUNT(*) AS total
-     FROM (
-       SELECT DISTINCT COALESCE(CAST(actor_user_id AS TEXT), actor_email, actor_name) AS actor_key
-       FROM audit_logs
-       WHERE datetime(created_at) >= datetime('now', '-15 minutes')
-         AND COALESCE(CAST(actor_user_id AS TEXT), actor_email, actor_name, '') <> ''
-     )`
-  ).first();
-  const lastLogin = await env.DB.prepare(
-    `SELECT * FROM audit_logs WHERE event_type = ? ORDER BY created_at DESC, id DESC LIMIT 1`
-  )
-    .bind(AUDIT_EVENT_TYPES.LOGIN)
-    .first();
-  const recentActivity = await env.DB.prepare(
-    "SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 8"
-  ).all();
+  const summary = await getDatabase(env).audit.getSummary({
+    riyadhToday,
+    recentSince: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+  });
 
   return {
-    registeredUsers: Number(registeredUsers?.total || 0),
-    todayLogins: Number(todayLogins?.total || 0),
-    recentActivityActors: Number(recentActivityActors?.total || 0),
-    lastLogin: lastLogin ? mapAuditLog(lastLogin) : null,
-    recentActivity: (recentActivity?.results || []).map(mapAuditLog),
+    registeredUsers: Number(summary?.registeredUsers || 0),
+    todayLogins: Number(summary?.todayLogins || 0),
+    recentActivityActors: Number(summary?.recentActivityActors || 0),
+    lastLogin: summary?.lastLogin ? mapAuditLog(summary.lastLogin) : null,
+    recentActivity: (summary?.recentActivity || []).map(mapAuditLog),
   };
 }
 
@@ -208,38 +178,19 @@ export async function listAdminAuditLogsData(env, params = {}) {
   const targetType = String(params.targetType || "").trim();
   const q = String(params.q || "").trim();
   const offset = (page - 1) * pageSize;
-  const where = [];
-  const binds = [];
-
-  if (eventType) {
-    where.push("event_type = ?");
-    binds.push(eventType);
-  }
-  if (targetType) {
-    where.push("target_type = ?");
-    binds.push(targetType);
-  }
-  if (q) {
-    where.push(
-      "(actor_name LIKE ? OR actor_email LIKE ? OR target_id LIKE ? OR target_label LIKE ? OR action LIKE ? OR event_type LIKE ?)"
-    );
-    const like = `%${q}%`;
-    binds.push(like, like, like, like, like, like);
-  }
-
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const total = await env.DB.prepare(`SELECT COUNT(*) AS total FROM audit_logs ${whereSql}`).bind(...binds).first();
-  const { results } = await env.DB.prepare(
-    `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`
-  )
-    .bind(...binds, pageSize, offset)
-    .all();
+  const { results, total } = await getDatabase(env).audit.listLogs({
+    pageSize,
+    offset,
+    eventType,
+    targetType,
+    q,
+  });
 
   return {
     logs: (results || []).map(mapAuditLog),
     page,
     pageSize,
-    total: Number(total?.total || 0),
+    total: Number(total || 0),
   };
 }
 
@@ -263,7 +214,7 @@ export async function resolveAuditActor(env, actor = {}) {
     };
   }
 
-  const user = await env.DB.prepare("SELECT id, name, email, role FROM users WHERE id = ?").bind(actorId).first();
+  const user = await getDatabase(env).audit.getActorUser(actorId);
   return {
     id: actorId,
     name: String(user?.name || actor.name || "").trim(),

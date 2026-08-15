@@ -72,6 +72,8 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 
 New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
 
+Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit and notification persistence has already moved outside that boundary; remaining order, import, provider, and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped.
+
 ## Request Flow
 
 1. Cloudflare receives the request and supplies edge bindings.

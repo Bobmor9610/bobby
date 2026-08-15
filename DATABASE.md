@@ -52,12 +52,12 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
-- `execute_compat(text)`: restricted compatibility bridge for legacy SQL-shaped code; callable only by the backend role.
+- `execute_compat(text)`: temporary restricted bridge for SQL-shaped legacy order, import, provider, and desktop-control paths. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 
 Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
 
-Managed account and technician lifecycle routes are not consumers of `execute_compat`. They access `users`, `user_workspace_roles`, `technicians`, and the bounded technician-deletion checks through explicit PostgREST filters using the backend secret.
+Managed account and technician lifecycle routes are not consumers of `execute_compat`. Audit logging, audit-list reads, notification records, notification recipients, task summaries, and push subscriptions also use explicit adapter operations backed by scoped PostgREST requests. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 
 ## Access Model
 

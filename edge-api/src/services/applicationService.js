@@ -55,7 +55,6 @@ import {
   getAdminAuditSummaryData,
   listAdminAuditLogsData,
   logExcelImportAudit,
-  mapAuditLog,
   writeAuditLog,
 } from "./auditService.js";
 import { createNotificationHelpers } from "./notificationsHelpers.js";
@@ -575,31 +574,26 @@ const {
 });
 
 function createNotificationRecord(env, userId, title, body, kind = "info", relatedOrderId = null, targetRole = "") {
-  return env.DB.prepare(
-    `INSERT INTO notifications (user_id, title, body, kind, related_order_id, is_read, target_role)
-     VALUES (?, ?, ?, ?, ?, false, ?)`
-  )
-    .bind(
-      Number(userId),
-      title,
-      body,
-      kind,
-      relatedOrderId ? Number(relatedOrderId) : null,
-      String(targetRole || "").trim()
-    )
-    .run();
+  return getDatabase(env).notifications.createRow({
+    userId: Number(userId),
+    title,
+    body,
+    kind,
+    relatedOrderId: relatedOrderId ? Number(relatedOrderId) : null,
+    targetRole: String(targetRole || "").trim(),
+  });
 }
 
 const notificationsHelpers = createNotificationHelpers({
   normalizeRoleList,
   normalizeServerRole,
-  isMissingUserWorkspaceRolesTableError,
   getRiyadhTodayString,
   shiftRiyadhDateString,
   resolveImportedTechnicianTarget,
   buildOperationsNewOrderNotification,
   createNotificationRecord,
   sendPushToUser,
+  getDatabase,
 });
 
 const {
@@ -3160,9 +3154,7 @@ async function getAdminAuditSummary(request, env) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const summary = shouldUseSupabaseRest(env)
-    ? await getSupabaseAdminAuditSummaryData(env)
-    : await getAdminAuditSummaryData(env);
+  const summary = await getAdminAuditSummaryData(env);
 
   return json(
     {
@@ -3179,56 +3171,6 @@ async function getAdminAuditSummary(request, env) {
     request,
     env
   );
-}
-
-async function getSupabaseAdminAuditSummaryData(env) {
-  const [users, logs] = await Promise.all([
-    supabaseRestRows(env, "users", {
-      select: "id",
-      limit: "10000",
-    }),
-    supabaseRestRows(env, "audit_logs", {
-      select: "*",
-      order: "created_at.desc,id.desc",
-      limit: "1000",
-    }),
-  ]);
-  const riyadhToday = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Riyadh",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  const recentThresholdMs = Date.now() - 15 * 60 * 1000;
-  const todayLogins = logs.filter((row) => {
-    if (row.event_type !== AUDIT_EVENT_TYPES.LOGIN) return false;
-    const createdMs = Date.parse(row.created_at || "");
-    if (!Number.isFinite(createdMs)) return false;
-    const day = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Riyadh",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(createdMs));
-    return day === riyadhToday;
-  }).length;
-  const recentActivityActors = new Set(
-    logs
-      .filter((row) => {
-        const createdMs = Date.parse(row.created_at || "");
-        return Number.isFinite(createdMs) && createdMs >= recentThresholdMs;
-      })
-      .map((row) => String(row.actor_user_id || row.actor_email || row.actor_name || "").trim())
-      .filter(Boolean)
-  ).size;
-  const lastLogin = logs.find((row) => row.event_type === AUDIT_EVENT_TYPES.LOGIN) || null;
-  return {
-    registeredUsers: users.length,
-    todayLogins,
-    recentActivityActors,
-    lastLogin: lastLogin ? mapAuditLog(lastLogin) : null,
-    recentActivity: logs.slice(0, 8).map(mapAuditLog),
-  };
 }
 
 async function getAdminMonitoringSummary(request, env) {

@@ -4,13 +4,13 @@ export function createNotificationHelpers(deps = {}) {
   const {
     normalizeRoleList,
     normalizeServerRole,
-    isMissingUserWorkspaceRolesTableError,
     getRiyadhTodayString,
     shiftRiyadhDateString,
     resolveImportedTechnicianTarget,
     buildOperationsNewOrderNotification,
     createNotificationRecord,
     sendPushToUser,
+    getDatabase,
   } = deps;
 
   async function createNotification(env, userId, title, body, kind = "info", relatedOrderId = null, targetRole = "") {
@@ -48,99 +48,41 @@ export function createNotificationHelpers(deps = {}) {
       return [];
     }
 
-    const placeholders = normalizedRoles.map(() => "?").join(", ");
-
-    try {
-      const { results } = await env.DB.prepare(
-        `SELECT DISTINCT u.id, uwr.role AS target_role
-         FROM users u
-         INNER JOIN user_workspace_roles uwr ON uwr.user_id = u.id
-         WHERE u.status = 'active' AND uwr.role IN (${placeholders})`
-      )
-        .bind(...normalizedRoles)
-        .all();
-
-      const mappedRecipients = (results || []).map((row) => ({
-        id: Number(row.id),
-        targetRole: normalizeServerRole(row.target_role),
-      }));
-
-      if (mappedRecipients.length) {
-        return mappedRecipients;
-      }
-    } catch (error) {
-      if (!isMissingUserWorkspaceRolesTableError(error)) {
-        throw error;
-      }
-    }
-
-    const { results } = await env.DB.prepare(
-      `SELECT id, role FROM users WHERE status = 'active' AND role IN (${placeholders})`
-    )
-      .bind(...normalizedRoles)
-      .all();
+    const { results } = await getDatabase(env).notifications.listActiveUsersByRoles({ roles: normalizedRoles });
 
     return (results || []).map((row) => ({
       id: Number(row.id),
-      targetRole: normalizeServerRole(row.role),
+      targetRole: normalizeServerRole(row.target_role || row.role),
     }));
   }
 
   async function readOperationsRemainingTodaySummary(env, targetDate = getRiyadhTodayString()) {
-    const row = await env.DB.prepare(
-      `SELECT
-        COUNT(*) AS remaining_orders,
-        COALESCE(SUM(COALESCE(ac_count, 0)), 0) AS remaining_devices
-       FROM service_orders
-       WHERE status NOT IN ('completed', 'canceled')
-         AND COALESCE(
-           NULLIF(CAST(scheduled_date AS TEXT), ''),
-           NULLIF(CAST(preferred_date AS TEXT), ''),
-           substr(CAST(created_at AS TEXT), 1, 10)
-         ) = ?`
-    )
-      .bind(String(targetDate || "").trim() || getRiyadhTodayString())
-      .first();
+    const date = String(targetDate || "").trim() || getRiyadhTodayString();
+    const row = await getDatabase(env).notifications.getOperationsRemainingSummary({ targetDate: date });
 
     return {
-      date: String(targetDate || "").trim() || getRiyadhTodayString(),
-      remainingOrders: Number(row?.remaining_orders || 0),
-      remainingDevices: Number(row?.remaining_devices || 0),
+      date,
+      remainingOrders: Number(row?.remainingOrders ?? row?.remaining_orders ?? 0),
+      remainingDevices: Number(row?.remainingDevices ?? row?.remaining_devices ?? 0),
     };
   }
 
   async function readTechnicianTaskSummary(env, technicianId, targetDate = getRiyadhTodayString()) {
     const today = String(targetDate || "").trim() || getRiyadhTodayString();
     const tomorrow = shiftRiyadhDateString(today, 1);
-    const row = await env.DB.prepare(
-      `SELECT
-        COUNT(CASE WHEN task_date = ? AND status NOT IN ('completed', 'canceled') THEN 1 END) AS today_orders,
-        COALESCE(SUM(CASE WHEN task_date = ? AND status NOT IN ('completed', 'canceled') THEN COALESCE(ac_count, 0) ELSE 0 END), 0) AS today_devices,
-        COUNT(CASE WHEN task_date = ? AND status NOT IN ('completed', 'canceled') THEN 1 END) AS tomorrow_orders,
-        COALESCE(SUM(CASE WHEN task_date = ? AND status NOT IN ('completed', 'canceled') THEN COALESCE(ac_count, 0) ELSE 0 END), 0) AS tomorrow_devices
-       FROM (
-         SELECT
-           status,
-           COALESCE(ac_count, 0) AS ac_count,
-           COALESCE(
-             NULLIF(CAST(scheduled_date AS TEXT), ''),
-             NULLIF(CAST(preferred_date AS TEXT), ''),
-             substr(CAST(created_at AS TEXT), 1, 10)
-           ) AS task_date
-         FROM service_orders
-         WHERE technician_id = ?
-       ) scoped_orders`
-    )
-      .bind(today, today, tomorrow, tomorrow, Number(technicianId))
-      .first();
+    const row = await getDatabase(env).notifications.getTechnicianTaskSummary({
+      technicianId: Number(technicianId),
+      today,
+      tomorrow,
+    });
 
     return {
       today,
       tomorrow,
-      todayOrders: Number(row?.today_orders || 0),
-      todayDevices: Number(row?.today_devices || 0),
-      tomorrowOrders: Number(row?.tomorrow_orders || 0),
-      tomorrowDevices: Number(row?.tomorrow_devices || 0),
+      todayOrders: Number(row?.todayOrders || 0),
+      todayDevices: Number(row?.todayDevices || 0),
+      tomorrowOrders: Number(row?.tomorrowOrders || 0),
+      tomorrowDevices: Number(row?.tomorrowDevices || 0),
     };
   }
 

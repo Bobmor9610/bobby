@@ -1217,7 +1217,198 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         }
       },
     },
+    audit: {
+      writeLog: async (row = {}) => {
+        await request("audit_logs", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: row,
+        });
+        return { changed: true };
+      },
+      getSummary: async ({ riyadhToday, recentSince } = {}) => {
+        const todayStart = new Date(`${String(riyadhToday).slice(0, 10)}T00:00:00+03:00`);
+        const todayEnd = new Date(todayStart);
+        todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
+        const commonAuditColumns =
+          "id,event_type,actor_user_id,actor_name,actor_email,actor_role,target_type,target_id,target_label,action,before_json,after_json,metadata_json,ip_address,user_agent,created_at";
+        const [registered, todayLogins, recentActors, lastLogin, recentActivity] = await Promise.all([
+          request("users", {
+            params: { select: "id", limit: "1" },
+            headers: { Prefer: "count=exact" },
+          }),
+          request("audit_logs", {
+            params: {
+              select: "id",
+              event_type: "eq.login",
+              created_at: `gte.${todayStart.toISOString()}`,
+              and: `(created_at.lt.${todayEnd.toISOString()})`,
+              limit: "1",
+            },
+            headers: { Prefer: "count=exact" },
+          }),
+          fetchAll("audit_logs", {
+            select: "actor_user_id,actor_email,actor_name",
+            created_at: `gte.${String(recentSince || "")}`,
+            order: "id.asc",
+          }),
+          first("audit_logs", {
+            select: commonAuditColumns,
+            event_type: "eq.login",
+            order: "created_at.desc,id.desc",
+          }),
+          all("audit_logs", {
+            select: commonAuditColumns,
+            order: "created_at.desc,id.desc",
+            limit: "8",
+          }),
+        ]);
+        const actorKeys = new Set(
+          recentActors
+            .map((row) => row.actor_user_id ?? row.actor_email ?? row.actor_name ?? "")
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+        );
+        return {
+          registeredUsers: parseSupabaseContentRangeTotal(registered.headers, registered.body?.length || 0),
+          todayLogins: parseSupabaseContentRangeTotal(todayLogins.headers, todayLogins.body?.length || 0),
+          recentActivityActors: actorKeys.size,
+          lastLogin,
+          recentActivity: recentActivity.results || [],
+        };
+      },
+      listLogs: async ({ pageSize = 30, offset = 0, eventType = "", targetType = "", q = "" } = {}) => {
+        const params = {
+          select: "*",
+          order: "created_at.desc,id.desc",
+          limit: String(pageSize),
+          offset: String(offset),
+        };
+        if (eventType) params.event_type = `eq.${eventType}`;
+        if (targetType) params.target_type = `eq.${targetType}`;
+        const search = String(q || "").trim().replace(/[,*()]/g, " ").replace(/\s+/g, " ").slice(0, 100);
+        if (search) {
+          const pattern = `*${search.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}*`;
+          params.or = `(${[
+            "actor_name",
+            "actor_email",
+            "target_id",
+            "target_label",
+            "action",
+            "event_type",
+          ].map((column) => `${column}.ilike.${pattern}`).join(",")})`;
+        }
+        const { body, headers } = await request("audit_logs", {
+          params,
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      getActorUser: (userId) =>
+        first("users", {
+          select: "id,name,email,role",
+          id: `eq.${Number(userId || 0)}`,
+        }),
+    },
     notifications: {
+      createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
+        const { body: created } = await request("notifications", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: {
+            user_id: Number(userId || 0),
+            title,
+            body,
+            kind,
+            related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
+            is_read: false,
+            target_role: String(targetRole || "").trim(),
+          },
+        });
+        const row = Array.isArray(created) ? created[0] || null : created;
+        return { lastRowId: row?.id || null };
+      },
+      listActiveUsersByRoles: async ({ roles = [] } = {}) => {
+        const normalizedRoles = Array.from(new Set(roles.map((role) => String(role || "").trim()).filter(Boolean)));
+        if (!normalizedRoles.length) return { results: [] };
+        const roleRows = await fetchAll("user_workspace_roles", {
+          select: "user_id,role",
+          role: `in.(${normalizedRoles.map(formatPostgrestInValue).join(",")})`,
+        });
+        const userIds = normalizeIds(roleRows.map((row) => row.user_id));
+        const activeUsers = userIds.length
+          ? await fetchAll("users", {
+              select: "id,role,status",
+              id: `in.(${userIds.join(",")})`,
+              status: "eq.active",
+            })
+          : [];
+        const activeIds = new Set(activeUsers.map((row) => String(row.id)));
+        const results = roleRows
+          .filter((row) => activeIds.has(String(row.user_id)))
+          .map((row) => ({ id: Number(row.user_id), target_role: row.role }));
+        if (results.length) return { results };
+        const fallbackUsers = await fetchAll("users", {
+          select: "id,role",
+          status: "eq.active",
+          role: `in.(${normalizedRoles.map(formatPostgrestInValue).join(",")})`,
+        });
+        return { results: fallbackUsers.map((row) => ({ id: Number(row.id), target_role: row.role })) };
+      },
+      getOperationsRemainingSummary: async ({ targetDate } = {}) => {
+        const rows = await fetchAll("service_orders", {
+          select: "ac_count,status,scheduled_date,preferred_date,created_at",
+          status: "not.in.(completed,canceled)",
+          or: buildSupabaseTaskDateOrFilter([targetDate]),
+        });
+        return summarizeTaskRows(rows, targetDate);
+      },
+      getTechnicianTaskSummary: async ({ technicianId, today, tomorrow } = {}) => {
+        const rows = await fetchAll("service_orders", {
+          select: "ac_count,status,scheduled_date,preferred_date,created_at",
+          technician_id: `eq.${Number(technicianId || 0)}`,
+          status: "not.in.(completed,canceled)",
+          or: buildSupabaseTaskDateOrFilter([today, tomorrow]),
+        });
+        const todaySummary = summarizeTaskRows(rows, today);
+        const tomorrowSummary = summarizeTaskRows(rows, tomorrow);
+        return {
+          today,
+          tomorrow,
+          todayOrders: todaySummary.remainingOrders,
+          todayDevices: todaySummary.remainingDevices,
+          tomorrowOrders: tomorrowSummary.remainingOrders,
+          tomorrowDevices: tomorrowSummary.remainingDevices,
+        };
+      },
+      upsertPushSubscription: ({ endpoint, p256dh, auth, userId } = {}) =>
+        request("push_subscriptions", {
+          method: "POST",
+          params: { on_conflict: "endpoint" },
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: { endpoint, p256dh, auth, user_id: userId ? Number(userId) : null },
+        }),
+      listPushSubscriptions: async ({ userId = null } = {}) => {
+        const params = { select: "id,endpoint,p256dh,auth,user_id", order: "id.asc" };
+        if (userId) params.user_id = `eq.${Number(userId)}`;
+        const rows = await fetchAll("push_subscriptions", params);
+        if (!userId || !rows.length) return { results: rows };
+        const user = await first("users", {
+          select: "id,role",
+          id: `eq.${Number(userId)}`,
+        });
+        return { results: rows.map((row) => ({ ...row, role: user?.role || "" })) };
+      },
+      deletePushSubscription: ({ id } = {}) =>
+        request("push_subscriptions", {
+          method: "DELETE",
+          params: { id: `eq.${Number(id || 0)}` },
+          headers: { Prefer: "return=minimal" },
+        }),
       listRowsForUser: async ({ userId, role, sinceId = 0 } = {}) => {
         const { results } = await all("notifications", {
           select: "id,title,body,kind,related_order_id,is_read,created_at,target_role",
@@ -1618,6 +1809,35 @@ function normalizeIds(values = []) {
   return Array.from(
     new Set((values || []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))
   );
+}
+
+function buildSupabaseTaskDateOrFilter(values = []) {
+  const conditions = [];
+  for (const value of values) {
+    const date = String(value || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const nextDate = new Date(`${date}T00:00:00.000Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+    conditions.push(
+      `scheduled_date.eq.${date}`,
+      `and(scheduled_date.is.null,preferred_date.eq.${date})`,
+      `and(scheduled_date.is.null,preferred_date.is.null,created_at.gte.${date}T00:00:00.000Z,created_at.lt.${nextDate.toISOString()})`
+    );
+  }
+  return `(${conditions.join(",")})`;
+}
+
+function summarizeTaskRows(rows = [], targetDate = "") {
+  const date = String(targetDate || "").slice(0, 10);
+  const matching = rows.filter((row) => {
+    const taskDate = String(row.scheduled_date || row.preferred_date || row.created_at || "").slice(0, 10);
+    return taskDate === date && !["completed", "canceled"].includes(String(row.status || ""));
+  });
+  return {
+    date,
+    remainingOrders: matching.length,
+    remainingDevices: matching.reduce((sum, row) => sum + Number(row.ac_count || 0), 0),
+  };
 }
 
 function filterNotificationRows(rows = [], role = "", sinceId = 0) {

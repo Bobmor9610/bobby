@@ -38,7 +38,10 @@ export function createWorkerFetchHandler(options = {}) {
     const observation = createRequestObservation(request);
     request = observation.request;
     let runtimeEnv = env;
-    if (String(env.DB_PROVIDER || "supabase").toLowerCase() === "supabase") {
+    if (
+      String(env.DB_PROVIDER || "supabase").toLowerCase() === "supabase" &&
+      String(env.SUPABASE_SQL_COMPAT_ENABLED || "").trim().toLowerCase() === "true"
+    ) {
       runtimeEnv = Object.create(env);
       Object.defineProperty(runtimeEnv, "DB", {
         value: createSupabaseSqlCompatBinding(env),

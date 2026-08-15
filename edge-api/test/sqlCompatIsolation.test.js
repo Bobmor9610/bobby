@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const source = (relativePath) =>
+  readFile(new URL(`../src/${relativePath}`, import.meta.url), "utf8");
+
+test("shared audit and notification services do not use the SQL compatibility binding", async () => {
+  const [audit, helpers, notifications] = await Promise.all([
+    source("services/auditService.js"),
+    source("services/notificationsHelpers.js"),
+    source("services/notificationsService.js"),
+  ]);
+
+  for (const text of [audit, helpers, notifications]) {
+    assert.doesNotMatch(text, /env\.DB\.(?:prepare|batch|exec)/);
+    assert.doesNotMatch(text, /execute_compat/i);
+  }
+});
+
+test("Supabase SQL compatibility is injected only behind the explicit migration flag", async () => {
+  const workerFetch = await source("workerFetch.js");
+  assert.match(workerFetch, /SUPABASE_SQL_COMPAT_ENABLED/);
+  assert.match(workerFetch, /===\s*"true"/);
+});

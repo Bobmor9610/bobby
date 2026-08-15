@@ -42,4 +42,5 @@ test("mapAuditLog parses stored JSON fields", () => {
 test("parseAuditJson returns empty object for invalid JSON", () => {
   assert.deepEqual(parseAuditJson(""), {});
   assert.deepEqual(parseAuditJson("{bad"), {});
+  assert.deepEqual(parseAuditJson({ source: "postgrest" }), { source: "postgrest" });
 });

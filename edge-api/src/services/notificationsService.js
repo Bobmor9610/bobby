@@ -61,16 +61,12 @@ export function createNotificationService(deps = {}) {
       return json({ message: "Invalid subscription" }, 400, request, env);
     }
 
-    await env.DB.prepare(
-      `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_id)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(endpoint) DO UPDATE SET
-         p256dh = excluded.p256dh,
-         auth = excluded.auth,
-         user_id = excluded.user_id`
-    )
-      .bind(endpoint, keys.p256dh, keys.auth, user ? user.sub : null)
-      .run();
+    await getDatabase(env).notifications.upsertPushSubscription({
+      endpoint,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      userId: user ? user.sub : null,
+    });
 
     return json({ message: "Subscription saved" }, 201, request, env);
   }
@@ -94,7 +90,8 @@ export function createNotificationService(deps = {}) {
       return json({ message: "Message is required" }, 400, request, env);
     }
 
-    const { results } = await env.DB.prepare("SELECT * FROM push_subscriptions").all();
+    const database = getDatabase(env);
+    const { results } = await database.notifications.listPushSubscriptions();
     const payload =
       typeof message === "string"
         ? JSON.stringify({ title, body: message, url, tag, silent: false })
@@ -115,7 +112,7 @@ export function createNotificationService(deps = {}) {
           );
         } catch (error) {
           if ([404, 410].includes(Number(error?.statusCode))) {
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(subscription.id).run();
+            await database.notifications.deletePushSubscription({ id: subscription.id });
           }
           return null;
         }
@@ -136,14 +133,8 @@ export function createNotificationService(deps = {}) {
   async function sendWebPushToUser(env, userId, payload = {}) {
     if (!ensureWebPushConfigured(env)) return;
 
-    const { results } = await env.DB.prepare(
-      `SELECT s.id, s.endpoint, s.p256dh, s.auth, u.role
-       FROM push_subscriptions s
-       LEFT JOIN users u ON u.id = s.user_id
-       WHERE s.user_id = ?`
-    )
-      .bind(Number(userId))
-      .all();
+    const database = getDatabase(env);
+    const { results } = await database.notifications.listPushSubscriptions({ userId: Number(userId) });
 
     if (!results?.length) return;
 
@@ -176,7 +167,7 @@ export function createNotificationService(deps = {}) {
           );
         } catch (error) {
           if ([404, 410].includes(Number(error?.statusCode))) {
-            await env.DB.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(subscription.id).run();
+            await database.notifications.deletePushSubscription({ id: subscription.id });
           }
         }
       })

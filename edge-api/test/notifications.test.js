@@ -190,26 +190,22 @@ describe("notification service wiring", () => {
         created.push({ userId, title, body, kind, relatedOrderId, targetRole });
       },
       sendPushToUser: async () => {},
+      getDatabase: () => ({
+        notifications: {
+          listActiveUsersByRoles: async ({ roles }) => {
+            assert.deepEqual(roles, ["admin", "operations_manager"]);
+            return {
+              results: [
+                { id: 1, target_role: "admin" },
+                { id: 1, target_role: "operations_manager" },
+                { id: 2, target_role: "operations_manager" },
+              ],
+            };
+          },
+        },
+      }),
     });
-    const env = {
-      DB: {
-        prepare: (sql) => ({
-          bind: (...roles) => ({
-            all: async () => {
-              assert.match(sql, /user_workspace_roles/);
-              assert.deepEqual(roles, ["admin", "operations_manager"]);
-              return {
-                results: [
-                  { id: 1, target_role: "admin" },
-                  { id: 1, target_role: "operations_manager" },
-                  { id: 2, target_role: "operations_manager" },
-                ],
-              };
-            },
-          }),
-        }),
-      },
-    };
+    const env = {};
 
     await helpers.notifyUsersByRoles(env, ["admin", "operations_manager"], "Title", "Body", 42, "status_update");
 
@@ -224,18 +220,11 @@ describe("notification service wiring", () => {
     const helpers = createNotificationHelpers({
       getRiyadhTodayString: () => "2026-07-29",
       shiftRiyadhDateString: () => "2026-07-30",
-    });
-    const env = {
-      DB: {
-        prepare: () => ({
-          bind: () => ({
-            first: async () => {
-              throw new Error("Request failed");
-            },
-          }),
-        }),
+      getDatabase: () => {
+        throw new Error("Request failed");
       },
-    };
+    });
+    const env = {};
 
     const body = await helpers.buildTechnicianTaskNotificationBody(
       env,

@@ -158,7 +158,178 @@ export function createD1DatabaseAdapter(env = {}) {
         );
       },
     },
+    audit: {
+      writeLog: (row = {}) =>
+        db.prepare(
+          `INSERT INTO audit_logs (
+             event_type, actor_user_id, actor_name, actor_email, actor_role,
+             target_type, target_id, target_label, action,
+             before_json, after_json, metadata_json, ip_address, user_agent
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          row.event_type,
+          row.actor_user_id,
+          row.actor_name,
+          row.actor_email,
+          row.actor_role,
+          row.target_type,
+          row.target_id,
+          row.target_label,
+          row.action,
+          JSON.stringify(row.before_json || {}),
+          JSON.stringify(row.after_json || {}),
+          JSON.stringify(row.metadata_json || {}),
+          row.ip_address,
+          row.user_agent
+        ).run(),
+      getSummary: async ({ riyadhToday, recentSince } = {}) => {
+        const registeredUsers = await first("SELECT COUNT(*) AS total FROM users");
+        const todayLogins = await first(
+          `SELECT COUNT(*) AS total FROM audit_logs
+           WHERE event_type = ? AND DATE(datetime(created_at, '+3 hours')) = ?`,
+          ["login", riyadhToday]
+        );
+        const recentActors = await all(
+          `SELECT actor_user_id, actor_email, actor_name FROM audit_logs
+           WHERE datetime(created_at) >= datetime(?)`,
+          [recentSince]
+        );
+        const lastLogin = await first(
+          "SELECT * FROM audit_logs WHERE event_type = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+          ["login"]
+        );
+        const recentActivity = await all("SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 8");
+        const actorKeys = new Set(
+          (recentActors.results || [])
+            .map((row) => row.actor_user_id ?? row.actor_email ?? row.actor_name ?? "")
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+        );
+        return {
+          registeredUsers: Number(registeredUsers?.total || 0),
+          todayLogins: Number(todayLogins?.total || 0),
+          recentActivityActors: actorKeys.size,
+          lastLogin,
+          recentActivity: recentActivity.results || [],
+        };
+      },
+      listLogs: async ({ pageSize = 30, offset = 0, eventType = "", targetType = "", q = "" } = {}) => {
+        const where = [];
+        const bindings = [];
+        if (eventType) {
+          where.push("event_type = ?");
+          bindings.push(eventType);
+        }
+        if (targetType) {
+          where.push("target_type = ?");
+          bindings.push(targetType);
+        }
+        if (q) {
+          where.push(
+            "(actor_name LIKE ? OR actor_email LIKE ? OR target_id LIKE ? OR target_label LIKE ? OR action LIKE ? OR event_type LIKE ?)"
+          );
+          const like = `%${q}%`;
+          bindings.push(like, like, like, like, like, like);
+        }
+        const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+        const totalRow = await first(`SELECT COUNT(*) AS total FROM audit_logs ${whereSql}`, bindings);
+        const rows = await all(
+          `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+          [...bindings, pageSize, offset]
+        );
+        return { results: rows.results || [], total: Number(totalRow?.total || 0) };
+      },
+      getActorUser: (userId) =>
+        first("SELECT id, name, email, role FROM users WHERE id = ?", [Number(userId || 0)]),
+    },
     notifications: {
+      createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
+        const result = await db.prepare(
+          `INSERT INTO notifications (user_id, title, body, kind, related_order_id, is_read, target_role)
+           VALUES (?, ?, ?, ?, ?, 0, ?)`
+        ).bind(
+          Number(userId || 0),
+          title,
+          body,
+          kind,
+          relatedOrderId ? Number(relatedOrderId) : null,
+          String(targetRole || "").trim()
+        ).run();
+        return { lastRowId: result?.meta?.last_row_id || null };
+      },
+      listActiveUsersByRoles: async ({ roles = [] } = {}) => {
+        const normalizedRoles = Array.from(new Set(roles.map((role) => String(role || "").trim()).filter(Boolean)));
+        if (!normalizedRoles.length) return { results: [] };
+        const placeholders = normalizedRoles.map(() => "?").join(", ");
+        try {
+          const scoped = await all(
+            `SELECT DISTINCT u.id, uwr.role AS target_role
+             FROM users u INNER JOIN user_workspace_roles uwr ON uwr.user_id = u.id
+             WHERE u.status = 'active' AND uwr.role IN (${placeholders})`,
+            normalizedRoles
+          );
+          if (scoped.results?.length) return scoped;
+        } catch (error) {
+          if (!/user_workspace_roles|no such table/i.test(String(error?.message || error || ""))) throw error;
+        }
+        return all(
+          `SELECT id, role AS target_role FROM users
+           WHERE status = 'active' AND role IN (${placeholders})`,
+          normalizedRoles
+        );
+      },
+      getOperationsRemainingSummary: ({ targetDate } = {}) =>
+        first(
+          `SELECT COUNT(*) AS remaining_orders,
+                  COALESCE(SUM(COALESCE(ac_count, 0)), 0) AS remaining_devices
+           FROM service_orders
+           WHERE status NOT IN ('completed', 'canceled')
+             AND COALESCE(NULLIF(CAST(scheduled_date AS TEXT), ''),
+                          NULLIF(CAST(preferred_date AS TEXT), ''),
+                          substr(CAST(created_at AS TEXT), 1, 10)) = ?`,
+          [targetDate]
+        ),
+      getTechnicianTaskSummary: async ({ technicianId, today, tomorrow } = {}) => {
+        const rows = await all(
+          `SELECT status, COALESCE(ac_count, 0) AS ac_count,
+                  COALESCE(NULLIF(CAST(scheduled_date AS TEXT), ''),
+                           NULLIF(CAST(preferred_date AS TEXT), ''),
+                           substr(CAST(created_at AS TEXT), 1, 10)) AS task_date
+           FROM service_orders WHERE technician_id = ?`,
+          [Number(technicianId || 0)]
+        );
+        const summarize = (date) => (rows.results || []).filter(
+          (row) => row.task_date === date && !["completed", "canceled"].includes(String(row.status || ""))
+        );
+        const todayRows = summarize(today);
+        const tomorrowRows = summarize(tomorrow);
+        return {
+          today,
+          tomorrow,
+          todayOrders: todayRows.length,
+          todayDevices: todayRows.reduce((sum, row) => sum + Number(row.ac_count || 0), 0),
+          tomorrowOrders: tomorrowRows.length,
+          tomorrowDevices: tomorrowRows.reduce((sum, row) => sum + Number(row.ac_count || 0), 0),
+        };
+      },
+      upsertPushSubscription: ({ endpoint, p256dh, auth, userId } = {}) =>
+        db.prepare(
+          `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_id)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(endpoint) DO UPDATE SET
+             p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id`
+        ).bind(endpoint, p256dh, auth, userId ? Number(userId) : null).run(),
+      listPushSubscriptions: ({ userId = null } = {}) =>
+        userId
+          ? all(
+              `SELECT s.id, s.endpoint, s.p256dh, s.auth, s.user_id, u.role
+               FROM push_subscriptions s LEFT JOIN users u ON u.id = s.user_id
+               WHERE s.user_id = ?`,
+              [Number(userId)]
+            )
+          : all("SELECT id, endpoint, p256dh, auth, user_id FROM push_subscriptions ORDER BY id ASC"),
+      deletePushSubscription: ({ id } = {}) =>
+        db.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(Number(id || 0)).run(),
       listRowsForUser: ({ userId, role, sinceId = 0 } = {}) => {
         const normalizedUserId = Number(userId || 0);
         const normalizedSinceId = Number(sinceId || 0);

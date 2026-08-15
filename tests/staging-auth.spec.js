@@ -102,6 +102,16 @@ test.describe('Staging authenticated journey', () => {
 
     await signIn(page, account);
 
+    const auditSummary = await pageApi(page, '/api/admin/audit-summary');
+    expect(auditSummary.status, JSON.stringify(auditSummary.body)).toBe(200);
+    expect(Number(auditSummary.body.summary?.registeredUsers || 0)).toBeGreaterThan(0);
+    const auditLogs = await pageApi(page, '/api/admin/audit-logs?page=1&pageSize=10&q=login');
+    expect(auditLogs.status, JSON.stringify(auditLogs.body)).toBe(200);
+    expect(Array.isArray(auditLogs.body.logs)).toBe(true);
+    const notifications = await pageApi(page, '/api/notifications');
+    expect(notifications.status, JSON.stringify(notifications.body)).toBe(200);
+    expect(Array.isArray(notifications.body.notifications)).toBe(true);
+
     const initialCookies = await context.cookies();
     expect(initialCookies.some((cookie) => cookie.name === 'tarkeeb_session')).toBe(true);
     expect(initialCookies.some((cookie) => cookie.name === 'tarkeeb_refresh')).toBe(true);
