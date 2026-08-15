@@ -72,26 +72,40 @@ async function directPasswordLogin(request, email, password) {
   });
 }
 
-async function cleanupImportJobsByFileName(request, fileName) {
-  const headers = {
+function stagingBackendHeaders() {
+  return {
     apikey: supabaseSecretKey,
+    'User-Agent': 'rentit-staging-gate/1.0',
   };
-  const filter = `eq.${fileName}`;
+}
+
+async function cleanupAtomicImportJobs(request) {
+  const headers = {
+    ...stagingBackendHeaders(),
+  };
   const jobsResponse = await request.get(`${supabaseUrl}/rest/v1/import_jobs`, {
     headers,
-    params: { select: 'id', file_name: filter },
+    params: { select: 'id', file_name: 'like.e2e-atomic-import-*' },
   });
-  if (!jobsResponse.ok()) return;
+  if (!jobsResponse.ok()) {
+    throw new Error(`Unable to list Staging E2E import jobs (${jobsResponse.status()}).`);
+  }
   const jobs = await jobsResponse.json();
   for (const job of Array.isArray(jobs) ? jobs : []) {
-    await request.delete(`${supabaseUrl}/rest/v1/import_job_chunks`, {
+    const chunksResponse = await request.delete(`${supabaseUrl}/rest/v1/import_job_chunks`, {
       headers,
       params: { job_id: `eq.${String(job.id)}` },
     });
-    await request.delete(`${supabaseUrl}/rest/v1/import_jobs`, {
+    if (!chunksResponse.ok()) {
+      throw new Error(`Unable to clean Staging E2E import chunks (${chunksResponse.status()}).`);
+    }
+    const jobResponse = await request.delete(`${supabaseUrl}/rest/v1/import_jobs`, {
       headers,
       params: { id: `eq.${String(job.id)}` },
     });
+    if (!jobResponse.ok()) {
+      throw new Error(`Unable to clean Staging E2E import job (${jobResponse.status()}).`);
+    }
   }
 }
 
@@ -339,6 +353,7 @@ test.describe('Staging authenticated journey', () => {
     }
 
     test.skip(!supabaseSecretKey, 'Supabase Staging backend configuration is required.');
+    await cleanupAtomicImportJobs(request);
     const importFileName = `e2e-atomic-import-${Date.now()}.xlsx`;
     try {
       const createdImport = await pageApi(page, '/api/operations/orders/import-jobs', {
@@ -376,9 +391,7 @@ test.describe('Staging authenticated journey', () => {
       });
 
       const chunksResponse = await request.get(`${supabaseUrl}/rest/v1/import_job_chunks`, {
-        headers: {
-          apikey: supabaseSecretKey,
-        },
+        headers: stagingBackendHeaders(),
         params: { select: 'job_id,chunk_index,row_count', job_id: `eq.${importJobId}` },
       });
       expect(chunksResponse.status()).toBe(200);
@@ -388,7 +401,7 @@ test.describe('Staging authenticated journey', () => {
         row_count: 1,
       }]);
     } finally {
-      await cleanupImportJobsByFileName(request, importFileName);
+      await cleanupAtomicImportJobs(request);
     }
 
     const logoutResponsePromise = page.waitForResponse(
