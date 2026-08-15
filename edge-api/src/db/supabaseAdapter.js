@@ -1538,6 +1538,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     operations: {
+      listAssignmentCandidateRows: async ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
+        const { body } = await request("rpc/list_assignment_candidate_orders", {
+          method: "POST",
+          body: {
+            p_assignment_state: String(assignmentState || "unassigned"),
+            p_date_from: String(dateFrom || "").slice(0, 10),
+            p_date_to: String(dateTo || dateFrom || "").slice(0, 10),
+            p_limit: Math.max(1, Math.min(501, Number(limit) || 500)),
+          },
+        });
+        return { results: Array.isArray(body) ? body : [] };
+      },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
         const { body } = await request("rpc/apply_auto_assignment_batch", {
           method: "POST",
@@ -1549,6 +1561,44 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           },
         });
         return body || { assignments: [], reviews: [], skipped: [] };
+      },
+      applyAutoUnassignmentBatch: async ({ unassignments = [], actor = {}, requestContext = {} } = {}) => {
+        const { body } = await request("rpc/apply_auto_unassignment_batch", {
+          method: "POST",
+          body: {
+            p_unassignments: unassignments,
+            p_actor: actor,
+            p_request_context: requestContext,
+          },
+        });
+        return body || { unassignments: [], skipped: [] };
+      },
+      applyManualOrderAssignment: async ({
+        orderId,
+        expectedTechnicianId = null,
+        technicianId = null,
+        auditEntry = {},
+        actor = {},
+        requestContext = {},
+        notifications = [],
+      } = {}) => {
+        const { body } = await request("rpc/apply_manual_order_assignment", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId || 0),
+            p_expected_technician_id: expectedTechnicianId ? Number(expectedTechnicianId) : null,
+            p_technician_id: technicianId ? Number(technicianId) : null,
+            p_audit_entry: auditEntry,
+            p_actor: actor,
+            p_request_context: requestContext,
+            p_notifications: notifications,
+          },
+        });
+        const result = body || { outcome: "not_found" };
+        if (result.outcome === "updated") {
+          result.order = await getServiceOrderRowById(orderId);
+        }
+        return result;
       },
       listEndOfDaySnapshotRows: async ({ operationalDate = "", limit = 20 } = {}) => {
         try {

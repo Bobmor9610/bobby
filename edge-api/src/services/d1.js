@@ -630,6 +630,188 @@ export function createD1DatabaseAdapter(env = {}) {
           .run(),
     },
     operations: {
+      listAssignmentCandidateRows: ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
+        const normalizedState = String(assignmentState || "unassigned");
+        const assignmentClause = normalizedState === "assigned"
+          ? "technician_id IS NOT NULL"
+          : normalizedState === "any"
+            ? "1 = 1"
+            : "technician_id IS NULL";
+        return all(
+          `SELECT * FROM service_orders
+           WHERE ${assignmentClause}
+             AND status NOT IN ('completed', 'canceled')
+             AND COALESCE(NULLIF(scheduled_date, ''), NULLIF(preferred_date, ''), DATE(created_at)) BETWEEN ? AND ?
+           ORDER BY id ASC
+           LIMIT ?`,
+          [
+            String(dateFrom || "").slice(0, 10),
+            String(dateTo || dateFrom || "").slice(0, 10),
+            Math.max(1, Math.min(501, Number(limit) || 500)),
+          ]
+        );
+      },
+      applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
+        const appliedAssignments = [];
+        const appliedReviews = [];
+        const skipped = [];
+        for (const item of assignments) {
+          const result = await db.prepare(
+            `UPDATE service_orders
+             SET technician_id = ?,
+                 audit_log_json = json_insert(COALESCE(NULLIF(audit_log_json, ''), '[]'), '$[#]', json(?)),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND technician_id IS NULL AND status NOT IN ('completed', 'canceled')`
+          ).bind(Number(item.technicianId), JSON.stringify(item.auditEntry || {}), Number(item.orderId)).run();
+          if (Number(result?.meta?.changes || result?.changes || 0) < 1) {
+            skipped.push({ orderId: Number(item.orderId), operation: "assignment", reason: "already_assigned_or_inactive" });
+            continue;
+          }
+          await db.prepare(
+            `INSERT INTO audit_logs (
+               event_type, actor_user_id, actor_name, actor_email, actor_role,
+               target_type, target_id, target_label, action, before_json, after_json,
+               metadata_json, ip_address, user_agent
+             ) VALUES (?, ?, ?, ?, ?, 'service_order', ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            item.eventType || "technician_assignment",
+            Number(actor.id || actor.sub || 0) || null,
+            String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
+            String(item.orderId), String(item.requestNumber || item.orderId), item.action || "auto_assigned_technician",
+            JSON.stringify({ technicianId: null }),
+            JSON.stringify({ technicianId: Number(item.technicianId), technicianName: String(item.technicianName || "") }),
+            JSON.stringify(item.metadata || {}), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+          ).run();
+          let notificationId = null;
+          if (Number(item.notification?.userId || 0) > 0) {
+            const notificationResult = await db.prepare(
+              `INSERT INTO notifications (user_id, title, body, kind, related_order_id, is_read, target_role)
+               VALUES (?, ?, ?, ?, ?, 0, ?)`
+            ).bind(
+              Number(item.notification.userId), String(item.notification.title || ""), String(item.notification.body || ""),
+              String(item.notification.kind || "assignment"), Number(item.orderId),
+              String(item.notification.targetRole || "technician")
+            ).run();
+            notificationId = Number(notificationResult?.meta?.last_row_id || 0) || null;
+          }
+          appliedAssignments.push({
+            orderId: Number(item.orderId), technicianId: Number(item.technicianId), source: String(item.source || ""),
+            notificationId, notification: item.notification || null,
+          });
+        }
+        for (const item of reviews) {
+          const result = await db.prepare(
+            `UPDATE service_orders
+             SET audit_log_json = json_insert(COALESCE(NULLIF(audit_log_json, ''), '[]'), '$[#]', json(?)),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND technician_id IS NULL AND status NOT IN ('completed', 'canceled')`
+          ).bind(JSON.stringify({ ...(item.auditEntry || {}), reviewFingerprint: item.reviewFingerprint }), Number(item.orderId)).run();
+          if (Number(result?.meta?.changes || result?.changes || 0) < 1) {
+            skipped.push({ orderId: Number(item.orderId), operation: "review", reason: "already_assigned_or_inactive" });
+          } else {
+            await db.prepare(
+              `INSERT INTO audit_logs (
+                 event_type, actor_user_id, actor_name, actor_email, actor_role,
+                 target_type, target_id, target_label, action, before_json, after_json,
+                 metadata_json, ip_address, user_agent
+               ) VALUES (?, ?, ?, ?, ?, 'service_order', ?, ?, 'auto_assignment_review', ?, ?, ?, ?, ?)`
+            ).bind(
+              item.eventType || "technician_assignment", Number(actor.id || actor.sub || 0) || null,
+              String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
+              String(item.orderId), String(item.requestNumber || item.orderId),
+              JSON.stringify({ technicianId: null }),
+              JSON.stringify({ technicianId: null, reviewReason: String(item.reviewReason || "") }),
+              JSON.stringify({ ...(item.metadata || {}), reviewFingerprint: item.reviewFingerprint }),
+              String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+            ).run();
+            appliedReviews.push({ orderId: Number(item.orderId), reviewFingerprint: item.reviewFingerprint });
+          }
+        }
+        return { assignments: appliedAssignments, reviews: appliedReviews, skipped };
+      },
+      applyAutoUnassignmentBatch: async ({ unassignments = [], actor = {}, requestContext = {} } = {}) => {
+        const applied = [];
+        const skipped = [];
+        for (const item of unassignments) {
+          const result = await db.prepare(
+            `UPDATE service_orders
+             SET technician_id = NULL,
+                 audit_log_json = json_insert(COALESCE(NULLIF(audit_log_json, ''), '[]'), '$[#]', json(?)),
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND technician_id = ? AND status NOT IN ('completed', 'canceled')`
+          ).bind(JSON.stringify(item.auditEntry || {}), Number(item.orderId), Number(item.expectedTechnicianId)).run();
+          if (Number(result?.meta?.changes || result?.changes || 0) < 1) {
+            skipped.push({ orderId: Number(item.orderId), operation: "unassignment", reason: "state_changed_or_not_automatic" });
+            continue;
+          }
+          await db.prepare(
+            `INSERT INTO audit_logs (
+               event_type, actor_user_id, actor_name, actor_email, actor_role,
+               target_type, target_id, target_label, action, before_json, after_json,
+               metadata_json, ip_address, user_agent
+             ) VALUES (?, ?, ?, ?, ?, 'service_order', ?, ?, 'auto_unassigned_technician', ?, ?, ?, ?, ?)`
+          ).bind(
+            item.eventType || "technician_assignment", Number(actor.id || actor.sub || 0) || null,
+            String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
+            String(item.orderId), String(item.requestNumber || item.orderId),
+            JSON.stringify({ technicianId: Number(item.expectedTechnicianId) }), JSON.stringify({ technicianId: null }),
+            JSON.stringify(item.metadata || {}), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+          ).run();
+          applied.push({ orderId: Number(item.orderId), previousTechnicianId: Number(item.expectedTechnicianId) });
+        }
+        return { unassignments: applied, skipped };
+      },
+      applyManualOrderAssignment: async ({
+        orderId, expectedTechnicianId = null, technicianId = null, auditEntry = {}, actor = {}, requestContext = {}, notifications = [],
+      } = {}) => {
+        const current = await first("SELECT id, technician_id, status FROM service_orders WHERE id = ?", [Number(orderId)]);
+        if (!current) return { outcome: "not_found" };
+        if (["completed", "canceled"].includes(String(current.status || ""))) return { outcome: "inactive" };
+        if (Number(current.technician_id || 0) !== Number(expectedTechnicianId || 0)) {
+          return { outcome: "state_changed", currentTechnicianId: current.technician_id || null };
+        }
+        if (technicianId && !(await first("SELECT id FROM technicians WHERE id = ?", [Number(technicianId)]))) {
+          return { outcome: "technician_not_found" };
+        }
+        const result = await db.prepare(
+          `UPDATE service_orders
+           SET technician_id = ?,
+               audit_log_json = json_insert(COALESCE(NULLIF(audit_log_json, ''), '[]'), '$[#]', json(?)),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND COALESCE(technician_id, 0) = ? AND status NOT IN ('completed', 'canceled')`
+        ).bind(
+          technicianId ? Number(technicianId) : null, JSON.stringify(auditEntry || {}), Number(orderId), Number(expectedTechnicianId || 0)
+        ).run();
+        if (Number(result?.meta?.changes || result?.changes || 0) < 1) return { outcome: "state_changed" };
+        await db.prepare(
+          `INSERT INTO audit_logs (
+             event_type, actor_user_id, actor_name, actor_email, actor_role,
+             target_type, target_id, target_label, action, before_json, after_json,
+             metadata_json, ip_address, user_agent
+           ) VALUES ('technician_assignment', ?, ?, ?, ?, 'service_order', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(
+          Number(actor.id || actor.sub || 0) || null, String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
+          String(orderId), String(auditEntry.requestNumber || orderId), technicianId ? "assigned_technician" : "unassigned_technician",
+          JSON.stringify({ technicianId: expectedTechnicianId || null }), JSON.stringify({ technicianId: technicianId || null }),
+          JSON.stringify({ source: "manual" }), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+        ).run();
+        const createdNotifications = [];
+        for (const notification of notifications.slice(0, 2)) {
+          if (Number(notification.userId || 0) <= 0) continue;
+          const created = await db.prepare(
+            `INSERT INTO notifications (user_id, title, body, kind, related_order_id, is_read, target_role)
+             VALUES (?, ?, ?, ?, ?, 0, ?)`
+          ).bind(
+            Number(notification.userId), String(notification.title || ""), String(notification.body || ""),
+            String(notification.kind || "assignment"), Number(orderId), String(notification.targetRole || "technician")
+          ).run();
+          createdNotifications.push({
+            orderId: Number(orderId), notificationId: Number(created?.meta?.last_row_id || 0) || null, notification,
+          });
+        }
+        const order = await first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(orderId)]);
+        return { outcome: "updated", order, notifications: createdNotifications };
+      },
       listServiceOrderRowsForD1: async ({
         where = { sql: "", bindings: [] },
         queryWhere = { sql: "", bindings: [] },

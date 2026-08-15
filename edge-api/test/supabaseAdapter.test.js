@@ -355,6 +355,124 @@ describe("Supabase adapter", () => {
     assert.deepEqual(result.assignments, [{ orderId: 7 }]);
   });
 
+  it("reads date-scoped assignment candidates through the service-role RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init, payload: JSON.parse(init.body || "{}") });
+      return new Response(JSON.stringify([{ id: 7, request_number: "WO-7" }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const result = await adapter.operations.listAssignmentCandidateRows({
+      assignmentState: "assigned",
+      dateFrom: "2026-08-15",
+      dateTo: "2026-08-16",
+      limit: 501,
+    });
+
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/list_assignment_candidate_orders");
+    assert.deepEqual(requests[0].payload, {
+      p_assignment_state: "assigned",
+      p_date_from: "2026-08-15",
+      p_date_to: "2026-08-16",
+      p_limit: 501,
+    });
+    assert.equal(result.results[0].id, 7);
+  });
+
+  it("applies automatic unassignment through the guarded batch RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: JSON.parse(init.body || "{}") });
+      return new Response(JSON.stringify({ unassignments: [{ orderId: 7 }], skipped: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const payload = {
+      unassignments: [{ orderId: 7, expectedTechnicianId: 3 }],
+      actor: { id: 1, role: "operations_manager" },
+      requestContext: { requestId: "request-7" },
+    };
+
+    const result = await adapter.operations.applyAutoUnassignmentBatch(payload);
+
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/apply_auto_unassignment_batch");
+    assert.deepEqual(requests[0].payload, {
+      p_unassignments: payload.unassignments,
+      p_actor: payload.actor,
+      p_request_context: payload.requestContext,
+    });
+    assert.equal(result.unassignments[0].orderId, 7);
+  });
+
+  it("applies a manual regional delegation atomically and refreshes the assigned row", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init, payload: init.body ? JSON.parse(init.body) : null });
+      if (url.pathname.endsWith("/rpc/apply_manual_order_assignment")) {
+        return new Response(JSON.stringify({ outcome: "updated", notifications: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify([{ id: 7, request_number: "WO-7", technician_id: 3 }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([{ id: 3, user_id: 13, name: "Team member" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const input = {
+      orderId: 7,
+      expectedTechnicianId: 2,
+      technicianId: 3,
+      auditEntry: { type: "assignment", source: "manual" },
+      actor: { id: 12, role: "technician" },
+      requestContext: { requestId: "regional-7" },
+      notifications: [{ userId: 13, title: "Assigned", body: "WO-7" }],
+    };
+
+    const result = await adapter.operations.applyManualOrderAssignment(input);
+
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/apply_manual_order_assignment");
+    assert.deepEqual(requests[0].payload, {
+      p_order_id: 7,
+      p_expected_technician_id: 2,
+      p_technician_id: 3,
+      p_audit_entry: input.auditEntry,
+      p_actor: input.actor,
+      p_request_context: input.requestContext,
+      p_notifications: input.notifications,
+    });
+    assert.equal(result.outcome, "updated");
+    assert.equal(result.order.technician_name, "Team member");
+  });
+
   it("marks only a role-visible notification as read", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

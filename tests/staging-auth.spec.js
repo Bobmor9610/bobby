@@ -325,12 +325,21 @@ test.describe('Staging authenticated journey', () => {
           status: 'Scheduled',
           shippingCity: 'Riyadh',
           shippingAddress: 'Riyadh E2E conversation address',
-          technicianId: regionalMemberTechnicianId,
+          technicianId: lifecycleTechnicianId,
         },
       });
       expect(conversationOrder.status, JSON.stringify(conversationOrder.body)).toBe(201);
       conversationOrderId = String(conversationOrder.body.order.numericId);
       expect(Number(conversationOrderId)).toBeGreaterThan(0);
+
+      const delegatedOrder = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}`,
+        regionalManagerSession.access_token,
+        { method: 'PUT', data: { technicianId: regionalMemberTechnicianId } },
+      );
+      expect(delegatedOrder.status, JSON.stringify(delegatedOrder.body)).toBe(200);
+      expect(String(delegatedOrder.body.order.technicianId)).toBe(regionalMemberTechnicianId);
 
       const managerMessage = await bearerApi(
         request,
@@ -347,6 +356,13 @@ test.describe('Staging authenticated journey', () => {
       );
       expect(regionalMemberLogin.status()).toBe(200);
       const regionalMemberSession = await regionalMemberLogin.json();
+      const memberDelegationDenied = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}`,
+        regionalMemberSession.access_token,
+        { method: 'PUT', data: { technicianId: lifecycleTechnicianId } },
+      );
+      expect(memberDelegationDenied.status, JSON.stringify(memberDelegationDenied.body)).toBe(403);
       const memberMessage = await bearerApi(
         request,
         `/api/operations/orders/${conversationOrderId}/messages`,

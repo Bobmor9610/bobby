@@ -6887,19 +6887,13 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
         ? dateFrom
         : shiftRiyadhDateString(dateFrom, 1))
   ).slice(0, 10);
-  const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, city, district, notes, audit_log_json,
-            scheduled_date, preferred_date, created_at, ac_count
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC
-     LIMIT 501`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
+  const database = getDatabase(env);
+  const { results = [] } = await database.operations.listAssignmentCandidateRows({
+    assignmentState: "unassigned",
+    dateFrom,
+    dateTo,
+    limit: 501,
+  });
   const candidateRows = results || [];
   const hasMoreCandidates = candidateRows.length > 500;
   const orders = candidateRows.slice(0, 500);
@@ -6917,10 +6911,6 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
   let failedCount = 0;
   const errors = [];
   const previewItems = [];
-  const database = getDatabase(env);
-  const useSupabaseBatch = !previewOnly
-    && database.provider === "supabase"
-    && typeof database.operations?.applyAutoAssignmentBatch === "function";
   const pendingAssignments = [];
   const pendingReviews = [];
   const plannedAssignmentsByOrderId = new Map();
@@ -6945,13 +6935,9 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       }
       appendAutoAssignmentPreviewItem(previewItems, order, assignmentTarget, decision.outcome);
       if (!previewOnly) {
-        if (useSupabaseBatch) {
-          const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
-          if (reviewMutation) {
-            pendingReviews.push(reviewMutation);
-          }
-        } else {
-          await markOrderForAutoAssignmentReview(request, env, actor, order, assignmentTarget, decision.reviewReason);
+        const reviewMutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, decision.reviewReason);
+        if (reviewMutation) {
+          pendingReviews.push(reviewMutation);
         }
       }
       continue;
@@ -6980,95 +6966,35 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       assignmentTarget.source,
       assignmentTarget.assignmentMatch
     );
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-    if (useSupabaseBatch) {
-      const technicianUserId = Number(technician.userId || technician.user_id || 0);
-      const mutation = {
-        orderId: Number(order.id),
-        requestNumber: String(order.request_number || order.id),
-        technicianId: Number(technician.id),
-        technicianName: String(technician.name || ""),
-        source: assignmentTarget.source,
-        eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-        action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-        auditEntry: assignmentAuditEntry,
-        metadata: {
-          source: assignmentTarget.source,
-          executionSource: runtime.executionSource || "manual",
-          dateFrom,
-          dateTo,
-        },
-        notification: technicianUserId > 0
-          ? {
-              userId: technicianUserId,
-              title: "تم إسناد مهمة لك تلقائيًا",
-              body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`,
-              kind: "assignment",
-              targetRole: "technician",
-            }
-          : null,
-      };
-      pendingAssignments.push(mutation);
-      plannedAssignmentsByOrderId.set(Number(order.id), mutation);
-      registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-      continue;
-    }
-
-    const assignmentUpdate = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-    const changedRows = Number(assignmentUpdate?.meta?.changes ?? assignmentUpdate?.changes);
-    if (Number.isFinite(changedRows) && changedRows < 1) {
-      continue;
-    }
-    await writeAuditLog(env, request, {
+    const technicianUserId = Number(technician.userId || technician.user_id || 0);
+    const mutation = {
+      orderId: Number(order.id),
+      requestNumber: String(order.request_number || order.id),
+      technicianId: Number(technician.id),
+      technicianName: String(technician.name || ""),
+      source: assignmentTarget.source,
       eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor: {
-        ...actor,
-        id: Number(actor?.id || actor?.sub || 0) || null,
-      },
       action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
+      auditEntry: assignmentAuditEntry,
       metadata: {
         source: assignmentTarget.source,
         executionSource: runtime.executionSource || "manual",
         dateFrom,
         dateTo,
       },
-    });
+      notification: technicianUserId > 0
+        ? {
+            userId: technicianUserId,
+            title: "تم إسناد مهمة لك تلقائيًا",
+            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`,
+            kind: "assignment",
+            targetRole: "technician",
+          }
+        : null,
+    };
+    pendingAssignments.push(mutation);
+    plannedAssignmentsByOrderId.set(Number(order.id), mutation);
     registerAutoAssignedOrderLoad(autoAssignmentContext, order, technician.id);
-    assignedCount += 1;
-    if (assignmentTarget.source === "excel_code") {
-      excelCodeAssignedCount += 1;
-    } else {
-      coverageAssignedCount += 1;
-    }
-
-    const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم إسناد مهمة لك تلقائيًا",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
     } catch (error) {
       failedCount += 1;
       if (errors.length < 10) {
@@ -7084,7 +7010,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
 
   let pushQueuedCount = 0;
   let skippedMutationCount = 0;
-  if (useSupabaseBatch && (pendingAssignments.length || pendingReviews.length)) {
+  if (pendingAssignments.length || pendingReviews.length) {
     const batchResult = await database.operations.applyAutoAssignmentBatch({
       assignments: pendingAssignments,
       reviews: pendingReviews,
@@ -7235,30 +7161,6 @@ async function runVpsAutomaticAssignment(request, env) {
   }
 }
 
-async function markOrderForAutoAssignmentReview(request, env, actor, order = {}, assignmentTarget = {}, reason = "") {
-  const mutation = buildAutoAssignmentReviewMutation(order, assignmentTarget, reason);
-  if (!mutation) {
-    return;
-  }
-  const nextAuditLog = mutation.auditLog;
-  await env.DB.prepare(
-    "UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-  )
-    .bind(JSON.stringify(nextAuditLog), Number(order.id))
-    .run();
-  await writeAuditLog(env, request, {
-    eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-    actor,
-    action: "auto_assignment_review",
-    targetType: "service_order",
-    targetId: String(order.id),
-    targetLabel: order.request_number || String(order.id),
-    before: { technicianId: null },
-    after: { technicianId: null, reviewReason: reason },
-    metadata: mutation.metadata,
-  });
-}
-
 function buildAutoAssignmentReviewMutation(order = {}, assignmentTarget = {}, reason = "") {
   const auditEntry = buildAutoAssignmentReviewAuditEntry(order, assignmentTarget, reason);
   const currentAuditLog = parseJsonArray(order.audit_log_json);
@@ -7273,6 +7175,14 @@ function buildAutoAssignmentReviewMutation(order = {}, assignmentTarget = {}, re
     eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
     auditLog: normalizeAuditLogEntries([...currentAuditLog, auditEntry]),
     auditEntry,
+    reviewFingerprint: [
+      auditEntry.source,
+      auditEntry.technicianId || "",
+      auditEntry.matchType || "",
+      auditEntry.excelTechnicianCode || "",
+      auditEntry.orderDistrict || "",
+      auditEntry.technicianDistrict || "",
+    ].join("|").slice(0, 500),
     metadata: {
       source: auditEntry.source,
       matchType: auditEntry.matchType,
@@ -7345,22 +7255,22 @@ async function rematchExcelTechnicianCodes(request, env) {
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 7)).slice(0, 10);
   const technicians = await readTechnicians(env);
   const technicianCodeLookup = buildMappedTechnicianExcelCodeLookup(technicians);
-  const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, customer_name, city, district, notes, audit_log_json, status, technician_id
-     FROM service_orders
-     WHERE technician_id IS NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?
-     ORDER BY id ASC`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
+  const database = getDatabase(env);
+  const { results: candidateRows = [] } = await database.operations.listAssignmentCandidateRows({
+    assignmentState: "unassigned",
+    dateFrom,
+    dateTo,
+    limit: 501,
+  });
+  const hasMoreCandidates = candidateRows.length > 500;
+  const results = candidateRows.slice(0, 500);
 
   let acceptedCount = 0;
   let reviewCount = 0;
   let skippedCount = 0;
   const skippedOrders = [];
+  const pendingAssignments = [];
+  const assignmentRequestContext = buildAssignmentRequestContext(request);
 
   for (const order of results || []) {
     const classified = classifyOrderAssignmentReview(order, technicianCodeLookup);
@@ -7395,59 +7305,49 @@ async function rematchExcelTechnicianCodes(request, env) {
       excelTechnicianCode: target.excelTechnicianCode,
     };
     const assignmentAuditEntry = buildImportedAssignmentAuditEntry(normalized, technician, "excel_code", null);
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      assignmentAuditEntry,
-    ]);
-
-    const updateResult = await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    const changedRows = Number(updateResult?.meta?.changes || updateResult?.changes || 0);
-    if (changedRows <= 0) {
-      skippedCount += 1;
-      skippedOrders.push({
-        id: Number(order.id),
-        requestNumber: order.request_number || String(order.id),
-        reason: "already_assigned_or_changed",
-        excelTechnicianCode: target.excelTechnicianCode || "",
-      });
-      continue;
-    }
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor,
-      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: null },
-      after: { technicianId: Number(technician.id), technicianName: technician.name || "" },
-      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
-    });
-
     const technicianUserId = Number(technician.userId || technician.user_id || 0);
-    if (technicianUserId) {
-      await createNotification(
-        env,
-        technicianUserId,
-        "تم قبول مطابقة الإكسل وإسناد مهمة لك",
-        await buildTechnicianTaskNotificationBody(
-          env,
-          technician.id,
-          `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`
-        ),
-        "assignment",
-        Number(order.id),
-        "technician"
-      );
-    }
+    pendingAssignments.push({
+      orderId: Number(order.id),
+      requestNumber: String(order.request_number || order.id),
+      technicianId: Number(technician.id),
+      technicianName: String(technician.name || ""),
+      source: "excel_code",
+      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+      action: AUDIT_ACTIONS.AUTO_ASSIGNED_TECHNICIAN,
+      auditEntry: assignmentAuditEntry,
+      metadata: { source: "excel_code_accept", dateFrom, dateTo, excelTechnicianCode: target.excelTechnicianCode },
+      notification: technicianUserId > 0
+        ? {
+            userId: technicianUserId,
+            title: "تم قبول مطابقة الإكسل وإسناد مهمة لك",
+            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`,
+            kind: "assignment",
+            targetRole: "technician",
+          }
+        : null,
+    });
+  }
 
-    acceptedCount += 1;
+  if (pendingAssignments.length) {
+    const batchResult = await database.operations.applyAutoAssignmentBatch({
+      assignments: pendingAssignments,
+      reviews: [],
+      actor,
+      requestContext: assignmentRequestContext,
+    });
+    const appliedAssignments = Array.isArray(batchResult?.assignments) ? batchResult.assignments : [];
+    acceptedCount = appliedAssignments.length;
+    const mutationSkips = Array.isArray(batchResult?.skipped) ? batchResult.skipped : [];
+    skippedCount += mutationSkips.length;
+    for (const skipped of mutationSkips.slice(0, Math.max(0, 100 - skippedOrders.length))) {
+      skippedOrders.push({
+        id: Number(skipped.orderId || 0),
+        requestNumber: String(skipped.orderId || ""),
+        reason: String(skipped.reason || "already_assigned_or_changed"),
+        excelTechnicianCode: "",
+      });
+    }
+    await enqueueAssignmentPushNotifications(env, appliedAssignments, assignmentRequestContext);
   }
 
   return json(
@@ -7460,6 +7360,7 @@ async function rematchExcelTechnicianCodes(request, env) {
       skippedCount,
       skippedOrders,
       scannedCount: (results || []).length,
+      hasMoreCandidates,
       excelCodeOnly: true,
       dateFrom,
       dateTo,
@@ -7674,34 +7575,12 @@ async function listAssignmentReviewOrders(request, url, env) {
   const limit = Math.min(120, Math.max(1, Number(url.searchParams.get("limit") || 60)));
   const technicianCodeLookup = await readTechnicianExcelCodeLookup(env);
   const areaClusters = await readInternalAreaClusters(env);
-  const taskDateSql = serviceOrderTaskDateSql(env, "o");
-  const results = shouldUseSupabaseRest(env)
-    ? await readSupabaseAssignmentReviewCandidateRows(env, dateFrom, dateTo)
-    : (await env.DB.prepare(
-        `SELECT
-          o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-          o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category,
-          o.standard_duration_minutes, o.work_started_at, o.completion_note, o.delay_reason, o.delay_note,
-          o.work_type, o.ac_count, o.status, o.priority, o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time,
-          o.coordination_note, o.source, o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at,
-          o.completed_at, o.approval_status,
-          o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-          o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note,
-          o.suspended_at, o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total,
-          o.service_items_json, o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-          o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-          o.created_at, o.updated_at,
-          t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-         FROM service_orders o
-         LEFT JOIN technicians t ON t.id = o.technician_id
-         WHERE o.status NOT IN ('completed', 'canceled')
-           AND o.technician_id IS NULL
-           AND ${taskDateSql} BETWEEN ? AND ?
-         ORDER BY o.updated_at DESC
-         LIMIT 500`
-      )
-        .bind(dateFrom, dateTo)
-        .all()).results;
+  const { results = [] } = await getDatabase(env).operations.listAssignmentCandidateRows({
+    assignmentState: "unassigned",
+    dateFrom,
+    dateTo,
+    limit: 500,
+  });
 
   const items = [];
   for (const row of results || []) {
@@ -7741,21 +7620,6 @@ async function listAssignmentReviewOrders(request, url, env) {
   );
 }
 
-async function readSupabaseAssignmentReviewCandidateRows(env, dateFrom, dateTo) {
-  const rows = await supabaseRestRows(env, "service_orders", {
-    select:
-      "id,customer_name,request_number,phone,secondary_phone,whatsapp_phone,district,city,address,address_text,landmark,map_link,ac_type,service_category,standard_duration_minutes,work_started_at,completion_note,delay_reason,delay_note,work_type,ac_count,status,priority,delivery_type,preferred_date,preferred_time,scheduled_date,scheduled_time,coordination_note,source,notes,customer_action,reschedule_reason,cancellation_reason,canceled_at,completed_at,approval_status,proof_status,approved_at,approved_by,client_signature,zamil_closure_status,zamil_close_requested_at,zamil_otp_code,zamil_otp_submitted_at,zamil_closed_at,suspension_reason,suspension_note,suspended_at,exception_status,audit_log_json,copper_meters,base_included,extras_total,service_items_json,provider_id,import_source,external_order_id,external_work_order_id,zamil_status,return_phase,return_started_at,return_deadline,return_source,created_at,updated_at,technician_id",
-    status: "not.in.(completed,canceled)",
-    technician_id: "is.null",
-    order: "updated_at.desc",
-    limit: "500",
-  });
-  return rows.filter((row) => {
-    const candidateDate = String(row.scheduled_date || row.preferred_date || row.created_at || "").slice(0, 10);
-    return candidateDate >= dateFrom && candidateDate <= dateTo;
-  });
-}
-
 const normalizeExcelTechnicianCode = normalizeExcelTechnicianCodeSingle;
 
 async function autoUnassignServiceOrders(request, env) {
@@ -7767,27 +7631,34 @@ async function autoUnassignServiceOrders(request, env) {
   const body = await readJson(request);
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 1)).slice(0, 10);
-  const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number, notes, audit_log_json, technician_id
-     FROM service_orders
-     WHERE technician_id IS NOT NULL
-       AND status NOT IN ('completed', 'canceled')
-       AND ${taskDateSql} BETWEEN ? AND ?`
-  )
-    .bind(dateFrom, dateTo)
-    .all();
+  const database = getDatabase(env);
+  const { results = [] } = await database.operations.listAssignmentCandidateRows({
+    assignmentState: "assigned",
+    dateFrom,
+    dateTo,
+    limit: 501,
+  });
+  const hasMoreCandidates = results.length > 500;
+  const orders = results.slice(0, 500);
 
-  let removedCount = 0;
-  for (const order of results || []) {
-    const latestAssignment = extractLatestAssignmentMetadata(parseJsonArray(order.audit_log_json));
+  const unassignments = [];
+  for (const order of orders) {
+    const auditLog = normalizeAuditLogEntries(parseJsonArray(order.audit_log_json));
+    const latestAssignmentEntry = [...auditLog].reverse().find(
+      (entry) => String(entry?.type || "").trim() === "assignment"
+    ) || {};
+    const latestAssignment = extractLatestAssignmentMetadata(auditLog);
     if (!isImportedAutomaticAssignmentMetadata(latestAssignment)) {
       continue;
     }
 
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...parseJsonArray(order.audit_log_json),
-      {
+    unassignments.push({
+      orderId: Number(order.id),
+      requestNumber: String(order.request_number || order.id),
+      expectedTechnicianId: Number(order.technician_id),
+      expectedLatestAssignmentEntry: latestAssignmentEntry,
+      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
+      auditEntry: {
         type: "assignment",
         actor: actor.role === "admin" ? "admin" : "operations_manager",
         source: "manual",
@@ -7797,29 +7668,28 @@ async function autoUnassignServiceOrders(request, env) {
         message: "تم إلغاء الإسناد التلقائي يدويًا من مدير العمليات.",
         createdAt: new Date().toISOString(),
       },
-    ]);
-
-    await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = NULL, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor,
-      action: AUDIT_ACTIONS.AUTO_UNASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(order.id),
-      targetLabel: order.request_number || String(order.id),
-      before: { technicianId: Number(order.technician_id || 0) || null },
-      after: { technicianId: null },
       metadata: { source: "auto_unassign", dateFrom, dateTo },
     });
-    removedCount += 1;
   }
 
-  return json({ removedCount, scannedCount: (results || []).length, dateFrom, dateTo }, 200, request, env);
+  const mutationResult = unassignments.length
+    ? await database.operations.applyAutoUnassignmentBatch({
+        unassignments,
+        actor,
+        requestContext: buildAssignmentRequestContext(request),
+      })
+    : { unassignments: [], skipped: [] };
+  const removedCount = Array.isArray(mutationResult?.unassignments) ? mutationResult.unassignments.length : 0;
+  const skippedMutationCount = Array.isArray(mutationResult?.skipped) ? mutationResult.skipped.length : 0;
+
+  return json({
+    removedCount,
+    skippedMutationCount,
+    scannedCount: orders.length,
+    hasMoreCandidates,
+    dateFrom,
+    dateTo,
+  }, 200, request, env);
 }
 
 async function createOperationsAnnouncement(request, env) {
@@ -9377,6 +9247,159 @@ async function deleteTechnician(request, technicianId, env) {
   return json({ message: "Technician deleted" }, 200, request, env);
 }
 
+async function updateServiceOrderAssignment({
+  request,
+  env,
+  database,
+  actor,
+  orderId,
+  requestedTechnicianId,
+  isAdmin,
+  isOperationsManager,
+  isTechnician,
+}) {
+  if (!isOperationsManager && !isTechnician) {
+    return json({ message: "Only admin, operations manager, or regional technician manager can assign technicians" }, 403, request, env);
+  }
+
+  const technicianId = requestedTechnicianId === "" || requestedTechnicianId === null
+    ? null
+    : Number(requestedTechnicianId);
+  if (technicianId !== null && (!Number.isInteger(technicianId) || technicianId <= 0)) {
+    return json({ message: "Technician not found" }, 404, request, env);
+  }
+
+  const existing = await database.serviceOrders.getById(orderId);
+  if (!existing) {
+    return json({ message: "Order not found" }, 404, request, env);
+  }
+  const previousTechnicianId = Number(existing.technician_id || 0) || null;
+  const previousTechnician = previousTechnicianId
+    ? await database.serviceOrders.getTechnicianById(previousTechnicianId)
+    : null;
+  const actingRegionalManager = isTechnician
+    ? await readTechnicianByUserId(env, Number(actor.sub))
+    : null;
+
+  if (isTechnician) {
+    if (!actingRegionalManager) {
+      return json({ message: "Regional technician profile not found" }, 404, request, env);
+    }
+    if (String(actingRegionalManager.team_role || "manager") !== "manager" || actingRegionalManager.manager_technician_id) {
+      return json({ message: "Only regional technician managers can delegate orders" }, 403, request, env);
+    }
+    const isAssignedToManager = Number(previousTechnician?.id || 0) === Number(actingRegionalManager.id);
+    const isAssignedToOwnedMember =
+      String(previousTechnician?.team_role || "") === "member"
+      && Number(previousTechnician?.manager_technician_id || 0) === Number(actingRegionalManager.id);
+    if (!isAssignedToManager && !isAssignedToOwnedMember) {
+      return json({ message: "This order is outside your regional team scope" }, 403, request, env);
+    }
+    if (technicianId === null) {
+      return json({ message: "Regional technician managers cannot unassign orders completely" }, 403, request, env);
+    }
+  }
+
+  const technician = technicianId === null
+    ? null
+    : await database.serviceOrders.getTechnicianById(technicianId);
+  if (technicianId !== null && !technician) {
+    return json({ message: "Technician not found" }, 404, request, env);
+  }
+
+  if (isTechnician && technician) {
+    const isSelf = Number(technician.id) === Number(actingRegionalManager.id);
+    const isOwnedMember = String(technician.team_role || "") === "member"
+      && Number(technician.manager_technician_id || 0) === Number(actingRegionalManager.id);
+    if (!isSelf && !isOwnedMember) {
+      return json({ message: "You can only delegate within your regional team" }, 403, request, env);
+    }
+  } else if (
+    isOperationsManager
+    && technician
+    && (String(technician.team_role || "manager") !== "manager" || technician.manager_technician_id)
+  ) {
+    return json({ message: "Operations can assign orders only to regional technician managers" }, 409, request, env);
+  }
+
+  const requestNumber = String(existing.request_number || orderId);
+  const auditEntry = {
+    type: "assignment",
+    actor: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
+    source: "manual",
+    autoAssigned: false,
+    technicianId: technician ? Number(technician.id) : null,
+    technicianName: technician ? String(technician.name || "").trim() : "",
+    requestNumber,
+    message: technician
+      ? isTechnician
+        ? Number(technician.id) === Number(actingRegionalManager.id)
+          ? `أبقى مدير الفنيين ${String(technician.name || "").trim() || "الطلب"} عنده لتنفيذه بنفسه.`
+          : `قام مدير الفنيين بإسناد الطلب إلى ${String(technician.name || "").trim() || "الفني"}.`
+        : `تم إسناد الطلب إلى مدير الفنيين ${String(technician.name || "").trim() || ""} من مدير العمليات.`
+      : "تم إلغاء إسناد الفني يدويًا من مدير العمليات.",
+    createdAt: new Date().toISOString(),
+  };
+
+  const notifications = [];
+  if (technician && previousTechnicianId !== Number(technician.id) && Number(technician.user_id || 0) > 0) {
+    notifications.push({
+      userId: Number(technician.user_id),
+      title: "تم إسناد الطلب لك",
+      body: await buildTechnicianTaskNotificationBody(
+        env,
+        technician.id,
+        `تم إسناد الطلب رقم ${requestNumber} لك.`
+      ),
+      kind: "assignment",
+      targetRole: "technician",
+    });
+  }
+  if (
+    previousTechnician
+    && previousTechnicianId !== Number(technician?.id || 0)
+    && Number(previousTechnician.user_id || 0) > 0
+  ) {
+    notifications.push({
+      userId: Number(previousTechnician.user_id),
+      title: "تم نقل الطلب من قائمتك",
+      body: await buildTechnicianTaskNotificationBody(
+        env,
+        previousTechnician.id,
+        `تم سحب الطلب رقم ${requestNumber} من قائمة مهامك.`
+      ),
+      kind: "assignment",
+      targetRole: "technician",
+    });
+  }
+
+  const requestContext = buildAssignmentRequestContext(request);
+  const result = await database.operations.applyManualOrderAssignment({
+    orderId,
+    expectedTechnicianId: previousTechnicianId,
+    technicianId: technician ? Number(technician.id) : null,
+    auditEntry,
+    actor: {
+      ...actor,
+      id: Number(actor.id || actor.sub || 0) || null,
+      role: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
+    },
+    requestContext,
+    notifications,
+  });
+
+  if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
+  if (result?.outcome === "technician_not_found") return json({ message: "Technician not found" }, 404, request, env);
+  if (result?.outcome === "inactive") return json({ message: "Completed or canceled orders cannot be reassigned" }, 409, request, env);
+  if (result?.outcome !== "updated") {
+    return json({ message: "Order assignment changed concurrently; refresh and retry" }, 409, request, env);
+  }
+
+  await enqueueAssignmentPushNotifications(env, result.notifications || [], requestContext);
+  const areaClusters = await readInternalAreaClusters(env);
+  return json({ order: mapServiceOrderRow(result.order, areaClusters, []) }, 200, request, env);
+}
+
 async function updateServiceOrder(request, id, env) {
   const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "technician"]);
   if (!actor) {
@@ -9406,42 +9429,24 @@ async function updateServiceOrder(request, id, env) {
       return json({ message: error?.message || "Unable to update complaint" }, 500, request, env);
     }
   }
-  if (
-    database.provider !== "d1"
-    && typeof database.operations.assignOrder === "function"
-    && touchedKeys.length === 1
-    && touchedKeys[0] === "technicianId"
-    && !isTechnician
-  ) {
-    if (!isOperationsManager) {
-      return json({ message: "Only admin or operations manager can assign technicians" }, 403, request, env);
-    }
-    const technicianId = body.technicianId === "" || body.technicianId === null
-      ? null
-      : String(body.technicianId).trim();
-    if (technicianId) {
-      const targetManager = await env.DB.prepare(
-        "SELECT id FROM technicians WHERE id = ? AND team_role = 'manager' AND manager_technician_id IS NULL"
-      ).bind(Number(technicianId)).first();
-      if (!targetManager) return json({ message: "Orders must first be assigned to a regional technician manager" }, 409, request, env);
-    }
-    try {
-      const updated = await database.operations.assignOrder(id, technicianId, {
-        id: actor.sub,
-        role: isAdmin ? "admin" : "operations_manager",
-      });
-      if (!updated) return json({ message: "Order not found" }, 404, request, env);
-      const areaClusters = await readInternalAreaClusters(env);
-      return json({ order: mapServiceOrderRow(updated, areaClusters, []) }, 200, request, env);
-    } catch (error) {
-      const message = error?.message || "Unable to assign technician";
-      return json({ message }, /Technician not found/i.test(message) ? 404 : 500, request, env);
-    }
-  }
-
   const orderId = Number(id);
   if (!Number.isInteger(orderId) || orderId <= 0) {
     return json({ message: "Invalid order id" }, 400, request, env);
+  }
+
+  const assignmentOnlyUpdate = touchedKeys.length === 1 && touchedKeys[0] === "technicianId";
+  if (assignmentOnlyUpdate) {
+    return updateServiceOrderAssignment({
+      request,
+      env,
+      database,
+      actor,
+      orderId,
+      requestedTechnicianId: body.technicianId,
+      isAdmin,
+      isOperationsManager,
+      isTechnician,
+    });
   }
 
   const existing = await env.DB.prepare(
@@ -9470,169 +9475,6 @@ async function updateServiceOrder(request, id, env) {
 
   const technicianAllowedKeys = ["clientSignature"];
   const technicianTouchedKeys = touchedKeys;
-  const assignmentOnlyUpdate = touchedKeys.length === 1 && touchedKeys[0] === "technicianId";
-
-  if (assignmentOnlyUpdate) {
-    if (!isOperationsManager && !isTechnician) {
-      return json({ message: "Only admin, operations manager, or regional technician manager can assign technicians" }, 403, request, env);
-    }
-
-    const technicianId =
-      body.technicianId === "" || body.technicianId === null ? null : Number(body.technicianId);
-    if (technicianId !== null && (!Number.isInteger(technicianId) || technicianId <= 0)) {
-      return json({ message: "Technician not found" }, 404, request, env);
-    }
-
-    const actingRegionalManager = isTechnician
-      ? await env.DB.prepare("SELECT id, user_id, name, zone, coverage_json, manager_technician_id, team_role FROM technicians WHERE user_id = ?")
-          .bind(Number(actor.sub))
-          .first()
-      : null;
-
-    if (isTechnician) {
-      if (!actingRegionalManager) {
-        return json({ message: "Regional technician profile not found" }, 404, request, env);
-      }
-
-      if (String(actingRegionalManager.team_role || "manager") !== "manager" || actingRegionalManager.manager_technician_id) {
-        return json({ message: "Only regional technician managers can delegate orders" }, 403, request, env);
-      }
-      const assignedTechnician = existing.technician_id
-        ? await env.DB.prepare("SELECT id, manager_technician_id, team_role FROM technicians WHERE id = ?")
-            .bind(Number(existing.technician_id))
-            .first()
-        : null;
-      const isAssignedToManager = Number(assignedTechnician?.id || 0) === Number(actingRegionalManager.id);
-      const isAssignedToOwnedMember =
-        String(assignedTechnician?.team_role || "") === "member" &&
-        Number(assignedTechnician?.manager_technician_id || 0) === Number(actingRegionalManager.id);
-      if (!isAssignedToManager && !isAssignedToOwnedMember) {
-        return json({ message: "This order is outside your regional team scope" }, 403, request, env);
-      }
-
-      if (technicianId === null) {
-        return json({ message: "Regional technician managers cannot unassign orders completely" }, 403, request, env);
-      }
-    }
-
-    const technician =
-      technicianId === null
-        ? null
-        : await env.DB.prepare(
-            "SELECT id, user_id, name, zone, manager_technician_id, team_role FROM technicians WHERE id = ?"
-          ).bind(technicianId).first();
-    if (technicianId !== null && !technician) {
-      return json({ message: "Technician not found" }, 404, request, env);
-    }
-
-    if (isTechnician && technician) {
-      const isSelf = Number(technician.id) === Number(actingRegionalManager.id);
-      const isOwnedMember = String(technician.team_role || "") === "member"
-        && Number(technician.manager_technician_id || 0) === Number(actingRegionalManager.id);
-      if (!isSelf && !isOwnedMember) {
-        return json({ message: "You can only delegate within your regional team" }, 403, request, env);
-      }
-    } else if (isOperationsManager && technician && (String(technician.team_role || "manager") !== "manager" || technician.manager_technician_id)) {
-      return json({ message: "Operations can assign orders only to regional technician managers" }, 409, request, env);
-    }
-
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...normalizeAuditLogEntries(parseJsonArray(existing.audit_log_json)),
-      {
-        type: "assignment",
-        actor: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
-        source: "manual",
-        autoAssigned: false,
-        technicianId: technician ? Number(technician.id || 0) : null,
-        technicianName: technician ? String(technician.name || "").trim() : "",
-        message: technician
-          ? isTechnician
-            ? Number(technician.id) === Number(actingRegionalManager.id)
-              ? `أبقى مدير الفنيين ${String(technician.name || "").trim() || "الطلب"} عنده لتنفيذه بنفسه.`
-              : `قام مدير الفنيين بإسناد الطلب إلى ${String(technician.name || "").trim() || "الفني"}.`
-            : `تم إسناد الطلب إلى مدير الفنيين ${String(technician.name || "").trim() || ""} من مدير العمليات.`
-          : "تم إلغاء إسناد الفني يدويًا من مدير العمليات.",
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(technician ? technician.id : null, JSON.stringify(nextAuditLog), orderId)
-      .run();
-
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.TECHNICIAN_ASSIGNMENT,
-      actor,
-      action: technician ? AUDIT_ACTIONS.ASSIGNED_TECHNICIAN : AUDIT_ACTIONS.UNASSIGNED_TECHNICIAN,
-      targetType: "service_order",
-      targetId: String(orderId),
-      targetLabel: existing.request_number || String(orderId),
-      before: {
-        technicianId: previousTechnician ? Number(previousTechnician.id || 0) : null,
-        technicianName: previousTechnician ? String(previousTechnician.name || "").trim() : "",
-      },
-      after: {
-        technicianId: technician ? Number(technician.id || 0) : null,
-        technicianName: technician ? String(technician.name || "").trim() : "",
-      },
-      metadata: { source: "manual" },
-    });
-
-    const assignmentNotificationJobs = [];
-    if (technician && Number(existing.technician_id || 0) !== technician.id) {
-      assignmentNotificationJobs.push(
-        (async () => createNotification(
-          env,
-          technician.user_id,
-          "تم إسناد الطلب لك",
-          await buildTechnicianTaskNotificationBody(
-            env,
-            technician.id,
-            `تم إسناد الطلب رقم ${existing.request_number || orderId} لك.`
-          ),
-          "assignment",
-          orderId,
-          "technician"
-        ))()
-      );
-    }
-
-    if (previousTechnician && Number(previousTechnician.id || 0) !== Number(technician?.id || 0)) {
-      assignmentNotificationJobs.push(
-        (async () => createNotification(
-          env,
-          previousTechnician.user_id,
-          "تم نقل الطلب من قائمتك",
-          await buildTechnicianTaskNotificationBody(
-            env,
-            previousTechnician.id,
-            `تم سحب الطلب رقم ${existing.request_number || orderId} من قائمة مهامك.`
-          ),
-          "assignment",
-          orderId,
-          "technician"
-        ))()
-      );
-    }
-
-    const assignmentNotificationResults = await Promise.allSettled(assignmentNotificationJobs);
-    assignmentNotificationResults.forEach((result, index) => {
-      if (result.status === "rejected") {
-        console.warn("Assignment notification failed", {
-          orderId,
-          notificationIndex: index,
-          message: result.reason?.message || String(result.reason),
-        });
-      }
-    });
-
-    const order = await readServiceOrderById(env, orderId);
-    return json({ order }, 200, request, env);
-  }
 
   if (isTechnician) {
     if (technicianTouchedKeys.some((key) => !technicianAllowedKeys.includes(key))) {
