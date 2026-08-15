@@ -58,6 +58,191 @@ export function createD1DatabaseAdapter(env = {}) {
 
   return {
     provider: "d1",
+    imports: {
+      getJobById: (jobId) => first("SELECT * FROM import_jobs WHERE id = ?", [String(jobId || "")]),
+      getLatestActiveZamilJob: () => first(
+        `SELECT * FROM import_jobs
+         WHERE file_name LIKE 'zamil-source-sync-%' AND status IN ('pending', 'processing')
+         ORDER BY created_at DESC LIMIT 1`
+      ),
+      getPreviewById: (previewId) => first(
+        "SELECT id, file_name, orders_json, created_by_user_id, created_by_role FROM import_previews WHERE id = ?",
+        [String(previewId || "")]
+      ),
+      getChunkProgress: (jobId) => first(
+        `SELECT
+           COUNT(*) AS total_chunks,
+           SUM(CASE WHEN processed_at IS NOT NULL THEN 1 ELSE 0 END) AS processed_chunks,
+           SUM(CASE WHEN processed_at IS NULL THEN 1 ELSE 0 END) AS pending_chunks,
+           SUM(CASE WHEN processed_at IS NULL AND processing_at IS NOT NULL THEN 1 ELSE 0 END) AS claimed_chunks,
+           MAX(COALESCE(attempt_count, 0)) AS max_attempts,
+           MIN(CASE WHEN processed_at IS NULL THEN chunk_index ELSE NULL END) AS next_pending_chunk,
+           MAX(CASE WHEN processed_at IS NULL THEN last_error ELSE NULL END) AS last_error
+         FROM import_job_chunks WHERE job_id = ?`,
+        [String(jobId || "")]
+      ),
+      createPreview: ({ id, fileName, orders, createdByUserId, createdByRole } = {}) =>
+        db.prepare(
+          `INSERT INTO import_previews (
+             id, file_name, orders_json, created_by_user_id, created_by_role, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+        ).bind(
+          String(id || ""),
+          String(fileName || "Excel"),
+          JSON.stringify(Array.isArray(orders) ? orders : []),
+          Number(createdByUserId || 0) || null,
+          String(createdByRole || "")
+        ).run(),
+      createJob: async ({ job = {}, chunks = [], previewId = "" } = {}) => {
+        const statements = [
+          db.prepare(
+            `INSERT INTO import_jobs (
+               id, file_name, status, orders_json, total_rows, processed_rows,
+               imported_count, created_count, updated_count, archived_count, restored_count, unchanged_count, skipped_count,
+               skipped_orders_json, last_error, created_by_user_id, created_by_role, created_at, updated_at
+             ) VALUES (?, ?, 'pending', ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, '[]', '', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+          ).bind(
+            String(job.id || ""),
+            String(job.file_name || "Excel"),
+            "[]",
+            Number(job.total_rows || 0),
+            Number(job.created_by_user_id || 0) || null,
+            String(job.created_by_role || "")
+          ),
+          ...chunks.map((chunk) => db.prepare(
+            `INSERT INTO import_job_chunks (
+               job_id, chunk_index, row_count, orders_json, created_at
+             ) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`
+          ).bind(
+            String(chunk.job_id || ""),
+            Number(chunk.chunk_index || 0),
+            Number(chunk.row_count || 0),
+            JSON.stringify(Array.isArray(chunk.orders_json) ? chunk.orders_json : [])
+          )),
+        ];
+        if (previewId) {
+          statements.push(db.prepare("DELETE FROM import_previews WHERE id = ?").bind(String(previewId)));
+        }
+        await db.batch(statements);
+        return first("SELECT * FROM import_jobs WHERE id = ?", [String(job.id || "")]);
+      },
+      claimChunk: async ({ jobId, staleBefore, claimToken } = {}) => {
+        const normalizedJobId = String(jobId || "");
+        const job = await first("SELECT * FROM import_jobs WHERE id = ?", [normalizedJobId]);
+        if (!job) return { outcome: "not_found" };
+        if (["completed", "failed"].includes(String(job.status || ""))) {
+          return { outcome: "terminal", job };
+        }
+        const candidate = await first(
+          `SELECT chunk_index FROM import_job_chunks
+           WHERE job_id = ? AND processed_at IS NULL
+             AND (processing_at IS NULL OR processing_at < ?)
+           ORDER BY chunk_index LIMIT 1`,
+          [normalizedJobId, staleBefore]
+        );
+        if (!candidate) {
+          const pending = await first(
+            "SELECT chunk_index FROM import_job_chunks WHERE job_id = ? AND processed_at IS NULL LIMIT 1",
+            [normalizedJobId]
+          );
+          if (pending) return { outcome: "busy", job };
+          await db.prepare(
+            "UPDATE import_jobs SET status = 'completed', completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+          ).bind(normalizedJobId).run();
+          return { outcome: "completed", job: await first("SELECT * FROM import_jobs WHERE id = ?", [normalizedJobId]) };
+        }
+        await db.prepare(
+          `UPDATE import_job_chunks
+           SET processing_at = ?, attempt_count = attempt_count + 1, last_error = ''
+           WHERE job_id = ? AND chunk_index = ? AND processed_at IS NULL
+             AND (processing_at IS NULL OR processing_at < ?)`
+        ).bind(claimToken, normalizedJobId, Number(candidate.chunk_index), staleBefore).run();
+        const chunk = await first(
+          `SELECT chunk_index, row_count, orders_json, attempt_count, processing_at
+           FROM import_job_chunks WHERE job_id = ? AND chunk_index = ? AND processing_at = ?`,
+          [normalizedJobId, Number(candidate.chunk_index), claimToken]
+        );
+        if (!chunk) return { outcome: "busy", job };
+        await db.prepare(
+          "UPDATE import_jobs SET status = 'processing', started_at = COALESCE(started_at, CURRENT_TIMESTAMP), last_error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+        ).bind(normalizedJobId).run();
+        return {
+          outcome: "claimed",
+          chunk,
+          job: await first("SELECT * FROM import_jobs WHERE id = ?", [normalizedJobId]),
+        };
+      },
+      completeChunk: async ({ jobId, chunkIndex, claimToken, processedCount, remainingOrders, report = {} } = {}) => {
+        const normalizedJobId = String(jobId || "");
+        const normalizedIndex = Number(chunkIndex || 0);
+        const claimed = await first(
+          `SELECT chunk_index FROM import_job_chunks
+           WHERE job_id = ? AND chunk_index = ? AND processed_at IS NULL AND processing_at = ?`,
+          [normalizedJobId, normalizedIndex, claimToken]
+        );
+        if (!claimed) return { outcome: "claim_lost" };
+        const remaining = Array.isArray(remainingOrders) ? remainingOrders : [];
+        const skippedOrders = Array.isArray(report.skippedOrders) ? report.skippedOrders : [];
+        const chunkStatement = remaining.length
+          ? db.prepare(
+            "UPDATE import_job_chunks SET orders_json = ?, row_count = ?, processing_at = NULL, last_error = '' WHERE job_id = ? AND chunk_index = ? AND processing_at = ?"
+          ).bind(JSON.stringify(remaining), remaining.length, normalizedJobId, normalizedIndex, claimToken)
+          : db.prepare(
+            "UPDATE import_job_chunks SET orders_json = '[]', row_count = 0, processed_at = CURRENT_TIMESTAMP, processing_at = NULL, last_error = '' WHERE job_id = ? AND chunk_index = ? AND processing_at = ?"
+          ).bind(normalizedJobId, normalizedIndex, claimToken);
+        const jobStatement = db.prepare(
+          `UPDATE import_jobs SET
+             processed_rows = MIN(total_rows, processed_rows + ?),
+             imported_count = imported_count + ?, created_count = created_count + ?, updated_count = updated_count + ?,
+             archived_count = archived_count + ?, restored_count = restored_count + ?, unchanged_count = unchanged_count + ?,
+             skipped_count = skipped_count + ?,
+             skipped_orders_json = (SELECT json_group_array(value) FROM (
+               SELECT value FROM json_each(COALESCE(skipped_orders_json, '[]'))
+               UNION ALL SELECT value FROM json_each(?)
+             )),
+             status = CASE WHEN NOT EXISTS (
+               SELECT 1 FROM import_job_chunks WHERE job_id = ? AND processed_at IS NULL
+             ) THEN 'completed' ELSE 'processing' END,
+             completed_at = CASE WHEN NOT EXISTS (
+               SELECT 1 FROM import_job_chunks WHERE job_id = ? AND processed_at IS NULL
+             ) THEN COALESCE(completed_at, CURRENT_TIMESTAMP) ELSE completed_at END,
+             last_error = '', updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`
+        ).bind(
+          Number(processedCount || 0), Number(report.importedCount || 0), Number(report.createdCount || 0),
+          Number(report.updatedCount || 0), Number(report.archivedCount || 0), Number(report.restoredCount || 0),
+          Number(report.unchangedCount || 0), Number(report.skippedCount || 0), JSON.stringify(skippedOrders),
+          normalizedJobId, normalizedJobId, normalizedJobId
+        );
+        await db.batch([chunkStatement, jobStatement]);
+        return { outcome: "completed", job: await first("SELECT * FROM import_jobs WHERE id = ?", [normalizedJobId]) };
+      },
+      failChunk: async ({ jobId, chunkIndex, claimToken, error, maxAttempts } = {}) => {
+        const normalizedJobId = String(jobId || "");
+        const chunk = await first(
+          `SELECT attempt_count FROM import_job_chunks
+           WHERE job_id = ? AND chunk_index = ? AND processed_at IS NULL AND processing_at = ?`,
+          [normalizedJobId, Number(chunkIndex || 0), claimToken]
+        );
+        if (!chunk) return { outcome: "claim_lost" };
+        const attempts = Number(chunk.attempt_count || 1);
+        const exhausted = attempts >= Math.max(1, Number(maxAttempts || 3));
+        const message = String(error || "Import job failed").slice(0, 1000);
+        await db.batch([
+          db.prepare(
+            "UPDATE import_job_chunks SET processing_at = NULL, last_error = ? WHERE job_id = ? AND chunk_index = ? AND processing_at = ?"
+          ).bind(message, normalizedJobId, Number(chunkIndex || 0), claimToken),
+          db.prepare(
+            "UPDATE import_jobs SET status = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+          ).bind(exhausted ? "failed" : "processing", message, normalizedJobId),
+        ]);
+        return {
+          outcome: exhausted ? "failed" : "retry",
+          attempts,
+          job: await first("SELECT * FROM import_jobs WHERE id = ?", [normalizedJobId]),
+        };
+      },
+    },
     serviceOrders: {
       getById: (id) => first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]),
       updateById: updateServiceOrderRow,

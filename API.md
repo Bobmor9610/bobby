@@ -114,6 +114,7 @@ The internal automation endpoint is `POST /api/internal/operations/orders/auto-a
 
 Imports are size- and row-bounded. Background jobs may be retried, so clients should use returned job identifiers instead of assuming a single request completes the import.
 In Supabase environments, each processing request atomically claims one available chunk. Completion and failure must present the exact database claim token; job counters are incremented transactionally. A second Queue worker therefore receives a busy/no-progress result instead of processing the same active chunk.
+Preview persistence, job reads, chunk progress, and job creation use the named `imports` database boundary. Creating a job, all of its chunks, and consuming an optional preview token is one database transaction; clients cannot observe a partially created import job.
 
 ## Technicians
 

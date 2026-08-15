@@ -64,6 +64,36 @@ describe("Supabase adapter", () => {
     assert.equal(failure.outcome, "retry");
   });
 
+  it("creates an import job and its chunks through one transactional RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init, payload: JSON.parse(init.body || "{}") });
+      return new Response(JSON.stringify({ id: "job-atomic", status: "pending", total_rows: 2 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const job = { id: "job-atomic", file_name: "orders.xlsx", total_rows: 2 };
+    const chunks = [{ job_id: "job-atomic", chunk_index: 0, row_count: 2, orders_json: [{ id: 1 }, { id: 2 }] }];
+
+    const created = await adapter.imports.createJob({ job, chunks, previewId: "preview-1" });
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/create_import_job");
+    assert.equal(requests[0].init.method, "POST");
+    assert.deepEqual(requests[0].payload, {
+      p_job: job,
+      p_chunks: chunks,
+      p_preview_id: "preview-1",
+    });
+    assert.equal(created.id, "job-atomic");
+  });
+
   it("updates service orders through scoped PostgREST fields without SQL compatibility", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

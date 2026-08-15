@@ -52,13 +52,14 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
+- `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
-- `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped legacy import, provider-integration, and desktop-control paths. `ordersService` is no longer a consumer. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
+- `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 
 Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
 
-Managed account and technician lifecycle routes are not consumers of `execute_compat`. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
+Managed account, technician, and Excel import lifecycle routes are not consumers of `execute_compat`. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 
 ## Access Model
 

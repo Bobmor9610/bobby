@@ -51,6 +51,7 @@ const accounts = [
 const authCookieNames = new Set(['tarkeeb_session', 'tarkeeb_refresh']);
 const supabaseUrl = String(process.env.STAGING_SUPABASE_URL || '').replace(/\/+$/, '');
 const supabasePublishableKey = String(process.env.SUPABASE_STAGING_PUBLISHABLE_KEY || '');
+const supabaseSecretKey = String(process.env.SUPABASE_STAGING_SECRET_KEY || '');
 
 async function pageApi(page, path, { method = 'GET', data } = {}) {
   return page.evaluate(async ({ nextPath, nextMethod, nextData }) => {
@@ -69,6 +70,30 @@ async function directPasswordLogin(request, email, password) {
     headers: { apikey: supabasePublishableKey },
     data: { email, password },
   });
+}
+
+async function cleanupImportJobsByFileName(request, fileName) {
+  const headers = {
+    apikey: supabaseSecretKey,
+    Authorization: `Bearer ${supabaseSecretKey}`,
+  };
+  const filter = `eq.${fileName}`;
+  const jobsResponse = await request.get(`${supabaseUrl}/rest/v1/import_jobs`, {
+    headers,
+    params: { select: 'id', file_name: filter },
+  });
+  if (!jobsResponse.ok()) return;
+  const jobs = await jobsResponse.json();
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    await request.delete(`${supabaseUrl}/rest/v1/import_job_chunks`, {
+      headers,
+      params: { job_id: `eq.${String(job.id)}` },
+    });
+    await request.delete(`${supabaseUrl}/rest/v1/import_jobs`, {
+      headers,
+      params: { id: `eq.${String(job.id)}` },
+    });
+  }
 }
 
 async function signIn(page, account) {
@@ -396,5 +421,52 @@ test.describe('Staging authenticated journey', () => {
     }
     expect(rejectedRefresh.status()).toBe(401);
     expect(rejectedRefresh.headers()['x-auth-invalidated']).toBe('true');
+  });
+
+  test('creates and reads an atomic import job without leaving Staging data', async ({ page, request }) => {
+    const account = accounts[0];
+    test.skip(!account.email || !account.password, 'Set a Staging-only password for the admin E2E account.');
+    test.skip(!supabaseUrl || !supabaseSecretKey, 'Supabase Staging backend configuration is required.');
+
+    const fileName = `e2e-atomic-import-${Date.now()}.xlsx`;
+    await signIn(page, account);
+    try {
+      const created = await pageApi(page, '/api/operations/orders/import-jobs', {
+        method: 'POST',
+        data: {
+          fileName,
+          chunkSize: 10,
+          processMode: 'manual',
+          sourceChannel: 'e2e_staging',
+          importSource: 'e2e_staging',
+          providerId: 'e2e_staging',
+          orders: [{
+            requestNumber: `E2E-IMPORT-${Date.now()}`,
+            status: 'pending',
+            importStatus: 'pending',
+          }],
+        },
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect(created.body.job).toMatchObject({ fileName, status: 'pending', totalRows: 1 });
+      const jobId = String(created.body.job?.id || '');
+      expect(jobId.length).toBeGreaterThan(10);
+
+      const readBack = await pageApi(page, `/api/operations/orders/import-jobs/${jobId}`);
+      expect(readBack.status, JSON.stringify(readBack.body)).toBe(200);
+      expect(readBack.body.job).toMatchObject({ id: jobId, fileName, status: 'pending', totalRows: 1 });
+
+      const chunksResponse = await request.get(`${supabaseUrl}/rest/v1/import_job_chunks`, {
+        headers: {
+          apikey: supabaseSecretKey,
+          Authorization: `Bearer ${supabaseSecretKey}`,
+        },
+        params: { select: 'job_id,chunk_index,row_count', job_id: `eq.${jobId}` },
+      });
+      expect(chunksResponse.status()).toBe(200);
+      expect(await chunksResponse.json()).toEqual([{ job_id: jobId, chunk_index: 0, row_count: 1 }]);
+    } finally {
+      await cleanupImportJobsByFileName(request, fileName);
+    }
   });
 });

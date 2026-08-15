@@ -1139,6 +1139,63 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
     imports: {
+      getJobById: (jobId) => first("import_jobs", {
+        select: "*",
+        id: `eq.${String(jobId || "")}`,
+      }),
+      getLatestActiveZamilJob: () => first("import_jobs", {
+        select: "*",
+        file_name: "like.zamil-source-sync-*",
+        status: "in.(pending,processing)",
+        order: "created_at.desc",
+      }),
+      getPreviewById: (previewId) => first("import_previews", {
+        select: "id,file_name,orders_json,created_by_user_id,created_by_role",
+        id: `eq.${String(previewId || "")}`,
+      }),
+      getChunkProgress: async (jobId) => {
+        const rows = await fetchAll("import_job_chunks", {
+          select: "chunk_index,processed_at,processing_at,attempt_count,last_error",
+          job_id: `eq.${String(jobId || "")}`,
+          order: "chunk_index.asc",
+          limit: "1000",
+        }, 1000);
+        const pending = rows.filter((row) => !row.processed_at);
+        return {
+          total_chunks: rows.length,
+          processed_chunks: rows.length - pending.length,
+          pending_chunks: pending.length,
+          claimed_chunks: pending.filter((row) => row.processing_at).length,
+          max_attempts: rows.reduce((max, row) => Math.max(max, Number(row.attempt_count || 0)), 0),
+          next_pending_chunk: pending.length ? Number(pending[0].chunk_index) : null,
+          last_error: pending.map((row) => String(row.last_error || "")).find(Boolean) || "",
+        };
+      },
+      createPreview: ({ id, fileName, orders, createdByUserId, createdByRole, now } = {}) =>
+        request("import_previews", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: {
+            id: String(id || ""),
+            file_name: String(fileName || "Excel"),
+            orders_json: Array.isArray(orders) ? orders : [],
+            created_by_user_id: Number(createdByUserId || 0) || null,
+            created_by_role: String(createdByRole || ""),
+            created_at: now,
+            updated_at: now,
+          },
+        }),
+      createJob: async ({ job, chunks, previewId } = {}) => {
+        const { body } = await request("rpc/create_import_job", {
+          method: "POST",
+          body: {
+            p_job: job && typeof job === "object" ? job : {},
+            p_chunks: Array.isArray(chunks) ? chunks : [],
+            p_preview_id: String(previewId || "") || null,
+          },
+        });
+        return body || null;
+      },
       claimChunk: async ({ jobId, staleBefore, claimToken } = {}) => {
         const { body } = await request("rpc/claim_import_job_chunk", {
           method: "POST",
