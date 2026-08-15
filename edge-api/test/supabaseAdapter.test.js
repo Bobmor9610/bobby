@@ -9,6 +9,44 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("updates service orders through scoped PostgREST fields without SQL compatibility", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      if (init.method === "PATCH") {
+        return new Response(JSON.stringify([{ id: 12 }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify([{ id: 12, status: "completed", technician_id: null }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const updated = await adapter.serviceOrders.updateById(12, {
+      status: "completed",
+      audit_log_json: JSON.stringify([{ type: "status" }]),
+    }, { onlyIfUnassigned: true });
+
+    assert.equal(requests[0].url.pathname, "/rest/v1/service_orders");
+    assert.equal(requests[0].url.searchParams.get("id"), "eq.12");
+    assert.equal(requests[0].url.searchParams.get("technician_id"), "is.null");
+    assert.equal(requests[0].init.method, "PATCH");
+    assert.deepEqual(JSON.parse(requests[0].init.body).audit_log_json, [{ type: "status" }]);
+    assert.equal(requests.some((request) => request.url.pathname.includes("execute_compat")), false);
+    assert.equal(updated.id, 12);
+  });
+
   it("applies an automatic assignment batch in one RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

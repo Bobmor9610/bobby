@@ -59,6 +59,29 @@ export function createServiceOrdersService(deps = {}) {
     requestProvider = requestZamilWithEnv,
   } = deps;
 
+  function serviceOrderStore(env) {
+    const store = getDatabase(env).serviceOrders;
+    if (!store) throw new Error("Service-order database operations are unavailable.");
+    return store;
+  }
+
+  async function listServiceOrderRowsWithAdapter(env, options = {}) {
+    const db = getDatabase(env);
+    if (typeof db.operations.listServiceOrderRowsForApi === "function") {
+      return db.operations.listServiceOrderRowsForApi(options);
+    }
+    if (db.provider !== "d1" || typeof db.operations.listServiceOrderRowsForD1 !== "function") {
+      throw new Error("Service-order list operation is unavailable.");
+    }
+    const where = await buildServiceOrdersWhereClause(env, options.user || {}, options.filters || {});
+    const cursorWhere = buildOrdersCursorWhereClause(options.cursor || null, options.sort || {});
+    return db.operations.listServiceOrderRowsForD1({
+      ...options,
+      where,
+      queryWhere: combineWhereClauses(where, cursorWhere),
+    });
+  }
+
   async function listServiceOrders(request, url, env) {
     const user = await requireRoles(request, env, [
       "admin",
@@ -78,13 +101,14 @@ export function createServiceOrdersService(deps = {}) {
     const includeTotal = String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
 
     const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
-      const { results, total, hasMore } = await db.operations.listServiceOrderRowsForApi({
+    if (typeof db.operations.listServiceOrderRowsForApi === "function") {
+      const { results, total, hasMore } = await listServiceOrderRowsWithAdapter(env, {
         filters,
         sort,
         pagination,
         includeTotal,
         user,
+        cursor,
       });
       const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
       const areaClusters = await readInternalAreaClusters(env);
@@ -127,41 +151,15 @@ export function createServiceOrdersService(deps = {}) {
     const cursorWhere = buildOrdersCursorWhereClause(cursor, sort);
     const queryWhere = combineWhereClauses(where, cursorWhere);
 
-    const countRow = includeTotal
-      ? await env.DB.prepare(`SELECT COUNT(*) AS total FROM service_orders o ${where.sql}`)
-          .bind(...where.bindings)
-          .first()
-      : null;
-    const total = includeTotal ? Number(countRow?.total || 0) : null;
-    const rowsLimit = includeTotal ? pagination.pageSize : pagination.pageSize + 1;
-
-    const rowsStatement = env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category,
-        o.standard_duration_minutes, o.work_started_at, o.completion_note, o.delay_reason, o.delay_note,
-        o.work_type, o.ac_count, o.status, o.priority, o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time,
-        o.coordination_note, o.source, o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at,
-        o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note,
-        o.suspended_at, o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total,
-        o.service_items_json, o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at,
-        t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       ${queryWhere.sql}
-       ${sort.sql}
-       LIMIT ? OFFSET ?`
-    ).bind(...queryWhere.bindings, rowsLimit, cursor ? 0 : pagination.offset);
-
-    const { results } = await rowsStatement.all();
-    const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
-    const hasMore = includeTotal
-      ? pagination.offset + (results || []).length < total
-      : (results || []).length > pagination.pageSize;
+    const { results, total, hasMore } = await db.operations.listServiceOrderRowsForD1({
+      where,
+      queryWhere,
+      sort,
+      pagination,
+      includeTotal,
+      cursor,
+    });
+    const rawRows = results || [];
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
       env,
@@ -200,27 +198,7 @@ export function createServiceOrdersService(deps = {}) {
 
   async function readServiceOrderById(env, orderId) {
     const areaClusters = await readInternalAreaClusters(env);
-    const row = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category,
-        o.standard_duration_minutes, o.work_started_at, o.completion_note, o.delay_reason, o.delay_note,
-        o.work_type, o.ac_count, o.status, o.priority, o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time,
-        o.coordination_note, o.source, o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at,
-        o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note,
-        o.suspended_at, o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total,
-        o.service_items_json, o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at,
-        t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(Number(orderId))
-      .first();
+    const row = await serviceOrderStore(env).getById(Number(orderId));
 
     if (!row) {
       return null;
@@ -426,50 +404,13 @@ export function createServiceOrdersService(deps = {}) {
       );
     }
 
-    const technician = await env.DB.prepare(
-      `SELECT
-        t.id,
-        t.user_id,
-        t.name,
-        t.phone,
-        t.zone,
-        t.coverage_json,
-        t.status,
-        COALESCE(t.notes, '') AS notes,
-        COALESCE(t.excel_technician_code, '') AS excel_technician_code,
-        t.manager_technician_id,
-        t.team_role,
-        u.email
-       FROM technicians t
-       LEFT JOIN users u ON u.id = t.user_id
-       WHERE t.user_id = ?`
-    )
-      .bind(Number(user.sub))
-      .first();
+    const technician = await db.operations.getTechnicianRowForUser(Number(user.sub));
 
     if (!technician) {
       return json({ message: "Profile not found" }, 404, request, env);
     }
 
-    const { results: teamRows } = await env.DB.prepare(
-      `SELECT
-        id,
-        user_id,
-        name,
-        phone,
-        zone,
-        coverage_json,
-        status,
-        COALESCE(notes, '') AS notes,
-        COALESCE(excel_technician_code, '') AS excel_technician_code,
-        manager_technician_id,
-        team_role
-       FROM technicians
-       WHERE manager_technician_id = ? AND team_role = 'member'
-       ORDER BY name ASC`
-    )
-      .bind(Number(technician.id))
-      .all();
+    const { results: teamRows } = await db.operations.listTeamTechnicianRows(Number(technician.id));
 
     const teamTechnicians = (teamRows || []).map((row) => mapTechnician(row));
     const isRegionalLead = isTechnicianTeamManager(technician);
@@ -480,28 +421,13 @@ export function createServiceOrdersService(deps = {}) {
           : [Number(technician.id)]
       )
     );
-    const technicianPlaceholders = scopedTechnicianIds.map(() => "?").join(", ");
-
-    const statement = env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.work_type, o.ac_count, o.status, o.priority,
-        o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time, o.coordination_note, o.source,
-        o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at, o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note, o.suspended_at,
-        o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total, o.service_items_json,
-        o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at, t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.technician_id IN (${technicianPlaceholders})
-       ORDER BY o.id DESC`
-    ).bind(...scopedTechnicianIds);
-
-    const { results } = await statement.all();
+    const { results } = await listServiceOrderRowsWithAdapter(env, {
+      filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
+      sort: { by: "id", direction: "desc", sql: "ORDER BY o.id DESC" },
+      pagination,
+      includeTotal: false,
+      user: { ...user, role: "technician", technicianIds: scopedTechnicianIds },
+    });
     const mergedScopedResults = mergeOrderRowsById(
       results || [],
       await readTechnicianImportedExceptionOrderRows(env, [technician, ...teamTechnicians])
@@ -561,14 +487,7 @@ export function createServiceOrdersService(deps = {}) {
     const body = await readJson(request);
     const copperMeters = Math.max(0, Number(body.copperMeters) || 0);
     const baseIncluded = body.baseIncluded ? 1 : 0;
-    const existing = await env.DB.prepare(
-      `SELECT o.id, o.service_items_json, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const existing = await serviceOrderStore(env).getById(orderId);
 
     if (!existing) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -582,13 +501,11 @@ export function createServiceOrdersService(deps = {}) {
       calculateExtrasTotal(copperMeters, Boolean(baseIncluded)) +
       calculateServiceItemsTotal(parseStoredServiceItems(existing.service_items_json));
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET copper_meters = ?, base_included = ?, extras_total = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(copperMeters, baseIncluded, extrasTotal, orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      copper_meters: copperMeters,
+      base_included: baseIncluded,
+      extras_total: extrasTotal,
+    });
 
     const order = await readServiceOrderById(env, orderId);
     return json({ order }, 200, request, env);
@@ -601,43 +518,11 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
+    if (typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
       const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows();
       return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
     }
-
-    const { results } = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.work_type, o.ac_count, o.status, o.priority,
-        o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time, o.coordination_note, o.source,
-        o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at, o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note, o.suspended_at,
-        o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total, o.service_items_json,
-        o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at, t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE (o.technician_id IS NULL OR o.technician_id = 0)
-         AND (
-           o.status IN ('canceled', 'return_request')
-           OR COALESCE(o.return_phase, '') IN ('open', 'resolved', 'canceled')
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return request%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return requested%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return in progress%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%partially completed%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%partial%'
-           OR lower(COALESCE(o.notes, '')) LIKE '%excel status: return request%'
-           OR lower(COALESCE(o.notes, '')) LIKE '%excel status: partially completed%'
-         )
-       ORDER BY o.id DESC
-       LIMIT 500`
-    ).all();
-
-    return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
+    return [];
   }
 
   function buildTechnicianImportMatchList(technicians = []) {
@@ -715,19 +600,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const existing = await env.DB.prepare(
-      `SELECT
-        o.id,
-        o.customer_name,
-        o.notes,
-        o.technician_id,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const existing = await serviceOrderStore(env).getById(orderId);
 
     if (!existing) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -741,11 +614,7 @@ export function createServiceOrdersService(deps = {}) {
     const reason = String(body.reason || "").trim();
     const nextNotes = [existing.notes, reason].filter(Boolean).join(" | ");
 
-    await env.DB.prepare(
-      "UPDATE service_orders SET status = 'canceled', notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(nextNotes, orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, { status: "canceled", notes: nextNotes });
 
     if (user.role !== "operations_manager") {
       await notifyOperationsManagersAboutStatusChange(
@@ -882,18 +751,7 @@ export function createServiceOrdersService(deps = {}) {
     const requestedReturnPhase = String(body.returnPhase ?? body.return_phase ?? "").trim().toLowerCase();
     const requestedStatus = String(body.status || "").trim();
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.status, o.audit_log_json,
-        o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.suspension_reason, o.suspension_note, o.suspended_at, o.exception_status,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -993,21 +851,13 @@ export function createServiceOrdersService(deps = {}) {
         },
       ]);
 
-      await env.DB.prepare(
-        `UPDATE service_orders
-         SET status = ?, return_phase = ?, return_started_at = ?, return_source = ?,
-             audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`
-      )
-        .bind(
-          nextStatus,
-          requestedReturnPhase,
-          nextReturnStartedAt,
-          nextReturnSource,
-          JSON.stringify(nextAuditLog),
-          orderId
-        )
-        .run();
+      await serviceOrderStore(env).updateById(orderId, {
+        status: nextStatus,
+        return_phase: requestedReturnPhase,
+        return_started_at: nextReturnStartedAt,
+        return_source: nextReturnSource,
+        audit_log_json: nextAuditLog,
+      });
 
       if (typeof writeAuditLog === "function") {
         await writeAuditLog(env, request, {
@@ -1089,14 +939,15 @@ export function createServiceOrdersService(deps = {}) {
         : "none";
     const completedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, suspension_reason = ?, suspension_note = ?, suspended_at = ?, exception_status = ?,
-           completed_at = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(status, suspensionReason, suspensionNote, suspendedAt, exceptionStatus, completedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status,
+      suspension_reason: suspensionReason,
+      suspension_note: suspensionNote,
+      suspended_at: suspendedAt,
+      exception_status: exceptionStatus,
+      completed_at: completedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (typeof writeAuditLog === "function" && status !== String(order.status || "").trim()) {
       await writeAuditLog(env, request, {
@@ -1401,11 +1252,7 @@ export function createServiceOrdersService(deps = {}) {
     if (!Number.isInteger(numericId) || numericId <= 0) {
       return null;
     }
-    const row = await env.DB.prepare(
-      "SELECT id, user_id, name FROM technicians WHERE id = ?"
-    )
-      .bind(numericId)
-      .first();
+    const row = await serviceOrderStore(env).getTechnicianById(numericId);
     if (!row) {
       return null;
     }
@@ -1538,11 +1385,17 @@ export function createServiceOrdersService(deps = {}) {
       ...(assignment.assignmentAuditEntry ? [assignment.assignmentAuditEntry] : []),
     ]);
 
-    await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(assignment.technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
+    const assigned = await serviceOrderStore(env).updateById(
+      Number(order.id),
+      {
+        technician_id: Number(assignment.technician.id),
+        audit_log_json: nextAuditLog,
+      },
+      { onlyIfUnassigned: true }
+    );
+    if (!assigned) {
+      return { assigned: false, reason: "already_assigned" };
+    }
 
     if (typeof registerAutoAssignedOrderLoad === "function" && assignment.autoAssignmentContext) {
       registerAutoAssignedOrderLoad(assignment.autoAssignmentContext, {
@@ -1627,69 +1480,55 @@ export function createServiceOrdersService(deps = {}) {
       ...(assignment.assignmentAuditEntry ? [assignment.assignmentAuditEntry] : []),
     ]);
 
-    const result = await env.DB.prepare(
-      `INSERT INTO service_orders (
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
-        landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority,
-        delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes,
-        customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, audit_log_json, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        created_by_user_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-    )
-      .bind(
-        customerName,
-        soId,
-        phone,
-        "",
-        phone,
-        district,
-        city,
-        address,
-        address,
-        "",
-        "",
-        "split",
-        "internal_request",
-        120,
-        "Installation",
-        deviceCount,
-        status,
-        "normal",
-        "scheduled",
-        preferredDate,
-        "",
-        scheduledDate,
-        "",
-        "",
-        options.batchSource || "desktop-zamil-sync",
-        notes,
-        "none",
-        "",
-        "",
-        status === "canceled" ? now : null,
-        status === "completed" ? now : null,
-        linkedTechnicianId,
-        0,
-        false,
-        0,
-        JSON.stringify(nextServiceItems),
-        JSON.stringify(auditLog),
-        providerId,
-        importSource,
-        externalOrderId,
-        externalWorkOrderId,
-        zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(user?.sub || 0) || null
-      )
-      .run();
-
-    const createdId = Number(result?.meta?.last_row_id || 0);
+    const { id: createdId } = await serviceOrderStore(env).create({
+      customer_name: customerName,
+      request_number: soId,
+      phone,
+      secondary_phone: "",
+      whatsapp_phone: phone,
+      district,
+      city,
+      address,
+      address_text: address,
+      landmark: "",
+      map_link: "",
+      ac_type: "split",
+      service_category: "internal_request",
+      standard_duration_minutes: 120,
+      work_type: "Installation",
+      ac_count: deviceCount,
+      status,
+      priority: "normal",
+      delivery_type: "scheduled",
+      preferred_date: preferredDate,
+      preferred_time: "",
+      scheduled_date: scheduledDate,
+      scheduled_time: "",
+      coordination_note: "",
+      source: options.batchSource || "desktop-zamil-sync",
+      notes,
+      customer_action: "none",
+      reschedule_reason: "",
+      cancellation_reason: "",
+      canceled_at: status === "canceled" ? now : null,
+      completed_at: status === "completed" ? now : null,
+      technician_id: linkedTechnicianId,
+      copper_meters: 0,
+      base_included: false,
+      extras_total: 0,
+      service_items_json: nextServiceItems,
+      audit_log_json: auditLog,
+      provider_id: providerId,
+      import_source: importSource,
+      external_order_id: externalOrderId,
+      external_work_order_id: externalWorkOrderId,
+      zamil_status: zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+      created_by_user_id: Number(user?.sub || 0) || null,
+    });
     if (createdId && typeof notifyOperationsManagersAboutNewOrder === "function") {
       await notifyOperationsManagersAboutNewOrder(
         env,
@@ -1775,13 +1614,7 @@ export function createServiceOrdersService(deps = {}) {
       if (!desktopBatch || !orderId) {
         return null;
       }
-      const refreshed = await env.DB.prepare(
-        `SELECT id, request_number, city, district, notes, technician_id, audit_log_json
-         FROM service_orders
-         WHERE id = ?`
-      )
-        .bind(Number(orderId))
-        .first();
+      const refreshed = await serviceOrderStore(env).getById(Number(orderId));
       if (!refreshed) {
         return null;
       }
@@ -2341,19 +2174,11 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
 
-      const placeholders = chunk.map(() => "?").join(",");
-      const { results } = await env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text,
-          ac_count, status, preferred_date, scheduled_date, source, notes, service_items_json, audit_log_json,
-          provider_id, import_source, external_order_id, external_work_order_id, zamil_status,
-          return_phase, return_started_at, return_deadline, return_source, canceled_at, completed_at
-         FROM service_orders
-         WHERE provider_id = ? AND ${safeColumn} IN (${placeholders})
-         ORDER BY id DESC`
-      )
-        .bind(providerId, ...chunk)
-        .all();
+      const { results } = await serviceOrderStore(env).listByFieldValues({
+        field: safeColumn,
+        values: chunk,
+        providerId,
+      });
 
       rows.push(...(results || []));
     }
@@ -2369,19 +2194,10 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
 
-      const placeholders = chunk.map(() => "?").join(",");
-      const { results } = await env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text,
-          ac_count, status, preferred_date, scheduled_date, source, notes, service_items_json, audit_log_json,
-          provider_id, import_source, external_order_id, external_work_order_id, zamil_status,
-          return_phase, return_started_at, return_deadline, return_source, canceled_at, completed_at
-         FROM service_orders
-         WHERE request_number IN (${placeholders})
-         ORDER BY id DESC`
-      )
-        .bind(...chunk)
-        .all();
+      const { results } = await serviceOrderStore(env).listByFieldValues({
+        field: "request_number",
+        values: chunk,
+      });
 
       rows.push(...(results || []));
     }
@@ -2494,67 +2310,34 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           city = ?,
-           district = ?,
-           address = ?,
-           address_text = ?,
-           ac_count = ?,
-           status = ?,
-           preferred_date = ?,
-           scheduled_date = ?,
-           source = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           notes = ?,
-           service_items_json = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           completed_at = ?,
-           canceled_at = ?,
-           audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        item.customerName,
-        item.phone,
-        item.phone,
-        item.city,
-        item.district,
-        item.address,
-        item.address,
-        nextDeviceCount,
-        status,
-        nextPreferredDate,
-        nextScheduledDate,
-        item.source,
-        item.providerId,
-        item.importSource,
-        item.externalOrderId,
-        item.externalWorkOrderId,
-        nextNotes,
-        nextServiceItemsJson,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || new Date().toISOString()),
-        returnFields.returnSource,
-        completedAt,
-        canceledAt,
-        JSON.stringify(auditLog),
-        Number(existing.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(existing.id), {
+      customer_name: item.customerName,
+      phone: item.phone,
+      whatsapp_phone: item.phone,
+      city: item.city,
+      district: item.district,
+      address: item.address,
+      address_text: item.address,
+      ac_count: nextDeviceCount,
+      status,
+      preferred_date: nextPreferredDate,
+      scheduled_date: nextScheduledDate,
+      source: item.source,
+      provider_id: item.providerId,
+      import_source: item.importSource,
+      external_order_id: item.externalOrderId,
+      external_work_order_id: item.externalWorkOrderId,
+      notes: nextNotes,
+      service_items_json: nextServiceItemsJson,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || new Date().toISOString()),
+      return_source: returnFields.returnSource,
+      completed_at: completedAt,
+      canceled_at: canceledAt,
+      audit_log_json: auditLog,
+    });
 
     return true;
   }
@@ -2566,43 +2349,10 @@ export function createServiceOrdersService(deps = {}) {
     }
     const key = String(matchBy || "soId").trim().toLowerCase();
     if (key === "woid" || key === "wo_id") {
-      return env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, city, address, address_text, status,
-          scheduled_date, preferred_date, ac_count, service_items_json, notes,
-          provider_id, import_source, external_order_id, external_work_order_id,
-          zamil_status, return_phase, return_started_at, return_deadline, return_source,
-          canceled_at, completed_at, audit_log_json
-         FROM service_orders
-         WHERE external_work_order_id = ?
-            OR request_number = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-            OR notes LIKE ?
-         ORDER BY id DESC
-         LIMIT 1`
-      )
-        .bind(normalized, normalized, normalized, `%${normalized}%`)
-        .first();
+      return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "woId" });
     }
 
-    return env.DB.prepare(
-      `SELECT
-        id, customer_name, request_number, phone, city, address, address_text, status,
-        scheduled_date, preferred_date, ac_count, service_items_json, notes,
-        provider_id, import_source, external_order_id, external_work_order_id,
-        zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        canceled_at, completed_at, audit_log_json
-       FROM service_orders
-       WHERE request_number = ?
-          OR external_order_id = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-          OR REPLACE(REPLACE(TRIM(external_order_id), ' ', ''), '.0', '') = ?
-          OR notes LIKE ?
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(normalized, normalized, normalized, normalized, `%${normalized}%`)
-      .first();
+    return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "soId" });
   }
 
   async function findServiceOrderByAndroidWorkOrderId(env, woId) {
@@ -2611,22 +2361,7 @@ export function createServiceOrdersService(deps = {}) {
       return null;
     }
 
-    return env.DB.prepare(
-      `SELECT
-        id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text, map_link,
-        ac_type, work_type, ac_count, status, preferred_date, scheduled_date, notes, completed_at, canceled_at,
-        service_items_json, audit_log_json, technician_id, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source
-       FROM service_orders
-       WHERE external_work_order_id = ?
-          OR request_number = ?
-          OR REPLACE(REPLACE(TRIM(external_work_order_id), ' ', ''), '.0', '') = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(normalized, normalized, normalizeExternalSoId(normalized), normalizeExternalSoId(normalized))
-      .first();
+    return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "woId" });
   }
 
   function normalizeMobileStatus(item) {
@@ -2773,67 +2508,34 @@ export function createServiceOrdersService(deps = {}) {
     const completedAt = status === "completed" ? statusChangedAt : null;
     const canceledAt = status === "canceled" ? statusChangedAt : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?,
-           customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           city = ?,
-           district = ?,
-           notes = ?,
-           address = ?,
-           address_text = ?,
-           scheduled_date = ?,
-           preferred_date = ?,
-           ac_count = ?,
-           service_items_json = ?,
-           source = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           completed_at = ?,
-           canceled_at = ?,
-           audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        status,
-        nextCustomerName || order.customer_name || "عميل غير محدد",
-        nextPhone || order.phone || "",
-        nextPhone || order.phone || "",
-        nextCity || order.city || "",
-        nextDistrict || order.district || "",
-        nextNotes,
-        nextAddress || order.address || order.address_text || "",
-        nextAddress || order.address_text || order.address || "",
-        nextScheduledDate,
-        nextScheduledDate || order.preferred_date || "",
-        nextAcCountValue,
-        nextServiceItemsJson,
-        nextSource,
-        nextProviderId,
-        nextImportSource,
-        nextExternalOrderId,
-        nextExternalWorkOrderId,
-        nextZamilStatus,
-        nextReturnPhase,
-        nextReturnStartedAt,
-        returnDeadlineValue(nextReturnDeadline, nextReturnStartedAt || statusChangedAt),
-        nextReturnSource,
-        completedAt,
-        canceledAt,
-        JSON.stringify(nextAuditLog),
-        Number(order.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(order.id), {
+      status,
+      customer_name: nextCustomerName || order.customer_name || "عميل غير محدد",
+      phone: nextPhone || order.phone || "",
+      whatsapp_phone: nextPhone || order.phone || "",
+      city: nextCity || order.city || "",
+      district: nextDistrict || order.district || "",
+      notes: nextNotes,
+      address: nextAddress || order.address || order.address_text || "",
+      address_text: nextAddress || order.address_text || order.address || "",
+      scheduled_date: nextScheduledDate,
+      preferred_date: nextScheduledDate || order.preferred_date || "",
+      ac_count: nextAcCountValue,
+      service_items_json: nextServiceItemsJson,
+      source: nextSource,
+      provider_id: nextProviderId,
+      import_source: nextImportSource,
+      external_order_id: nextExternalOrderId,
+      external_work_order_id: nextExternalWorkOrderId,
+      zamil_status: nextZamilStatus,
+      return_phase: nextReturnPhase,
+      return_started_at: nextReturnStartedAt,
+      return_deadline: returnDeadlineValue(nextReturnDeadline, nextReturnStartedAt || statusChangedAt),
+      return_source: nextReturnSource,
+      completed_at: completedAt,
+      canceled_at: canceledAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (status !== String(order.status || "").trim()) {
       await notifyOperationsManagersAboutStatusChange(
@@ -2870,69 +2572,57 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    const result = await env.DB.prepare(
-      `INSERT INTO service_orders (
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
-        landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority,
-        delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes,
-        customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, audit_log_json, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        created_by_user_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-    )
-      .bind(
-        item.customerName,
-        item.woId,
-        item.phone,
-        "",
-        item.phone,
-        item.district,
-        item.city,
-        item.mapLink || item.address,
-        item.address,
-        "",
-        item.mapLink,
-        item.acType,
-        "internal_request",
-        120,
-        item.workType,
-        item.acCount,
-        item.status,
-        "normal",
-        item.deliveryType,
-        item.taskDate,
-        "",
-        item.taskDate,
-        "",
-        "",
-        "work-orders-android",
-        buildAndroidOrderNotes(item),
-        "none",
-        "",
-        "",
-        item.status === "canceled" ? now : null,
-        item.status === "completed" ? now : null,
-        technicianId,
-        0,
-        false,
-        0,
-        JSON.stringify(item.serviceItems),
-        JSON.stringify(auditLog),
-        item.providerId || "zamil",
-        item.importSource || "work-orders-android",
-        item.soId,
-        item.woId,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(user?.sub || 0) || null
-      )
-      .run();
+    const { id } = await serviceOrderStore(env).create({
+      customer_name: item.customerName,
+      request_number: item.woId,
+      phone: item.phone,
+      secondary_phone: "",
+      whatsapp_phone: item.phone,
+      district: item.district,
+      city: item.city,
+      address: item.mapLink || item.address,
+      address_text: item.address,
+      landmark: "",
+      map_link: item.mapLink,
+      ac_type: item.acType,
+      service_category: "internal_request",
+      standard_duration_minutes: 120,
+      work_type: item.workType,
+      ac_count: item.acCount,
+      status: item.status,
+      priority: "normal",
+      delivery_type: item.deliveryType,
+      preferred_date: item.taskDate,
+      preferred_time: "",
+      scheduled_date: item.taskDate,
+      scheduled_time: "",
+      coordination_note: "",
+      source: "work-orders-android",
+      notes: buildAndroidOrderNotes(item),
+      customer_action: "none",
+      reschedule_reason: "",
+      cancellation_reason: "",
+      canceled_at: item.status === "canceled" ? now : null,
+      completed_at: item.status === "completed" ? now : null,
+      technician_id: technicianId,
+      copper_meters: 0,
+      base_included: false,
+      extras_total: 0,
+      service_items_json: item.serviceItems,
+      audit_log_json: auditLog,
+      provider_id: item.providerId || "zamil",
+      import_source: item.importSource || "work-orders-android",
+      external_order_id: item.soId,
+      external_work_order_id: item.woId,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+      created_by_user_id: Number(user?.sub || 0) || null,
+    });
 
-    return Number(result?.meta?.last_row_id || 0);
+    return Number(id || 0);
   }
 
   async function updateServiceOrderFromAndroid(env, existing, item, user) {
@@ -3005,74 +2695,38 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           district = ?,
-           city = ?,
-           address = ?,
-           address_text = ?,
-           map_link = ?,
-           ac_type = ?,
-           work_type = ?,
-           ac_count = ?,
-           status = ?,
-           preferred_date = ?,
-           scheduled_date = ?,
-           source = 'work-orders-android',
-           notes = ?,
-           canceled_at = ?,
-           completed_at = ?,
-           technician_id = ?,
-           service_items_json = ?,
-           audit_log_json = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        next.customerName,
-        next.phone,
-        next.phone,
-        next.district,
-        next.city,
-        next.mapLink || next.address,
-        next.address,
-        next.mapLink,
-        next.acType,
-        next.workType,
-        next.acCount,
-        next.status,
-        next.taskDate,
-        next.taskDate,
-        next.notes,
-        next.status === "canceled" ? now : null,
-        next.status === "completed" ? now : null,
-        next.technicianId,
-        JSON.stringify(next.serviceItems),
-        JSON.stringify(auditLog),
-        next.providerId,
-        next.importSource,
-        next.externalOrderId,
-        next.externalWorkOrderId,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(existing.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(existing.id), {
+      customer_name: next.customerName,
+      phone: next.phone,
+      whatsapp_phone: next.phone,
+      district: next.district,
+      city: next.city,
+      address: next.mapLink || next.address,
+      address_text: next.address,
+      map_link: next.mapLink,
+      ac_type: next.acType,
+      work_type: next.workType,
+      ac_count: next.acCount,
+      status: next.status,
+      preferred_date: next.taskDate,
+      scheduled_date: next.taskDate,
+      source: "work-orders-android",
+      notes: next.notes,
+      canceled_at: next.status === "canceled" ? now : null,
+      completed_at: next.status === "completed" ? now : null,
+      technician_id: next.technicianId,
+      service_items_json: next.serviceItems,
+      audit_log_json: auditLog,
+      provider_id: next.providerId,
+      import_source: next.importSource,
+      external_order_id: next.externalOrderId,
+      external_work_order_id: next.externalWorkOrderId,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+    });
 
     return true;
   }
@@ -3216,17 +2870,7 @@ export function createServiceOrdersService(deps = {}) {
     if (!text) {
       return null;
     }
-    const row = await env.DB.prepare(
-      `SELECT id
-       FROM technicians
-       WHERE excel_technician_code = ?
-          OR name = ?
-          OR lower(name) = lower(?)
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(text, text, text)
-      .first();
+    const row = await serviceOrderStore(env).findTechnician({ code: text, name: text });
     return row?.id ? Number(row.id) : null;
   }
 
@@ -3314,14 +2958,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid compact order status" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.status, o.city, o.completed_at, o.audit_log_json
-       FROM service_orders o
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3345,13 +2982,11 @@ export function createServiceOrdersService(deps = {}) {
     ]);
     const nextCompletedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, completed_at = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(status, nextCompletedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status,
+      completed_at: nextCompletedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (requestedStatus === "rescheduled") {
       await notifyUsersByRoles(
@@ -3388,18 +3023,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status,
-        o.work_started_at, o.delay_note, o.external_work_order_id,
-        o.external_order_id, o.request_number, o.notes,
-        t.user_id AS technician_user_id, t.name AS technician_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3443,22 +3067,21 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, work_started_at = ?, delay_note = ?, zamil_closure_status = 'requested',
-           zamil_close_requested_at = ?, zamil_otp_code = '', zamil_otp_submitted_at = NULL, zamil_closed_at = NULL,
-           approval_status = 'pending', proof_status = 'pending_review', audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        ["pending", "scheduled"].includes(String(order.status || "")) ? "in_transit" : String(order.status || "in_transit"),
-        workStartedAt,
-        delayNote,
-        requestedAt,
-        JSON.stringify(nextAuditLog),
-        orderId
-      )
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: ["pending", "scheduled"].includes(String(order.status || ""))
+        ? "in_transit"
+        : String(order.status || "in_transit"),
+      work_started_at: workStartedAt,
+      delay_note: delayNote,
+      zamil_closure_status: "requested",
+      zamil_close_requested_at: requestedAt,
+      zamil_otp_code: "",
+      zamil_otp_submitted_at: null,
+      zamil_closed_at: null,
+      approval_status: "pending",
+      proof_status: "pending_review",
+      audit_log_json: nextAuditLog,
+    });
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
@@ -3475,17 +3098,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.audit_log_json, o.zamil_closure_status, o.external_work_order_id,
-        o.external_order_id, o.request_number, o.notes,
-        t.user_id AS technician_user_id, t.name AS technician_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3534,16 +3147,19 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = 'completed', approval_status = 'approved', proof_status = 'approved', approved_at = ?,
-           exception_status = 'none', zamil_closure_status = 'closed', zamil_otp_code = '',
-           zamil_otp_submitted_at = ?, zamil_closed_at = ?, completed_at = ?, audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(submittedAt, submittedAt, submittedAt, submittedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "completed",
+      approval_status: "approved",
+      proof_status: "approved",
+      approved_at: submittedAt,
+      exception_status: "none",
+      zamil_closure_status: "closed",
+      zamil_otp_code: "",
+      zamil_otp_submitted_at: submittedAt,
+      zamil_closed_at: submittedAt,
+      completed_at: submittedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
@@ -3560,18 +3176,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.audit_log_json, o.zamil_closure_status, o.technician_id,
-        t.user_id AS technician_user_id, t.name AS technician_name,
-        u.name AS technician_user_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       LEFT JOIN users u ON u.id = t.user_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3593,15 +3198,17 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = 'completed', approval_status = 'approved', proof_status = 'approved', approved_at = ?, approved_by = ?,
-           exception_status = 'none', zamil_closure_status = 'closed', zamil_closed_at = ?, audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(approvedAt, adminName, approvedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "completed",
+      approval_status: "approved",
+      proof_status: "approved",
+      approved_at: approvedAt,
+      approved_by: adminName,
+      exception_status: "none",
+      zamil_closure_status: "closed",
+      zamil_closed_at: approvedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (order.technician_user_id) {
       await createNotification(
@@ -3658,11 +3265,12 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Photo URL or file data is required" }, 400, request, env);
     }
 
-    await env.DB.prepare(
-      "INSERT INTO service_order_photos (order_id, image_name, image_url, uploaded_by_user_id) VALUES (?, ?, ?, ?)"
-    )
-      .bind(orderId, name, url, Number(user.sub))
-      .run();
+    await serviceOrderStore(env).createPhoto({
+      orderId,
+      imageName: name,
+      imageUrl: url,
+      uploadedByUserId: Number(user.sub),
+    });
 
     const order = await readServiceOrderById(env, orderId);
     return json({ order }, 201, request, env);
@@ -3741,11 +3349,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (completionNote) {
-      await env.DB.prepare(
-        "UPDATE service_orders SET completion_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-      )
-        .bind(completionNote, Number(orderRow.id))
-        .run();
+      await serviceOrderStore(env).updateById(Number(orderRow.id), { completion_note: completionNote });
     }
 
     const order = await readServiceOrderById(env, Number(orderRow.id));
@@ -3806,72 +3410,21 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function insertServiceOrderPhoto(env, photo) {
-    await env.DB.prepare(
-      "INSERT INTO service_order_photos (order_id, image_name, image_url, uploaded_by_user_id) VALUES (?, ?, ?, ?)"
-    )
-      .bind(photo.orderId, photo.imageName, photo.imageUrl, photo.uploadedByUserId)
-      .run();
+    await serviceOrderStore(env).createPhoto(photo);
   }
 
   async function readServiceOrderPhotoById(env, photoId) {
-    const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.getServiceOrderPhotoRow === "function") {
-      return db.operations.getServiceOrderPhotoRow(photoId);
-    }
-
-    return env.DB.prepare(
-      `SELECT
-        p.id, p.order_id, p.image_name, p.image_url, p.created_at,
-        t.user_id AS technician_user_id
-       FROM service_order_photos p
-       LEFT JOIN service_orders o ON o.id = p.order_id
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE p.id = ?
-       LIMIT 1`
-    )
-      .bind(photoId)
-      .first();
+    return serviceOrderStore(env).getPhoto(photoId);
   }
 
   async function resolveServiceOrderForTechnicianPhotoUpload(env, reference) {
     const numericId = Number(reference);
     const internalId = Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
-    return env.DB.prepare(
-      `SELECT
-        o.id,
-        o.request_number,
-        o.external_order_id,
-        o.external_work_order_id,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?
-          OR o.request_number = ?
-          OR o.external_order_id = ?
-          OR o.external_work_order_id = ?
-          OR o.notes LIKE ?
-       ORDER BY
-        CASE
-          WHEN o.external_work_order_id = ? THEN 1
-          WHEN o.external_order_id = ? THEN 2
-          WHEN o.request_number = ? THEN 3
-          WHEN o.id = ? THEN 4
-          ELSE 5
-        END
-       LIMIT 1`
-    )
-      .bind(
-        internalId,
-        reference,
-        reference,
-        reference,
-        `%${reference}%`,
-        reference,
-        reference,
-        reference,
-        internalId
-      )
-      .first();
+    if (internalId) {
+      const byId = await serviceOrderStore(env).getById(internalId);
+      if (byId) return byId;
+    }
+    return serviceOrderStore(env).findByReference({ reference, matchBy: "woId" });
   }
 
   async function readServiceOrderPhotosByOrderIds(env, orderIds = []) {
@@ -3889,31 +3442,9 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const db = getDatabase(env);
-    if (db.provider !== "d1") {
-      for (let index = 0; index < normalizedOrderIds.length; index += 50) {
-        const chunk = normalizedOrderIds.slice(index, index + 50);
-        const { results } = await db.operations.listServiceOrderPhotoRows(chunk);
-        for (const photo of results || []) {
-          const orderId = Number(photo.order_id);
-          if (!photosByOrderId.has(orderId)) {
-            photosByOrderId.set(orderId, []);
-          }
-          photosByOrderId.get(orderId).push(photo);
-        }
-      }
-      return photosByOrderId;
-    }
-
     for (let index = 0; index < normalizedOrderIds.length; index += 50) {
       const chunk = normalizedOrderIds.slice(index, index + 50);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const statement = env.DB.prepare(
-        `SELECT id, order_id, image_name, image_url, created_at
-         FROM service_order_photos
-         WHERE order_id IN (${placeholders})
-         ORDER BY id DESC`
-      ).bind(...chunk);
-      const { results } = await statement.all();
+      const { results } = await db.operations.listServiceOrderPhotoRows(chunk);
 
       for (const photo of results || []) {
         const orderId = Number(photo.order_id);
@@ -4243,9 +3774,9 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (user.role === "technician") {
-      const technician = await env.DB.prepare("SELECT id FROM technicians WHERE user_id = ? LIMIT 1")
-        .bind(Number(user.sub || user.id || 0))
-        .first();
+      const technician = await getDatabase(env).operations.getTechnicianRowForUser(
+        Number(user.sub || user.id || 0)
+      );
       if (!technician) {
         clauses.push("1 = 0");
       } else {

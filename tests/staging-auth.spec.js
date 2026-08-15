@@ -111,6 +111,9 @@ test.describe('Staging authenticated journey', () => {
     const notifications = await pageApi(page, '/api/notifications');
     expect(notifications.status, JSON.stringify(notifications.body)).toBe(200);
     expect(Array.isArray(notifications.body.notifications)).toBe(true);
+    const serviceOrders = await pageApi(page, '/api/operations/orders?page=1&pageSize=5&includeTotal=false');
+    expect(serviceOrders.status, JSON.stringify(serviceOrders.body)).toBe(200);
+    expect(Array.isArray(serviceOrders.body.orders)).toBe(true);
 
     const initialCookies = await context.cookies();
     expect(initialCookies.some((cookie) => cookie.name === 'tarkeeb_session')).toBe(true);
@@ -357,6 +360,16 @@ test.describe('Staging authenticated journey', () => {
     expect(refreshed.refreshToken).toEqual(expect.any(String));
     expect(refreshed.refreshToken.length).toBeGreaterThan(0);
     expect(Number(refreshed.expiresAt)).toBeGreaterThan(Math.floor(Date.now() / 1000));
+
+    const technicianOrders = await request.get('/api/technician/orders?page=1&pageSize=5', {
+      headers: {
+        Authorization: `Bearer ${refreshed.accessToken}`,
+        'X-Workspace-Role': account.role,
+      },
+    });
+    const technicianOrdersBody = await technicianOrders.json();
+    expect(technicianOrders.status(), JSON.stringify(technicianOrdersBody)).toBe(200);
+    expect(Array.isArray(technicianOrdersBody.orders)).toBe(true);
 
     const logoutResponse = await request.post('/api/mobile/auth/logout', {
       headers: {

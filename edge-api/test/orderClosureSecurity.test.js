@@ -13,15 +13,7 @@ function requestFor(path, body) {
 describe("technician order closure security", () => {
   it("requests the provider OTP without photos or closure metadata", async () => {
     let providerBody = null;
-    const service = createServiceOrdersService({
-      requireRoles: async () => ({ role: "technician", sub: "42" }),
-      readJson: async () => ({}),
-      readInternalAreaClusters: async () => [],
-      parseJsonArray: (value) => JSON.parse(value || "[]"),
-      normalizeAuditLogEntries: (entries) => entries.filter(Boolean),
-      json: (data, status) => ({ data, status }),
-      requestProvider: async (_env, _path, options) => { providerBody = options.body; },
-    });
+    let readCount = 0;
     const order = {
       id: 12,
       status: "in_transit",
@@ -32,18 +24,22 @@ describe("technician order closure security", () => {
       standard_duration_minutes: 1,
       audit_log_json: "[]",
     };
-    let readCount = 0;
-    const env = {
-      DB: {
-        prepare: () => ({
-          bind: () => ({
-            first: async () => (++readCount === 1 ? order : null),
-            all: async () => ({ results: [] }),
-            run: async () => ({ success: true }),
-          }),
-        }),
-      },
-    };
+    const service = createServiceOrdersService({
+      requireRoles: async () => ({ role: "technician", sub: "42" }),
+      readJson: async () => ({}),
+      readInternalAreaClusters: async () => [],
+      parseJsonArray: (value) => JSON.parse(value || "[]"),
+      normalizeAuditLogEntries: (entries) => entries.filter(Boolean),
+      json: (data, status) => ({ data, status }),
+      requestProvider: async (_env, _path, options) => { providerBody = options.body; },
+      getDatabase: () => ({
+        serviceOrders: {
+          getById: async () => (++readCount === 1 ? order : null),
+          updateById: async () => order,
+        },
+      }),
+    });
+    const env = {};
 
     const response = await service.requestServiceOrderClosure(
       requestFor("/api/operations/orders/12/close-request", {}),
@@ -67,22 +63,19 @@ describe("technician order closure security", () => {
         providerBody = options.body;
         throw retryableError;
       },
-    });
-    const env = {
-      DB: {
-        prepare: () => ({
-          bind: () => ({
-            first: async () => ({
-              id: 12,
-              technician_user_id: 42,
-              zamil_closure_status: "requested",
-              external_work_order_id: "52216241355",
-            }),
-            run: async () => { writeCalled = true; },
+      getDatabase: () => ({
+        serviceOrders: {
+          getById: async () => ({
+            id: 12,
+            technician_user_id: 42,
+            zamil_closure_status: "requested",
+            external_work_order_id: "52216241355",
           }),
-        }),
-      },
-    };
+          updateById: async () => { writeCalled = true; },
+        },
+      }),
+    });
+    const env = {};
 
     const response = await service.submitServiceOrderClosureOtp(
       requestFor("/api/operations/orders/12/close-otp", { otpCode: "123456" }),

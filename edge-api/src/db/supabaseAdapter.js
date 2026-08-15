@@ -70,6 +70,11 @@ const SERVICE_ORDER_COLUMNS = [
   "technician_id",
 ].join(",");
 
+const SERVICE_ORDER_WRITE_COLUMNS = new Set([
+  ...SERVICE_ORDER_COLUMNS.split(",").filter((column) => !["id", "created_at", "technician_name", "technician_user_id"].includes(column)),
+  "created_by_user_id",
+]);
+
 const TECHNICIAN_COLUMNS =
   "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role";
 
@@ -1017,9 +1022,199 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     throw contractError;
   }
 
+  function normalizeServiceOrderWrite(values = {}) {
+    const row = Object.fromEntries(
+      Object.entries(values).filter(([column, value]) => SERVICE_ORDER_WRITE_COLUMNS.has(column) && value !== undefined)
+    );
+    for (const column of ["audit_log_json", "service_items_json"]) {
+      if (typeof row[column] === "string") {
+        row[column] = safeJsonParse(row[column] || "[]");
+      }
+    }
+    return row;
+  }
+
+  async function getServiceOrderRowById(id) {
+    const orderId = Number(id || 0);
+    if (!Number.isInteger(orderId) || orderId <= 0) return null;
+    const order = await first("service_orders", {
+      select: SERVICE_ORDER_COLUMNS,
+      id: `eq.${String(orderId)}`,
+    });
+    if (!order) return null;
+    const technician = order.technician_id
+      ? await first("technicians", {
+          select: "id,user_id,name",
+          id: `eq.${String(order.technician_id)}`,
+        })
+      : null;
+    return mergeTechnician(order, new Map(technician ? [[String(technician.id), technician]] : []));
+  }
+
+  async function updateServiceOrderRowById(id, values = {}, options = {}) {
+    const orderId = Number(id || 0);
+    if (!Number.isInteger(orderId) || orderId <= 0) return null;
+    const body = normalizeServiceOrderWrite({
+      ...values,
+      updated_at: values.updated_at || new Date().toISOString(),
+    });
+    const params = { id: `eq.${String(orderId)}` };
+    if (options.onlyIfUnassigned) params.technician_id = "is.null";
+    const { body: rows } = await request("service_orders", {
+      method: "PATCH",
+      params,
+      headers: { Prefer: "return=representation" },
+      body,
+    });
+    if (!Array.isArray(rows) || !rows.length) return null;
+    return getServiceOrderRowById(orderId);
+  }
+
+  async function createServiceOrderRow(values = {}) {
+    const { body } = await request("service_orders", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: normalizeServiceOrderWrite({
+        ...values,
+        updated_at: values.updated_at || new Date().toISOString(),
+      }),
+    });
+    const row = Array.isArray(body) ? body[0] || null : body;
+    return { id: Number(row?.id || 0), row: row?.id ? await getServiceOrderRowById(row.id) : row };
+  }
+
+  async function listServiceOrdersByFieldValues({ field = "", values = [], providerId = "" } = {}) {
+    const safeField = ["external_order_id", "external_work_order_id", "request_number"].includes(field)
+      ? field
+      : "request_number";
+    const normalized = Array.from(new Set(values.map((value) => String(value || "").trim()).filter(Boolean))).slice(0, 100);
+    if (!normalized.length) return { results: [] };
+    const params = {
+      select: SERVICE_ORDER_COLUMNS,
+      [safeField]: `in.(${normalized.map(formatPostgrestInValue).join(",")})`,
+      order: "id.desc",
+      limit: String(Math.max(100, normalized.length * 4)),
+    };
+    if (providerId) params.provider_id = `eq.${String(providerId).trim()}`;
+    const { results } = await all("service_orders", params);
+    return { results };
+  }
+
+  async function findServiceOrderByReference({ reference = "", matchBy = "soId" } = {}) {
+    const normalized = String(reference || "").trim();
+    if (!normalized) return null;
+    const compact = normalized.replace(/\s+/g, "").replace(/\.0$/, "");
+    const workOrder = ["woid", "wo_id"].includes(String(matchBy || "").toLowerCase());
+    const fields = workOrder
+      ? ["external_work_order_id", "request_number"]
+      : ["request_number", "external_order_id"];
+    const lookups = fields.flatMap((field) => [normalized, compact].map((value) =>
+      all("service_orders", {
+        select: SERVICE_ORDER_COLUMNS,
+        [field]: `eq.${value}`,
+        order: "id.desc",
+        limit: "5",
+      })
+    ));
+    const safeNote = compact.replace(/[,*()]/g, " ").replace(/\s+/g, " ").slice(0, 80);
+    if (safeNote) {
+      lookups.push(all("service_orders", {
+        select: SERVICE_ORDER_COLUMNS,
+        notes: `ilike.*${safeNote}*`,
+        order: "id.desc",
+        limit: "10",
+      }));
+    }
+    const results = (await Promise.all(lookups)).flatMap((result) => result.results || []);
+    const rows = Array.from(new Map(results.map((row) => [String(row.id), row])).values())
+      .sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+    const exact = rows.find((row) => fields.some((field) => String(row[field] || "").trim() === normalized));
+    if (exact) return exact;
+    return rows.find((row) => fields.some((field) =>
+      String(row[field] || "").replace(/\s+/g, "").replace(/\.0$/, "") === compact
+    )) || rows[0] || null;
+  }
+
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    serviceOrders: {
+      getById: getServiceOrderRowById,
+      updateById: updateServiceOrderRowById,
+      create: createServiceOrderRow,
+      listByIds: async (ids = []) => {
+        const normalized = normalizeIds(ids);
+        if (!normalized.length) return { results: [] };
+        const { results } = await all("service_orders", {
+          select: SERVICE_ORDER_COLUMNS,
+          id: `in.(${normalized.join(",")})`,
+          order: "id.desc",
+        });
+        const techniciansById = await fetchTechniciansById();
+        return { results: results.map((row) => mergeTechnician(row, techniciansById)) };
+      },
+      listByFieldValues: listServiceOrdersByFieldValues,
+      findByReference: findServiceOrderByReference,
+      getTechnicianById: async (id) => {
+        const technicianId = Number(id || 0);
+        if (!Number.isInteger(technicianId) || technicianId <= 0) return null;
+        return first("technicians", {
+          select: TECHNICIAN_COLUMNS,
+          id: `eq.${String(technicianId)}`,
+        });
+      },
+      findTechnician: async ({ code = "", name = "" } = {}) => {
+        const normalizedCode = String(code || "").trim().slice(0, 120);
+        const normalizedName = String(name || "").trim().slice(0, 120);
+        if (!normalizedCode && !normalizedName) return null;
+        if (normalizedCode) {
+          const exactCode = await first("technicians", {
+            select: "id,user_id,name,excel_technician_code",
+            excel_technician_code: `eq.${normalizedCode}`,
+          });
+          if (exactCode) return exactCode;
+        }
+        if (normalizedName) {
+          const exactName = await first("technicians", {
+            select: "id,user_id,name,excel_technician_code",
+            name: `eq.${normalizedName}`,
+          });
+          if (exactName) return exactName;
+        }
+        const fuzzy = (normalizedCode || normalizedName).replace(/[,*()]/g, " ").replace(/\s+/g, " ");
+        if (!fuzzy) return null;
+        return first("technicians", {
+          select: "id,user_id,name,excel_technician_code",
+          [normalizedCode ? "excel_technician_code" : "name"]: `ilike.*${fuzzy}*`,
+          order: "id.asc",
+        });
+      },
+      createPhoto: async (photo = {}) => {
+        const { body } = await request("service_order_photos", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: {
+            order_id: Number(photo.orderId),
+            image_name: photo.imageName,
+            image_url: photo.imageUrl,
+            uploaded_by_user_id: Number(photo.uploadedByUserId),
+          },
+        });
+        const row = Array.isArray(body) ? body[0] || null : body;
+        return { id: Number(row?.id || 0) || null, row };
+      },
+      getPhoto: async (photoId) => {
+        const id = Number(photoId || 0);
+        if (!Number.isInteger(id) || id <= 0) return null;
+        const photo = await first("service_order_photos", {
+          select: "id,order_id,image_name,image_url,uploaded_by_user_id,created_at",
+          id: `eq.${String(id)}`,
+        });
+        if (!photo) return null;
+        const order = await getServiceOrderRowById(photo.order_id);
+        return { ...photo, technician_user_id: order?.technician_user_id || null };
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {

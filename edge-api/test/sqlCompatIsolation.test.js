@@ -18,6 +18,14 @@ test("shared audit and notification services do not use the SQL compatibility bi
   }
 });
 
+test("service-order routes use database adapters instead of the SQL compatibility binding", async () => {
+  const orders = await source("services/ordersService.js");
+
+  assert.doesNotMatch(orders, /env\.DB\.(?:prepare|batch|exec)/);
+  assert.doesNotMatch(orders, /execute_compat/i);
+  assert.match(orders, /serviceOrderStore\(env\)/);
+});
+
 test("Supabase SQL compatibility is injected only behind the explicit migration flag", async () => {
   const workerFetch = await source("workerFetch.js");
   assert.match(workerFetch, /SUPABASE_SQL_COMPAT_ENABLED/);

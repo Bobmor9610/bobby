@@ -76,6 +76,8 @@ In Supabase environments, technician account creation, profile updates, uniquene
 
 Audit and notification routes use named database-adapter operations rather than SQL text: audit writes and filtered reads, notification creation and role recipients, task summaries, FCM/Web Push subscriptions, and notification read state are scoped through PostgREST in Supabase environments. The residual SQL compatibility binding is temporary, explicitly controlled by `SUPABASE_SQL_COMPAT_ENABLED`, and is not a permitted persistence path for new code.
 
+Service-order routes also use the named `serviceOrders` adapter boundary. Supabase-backed order reads, field updates, inserts, provider/mobile reference matching, closure transitions, and photo metadata use scoped PostgREST requests; D1 SQL remains isolated in the explicit D1 fallback adapter. `ordersService` must not access `env.DB` or `execute_compat` directly.
+
 Android stores the mobile access token, rotating refresh token, expiry, and user session in an AES-GCM value protected by Android Keystore. It sends the access token only on protected requests. A protected-request `401` triggers one serialized refresh operation and one retry; concurrent failures reuse the newly rotated token. Only an explicit invalid-session response clears local state. Login and refresh never carry a previous bearer token, and mobile auth responses are `no-store`.
 
 The React application initializes authentication through `GET /api/auth/session`. If only the access token expired, it calls `POST /api/auth/refresh`, rotates both cookies, and retries session initialization once. A missing, expired, revoked, or inactive session returns `401`; invalid refresh state expires both cookies. Concurrent browser failures share one refresh request.

@@ -3,10 +3,11 @@ import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
 import { json, readJson } from "../src/modules/responseHelpers.js";
 
-function createProviderSyncOrders() {
+function createProviderSyncOrders(getDatabase) {
   return createServiceOrdersService({
     json,
     readJson,
+    getDatabase,
   }).providerSyncOrders;
 }
 
@@ -49,7 +50,21 @@ describe("provider sync orders", () => {
   });
 
   it("matches legacy orders by request_number when external ids are missing", async () => {
-    const providerSyncOrders = createProviderSyncOrders();
+    const providerSyncOrders = createProviderSyncOrders(() => ({
+      serviceOrders: {
+        listByFieldValues: async ({ field }) => ({
+          results: field === "request_number"
+            ? [{
+                id: 77,
+                request_number: "SO-1",
+                external_order_id: "",
+                external_work_order_id: "",
+                status: "scheduled",
+              }]
+            : [],
+        }),
+      },
+    }));
     const request = new Request("https://api.example.test/api/provider-sync/orders", {
       method: "POST",
       headers: {
@@ -64,35 +79,7 @@ describe("provider sync orders", () => {
         orders: createOrders(1),
       }),
     });
-    const env = {
-      SYNC_TOKEN: "sync-secret",
-      DB: {
-        prepare(sql) {
-          return {
-            bind() {
-              return {
-                async all() {
-                  if (sql.includes("request_number IN")) {
-                    return {
-                      results: [
-                        {
-                          id: 77,
-                          request_number: "SO-1",
-                          external_order_id: "",
-                          external_work_order_id: "",
-                          status: "scheduled",
-                        },
-                      ],
-                    };
-                  }
-                  return { results: [] };
-                },
-              };
-            },
-          };
-        },
-      },
-    };
+    const env = { SYNC_TOKEN: "sync-secret" };
 
     const response = await providerSyncOrders(request, env);
     const body = await response.json();

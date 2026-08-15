@@ -6,9 +6,128 @@ export function createD1DatabaseAdapter(env = {}) {
 
   const first = (sql, bindings = []) => db.prepare(sql).bind(...bindings).first();
   const all = (sql, bindings = []) => db.prepare(sql).bind(...bindings).all();
+  const serviceOrderColumns = new Set([
+    "customer_name", "request_number", "phone", "secondary_phone", "whatsapp_phone", "district", "city",
+    "address", "address_text", "landmark", "map_link", "ac_type", "service_category",
+    "standard_duration_minutes", "work_started_at", "completion_note", "delay_reason", "delay_note",
+    "work_type", "ac_count", "status", "priority", "delivery_type", "preferred_date", "preferred_time",
+    "scheduled_date", "scheduled_time", "coordination_note", "source", "notes", "customer_action",
+    "reschedule_reason", "cancellation_reason", "canceled_at", "completed_at", "approval_status",
+    "proof_status", "approved_at", "approved_by", "client_signature", "zamil_closure_status",
+    "zamil_close_requested_at", "zamil_otp_code", "zamil_otp_submitted_at", "zamil_closed_at",
+    "suspension_reason", "suspension_note", "suspended_at", "exception_status", "audit_log_json",
+    "copper_meters", "base_included", "extras_total", "service_items_json", "provider_id", "import_source",
+    "external_order_id", "external_work_order_id", "zamil_status", "return_phase", "return_started_at",
+    "return_deadline", "return_source", "technician_id", "created_by_user_id", "updated_at",
+  ]);
+  const serviceOrderSelect = `
+    SELECT o.*, t.name AS technician_name, t.user_id AS technician_user_id
+    FROM service_orders o
+    LEFT JOIN technicians t ON t.id = o.technician_id`;
+
+  const normalizeServiceOrderChanges = (values = {}) => Object.fromEntries(
+    Object.entries(values).filter(([column, value]) => serviceOrderColumns.has(column) && value !== undefined)
+  );
+
+  const updateServiceOrderRow = async (id, values = {}, options = {}) => {
+    const changes = normalizeServiceOrderChanges(values);
+    if (!Object.keys(changes).length) return first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]);
+    if (!Object.prototype.hasOwnProperty.call(changes, "updated_at")) {
+      changes.updated_at = new Date().toISOString();
+    }
+    const columns = Object.keys(changes);
+    const condition = options.onlyIfUnassigned ? " AND technician_id IS NULL" : "";
+    const result = await db.prepare(
+      `UPDATE service_orders SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?${condition}`
+    ).bind(...columns.map((column) => changes[column]), Number(id)).run();
+    if (options.onlyIfUnassigned && Number(result?.meta?.changes || 0) === 0) return null;
+    return first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]);
+  };
+
+  const createServiceOrderRow = async (values = {}) => {
+    const row = normalizeServiceOrderChanges(values);
+    if (!Object.prototype.hasOwnProperty.call(row, "updated_at")) row.updated_at = new Date().toISOString();
+    const columns = Object.keys(row);
+    if (!columns.length) throw new Error("Service order values are required.");
+    const result = await db.prepare(
+      `INSERT INTO service_orders (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+    ).bind(...columns.map((column) => row[column])).run();
+    const id = Number(result?.meta?.last_row_id || 0);
+    return { id, row: id ? await first(`${serviceOrderSelect} WHERE o.id = ?`, [id]) : null };
+  };
 
   return {
     provider: "d1",
+    serviceOrders: {
+      getById: (id) => first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]),
+      updateById: updateServiceOrderRow,
+      create: createServiceOrderRow,
+      listByIds: (ids = []) => {
+        const normalized = ids.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+        if (!normalized.length) return { results: [] };
+        return all(`${serviceOrderSelect} WHERE o.id IN (${normalized.map(() => "?").join(", ")}) ORDER BY o.id DESC`, normalized);
+      },
+      listByFieldValues: ({ field = "", values = [], providerId = "" } = {}) => {
+        const safeField = ["external_order_id", "external_work_order_id", "request_number"].includes(field)
+          ? field
+          : "request_number";
+        const normalized = values.map((value) => String(value || "").trim()).filter(Boolean);
+        if (!normalized.length) return { results: [] };
+        const providerClause = providerId ? " AND o.provider_id = ?" : "";
+        return all(
+          `${serviceOrderSelect} WHERE o.${safeField} IN (${normalized.map(() => "?").join(", ")})${providerClause} ORDER BY o.id DESC`,
+          providerId ? [...normalized, providerId] : normalized
+        );
+      },
+      findByReference: ({ reference = "", matchBy = "soId" } = {}) => {
+        const normalized = String(reference || "").trim();
+        if (!normalized) return null;
+        const compact = normalized.replace(/\s+/g, "").replace(/\.0$/, "");
+        const workOrder = ["woid", "wo_id"].includes(String(matchBy || "").toLowerCase());
+        if (workOrder) {
+          return first(
+            `${serviceOrderSelect}
+             WHERE o.external_work_order_id = ? OR o.request_number = ?
+                OR REPLACE(REPLACE(TRIM(o.request_number), ' ', ''), '.0', '') = ? OR o.notes LIKE ?
+             ORDER BY o.id DESC LIMIT 1`,
+            [normalized, normalized, compact, `%${compact}%`]
+          );
+        }
+        return first(
+          `${serviceOrderSelect}
+           WHERE o.request_number = ? OR o.external_order_id = ?
+              OR REPLACE(REPLACE(TRIM(o.request_number), ' ', ''), '.0', '') = ?
+              OR REPLACE(REPLACE(TRIM(o.external_order_id), ' ', ''), '.0', '') = ? OR o.notes LIKE ?
+           ORDER BY o.id DESC LIMIT 1`,
+          [normalized, normalized, compact, compact, `%${compact}%`]
+        );
+      },
+      getTechnicianById: (id) => first(
+        "SELECT id, user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code, manager_technician_id, team_role FROM technicians WHERE id = ?",
+        [Number(id)]
+      ),
+      findTechnician: ({ code = "", name = "" } = {}) => first(
+        `SELECT id, user_id, name FROM technicians
+         WHERE excel_technician_code = ? OR name = ? OR name LIKE ? OR excel_technician_code LIKE ?
+         ORDER BY CASE WHEN excel_technician_code = ? THEN 0 WHEN name = ? THEN 1 ELSE 2 END, id DESC LIMIT 1`,
+        [code, name, `%${name}%`, `%${code}%`, code, name]
+      ),
+      createPhoto: async (photo = {}) => {
+        const result = await db.prepare(
+          "INSERT INTO service_order_photos (order_id, image_name, image_url, uploaded_by_user_id) VALUES (?, ?, ?, ?)"
+        ).bind(Number(photo.orderId), photo.imageName, photo.imageUrl, Number(photo.uploadedByUserId)).run();
+        return { id: Number(result?.meta?.last_row_id || 0) || null };
+      },
+      getPhoto: (photoId) => first(
+        `SELECT p.id, p.order_id, p.image_name, p.image_url, p.created_at,
+                t.user_id AS technician_user_id
+         FROM service_order_photos p
+         LEFT JOIN service_orders o ON o.id = p.order_id
+         LEFT JOIN technicians t ON t.id = o.technician_id
+         WHERE p.id = ? LIMIT 1`,
+        [Number(photoId)]
+      ),
+    },
     settings: {
       getFooterSettingsRow: () =>
         first(
@@ -42,6 +161,62 @@ export function createD1DatabaseAdapter(env = {}) {
           .run(),
     },
     operations: {
+      listServiceOrderRowsForD1: async ({
+        where = { sql: "", bindings: [] },
+        queryWhere = { sql: "", bindings: [] },
+        sort = { sql: "ORDER BY o.id DESC" },
+        pagination = { pageSize: 50, offset: 0 },
+        includeTotal = true,
+        cursor = null,
+      } = {}) => {
+        const countRow = includeTotal
+          ? await first(`SELECT COUNT(*) AS total FROM service_orders o ${where.sql}`, where.bindings || [])
+          : null;
+        const total = includeTotal ? Number(countRow?.total || 0) : null;
+        const pageSize = Math.max(1, Number(pagination.pageSize || 50));
+        const rowsLimit = includeTotal ? pageSize : pageSize + 1;
+        const { results = [] } = await all(
+          `${serviceOrderSelect} ${queryWhere.sql || ""} ${sort.sql || "ORDER BY o.id DESC"} LIMIT ? OFFSET ?`,
+          [...(queryWhere.bindings || []), rowsLimit, cursor ? 0 : Math.max(0, Number(pagination.offset || 0))]
+        );
+        return {
+          results: includeTotal ? results : results.slice(0, pageSize),
+          total,
+          hasMore: includeTotal
+            ? Math.max(0, Number(pagination.offset || 0)) + results.length < total
+            : results.length > pageSize,
+        };
+      },
+      getTechnicianRowForUser: (userId) => first(
+        `SELECT t.id, t.user_id, t.name, t.phone, t.zone, t.coverage_json, t.status,
+                COALESCE(t.notes, '') AS notes,
+                COALESCE(t.excel_technician_code, '') AS excel_technician_code,
+                t.manager_technician_id, t.team_role, u.email
+         FROM technicians t LEFT JOIN users u ON u.id = t.user_id
+         WHERE t.user_id = ? LIMIT 1`,
+        [Number(userId)]
+      ),
+      listTeamTechnicianRows: (managerTechnicianId) => all(
+        `SELECT id, user_id, name, phone, zone, coverage_json, status,
+                COALESCE(notes, '') AS notes,
+                COALESCE(excel_technician_code, '') AS excel_technician_code,
+                manager_technician_id, team_role
+         FROM technicians WHERE manager_technician_id = ? AND team_role = 'member'
+         ORDER BY name ASC`,
+        [Number(managerTechnicianId)]
+      ),
+      listTechnicianImportedExceptionCandidateRows: () => all(
+        `${serviceOrderSelect}
+         WHERE (o.technician_id IS NULL OR o.technician_id = 0)
+           AND (o.status IN ('canceled', 'return_request')
+             OR o.return_phase IN ('open', 'resolved', 'canceled')
+             OR lower(COALESCE(o.zamil_status, '')) LIKE '%return request%'
+             OR lower(COALESCE(o.zamil_status, '')) LIKE '%partially completed%'
+             OR lower(COALESCE(o.zamil_status, '')) LIKE '%partial%'
+             OR lower(COALESCE(o.notes, '')) LIKE '%excel status: return request%'
+             OR lower(COALESCE(o.notes, '')) LIKE '%excel status: partially completed%')
+         ORDER BY o.id DESC LIMIT 250`
+      ),
       listEndOfDaySnapshotRows: ({ operationalDate = "", limit = 20 } = {}) =>
         all(
           `SELECT
