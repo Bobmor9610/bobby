@@ -87,6 +87,9 @@ export function createD1DatabaseAdapter(env = {}) {
           );
         }
       },
+      findUserByEmail: (email, excludeUserId = 0) => Number(excludeUserId)
+        ? first("SELECT id FROM users WHERE email = ? AND id != ?", [String(email || "").trim().toLowerCase(), Number(excludeUserId)])
+        : first("SELECT id FROM users WHERE email = ?", [String(email || "").trim().toLowerCase()]),
       listWorkspaceRoles: async (userId) => {
         try {
           return await all(
@@ -164,6 +167,111 @@ export function createD1DatabaseAdapter(env = {}) {
       },
       deleteManagedUser: (userId) =>
         db.prepare("DELETE FROM users WHERE id = ?").bind(Number(userId || 0)).run(),
+      getTechnicianAccountById: (technicianId) => first(
+        `SELECT
+           t.id, t.user_id, t.name, t.phone, t.zone, t.coverage_json, t.status,
+           COALESCE(t.notes, '') AS notes,
+           COALESCE(t.excel_technician_code, '') AS excel_technician_code,
+           t.manager_technician_id, t.team_role,
+           u.email, u.password_hash, u.role, u.status AS user_status,
+           u.auth_user_id, COALESCE(u.session_version, 1) AS session_version
+         FROM technicians t
+         JOIN users u ON u.id = t.user_id
+         WHERE t.id = ?`,
+        [Number(technicianId || 0)]
+      ),
+      findTechnicianCodeCandidates: async (_code, excludeTechnicianId = 0) => all(
+        Number(excludeTechnicianId)
+          ? "SELECT id, excel_technician_code FROM technicians WHERE id != ?"
+          : "SELECT id, excel_technician_code FROM technicians",
+        Number(excludeTechnicianId) ? [Number(excludeTechnicianId)] : []
+      ),
+      getTechnicianChild: (managerTechnicianId) => first(
+        "SELECT id FROM technicians WHERE manager_technician_id = ? LIMIT 1",
+        [Number(managerTechnicianId || 0)]
+      ),
+      getActiveTechnicianOrder: (technicianId) => first(
+        "SELECT id FROM service_orders WHERE technician_id = ? AND status IN ('pending', 'scheduled', 'in_transit') LIMIT 1",
+        [Number(technicianId || 0)]
+      ),
+      createManagedTechnicianAccount: async (input = {}) => {
+        const email = String(input.email || "").trim().toLowerCase();
+        const authUserId = String(input.authUserId || "").trim();
+        const userInsert = authUserId
+          ? db.prepare(
+            "INSERT INTO users (name, email, password_hash, role, status, auth_user_id) VALUES (?, ?, ?, ?, ?, ?)"
+          ).bind(input.name, email, input.passwordHash, input.role, input.userStatus, authUserId)
+          : db.prepare(
+            "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
+          ).bind(input.name, email, input.passwordHash, input.role, input.userStatus);
+        const roles = Array.from(new Set(Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"]));
+        await db.batch([
+          userInsert,
+          ...roles.map((role) => db.prepare(
+            "INSERT INTO user_workspace_roles (user_id, role) SELECT id, ? FROM users WHERE email = ?"
+          ).bind(role, email)),
+          db.prepare(
+            `INSERT INTO technicians (
+               user_id, name, phone, zone, coverage_json, status, notes,
+               excel_technician_code, manager_technician_id, team_role
+             )
+             SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM users WHERE email = ?`
+          ).bind(
+            input.name, input.phone, input.zone, JSON.stringify(input.coverageKeys || []),
+            input.technicianStatus, input.notes, input.excelTechnicianCode,
+            Number(input.managerTechnicianId || 0) || null, input.teamRole, email
+          ),
+        ]);
+        const user = await first("SELECT id FROM users WHERE email = ?", [email]);
+        const technician = user ? await first("SELECT id FROM technicians WHERE user_id = ?", [Number(user.id)]) : null;
+        return user ? { user_id: Number(user.id), technician_id: Number(technician?.id || 0) || null } : null;
+      },
+      updateManagedTechnicianAccount: async (input = {}) => {
+        const userId = Number(input.userId || 0);
+        const roles = Array.from(new Set(Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"]));
+        const passwordSql = input.passwordHash ? ", password_hash = ?" : "";
+        const bindings = [input.name, String(input.email || "").trim().toLowerCase()];
+        if (input.passwordHash) bindings.push(input.passwordHash);
+        bindings.push(input.role, input.userStatus, userId);
+        const statements = [
+          db.prepare(
+            `UPDATE users SET name = ?, email = ?${passwordSql}, role = ?, status = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ?`
+          ).bind(...bindings),
+          db.prepare("DELETE FROM user_workspace_roles WHERE user_id = ?").bind(userId),
+          ...roles.map((role) => db.prepare(
+            "INSERT INTO user_workspace_roles (user_id, role) VALUES (?, ?)"
+          ).bind(userId, role)),
+        ];
+        if (input.removeTechnician) {
+          statements.push(db.prepare("DELETE FROM technicians WHERE user_id = ?").bind(userId));
+        } else {
+          statements.push(db.prepare(
+            `INSERT INTO technicians (
+               user_id, name, phone, zone, coverage_json, status, notes,
+               excel_technician_code, manager_technician_id, team_role
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET
+               name = excluded.name, phone = excluded.phone, zone = excluded.zone,
+               coverage_json = excluded.coverage_json, status = excluded.status,
+               notes = excluded.notes, excel_technician_code = excluded.excel_technician_code,
+               manager_technician_id = excluded.manager_technician_id, team_role = excluded.team_role`
+          ).bind(
+            userId, input.name, input.phone, input.zone, JSON.stringify(input.coverageKeys || []),
+            input.technicianStatus, input.notes, input.excelTechnicianCode,
+            Number(input.managerTechnicianId || 0) || null, input.teamRole
+          ));
+        }
+        await db.batch(statements);
+        const user = await first("SELECT id, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?", [userId]);
+        const technician = input.removeTechnician
+          ? null
+          : await first("SELECT id FROM technicians WHERE user_id = ?", [userId]);
+        return user ? {
+          user_id: userId,
+          technician_id: Number(technician?.id || 0) || null,
+          session_version: Number(user.session_version || 1),
+        } : null;
+      },
       getTechnicianByUserId: async (userId) => {
         try {
           return await first(

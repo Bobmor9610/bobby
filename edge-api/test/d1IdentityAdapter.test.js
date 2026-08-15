@@ -93,3 +93,64 @@ test("D1 managed identity update batches profile, session revocation, and role r
     [7, "operations_manager"],
   ]);
 });
+
+test("D1 technician lifecycle batches each multi-table mutation", async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bindings: [],
+        bind(...bindings) {
+          statement.bindings = bindings;
+          return statement;
+        },
+        async first() {
+          if (/SELECT id.*FROM users/s.test(sql)) return { id: 7, session_version: 5 };
+          if (/SELECT id FROM technicians/.test(sql)) return { id: 11 };
+          return null;
+        },
+      };
+      return statement;
+    },
+    async batch(statements) {
+      batches.push(statements.map(({ sql, bindings }) => ({ sql, bindings })));
+      return [];
+    },
+  };
+  const adapter = createD1DatabaseAdapter({ DB: db });
+  const input = {
+    name: "Managed Technician",
+    email: "tech@example.com",
+    passwordHash: "managed-hash",
+    role: "technician",
+    userStatus: "active",
+    authUserId: "auth-7",
+    workspaceRoles: ["technician"],
+    phone: "0500000000",
+    zone: "riyadh",
+    coverageKeys: ["riyadh"],
+    technicianStatus: "available",
+    notes: "",
+    excelTechnicianCode: "QAZ-A",
+    teamRole: "manager",
+  };
+
+  const created = await adapter.identity.createManagedTechnicianAccount(input);
+  const updated = await adapter.identity.updateManagedTechnicianAccount({
+    ...input,
+    userId: 7,
+    technicianId: 11,
+    passwordHash: "",
+  });
+
+  assert.deepEqual(created, { user_id: 7, technician_id: 11 });
+  assert.equal(updated.session_version, 5);
+  assert.equal(batches.length, 2);
+  assert.equal(batches[0].length, 3);
+  assert.match(batches[0][0].sql, /INSERT INTO users/);
+  assert.match(batches[0][1].sql, /INSERT INTO user_workspace_roles/);
+  assert.match(batches[0][2].sql, /INSERT INTO technicians/);
+  assert.match(batches[1][0].sql, /session_version = COALESCE\(session_version, 1\) \+ 1/);
+  assert.match(batches[1].at(-1).sql, /ON CONFLICT\(user_id\) DO UPDATE/);
+});

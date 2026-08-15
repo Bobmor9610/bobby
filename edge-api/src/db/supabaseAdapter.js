@@ -1167,6 +1167,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           });
         }
       },
+      findUserByEmail: (email, excludeUserId = 0) => first("users", {
+        select: "id",
+        email: `eq.${String(email || "").trim().toLowerCase()}`,
+        ...(Number(excludeUserId) ? { id: `neq.${Number(excludeUserId)}` } : {}),
+      }),
       listWorkspaceRoles: (userId) => all("user_workspace_roles", {
         select: "role",
         user_id: `eq.${Number(userId || 0)}`,
@@ -1209,6 +1214,89 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         params: { id: `eq.${Number(userId || 0)}` },
         headers: { Prefer: "return=minimal" },
       }),
+      getTechnicianAccountById: async (technicianId) => {
+        const technician = await first("technicians", {
+          select: TECHNICIAN_COLUMNS,
+          id: `eq.${Number(technicianId || 0)}`,
+        });
+        if (!technician) return null;
+        const user = await first("users", {
+          select: "id,email,password_hash,role,status,auth_user_id,session_version",
+          id: `eq.${Number(technician.user_id || 0)}`,
+        });
+        return user ? {
+          ...technician,
+          email: user.email,
+          password_hash: user.password_hash,
+          role: user.role,
+          user_status: user.status,
+          auth_user_id: user.auth_user_id,
+          session_version: user.session_version,
+        } : null;
+      },
+      findTechnicianCodeCandidates: (code, excludeTechnicianId = 0) => all("technicians", {
+        select: "id,excel_technician_code",
+        excel_technician_code: `ilike.*${String(code || "").trim()}*`,
+        ...(Number(excludeTechnicianId) ? { id: `neq.${Number(excludeTechnicianId)}` } : {}),
+        limit: "1000",
+      }),
+      getTechnicianChild: (managerTechnicianId) => first("technicians", {
+        select: "id",
+        manager_technician_id: `eq.${Number(managerTechnicianId || 0)}`,
+      }),
+      getActiveTechnicianOrder: (technicianId) => first("service_orders", {
+        select: "id",
+        technician_id: `eq.${Number(technicianId || 0)}`,
+        status: "in.(pending,scheduled,in_transit)",
+      }),
+      createManagedTechnicianAccount: async (input = {}) => {
+        const { body } = await request("rpc/create_managed_technician_account", {
+          method: "POST",
+          body: {
+            p_name: String(input.name || ""),
+            p_email: String(input.email || ""),
+            p_password_hash: String(input.passwordHash || ""),
+            p_role: String(input.role || "technician"),
+            p_user_status: String(input.userStatus || "active"),
+            p_auth_user_id: String(input.authUserId || "") || null,
+            p_roles: Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"],
+            p_phone: String(input.phone || ""),
+            p_zone: String(input.zone || ""),
+            p_coverage: Array.isArray(input.coverageKeys) ? input.coverageKeys : [],
+            p_technician_status: String(input.technicianStatus || "available"),
+            p_notes: String(input.notes || ""),
+            p_excel_code: String(input.excelTechnicianCode || ""),
+            p_manager_id: Number(input.managerTechnicianId || 0) || null,
+            p_team_role: String(input.teamRole || "manager"),
+          },
+        });
+        return body || null;
+      },
+      updateManagedTechnicianAccount: async (input = {}) => {
+        const { body } = await request("rpc/update_managed_technician_account", {
+          method: "POST",
+          body: {
+            p_user_id: Number(input.userId || 0),
+            p_technician_id: Number(input.technicianId || 0) || null,
+            p_name: String(input.name || ""),
+            p_email: String(input.email || ""),
+            p_password_hash: String(input.passwordHash || "") || null,
+            p_role: String(input.role || "technician"),
+            p_user_status: String(input.userStatus || "active"),
+            p_roles: Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"],
+            p_phone: String(input.phone || ""),
+            p_zone: String(input.zone || ""),
+            p_coverage: Array.isArray(input.coverageKeys) ? input.coverageKeys : [],
+            p_technician_status: String(input.technicianStatus || "available"),
+            p_notes: String(input.notes || ""),
+            p_excel_code: String(input.excelTechnicianCode || ""),
+            p_manager_id: Number(input.managerTechnicianId || 0) || null,
+            p_team_role: String(input.teamRole || "manager"),
+            p_remove_technician: Boolean(input.removeTechnician),
+          },
+        });
+        return body || null;
+      },
       getTechnicianByUserId: async (userId) => {
         try {
           return await first("technicians", {

@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   STAGING_LIFECYCLE_EMAIL,
+  STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
   STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
   buildStagingAuthPassword,
 } from '../scripts/seed-staging-e2e.mjs';
@@ -70,6 +71,19 @@ async function directPasswordLogin(request, email, password) {
     headers: { apikey: supabasePublishableKey },
     data: { email, password },
   });
+}
+
+async function bearerApi(request, path, accessToken, { method = 'GET', data } = {}) {
+  const response = await request.fetch(path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'X-Workspace-Role': 'technician',
+      ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    data,
+  });
+  return { status: response.status(), body: await response.json().catch(() => ({})) };
 }
 
 function stagingBackendHeaders() {
@@ -174,6 +188,8 @@ test.describe('Staging authenticated journey', () => {
     const technicianChangedPassword = `${sharedPassword}Technician2!`;
     let lifecycleUserId = '';
     let lifecycleTechnicianId = '';
+    let regionalMemberUserId = '';
+    let regionalMemberTechnicianId = '';
     try {
       const created = await pageApi(page, '/api/admin/users', {
         method: 'POST',
@@ -240,13 +256,73 @@ test.describe('Staging authenticated journey', () => {
       expect(createdTechnician.body.user).toMatchObject({ authManaged: true, role: 'technician' });
       lifecycleUserId = String(createdTechnician.body.user.id);
       lifecycleTechnicianId = String(createdTechnician.body.technician.id);
-      expect(
-        (await directPasswordLogin(
-          request,
-          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
-          technicianInitialPassword,
-        )).status(),
-      ).toBe(200);
+      const regionalManagerLogin = await directPasswordLogin(
+        request,
+        STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+        technicianInitialPassword,
+      );
+      expect(regionalManagerLogin.status()).toBe(200);
+      const regionalManagerSession = await regionalManagerLogin.json();
+
+      const regionalMemberPassword = `${sharedPassword}Regional1!`;
+      const createdRegionalMember = await bearerApi(
+        request,
+        '/api/operations/technicians',
+        regionalManagerSession.access_token,
+        {
+          method: 'POST',
+          data: {
+            firstName: '[E2E]',
+            lastName: 'Regional Member',
+            email: STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
+            phone: '0500000093',
+            password: regionalMemberPassword,
+            status: 'available',
+            notes: 'Created by regional technician manager',
+          },
+        },
+      );
+      expect(createdRegionalMember.status, JSON.stringify(createdRegionalMember.body)).toBe(201);
+      regionalMemberUserId = String(createdRegionalMember.body.user.id);
+      regionalMemberTechnicianId = String(createdRegionalMember.body.technician.id);
+      expect(createdRegionalMember.body.technician).toMatchObject({
+        teamRole: 'member',
+        managerTechnicianId: lifecycleTechnicianId,
+      });
+
+      const updatedRegionalMember = await bearerApi(
+        request,
+        `/api/operations/technicians/${regionalMemberTechnicianId}`,
+        regionalManagerSession.access_token,
+        {
+          method: 'PUT',
+          data: {
+            firstName: '[E2E]',
+            lastName: 'Regional Member Updated',
+            email: STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
+            phone: '0500000094',
+            status: 'busy',
+            notes: 'Updated by regional technician manager',
+          },
+        },
+      );
+      expect(updatedRegionalMember.status, JSON.stringify(updatedRegionalMember.body)).toBe(200);
+      expect(updatedRegionalMember.body.technician).toMatchObject({
+        id: regionalMemberTechnicianId,
+        teamRole: 'member',
+        managerTechnicianId: lifecycleTechnicianId,
+        status: 'busy',
+      });
+
+      const deletedRegionalMember = await bearerApi(
+        request,
+        `/api/operations/technicians/${regionalMemberTechnicianId}`,
+        regionalManagerSession.access_token,
+        { method: 'DELETE' },
+      );
+      expect(deletedRegionalMember.status, JSON.stringify(deletedRegionalMember.body)).toBe(200);
+      regionalMemberTechnicianId = '';
+      regionalMemberUserId = '';
 
       const updatedTechnician = await pageApi(page, `/api/operations/technicians/${lifecycleTechnicianId}`, {
         method: 'PUT',
@@ -344,6 +420,12 @@ test.describe('Staging authenticated journey', () => {
         )).status(),
       ).not.toBe(200);
     } finally {
+      if (regionalMemberTechnicianId) {
+        await pageApi(page, `/api/operations/technicians/${regionalMemberTechnicianId}`, { method: 'DELETE' }).catch(() => null);
+      }
+      if (regionalMemberUserId) {
+        await pageApi(page, `/api/admin/users/${regionalMemberUserId}`, { method: 'DELETE' }).catch(() => null);
+      }
       if (lifecycleTechnicianId) {
         await pageApi(page, `/api/operations/technicians/${lifecycleTechnicianId}`, { method: 'DELETE' }).catch(() => null);
       }

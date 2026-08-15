@@ -12,7 +12,6 @@ import {
 } from "./importService.js";
 import {
   buildTechnicianExcelCodeLookup,
-  findConflictingTechnicianExcelCode,
   normalizeExcelTechnicianCodeField,
   normalizeExcelTechnicianCodeSingle,
   resolveTechnicianByExcelCode,
@@ -898,11 +897,6 @@ async function loginWithLegacyAuth(
 
 async function readLegacyLoginUser(env, email) {
   return getDatabase(env).identity.getLegacyUserByEmail(email);
-}
-
-function isMissingSessionVersionColumnError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  return message.includes("session_version");
 }
 
 async function readLegacyLoginWorkspaceRoles(env, userId, fallbackRole) {
@@ -4453,13 +4447,12 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
 
-  const existing = shouldUseSupabaseRest(env)
-    ? (await supabaseRestRows(env, "users", { select: "id", email: `eq.${email}`, limit: "1" }))[0]
-    : await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+  const existing = await readApplicationUserByEmail(env, email);
   if (existing) {
     return json({ message: "Email already exists" }, 409, request, env);
   }
 
+  let technicianProfile = null;
   if (workspaceRoles.includes("technician")) {
     const technicianValidation = await validateTechnicianProfileForUser(env, {
       name,
@@ -4472,6 +4465,7 @@ async function createAdminUser(request, env) {
     if (technicianValidation.error) {
       return json({ message: technicianValidation.error }, technicianValidation.status || 400, request, env);
     }
+    technicianProfile = technicianValidation.profile;
   }
 
   const managedAuthEnabled = isManagedAuthLifecycleEnabled(env);
@@ -4497,8 +4491,26 @@ async function createAdminUser(request, env) {
     const passwordHash = managedAuthEnabled
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
       : await hashPassword(password, email);
-    const created = shouldUseSupabaseRest(env)
-      ? await supabaseRestRequest(env, "users", {
+    const created = technicianProfile
+      ? await getDatabase(env).identity.createManagedTechnicianAccount({
+          name,
+          email,
+          passwordHash,
+          role,
+          userStatus: status,
+          authUserId,
+          workspaceRoles,
+          phone: technicianProfile.phone,
+          zone: technicianProfile.region,
+          coverageKeys: technicianProfile.coverageKeys,
+          technicianStatus: technicianProfile.status,
+          notes: technicianProfile.notes,
+          excelTechnicianCode: technicianProfile.excelTechnicianCode,
+          managerTechnicianId: null,
+          teamRole: "manager",
+        })
+      : shouldUseSupabaseRest(env)
+        ? await supabaseRestRequest(env, "users", {
           method: "POST",
           headers: { Prefer: "return=representation" },
           body: {
@@ -4509,43 +4521,32 @@ async function createAdminUser(request, env) {
             status,
             ...(managedAuthEnabled ? { auth_user_id: authUserId } : {}),
           },
-        })
-      : await env.DB.prepare(
-          "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
-        )
-          .bind(name, email, passwordHash, role, status)
-          .run();
+          })
+        : await env.DB.prepare(
+            "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
+          )
+            .bind(name, email, passwordHash, role, status)
+            .run();
 
     creationStage = "application_user_lookup";
-    const insertedUser = shouldUseSupabaseRest(env)
-      ? (Array.isArray(created) ? created[0] : null)
-      : await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-    userId = Number(created?.meta?.last_row_id || insertedUser?.id || 0);
+    const insertedUser = technicianProfile
+      ? null
+      : shouldUseSupabaseRest(env)
+        ? (Array.isArray(created) ? created[0] : null)
+        : await getDatabase(env).identity.findUserByEmail(email);
+    userId = Number(created?.user_id || created?.meta?.last_row_id || insertedUser?.id || 0);
     if (!userId) {
       throw new Error("User was inserted but the new id could not be read");
     }
 
-    creationStage = "workspace_roles";
-    await replaceUserWorkspaceRoles(env, userId, workspaceRoles);
+    if (!technicianProfile) {
+      creationStage = "workspace_roles";
+      await replaceUserWorkspaceRoles(env, userId, workspaceRoles);
+    }
 
     let technician = null;
-    if (workspaceRoles.includes("technician")) {
-      creationStage = "technician_profile";
-      const technicianResult = await ensureTechnicianProfileForUser(env, {
-        userId,
-        name,
-        phone: body.phone,
-        coverageKeys: body.coverageKeys || body.regions || body.region || body.cityCoverage,
-        excelTechnicianCode: body.excelTechnicianCode || body.technicianCode || body.techId || body.techCode,
-        notes: body.notes,
-        status: body.technicianStatus || "available",
-      });
-      if (technicianResult.error) {
-        const error = new Error(technicianResult.error);
-        error.publicStatus = technicianResult.status || 400;
-        throw error;
-      }
-      technician = technicianResult.technician;
+    if (technicianProfile) {
+      technician = await readTechnicianByUserId(env, userId);
     }
 
     const user = {
@@ -4626,6 +4627,8 @@ async function updateAdminUser(request, id, env) {
     return json({ message: "User not found" }, 404, request, env);
   }
 
+  let technicianProfile = null;
+  let previousTechnician = null;
   if (workspaceRoles.includes("technician")) {
     const technicianValidation = await validateTechnicianProfileForUser(env, {
       userId: Number(id),
@@ -4639,6 +4642,8 @@ async function updateAdminUser(request, id, env) {
     if (technicianValidation.error) {
       return json({ message: technicianValidation.error }, technicianValidation.status || 400, request, env);
     }
+    technicianProfile = technicianValidation.profile;
+    previousTechnician = technicianValidation.existing || null;
   }
 
   const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
@@ -4649,14 +4654,35 @@ async function updateAdminUser(request, id, env) {
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
       : await hashPassword(password, existing.email)
     : "";
-  await updateManagedUserAndRevokeSessions(env, {
-    id: Number(id),
-    name: name || existing.name,
-    passwordHash,
-    role,
-    status,
-    workspaceRoles,
-  });
+  if (technicianProfile) {
+    await getDatabase(env).identity.updateManagedTechnicianAccount({
+      userId: Number(id),
+      technicianId: previousTechnician?.id,
+      name: name || existing.name,
+      email: existing.email,
+      passwordHash,
+      role,
+      userStatus: status,
+      workspaceRoles,
+      phone: technicianProfile.phone,
+      zone: technicianProfile.region,
+      coverageKeys: technicianProfile.coverageKeys,
+      technicianStatus: technicianProfile.status,
+      notes: technicianProfile.notes,
+      excelTechnicianCode: technicianProfile.excelTechnicianCode,
+      managerTechnicianId: Number(previousTechnician?.manager_technician_id || 0) || null,
+      teamRole: previousTechnician?.team_role || "manager",
+    });
+  } else {
+    await updateManagedUserAndRevokeSessions(env, {
+      id: Number(id),
+      name: name || existing.name,
+      passwordHash,
+      role,
+      status,
+      workspaceRoles,
+    });
+  }
 
   if (managedAuthLinked) {
     const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
@@ -4666,31 +4692,39 @@ async function updateAdminUser(request, id, env) {
       status,
     });
     if (!authResult.ok) {
-      await updateManagedUserAndRevokeSessions(env, {
-        id: Number(id),
-        name: existing.name,
-        passwordHash: existing.password_hash,
-        role: existing.role,
-        status: existing.status,
-        workspaceRoles: previousWorkspaceRoles,
-      });
+      if (technicianProfile) {
+        await getDatabase(env).identity.updateManagedTechnicianAccount({
+          userId: Number(id),
+          technicianId: previousTechnician?.id,
+          name: existing.name,
+          email: existing.email,
+          passwordHash: existing.password_hash,
+          role: existing.role,
+          userStatus: existing.status,
+          workspaceRoles: previousWorkspaceRoles,
+          phone: previousTechnician?.phone,
+          zone: previousTechnician?.zone,
+          coverageKeys: normalizeTechnicianCoverageKeys(
+            previousTechnician?.coverage_json || previousTechnician?.zone || ""
+          ),
+          technicianStatus: previousTechnician?.status,
+          notes: previousTechnician?.notes,
+          excelTechnicianCode: previousTechnician?.excel_technician_code,
+          managerTechnicianId: Number(previousTechnician?.manager_technician_id || 0) || null,
+          teamRole: previousTechnician?.team_role || "manager",
+          removeTechnician: !previousTechnician,
+        });
+      } else {
+        await updateManagedUserAndRevokeSessions(env, {
+          id: Number(id),
+          name: existing.name,
+          passwordHash: existing.password_hash,
+          role: existing.role,
+          status: existing.status,
+          workspaceRoles: previousWorkspaceRoles,
+        });
+      }
       return managedAuthFailureResponse(authResult, request, env);
-    }
-  }
-
-  if (workspaceRoles.includes("technician")) {
-    const technicianResult = await ensureTechnicianProfileForUser(env, {
-      userId: Number(id),
-      name: name || existing.name,
-      phone: body.phone,
-      coverageKeys: body.coverageKeys || body.regions || body.region || body.cityCoverage,
-      excelTechnicianCode: body.excelTechnicianCode || body.technicianCode || body.techId || body.techCode,
-      notes: body.notes,
-      status: body.technicianStatus || "available",
-      requireExistingDefaults: true,
-    });
-    if (technicianResult.error) {
-      return json({ message: technicianResult.error }, technicianResult.status || 400, request, env);
     }
   }
 
@@ -4849,117 +4883,22 @@ async function readTechnicianByUserId(env, userId) {
   if (!Number(userId)) {
     return null;
   }
-
-  if (shouldUseSupabaseRest(env)) {
-    return readLegacyLoginTechnician(env, userId);
-  }
-
-  return env.DB.prepare(
-    `SELECT
-      t.id,
-      t.user_id,
-      t.name,
-      t.phone,
-      t.zone,
-      t.coverage_json,
-      t.status,
-      COALESCE(t.notes, '') AS notes,
-      COALESCE(t.excel_technician_code, '') AS excel_technician_code,
-      u.email
-     FROM technicians t
-     LEFT JOIN users u ON u.id = t.user_id
-     WHERE t.user_id = ?`
-  )
-    .bind(Number(userId))
-    .first();
+  return getDatabase(env).identity.getTechnicianByUserId(userId);
 }
 
 async function readTechnicianAccountById(env, technicianId) {
-  if (shouldUseSupabaseRest(env)) {
-    const technicians = await supabaseRestRows(env, "technicians", {
-      select: "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role",
-      id: `eq.${String(technicianId)}`,
-      limit: "1",
-    });
-    const technician = technicians[0] || null;
-    if (!technician) return null;
-    const users = await supabaseRestRows(env, "users", {
-      select: "id,email,password_hash,status,auth_user_id,session_version",
-      id: `eq.${String(technician.user_id)}`,
-      limit: "1",
-    });
-    const user = users[0] || null;
-    return user
-      ? {
-          ...technician,
-          email: user.email,
-          password_hash: user.password_hash,
-          user_status: user.status,
-          auth_user_id: user.auth_user_id,
-          session_version: user.session_version,
-        }
-      : null;
-  }
-
-  return env.DB.prepare(
-    `SELECT
-      t.id,
-      t.user_id,
-      t.name,
-      t.phone,
-      t.zone,
-      t.coverage_json,
-      t.status,
-      COALESCE(t.notes, '') AS notes,
-      COALESCE(t.excel_technician_code, '') AS excel_technician_code,
-      t.manager_technician_id,
-      t.team_role,
-      u.email,
-      u.password_hash,
-      u.status AS user_status,
-      u.auth_user_id,
-      COALESCE(u.session_version, 1) AS session_version
-     FROM technicians t
-     JOIN users u ON u.id = t.user_id
-     WHERE t.id = ?`
-  ).bind(Number(technicianId)).first();
+  return getDatabase(env).identity.getTechnicianAccountById(technicianId);
 }
 
 async function readApplicationUserByEmail(env, email, excludeUserId = 0) {
-  if (shouldUseSupabaseRest(env)) {
-    const rows = await supabaseRestRows(env, "users", {
-      select: "id",
-      email: `eq.${normalizeLoginEmail(email)}`,
-      ...(Number(excludeUserId) ? { id: `neq.${String(excludeUserId)}` } : {}),
-      limit: "1",
-    });
-    return rows[0] || null;
-  }
-
-  if (Number(excludeUserId)) {
-    return env.DB.prepare("SELECT id FROM users WHERE email = ? AND id != ?")
-      .bind(normalizeLoginEmail(email), Number(excludeUserId))
-      .first();
-  }
-  return env.DB.prepare("SELECT id FROM users WHERE email = ?")
-    .bind(normalizeLoginEmail(email))
-    .first();
+  return getDatabase(env).identity.findUserByEmail(normalizeLoginEmail(email), excludeUserId);
 }
 
 async function findManagedTechnicianExcelCodeConflict(env, rawCodes = "", excludeTechnicianId = 0) {
-  if (!shouldUseSupabaseRest(env)) {
-    return findConflictingTechnicianExcelCode(env, rawCodes, excludeTechnicianId);
-  }
-
   const requestedCodes = normalizeExcelTechnicianCodeField(rawCodes).split(",").filter(Boolean);
   for (const code of requestedCodes) {
-    const rows = await supabaseRestRows(env, "technicians", {
-      select: "id,excel_technician_code",
-      excel_technician_code: `ilike.*${code}*`,
-      ...(Number(excludeTechnicianId) ? { id: `neq.${String(excludeTechnicianId)}` } : {}),
-      limit: "1000",
-    });
-    const conflict = rows.find((row) =>
+    const { results } = await getDatabase(env).identity.findTechnicianCodeCandidates(code, excludeTechnicianId);
+    const conflict = (results || []).find((row) =>
       normalizeExcelTechnicianCodeField(row.excel_technician_code).split(",").includes(code)
     );
     if (conflict) {
@@ -4970,32 +4909,11 @@ async function findManagedTechnicianExcelCodeConflict(env, rawCodes = "", exclud
 }
 
 async function readTechnicianChild(env, managerTechnicianId) {
-  if (shouldUseSupabaseRest(env)) {
-    const rows = await supabaseRestRows(env, "technicians", {
-      select: "id",
-      manager_technician_id: `eq.${String(managerTechnicianId)}`,
-      limit: "1",
-    });
-    return rows[0] || null;
-  }
-  return env.DB.prepare("SELECT id FROM technicians WHERE manager_technician_id = ? LIMIT 1")
-    .bind(Number(managerTechnicianId))
-    .first();
+  return getDatabase(env).identity.getTechnicianChild(managerTechnicianId);
 }
 
 async function readActiveTechnicianOrder(env, technicianId) {
-  if (shouldUseSupabaseRest(env)) {
-    const rows = await supabaseRestRows(env, "service_orders", {
-      select: "id",
-      technician_id: `eq.${String(technicianId)}`,
-      status: "in.(pending,scheduled,in_transit)",
-      limit: "1",
-    });
-    return rows[0] || null;
-  }
-  return env.DB.prepare(
-    "SELECT id FROM service_orders WHERE technician_id = ? AND status IN ('pending', 'scheduled', 'in_transit') LIMIT 1"
-  ).bind(Number(technicianId)).first();
+  return getDatabase(env).identity.getActiveTechnicianOrder(technicianId);
 }
 
 async function validateTechnicianProfileForUser(env, options = {}) {
@@ -5037,87 +4955,6 @@ async function validateTechnicianProfileForUser(env, options = {}) {
       status,
     },
   };
-}
-
-async function ensureTechnicianProfileForUser(env, options = {}) {
-  const userId = Number(options.userId);
-  if (!Number(userId)) {
-    return { error: "Invalid user id", status: 400 };
-  }
-
-  const validation = await validateTechnicianProfileForUser(env, options);
-  if (validation.error) {
-    return validation;
-  }
-
-  const { existing, profile } = validation;
-  if (existing) {
-    if (shouldUseSupabaseRest(env)) {
-      await supabaseRestRequest(env, "technicians", {
-        method: "PATCH",
-        params: { user_id: `eq.${String(userId)}` },
-        headers: { Prefer: "return=minimal" },
-        body: {
-          name: profile.name,
-          phone: profile.phone,
-          zone: profile.region,
-          coverage_json: profile.coverageKeys,
-          status: profile.status,
-          notes: profile.notes,
-          excel_technician_code: profile.excelTechnicianCode,
-        },
-      });
-    } else {
-      await env.DB.prepare(
-        "UPDATE technicians SET name = ?, phone = ?, zone = ?, coverage_json = ?, status = ?, notes = ?, excel_technician_code = ? WHERE user_id = ?"
-      )
-        .bind(
-          profile.name,
-          profile.phone,
-          profile.region,
-          JSON.stringify(profile.coverageKeys),
-          profile.status,
-          profile.notes,
-          profile.excelTechnicianCode,
-          userId
-        )
-        .run();
-    }
-  } else {
-    if (shouldUseSupabaseRest(env)) {
-      await supabaseRestRequest(env, "technicians", {
-        method: "POST",
-        headers: { Prefer: "return=minimal" },
-        body: {
-          user_id: userId,
-          name: profile.name,
-          phone: profile.phone,
-          zone: profile.region,
-          coverage_json: profile.coverageKeys,
-          status: profile.status,
-          notes: profile.notes,
-          excel_technician_code: profile.excelTechnicianCode,
-        },
-      });
-    } else {
-      await env.DB.prepare(
-        "INSERT INTO technicians (user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-      )
-        .bind(
-          userId,
-          profile.name,
-          profile.phone,
-          profile.region,
-          JSON.stringify(profile.coverageKeys),
-          profile.status,
-          profile.notes,
-          profile.excelTechnicianCode
-        )
-        .run();
-    }
-  }
-
-  return { technician: await readTechnicianByUserId(env, userId) };
 }
 
 async function createBooking(request, env) {
@@ -9296,63 +9133,25 @@ async function createTechnician(request, env) {
     const passwordHash = managedAuthEnabled
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
       : await hashPassword(password, email);
-    const createdUser = shouldUseSupabaseRest(env)
-      ? await supabaseRestRequest(env, "users", {
-          method: "POST",
-          headers: { Prefer: "return=representation" },
-          body: {
-            name: userName,
-            email,
-            password_hash: passwordHash,
-            role: "technician",
-            status: "active",
-            ...(managedAuthEnabled ? { auth_user_id: authUserId } : {}),
-          },
-        })
-      : managedAuthEnabled
-        ? await env.DB.prepare(
-            "INSERT INTO users (name, email, password_hash, role, status, auth_user_id) VALUES (?, ?, ?, ?, ?, ?)"
-          ).bind(userName, email, passwordHash, "technician", "active", authUserId).run()
-        : await env.DB.prepare(
-            "INSERT INTO users (name, email, password_hash, role, status) VALUES (?, ?, ?, ?, ?)"
-          ).bind(userName, email, passwordHash, "technician", "active").run();
-
-    userId = Number(
-      shouldUseSupabaseRest(env)
-        ? (Array.isArray(createdUser) ? createdUser[0]?.id : 0)
-        : createdUser.meta.last_row_id || 0
-    );
+    const created = await getDatabase(env).identity.createManagedTechnicianAccount({
+      name: userName,
+      email,
+      passwordHash,
+      role: "technician",
+      userStatus: "active",
+      authUserId,
+      workspaceRoles: ["technician"],
+      phone,
+      zone: region,
+      coverageKeys,
+      technicianStatus: status,
+      notes,
+      excelTechnicianCode,
+      managerTechnicianId: actingManager ? Number(actingManager.id) : null,
+      teamRole: actingManager ? "member" : "manager",
+    });
+    userId = Number(created?.user_id || 0);
     if (!userId) throw new Error("Technician user id was not returned");
-    await replaceUserWorkspaceRoles(env, userId, ["technician"]);
-    if (shouldUseSupabaseRest(env)) {
-      await supabaseRestRequest(env, "technicians", {
-        method: "POST",
-        headers: { Prefer: "return=minimal" },
-        body: {
-          user_id: userId,
-          name: userName,
-          phone,
-          zone: region,
-          coverage_json: coverageKeys,
-          status,
-          notes,
-          excel_technician_code: excelTechnicianCode,
-          manager_technician_id: actingManager ? Number(actingManager.id) : null,
-          team_role: actingManager ? "member" : "manager",
-        },
-      });
-    } else {
-      await env.DB.prepare(
-        `INSERT INTO technicians (
-          user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code, manager_technician_id, team_role
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-        .bind(
-          userId, userName, phone, region, JSON.stringify(coverageKeys), status, notes, excelTechnicianCode,
-          actingManager ? Number(actingManager.id) : null, actingManager ? "member" : "manager"
-        )
-        .run();
-    }
 
     const technician = await readTechnicianByUserId(env, userId);
 
@@ -9472,6 +9271,11 @@ async function updateTechnician(request, technicianId, env) {
 
   const authUserId = String(existing.auth_user_id || "").trim();
   const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
+  const technicianWorkspaceRoles = await readAdminUserWorkspaceRoles(
+    env,
+    Number(existing.user_id),
+    existing.role || "technician",
+  );
   if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
     return json({
       message: "A new password is required when changing email for an unlinked legacy account",
@@ -9479,124 +9283,57 @@ async function updateTechnician(request, technicianId, env) {
     }, 409, request, env);
   }
 
-  if (shouldUseSupabaseRest(env)) {
-    const passwordHash = password
-      ? managedAuthLinked
-        ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
-        : await hashPassword(password, email)
-      : "";
-    await supabaseRestRequest(env, "users", {
-      method: "PATCH",
-      params: { id: `eq.${String(existing.user_id)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        name,
-        email,
-        ...(passwordHash ? { password_hash: passwordHash } : {}),
-        ...(password ? { session_version: Math.max(1, Number(existing.session_version || 1)) + 1 } : {}),
-      },
-    });
-  } else if (password) {
-    const passwordHash = managedAuthLinked
+  const passwordHash = password
+    ? managedAuthLinked
       ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
-      : await hashPassword(password, email);
-    try {
-      await env.DB.prepare(
-        "UPDATE users SET name = ?, email = ?, password_hash = ?, session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
-      )
-        .bind(name, email, passwordHash, Number(existing.user_id))
-        .run();
-    } catch (error) {
-      if (!isMissingSessionVersionColumnError(error)) throw error;
-      await env.DB.prepare(
-        "UPDATE users SET name = ?, email = ?, password_hash = ? WHERE id = ?"
-      )
-        .bind(name, email, passwordHash, Number(existing.user_id))
-        .run();
-    }
-  } else {
-    await env.DB.prepare("UPDATE users SET name = ?, email = ? WHERE id = ?")
-      .bind(name, email, Number(existing.user_id))
-      .run();
-  }
-
-  if (shouldUseSupabaseRest(env)) {
-    await supabaseRestRequest(env, "technicians", {
-      method: "PATCH",
-      params: { id: `eq.${String(id)}` },
-      headers: { Prefer: "return=minimal" },
-      body: {
-        name,
-        phone,
-        zone: region,
-        coverage_json: coverageKeys,
-        status,
-        notes,
-        excel_technician_code: excelTechnicianCode,
-      },
-    });
-  } else {
-    await env.DB.prepare(
-      "UPDATE technicians SET name = ?, phone = ?, zone = ?, coverage_json = ?, status = ?, notes = ?, excel_technician_code = ? WHERE id = ?"
-    )
-      .bind(name, phone, region, JSON.stringify(coverageKeys), status, notes, excelTechnicianCode, id)
-      .run();
-  }
+      : await hashPassword(password, email)
+    : "";
+  await getDatabase(env).identity.updateManagedTechnicianAccount({
+    userId: Number(existing.user_id),
+    technicianId: id,
+    name,
+    email,
+    passwordHash,
+    role: existing.role || "technician",
+    userStatus: existing.user_status || "active",
+    workspaceRoles: technicianWorkspaceRoles,
+    phone,
+    zone: region,
+    coverageKeys,
+    technicianStatus: status,
+    notes,
+    excelTechnicianCode,
+    managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+    teamRole: existing.team_role || "manager",
+  });
 
   if (managedAuthLinked) {
     const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
       email: email !== existing.email ? email : "",
       password,
-      role: "technician",
-      workspaceRoles: ["technician"],
+      role: existing.role || "technician",
+      workspaceRoles: technicianWorkspaceRoles,
       status: existing.user_status || "active",
     });
     if (!authResult.ok) {
-      if (shouldUseSupabaseRest(env)) {
-        await supabaseRestRequest(env, "users", {
-          method: "PATCH",
-          params: { id: `eq.${String(existing.user_id)}` },
-          headers: { Prefer: "return=minimal" },
-          body: {
-            name: existing.name,
-            email: existing.email,
-            password_hash: existing.password_hash,
-            session_version: Number(existing.session_version || 1),
-          },
-        });
-        await supabaseRestRequest(env, "technicians", {
-          method: "PATCH",
-          params: { id: `eq.${String(id)}` },
-          headers: { Prefer: "return=minimal" },
-          body: {
-            name: existing.name,
-            phone: existing.phone,
-            zone: existing.zone,
-            coverage_json: existing.coverage_json,
-            status: existing.status,
-            notes: existing.notes,
-            excel_technician_code: existing.excel_technician_code,
-          },
-        });
-      } else {
-        await env.DB.prepare(
-          "UPDATE users SET name = ?, email = ?, password_hash = ? WHERE id = ?"
-        ).bind(existing.name, existing.email, existing.password_hash, Number(existing.user_id)).run();
-        await env.DB.prepare(
-          `UPDATE technicians
-           SET name = ?, phone = ?, zone = ?, coverage_json = ?, status = ?, notes = ?, excel_technician_code = ?
-           WHERE id = ?`
-        ).bind(
-          existing.name,
-          existing.phone,
-          existing.zone,
-          existing.coverage_json,
-          existing.status,
-          existing.notes,
-          existing.excel_technician_code,
-          id
-        ).run();
-      }
+      await getDatabase(env).identity.updateManagedTechnicianAccount({
+        userId: Number(existing.user_id),
+        technicianId: id,
+        name: existing.name,
+        email: existing.email,
+        passwordHash: existing.password_hash,
+        role: existing.role || "technician",
+        userStatus: existing.user_status || "active",
+        workspaceRoles: technicianWorkspaceRoles,
+        phone: existing.phone,
+        zone: existing.zone,
+        coverageKeys: normalizeTechnicianCoverageKeys(existing.coverage_json || existing.zone || ""),
+        technicianStatus: existing.status,
+        notes: existing.notes,
+        excelTechnicianCode: existing.excel_technician_code,
+        managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+        teamRole: existing.team_role || "manager",
+      });
       return managedAuthFailureResponse(authResult, request, env);
     }
   }
@@ -9656,42 +9393,19 @@ async function deleteTechnician(request, technicianId, env) {
 
   const authUserId = String(technician.auth_user_id || "").trim();
   if (isManagedAuthLifecycleEnabled(env) && authUserId) {
-    if (shouldUseSupabaseRest(env)) {
-      await supabaseRestRequest(env, "users", {
-        method: "PATCH",
-        params: { id: `eq.${String(technician.user_id)}` },
-        headers: { Prefer: "return=minimal" },
-        body: {
-          status: "inactive",
-          session_version: Math.max(1, Number(technician.session_version || 1)) + 1,
-        },
-      });
-    } else {
-      await env.DB.prepare(
-        "UPDATE users SET status = 'inactive', session_version = COALESCE(session_version, 1) + 1 WHERE id = ?"
-      ).bind(Number(technician.user_id)).run();
-    }
+    await getDatabase(env).identity.updateManagedProfile({
+      id: Number(technician.user_id),
+      name: technician.name,
+      role: technician.role || "technician",
+      status: "inactive",
+    });
     const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
     if (!authResult.ok && authResult.kind !== "not_found") {
       return managedAuthFailureResponse(authResult, request, env);
     }
   }
 
-  if (shouldUseSupabaseRest(env)) {
-    await supabaseRestRequest(env, "technicians", {
-      method: "DELETE",
-      params: { id: `eq.${String(id)}` },
-      headers: { Prefer: "return=minimal" },
-    });
-    await supabaseRestRequest(env, "users", {
-      method: "DELETE",
-      params: { id: `eq.${String(technician.user_id)}` },
-      headers: { Prefer: "return=minimal" },
-    });
-  } else {
-    await env.DB.prepare("DELETE FROM technicians WHERE id = ?").bind(id).run();
-    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(Number(technician.user_id)).run();
-  }
+  await getDatabase(env).identity.deleteManagedUser(technician.user_id);
 
   return json({ message: "Technician deleted" }, 200, request, env);
 }

@@ -96,6 +96,58 @@ describe("Supabase adapter", () => {
     assert.equal(updated.session_version, 4);
   });
 
+  it("creates and updates a technician account through transactional RPCs", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: JSON.parse(init.body || "{}") });
+      const body = url.pathname.endsWith("/create_managed_technician_account")
+        ? { user_id: 7, technician_id: 11 }
+        : { user_id: 7, technician_id: 11, session_version: 5 };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const input = {
+      name: "Managed Technician",
+      email: "tech@example.com",
+      passwordHash: "managed-hash",
+      role: "technician",
+      userStatus: "active",
+      authUserId: "00000000-0000-0000-0000-000000000007",
+      workspaceRoles: ["technician"],
+      phone: "0500000000",
+      zone: "riyadh",
+      coverageKeys: ["riyadh"],
+      technicianStatus: "available",
+      notes: "",
+      excelTechnicianCode: "QAZ-A",
+      teamRole: "manager",
+    };
+
+    const created = await adapter.identity.createManagedTechnicianAccount(input);
+    const updated = await adapter.identity.updateManagedTechnicianAccount({
+      ...input,
+      userId: 7,
+      technicianId: 11,
+      passwordHash: "",
+    });
+
+    assert.deepEqual(created, { user_id: 7, technician_id: 11 });
+    assert.equal(updated.session_version, 5);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/create_managed_technician_account");
+    assert.equal(requests[1].url.pathname, "/rest/v1/rpc/update_managed_technician_account");
+    assert.equal(requests[0].payload.p_auth_user_id, input.authUserId);
+    assert.deepEqual(requests[0].payload.p_coverage, ["riyadh"]);
+    assert.equal(requests[1].payload.p_password_hash, null);
+    assert.equal(requests[1].payload.p_remove_technician, false);
+  });
+
   it("uses scoped RPCs for atomic import chunk claims, completion, and failure", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

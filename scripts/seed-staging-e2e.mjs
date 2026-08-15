@@ -10,6 +10,7 @@ export const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
+export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.kumeelalnahab.com';
 
 function loadLocalEnvFiles() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -227,6 +228,7 @@ async function upsertAccount(client, account) {
 async function cleanupLifecycleAccounts(client) {
   const accounts = [
     { key: 'lifecycle', email: STAGING_LIFECYCLE_EMAIL },
+    { key: 'regional member lifecycle', email: STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL },
     { key: 'technician lifecycle', email: STAGING_TECHNICIAN_LIFECYCLE_EMAIL },
   ];
   for (const account of accounts) {
