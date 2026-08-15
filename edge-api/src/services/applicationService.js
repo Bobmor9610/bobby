@@ -5237,17 +5237,17 @@ async function findManagedTechnicianExcelCodeConflict(env, rawCodes = "", exclud
 
   const requestedCodes = normalizeExcelTechnicianCodeField(rawCodes).split(",").filter(Boolean);
   for (const code of requestedCodes) {
-    const filters = [`eq.${code}`, `like.${code},*`, `like.*,${code},*`, `like.*,${code}`];
-    for (const filter of filters) {
-      const rows = await supabaseRestRows(env, "technicians", {
-        select: "id,excel_technician_code",
-        excel_technician_code: filter,
-        ...(Number(excludeTechnicianId) ? { id: `neq.${String(excludeTechnicianId)}` } : {}),
-        limit: "1",
-      });
-      if (rows[0]) {
-        return { technicianId: Number(rows[0].id), code };
-      }
+    const rows = await supabaseRestRows(env, "technicians", {
+      select: "id,excel_technician_code",
+      excel_technician_code: `ilike.*${code}*`,
+      ...(Number(excludeTechnicianId) ? { id: `neq.${String(excludeTechnicianId)}` } : {}),
+      limit: "1000",
+    });
+    const conflict = rows.find((row) =>
+      normalizeExcelTechnicianCodeField(row.excel_technician_code).split(",").includes(code)
+    );
+    if (conflict) {
+      return { technicianId: Number(conflict.id), code };
     }
   }
   return null;

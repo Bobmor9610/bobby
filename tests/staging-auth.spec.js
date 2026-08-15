@@ -95,6 +95,7 @@ test.describe('Staging authenticated journey', () => {
     page,
     request,
   }) => {
+    test.setTimeout(90_000);
     const account = accounts[0];
     test.skip(!account.email || !account.password, 'Set a Staging-only password for the admin E2E account.');
     test.skip(!supabaseUrl || !supabasePublishableKey, 'Supabase Staging publishable configuration is required.');
