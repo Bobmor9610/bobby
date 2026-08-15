@@ -97,6 +97,8 @@ The React application initializes authentication through `GET /api/auth/session`
 - Announcements: `POST /api/operations/announcements`
 - Internal messages and WhatsApp chat: `/api/operations/orders/:id/messages` and `/whatsapp-chat`
 
+Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
+
 `GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
 `technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
 references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full

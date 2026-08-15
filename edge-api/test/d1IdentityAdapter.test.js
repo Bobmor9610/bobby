@@ -154,3 +154,44 @@ test("D1 technician lifecycle batches each multi-table mutation", async () => {
   assert.match(batches[1][0].sql, /session_version = COALESCE\(session_version, 1\) \+ 1/);
   assert.match(batches[1].at(-1).sql, /ON CONFLICT\(user_id\) DO UPDATE/);
 });
+
+test("D1 order conversation appends the message and audit entry in one batch", async () => {
+  const batches = [];
+  const db = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bindings: [],
+        bind(...bindings) {
+          statement.bindings = bindings;
+          return statement;
+        },
+        async first() {
+          return { id: 22, order_id: 12, body: "New note" };
+        },
+      };
+      return statement;
+    },
+    async batch(statements) {
+      batches.push(statements.map(({ sql, bindings }) => ({ sql, bindings })));
+      return [{ meta: { last_row_id: 22 } }, { meta: { changes: 1 } }];
+    },
+  };
+  const adapter = createD1DatabaseAdapter({ DB: db });
+  const inserted = await adapter.serviceOrders.appendInternalMessage({
+    orderId: 12,
+    body: "New note",
+    actorUserId: 7,
+    actorName: "Regional Manager",
+    actorRole: "technician",
+    auditEntry: { type: "internal_order_message" },
+  });
+
+  assert.equal(inserted.id, 22);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].sql, /INSERT INTO order_messages/);
+  assert.match(batches[0][1].sql, /UPDATE service_orders[\s\S]*json_insert/);
+  assert.deepEqual(batches[0][0].bindings.slice(0, 2), [12, "New note"]);
+  assert.equal(batches[0][1].bindings.at(-1), 12);
+});

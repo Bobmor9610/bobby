@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   STAGING_LIFECYCLE_EMAIL,
+  STAGING_CONVERSATION_ORDER_REFERENCE,
   STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
   STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
   buildStagingAuthPassword,
@@ -123,6 +124,16 @@ async function cleanupAtomicImportJobs(request) {
   }
 }
 
+async function cleanupConversationOrder(request) {
+  const response = await request.delete(`${supabaseUrl}/rest/v1/service_orders`, {
+    headers: stagingBackendHeaders(),
+    params: { request_number: `eq.${STAGING_CONVERSATION_ORDER_REFERENCE}` },
+  });
+  if (!response.ok()) {
+    throw new Error(`Unable to clean Staging E2E conversation order (${response.status()}).`);
+  }
+}
+
 async function signIn(page, account) {
   await page.goto('/signin');
   await page.locator('input[name="email"]').fill(account.email);
@@ -147,7 +158,7 @@ test.describe('Staging authenticated journey', () => {
     page,
     request,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(120_000);
     const account = accounts[0];
     test.skip(!account.email || !account.password, 'Set a Staging-only password for the admin E2E account.');
     test.skip(!supabaseUrl || !supabasePublishableKey, 'Supabase Staging publishable configuration is required.');
@@ -190,6 +201,7 @@ test.describe('Staging authenticated journey', () => {
     let lifecycleTechnicianId = '';
     let regionalMemberUserId = '';
     let regionalMemberTechnicianId = '';
+    let conversationOrderId = '';
     try {
       const created = await pageApi(page, '/api/admin/users', {
         method: 'POST',
@@ -289,6 +301,72 @@ test.describe('Staging authenticated journey', () => {
         teamRole: 'member',
         managerTechnicianId: lifecycleTechnicianId,
       });
+
+      const conversationOrder = await pageApi(page, '/api/operations/orders', {
+        method: 'POST',
+        data: {
+          soId: STAGING_CONVERSATION_ORDER_REFERENCE,
+          customerName: '[E2E] Conversation Customer',
+          phone: '0500000098',
+          installationDate: '2026-08-16',
+          devices: '1x Split AC',
+          status: 'Scheduled',
+          shippingCity: 'Riyadh',
+          shippingAddress: 'Riyadh E2E conversation address',
+          technicianId: regionalMemberTechnicianId,
+        },
+      });
+      expect(conversationOrder.status, JSON.stringify(conversationOrder.body)).toBe(201);
+      conversationOrderId = String(conversationOrder.body.order.numericId);
+      expect(Number(conversationOrderId)).toBeGreaterThan(0);
+
+      const managerMessage = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}/messages`,
+        regionalManagerSession.access_token,
+        { method: 'POST', data: { message: 'Regional manager E2E note' } },
+      );
+      expect(managerMessage.status, JSON.stringify(managerMessage.body)).toBe(201);
+
+      const regionalMemberLogin = await directPasswordLogin(
+        request,
+        STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
+        regionalMemberPassword,
+      );
+      expect(regionalMemberLogin.status()).toBe(200);
+      const regionalMemberSession = await regionalMemberLogin.json();
+      const memberMessage = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}/messages`,
+        regionalMemberSession.access_token,
+        { method: 'POST', data: { message: 'Regional member E2E note' } },
+      );
+      expect(memberMessage.status, JSON.stringify(memberMessage.body)).toBe(201);
+
+      const unrelatedTechnicianLogin = await directPasswordLogin(
+        request,
+        accounts[1].email,
+        accounts[1].password,
+      );
+      expect(unrelatedTechnicianLogin.status()).toBe(200);
+      const unrelatedTechnicianSession = await unrelatedTechnicianLogin.json();
+      const unrelatedRead = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}/messages`,
+        unrelatedTechnicianSession.access_token,
+      );
+      expect(unrelatedRead.status, JSON.stringify(unrelatedRead.body)).toBe(403);
+
+      const managerRead = await bearerApi(
+        request,
+        `/api/operations/orders/${conversationOrderId}/messages`,
+        regionalManagerSession.access_token,
+      );
+      expect(managerRead.status, JSON.stringify(managerRead.body)).toBe(200);
+      expect(managerRead.body.messages).toEqual(expect.arrayContaining([
+        expect.objectContaining({ body: 'Regional manager E2E note', actorRole: 'technician' }),
+        expect.objectContaining({ body: 'Regional member E2E note', actorRole: 'technician' }),
+      ]));
 
       const updatedRegionalMember = await bearerApi(
         request,
@@ -420,6 +498,10 @@ test.describe('Staging authenticated journey', () => {
         )).status(),
       ).not.toBe(200);
     } finally {
+      if (conversationOrderId) {
+        await cleanupConversationOrder(request);
+        conversationOrderId = '';
+      }
       if (regionalMemberTechnicianId) {
         await pageApi(page, `/api/operations/technicians/${regionalMemberTechnicianId}`, { method: 'DELETE' }).catch(() => null);
       }

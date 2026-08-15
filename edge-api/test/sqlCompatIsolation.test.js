@@ -26,6 +26,23 @@ test("service-order routes use database adapters instead of the SQL compatibilit
   assert.match(orders, /serviceOrderStore\(env\)/);
 });
 
+test("order conversations use named atomic adapters and enforce technician team ownership", async () => {
+  const application = await source("services/applicationService.js");
+  const start = application.indexOf("async function readOrderMessageRows");
+  const end = application.indexOf("async function createImportJob", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const conversations = application.slice(start, end);
+
+  assert.doesNotMatch(conversations, /env\.DB\.(?:prepare|batch|exec)/);
+  assert.doesNotMatch(conversations, /supabaseRest(?:Rows|Request)/);
+  assert.match(conversations, /serviceOrders\.listMessages/);
+  assert.match(conversations, /serviceOrders\.appendInternalMessage/);
+  assert.match(conversations, /serviceOrders\.listByFieldValues/);
+  assert.match(conversations, /canActorAccessOrderConversation/);
+  assert.match(conversations, /assignedTechnician\?\.manager_technician_id/);
+});
+
 test("import lifecycle orchestration uses named adapters instead of table SQL or PostgREST calls", async () => {
   const application = await source("services/applicationService.js");
 

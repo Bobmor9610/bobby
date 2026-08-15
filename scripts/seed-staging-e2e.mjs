@@ -11,6 +11,7 @@ const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
 export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.kumeelalnahab.com';
+export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
 
 function loadLocalEnvFiles() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -226,6 +227,12 @@ async function upsertAccount(client, account) {
 }
 
 async function cleanupLifecycleAccounts(client) {
+  const { error: conversationOrderError } = await client
+    .from('service_orders')
+    .delete()
+    .eq('request_number', STAGING_CONVERSATION_ORDER_REFERENCE);
+  failOn(conversationOrderError, 'delete stale conversation E2E order');
+
   const accounts = [
     { key: 'lifecycle', email: STAGING_LIFECYCLE_EMAIL },
     { key: 'regional member lifecycle', email: STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL },

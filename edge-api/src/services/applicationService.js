@@ -7886,30 +7886,8 @@ async function readOrderMessageRows(env, orderId) {
   if (!Number.isInteger(numericOrderId) || numericOrderId <= 0) {
     return [];
   }
-
-  if (shouldUseSupabaseRest(env)) {
-    return supabaseRestRows(env, "order_messages", {
-      select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
-      order_id: `eq.${numericOrderId}`,
-      order: "created_at.asc,id.asc",
-      limit: "200",
-    });
-  }
-
-  try {
-    const result = await env.DB.prepare(
-      `SELECT id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at
-       FROM order_messages
-       WHERE order_id = ?
-       ORDER BY created_at ASC, id ASC
-       LIMIT 200`
-    )
-      .bind(numericOrderId)
-      .all();
-    return result.results || [];
-  } catch {
-    return [];
-  }
+  const { results = [] } = await getDatabase(env).serviceOrders.listMessages(numericOrderId);
+  return results;
 }
 
 async function insertOrderMessageRow(env, orderId, actor, body) {
@@ -7918,43 +7896,35 @@ async function insertOrderMessageRow(env, orderId, actor, body) {
     throw new Error("Valid order id is required.");
   }
 
-  const row = {
-    order_id: numericOrderId,
+  const createdAt = new Date().toISOString();
+  return getDatabase(env).serviceOrders.appendInternalMessage({
+    orderId: numericOrderId,
     body,
-    kind: "note",
-    visibility: "internal",
-    actor_user_id: actor?.sub ? Number(actor.sub) || null : null,
-    actor_name: String(actor?.name || actor?.email || actor?.role || "System").trim(),
-    actor_role: String(actor?.role || "").trim(),
-    metadata_json: {},
-  };
+    actorUserId: actor?.sub ? Number(actor.sub) || null : null,
+    actorName: String(actor?.name || actor?.email || actor?.role || "System").trim(),
+    actorRole: String(actor?.role || "").trim(),
+    auditEntry: {
+      type: "internal_order_message",
+      actor: actor?.role || "user",
+      message: `أضاف رسالة داخلية على الطلب: ${body}`,
+      createdAt,
+    },
+  });
+}
 
-  if (shouldUseSupabaseRest(env)) {
-    const rows = await supabaseRestRequest(env, "order_messages", {
-      method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: row,
-    });
-    return Array.isArray(rows) ? rows[0] || null : rows;
+async function canActorAccessOrderConversation(env, actor, order = {}) {
+  if (normalizeServerRole(actor?.role) !== "technician") return true;
+  const assignedTechnicianId = Number(order.technicianId || order.technician_id || 0);
+  if (!assignedTechnicianId) return false;
+  const actingTechnician = await getDatabase(env).identity.getTechnicianByUserId(Number(actor?.sub || 0));
+  if (!actingTechnician) return false;
+  if (Number(actingTechnician.id) === assignedTechnicianId) return true;
+  if (String(actingTechnician.team_role || "manager") !== "manager" || actingTechnician.manager_technician_id) {
+    return false;
   }
-
-  const result = await env.DB.prepare(
-    `INSERT INTO order_messages (order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, metadata_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     RETURNING id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at`
-  )
-    .bind(
-      row.order_id,
-      row.body,
-      row.kind,
-      row.visibility,
-      row.actor_user_id,
-      row.actor_name,
-      row.actor_role,
-      JSON.stringify(row.metadata_json)
-    )
-    .first();
-  return result || null;
+  const assignedTechnician = await getDatabase(env).serviceOrders.getTechnicianById(assignedTechnicianId);
+  return String(assignedTechnician?.team_role || "") === "member"
+    && Number(assignedTechnician?.manager_technician_id || 0) === Number(actingTechnician.id);
 }
 
 async function getOrderMessages(request, orderId, env) {
@@ -7966,6 +7936,9 @@ async function getOrderMessages(request, orderId, env) {
   const order = await readServiceOrderById(env, Number(orderId));
   if (!order) {
     return json({ message: "Order not found" }, 404, request, env);
+  }
+  if (!(await canActorAccessOrderConversation(env, actor, order))) {
+    return json({ message: "Order access required" }, 403, request, env);
   }
 
   const numericOrderId = resolveOrderNumericId(order, orderId);
@@ -7991,6 +7964,9 @@ async function sendOrderMessage(request, orderId, env) {
   if (!order) {
     return json({ message: "Order not found" }, 404, request, env);
   }
+  if (!(await canActorAccessOrderConversation(env, actor, order))) {
+    return json({ message: "Order access required" }, 403, request, env);
+  }
 
   const numericOrderId = resolveOrderNumericId(order, orderId);
   if (!numericOrderId) {
@@ -8005,20 +7981,6 @@ async function sendOrderMessage(request, orderId, env) {
 
   try {
     await insertOrderMessageRow(env, numericOrderId, actor, message);
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...normalizeAuditLogEntries(order.auditLog || []),
-      {
-        type: "internal_order_message",
-        actor: actor.role || "user",
-        message: `أضاف رسالة داخلية على الطلب: ${message}`,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await env.DB.prepare("UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-      .bind(JSON.stringify(nextAuditLog), numericOrderId)
-      .run();
-
     const rows = await readOrderMessageRows(env, numericOrderId);
     return json({
       available: true,
@@ -8050,6 +8012,9 @@ async function getOrderWhatsAppChat(request, orderId, env) {
   if (!order) {
     return json({ message: "Order not found" }, 404, request, env);
   }
+  if (!(await canActorAccessOrderConversation(env, actor, order))) {
+    return json({ message: "Order access required" }, 403, request, env);
+  }
 
   const payload = await buildOrderWhatsAppChat(env, order);
   return json(payload, 200, request, env);
@@ -8064,6 +8029,9 @@ async function sendOrderWhatsAppChatMessage(request, orderId, env) {
   const order = await readServiceOrderById(env, Number(orderId));
   if (!order) {
     return json({ message: "Order not found" }, 404, request, env);
+  }
+  if (!(await canActorAccessOrderConversation(env, actor, order))) {
+    return json({ message: "Order access required" }, 403, request, env);
   }
 
   const body = await readJson(request);
@@ -8086,9 +8054,9 @@ async function sendOrderWhatsAppChatMessage(request, orderId, env) {
       },
     ]);
 
-    await env.DB.prepare("UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-      .bind(JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
+    await getDatabase(env).serviceOrders.updateById(resolveOrderNumericId(order, orderId), {
+      audit_log_json: JSON.stringify(nextAuditLog),
+    });
 
     return json(payload, 200, request, env);
   } catch (error) {
@@ -8109,18 +8077,17 @@ async function sendWhatsAppMessageByReference(request, env) {
     return json({ message: "soId is required." }, 400, request, env);
   }
 
-  const order = await env.DB.prepare(
-    `SELECT id, customer_name, request_number, phone, whatsapp_phone, audit_log_json
-     FROM service_orders
-     WHERE request_number = ?
-     ORDER BY id DESC
-     LIMIT 1`
-  )
-    .bind(soId)
-    .first();
+  const { results: matchingOrders = [] } = await getDatabase(env).serviceOrders.listByFieldValues({
+    field: "request_number",
+    values: [soId],
+  });
+  const order = matchingOrders[0] || null;
 
   if (!order) {
     return json({ message: "Order not found on website database." }, 404, request, env);
+  }
+  if (!(await canActorAccessOrderConversation(env, actor, order))) {
+    return json({ message: "Order access required" }, 403, request, env);
   }
 
   try {
@@ -8142,9 +8109,9 @@ async function sendWhatsAppMessageByReference(request, env) {
       },
     ]);
 
-    await env.DB.prepare("UPDATE service_orders SET audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-      .bind(JSON.stringify(auditLog), Number(order.id))
-      .run();
+    await getDatabase(env).serviceOrders.updateById(Number(order.id), {
+      audit_log_json: JSON.stringify(auditLog),
+    });
 
     return json({ soId, orderId: Number(order.id), ...payload }, 200, request, env);
   } catch (error) {

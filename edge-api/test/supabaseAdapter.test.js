@@ -271,6 +271,55 @@ describe("Supabase adapter", () => {
     assert.equal(updated.id, 12);
   });
 
+  it("reads messages and appends a message with its audit entry atomically", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      const payload = init.body ? JSON.parse(init.body) : null;
+      requests.push({ url, init, payload });
+      if (url.pathname.endsWith("/order_messages")) {
+        return new Response(JSON.stringify([{ id: 21, order_id: 12, body: "Existing" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ id: 22, order_id: 12, body: "New note" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const auditEntry = { type: "internal_order_message", actor: "technician" };
+
+    const listed = await adapter.serviceOrders.listMessages(12);
+    const inserted = await adapter.serviceOrders.appendInternalMessage({
+      orderId: 12,
+      body: "New note",
+      actorUserId: 7,
+      actorName: "Regional Manager",
+      actorRole: "technician",
+      auditEntry,
+    });
+
+    assert.equal(listed.results[0].id, 21);
+    assert.equal(inserted.id, 22);
+    assert.equal(requests[0].url.searchParams.get("order_id"), "eq.12");
+    assert.equal(requests[0].url.searchParams.get("limit"), "200");
+    assert.equal(requests[1].url.pathname, "/rest/v1/rpc/append_order_message");
+    assert.equal(requests[1].init.method, "POST");
+    assert.deepEqual(requests[1].payload, {
+      p_order_id: 12,
+      p_body: "New note",
+      p_actor_user_id: 7,
+      p_actor_name: "Regional Manager",
+      p_actor_role: "technician",
+      p_audit_entry: auditEntry,
+    });
+  });
+
   it("applies an automatic assignment batch in one RPC request", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

@@ -1426,6 +1426,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       listByFieldValues: listServiceOrdersByFieldValues,
       findByReference: findServiceOrderByReference,
+      listMessages: (orderId) => all("order_messages", {
+        select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
+        order_id: `eq.${Number(orderId || 0)}`,
+        order: "created_at.asc,id.asc",
+        limit: "200",
+      }),
+      appendInternalMessage: async (input = {}) => {
+        const { body } = await request("rpc/append_order_message", {
+          method: "POST",
+          body: {
+            p_order_id: Number(input.orderId || 0),
+            p_body: String(input.body || ""),
+            p_actor_user_id: Number(input.actorUserId || 0) || null,
+            p_actor_name: String(input.actorName || "System"),
+            p_actor_role: String(input.actorRole || ""),
+            p_audit_entry: input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {},
+          },
+        });
+        return body || null;
+      },
       getTechnicianById: async (id) => {
         const technicianId = Number(id || 0);
         if (!Number.isInteger(technicianId) || technicianId <= 0) return null;

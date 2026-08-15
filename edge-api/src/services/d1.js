@@ -525,6 +525,52 @@ export function createD1DatabaseAdapter(env = {}) {
           [normalized, normalized, compact, compact, `%${compact}%`]
         );
       },
+      listMessages: async (orderId) => {
+        try {
+          return await all(
+            `SELECT id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at
+             FROM order_messages
+             WHERE order_id = ?
+             ORDER BY created_at ASC, id ASC
+             LIMIT 200`,
+            [Number(orderId || 0)]
+          );
+        } catch (error) {
+          if (!/order_messages|no such table/i.test(String(error?.message || error || ""))) throw error;
+          return { results: [] };
+        }
+      },
+      appendInternalMessage: async (input = {}) => {
+        const orderId = Number(input.orderId || 0);
+        const messageBody = String(input.body || "").trim();
+        const actorUserId = Number(input.actorUserId || 0) || null;
+        const actorName = String(input.actorName || "System").trim().slice(0, 300);
+        const actorRole = String(input.actorRole || "").trim().slice(0, 80);
+        const auditEntry = JSON.stringify(input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {});
+        const results = await db.batch([
+          db.prepare(
+            `INSERT INTO order_messages (
+               order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, metadata_json
+             ) VALUES (?, ?, 'note', 'internal', ?, ?, ?, '{}')`
+          ).bind(orderId, messageBody, actorUserId, actorName, actorRole),
+          db.prepare(
+            `UPDATE service_orders
+             SET audit_log_json = json_insert(
+               CASE WHEN json_valid(COALESCE(audit_log_json, '[]')) THEN COALESCE(audit_log_json, '[]') ELSE '[]' END,
+               '$[#]', json(?)
+             ), updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          ).bind(auditEntry, orderId),
+        ]);
+        const messageId = Number(results?.[0]?.meta?.last_row_id || 0);
+        return messageId
+          ? first(
+              `SELECT id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at
+               FROM order_messages WHERE id = ?`,
+              [messageId]
+            )
+          : null;
+      },
       getTechnicianById: (id) => first(
         "SELECT id, user_id, name, phone, zone, coverage_json, status, notes, excel_technician_code, manager_technician_id, team_role FROM technicians WHERE id = ?",
         [Number(id)]
