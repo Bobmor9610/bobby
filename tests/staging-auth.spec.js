@@ -392,6 +392,9 @@ test.describe('Staging authenticated journey', () => {
         status: 'busy',
       });
 
+      await cleanupConversationOrder(request);
+      conversationOrderId = '';
+
       const deletedRegionalMember = await bearerApi(
         request,
         `/api/operations/technicians/${regionalMemberTechnicianId}`,
