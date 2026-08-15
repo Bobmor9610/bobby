@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   STAGING_LIFECYCLE_EMAIL,
+  STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
   buildStagingAuthPassword,
 } from '../scripts/seed-staging-e2e.mjs';
 
@@ -117,7 +118,10 @@ test.describe('Staging authenticated journey', () => {
 
     const initialPassword = `${sharedPassword}Lifecycle1!`;
     const changedPassword = `${sharedPassword}Lifecycle2!`;
+    const technicianInitialPassword = `${sharedPassword}Technician1!`;
+    const technicianChangedPassword = `${sharedPassword}Technician2!`;
     let lifecycleUserId = '';
+    let lifecycleTechnicianId = '';
     try {
       const created = await pageApi(page, '/api/admin/users', {
         method: 'POST',
@@ -165,7 +169,132 @@ test.describe('Staging authenticated journey', () => {
       expect(deleted.status).toBe(200);
       lifecycleUserId = '';
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, changedPassword)).status()).not.toBe(200);
+
+      const createdTechnician = await pageApi(page, '/api/operations/technicians', {
+        method: 'POST',
+        data: {
+          firstName: '[E2E]',
+          lastName: 'Technician Lifecycle',
+          email: STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          phone: '0500000091',
+          password: technicianInitialPassword,
+          coverageKeys: ['Riyadh'],
+          excelTechnicianCode: 'QAZ-A',
+          status: 'available',
+          notes: 'Staging technician lifecycle verification',
+        },
+      });
+      expect(createdTechnician.status, JSON.stringify(createdTechnician.body)).toBe(201);
+      expect(createdTechnician.body.user).toMatchObject({ authManaged: true, role: 'technician' });
+      lifecycleUserId = String(createdTechnician.body.user.id);
+      lifecycleTechnicianId = String(createdTechnician.body.technician.id);
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianInitialPassword,
+        )).status(),
+      ).toBe(200);
+
+      const updatedTechnician = await pageApi(page, `/api/operations/technicians/${lifecycleTechnicianId}`, {
+        method: 'PUT',
+        data: {
+          firstName: '[E2E]',
+          lastName: 'Technician Updated',
+          email: STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          phone: '0500000092',
+          password: technicianChangedPassword,
+          coverageKeys: ['Riyadh', 'Diriyah'],
+          excelTechnicianCode: 'QAZ-B',
+          status: 'busy',
+          notes: 'Updated through scoped PostgREST',
+        },
+      });
+      expect(updatedTechnician.status, JSON.stringify(updatedTechnician.body)).toBe(200);
+      expect(updatedTechnician.body.technician).toMatchObject({
+        id: lifecycleTechnicianId,
+        status: 'busy',
+        excelTechnicianCode: 'QAZ-B',
+      });
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianInitialPassword,
+        )).status(),
+      ).not.toBe(200);
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianChangedPassword,
+        )).status(),
+      ).toBe(200);
+
+      const disabledTechnician = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, {
+        method: 'PUT',
+        data: {
+          name: '[E2E] Technician Updated',
+          role: 'technician',
+          workspaceRoles: ['technician'],
+          status: 'inactive',
+          phone: '0500000092',
+          coverageKeys: ['Riyadh', 'Diriyah'],
+          excelTechnicianCode: 'QAZ-B',
+          technicianStatus: 'busy',
+          notes: 'Updated through scoped PostgREST',
+        },
+      });
+      expect(disabledTechnician.status, JSON.stringify(disabledTechnician.body)).toBe(200);
+      expect(disabledTechnician.body.user).toMatchObject({ status: 'inactive', authManaged: true });
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianChangedPassword,
+        )).status(),
+      ).not.toBe(200);
+
+      const enabledTechnician = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, {
+        method: 'PUT',
+        data: {
+          name: '[E2E] Technician Updated',
+          role: 'technician',
+          workspaceRoles: ['technician'],
+          status: 'active',
+          phone: '0500000092',
+          coverageKeys: ['Riyadh', 'Diriyah'],
+          excelTechnicianCode: 'QAZ-B',
+          technicianStatus: 'busy',
+          notes: 'Updated through scoped PostgREST',
+        },
+      });
+      expect(enabledTechnician.status, JSON.stringify(enabledTechnician.body)).toBe(200);
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianChangedPassword,
+        )).status(),
+      ).toBe(200);
+
+      const deletedTechnician = await pageApi(page, `/api/operations/technicians/${lifecycleTechnicianId}`, {
+        method: 'DELETE',
+      });
+      expect(deletedTechnician.status, JSON.stringify(deletedTechnician.body)).toBe(200);
+      lifecycleTechnicianId = '';
+      lifecycleUserId = '';
+      expect(
+        (await directPasswordLogin(
+          request,
+          STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+          technicianChangedPassword,
+        )).status(),
+      ).not.toBe(200);
     } finally {
+      if (lifecycleTechnicianId) {
+        await pageApi(page, `/api/operations/technicians/${lifecycleTechnicianId}`, { method: 'DELETE' }).catch(() => null);
+      }
       if (lifecycleUserId) {
         await pageApi(page, `/api/admin/users/${lifecycleUserId}`, { method: 'DELETE' }).catch(() => null);
       }

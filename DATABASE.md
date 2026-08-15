@@ -57,6 +57,8 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
 
+Managed account and technician lifecycle routes are not consumers of `execute_compat`. They access `users`, `user_workspace_roles`, `technicians`, and the bounded technician-deletion checks through explicit PostgREST filters using the backend secret.
+
 ## Access Model
 
 - Public-schema tables have RLS enabled.

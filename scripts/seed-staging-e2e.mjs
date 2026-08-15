@@ -9,6 +9,7 @@ export const STAGING_PROJECT_REF = 'dfxmvsydcjabmlkzmsru';
 export const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
+export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
 
 function loadLocalEnvFiles() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -223,15 +224,20 @@ async function upsertAccount(client, account) {
   return { key: account.key, id: String(user.id), role: user.role, status: user.status };
 }
 
-async function cleanupLifecycleAccount(client) {
-  const account = { key: 'lifecycle', email: STAGING_LIFECYCLE_EMAIL };
-  const authUser = await findAuthIdentity(client, account);
-  if (authUser) {
-    const { error } = await client.auth.admin.deleteUser(authUser.id);
-    failOn(error, 'delete stale lifecycle auth identity');
+async function cleanupLifecycleAccounts(client) {
+  const accounts = [
+    { key: 'lifecycle', email: STAGING_LIFECYCLE_EMAIL },
+    { key: 'technician lifecycle', email: STAGING_TECHNICIAN_LIFECYCLE_EMAIL },
+  ];
+  for (const account of accounts) {
+    const authUser = await findAuthIdentity(client, account);
+    if (authUser) {
+      const { error } = await client.auth.admin.deleteUser(authUser.id);
+      failOn(error, `delete stale ${account.key} auth identity`);
+    }
+    const { error: userError } = await client.from('users').delete().eq('email', account.email);
+    failOn(userError, `delete stale ${account.key} application user`);
   }
-  const { error: userError } = await client.from('users').delete().eq('email', STAGING_LIFECYCLE_EMAIL);
-  failOn(userError, 'delete stale lifecycle application user');
 }
 
 export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
@@ -246,7 +252,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
 
-  await cleanupLifecycleAccount(client);
+  await cleanupLifecycleAccounts(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   return { ok: true, dryRun: false, projectRef: STAGING_PROJECT_REF, accounts: seeded };
