@@ -9,6 +9,55 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("reads legacy identity data through scoped PostgREST requests with column fallbacks", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      const select = url.searchParams.get("select") || "";
+      if (url.pathname.endsWith("/users") && select.includes("auth_user_id")) {
+        return new Response(JSON.stringify({ message: "column users.auth_user_id does not exist" }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/users")) {
+        return new Response(JSON.stringify([{ id: 7, email: "legacy@example.com", role: "technician" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/user_workspace_roles")) {
+        return new Response(JSON.stringify([{ role: "technician" }, { role: "team_manager" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([{ id: 11, user_id: 7, team_role: "member" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const user = await adapter.identity.getLegacyUserByEmail("legacy@example.com");
+    const roles = await adapter.identity.listWorkspaceRoles(7);
+    const technician = await adapter.identity.getTechnicianByUserId(7);
+
+    assert.equal(user.id, 7);
+    assert.deepEqual(roles.results.map((row) => row.role), ["technician", "team_manager"]);
+    assert.equal(technician.id, 11);
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/users")).length, 2);
+    assert.equal(requests[0].searchParams.get("email"), "eq.legacy@example.com");
+    assert.equal(requests.at(-1).searchParams.get("user_id"), "eq.7");
+  });
+
   it("uses scoped RPCs for atomic import chunk claims, completion, and failure", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

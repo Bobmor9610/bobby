@@ -897,39 +897,7 @@ async function loginWithLegacyAuth(
 }
 
 async function readLegacyLoginUser(env, email) {
-  if (shouldUseD1LoginBinding(env)) {
-    try {
-      return await env.DB.prepare(
-        "SELECT id, name, email, password_hash, role, status, COALESCE(session_version, 1) AS session_version FROM users WHERE email = ?"
-      )
-        .bind(email)
-        .first();
-    } catch (error) {
-      if (!isMissingSessionVersionColumnError(error)) throw error;
-      return env.DB.prepare(
-        "SELECT id, name, email, password_hash, role, status FROM users WHERE email = ?"
-      )
-        .bind(email)
-        .first();
-    }
-  }
-
-  let rows = [];
-  try {
-    rows = await supabaseRestRows(env, "users", {
-      select: "id,name,email,password_hash,role,status,session_version,auth_user_id",
-      email: `eq.${email}`,
-      limit: "1",
-    });
-  } catch (error) {
-    if (!isMissingSessionVersionColumnError(error) && !isMissingAuthUserIdColumnError(error)) throw error;
-    rows = await supabaseRestRows(env, "users", {
-      select: "id,name,email,password_hash,role,status",
-      email: `eq.${email}`,
-      limit: "1",
-    });
-  }
-  return rows[0] || null;
+  return getDatabase(env).identity.getLegacyUserByEmail(email);
 }
 
 function isMissingSessionVersionColumnError(error) {
@@ -943,86 +911,13 @@ function isMissingAuthUserIdColumnError(error) {
 }
 
 async function readLegacyLoginWorkspaceRoles(env, userId, fallbackRole) {
-  if (shouldUseD1LoginBinding(env)) {
-    return readUserWorkspaceRoles(env, userId, fallbackRole);
-  }
-
-  const rows = await supabaseRestRows(env, "user_workspace_roles", {
-    select: "role",
-    user_id: `eq.${String(userId)}`,
-  });
-  return normalizeRoleList([fallbackRole, ...rows.map((row) => row.role)])
+  const { results } = await getDatabase(env).identity.listWorkspaceRoles(userId);
+  return normalizeRoleList([fallbackRole, ...(results || []).map((row) => row.role)])
     .map((role) => role === "team_manager" ? "operations_manager" : role);
 }
 
 async function readLegacyLoginTechnician(env, userId) {
-  if (shouldUseD1LoginBinding(env)) {
-    try {
-      return await env.DB.prepare(
-        `SELECT
-           id,
-           user_id,
-           name,
-           phone,
-           zone,
-           coverage_json,
-           status,
-           COALESCE(notes, '') AS notes,
-           COALESCE(excel_technician_code, '') AS excel_technician_code,
-           manager_technician_id,
-           team_role
-         FROM technicians
-         WHERE user_id = ?`
-      )
-        .bind(Number(userId))
-        .first();
-    } catch (error) {
-      if (!isMissingTechnicianHierarchyColumnError(error)) throw error;
-      return env.DB.prepare(
-        `SELECT
-           id,
-           user_id,
-           name,
-           phone,
-           zone,
-           coverage_json,
-           status,
-           COALESCE(notes, '') AS notes,
-           COALESCE(excel_technician_code, '') AS excel_technician_code
-         FROM technicians
-         WHERE user_id = ?`
-      )
-        .bind(Number(userId))
-        .first();
-    }
-  }
-
-  let rows = [];
-  try {
-    rows = await supabaseRestRows(env, "technicians", {
-      select: "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role",
-      user_id: `eq.${String(userId)}`,
-      limit: "1",
-    });
-  } catch (error) {
-    if (!isMissingTechnicianHierarchyColumnError(error)) throw error;
-    rows = await supabaseRestRows(env, "technicians", {
-      select: "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code",
-      user_id: `eq.${String(userId)}`,
-      limit: "1",
-    });
-  }
-  return rows[0] || null;
-}
-
-function isMissingTechnicianHierarchyColumnError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  return message.includes("manager_technician_id") || message.includes("team_role");
-}
-
-function shouldUseD1LoginBinding(env = {}) {
-  const provider = String(env.DB_PROVIDER || "supabase").trim().toLowerCase();
-  return provider !== "supabase" && provider !== "postgres" && Boolean(env.DB?.prepare);
+  return getDatabase(env).identity.getTechnicianByUserId(userId);
 }
 
 async function supabaseRestRows(env, table, params = {}) {

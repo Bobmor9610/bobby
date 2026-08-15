@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createD1DatabaseAdapter } from "../src/services/d1.js";
+
+test("D1 identity adapter owns legacy user, workspace-role, and technician reads", async () => {
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        bindings: [],
+        bind(...bindings) {
+          statement.bindings = bindings;
+          return statement;
+        },
+        async first() {
+          statements.push({ sql, bindings: statement.bindings, method: "first" });
+          if (/FROM users WHERE email/.test(sql)) {
+            return { id: 7, email: "legacy@example.com", role: "technician" };
+          }
+          if (/FROM technicians WHERE user_id/.test(sql)) {
+            return { id: 11, user_id: 7, team_role: "member" };
+          }
+          return null;
+        },
+        async all() {
+          statements.push({ sql, bindings: statement.bindings, method: "all" });
+          return { results: [{ role: "technician" }, { role: "team_manager" }] };
+        },
+      };
+      return statement;
+    },
+  };
+  const adapter = createD1DatabaseAdapter({ DB: db });
+
+  const user = await adapter.identity.getLegacyUserByEmail("legacy@example.com");
+  const roles = await adapter.identity.listWorkspaceRoles(7);
+  const technician = await adapter.identity.getTechnicianByUserId(7);
+
+  assert.equal(user.id, 7);
+  assert.deepEqual(roles.results.map((row) => row.role), ["technician", "team_manager"]);
+  assert.equal(technician.id, 11);
+  assert.match(statements[0].sql, /session_version/);
+  assert.doesNotMatch(statements[0].sql, /auth_user_id/);
+  assert.deepEqual(statements.map(({ bindings }) => bindings), [
+    ["legacy@example.com"],
+    [7],
+    [7],
+  ]);
+});

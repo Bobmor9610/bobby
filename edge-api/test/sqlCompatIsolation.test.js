@@ -37,6 +37,21 @@ test("import lifecycle orchestration uses named adapters instead of table SQL or
   assert.match(application, /imports\.failChunk/);
 });
 
+test("legacy identity reads use named adapters instead of provider-specific persistence", async () => {
+  const application = await source("services/applicationService.js");
+  const start = application.indexOf("async function readLegacyLoginUser");
+  const end = application.indexOf("async function supabaseRestRows", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const identityReads = application.slice(start, end);
+
+  assert.doesNotMatch(identityReads, /env\.DB\.(?:prepare|batch|exec)/);
+  assert.doesNotMatch(identityReads, /supabaseRest(?:Rows|Request)/);
+  assert.match(identityReads, /identity\.getLegacyUserByEmail/);
+  assert.match(identityReads, /identity\.listWorkspaceRoles/);
+  assert.match(identityReads, /identity\.getTechnicianByUserId/);
+});
+
 test("Supabase SQL compatibility is injected only behind the explicit migration flag", async () => {
   const workerFetch = await source("workerFetch.js");
   assert.match(workerFetch, /SUPABASE_SQL_COMPAT_ENABLED/);

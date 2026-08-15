@@ -58,6 +58,56 @@ export function createD1DatabaseAdapter(env = {}) {
 
   return {
     provider: "d1",
+    identity: {
+      getLegacyUserByEmail: async (email) => {
+        try {
+          return await first(
+            "SELECT id, name, email, password_hash, role, status, COALESCE(session_version, 1) AS session_version FROM users WHERE email = ?",
+            [String(email || "")]
+          );
+        } catch (error) {
+          if (!/session_version/i.test(String(error?.message || error || ""))) throw error;
+          return first(
+            "SELECT id, name, email, password_hash, role, status FROM users WHERE email = ?",
+            [String(email || "")]
+          );
+        }
+      },
+      listWorkspaceRoles: async (userId) => {
+        try {
+          return await all(
+            "SELECT role FROM user_workspace_roles WHERE user_id = ? ORDER BY role ASC",
+            [Number(userId || 0)]
+          );
+        } catch (error) {
+          if (!/user_workspace_roles|no such table/i.test(String(error?.message || error || ""))) throw error;
+          return { results: [] };
+        }
+      },
+      getTechnicianByUserId: async (userId) => {
+        try {
+          return await first(
+            `SELECT
+               id, user_id, name, phone, zone, coverage_json, status,
+               COALESCE(notes, '') AS notes,
+               COALESCE(excel_technician_code, '') AS excel_technician_code,
+               manager_technician_id, team_role
+             FROM technicians WHERE user_id = ?`,
+            [Number(userId || 0)]
+          );
+        } catch (error) {
+          if (!/manager_technician_id|team_role/i.test(String(error?.message || error || ""))) throw error;
+          return first(
+            `SELECT
+               id, user_id, name, phone, zone, coverage_json, status,
+               COALESCE(notes, '') AS notes,
+               COALESCE(excel_technician_code, '') AS excel_technician_code
+             FROM technicians WHERE user_id = ?`,
+            [Number(userId || 0)]
+          );
+        }
+      },
+    },
     imports: {
       getJobById: (jobId) => first("SELECT * FROM import_jobs WHERE id = ?", [String(jobId || "")]),
       getLatestActiveZamilJob: () => first(

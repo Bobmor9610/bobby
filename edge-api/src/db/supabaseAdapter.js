@@ -1138,6 +1138,41 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    identity: {
+      getLegacyUserByEmail: async (email) => {
+        try {
+          return await first("users", {
+            select: "id,name,email,password_hash,role,status,session_version,auth_user_id",
+            email: `eq.${String(email || "")}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("users", {
+            select: "id,name,email,password_hash,role,status",
+            email: `eq.${String(email || "")}`,
+          });
+        }
+      },
+      listWorkspaceRoles: (userId) => all("user_workspace_roles", {
+        select: "role",
+        user_id: `eq.${Number(userId || 0)}`,
+        order: "role.asc",
+      }),
+      getTechnicianByUserId: async (userId) => {
+        try {
+          return await first("technicians", {
+            select: TECHNICIAN_COLUMNS,
+            user_id: `eq.${Number(userId || 0)}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("technicians", {
+            select: "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code",
+            user_id: `eq.${Number(userId || 0)}`,
+          });
+        }
+      },
+    },
     imports: {
       getJobById: (jobId) => first("import_jobs", {
         select: "*",
