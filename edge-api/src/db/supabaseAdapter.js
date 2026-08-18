@@ -1561,6 +1561,95 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    projectImports: {
+      getContext: async (projectId) => ({
+        project: await first("projects", {
+          select: "id,source_revision",
+          id: `eq.${projectId}`,
+        }),
+        areas: (await all("project_areas", {
+          select: "id,code,name",
+          project_id: `eq.${projectId}`,
+          limit: "200",
+        })).results,
+        sites: (await all("project_sites", {
+          select: "site_code,name,project_area_id",
+          project_id: `eq.${projectId}`,
+          limit: "5000",
+        })).results,
+      }),
+      createPreview: (payload) =>
+        request("rpc/create_project_site_import_preview", {
+          method: "POST",
+          body: payload,
+        }),
+      commit: (payload) =>
+        request("rpc/commit_project_site_import", {
+          method: "POST",
+          body: payload,
+        }),
+      listSites: async ({ projectId, limit, offset, areaId, presence, query }) => {
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const { body, headers } = await request("project_sites", {
+          params: {
+            select:
+              "id,project_id,project_area_id,site_code,name,status,source_presence_status,source_revision,project_site_equipment_targets(equipment_type_code,planned_unit_count)",
+            project_id: `eq.${Number(projectId)}`,
+            ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
+            ...(presence ? { source_presence_status: `eq.${presence}` } : {}),
+            ...(safeQuery
+              ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
+              : {}),
+            order: "name.asc,id.asc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listImports: async ({ projectId, limit, offset }) => {
+        const { body, headers } = await request("project_site_imports", {
+          params: {
+            select:
+              "id,project_id,file_name,status,source_revision,row_count,valid_row_count,error_count,warning_count,added_count,updated_count,unchanged_count,missing_count,unique_school_count,window_unit_count,split_unit_count,previewed_at,expires_at,committed_at",
+            project_id: `eq.${Number(projectId)}`,
+            order: "previewed_at.desc,id.desc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listImportIssues: async ({ projectId, importId, limit, offset }) => {
+        const { body, headers } = await request("project_site_import_issues", {
+          params: {
+            select:
+              "id,import_id,row_number,severity,code,field_name,message,safe_value,project_site_imports!inner(project_id)",
+            import_id: `eq.${importId}`,
+            "project_site_imports.project_id": `eq.${Number(projectId)}`,
+            order: "severity.asc,row_number.asc,id.asc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {
