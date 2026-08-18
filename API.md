@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-15
+Last reviewed: 2026-08-18
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -93,6 +93,18 @@ The React application initializes authentication through `GET /api/auth/session`
 - `GET /api/projects/:id`: project overview including `project.sourceRevision`, area plans, equipment-type targets, team allocation, parallel-work groups, and separately reported planned school allocations versus registered sites.
 
 The React setup workflow starts from the supplied nine-area school plan (6,899 units and 1,426 planned school allocations). The source quantities are presented for review; installation dates, team counts, parallel groups, and transport methodology remain explicit operational inputs. Project editing and service-order linkage remain deferred.
+
+#### Project school registry imports
+
+All five school-registry endpoints require an authenticated `admin` or `operations_manager` workspace role. A caller without either role receives `403 { "message": "Project workspace access required" }`. `:id` must be a positive integer or the response is `400`. List endpoints use `page` and `pageSize` (the alias `limit` is also accepted), default to 1 and 50, and clamp the page size to 1-200.
+
+- `POST /api/projects/:id/site-imports/preview` accepts `multipart/form-data` with one `file` part whose name ends in `.xlsx`. The upload is limited to 5 MiB, exactly one worksheet, and at most 5,000 non-empty data rows. Required bilingual column aliases cover school code/name, an area code or name that resolves to this project, and non-negative integer window/split quantities with at least one positive quantity. Address, coordinates, contact name/phone, and notes are optional. A successful validation is `200` with `{ importId, projectId, status: "preview", sourceRevision, hasBlockingErrors, requiresVarianceReason, summary, areaReconciliation, issues }`. `summary` contains `rowCount`, `validRowCount`, error/warning and added/updated/unchanged/missing counts, `uniqueSchoolCount`, `windowUnitCount`, and `splitUnitCount`. Each reconciliation item contains the project area identity, imported and planned window/split totals, their deltas, and `status: "match"|"mismatch"`; each issue contains only `rowNumber`, `severity`, `code`, `fieldName`, `message`, and `safeValue`. Normalized rows are persisted server-side and are not returned. Row validation errors still produce a persisted `200` preview with `hasBlockingErrors: true`; malformed multipart/XLSX/sheet input returns `400`, an unknown project returns `404`, duplicate active or already committed file content returns `409`, and size/row-limit violations return `413`.
+- `POST /api/projects/:id/site-imports/commit` accepts JSON `{ "importId": "<uuid>", "expectedSourceRevision": 0, "varianceReason": "" }`; the reason is trimmed and limited to 2,000 characters. `expectedSourceRevision` must be a non-negative integer and must equal both the project's current revision and the revision captured by the preview. Success is `200` with `{ importId, projectId, status: "committed", sourceRevision, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount }`. Invalid identifiers/revision/reason return `400`; a missing project or preview returns `404`; a stale revision, expired or already-consumed preview, or duplicate committed content returns `409`; blocking preview errors or a missing variance reason when area equipment totals differ from the plan return `422`.
+- `GET /api/projects/:id/sites` accepts optional `areaId`, `presence=present|missing_from_latest`, and a `q` search (trimmed to 200 characters) in addition to pagination. Success is `200 { sites, page, pageSize, total, totalPages }`. Each site has `{ id, projectId, projectAreaId, siteCode, name, status, sourcePresenceStatus, sourceRevision, equipmentTargets, windowUnitCount, splitUnitCount }`, where each equipment target is `{ equipmentTypeCode, plannedUnitCount }`. Invalid area or presence filters return `400`.
+- `GET /api/projects/:id/site-imports` accepts pagination and returns `200 { imports, page, pageSize, total, totalPages }`. Each history item contains `{ id, projectId, fileName, status, sourceRevision, rowCount, validRowCount, errorCount, warningCount, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount, previewedAt, expiresAt, committedAt }`.
+- `GET /api/projects/:id/site-import-issues` requires a UUID `importId` query parameter plus optional pagination and returns `200 { issues, page, pageSize, total, totalPages }`. Each issue contains `{ id, importId, rowNumber, severity, code, fieldName, message, safeValue }`; the database query scopes the import through the requested project. An invalid or missing `importId` returns `400`.
+
+Preview `sourceRevision` is an optimistic-concurrency token, not a client-selected revision. After a commit, clients refresh `GET /api/projects/:id`, the registry, and import history before presenting the new revision. A file absent from the newest committed source is retained and marked `missing_from_latest`; this API does not delete a school or overwrite its operational `status`.
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
@@ -205,6 +217,7 @@ Clients should depend on HTTP status and a bounded JSON error message, not provi
 - `403`: authenticated but not authorized, or gateway credential rejected.
 - `404`: route/entity not found.
 - `409`: state or uniqueness conflict.
+- `422`: a valid request cannot commit because preview errors or an unexplained planning variance remain.
 - `413`: upload/request too large.
 - `429`: rate limited.
 - `500`: unexpected internal failure.

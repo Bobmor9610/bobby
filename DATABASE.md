@@ -1,6 +1,6 @@
 # Database Design and Operations
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-18
 
 ## Authority and Environments
 
@@ -36,10 +36,25 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 ### Project planning
 
-- `projects`: project identity, lifecycle, installation window, and transport/delivery methodology.
+- `projects`: project identity, lifecycle, installation window, transport/delivery methodology, and the non-negative `source_revision` advanced by each committed school-registry source.
 - `project_areas`: project-scoped operational areas with planned dates, allocated installation-team count, and an optional parallel-work group.
-- `project_area_targets`: planned unit and school-allocation counts per area and equipment type. These allocations are not a substitute for unique school records.
-- `project_sites`: the normalized school/location register. A composite foreign key guarantees that each site belongs to an area in the same project.
+- `project_area_targets`: planned unit and school-allocation counts per area and equipment type. `site_allocation_count` is a planning allocation for that equipment type, not a unique-school count and not a substitute for registered `project_sites` rows.
+- `project_sites`: the normalized school/location register. A composite foreign key guarantees that each site belongs to an area in the same project. `last_seen_import_id`, `source_presence_status`, `source_fingerprint`, and `source_revision` record source provenance separately from the operational `status` (`active|inactive`).
+
+The school-registry import lifecycle adds four tables:
+
+- `project_site_imports`: project-scoped preview/commit history, whole-file SHA-256, captured/committed revision, counters, optional variance reason, actors, and preview/expiry/commit timestamps. A preview expires after 24 hours. The partial unique index on `(project_id, content_sha256)` applies only to `preview` and `committed` rows; creation first marks elapsed previews `expired`, rejects another active preview of the same bytes, and rejects content with an existing committed row for that project.
+- `project_site_import_rows`: immutable normalized valid rows owned by an import. `(import_id, row_number)` is the primary key, school code is unique within the import, the area foreign key is restrictive, and each row stores a SHA-256 `row_fingerprint`.
+- `project_site_import_issues`: safe row-level error/warning history owned by an import. It stores the row, severity/code/field, diagnostic message, and `safe_value`; raw workbook rows and contact fields are not part of issue-list responses.
+- `project_site_equipment_targets`: normalized `window` and `split` quantities for one registered site and source import. `(project_site_id, equipment_type_code)` is unique, the project/site composite foreign key prevents cross-project ownership, and the source import is restrictive.
+
+The row fingerprint is SHA-256 over the normalized school code, school name, area code, window/split quantities, address, coordinates, contact name/phone, and notes. The whole-file hash controls duplicate preview/commit content; the row fingerprint controls database-authoritative classification. School codes are matched case-insensitively after trimming: a missing code is `added`, a present row with a different fingerprint or prior `missing_from_latest` presence is `updated`, an equal fingerprint already marked `present` is `unchanged`, and an existing project site absent from the import is `missing`.
+
+Each preview reconciles imported window/split sums against `project_area_targets.unit_count` for every area represented by either side. The result records imported/planned totals, deltas, and `match|mismatch`; any mismatch requires a non-blank variance reason at commit. This reconciliation does not reinterpret `site_allocation_count` as unique schools.
+
+Preview creation snapshots the current `projects.source_revision`. Commit locks the project row and requires the client's expected revision to equal both the current project revision and the preview revision; otherwise it raises a serialization conflict. A successful commit increments the revision exactly once, assigns it to the project, import, and affected site source metadata, then writes a project-school-import audit event in the same transaction.
+
+Committed imports never delete `project_sites`. They first mark prior rows `missing_from_latest`, then upsert imported rows as `present`; an existing site's operational `status` is deliberately absent from the conflict-update list, so source refreshes do not reactivate or deactivate it. Per-site source quantities are upserted only for schools in the import. The registry remains independent from `service_orders`, and no import mutates an order or execution state.
 
 Project planning is currently independent from `service_orders`; no existing order is migrated or linked in the foundation phase.
 
@@ -70,6 +85,8 @@ Project planning is currently independent from `service_orders`; no existing ord
 - `create_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` creation of the application user, workspace roles, and technician profile in one transaction.
 - `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally.
 - `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
+- `create_project_site_import_preview(jsonb, jsonb, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that expires elapsed previews, verifies project/area ownership and hash uniqueness, persists the preview with immutable normalized rows/issues, derives authoritative classifications and area reconciliation from the complete project registry, and returns summary-only JSON.
+- `commit_project_site_import(bigint, uuid, bigint, text, integer, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that locks the project/import, enforces preview expiry, blocking-error, duplicate-hash, revision, area-ownership, and variance-reason guards, advances the source revision, marks presence without deleting schools, upserts normalized site data and equipment targets, and appends the audit record.
 - `append_order_message(...)`: service-role-only, `SECURITY INVOKER` append of one internal order message and its service-order audit entry in the same transaction.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
@@ -81,6 +98,8 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 ## Access Model
 
 - Public-schema tables have RLS enabled.
+- The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. The backend `service_role` receives only the required select/insert/update privileges, with update revoked from preview rows and issues after creation. No delete grant is provided.
+- Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
 - Direct browser table access is not part of the current application flow.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
