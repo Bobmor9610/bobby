@@ -90,7 +90,7 @@ The React application initializes authentication through `GET /api/auth/session`
 
 - `GET /api/projects`: bounded project list for `admin` and `operations_manager` workspaces.
 - `POST /api/projects`: validates and atomically creates one project, its areas, and all equipment allocation targets for `admin` and `operations_manager`. Duplicate project codes return `409`; invalid dates, counts, or duplicate area/target codes return `400` without partial writes.
-- `GET /api/projects/:id`: project overview, area plans, equipment-type targets, team allocation, parallel-work groups, and separately reported planned school allocations versus registered sites.
+- `GET /api/projects/:id`: project overview including `project.sourceRevision`, area plans, equipment-type targets, team allocation, parallel-work groups, and separately reported planned school allocations versus registered sites.
 
 The React setup workflow starts from the supplied nine-area school plan (6,899 units and 1,426 planned school allocations). The source quantities are presented for review; installation dates, team counts, parallel groups, and transport methodology remain explicit operational inputs. Project editing and service-order linkage remain deferred.
 

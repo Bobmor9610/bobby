@@ -292,6 +292,7 @@
 
 .project-school-registry { margin-top: 18px; display: grid; gap: 18px; }
 .project-school-registry > .project-section-heading { border: 1px solid #dfeae7; border-radius: 20px; background: #fff; }
+.project-current-source-revision { display: block; margin-top: 8px; color: #315b54; font-weight: 800; }
 .project-import-panel,
 .project-registry-panel,
 .project-history-panel { padding: 0; overflow: hidden; }
@@ -337,6 +338,8 @@
 .project-registry-toolbar label { flex: 1 1 180px; display: grid; gap: 7px; color: #46625d; font-weight: 700; }
 .project-registry-toolbar button { flex: 0 0 auto; }
 .project-registry-loading { margin: 0; padding: 18px 24px; color: #55716b; }
+.project-registry-load-error { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.project-registry-load-error button { flex: 0 0 auto; border: 1px solid currentColor; border-radius: 9px; padding: 7px 11px; background: transparent; color: inherit; font: inherit; font-weight: 800; cursor: pointer; }
 .project-school-table-wrap { overflow-x: auto; }
 .project-school-table,
 .project-history-table { min-width: 900px; }

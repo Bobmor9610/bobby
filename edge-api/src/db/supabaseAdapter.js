@@ -1512,14 +1512,14 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       listRows: ({ limit = 100 } = {}) =>
         all("projects", {
           select:
-            "id,project_code,name,description,status,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+            "id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
           order: "updated_at.desc,id.desc",
           limit: String(Math.max(1, Math.min(100, Number(limit) || 100))),
         }),
       getById: (projectId) =>
         first("projects", {
           select:
-            "id,project_code,name,description,status,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+            "id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
           id: `eq.${Number(projectId)}`,
         }),
       listAreaRows: (projectId) =>

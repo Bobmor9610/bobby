@@ -38,6 +38,7 @@ const projectRow = {
   name: "School AC Installation 2026",
   description: "",
   status: "planned",
+  source_revision: 2,
   transport_methodology: "Area hubs then scheduled school delivery",
   installation_start_date: "2026-09-01",
   target_completion_date: "2026-12-31",
@@ -53,6 +54,7 @@ describe("projects service", () => {
     assert.equal(response.status, 200);
     assert.deepEqual(calls[0].roles, ["admin", "operations_manager"]);
     assert.equal(response.data.projects[0].projectCode, "SCHOOL-AC-2026");
+    assert.equal(response.data.projects[0].sourceRevision, 2);
   });
 
   it("returns 403 without a permitted workspace role", async () => {
@@ -110,6 +112,7 @@ describe("projects service", () => {
       parallelGroupCount: 1,
     });
     assert.equal(response.data.areas[0].targetUnitCount, 2000);
+    assert.equal(response.data.project.sourceRevision, 2);
   });
 
   it("preserves the supplied 6,899-unit and 1,426-school distribution totals", async () => {

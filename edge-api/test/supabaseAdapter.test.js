@@ -16,7 +16,7 @@ describe("Supabase adapter", () => {
       requests.push({ url, init });
       const table = url.pathname.split("/").at(-1);
       const body = table === "projects"
-        ? [{ id: 7, project_code: "SCHOOL-AC-2026" }]
+        ? [{ id: 7, project_code: "SCHOOL-AC-2026", source_revision: 2 }]
         : table === "project_areas"
           ? [{ id: 11, project_id: 7, code: "JED" }]
           : table === "project_area_targets"
@@ -43,6 +43,7 @@ describe("Supabase adapter", () => {
 
     assert.equal(list.results[0].id, 7);
     assert.equal(project.project_code, "SCHOOL-AC-2026");
+    assert.equal(project.source_revision, 2);
     assert.equal(areas.results[0].code, "JED");
     assert.equal(targets.results[0].unit_count, 800);
     assert.equal(siteCount, 1426);
@@ -54,6 +55,8 @@ describe("Supabase adapter", () => {
       "/rest/v1/project_sites",
     ]);
     assert.equal(requests[0].url.searchParams.get("limit"), "100");
+    assert.match(requests[0].url.searchParams.get("select"), /source_revision/);
+    assert.match(requests[1].url.searchParams.get("select"), /source_revision/);
     assert.equal(requests[2].url.searchParams.get("project_id"), "eq.7");
     assert.equal(requests[4].init.headers.Prefer, "count=exact");
   });

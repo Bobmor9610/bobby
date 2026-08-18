@@ -255,6 +255,7 @@ function mapProjectRow(row = {}) {
     name: String(row.name || ""),
     description: String(row.description || ""),
     status: String(row.status || "draft"),
+    sourceRevision: Math.max(0, Number(row.source_revision || 0)),
     transportMethodology: String(row.transport_methodology || ""),
     installationStartDate: row.installation_start_date || null,
     targetCompletionDate: row.target_completion_date || null,

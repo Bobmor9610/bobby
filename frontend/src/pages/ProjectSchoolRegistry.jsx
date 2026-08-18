@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
 
 const INITIAL_IMPORT_STATE = Object.freeze({
@@ -13,6 +13,7 @@ const copy = {
     registryEyebrow: 'المدارس المسجلة',
     registryTitle: 'سجل مدارس المشروع',
     registrySubtitle: 'سجل فعلي مستقل عن أعداد المدارس التخطيطية في جداول التوزيع.',
+    currentSourceRevision: 'نسخة المصدر الحالية',
     importTitle: 'استيراد سجل المدارس',
     importSubtitle: 'راجع الملف والفروقات والملاحظات قبل اعتماد نسخة المصدر الجديدة.',
     fileSelection: 'اختيار الملف',
@@ -22,8 +23,9 @@ const copy = {
     chooseFile: 'ملف المدارس بصيغة XLSX',
     validatingWorkbook: 'جارٍ التحقق من ملف المدارس...',
     previewFailed: 'تعذر التحقق من ملف المدارس.',
+    previewAgain: 'المعاينة لم تعد صالحة. حُدّثت البيانات؛ اختر الملف وأنشئ معاينة جديدة قبل الاعتماد.',
     commitFailed: 'تعذر اعتماد استيراد المدارس.',
-    refreshFailed: 'تم الاعتماد، لكن تعذر تحديث بعض بيانات مساحة المشروع.',
+    refreshFailed: 'تعذر تحديث بعض بيانات مساحة المشروع. أعد محاولة التحميل.',
     summary: 'ملخص الاستيراد',
     uniqueSchools: 'المدارس الفريدة في الملف',
     windowUnits: 'مكيفات الشباك',
@@ -57,7 +59,7 @@ const copy = {
     varianceHint: 'اكتب سببًا واضحًا من 10 أحرف على الأقل لاعتماد اختلاف الكميات.',
     commitImport: 'اعتماد الاستيراد',
     committing: 'جارٍ الاعتماد...',
-    confirmCommit: 'تأكيد اعتماد هذا الاستيراد؟ ستُعلّم المدارس غير الموجودة في المصدر الجديد بأنها مفقودة من أحدث نسخة.',
+    confirmCommit: 'تأكيد اعتماد الملف {fileName}؟ ستُعلّم المدارس غير الموجودة في المصدر الجديد بأنها مفقودة من أحدث نسخة.',
     committedAnnouncement: 'تم اعتماد سجل المدارس. رقم نسخة المصدر الجديدة: {revision}.',
     filters: 'مرشحات سجل المدارس',
     searchSchools: 'البحث في المدارس',
@@ -71,6 +73,7 @@ const copy = {
     applyFilters: 'تطبيق المرشحات',
     loadingRegistry: 'جارٍ تحميل سجل المدارس وسجل الاستيراد...',
     loadFailed: 'تعذر تحميل سجل المدارس أو سجل الاستيراد.',
+    retryLoading: 'إعادة محاولة التحميل',
     schoolCode: 'كود المدرسة',
     schoolName: 'اسم المدرسة',
     windowTarget: 'كمية الشباك المستهدفة',
@@ -96,6 +99,7 @@ const copy = {
     registryEyebrow: 'Registered schools',
     registryTitle: 'Project school registry',
     registrySubtitle: 'The actual site registry, kept separate from planned school allocations in distribution tables.',
+    currentSourceRevision: 'Current source revision',
     importTitle: 'Import school registry',
     importSubtitle: 'Review the workbook, reconciliation, and issues before committing a new source revision.',
     fileSelection: 'File selection',
@@ -105,8 +109,9 @@ const copy = {
     chooseFile: 'XLSX school file',
     validatingWorkbook: 'Validating school workbook...',
     previewFailed: 'Could not validate the school workbook.',
+    previewAgain: 'Preview again: the previous preview is no longer current. Data was refreshed; select the file to create a new preview.',
     commitFailed: 'Could not commit the school import.',
-    refreshFailed: 'The import was committed, but some project workspace data could not be refreshed.',
+    refreshFailed: 'Some project workspace data could not be refreshed. Retry loading.',
     summary: 'Import summary',
     uniqueSchools: 'Unique schools in file',
     windowUnits: 'Window units',
@@ -140,7 +145,7 @@ const copy = {
     varianceHint: 'Enter a clear reason of at least 10 characters to approve quantity differences.',
     commitImport: 'Commit import',
     committing: 'Committing...',
-    confirmCommit: 'Confirm committing this import? Schools absent from the new source will be marked as missing from the latest revision.',
+    confirmCommit: 'Confirm committing {fileName}? Schools absent from the new source will be marked as missing from the latest revision.',
     committedAnnouncement: 'School registry committed. New source revision: {revision}.',
     filters: 'School registry filters',
     searchSchools: 'Search schools',
@@ -154,6 +159,7 @@ const copy = {
     applyFilters: 'Apply filters',
     loadingRegistry: 'Loading school registry and import history...',
     loadFailed: 'Could not load the school registry or import history.',
+    retryLoading: 'Retry loading',
     schoolCode: 'School code',
     schoolName: 'School name',
     windowTarget: 'Window target quantity',
@@ -193,6 +199,14 @@ function formatDateTime(value, lang) {
 
 function apiErrorMessage(error, fallback) {
   return error?.response?.data?.message || error?.message || fallback;
+}
+
+function isPreviewLifecycleConflict(error) {
+  if (Number(error?.response?.status) !== 409) return false;
+  const message = String(error?.response?.data?.message || error?.message || '').toLowerCase();
+  return message.includes('source revision changed')
+    || message.includes('preview has expired')
+    || message.includes('no longer awaiting commit');
 }
 
 function formatTemplate(template, values) {
@@ -251,7 +265,7 @@ export default function ProjectSchoolRegistry({
   lang = 'en',
   onWorkspaceRefresh,
   projectId,
-  sourceRevision = 0,
+  sourceRevision,
 }) {
   const ui = copy[lang] || copy.en;
   const [importState, setImportState] = useState(INITIAL_IMPORT_STATE);
@@ -259,6 +273,8 @@ export default function ProjectSchoolRegistry({
   const [announcement, setAnnouncement] = useState('');
   const [registryError, setRegistryError] = useState('');
   const [registryLoading, setRegistryLoading] = useState(true);
+  const [registryReloadRevision, setRegistryReloadRevision] = useState(0);
+  const [fileInputRevision, setFileInputRevision] = useState(0);
   const [sitesData, setSitesData] = useState({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
   const [historyData, setHistoryData] = useState({ imports: [], page: 1, pageSize: HISTORY_PAGE_SIZE, total: 0, totalPages: 0 });
   const [sitePage, setSitePage] = useState(1);
@@ -270,6 +286,8 @@ export default function ProjectSchoolRegistry({
   const [appliedQuery, setAppliedQuery] = useState('');
   const [appliedAreaId, setAppliedAreaId] = useState('');
   const [appliedPresence, setAppliedPresence] = useState('');
+  const previewRequestSequence = useRef(0);
+  const registryRequestSequence = useRef(0);
 
   const areaNames = useMemo(
     () => new Map(areas.map((area) => [String(area.id), area.name])),
@@ -280,7 +298,7 @@ export default function ProjectSchoolRegistry({
     && (!importState.preview?.requiresVarianceReason || importState.varianceReason.trim().length >= 10);
 
   useEffect(() => {
-    let active = true;
+    const requestSequence = ++registryRequestSequence.current;
     setRegistryLoading(true);
     setRegistryError('');
     void fetchRegistryPages(
@@ -289,22 +307,51 @@ export default function ProjectSchoolRegistry({
       historyPage
     )
       .then(([nextSites, nextHistory]) => {
-        if (!active) return;
+        if (requestSequence !== registryRequestSequence.current) return;
         setSitesData(nextSites);
         setHistoryData(nextHistory);
       })
       .catch((error) => {
-        if (active) setRegistryError(apiErrorMessage(error, ui.loadFailed));
+        if (requestSequence === registryRequestSequence.current) {
+          setRegistryError(apiErrorMessage(error, ui.loadFailed));
+        }
       })
       .finally(() => {
-        if (active) setRegistryLoading(false);
+        if (requestSequence === registryRequestSequence.current) setRegistryLoading(false);
       });
     return () => {
-      active = false;
+      if (requestSequence === registryRequestSequence.current) {
+        registryRequestSequence.current += 1;
+      }
     };
-  }, [projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, ui.loadFailed]);
+  }, [projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, registryReloadRevision, ui.loadFailed]);
+
+  const refreshWorkspaceAndRegistry = async () => {
+    const requestSequence = ++registryRequestSequence.current;
+    setRegistryLoading(true);
+    setRegistryError('');
+    const pagesPromise = fetchRegistryPages(
+      projectId,
+      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
+      historyPage
+    );
+    const workspacePromise = Promise.resolve().then(() => onWorkspaceRefresh?.());
+    try {
+      const [[nextSites, nextHistory]] = await Promise.all([pagesPromise, workspacePromise]);
+      if (requestSequence !== registryRequestSequence.current) return;
+      setSitesData(nextSites);
+      setHistoryData(nextHistory);
+    } catch (error) {
+      if (requestSequence === registryRequestSequence.current) {
+        setRegistryError(apiErrorMessage(error, ui.refreshFailed));
+      }
+    } finally {
+      if (requestSequence === registryRequestSequence.current) setRegistryLoading(false);
+    }
+  };
 
   const handleFileChange = async (event) => {
+    const requestSequence = ++previewRequestSequence.current;
     const file = event.target.files?.[0] || null;
     setAnnouncement('');
     if (!file) {
@@ -314,56 +361,52 @@ export default function ProjectSchoolRegistry({
     setImportState({ phase: 'validating', file, preview: null, varianceReason: '', error: '' });
     try {
       const preview = await coreRepository.projects.previewSiteImport(projectId, file);
+      if (requestSequence !== previewRequestSequence.current) return;
       setImportState({ phase: 'ready', file, preview, varianceReason: '', error: '' });
     } catch (error) {
+      if (requestSequence !== previewRequestSequence.current) return;
       setImportState({
         phase: 'idle',
-        file,
+        file: null,
         preview: null,
         varianceReason: '',
         error: apiErrorMessage(error, ui.previewFailed),
       });
+      setFileInputRevision((current) => current + 1);
     }
   };
 
   const handleCommit = async () => {
-    if (!canCommit || commitPending || !window.confirm(ui.confirmCommit)) return;
+    if (!canCommit || commitPending) return;
+    const activeFileName = importState.file?.name || '';
+    if (!window.confirm(formatTemplate(ui.confirmCommit, { fileName: activeFileName }))) return;
     setCommitPending(true);
     setImportState((current) => ({ ...current, error: '' }));
     try {
       const committed = await coreRepository.projects.commitSiteImport(projectId, {
         importId: importState.preview.importId,
-        expectedSourceRevision: importState.preview.sourceRevision ?? sourceRevision,
+        expectedSourceRevision: importState.preview.sourceRevision,
         varianceReason: importState.varianceReason.trim(),
       });
+      previewRequestSequence.current += 1;
       setImportState({ ...INITIAL_IMPORT_STATE, phase: 'committed' });
+      setFileInputRevision((current) => current + 1);
       setAnnouncement(formatTemplate(ui.committedAnnouncement, {
         revision: formatNumber(committed.sourceRevision, lang),
       }));
-      try {
-        const refreshWorkspacePromise = Promise.resolve(onWorkspaceRefresh?.());
-        const [nextSites, nextHistory] = await Promise.all([
-          coreRepository.projects.listSites(
-            projectId,
-            siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence)
-          ),
-          coreRepository.projects.listSiteImports(projectId, {
-            page: historyPage,
-            pageSize: HISTORY_PAGE_SIZE,
-          }),
-          refreshWorkspacePromise,
-        ]);
-        setSitesData(nextSites);
-        setHistoryData(nextHistory);
-        setRegistryError('');
-      } catch (error) {
-        setRegistryError(apiErrorMessage(error, ui.refreshFailed));
-      }
+      await refreshWorkspaceAndRegistry();
     } catch (error) {
-      setImportState((current) => ({
-        ...current,
-        error: apiErrorMessage(error, ui.commitFailed),
-      }));
+      if (isPreviewLifecycleConflict(error)) {
+        previewRequestSequence.current += 1;
+        setImportState({ ...INITIAL_IMPORT_STATE, error: ui.previewAgain });
+        setFileInputRevision((current) => current + 1);
+        await refreshWorkspaceAndRegistry();
+      } else {
+        setImportState((current) => ({
+          ...current,
+          error: apiErrorMessage(error, ui.commitFailed),
+        }));
+      }
     } finally {
       setCommitPending(false);
     }
@@ -389,7 +432,12 @@ export default function ProjectSchoolRegistry({
     <section className="project-school-registry" aria-labelledby="project-school-registry-title">
       <div className="project-section-heading">
         <div><p>{ui.registryEyebrow}</p><h2 id="project-school-registry-title">{ui.registryTitle}</h2></div>
-        <span>{ui.registrySubtitle}</span>
+        <span>
+          {ui.registrySubtitle}
+          <small className="project-current-source-revision">
+            {ui.currentSourceRevision}: {formatNumber(sourceRevision, lang)}
+          </small>
+        </span>
       </div>
 
       <article className="project-panel project-import-panel">
@@ -412,9 +460,10 @@ export default function ProjectSchoolRegistry({
         <label className="project-import-file">
           <span>{ui.chooseFile}</span>
           <input
-            key={importState.phase === 'committed' ? 'committed-file' : 'active-file'}
+            key={`project-import-file-${fileInputRevision}`}
             type="file"
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            disabled={commitPending}
             onChange={handleFileChange}
           />
         </label>
@@ -540,7 +589,12 @@ export default function ProjectSchoolRegistry({
           <button type="submit">{ui.applyFilters}</button>
         </form>
 
-        {registryError ? <div className="project-form-error" role="alert">{registryError}</div> : null}
+        {registryError ? (
+          <div className="project-form-error project-registry-load-error" role="alert">
+            <span>{registryError}</span>
+            <button type="button" onClick={() => setRegistryReloadRevision((current) => current + 1)}>{ui.retryLoading}</button>
+          </div>
+        ) : null}
         {registryLoading ? <p className="project-registry-loading" role="status">{ui.loadingRegistry}</p> : null}
 
         <div className="project-table-wrap project-school-table-wrap">

@@ -71,6 +71,86 @@ const historyPage = {
   totalPages: 1,
 };
 
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((nextResolve, nextReject) => {
+    resolve = nextResolve;
+    reject = nextReject;
+  });
+  return { promise, reject, resolve };
+}
+
+function previewData(overrides = {}) {
+  const { summary = {}, ...rest } = overrides;
+  return {
+    importId: '00000000-0000-4000-8000-000000000010',
+    projectId: 7,
+    status: 'preview',
+    sourceRevision: 2,
+    hasBlockingErrors: false,
+    requiresVarianceReason: false,
+    summary: {
+      rowCount: 2,
+      validRowCount: 2,
+      errorCount: 0,
+      warningCount: 0,
+      addedCount: 2,
+      updatedCount: 0,
+      unchangedCount: 0,
+      missingCount: 0,
+      uniqueSchoolCount: 2,
+      windowUnitCount: 8,
+      splitUnitCount: 5,
+      ...summary,
+    },
+    areaReconciliation: [],
+    issues: [],
+    ...rest,
+  };
+}
+
+function committedData(overrides = {}) {
+  return {
+    importId: '00000000-0000-4000-8000-000000000010',
+    projectId: 7,
+    status: 'committed',
+    sourceRevision: 3,
+    addedCount: 2,
+    updatedCount: 0,
+    unchangedCount: 0,
+    missingCount: 0,
+    uniqueSchoolCount: 2,
+    windowUnitCount: 8,
+    splitUnitCount: 5,
+    ...overrides,
+  };
+}
+
+function pageWithSchool(name, page = 1, totalPages = 1) {
+  return {
+    ...sitePage,
+    sites: [{ ...sitePage.sites[0], id: page, name }],
+    page,
+    total: totalPages * 25,
+    totalPages,
+  };
+}
+
+function pageWithImport(fileName, page = 1, totalPages = 1) {
+  return {
+    ...historyPage,
+    imports: [{
+      ...historyPage.imports[0],
+      id: `00000000-0000-4000-8000-${String(page).padStart(12, '0')}`,
+      fileName,
+    }],
+    page,
+    total: totalPages * 10,
+    totalPages,
+  };
+}
+
 function button(container, name) {
   return Array.from(container.querySelectorAll('button')).find((item) => item.textContent.trim() === name);
 }
@@ -114,9 +194,16 @@ async function selectOption(control, value) {
   });
 }
 
-async function renderRegistry({ lang = 'en', onWorkspaceRefresh = jest.fn().mockResolvedValue(), sourceRevision = 2 } = {}) {
-  coreRepository.projects.listSites.mockResolvedValue(sitePage);
-  coreRepository.projects.listSiteImports.mockResolvedValue(historyPage);
+async function renderRegistry({
+  configureLists = true,
+  lang = 'en',
+  onWorkspaceRefresh = jest.fn().mockResolvedValue(),
+  sourceRevision = 2,
+} = {}) {
+  if (configureLists) {
+    coreRepository.projects.listSites.mockResolvedValue(sitePage);
+    coreRepository.projects.listSiteImports.mockResolvedValue(historyPage);
+  }
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -146,29 +233,16 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ProjectSchoolRegistry', () => {
   beforeEach(() => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
   });
 
   it('requires a variance reason before committing mismatched totals', async () => {
-    coreRepository.projects.previewSiteImport.mockResolvedValue({
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData({
       importId: '00000000-0000-4000-8000-000000000002',
-      projectId: 7,
-      status: 'preview',
-      sourceRevision: 2,
-      hasBlockingErrors: false,
       requiresVarianceReason: true,
       summary: {
-        rowCount: 2,
-        validRowCount: 2,
-        errorCount: 0,
-        warningCount: 0,
-        addedCount: 2,
-        updatedCount: 0,
-        unchangedCount: 0,
-        missingCount: 0,
         uniqueSchoolCount: 2,
-        windowUnitCount: 8,
-        splitUnitCount: 5,
       },
       areaReconciliation: [{
         projectAreaId: 11,
@@ -183,7 +257,7 @@ describe('ProjectSchoolRegistry', () => {
         status: 'mismatch',
       }],
       issues: [],
-    });
+    }));
     const view = await renderRegistry();
 
     await chooseFile(view.container);
@@ -200,31 +274,20 @@ describe('ProjectSchoolRegistry', () => {
 
     expect(view.container.textContent).toContain('Registered schools');
     expect(view.container.textContent).toContain('Source presence');
+    expect(view.container.textContent).toContain('Current source revision: 2');
     expect(view.container.textContent).not.toContain('School allocations are unique schools');
 
     await view.unmount();
   });
 
-  it('shows Arabic error and warning issues and confirms a successful commit', async () => {
-    coreRepository.projects.previewSiteImport.mockResolvedValue({
+  it('keeps a blocking Arabic preview visible but impossible to commit', async () => {
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData({
       importId: '00000000-0000-4000-8000-000000000003',
-      projectId: 7,
-      status: 'preview',
-      sourceRevision: 2,
-      hasBlockingErrors: false,
-      requiresVarianceReason: false,
+      hasBlockingErrors: true,
       summary: {
-        rowCount: 2,
-        validRowCount: 2,
+        validRowCount: 1,
         errorCount: 1,
         warningCount: 1,
-        addedCount: 1,
-        updatedCount: 1,
-        unchangedCount: 0,
-        missingCount: 0,
-        uniqueSchoolCount: 2,
-        windowUnitCount: 8,
-        splitUnitCount: 5,
       },
       areaReconciliation: [{
         projectAreaId: 11,
@@ -242,21 +305,7 @@ describe('ProjectSchoolRegistry', () => {
         { rowNumber: 2, severity: 'error', code: 'required_field', fieldName: 'schoolName', message: 'schoolName is required', safeValue: 'SCH-001' },
         { rowNumber: 3, severity: 'warning', code: 'duplicate_name', fieldName: 'schoolName', message: 'school name is repeated', safeValue: 'SCH-002' },
       ],
-    });
-    coreRepository.projects.commitSiteImport.mockResolvedValue({
-      importId: '00000000-0000-4000-8000-000000000003',
-      projectId: 7,
-      status: 'committed',
-      sourceRevision: 3,
-      addedCount: 1,
-      updatedCount: 1,
-      unchangedCount: 0,
-      missingCount: 0,
-      uniqueSchoolCount: 2,
-      windowUnitCount: 8,
-      splitUnitCount: 5,
-    });
-    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    }));
     const view = await renderRegistry({ lang: 'ar' });
 
     await chooseFile(view.container);
@@ -265,29 +314,88 @@ describe('ProjectSchoolRegistry', () => {
     expect(view.container.textContent).toContain('حالة الوجود في المصدر');
     expect(view.container.textContent).toContain('أخطاء');
     expect(view.container.textContent).toContain('تحذيرات');
+    expect(view.container.textContent).toContain('schoolName is required');
+    expect(button(view.container, 'اعتماد الاستيراد').disabled).toBe(true);
 
     await act(async () => {
       button(view.container, 'اعتماد الاستيراد').click();
       await flush();
     });
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('تأكيد'));
-    expect(coreRepository.projects.commitSiteImport).toHaveBeenCalledWith('7', {
-      importId: '00000000-0000-4000-8000-000000000003',
-      expectedSourceRevision: 2,
-      varianceReason: '',
-    });
-    expect(view.container.querySelector('[aria-live="polite"]').textContent).toContain('٣');
-    expect(view.onWorkspaceRefresh).toHaveBeenCalledTimes(1);
-    expect(view.container.querySelector('input[type="file"]').files).toHaveLength(0);
+    expect(coreRepository.projects.commitSiteImport).not.toHaveBeenCalled();
 
-    confirmSpy.mockRestore();
     await view.unmount();
   });
 
-  it('applies server filters and caps the selectable registry page size at 100', async () => {
+  it('ignores late preview A after B resolves and confirms the active B filename', async () => {
+    const previewA = deferred();
+    const previewB = deferred();
+    coreRepository.projects.previewSiteImport.mockImplementation((_projectId, file) => (
+      file.name === 'A.xlsx' ? previewA.promise : previewB.promise
+    ));
+    coreRepository.projects.commitSiteImport.mockResolvedValue(committedData({
+      importId: '00000000-0000-4000-8000-000000000012',
+    }));
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
     const view = await renderRegistry();
+
+    await chooseFile(view.container, 'A.xlsx');
+    expect(view.container.textContent).toContain('Validating school workbook...');
+    await chooseFile(view.container, 'B.xlsx');
+    await act(async () => {
+      previewB.resolve(previewData({
+        importId: '00000000-0000-4000-8000-000000000012',
+        summary: { uniqueSchoolCount: 22 },
+      }));
+      await flush();
+    });
+    await act(async () => {
+      previewA.resolve(previewData({
+        importId: '00000000-0000-4000-8000-000000000011',
+        summary: { uniqueSchoolCount: 11 },
+      }));
+      await flush();
+    });
+
+    expect(view.container.textContent).toContain('22');
+    expect(view.container.textContent).not.toContain('11');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('B.xlsx'));
+    expect(confirmSpy.mock.calls[0][0]).not.toContain('A.xlsx');
+    expect(coreRepository.projects.commitSiteImport).toHaveBeenCalledWith('7', {
+      importId: '00000000-0000-4000-8000-000000000012',
+      expectedSourceRevision: 2,
+      varianceReason: '',
+    });
+
+    await view.unmount();
+  });
+
+  it('resets server filters from page two and paginates history independently', async () => {
+    coreRepository.projects.listSites.mockImplementation((_projectId, params) => (
+      Promise.resolve(pageWithSchool(`Site page ${params.page}`, params.page, 3))
+    ));
+    coreRepository.projects.listSiteImports.mockImplementation((_projectId, params) => (
+      Promise.resolve(pageWithImport(`history-page-${params.page}.xlsx`, params.page, 3))
+    ));
+    const view = await renderRegistry({ configureLists: false });
     const queryInput = controlByLabel(view.container, 'Search schools');
+
+    const nextButtons = Array.from(view.container.querySelectorAll('button')).filter((item) => item.textContent === 'Next page');
+    await act(async () => {
+      nextButtons[0].click();
+      await flush();
+    });
+    expect(coreRepository.projects.listSites.mock.calls.at(-1)[1].page).toBe(2);
+
+    await act(async () => {
+      nextButtons[1].click();
+      await flush();
+    });
+    expect(coreRepository.projects.listSiteImports.mock.calls.at(-1)[1].page).toBe(2);
 
     await typeInto(queryInput, 'First');
     await selectOption(controlByLabel(view.container, 'Area'), '11');
@@ -307,6 +415,150 @@ describe('ProjectSchoolRegistry', () => {
       presence: 'missing_from_latest',
     });
     expect(Array.from(controlByLabel(view.container, 'Rows per page').options).map((option) => option.value)).toEqual(['25', '50', '100']);
+
+    await view.unmount();
+  });
+
+  it('resets the file control after preview failure so the same file can be selected again', async () => {
+    coreRepository.projects.previewSiteImport
+      .mockRejectedValueOnce(new Error('Workbook rejected'))
+      .mockResolvedValueOnce(previewData());
+    const view = await renderRegistry();
+
+    await chooseFile(view.container, 'schools.xlsx');
+    expect(view.container.textContent).toContain('Workbook rejected');
+    expect(view.container.querySelector('input[type="file"]').files).toHaveLength(0);
+
+    await chooseFile(view.container, 'schools.xlsx');
+    expect(coreRepository.projects.previewSiteImport).toHaveBeenCalledTimes(2);
+    expect(button(view.container, 'Commit import').disabled).toBe(false);
+
+    await view.unmount();
+  });
+
+  it('offers an explicit retry after initial registry loading fails', async () => {
+    coreRepository.projects.listSites
+      .mockRejectedValueOnce(new Error('Registry unavailable'))
+      .mockResolvedValueOnce(sitePage);
+    coreRepository.projects.listSiteImports.mockResolvedValue(historyPage);
+    const view = await renderRegistry({ configureLists: false });
+
+    expect(view.container.textContent).toContain('Registry unavailable');
+    expect(button(view.container, 'Retry loading')).toBeDefined();
+    await act(async () => {
+      button(view.container, 'Retry loading').click();
+      await flush();
+    });
+
+    expect(coreRepository.projects.listSites).toHaveBeenCalledTimes(2);
+    expect(coreRepository.projects.listSiteImports).toHaveBeenCalledTimes(2);
+    expect(view.container.textContent).toContain('First School');
+
+    await view.unmount();
+  });
+
+  it.each([
+    ['stale', 'Project source revision changed; refresh and preview again'],
+    ['expired', 'Project site import preview has expired'],
+    ['already-used', 'Project site import is no longer awaiting commit'],
+  ])('invalidates a %s preview, refreshes data, and requires a new preview', async (_kind, message) => {
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockRejectedValue({
+      response: {
+        status: 409,
+        data: { message },
+      },
+    });
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRegistry();
+
+    await chooseFile(view.container, 'stale.xlsx');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+
+    expect(view.container.textContent).toContain('Preview again');
+    expect(button(view.container, 'Commit import')).toBeUndefined();
+    expect(view.container.querySelector('input[type="file"]').files).toHaveLength(0);
+    expect(view.onWorkspaceRefresh).toHaveBeenCalledTimes(1);
+    expect(coreRepository.projects.listSites).toHaveBeenCalledTimes(2);
+    expect(coreRepository.projects.listSiteImports).toHaveBeenCalledTimes(2);
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('stale.xlsx'));
+
+    await view.unmount();
+  });
+
+  it('keeps a preview available after an unrelated retryable commit failure', async () => {
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockRejectedValue({
+      response: { status: 503, data: { message: 'Temporarily unavailable' } },
+    });
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRegistry();
+
+    await chooseFile(view.container, 'retry.xlsx');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+
+    expect(view.container.textContent).toContain('Temporarily unavailable');
+    expect(button(view.container, 'Commit import').disabled).toBe(false);
+    expect(view.onWorkspaceRefresh).not.toHaveBeenCalled();
+
+    await view.unmount();
+  });
+
+  it('starts post-commit sites and history refresh together and ignores the older effect response', async () => {
+    const oldSites = deferred();
+    const oldHistory = deferred();
+    const newSites = deferred();
+    const newHistory = deferred();
+    const workspace = deferred();
+    coreRepository.projects.listSites
+      .mockReturnValueOnce(oldSites.promise)
+      .mockReturnValueOnce(newSites.promise);
+    coreRepository.projects.listSiteImports
+      .mockReturnValueOnce(oldHistory.promise)
+      .mockReturnValueOnce(newHistory.promise);
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockResolvedValue(committedData());
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRegistry({
+      configureLists: false,
+      onWorkspaceRefresh: jest.fn(() => workspace.promise),
+    });
+
+    await chooseFile(view.container, 'current.xlsx');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+
+    expect(coreRepository.projects.listSites).toHaveBeenCalledTimes(2);
+    expect(coreRepository.projects.listSiteImports).toHaveBeenCalledTimes(2);
+    expect(view.onWorkspaceRefresh).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      newSites.resolve(pageWithSchool('New registry'));
+      await flush();
+    });
+    expect(view.container.textContent).not.toContain('New registry');
+    await act(async () => {
+      newHistory.resolve(pageWithImport('new-history.xlsx'));
+      workspace.resolve();
+      await flush();
+    });
+    expect(view.container.textContent).toContain('New registry');
+    expect(view.container.textContent).toContain('new-history.xlsx');
+
+    await act(async () => {
+      oldSites.resolve(pageWithSchool('Old registry'));
+      oldHistory.resolve(pageWithImport('old-history.xlsx'));
+      await flush();
+    });
+    expect(view.container.textContent).toContain('New registry');
+    expect(view.container.textContent).not.toContain('Old registry');
 
     await view.unmount();
   });
