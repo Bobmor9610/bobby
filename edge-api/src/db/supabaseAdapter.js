@@ -125,6 +125,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
       const message = body?.message || body?.hint || text || `Supabase REST request failed with ${response.status}`;
       lastError = new Error(`Supabase ${table} read failed: ${message}`);
+      lastError.code = String(body?.code || "");
+      lastError.status = response.status;
       if (!shouldRetrySupabaseKey(message, response.status)) {
         throw lastError;
       }
@@ -1504,6 +1506,59 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         if (!photo) return null;
         const order = await getServiceOrderRowById(photo.order_id);
         return { ...photo, technician_user_id: order?.technician_user_id || null };
+      },
+    },
+    projects: {
+      listRows: ({ limit = 100 } = {}) =>
+        all("projects", {
+          select:
+            "id,project_code,name,description,status,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+          order: "updated_at.desc,id.desc",
+          limit: String(Math.max(1, Math.min(100, Number(limit) || 100))),
+        }),
+      getById: (projectId) =>
+        first("projects", {
+          select:
+            "id,project_code,name,description,status,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+          id: `eq.${Number(projectId)}`,
+        }),
+      listAreaRows: (projectId) =>
+        all("project_areas", {
+          select:
+            "id,project_id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+          order: "sort_order.asc,id.asc",
+          limit: "200",
+        }),
+      listAreaTargetRows: (projectId) =>
+        all("project_area_targets", {
+          select:
+            "id,project_id,project_area_id,equipment_type_code,equipment_type_name,unit_count,site_allocation_count,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+          order: "project_area_id.asc,equipment_type_code.asc",
+          limit: "1000",
+        }),
+      countSiteRows: async (projectId) => {
+        const { body, headers } = await request("project_sites", {
+          params: {
+            select: "id",
+            project_id: `eq.${Number(projectId)}`,
+            limit: "1",
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        return parseSupabaseContentRangeTotal(headers, Array.isArray(body) ? body.length : 0);
+      },
+      createWorkspace: async ({ project, areas, createdByUserId } = {}) => {
+        const { body } = await request("rpc/create_project_workspace", {
+          method: "POST",
+          body: {
+            p_project: project && typeof project === "object" ? project : {},
+            p_areas: Array.isArray(areas) ? areas : [],
+            p_created_by_user_id: Number(createdByUserId || 0) || null,
+          },
+        });
+        return Array.isArray(body) ? body[0] || null : body;
       },
     },
     settings: {

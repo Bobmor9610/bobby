@@ -18,6 +18,7 @@ import {
 } from "./techniciansService.js";
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { createProjectsService } from "./projectsService.js";
 import { createZamilTechnicianService, requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { getDatabase } from "../db/index.js";
 import {
@@ -301,6 +302,9 @@ function createRouteHandlerDependencies() {
     refreshAuthSession,
     refreshMobileSession,
     logout,
+    listProjects,
+    createProjectWorkspace,
+    getProjectWorkspace,
     getOperationsDashboard,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
@@ -537,6 +541,13 @@ const {
   normalizeRoleList,
   normalizeServerRole,
   resolveRequestedWorkspaceRole,
+});
+
+const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProjectsService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
 });
 
 const { getAuthSession } = createAuthSessionService({

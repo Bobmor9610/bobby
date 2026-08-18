@@ -7,6 +7,7 @@ const labels = {
   followUp: 'Follow up',
   installationTeams: 'Installation teams',
   myAccount: 'My account',
+  projects: 'Projects',
   returns: 'Returns',
   taskOverview: 'Overview',
   tasks: 'Tasks',
@@ -57,5 +58,17 @@ describe('workspace Android application controls', () => {
     expect(ownerItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
     expect(ownerItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
     expect(regularAdminItems.some((item) => item.to.includes('app-control'))).toBe(false);
+  });
+});
+
+describe('project workspace navigation', () => {
+  it('adds the project workspace to admin and operations manager navigation', () => {
+    const adminItems = flattenItems(getWorkspaceNavSections('admin', labels, '/admin', {}));
+    const operationsItems = flattenItems(
+      getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {})
+    );
+
+    expect(adminItems.some((item) => item.to === '/admin/projects')).toBe(true);
+    expect(operationsItems.some((item) => item.to === '/operations-manager/projects')).toBe(true);
   });
 });

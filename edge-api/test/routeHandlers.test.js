@@ -10,6 +10,29 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards project creation, list, and workspace reads", async () => {
+    const request = new Request("https://api.example.test/api/projects/42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      listProjects: async () => "projects-list",
+      createProjectWorkspace: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "project-created";
+      },
+      getProjectWorkspace: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "project-workspace";
+      },
+    });
+
+    assert.equal(await handlers.projectsList({ request, env }), "projects-list");
+    assert.equal(await handlers.projectCreate({ request, env }), "project-created");
+    assert.equal(await handlers.projectWorkspace({ request, id: "42", env }), "project-workspace");
+  });
+
   it("builds the health response through the shared json helper", () => {
     const calls = [];
     const request = new Request("https://api.example.test/api/health");

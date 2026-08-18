@@ -89,6 +89,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.commandCenter, 'grid', { end: true }),
+          item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard'),
           item(`${workspaceBasePath}/accounts`, labels.accountControl, 'users'),
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
@@ -125,6 +126,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
+          item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard'),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
           item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),

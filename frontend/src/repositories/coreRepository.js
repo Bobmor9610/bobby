@@ -1,8 +1,23 @@
-import { operationsService } from '../services/api';
+import { operationsService, projectsService } from '../services/api';
 
 const getPayloadData = (response) => response?.data || {};
 
 export const coreRepository = {
+  projects: {
+    async list() {
+      const data = getPayloadData(await projectsService.list());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async create(payload) {
+      return getPayloadData(await projectsService.create(payload));
+    },
+
+    async getWorkspace(projectId) {
+      return getPayloadData(await projectsService.getWorkspace(projectId));
+    },
+  },
+
   customers: {
     async getFileByPhone(phone) {
       return getPayloadData(await operationsService.getCustomerFile({ phone }));

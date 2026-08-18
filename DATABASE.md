@@ -34,6 +34,15 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
+### Project planning
+
+- `projects`: project identity, lifecycle, installation window, and transport/delivery methodology.
+- `project_areas`: project-scoped operational areas with planned dates, allocated installation-team count, and an optional parallel-work group.
+- `project_area_targets`: planned unit and school-allocation counts per area and equipment type. These allocations are not a substitute for unique school records.
+- `project_sites`: the normalized school/location register. A composite foreign key guarantees that each site belongs to an area in the same project.
+
+Project planning is currently independent from `service_orders`; no existing order is migrated or linked in the foundation phase.
+
 ### Import and provider integration
 
 - `import_jobs`, `import_job_chunks`, `import_previews`.
@@ -60,6 +69,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
 - `create_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` creation of the application user, workspace roles, and technician profile in one transaction.
 - `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally.
+- `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
 - `append_order_message(...)`: service-role-only, `SECURITY INVOKER` append of one internal order message and its service-order audit entry in the same transaction.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.

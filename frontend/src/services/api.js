@@ -10,6 +10,7 @@ import { createLocalOperationsUpdateOrder } from './localOperationsUpdateOrder';
 import { createLocalStateStore } from './localStateStore';
 import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
+import { createRemoteProjectsApi } from './projectsApi';
 import { createRemoteSettingsApi } from './settingsApi';
 
 const OPERATIONS_REFRESH_EVENT_KEY = 'tarkeeb-pro-operations-refresh-event';
@@ -871,7 +872,14 @@ const localOperationsService = {
 const remoteOperationsService = createRemoteOperationsApi(apiClient);
 const remoteAccountService = createRemoteAccountApi(apiClient);
 const remoteNotificationsService = createRemoteNotificationsApi(apiClient);
+const remoteProjectsService = createRemoteProjectsApi(apiClient);
 const remoteSettingsService = createRemoteSettingsApi(apiClient);
+
+export const projectsService = {
+  list: () => remoteProjectsService.list(),
+  create: (payload) => remoteProjectsService.create(payload),
+  getWorkspace: (projectId) => remoteProjectsService.getWorkspace(projectId),
+};
 
 export const authService = {
   getSession: () => remoteAccountService.getSession(),
