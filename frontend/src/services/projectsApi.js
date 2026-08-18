@@ -6,7 +6,11 @@ export function createRemoteProjectsApi(apiClient) {
     previewSiteImport: (projectId, file) => {
       const body = new FormData();
       body.append('file', file);
-      return apiClient.post(`/projects/${encodeURIComponent(String(projectId))}/site-imports/preview`, body);
+      return apiClient.post(
+        `/projects/${encodeURIComponent(String(projectId))}/site-imports/preview`,
+        body,
+        { headers: { 'Content-Type': undefined } }
+      );
     },
     commitSiteImport: (projectId, payload) =>
       apiClient.post(`/projects/${encodeURIComponent(String(projectId))}/site-imports/commit`, payload),
