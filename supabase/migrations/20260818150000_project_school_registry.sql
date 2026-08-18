@@ -7,9 +7,12 @@ alter table public.projects
 alter table public.project_sites
   add column last_seen_import_id uuid,
   add column source_presence_status text not null default 'present',
+  add column source_fingerprint text not null default '',
   add column source_revision integer not null default 0,
   add constraint project_sites_source_presence_valid
     check (source_presence_status in ('present', 'missing_from_latest')),
+  add constraint project_sites_source_fingerprint_valid
+    check (source_fingerprint = '' or source_fingerprint ~ '^[0-9a-f]{64}$'),
   add constraint project_sites_source_revision_valid check (source_revision >= 0);
 
 alter table public.project_sites
@@ -38,8 +41,7 @@ create table public.project_site_imports (
   committed_by_user_id bigint references public.users(id) on delete set null,
   previewed_at timestamptz not null default now(),
   expires_at timestamptz not null default (now() + interval '24 hours'),
-  committed_at timestamptz,
-  unique (project_id, content_sha256, status)
+  committed_at timestamptz
 );
 
 create table public.project_site_import_rows (
@@ -57,7 +59,7 @@ create table public.project_site_import_rows (
   contact_name text not null default '',
   contact_phone text not null default '',
   notes text not null default '',
-  row_fingerprint text not null,
+  row_fingerprint text not null check (row_fingerprint ~ '^[0-9a-f]{64}$'),
   foreign key (project_area_id) references public.project_areas(id) on delete restrict,
   primary key (import_id, row_number),
   unique (import_id, school_code)
@@ -95,6 +97,9 @@ alter table public.project_sites
 
 create index idx_project_site_imports_project_history
   on public.project_site_imports (project_id, previewed_at desc, id);
+create unique index idx_project_site_imports_live_hash
+  on public.project_site_imports (project_id, content_sha256)
+  where status in ('preview', 'committed');
 create index idx_project_site_import_rows_import_row
   on public.project_site_import_rows (import_id, row_number);
 create index idx_project_site_import_issues_import_row

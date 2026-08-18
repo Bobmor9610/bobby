@@ -30,7 +30,7 @@ describe("project school import RPC migration", () => {
     );
     assert.match(sql, /source_presence_status = 'missing_from_latest'/i);
     assert.match(sql, /insert into public\.audit_logs/i);
-    assert.doesNotMatch(sql, /exception[\s\S]*when[\s\S]*then/i);
+    assert.doesNotMatch(sql, /\n\s*exception\s+when\b/i);
   });
 
   it("exposes both functions only to service_role", () => {
@@ -78,5 +78,57 @@ describe("project school import RPC migration", () => {
   it("ignores caller expiry metadata and fixes preview lifetime at 24 hours", () => {
     assert.doesNotMatch(sql, /p_metadata->>'expiresAt'/i);
     assert.match(sql, /now\(\) \+ interval '24 hours'/i);
+  });
+
+  it("classifies the complete registry from persisted source fingerprints", () => {
+    assert.match(
+      sql,
+      /select source_revision into v_source_revision[\s\S]*from public\.projects[\s\S]*for share;/i,
+    );
+    assert.match(sql, /site\.source_fingerprint is distinct from row_data\.row_fingerprint/i);
+    assert.match(sql, /site\.source_presence_status is distinct from 'present'/i);
+    assert.match(
+      sql,
+      /select count\(\*\)::integer into v_missing_count[\s\S]*from public\.project_sites site[\s\S]*not exists/i,
+    );
+    assert.match(
+      sql,
+      /update public\.project_site_imports[\s\S]*added_count = v_added_count[\s\S]*missing_count = v_missing_count/i,
+    );
+    assert.match(sql, /source_fingerprint[\s\S]*r\.row_fingerprint/i);
+    assert.doesNotMatch(
+      sql,
+      /coalesce\(nullif\(p_metadata->>'(?:addedCount|updatedCount|unchangedCount|missingCount)'/i,
+    );
+  });
+
+  it("returns exact imported and planned totals for every relevant area", () => {
+    assert.match(sql, /full join planned_area_totals planned/i);
+    for (const key of [
+      "areaReconciliation",
+      "requiresVarianceReason",
+      "importedWindowUnitCount",
+      "importedSplitUnitCount",
+      "plannedWindowUnitCount",
+      "plannedSplitUnitCount",
+      "windowUnitDelta",
+      "splitUnitDelta",
+      "status",
+    ]) {
+      assert.match(sql, new RegExp(`'${key}'`));
+    }
+    assert.match(sql, /case when[\s\S]*then 'mismatch'[\s\S]*else 'match'/i);
+  });
+
+  it("expires stale previews atomically and rejects live or committed duplicate hashes", () => {
+    const expiration = sql.indexOf("update public.project_site_imports");
+    const previewInsert = sql.indexOf("insert into public.project_site_imports");
+    assert.ok(expiration >= 0 && expiration < previewInsert);
+    assert.match(
+      sql,
+      /status = 'expired'[\s\S]*status = 'preview'[\s\S]*expires_at <= now\(\)/i,
+    );
+    assert.match(sql, /PROJECT_SITE_IMPORT_PREVIEW_ALREADY_ACTIVE/);
+    assert.match(sql, /PROJECT_SITE_IMPORT_HASH_ALREADY_COMMITTED/);
   });
 });

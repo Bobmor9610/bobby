@@ -5,6 +5,8 @@ import {
   MAX_PROJECT_SITE_WORKBOOK_BYTES,
   assertProjectSiteWorkbookSize,
   normalizeProjectSiteRows,
+  parseProjectSiteWorkbook,
+  projectSiteImportParserInternals,
 } from "../src/services/projectSiteImportParser.js";
 
 const areas = [
@@ -139,6 +141,36 @@ describe("project school workbook parser", () => {
     assert.throws(
       () => assertProjectSiteWorkbookSize({ byteLength: MAX_PROJECT_SITE_WORKBOOK_BYTES + 1 }),
       (error) => error.code === "file_size_exceeded" && error.status === 413,
+    );
+  });
+
+  it("maps malformed workbook containers to a stable 400 error", async () => {
+    await assert.rejects(
+      parseProjectSiteWorkbook({
+        arrayBuffer: new Uint8Array([1, 2, 3]).buffer,
+        areas,
+        existingSites: [],
+      }),
+      (error) => error.code === "invalid_workbook" && error.status === 400,
+    );
+  });
+
+  it("does not classify unexpected implementation failures as workbook format errors", () => {
+    assert.equal(
+      projectSiteImportParserInternals.isExpectedWorkbookFormatError(
+        new Error("unexpected implementation failure"),
+      ),
+      false,
+    );
+  });
+
+  it("classifies expected XML parser failures as workbook format errors", () => {
+    const parseError = new Error("Opening and ending tag mismatch");
+    parseError.name = "ParseError";
+
+    assert.equal(
+      projectSiteImportParserInternals.isExpectedWorkbookFormatError(parseError),
+      true,
     );
   });
 

@@ -55,7 +55,7 @@ export function createProjectSiteImportService(deps = {}) {
       parsed = await parseWorkbook({
         arrayBuffer: bytes,
         areas: Array.isArray(context.areas) ? context.areas : [],
-        existingSites: normalizeExistingSites(context.sites),
+        existingSites: [],
       });
     } catch (error) {
       const response = mapParserError(error, request, env);
@@ -65,19 +65,13 @@ export function createProjectSiteImportService(deps = {}) {
 
     const rows = Array.isArray(parsed?.rows) ? parsed.rows : [];
     const issues = (Array.isArray(parsed?.issues) ? parsed.issues : []).map(mapIssueDto);
-    const missingCount = countMissingSites(context.sites, rows);
-    const summary = mapPreviewSummary(parsed?.summary, missingCount);
     const importId = crypto.randomUUID();
     const metadata = {
       importId,
       projectId: id,
       fileName: String(file.name || "").trim(),
       contentSha256: await sha256Hex(bytes),
-      rowCount: summary.rowCount,
-      addedCount: summary.addedCount,
-      updatedCount: summary.updatedCount,
-      unchangedCount: summary.unchangedCount,
-      missingCount: summary.missingCount,
+      rowCount: nonNegativeInteger(parsed?.summary?.rowCount),
       previewedByUserId: actorUserId(actor),
     };
 
@@ -93,6 +87,7 @@ export function createProjectSiteImportService(deps = {}) {
       if (response) return response;
       throw error;
     }
+    const summary = mapPreviewSummary(parsed?.summary, persisted);
 
     return json(
       {
@@ -103,10 +98,10 @@ export function createProjectSiteImportService(deps = {}) {
           persisted?.sourceRevision ?? context.project.source_revision ?? context.project.sourceRevision,
         ),
         hasBlockingErrors: summary.errorCount > 0,
-        requiresVarianceReason: Boolean(parsed?.requiresVarianceReason),
+        requiresVarianceReason: Boolean(persisted?.requiresVarianceReason),
         summary,
-        areaReconciliation: (Array.isArray(parsed?.areaReconciliation)
-          ? parsed.areaReconciliation
+        areaReconciliation: (Array.isArray(persisted?.areaReconciliation)
+          ? persisted.areaReconciliation
           : []).map(mapAreaReconciliationDto),
         issues,
       },
@@ -340,38 +335,19 @@ function boundedText(value, maximum) {
   return String(value || "").trim().slice(0, maximum);
 }
 
-function normalizeExistingSites(sites) {
-  return (Array.isArray(sites) ? sites : []).map((site) => ({
-    siteCode: String(site?.siteCode || site?.site_code || "").trim(),
-    fingerprint: String(site?.fingerprint || site?.row_fingerprint || "").trim(),
-  }));
-}
-
-function countMissingSites(existingSites, rows) {
-  const importedCodes = new Set(
-    (Array.isArray(rows) ? rows : [])
-      .map((row) => String(row?.schoolCode || "").trim().toLowerCase())
-      .filter(Boolean),
-  );
-  return (Array.isArray(existingSites) ? existingSites : []).filter((site) => {
-    const code = String(site?.siteCode || site?.site_code || "").trim().toLowerCase();
-    return code && !importedCodes.has(code);
-  }).length;
-}
-
-function mapPreviewSummary(summary = {}, missingCount = 0) {
+function mapPreviewSummary(parsed = {}, persisted = {}) {
   return {
-    rowCount: nonNegativeInteger(summary.rowCount),
-    validRowCount: nonNegativeInteger(summary.validRowCount),
-    errorCount: nonNegativeInteger(summary.errorCount),
-    warningCount: nonNegativeInteger(summary.warningCount),
-    addedCount: nonNegativeInteger(summary.addedCount),
-    updatedCount: nonNegativeInteger(summary.updatedCount),
-    unchangedCount: nonNegativeInteger(summary.unchangedCount),
-    missingCount: nonNegativeInteger(missingCount),
-    uniqueSchoolCount: nonNegativeInteger(summary.uniqueSchoolCount),
-    windowUnitCount: nonNegativeInteger(summary.windowUnitCount),
-    splitUnitCount: nonNegativeInteger(summary.splitUnitCount),
+    rowCount: nonNegativeInteger(persisted.rowCount ?? parsed.rowCount),
+    validRowCount: nonNegativeInteger(persisted.validRowCount),
+    errorCount: nonNegativeInteger(persisted.errorCount),
+    warningCount: nonNegativeInteger(persisted.warningCount),
+    addedCount: nonNegativeInteger(persisted.addedCount),
+    updatedCount: nonNegativeInteger(persisted.updatedCount),
+    unchangedCount: nonNegativeInteger(persisted.unchangedCount),
+    missingCount: nonNegativeInteger(persisted.missingCount),
+    uniqueSchoolCount: nonNegativeInteger(persisted.uniqueSchoolCount),
+    windowUnitCount: nonNegativeInteger(persisted.windowUnitCount),
+    splitUnitCount: nonNegativeInteger(persisted.splitUnitCount),
   };
 }
 
@@ -380,8 +356,13 @@ function mapAreaReconciliationDto(area = {}) {
     projectAreaId: Number(area.projectAreaId || 0) || null,
     areaCode: String(area.areaCode || ""),
     areaName: String(area.areaName || ""),
-    windowUnitCount: nonNegativeInteger(area.windowUnitCount),
-    splitUnitCount: nonNegativeInteger(area.splitUnitCount),
+    importedWindowUnitCount: nonNegativeInteger(area.importedWindowUnitCount),
+    importedSplitUnitCount: nonNegativeInteger(area.importedSplitUnitCount),
+    plannedWindowUnitCount: nonNegativeInteger(area.plannedWindowUnitCount),
+    plannedSplitUnitCount: nonNegativeInteger(area.plannedSplitUnitCount),
+    windowUnitDelta: integer(area.windowUnitDelta),
+    splitUnitDelta: integer(area.splitUnitDelta),
+    status: String(area.status || "match"),
   };
 }
 
@@ -481,6 +462,11 @@ function rpcBody(result) {
 function nonNegativeInteger(value) {
   const number = Number(value || 0);
   return Number.isInteger(number) && number >= 0 ? number : 0;
+}
+
+function integer(value) {
+  const number = Number(value || 0);
+  return Number.isInteger(number) ? number : 0;
 }
 
 function mapPersistenceError(error, request, env, json) {

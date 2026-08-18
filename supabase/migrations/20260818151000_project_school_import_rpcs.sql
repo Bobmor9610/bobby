@@ -20,13 +20,20 @@ as $$
 declare
   v_import_id uuid;
   v_project_id bigint;
+  v_content_sha256 text;
   v_source_revision integer;
   v_valid_row_count integer;
   v_error_count integer;
   v_warning_count integer;
+  v_added_count integer;
+  v_updated_count integer;
+  v_unchanged_count integer;
+  v_missing_count integer;
   v_unique_school_count integer;
   v_window_unit_count integer;
   v_split_unit_count integer;
+  v_requires_variance_reason boolean := false;
+  v_area_reconciliation jsonb := '[]'::jsonb;
 begin
   if jsonb_typeof(p_metadata) is distinct from 'object' then
     raise exception using errcode = '22023', message = 'IMPORT_METADATA_MUST_BE_OBJECT';
@@ -46,6 +53,7 @@ begin
 
   v_import_id := nullif(p_metadata->>'importId', '')::uuid;
   v_project_id := nullif(p_metadata->>'projectId', '')::bigint;
+  v_content_sha256 := lower(nullif(p_metadata->>'contentSha256', ''));
 
   if v_import_id is null then
     raise exception using errcode = '22023', message = 'IMPORT_ID_REQUIRED';
@@ -57,10 +65,37 @@ begin
 
   select source_revision into v_source_revision
   from public.projects
-  where id = v_project_id;
+  where id = v_project_id
+  for share;
 
   if not found then
     raise exception using errcode = 'P0002', message = 'PROJECT_NOT_FOUND';
+  end if;
+
+  update public.project_site_imports
+  set status = 'expired'
+  where project_id = v_project_id
+    and status = 'preview'
+    and expires_at <= now();
+
+  if exists (
+    select 1
+    from public.project_site_imports committed_import
+    where committed_import.project_id = v_project_id
+      and committed_import.content_sha256 = v_content_sha256
+      and committed_import.status = 'committed'
+  ) then
+    raise exception using errcode = '23505', message = 'PROJECT_SITE_IMPORT_HASH_ALREADY_COMMITTED';
+  end if;
+
+  if exists (
+    select 1
+    from public.project_site_imports active_import
+    where active_import.project_id = v_project_id
+      and active_import.content_sha256 = v_content_sha256
+      and active_import.status = 'preview'
+  ) then
+    raise exception using errcode = '23505', message = 'PROJECT_SITE_IMPORT_PREVIEW_ALREADY_ACTIVE';
   end if;
 
   if exists (
@@ -121,17 +156,17 @@ begin
     v_import_id,
     v_project_id,
     p_metadata->>'fileName',
-    lower(p_metadata->>'contentSha256'),
+    v_content_sha256,
     'preview',
     v_source_revision,
     coalesce(nullif(p_metadata->>'rowCount', '')::integer, v_valid_row_count),
     v_valid_row_count,
     v_error_count,
     v_warning_count,
-    coalesce(nullif(p_metadata->>'addedCount', '')::integer, 0),
-    coalesce(nullif(p_metadata->>'updatedCount', '')::integer, 0),
-    coalesce(nullif(p_metadata->>'unchangedCount', '')::integer, 0),
-    coalesce(nullif(p_metadata->>'missingCount', '')::integer, 0),
+    0,
+    0,
+    0,
+    0,
     v_unique_school_count,
     v_window_unit_count,
     v_split_unit_count,
@@ -215,14 +250,136 @@ begin
     "safeValue" text
   );
 
+  select
+    count(*) filter (where site.id is null)::integer,
+    count(*) filter (
+      where site.id is not null
+        and (
+          site.source_fingerprint is distinct from row_data.row_fingerprint
+          or site.source_presence_status is distinct from 'present'
+        )
+    )::integer,
+    count(*) filter (
+      where site.id is not null
+        and site.source_fingerprint is not distinct from row_data.row_fingerprint
+        and site.source_presence_status is not distinct from 'present'
+    )::integer
+  into v_added_count, v_updated_count, v_unchanged_count
+  from public.project_site_import_rows row_data
+  left join public.project_sites site
+    on site.project_id = v_project_id
+   and lower(btrim(site.site_code)) = lower(btrim(row_data.school_code))
+  where row_data.import_id = v_import_id;
+
+  select count(*)::integer into v_missing_count
+  from public.project_sites site
+  where site.project_id = v_project_id
+    and not exists (
+      select 1
+      from public.project_site_import_rows row_data
+      where row_data.import_id = v_import_id
+        and lower(btrim(row_data.school_code)) = lower(btrim(site.site_code))
+    );
+
+  with imported_area_totals as (
+    select
+      row_data.project_area_id,
+      coalesce(sum(row_data.window_units), 0)::bigint as window_units,
+      coalesce(sum(row_data.split_units), 0)::bigint as split_units
+    from public.project_site_import_rows row_data
+    where row_data.import_id = v_import_id
+    group by row_data.project_area_id
+  ),
+  planned_area_totals as (
+    select
+      target.project_area_id,
+      coalesce(sum(target.unit_count) filter (
+        where lower(btrim(target.equipment_type_code)) = 'window'
+      ), 0)::bigint as window_units,
+      coalesce(sum(target.unit_count) filter (
+        where lower(btrim(target.equipment_type_code)) = 'split'
+      ), 0)::bigint as split_units
+    from public.project_area_targets target
+    where target.project_id = v_project_id
+      and lower(btrim(target.equipment_type_code)) in ('window', 'split')
+    group by target.project_area_id
+  ),
+  relevant_area_totals as (
+    select
+      coalesce(imported.project_area_id, planned.project_area_id) as project_area_id,
+      coalesce(imported.window_units, 0)::integer as imported_window_units,
+      coalesce(imported.split_units, 0)::integer as imported_split_units,
+      coalesce(planned.window_units, 0)::integer as planned_window_units,
+      coalesce(planned.split_units, 0)::integer as planned_split_units
+    from imported_area_totals imported
+    full join planned_area_totals planned
+      on planned.project_area_id = imported.project_area_id
+  ),
+  reconciled_areas as (
+    select
+      area.id as project_area_id,
+      area.code as area_code,
+      area.name as area_name,
+      area.sort_order,
+      totals.imported_window_units,
+      totals.imported_split_units,
+      totals.planned_window_units,
+      totals.planned_split_units,
+      totals.imported_window_units - totals.planned_window_units as window_unit_delta,
+      totals.imported_split_units - totals.planned_split_units as split_unit_delta
+    from relevant_area_totals totals
+    join public.project_areas area
+      on area.id = totals.project_area_id
+     and area.project_id = v_project_id
+  )
+  select
+    coalesce(
+      jsonb_agg(
+        jsonb_build_object(
+          'projectAreaId', area.project_area_id,
+          'areaCode', area.area_code,
+          'areaName', area.area_name,
+          'importedWindowUnitCount', area.imported_window_units,
+          'importedSplitUnitCount', area.imported_split_units,
+          'plannedWindowUnitCount', area.planned_window_units,
+          'plannedSplitUnitCount', area.planned_split_units,
+          'windowUnitDelta', area.window_unit_delta,
+          'splitUnitDelta', area.split_unit_delta,
+          'status', case when area.window_unit_delta <> 0 or area.split_unit_delta <> 0
+            then 'mismatch' else 'match' end
+        ) order by area.sort_order, area.project_area_id
+      ),
+      '[]'::jsonb
+    ),
+    coalesce(bool_or(area.window_unit_delta <> 0 or area.split_unit_delta <> 0), false)
+  into v_area_reconciliation, v_requires_variance_reason
+  from reconciled_areas area;
+
+  update public.project_site_imports
+  set added_count = v_added_count,
+      updated_count = v_updated_count,
+      unchanged_count = v_unchanged_count,
+      missing_count = v_missing_count
+  where id = v_import_id;
+
   return jsonb_build_object(
     'importId', v_import_id,
     'projectId', v_project_id,
     'status', 'preview',
     'sourceRevision', v_source_revision,
+    'rowCount', coalesce(nullif(p_metadata->>'rowCount', '')::integer, v_valid_row_count),
     'validRowCount', v_valid_row_count,
     'errorCount', v_error_count,
-    'warningCount', v_warning_count
+    'warningCount', v_warning_count,
+    'addedCount', v_added_count,
+    'updatedCount', v_updated_count,
+    'unchangedCount', v_unchanged_count,
+    'missingCount', v_missing_count,
+    'uniqueSchoolCount', v_unique_school_count,
+    'windowUnitCount', v_window_unit_count,
+    'splitUnitCount', v_split_unit_count,
+    'requiresVarianceReason', v_requires_variance_reason,
+    'areaReconciliation', v_area_reconciliation
   );
 end;
 $$;
@@ -359,44 +516,20 @@ begin
     count(*) filter (
       where site.id is not null
         and (
-          site.project_area_id is distinct from row_data.project_area_id
-          or site.name is distinct from row_data.school_name
-          or site.address is distinct from row_data.address
-          or site.latitude is distinct from row_data.latitude
-          or site.longitude is distinct from row_data.longitude
-          or site.contact_name is distinct from row_data.contact_name
-          or site.contact_phone is distinct from row_data.contact_phone
-          or site.notes is distinct from row_data.notes
+          site.source_fingerprint is distinct from row_data.row_fingerprint
           or site.source_presence_status is distinct from 'present'
-          or window_target.planned_unit_count is distinct from row_data.window_units
-          or split_target.planned_unit_count is distinct from row_data.split_units
         )
     )::integer,
     count(*) filter (
       where site.id is not null
-        and site.project_area_id is not distinct from row_data.project_area_id
-        and site.name is not distinct from row_data.school_name
-        and site.address is not distinct from row_data.address
-        and site.latitude is not distinct from row_data.latitude
-        and site.longitude is not distinct from row_data.longitude
-        and site.contact_name is not distinct from row_data.contact_name
-        and site.contact_phone is not distinct from row_data.contact_phone
-        and site.notes is not distinct from row_data.notes
+        and site.source_fingerprint is not distinct from row_data.row_fingerprint
         and site.source_presence_status is not distinct from 'present'
-        and window_target.planned_unit_count is not distinct from row_data.window_units
-        and split_target.planned_unit_count is not distinct from row_data.split_units
     )::integer
   into v_added_count, v_updated_count, v_unchanged_count
   from public.project_site_import_rows row_data
   left join public.project_sites site
     on site.project_id = p_project_id
    and lower(btrim(site.site_code)) = lower(btrim(row_data.school_code))
-  left join public.project_site_equipment_targets window_target
-    on window_target.project_site_id = site.id
-   and window_target.equipment_type_code = 'window'
-  left join public.project_site_equipment_targets split_target
-    on split_target.project_site_id = site.id
-   and split_target.equipment_type_code = 'split'
   where row_data.import_id = p_import_id;
 
   select count(*)::integer into v_missing_count
@@ -432,11 +565,12 @@ begin
   insert into public.project_sites (
     project_id, project_area_id, site_code, site_type, name, address,
     latitude, longitude, contact_name, contact_phone, notes,
-    status, last_seen_import_id, source_presence_status, source_revision
+    status, last_seen_import_id, source_presence_status, source_fingerprint,
+    source_revision
   )
   select p_project_id, r.project_area_id, r.school_code, 'school', r.school_name,
          r.address, r.latitude, r.longitude, r.contact_name, r.contact_phone, r.notes,
-         'active', p_import_id, 'present', v_current_revision + 1
+         'active', p_import_id, 'present', r.row_fingerprint, v_current_revision + 1
   from public.project_site_import_rows r
   where r.import_id = p_import_id
   on conflict (project_id, lower(btrim(site_code))) do update
@@ -450,6 +584,7 @@ begin
       notes = excluded.notes,
       last_seen_import_id = excluded.last_seen_import_id,
       source_presence_status = 'present',
+      source_fingerprint = excluded.source_fingerprint,
       source_revision = excluded.source_revision;
 
   insert into public.project_site_equipment_targets (

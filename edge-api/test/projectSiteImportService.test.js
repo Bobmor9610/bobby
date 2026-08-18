@@ -108,6 +108,15 @@ function createService({
           validRowCount: payload.p_rows.length,
           errorCount: payload.p_issues.filter((issue) => issue.severity === "error").length,
           warningCount: payload.p_issues.filter((issue) => issue.severity === "warning").length,
+          addedCount: payload.p_rows.length,
+          updatedCount: 0,
+          unchangedCount: 0,
+          missingCount: 0,
+          uniqueSchoolCount: payload.p_rows.length,
+          windowUnitCount: payload.p_rows.reduce((total, row) => total + row.windowUnits, 0),
+          splitUnitCount: payload.p_rows.reduce((total, row) => total + row.splitUnits, 0),
+          requiresVarianceReason: false,
+          areaReconciliation: [],
         },
       };
     },
@@ -237,6 +246,31 @@ describe("project site import service", () => {
     assert.equal(fileRead, false);
   });
 
+  it("maps malformed xlsx bytes from the real parser to 400", async () => {
+    const service = createProjectSiteImportService({
+      json,
+      readJson: async (request) => request.json(),
+      requireRoles: async () => ({ sub: "41", role: "admin" }),
+      getDatabase: () => ({
+        projectImports: {
+          getContext: async () => ({
+            project: { id: 7, source_revision: 2 },
+            areas: [{ id: 11, code: "JED", name: "Jeddah" }],
+          }),
+        },
+      }),
+    });
+
+    const response = await service.previewImport(
+      fileRequest(workbookFile({ bytes: new Uint8Array([1, 2, 3]) })),
+      "7",
+      {},
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(response.data, { message: "Project site workbook is invalid" });
+  });
+
   it("persists and returns a safe error-bearing preview without exposing normalized rows", async () => {
     const issue = {
       rowNumber: 2,
@@ -268,8 +302,41 @@ describe("project site import service", () => {
         getContext: async () => ({
           project: { id: 7, source_revision: 2 },
           areas: [{ id: 11, code: "JED", name: "Jeddah" }],
-          sites: [{ site_code: "OLD-1", name: "Old School", project_area_id: 11 }],
         }),
+        createPreview: async (payload) => {
+          calls.push({ type: "preview", payload });
+          return {
+            body: {
+              importId: payload.p_metadata.importId,
+              projectId: 7,
+              status: "preview",
+              sourceRevision: 2,
+              validRowCount: 0,
+              errorCount: 1,
+              warningCount: 0,
+              addedCount: 0,
+              updatedCount: 0,
+              unchangedCount: 0,
+              missingCount: 1,
+              uniqueSchoolCount: 0,
+              windowUnitCount: 0,
+              splitUnitCount: 0,
+              requiresVarianceReason: true,
+              areaReconciliation: [{
+                projectAreaId: 11,
+                areaCode: "JED",
+                areaName: "Jeddah",
+                importedWindowUnitCount: 0,
+                importedSplitUnitCount: 0,
+                plannedWindowUnitCount: 8,
+                plannedSplitUnitCount: 5,
+                windowUnitDelta: -8,
+                splitUnitDelta: -5,
+                status: "mismatch",
+              }],
+            },
+          };
+        },
       },
     });
 
@@ -279,6 +346,9 @@ describe("project site import service", () => {
     assert.equal(response.data.hasBlockingErrors, true);
     assert.equal(response.data.summary.errorCount, 1);
     assert.equal(response.data.summary.missingCount, 1);
+    assert.equal(response.data.requiresVarianceReason, true);
+    assert.equal(response.data.areaReconciliation[0].plannedWindowUnitCount, 8);
+    assert.equal(response.data.areaReconciliation[0].windowUnitDelta, -8);
     assert.deepEqual(response.data.issues, [issue]);
     assert.equal("rows" in response.data, false);
     const previewCall = calls.find((call) => call.type === "preview");
@@ -289,6 +359,76 @@ describe("project site import service", () => {
     assert.match(previewCall.payload.p_metadata.contentSha256, /^[0-9a-f]{64}$/);
     assert.deepEqual(previewCall.payload.p_rows, []);
     assert.deepEqual(previewCall.payload.p_issues, [issue]);
+  });
+
+  it("uses authoritative preview classifications and reconciliation returned by the RPC", async () => {
+    const authoritativeAreas = [
+      {
+        projectAreaId: 11,
+        areaCode: "JED",
+        areaName: "Jeddah",
+        importedWindowUnitCount: 8,
+        importedSplitUnitCount: 5,
+        plannedWindowUnitCount: 8,
+        plannedSplitUnitCount: 5,
+        windowUnitDelta: 0,
+        splitUnitDelta: 0,
+        status: "match",
+      },
+      {
+        projectAreaId: 12,
+        areaCode: "MED",
+        areaName: "Madinah",
+        importedWindowUnitCount: 0,
+        importedSplitUnitCount: 0,
+        plannedWindowUnitCount: 4,
+        plannedSplitUnitCount: 0,
+        windowUnitDelta: -4,
+        splitUnitDelta: 0,
+        status: "mismatch",
+      },
+    ];
+    const { service } = createService({
+      storeOverrides: {
+        createPreview: async (payload) => ({
+          body: {
+            importId: payload.p_metadata.importId,
+            projectId: 7,
+            status: "preview",
+            sourceRevision: 2,
+            validRowCount: 1,
+            errorCount: 0,
+            warningCount: 0,
+            addedCount: 0,
+            updatedCount: 0,
+            unchangedCount: 1,
+            missingCount: 5001,
+            uniqueSchoolCount: 1,
+            windowUnitCount: 8,
+            splitUnitCount: 5,
+            requiresVarianceReason: true,
+            areaReconciliation: authoritativeAreas,
+          },
+        }),
+      },
+      parseWorkbook: async () => parsedPreview({
+        summary: {
+          ...parsedPreview().summary,
+          addedCount: 1,
+          unchangedCount: 0,
+        },
+        areaReconciliation: [],
+      }),
+    });
+
+    const response = await service.previewImport(fileRequest(workbookFile()), "7", {});
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.summary.addedCount, 0);
+    assert.equal(response.data.summary.unchangedCount, 1);
+    assert.equal(response.data.summary.missingCount, 5001);
+    assert.equal(response.data.requiresVarianceReason, true);
+    assert.deepEqual(response.data.areaReconciliation, authoritativeAreas);
   });
 
   it("maps a stale source revision to 409", async () => {
@@ -557,6 +697,44 @@ describe("project site import service", () => {
 });
 
 describe("project import Supabase adapter", () => {
+  it("loads only project and area parser context without a capped registry snapshot", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/projects")) {
+        return new Response(JSON.stringify([{ id: 7, source_revision: 2 }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/project_areas")) {
+        return new Response(JSON.stringify([{ id: 11, code: "JED", name: "Jeddah" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected context request: ${url.pathname}`);
+    };
+    try {
+      const adapter = createSupabaseDatabaseAdapter({
+        SUPABASE_URL: "https://example.supabase.co",
+        SUPABASE_SECRET_KEY: "secret",
+      });
+
+      const context = await adapter.projectImports.getContext(7);
+
+      assert.equal(requests.length, 2);
+      assert.equal(requests.some((url) => url.pathname.endsWith("/project_sites")), false);
+      assert.equal(context.project.source_revision, 2);
+      assert.equal(context.areas[0].code, "JED");
+      assert.equal("sites" in context, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("uses project-scoped PostgREST filters, safe search syntax, and exact totals", async () => {
     const originalFetch = globalThis.fetch;
     const requests = [];

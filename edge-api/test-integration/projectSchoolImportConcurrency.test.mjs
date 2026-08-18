@@ -134,7 +134,7 @@ before(async () => {
       'A-1',
       1,
       0,
-      'fingerprint-1'
+      '${"a".repeat(64)}'
     );
     insert into public.project_site_import_issues (
       import_id, row_number, severity, code, message, safe_value
@@ -198,7 +198,7 @@ describe("project school import preview concurrency", () => {
         'A-1',
         0,
         1,
-        'fingerprint-2'
+        '${"b".repeat(64)}'
       );
     `);
 
@@ -252,5 +252,160 @@ describe("project school import preview concurrency", () => {
     `);
     assertPsqlSuccess(unchanged, "immutability verification");
     assert.equal(unchanged.stdout.trim(), "School 1|original");
+  });
+});
+
+describe("project school import preview snapshot", () => {
+  it("classifies source fingerprints and reconciles exact, imported-only, planned-only, and mismatch areas", async () => {
+    const seed = await runPsql(`
+      insert into public.projects (id, project_code, name)
+      values (202, 'P-202', 'Project 202');
+      insert into public.project_areas (id, project_id, code, name, sort_order)
+      values
+        (302, 202, 'EXACT', 'Exact area', 1),
+        (303, 202, 'PLANNED', 'Planned only area', 2),
+        (304, 202, 'IMPORTED', 'Imported only area', 3),
+        (305, 202, 'MISMATCH', 'Mismatch area', 4);
+      insert into public.project_area_targets (
+        project_id, project_area_id, equipment_type_code,
+        equipment_type_name, unit_count
+      ) values
+        (202, 302, 'window', 'Window', 5),
+        (202, 302, 'split', 'Split', 2),
+        (202, 303, 'window', 'Window', 4),
+        (202, 303, 'split', 'Split', 0),
+        (202, 305, 'window', 'Window', 2),
+        (202, 305, 'split', 'Split', 2);
+      insert into public.project_sites (
+        project_id, project_area_id, site_code, name,
+        source_fingerprint, source_presence_status
+      ) values
+        (202, 302, 'SCH-UNCHANGED', 'Unchanged', '${"a".repeat(64)}', 'present'),
+        (202, 302, 'SCH-RETURN', 'Returning', '${"b".repeat(64)}', 'missing_from_latest'),
+        (202, 305, 'SCH-CHANGED', 'Changed', '${"c".repeat(64)}', 'present'),
+        (202, 303, 'SCH-MISSING', 'Missing', '${"e".repeat(64)}', 'present');
+    `);
+    assertPsqlSuccess(seed, "preview snapshot fixture seed");
+
+    const preview = await runPsql(`
+      set role service_role;
+      select public.create_project_site_import_preview(
+        '{
+          "importId":"00000000-0000-0000-0000-000000000502",
+          "projectId":202,
+          "fileName":"snapshot.xlsx",
+          "contentSha256":"${"f".repeat(64)}",
+          "rowCount":4,
+          "addedCount":99,
+          "updatedCount":99,
+          "unchangedCount":99,
+          "missingCount":99,
+          "previewedByUserId":101
+        }'::jsonb,
+        '[
+          {"rowNumber":2,"schoolCode":"SCH-UNCHANGED","schoolName":"Unchanged","projectAreaId":302,"areaCode":"EXACT","windowUnits":2,"splitUnits":1,"rowFingerprint":"${"a".repeat(64)}"},
+          {"rowNumber":3,"schoolCode":"SCH-RETURN","schoolName":"Returning","projectAreaId":302,"areaCode":"EXACT","windowUnits":3,"splitUnits":1,"rowFingerprint":"${"b".repeat(64)}"},
+          {"rowNumber":4,"schoolCode":"SCH-CHANGED","schoolName":"Changed","projectAreaId":305,"areaCode":"MISMATCH","windowUnits":3,"splitUnits":2,"rowFingerprint":"${"d".repeat(64)}"},
+          {"rowNumber":5,"schoolCode":"SCH-ADD","schoolName":"Added","projectAreaId":304,"areaCode":"IMPORTED","windowUnits":1,"splitUnits":1,"rowFingerprint":"${"9".repeat(64)}"}
+        ]'::jsonb,
+        '[]'::jsonb
+      );
+    `);
+    assertPsqlSuccess(preview, "authoritative preview RPC");
+    const result = JSON.parse(preview.stdout.trim());
+
+    assert.equal(result.addedCount, 1);
+    assert.equal(result.updatedCount, 2);
+    assert.equal(result.unchangedCount, 1);
+    assert.equal(result.missingCount, 1);
+    assert.equal(result.requiresVarianceReason, true);
+    assert.equal(result.areaReconciliation.length, 4);
+
+    const byCode = new Map(result.areaReconciliation.map((area) => [area.areaCode, area]));
+    assert.deepEqual(byCode.get("EXACT"), {
+      projectAreaId: 302,
+      areaCode: "EXACT",
+      areaName: "Exact area",
+      importedWindowUnitCount: 5,
+      importedSplitUnitCount: 2,
+      plannedWindowUnitCount: 5,
+      plannedSplitUnitCount: 2,
+      windowUnitDelta: 0,
+      splitUnitDelta: 0,
+      status: "match",
+    });
+    assert.equal(byCode.get("PLANNED").importedWindowUnitCount, 0);
+    assert.equal(byCode.get("PLANNED").plannedWindowUnitCount, 4);
+    assert.equal(byCode.get("PLANNED").windowUnitDelta, -4);
+    assert.equal(byCode.get("IMPORTED").importedWindowUnitCount, 1);
+    assert.equal(byCode.get("IMPORTED").plannedWindowUnitCount, 0);
+    assert.equal(byCode.get("IMPORTED").windowUnitDelta, 1);
+    assert.equal(byCode.get("MISMATCH").status, "mismatch");
+    assert.equal(byCode.get("MISMATCH").windowUnitDelta, 1);
+
+    const persisted = await runPsql(`
+      select added_count, updated_count, unchanged_count, missing_count
+      from public.project_site_imports
+      where id = '00000000-0000-0000-0000-000000000502';
+    `);
+    assertPsqlSuccess(persisted, "persisted preview classification query");
+    assert.equal(persisted.stdout.trim(), "1|2|1|1");
+  });
+
+  it("expires stale previews and permits only one live or committed hash", async () => {
+    const seed = await runPsql(`
+      insert into public.projects (id, project_code, name)
+      values (203, 'P-203', 'Project 203');
+      insert into public.project_site_imports (
+        id, project_id, file_name, content_sha256, status, expires_at
+      ) values
+        ('00000000-0000-0000-0000-000000000601', 203, 'expired.xlsx', '${"1".repeat(64)}', 'preview', now() - interval '1 second'),
+        ('00000000-0000-0000-0000-000000000603', 203, 'committed.xlsx', '${"2".repeat(64)}', 'committed', now());
+    `);
+    assertPsqlSuccess(seed, "preview lifecycle fixture seed");
+
+    const replacement = await runPsql(`
+      set role service_role;
+      select public.create_project_site_import_preview(
+        '{"importId":"00000000-0000-0000-0000-000000000602","projectId":203,"fileName":"replacement.xlsx","contentSha256":"${"1".repeat(64)}","rowCount":0,"previewedByUserId":101}'::jsonb,
+        '[]'::jsonb,
+        '[]'::jsonb
+      );
+    `);
+    assertPsqlSuccess(replacement, "expired preview replacement");
+
+    const states = await runPsql(`
+      select id, status
+      from public.project_site_imports
+      where project_id = 203 and content_sha256 = '${"1".repeat(64)}'
+      order by id;
+    `);
+    assertPsqlSuccess(states, "replacement preview states");
+    assert.equal(
+      states.stdout.trim(),
+      "00000000-0000-0000-0000-000000000601|expired\n00000000-0000-0000-0000-000000000602|preview",
+    );
+
+    const liveDuplicate = await runPsql(`
+      set role service_role;
+      select public.create_project_site_import_preview(
+        '{"importId":"00000000-0000-0000-0000-000000000604","projectId":203,"fileName":"live-duplicate.xlsx","contentSha256":"${"1".repeat(64)}","rowCount":0,"previewedByUserId":101}'::jsonb,
+        '[]'::jsonb,
+        '[]'::jsonb
+      );
+    `);
+    assert.notEqual(liveDuplicate.code, 0);
+    assert.match(liveDuplicate.stderr, /PROJECT_SITE_IMPORT_PREVIEW_ALREADY_ACTIVE/);
+
+    const committedDuplicate = await runPsql(`
+      set role service_role;
+      select public.create_project_site_import_preview(
+        '{"importId":"00000000-0000-0000-0000-000000000605","projectId":203,"fileName":"committed-duplicate.xlsx","contentSha256":"${"2".repeat(64)}","rowCount":0,"previewedByUserId":101}'::jsonb,
+        '[]'::jsonb,
+        '[]'::jsonb
+      );
+    `);
+    assert.notEqual(committedDuplicate.code, 0);
+    assert.match(committedDuplicate.stderr, /PROJECT_SITE_IMPORT_HASH_ALREADY_COMMITTED/);
   });
 });

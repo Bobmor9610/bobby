@@ -1572,11 +1572,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           project_id: `eq.${projectId}`,
           limit: "200",
         })).results,
-        sites: (await all("project_sites", {
-          select: "site_code,name,project_area_id",
-          project_id: `eq.${projectId}`,
-          limit: "5000",
-        })).results,
       }),
       createPreview: (payload) =>
         request("rpc/create_project_site_import_preview", {

@@ -36,6 +36,14 @@ const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
 
 const codedError = (code, status) => Object.assign(new Error(code), { code, status });
 
+const isExpectedWorkbookFormatError = (error) => {
+  const numericCode = Number(error?.code);
+  if (Number.isInteger(numericCode) && numericCode >= 0 && numericCode <= 14) return true;
+  if (String(error?.name || "") === "ParseError") return true;
+  return /(?:invalid|corrupt|unsupported|out-of-bounds|not found)[^\n]*(?:zip|xlsx|xml|sheet|cell|string|style)|(?:zip|xlsx|xml)[^\n]*(?:invalid|corrupt|malformed|parse|not found)/i
+    .test(String(error?.message || ""));
+};
+
 export const assertProjectSiteWorkbookSize = (arrayBuffer) => {
   if (Number(arrayBuffer?.byteLength) > MAX_PROJECT_SITE_WORKBOOK_BYTES) {
     throw codedError("file_size_exceeded", 413);
@@ -367,10 +375,20 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
 
 export async function parseProjectSiteWorkbook({ arrayBuffer, areas, existingSites }) {
   assertProjectSiteWorkbookSize(arrayBuffer);
-  const sheets = readXlsxFileWithoutWorker(arrayBuffer);
+  let sheets;
+  try {
+    sheets = readXlsxFileWithoutWorker(arrayBuffer);
+  } catch (error) {
+    if (isExpectedWorkbookFormatError(error)) throw codedError("invalid_workbook", 400);
+    throw error;
+  }
   if (sheets.length !== 1) throw codedError("single_sheet_required", 400);
   const headers = sheets[0].data[0] || [];
   const rows = sheets[0].data.slice(1);
   if (rows.filter(hasValues).length > 5000) throw codedError("row_limit_exceeded", 413);
   return normalizeProjectSiteRows({ headers, rows, areas, existingSites });
 }
+
+export const projectSiteImportParserInternals = {
+  isExpectedWorkbookFormatError,
+};
