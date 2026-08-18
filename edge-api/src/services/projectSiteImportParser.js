@@ -3,7 +3,7 @@ import filterZipArchiveEntry from "../../node_modules/read-excel-file/modules/ex
 import parseSpreadsheetContents from "../../node_modules/read-excel-file/modules/xlsx/parseSpreadsheetContents.js";
 import xml from "../../node_modules/read-excel-file/modules/xml/xml.js";
 import unzipFromArrayBufferSync from "../../node_modules/read-excel-file/modules/zip/unzipFromArrayBufferSync.js";
-import { unzipSync } from "fflate";
+import { Unzip, UnzipInflate, unzipSync } from "fflate";
 
 export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   schoolCode: ["school_code", "كود المدرسة"],
@@ -23,6 +23,7 @@ export const MAX_PROJECT_SITE_WORKBOOK_BYTES = 5 * 1024 * 1024;
 export const MAX_PROJECT_SITE_ARCHIVE_ENTRIES = 256;
 export const MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES = 16 * 1024 * 1024;
 export const MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES = 32 * 1024 * 1024;
+const PROJECT_SITE_ARCHIVE_INPUT_CHUNK_BYTES = 1024;
 const POSTGRES_INTEGER_MAX = 2147483647;
 
 const normalizeText = (value) => String(value ?? "").trim();
@@ -35,8 +36,9 @@ const hasValues = (row) =>
 const assertProjectSiteArchiveLimits = (arrayBuffer) => {
   let entryCount = 0;
   let totalOriginalSize = 0;
+  const declaredEntries = [];
   unzipSync(new Uint8Array(arrayBuffer), {
-    filter: ({ originalSize }) => {
+    filter: ({ name, originalSize }) => {
       entryCount += 1;
       if (entryCount > MAX_PROJECT_SITE_ARCHIVE_ENTRIES) {
         throw codedError("archive_entry_limit_exceeded", 413);
@@ -51,20 +53,88 @@ const assertProjectSiteArchiveLimits = (arrayBuffer) => {
       if (totalOriginalSize > MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES) {
         throw codedError("archive_size_exceeded", 413);
       }
+      declaredEntries.push({ name, originalSize });
       return false;
     },
   });
+  return declaredEntries;
+};
+
+const assertProjectSiteArchiveActualSizes = (arrayBuffer, declaredEntries) => {
+  const declaredEntriesByName = new Map();
+  for (const entry of declaredEntries) {
+    const sizes = declaredEntriesByName.get(entry.name) || [];
+    sizes.push(entry.originalSize);
+    declaredEntriesByName.set(entry.name, sizes);
+  }
+  let streamedEntryCount = 0;
+  let observedTotalBytes = 0;
+  const unzipper = new Unzip((file) => {
+    streamedEntryCount += 1;
+    const declaredSizes = declaredEntriesByName.get(file.name);
+    const declaredOriginalSize = declaredSizes?.shift();
+    if (
+      !Number.isSafeInteger(declaredOriginalSize)
+      || (file.originalSize !== undefined && (
+        !Number.isSafeInteger(file.originalSize)
+        || file.originalSize !== declaredOriginalSize
+      ))
+    ) {
+      file.terminate();
+      throw codedError("archive_size_mismatch", 413);
+    }
+
+    let observedEntryBytes = 0;
+    file.ondata = (error, chunk, final) => {
+      if (error) throw error;
+      const emittedBytes = Number(chunk?.byteLength || 0);
+      observedEntryBytes += emittedBytes;
+      observedTotalBytes += emittedBytes;
+      if (
+        observedEntryBytes > MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES
+        || observedTotalBytes > MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES
+      ) {
+        file.terminate();
+        throw codedError("archive_size_exceeded", 413, {
+          observedEntryBytes,
+          observedTotalBytes,
+        });
+      }
+      if (final && observedEntryBytes !== declaredOriginalSize) {
+        file.terminate();
+        throw codedError("archive_size_mismatch", 413, {
+          observedEntryBytes,
+          observedTotalBytes,
+        });
+      }
+    };
+    file.start();
+  });
+  unzipper.register(UnzipInflate);
+
+  const archiveBytes = new Uint8Array(arrayBuffer);
+  for (let offset = 0; offset < archiveBytes.byteLength; offset += PROJECT_SITE_ARCHIVE_INPUT_CHUNK_BYTES) {
+    const end = Math.min(offset + PROJECT_SITE_ARCHIVE_INPUT_CHUNK_BYTES, archiveBytes.byteLength);
+    unzipper.push(archiveBytes.subarray(offset, end), end === archiveBytes.byteLength);
+  }
+  if (
+    streamedEntryCount !== declaredEntries.length
+    || [...declaredEntriesByName.values()].some((sizes) => sizes.length > 0)
+  ) {
+    throw codedError("archive_size_mismatch", 413);
+  }
 };
 
 const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
-  assertProjectSiteArchiveLimits(arrayBuffer);
+  const declaredEntries = assertProjectSiteArchiveLimits(arrayBuffer);
+  assertProjectSiteArchiveActualSizes(arrayBuffer, declaredEntries);
   const contents = convertValuesFromUint8ArraysToStrings(
     unzipFromArrayBufferSync(arrayBuffer, { filter: filterZipArchiveEntry }),
   );
   return parseSpreadsheetContents(contents, xml, options);
 };
 
-const codedError = (code, status) => Object.assign(new Error(code), { code, status });
+const codedError = (code, status, details = {}) => Object.assign(new Error(code), { code, status, ...details });
 
 const READ_EXCEL_FILE_FORMAT_DIAGNOSTICS = Object.freeze([
   /^Unsupported "inline string" cell value structure: [\s\S]+$/,

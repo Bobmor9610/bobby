@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { zipSync } from "fflate";
+import writeXlsxFile from "write-excel-file/node";
 
 import {
   MAX_PROJECT_SITE_ARCHIVE_ENTRIES,
@@ -17,6 +18,26 @@ const areas = [
   { id: 11, code: "JED", name: "جدة" },
   { id: 12, code: "RIY", name: "الرياض" },
 ];
+
+const spoofZipOriginalSizes = (archive, declaredOriginalSize) => {
+  const spoofed = archive.slice();
+  const view = new DataView(spoofed.buffer, spoofed.byteOffset, spoofed.byteLength);
+  let localHeaders = 0;
+  let centralHeaders = 0;
+  for (let offset = 0; offset <= spoofed.byteLength - 4; offset += 1) {
+    const signature = view.getUint32(offset, true);
+    if (signature === 0x04034b50) {
+      view.setUint32(offset + 22, declaredOriginalSize, true);
+      localHeaders += 1;
+    } else if (signature === 0x02014b50) {
+      view.setUint32(offset + 24, declaredOriginalSize, true);
+      centralHeaders += 1;
+    }
+  }
+  assert.equal(localHeaders, 1);
+  assert.equal(centralHeaders, 1);
+  return spoofed;
+};
 
 describe("project school workbook parser", () => {
   it("normalizes one Arabic school row with both equipment quantities", async () => {
@@ -158,6 +179,60 @@ describe("project school workbook parser", () => {
       parseProjectSiteWorkbook({ arrayBuffer: archive.buffer, areas, existingSites: [] }),
       (error) => error.code === "archive_size_exceeded" && error.status === 413,
     );
+  });
+
+  it("bounds actual streamed output when local and central original sizes are spoofed small", async () => {
+    const expandedBytes = 40 * 1024 * 1024;
+    const archive = zipSync({
+      "xl/worksheets/sheet1.xml": new Uint8Array(expandedBytes),
+    }, { level: 9 });
+    const spoofedArchive = spoofZipOriginalSizes(archive, 1024);
+    assert.ok(spoofedArchive.byteLength < MAX_PROJECT_SITE_WORKBOOK_BYTES);
+
+    let rejection;
+    try {
+      await parseProjectSiteWorkbook({ arrayBuffer: spoofedArchive.buffer, areas, existingSites: [] });
+    } catch (error) {
+      rejection = error;
+    }
+
+    assert.equal(rejection?.code, "archive_size_exceeded");
+    assert.equal(rejection?.status, 413);
+    assert.ok(rejection?.observedEntryBytes > MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES);
+    assert.ok(
+      rejection?.observedEntryBytes <= MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES + (2 * 1024 * 1024),
+      `streaming rejection observed ${rejection?.observedEntryBytes} bytes before abort`,
+    );
+  });
+
+  it("rejects a declared and actual entry-size mismatch below the archive ceilings", async () => {
+    const archive = zipSync({
+      "xl/worksheets/sheet1.xml": new Uint8Array(4096),
+    }, { level: 9 });
+    const spoofedArchive = spoofZipOriginalSizes(archive, 1024);
+
+    await assert.rejects(
+      parseProjectSiteWorkbook({ arrayBuffer: spoofedArchive.buffer, areas, existingSites: [] }),
+      (error) => error.code === "archive_size_mismatch" && error.status === 413,
+    );
+  });
+
+  it("continues parsing a valid XLSX after bounded streaming validation", async () => {
+    const workbook = await writeXlsxFile([
+      ["school_code", "school_name", "area_code", "window_units", "split_units"],
+      ["SCH-VALID", "Valid school", "JED", 2, 1],
+    ]).toBuffer();
+    const arrayBuffer = workbook.buffer.slice(
+      workbook.byteOffset,
+      workbook.byteOffset + workbook.byteLength,
+    );
+
+    const result = await parseProjectSiteWorkbook({ arrayBuffer, areas, existingSites: [] });
+
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].schoolCode, "SCH-VALID");
+    assert.equal(result.rows[0].windowUnits, 2);
+    assert.equal(result.rows[0].splitUnits, 1);
   });
 
   it("rejects a compressed-small workbook whose entries exceed the total expanded ceiling", async () => {
