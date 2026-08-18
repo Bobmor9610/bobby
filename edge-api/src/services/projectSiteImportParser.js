@@ -18,6 +18,7 @@ export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   contactPhone: ["contact_phone", "هاتف جهة الاتصال"],
   notes: ["notes", "ملاحظات"],
 });
+export const MAX_PROJECT_SITE_WORKBOOK_BYTES = 5 * 1024 * 1024;
 
 const normalizeText = (value) => String(value ?? "").trim();
 const normalizeLookup = (value) => normalizeText(value).toLowerCase();
@@ -34,6 +35,12 @@ const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
 };
 
 const codedError = (code, status) => Object.assign(new Error(code), { code, status });
+
+export const assertProjectSiteWorkbookSize = (arrayBuffer) => {
+  if (Number(arrayBuffer?.byteLength) > MAX_PROJECT_SITE_WORKBOOK_BYTES) {
+    throw codedError("file_size_exceeded", 413);
+  }
+};
 
 const normalizeRow = (row, headers) => {
   if (!Array.isArray(row)) return row && typeof row === "object" ? row : {};
@@ -128,13 +135,10 @@ const parseCoordinate = ({ value, rowNumber, fieldName, min, max, issues }) => {
   return numeric;
 };
 
-const findArea = ({ areaCode, areaName, areas }) => {
-  const code = normalizeLookup(areaCode);
-  const name = normalizeLookup(areaName);
-  if (code) return areas.find((area) => normalizeLookup(area.code) === code) || null;
-  if (name) return areas.find((area) => normalizeLookup(area.name) === name) || null;
-  return null;
-};
+const findAreaByCode = (areaCode, areas) =>
+  areas.find((area) => normalizeLookup(area.code) === normalizeLookup(areaCode)) || null;
+const findAreaByName = (areaName, areas) =>
+  areas.find((area) => normalizeLookup(area.name) === normalizeLookup(areaName)) || null;
 
 const sha256 = async (value) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -260,8 +264,20 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
     }
     if (schoolCodeLookup) seenSchoolCodes.add(schoolCodeLookup);
 
-    const area = hasArea ? findArea({ areaCode, areaName, areas: normalizedAreas }) : null;
-    if (hasArea && !area) {
+    const areaByCode = areaCode ? findAreaByCode(areaCode, normalizedAreas) : null;
+    const areaByName = areaName ? findAreaByName(areaName, normalizedAreas) : null;
+    const area = areaByCode || areaByName;
+    if (areaCode && areaName && (!areaByCode || !areaByName || areaByCode.id !== areaByName.id)) {
+      issues.push(
+        makeIssue({
+          rowNumber,
+          code: "area_conflict",
+          fieldName: "areaCode",
+          message: "areaCode and areaName must identify the same project area",
+          safeValue: `${areaCode} / ${areaName}`,
+        }),
+      );
+    } else if (hasArea && !area) {
       issues.push(
         makeIssue({
           rowNumber,
@@ -284,6 +300,16 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
       fieldName: "splitUnits",
       issues,
     });
+    if (windowUnits === 0 && splitUnits === 0) {
+      issues.push(
+        makeIssue({
+          rowNumber,
+          code: "at_least_one_positive_unit_required",
+          fieldName: "windowUnits",
+          message: "at least one equipment quantity must be positive",
+        }),
+      );
+    }
     const latitude = parseCoordinate({
       value: getCell(row, PROJECT_SITE_HEADER_ALIASES.latitude),
       rowNumber,
@@ -340,6 +366,7 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
 }
 
 export async function parseProjectSiteWorkbook({ arrayBuffer, areas, existingSites }) {
+  assertProjectSiteWorkbookSize(arrayBuffer);
   const sheets = readXlsxFileWithoutWorker(arrayBuffer);
   if (sheets.length !== 1) throw codedError("single_sheet_required", 400);
   const headers = sheets[0].data[0] || [];

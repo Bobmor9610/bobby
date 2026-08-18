@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { normalizeProjectSiteRows } from "../src/services/projectSiteImportParser.js";
+import {
+  MAX_PROJECT_SITE_WORKBOOK_BYTES,
+  assertProjectSiteWorkbookSize,
+  normalizeProjectSiteRows,
+} from "../src/services/projectSiteImportParser.js";
 
 const areas = [
   { id: 11, code: "JED", name: "جدة" },
@@ -44,16 +48,16 @@ describe("project school workbook parser", () => {
     assert.equal(result.issues.length, 0);
   });
 
-  it("accepts English aliases, coordinates, and zero equipment quantities", async () => {
+  it("accepts English aliases, coordinates, and one zero equipment quantity", async () => {
     const result = await normalizeProjectSiteRows({
       rows: [
         {
           school_code: "sch-002",
           school_name: "Al Noor",
           area_code: " riy ",
-          area_name: "ignored when code matches",
+          area_name: "الرياض",
           window_units: 0,
-          split_units: "0",
+          split_units: "4",
           address: " Riyadh ",
           latitude: "24.7136",
           longitude: "46.6753",
@@ -68,7 +72,7 @@ describe("project school workbook parser", () => {
 
     assert.deepEqual(result.issues, []);
     assert.deepEqual(result.areaReconciliation, [
-      { projectAreaId: 12, areaCode: "RIY", areaName: "الرياض", windowUnitCount: 0, splitUnitCount: 0 },
+      { projectAreaId: 12, areaCode: "RIY", areaName: "الرياض", windowUnitCount: 0, splitUnitCount: 4 },
     ]);
     assert.deepEqual(result.rows[0], {
       rowNumber: 2,
@@ -77,7 +81,7 @@ describe("project school workbook parser", () => {
       projectAreaId: 12,
       areaCode: "RIY",
       windowUnits: 0,
-      splitUnits: 0,
+      splitUnits: 4,
       address: "Riyadh",
       latitude: 24.7136,
       longitude: 46.6753,
@@ -86,6 +90,56 @@ describe("project school workbook parser", () => {
       notes: "Morning access",
       rowFingerprint: result.rows[0].rowFingerprint,
     });
+  });
+
+  it("blocks rows with no positive equipment quantity", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "SCH-ZERO",
+          school_name: "Zero equipment",
+          area_code: "JED",
+          window_units: 0,
+          split_units: 0,
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["at_least_one_positive_unit_required"]);
+  });
+
+  it("blocks conflicting project area code and name", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "SCH-AREA",
+          school_name: "Conflicting area",
+          area_code: "JED",
+          area_name: "الرياض",
+          window_units: 1,
+          split_units: 0,
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["area_conflict"]);
+  });
+
+  it("allows exactly 5 MiB before workbook unzip", () => {
+    assert.doesNotThrow(() => assertProjectSiteWorkbookSize({ byteLength: MAX_PROJECT_SITE_WORKBOOK_BYTES }));
+  });
+
+  it("rejects a workbook larger than 5 MiB before workbook unzip", () => {
+    assert.throws(
+      () => assertProjectSiteWorkbookSize({ byteLength: MAX_PROJECT_SITE_WORKBOOK_BYTES + 1 }),
+      (error) => error.code === "file_size_exceeded" && error.status === 413,
+    );
   });
 
   it("blocks duplicate codes and unknown areas without exposing contact values", async () => {
