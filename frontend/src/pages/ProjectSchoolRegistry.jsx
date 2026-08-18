@@ -288,6 +288,7 @@ export default function ProjectSchoolRegistry({
   const [appliedPresence, setAppliedPresence] = useState('');
   const previewRequestSequence = useRef(0);
   const registryRequestSequence = useRef(0);
+  const registryRetryScope = useRef(null);
 
   const areaNames = useMemo(
     () => new Map(areas.map((area) => [String(area.id), area.name])),
@@ -300,7 +301,7 @@ export default function ProjectSchoolRegistry({
   useEffect(() => {
     const requestSequence = ++registryRequestSequence.current;
     setRegistryLoading(true);
-    setRegistryError('');
+    if (registryRetryScope.current !== 'workspace-and-registry') setRegistryError('');
     void fetchRegistryPages(
       projectId,
       siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
@@ -310,9 +311,12 @@ export default function ProjectSchoolRegistry({
         if (requestSequence !== registryRequestSequence.current) return;
         setSitesData(nextSites);
         setHistoryData(nextHistory);
+        if (registryRetryScope.current !== 'workspace-and-registry') registryRetryScope.current = null;
       })
       .catch((error) => {
-        if (requestSequence === registryRequestSequence.current) {
+        if (requestSequence === registryRequestSequence.current
+          && registryRetryScope.current !== 'workspace-and-registry') {
+          registryRetryScope.current = 'registry';
           setRegistryError(apiErrorMessage(error, ui.loadFailed));
         }
       })
@@ -328,6 +332,7 @@ export default function ProjectSchoolRegistry({
 
   const refreshWorkspaceAndRegistry = async () => {
     const requestSequence = ++registryRequestSequence.current;
+    registryRetryScope.current = 'workspace-and-registry';
     setRegistryLoading(true);
     setRegistryError('');
     const pagesPromise = fetchRegistryPages(
@@ -341,6 +346,7 @@ export default function ProjectSchoolRegistry({
       if (requestSequence !== registryRequestSequence.current) return;
       setSitesData(nextSites);
       setHistoryData(nextHistory);
+      registryRetryScope.current = null;
     } catch (error) {
       if (requestSequence === registryRequestSequence.current) {
         setRegistryError(apiErrorMessage(error, ui.refreshFailed));
@@ -348,6 +354,14 @@ export default function ProjectSchoolRegistry({
     } finally {
       if (requestSequence === registryRequestSequence.current) setRegistryLoading(false);
     }
+  };
+
+  const handleRegistryRetry = () => {
+    if (registryRetryScope.current === 'workspace-and-registry') {
+      void refreshWorkspaceAndRegistry();
+      return;
+    }
+    setRegistryReloadRevision((current) => current + 1);
   };
 
   const handleFileChange = async (event) => {
@@ -592,7 +606,7 @@ export default function ProjectSchoolRegistry({
         {registryError ? (
           <div className="project-form-error project-registry-load-error" role="alert">
             <span>{registryError}</span>
-            <button type="button" onClick={() => setRegistryReloadRevision((current) => current + 1)}>{ui.retryLoading}</button>
+            <button type="button" onClick={handleRegistryRetry}>{ui.retryLoading}</button>
           </div>
         ) : null}
         {registryLoading ? <p className="project-registry-loading" role="status">{ui.loadingRegistry}</p> : null}

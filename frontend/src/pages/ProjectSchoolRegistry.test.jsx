@@ -229,6 +229,42 @@ async function renderRegistry({
   };
 }
 
+function RefreshingRegistryHarness({ refreshWorkspace }) {
+  const [sourceRevision, setSourceRevision] = React.useState(2);
+
+  const handleWorkspaceRefresh = async () => {
+    const nextSourceRevision = await refreshWorkspace();
+    setSourceRevision(nextSourceRevision);
+  };
+
+  return (
+    <ProjectSchoolRegistry
+      areas={areas}
+      lang="en"
+      onWorkspaceRefresh={handleWorkspaceRefresh}
+      projectId="7"
+      sourceRevision={sourceRevision}
+    />
+  );
+}
+
+async function renderRefreshingRegistry(refreshWorkspace) {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<RefreshingRegistryHarness refreshWorkspace={refreshWorkspace} />);
+    await flush();
+  });
+  return {
+    container,
+    async unmount() {
+      await act(async () => root.unmount());
+      container.remove();
+    },
+  };
+}
+
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ProjectSchoolRegistry', () => {
@@ -323,6 +359,28 @@ describe('ProjectSchoolRegistry', () => {
     });
 
     expect(coreRepository.projects.commitSiteImport).not.toHaveBeenCalled();
+
+    await view.unmount();
+  });
+
+  it('commits a nonblocking Arabic preview with localized active-file confirmation and announcement', async () => {
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockResolvedValue(committedData());
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRegistry({ lang: 'ar' });
+
+    await chooseFile(view.container, 'مدارس-جدة.xlsx');
+    await act(async () => {
+      button(view.container, 'اعتماد الاستيراد').click();
+      await flush();
+    });
+
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('تأكيد اعتماد الملف مدارس-جدة.xlsx'));
+    expect(view.container.querySelector('li[aria-current="step"]').textContent).toContain('تم الاعتماد');
+    expect(view.container.querySelector('[aria-live="polite"]').textContent).toBe('تم اعتماد سجل المدارس. رقم نسخة المصدر الجديدة: ٣.');
+    expect(button(view.container, 'اعتماد الاستيراد')).toBeUndefined();
+    expect(view.container.textContent).not.toContain('ملخص الاستيراد');
+    expect(view.container.querySelector('input[type="file"]').files).toHaveLength(0);
 
     await view.unmount();
   });
@@ -559,6 +617,61 @@ describe('ProjectSchoolRegistry', () => {
     });
     expect(view.container.textContent).toContain('New registry');
     expect(view.container.textContent).not.toContain('Old registry');
+
+    await view.unmount();
+  });
+
+  it('retries the workspace refresh after a post-commit failure until displayed revisions converge', async () => {
+    const revisedSites = {
+      ...pageWithSchool('Revised registry'),
+      sites: [{ ...sitePage.sites[0], name: 'Revised registry', sourceRevision: 3 }],
+    };
+    const revisedHistory = {
+      ...pageWithImport('revised-schools.xlsx'),
+      imports: [{ ...historyPage.imports[0], fileName: 'revised-schools.xlsx', sourceRevision: 3 }],
+    };
+    coreRepository.projects.listSites
+      .mockResolvedValueOnce(sitePage)
+      .mockResolvedValueOnce(revisedSites)
+      .mockResolvedValueOnce(revisedSites);
+    coreRepository.projects.listSiteImports
+      .mockResolvedValueOnce(historyPage)
+      .mockResolvedValueOnce(revisedHistory)
+      .mockResolvedValueOnce(revisedHistory);
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockResolvedValue(committedData());
+    const refreshWorkspace = jest.fn()
+      .mockRejectedValueOnce(new Error('Workspace unavailable'))
+      .mockResolvedValueOnce(3);
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRefreshingRegistry(refreshWorkspace);
+
+    await chooseFile(view.container, 'schools-v3.xlsx');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+
+    expect(view.container.textContent).toContain('Workspace unavailable');
+    expect(view.container.querySelector('.project-current-source-revision').textContent).toContain('2');
+    expect(view.container.querySelector('[aria-live="polite"]').textContent).toContain('3');
+    await act(async () => {
+      button(view.container, 'Retry loading').click();
+      await flush();
+    });
+
+    expect(refreshWorkspace).toHaveBeenCalledTimes(2);
+    expect(coreRepository.projects.listSites).toHaveBeenCalledTimes(3);
+    expect(coreRepository.projects.listSiteImports).toHaveBeenCalledTimes(3);
+    expect(view.container.querySelector('.project-current-source-revision').textContent).toBe('Current source revision: 3');
+    const schoolRow = view.container.querySelector('table[aria-label="Project school registry"] tbody tr');
+    const historyRow = view.container.querySelector('table[aria-label="Import history"] tbody tr');
+    expect(schoolRow.textContent).toContain('Revised registry');
+    expect(schoolRow.cells[6].textContent).toBe('3');
+    expect(historyRow.textContent).toContain('revised-schools.xlsx');
+    expect(historyRow.cells[2].textContent).toBe('3');
+    expect(view.container.querySelector('[aria-live="polite"]').textContent).toBe('School registry committed. New source revision: 3.');
+    expect(view.container.textContent).not.toContain('Workspace unavailable');
 
     await view.unmount();
   });
