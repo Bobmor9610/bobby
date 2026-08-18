@@ -45,4 +45,38 @@ describe("project school import RPC migration", () => {
       /grant execute on function[\s\S]*to service_role/gi,
     );
   });
+
+  it("keeps persisted preview rows and issues append-only", () => {
+    assert.match(
+      sql,
+      /select \* into v_import[\s\S]*from public\.project_site_imports[\s\S]*for update;/i,
+    );
+    assert.match(
+      sql,
+      /revoke update on table public\.project_site_import_rows\s+from service_role/i,
+    );
+    assert.match(
+      sql,
+      /revoke update on table public\.project_site_import_issues\s+from service_role/i,
+    );
+    assert.doesNotMatch(
+      sql,
+      /grant[^;]*update[^;]*on table public\.project_site_import_(?:rows|issues)[^;]*to service_role/i,
+    );
+  });
+
+  it("uses actual normalized rows for the ceiling despite spoofed metadata", () => {
+    const actualRowLimitGuard = sql.match(
+      /if jsonb_array_length\(p_rows\) > 5000 then[\s\S]*?end if;/i,
+    )?.[0];
+
+    assert.ok(actualRowLimitGuard, "missing actual normalized-row limit guard");
+    assert.match(actualRowLimitGuard, /IMPORT_ROW_LIMIT_EXCEEDED/);
+    assert.doesNotMatch(actualRowLimitGuard, /p_metadata|rowCount/i);
+  });
+
+  it("ignores caller expiry metadata and fixes preview lifetime at 24 hours", () => {
+    assert.doesNotMatch(sql, /p_metadata->>'expiresAt'/i);
+    assert.match(sql, /now\(\) \+ interval '24 hours'/i);
+  });
 });

@@ -1,5 +1,12 @@
 -- Atomic persistence boundary for project school import previews and commits.
 
+-- Preview children are append-only after the preview RPC persists them. This
+-- keeps commit validation, counters, and writes on one immutable row set.
+revoke update on table public.project_site_import_rows
+  from service_role;
+revoke update on table public.project_site_import_issues
+  from service_role;
+
 create or replace function public.create_project_site_import_preview(
   p_metadata jsonb,
   p_rows jsonb,
@@ -27,6 +34,10 @@ begin
 
   if jsonb_typeof(p_rows) is distinct from 'array' then
     raise exception using errcode = '22023', message = 'IMPORT_ROWS_MUST_BE_ARRAY';
+  end if;
+
+  if jsonb_array_length(p_rows) > 5000 then
+    raise exception using errcode = '22023', message = 'IMPORT_ROW_LIMIT_EXCEEDED';
   end if;
 
   if jsonb_typeof(p_issues) is distinct from 'array' then
@@ -125,7 +136,7 @@ begin
     v_window_unit_count,
     v_split_unit_count,
     nullif(p_metadata->>'previewedByUserId', '')::bigint,
-    coalesce(nullif(p_metadata->>'expiresAt', '')::timestamptz, now() + interval '24 hours')
+    now() + interval '24 hours'
   );
 
   insert into public.project_site_import_rows (
