@@ -17,6 +17,7 @@ import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { buildSchoolAcProjectDraft, summarizeProjectAreas } from '../data/schoolAcProjectTemplate';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -177,6 +178,11 @@ export default function ProjectWorkspace() {
   const [error, setError] = useState('');
   const [showSetup, setShowSetup] = useState(false);
 
+  const refreshDetail = useCallback(async () => {
+    if (!projectId) return;
+    setData(await coreRepository.projects.getWorkspace(projectId));
+  }, [projectId]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -261,6 +267,7 @@ export default function ProjectWorkspace() {
       basePath={basePath}
       lang={lang}
       project={project}
+      onWorkspaceRefresh={refreshDetail}
       summary={summary}
       ui={ui}
     />
@@ -417,7 +424,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, lang, project, summary, ui }) {
+function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, summary, ui }) {
   const equipmentTypes = useMemo(() => {
     const result = new Map();
     for (const area of areas) {
@@ -518,6 +525,14 @@ function ProjectDetail({ areas, basePath, lang, project, summary, ui }) {
           </div>
         ) : <p className="project-muted project-no-areas">{ui.noAreas}</p>}
       </section>
+
+      <ProjectSchoolRegistry
+        areas={areas}
+        lang={lang}
+        onWorkspaceRefresh={onWorkspaceRefresh}
+        projectId={project.id}
+        sourceRevision={project.sourceRevision}
+      />
     </main>
   );
 }
