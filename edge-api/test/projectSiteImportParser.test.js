@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { normalizeProjectSiteRows } from "../src/services/projectSiteImportParser.js";
+
+const areas = [
+  { id: 11, code: "JED", name: "جدة" },
+  { id: 12, code: "RIY", name: "الرياض" },
+];
+
+describe("project school workbook parser", () => {
+  it("normalizes one Arabic school row with both equipment quantities", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          "كود المدرسة": " SCH-001 ",
+          "اسم المدرسة": "مدرسة النور",
+          المنطقة: "جدة",
+          "مكيفات شباك": 8,
+          "مكيفات سبلت": 5,
+        },
+      ],
+      areas: [areas[0]],
+      existingSites: [],
+    });
+
+    assert.deepEqual(result.rows[0], {
+      rowNumber: 2,
+      schoolCode: "SCH-001",
+      schoolName: "مدرسة النور",
+      projectAreaId: 11,
+      areaCode: "JED",
+      windowUnits: 8,
+      splitUnits: 5,
+      address: "",
+      latitude: null,
+      longitude: null,
+      contactName: "",
+      contactPhone: "",
+      notes: "",
+      rowFingerprint: result.rows[0].rowFingerprint,
+    });
+    assert.match(result.rows[0].rowFingerprint, /^[a-f0-9]{64}$/);
+    assert.equal(result.issues.length, 0);
+  });
+
+  it("accepts English aliases, coordinates, and zero equipment quantities", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "sch-002",
+          school_name: "Al Noor",
+          area_code: " riy ",
+          area_name: "ignored when code matches",
+          window_units: 0,
+          split_units: "0",
+          address: " Riyadh ",
+          latitude: "24.7136",
+          longitude: "46.6753",
+          contact_name: "Principal",
+          contact_phone: "0500000000",
+          notes: " Morning access ",
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.deepEqual(result.issues, []);
+    assert.deepEqual(result.areaReconciliation, [
+      { projectAreaId: 12, areaCode: "RIY", areaName: "الرياض", windowUnitCount: 0, splitUnitCount: 0 },
+    ]);
+    assert.deepEqual(result.rows[0], {
+      rowNumber: 2,
+      schoolCode: "sch-002",
+      schoolName: "Al Noor",
+      projectAreaId: 12,
+      areaCode: "RIY",
+      windowUnits: 0,
+      splitUnits: 0,
+      address: "Riyadh",
+      latitude: 24.7136,
+      longitude: 46.6753,
+      contactName: "Principal",
+      contactPhone: "0500000000",
+      notes: "Morning access",
+      rowFingerprint: result.rows[0].rowFingerprint,
+    });
+  });
+
+  it("blocks duplicate codes and unknown areas without exposing contact values", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "SCH-003",
+          school_name: "First",
+          area_code: "JED",
+          window_units: 1,
+          split_units: 2,
+        },
+        {
+          school_code: " sch-003 ",
+          school_name: "Duplicate",
+          area_code: "JED",
+          window_units: 1,
+          split_units: 2,
+        },
+        {
+          school_code: "SCH-004",
+          school_name: "Unknown",
+          area_name: "Outside",
+          window_units: 1,
+          split_units: 2,
+          contact_phone: "0501234567",
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.deepEqual(
+      result.issues.map((issue) => issue.code),
+      ["duplicate_school_code", "unknown_area"],
+    );
+    assert.ok(result.issues.every((issue) => issue.severity === "error"));
+    assert.ok(result.issues.every((issue) => !issue.safeValue.includes("0501234567")));
+    assert.deepEqual(result.rows.map((row) => row.schoolCode), ["SCH-003"]);
+  });
+
+  it("rejects required values, non-integer quantities, and invalid coordinates", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "",
+          school_name: "",
+          area_code: "",
+          window_units: -1,
+          split_units: 1.5,
+          latitude: 91,
+          longitude: -181,
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(
+      result.issues.map((issue) => issue.code),
+      [
+        "required_field",
+        "required_field",
+        "required_field",
+        "invalid_quantity",
+        "invalid_quantity",
+        "invalid_coordinate",
+        "invalid_coordinate",
+      ],
+    );
+  });
+
+  it("classifies add, update, and unchanged rows and computes exact area totals", async () => {
+    const unchanged = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "SCH-005",
+          school_name: "Existing",
+          area_code: "JED",
+          window_units: 3,
+          split_units: 4,
+        },
+      ],
+      areas,
+      existingSites: [],
+    });
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        {
+          school_code: "SCH-005",
+          school_name: "Existing",
+          area_code: "JED",
+          window_units: 3,
+          split_units: 4,
+        },
+        {
+          school_code: "SCH-006",
+          school_name: "Changed",
+          area_code: "JED",
+          window_units: 1,
+          split_units: 2,
+        },
+        {
+          school_code: "SCH-007",
+          school_name: "New",
+          area_code: "RIY",
+          window_units: 6,
+          split_units: 7,
+        },
+      ],
+      areas,
+      existingSites: [
+        { siteCode: " sch-005 ", fingerprint: unchanged.rows[0].rowFingerprint },
+        { siteCode: "SCH-006", fingerprint: "different" },
+      ],
+    });
+
+    assert.deepEqual(result.summary, {
+      rowCount: 3,
+      validRowCount: 3,
+      errorCount: 0,
+      warningCount: 0,
+      uniqueSchoolCount: 3,
+      windowUnitCount: 10,
+      splitUnitCount: 13,
+      addedCount: 1,
+      updatedCount: 1,
+      unchangedCount: 1,
+    });
+    assert.deepEqual(result.areaReconciliation, [
+      { projectAreaId: 11, areaCode: "JED", areaName: "جدة", windowUnitCount: 4, splitUnitCount: 6 },
+      { projectAreaId: 12, areaCode: "RIY", areaName: "الرياض", windowUnitCount: 6, splitUnitCount: 7 },
+    ]);
+  });
+});

@@ -1,0 +1,349 @@
+import convertValuesFromUint8ArraysToStrings from "../../node_modules/read-excel-file/modules/export/convertValuesFromUint8ArraysToStrings.js";
+import filterZipArchiveEntry from "../../node_modules/read-excel-file/modules/export/filterZipArchiveEntry.js";
+import parseSpreadsheetContents from "../../node_modules/read-excel-file/modules/xlsx/parseSpreadsheetContents.js";
+import xml from "../../node_modules/read-excel-file/modules/xml/xml.js";
+import unzipFromArrayBufferSync from "../../node_modules/read-excel-file/modules/zip/unzipFromArrayBufferSync.js";
+
+export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
+  schoolCode: ["school_code", "كود المدرسة"],
+  schoolName: ["school_name", "اسم المدرسة"],
+  areaCode: ["area_code", "كود المنطقة"],
+  areaName: ["area_name", "المنطقة", "اسم المنطقة"],
+  windowUnits: ["window_units", "مكيفات شباك", "عدد مكيفات شباك"],
+  splitUnits: ["split_units", "مكيفات سبلت", "عدد مكيفات سبلت"],
+  address: ["address", "العنوان"],
+  latitude: ["latitude", "خط العرض"],
+  longitude: ["longitude", "خط الطول"],
+  contactName: ["contact_name", "اسم جهة الاتصال"],
+  contactPhone: ["contact_phone", "هاتف جهة الاتصال"],
+  notes: ["notes", "ملاحظات"],
+});
+
+const normalizeText = (value) => String(value ?? "").trim();
+const normalizeLookup = (value) => normalizeText(value).toLowerCase();
+const hasValues = (row) =>
+  Array.isArray(row)
+    ? row.some((value) => normalizeText(value) !== "")
+    : Object.values(row || {}).some((value) => normalizeText(value) !== "");
+
+const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
+  const contents = convertValuesFromUint8ArraysToStrings(
+    unzipFromArrayBufferSync(arrayBuffer, { filter: filterZipArchiveEntry }),
+  );
+  return parseSpreadsheetContents(contents, xml, options);
+};
+
+const codedError = (code, status) => Object.assign(new Error(code), { code, status });
+
+const normalizeRow = (row, headers) => {
+  if (!Array.isArray(row)) return row && typeof row === "object" ? row : {};
+
+  return headers.reduce((result, header, index) => {
+    const normalizedHeader = normalizeText(header);
+    if (normalizedHeader) result[normalizedHeader] = row[index] ?? "";
+    return result;
+  }, {});
+};
+
+const getCell = (row, aliases) => {
+  const aliasesByLookup = new Set(aliases.map(normalizeLookup));
+  for (const [header, value] of Object.entries(row)) {
+    if (aliasesByLookup.has(normalizeLookup(header)) && normalizeText(value) !== "") {
+      return value;
+    }
+  }
+  return "";
+};
+
+const makeIssue = ({ rowNumber, code, fieldName, message, safeValue = "" }) => ({
+  rowNumber,
+  severity: "error",
+  code,
+  fieldName,
+  message,
+  safeValue: normalizeText(safeValue),
+});
+
+const parseRequiredText = ({ value, rowNumber, fieldName, issues }) => {
+  const normalized = normalizeText(value);
+  if (normalized) return normalized;
+  issues.push(
+    makeIssue({
+      rowNumber,
+      code: "required_field",
+      fieldName,
+      message: `${fieldName} is required`,
+    }),
+  );
+  return null;
+};
+
+const parseQuantity = ({ value, rowNumber, fieldName, issues }) => {
+  const normalized = normalizeText(value);
+  if (!normalized) {
+    issues.push(
+      makeIssue({
+        rowNumber,
+        code: "required_field",
+        fieldName,
+        message: `${fieldName} is required`,
+      }),
+    );
+    return null;
+  }
+
+  const numeric = Number(normalized);
+  if (!Number.isInteger(numeric) || numeric < 0) {
+    issues.push(
+      makeIssue({
+        rowNumber,
+        code: "invalid_quantity",
+        fieldName,
+        message: `${fieldName} must be a non-negative integer`,
+        safeValue: normalized,
+      }),
+    );
+    return null;
+  }
+  return numeric;
+};
+
+const parseCoordinate = ({ value, rowNumber, fieldName, min, max, issues }) => {
+  const normalized = normalizeText(value);
+  if (!normalized) return null;
+
+  const numeric = Number(normalized);
+  if (!Number.isFinite(numeric) || numeric < min || numeric > max) {
+    issues.push(
+      makeIssue({
+        rowNumber,
+        code: "invalid_coordinate",
+        fieldName,
+        message: `${fieldName} must be between ${min} and ${max}`,
+        safeValue: normalized,
+      }),
+    );
+    return null;
+  }
+  return numeric;
+};
+
+const findArea = ({ areaCode, areaName, areas }) => {
+  const code = normalizeLookup(areaCode);
+  const name = normalizeLookup(areaName);
+  if (code) return areas.find((area) => normalizeLookup(area.code) === code) || null;
+  if (name) return areas.find((area) => normalizeLookup(area.name) === name) || null;
+  return null;
+};
+
+const sha256 = async (value) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+const createFingerprint = (row) =>
+  sha256(
+    JSON.stringify([
+      row.schoolCode,
+      row.schoolName,
+      row.areaCode,
+      row.windowUnits,
+      row.splitUnits,
+      row.address,
+      row.latitude,
+      row.longitude,
+      row.contactName,
+      row.contactPhone,
+      row.notes,
+    ]),
+  );
+
+const summarizeRows = ({ rows, issues, existingSites, areas, sourceRowCount }) => {
+  const existingByCode = new Map(
+    existingSites.map((site) => [normalizeLookup(site.siteCode), normalizeText(site.fingerprint)]),
+  );
+  const importedAreaIds = new Set();
+  const areaTotals = new Map(
+    areas.map((area) => [
+      String(area.id),
+      {
+        projectAreaId: area.id,
+        areaCode: normalizeText(area.code),
+        areaName: normalizeText(area.name),
+        windowUnitCount: 0,
+        splitUnitCount: 0,
+      },
+    ]),
+  );
+  let addedCount = 0;
+  let updatedCount = 0;
+  let unchangedCount = 0;
+
+  for (const row of rows) {
+    const existingFingerprint = existingByCode.get(normalizeLookup(row.schoolCode));
+    if (existingFingerprint === undefined) addedCount += 1;
+    else if (existingFingerprint === row.rowFingerprint) unchangedCount += 1;
+    else updatedCount += 1;
+
+    const areaTotal = areaTotals.get(String(row.projectAreaId));
+    if (areaTotal) {
+      importedAreaIds.add(String(row.projectAreaId));
+      areaTotal.windowUnitCount += row.windowUnits;
+      areaTotal.splitUnitCount += row.splitUnits;
+    }
+  }
+
+  return {
+    summary: {
+      rowCount: sourceRowCount,
+      validRowCount: rows.length,
+      errorCount: issues.filter((issue) => issue.severity === "error").length,
+      warningCount: issues.filter((issue) => issue.severity === "warning").length,
+      uniqueSchoolCount: rows.length,
+      windowUnitCount: rows.reduce((total, row) => total + row.windowUnits, 0),
+      splitUnitCount: rows.reduce((total, row) => total + row.splitUnits, 0),
+      addedCount,
+      updatedCount,
+      unchangedCount,
+    },
+    areaReconciliation: [...areaTotals.values()].filter((area) => importedAreaIds.has(String(area.projectAreaId))),
+  };
+};
+
+export async function normalizeProjectSiteRows({ headers = [], rows = [], areas = [], existingSites = [] }) {
+  const normalizedAreas = Array.isArray(areas) ? areas : [];
+  const normalizedRows = [];
+  const issues = [];
+  const seenSchoolCodes = new Set();
+  const sourceRows = (Array.isArray(rows) ? rows : []).filter(hasValues);
+
+  for (const [index, sourceRow] of (Array.isArray(rows) ? rows : []).entries()) {
+    if (!hasValues(sourceRow)) continue;
+    const rowNumber = index + 2;
+    const row = normalizeRow(sourceRow, headers);
+    const schoolCode = parseRequiredText({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.schoolCode),
+      rowNumber,
+      fieldName: "schoolCode",
+      issues,
+    });
+    const schoolName = parseRequiredText({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.schoolName),
+      rowNumber,
+      fieldName: "schoolName",
+      issues,
+    });
+    const areaCode = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.areaCode));
+    const areaName = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.areaName));
+    const hasArea = areaCode || areaName;
+    if (!hasArea) {
+      issues.push(
+        makeIssue({
+          rowNumber,
+          code: "required_field",
+          fieldName: "areaCode",
+          message: "areaCode is required",
+        }),
+      );
+    }
+    const schoolCodeLookup = normalizeLookup(schoolCode);
+    if (schoolCodeLookup && seenSchoolCodes.has(schoolCodeLookup)) {
+      issues.push(
+        makeIssue({
+          rowNumber,
+          code: "duplicate_school_code",
+          fieldName: "schoolCode",
+          message: "schoolCode must be unique in the workbook",
+          safeValue: schoolCode,
+        }),
+      );
+    }
+    if (schoolCodeLookup) seenSchoolCodes.add(schoolCodeLookup);
+
+    const area = hasArea ? findArea({ areaCode, areaName, areas: normalizedAreas }) : null;
+    if (hasArea && !area) {
+      issues.push(
+        makeIssue({
+          rowNumber,
+          code: "unknown_area",
+          fieldName: areaCode ? "areaCode" : "areaName",
+          message: "area must match a project area",
+          safeValue: areaCode || areaName,
+        }),
+      );
+    }
+    const windowUnits = parseQuantity({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.windowUnits),
+      rowNumber,
+      fieldName: "windowUnits",
+      issues,
+    });
+    const splitUnits = parseQuantity({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.splitUnits),
+      rowNumber,
+      fieldName: "splitUnits",
+      issues,
+    });
+    const latitude = parseCoordinate({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.latitude),
+      rowNumber,
+      fieldName: "latitude",
+      min: -90,
+      max: 90,
+      issues,
+    });
+    const longitude = parseCoordinate({
+      value: getCell(row, PROJECT_SITE_HEADER_ALIASES.longitude),
+      rowNumber,
+      fieldName: "longitude",
+      min: -180,
+      max: 180,
+      issues,
+    });
+    const hasRowError = issues.some(
+      (issue) => issue.rowNumber === rowNumber && issue.severity === "error",
+    );
+    if (hasRowError || !schoolCode || !schoolName || !area || windowUnits === null || splitUnits === null) {
+      continue;
+    }
+
+    const normalized = {
+      rowNumber,
+      schoolCode,
+      schoolName,
+      projectAreaId: area.id,
+      areaCode: normalizeText(area.code),
+      windowUnits,
+      splitUnits,
+      address: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.address)),
+      latitude,
+      longitude,
+      contactName: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.contactName)),
+      contactPhone: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.contactPhone)),
+      notes: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.notes)),
+    };
+    normalized.rowFingerprint = await createFingerprint(normalized);
+    normalizedRows.push(normalized);
+  }
+
+  return {
+    rows: normalizedRows,
+    issues,
+    ...summarizeRows({
+      rows: normalizedRows,
+      issues,
+      existingSites: Array.isArray(existingSites) ? existingSites : [],
+      areas: normalizedAreas,
+      sourceRowCount: sourceRows.length,
+    }),
+  };
+}
+
+export async function parseProjectSiteWorkbook({ arrayBuffer, areas, existingSites }) {
+  const sheets = readXlsxFileWithoutWorker(arrayBuffer);
+  if (sheets.length !== 1) throw codedError("single_sheet_required", 400);
+  const headers = sheets[0].data[0] || [];
+  const rows = sheets[0].data.slice(1);
+  if (rows.filter(hasValues).length > 5000) throw codedError("row_limit_exceeded", 413);
+  return normalizeProjectSiteRows({ headers, rows, areas, existingSites });
+}
