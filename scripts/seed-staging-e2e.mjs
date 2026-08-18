@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
@@ -316,24 +317,112 @@ async function deleteProjectRows(client, table, projectId) {
   failOn(error, `delete ${table} for isolated school-import project`);
 }
 
+function quoteSqlLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function assertLinkedStagingProjectRef() {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const linkedRefPath = path.join(root, 'supabase', '.temp', 'project-ref');
+  const linkedRef = fs.existsSync(linkedRefPath) ? fs.readFileSync(linkedRefPath, 'utf8').trim() : '';
+  if (linkedRef !== STAGING_SUPABASE_REF) {
+    throw new Error('Audit cleanup requires the exact linked Staging project ref.');
+  }
+}
+
+function exactProjectAuditQuery(client, project) {
+  const targetId = String(project.id);
+  const targetLabel = String(project.name || targetId);
+  return client
+    .from('audit_logs')
+    .select('id')
+    .eq('event_type', 'project_school_import')
+    .eq('target_type', 'project')
+    .eq('target_id', targetId)
+    .eq('target_label', targetLabel)
+    .eq('action', 'project_school_import_committed');
+}
+
+async function deleteVerifiedProjectAuditLogs(client, project) {
+  assertStagingTarget(client?.supabaseUrl);
+  assertStagingSchoolImportProjectCode(project?.project_code);
+  const projectId = Number(project?.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    throw new Error('Audit cleanup requires a valid isolated project id.');
+  }
+
+  const { data: auditRows, error: auditError } = await exactProjectAuditQuery(client, project);
+  failOn(auditError, `list exact audit rows for isolated school-import project ${projectId}`);
+  const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
+  if (!expectedCount) return { removedAuditLogCount: 0 };
+
+  assertLinkedStagingProjectRef();
+  const targetId = String(projectId);
+  const targetLabel = String(project.name || targetId);
+  const sql = `with removed as (
+    delete from public.audit_logs
+    where event_type = 'project_school_import'
+      and target_type = 'project'
+      and target_id = ${quoteSqlLiteral(targetId)}
+      and target_label = ${quoteSqlLiteral(targetLabel)}
+      and action = 'project_school_import_committed'
+    returning id
+  ) select count(*)::integer as removed_audit_log_count from removed`;
+  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const result = spawnSync(
+    executable,
+    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
+    {
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+      encoding: 'utf8',
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(`Exact Staging audit cleanup failed with exit ${result.status ?? 'unknown'}.`);
+  }
+
+  let removedCount;
+  try {
+    const payload = JSON.parse(result.stdout);
+    removedCount = Number(payload?.rows?.[0]?.removed_audit_log_count);
+  } catch {
+    throw new Error('Exact Staging audit cleanup returned an invalid response.');
+  }
+  if (removedCount !== expectedCount) {
+    throw new Error(`Exact Staging audit cleanup removed ${removedCount} of ${expectedCount} expected rows.`);
+  }
+
+  const { data: remainingAuditRows, error: remainingAuditError } = await exactProjectAuditQuery(client, project);
+  failOn(remainingAuditError, `verify audit cleanup for isolated school-import project ${projectId}`);
+  if (Array.isArray(remainingAuditRows) && remainingAuditRows.length) {
+    throw new Error(`Audit rows remain for isolated school-import project ${projectId}.`);
+  }
+  return { removedAuditLogCount: removedCount };
+}
+
 export async function cleanupStagingSchoolImportProjects(
   client,
-  { supabaseUrl = STAGING_SUPABASE_URL } = {},
+  { deleteProjectAuditLogs = deleteVerifiedProjectAuditLogs } = {},
 ) {
-  assertStagingTarget(supabaseUrl);
+  assertStagingTarget(client?.supabaseUrl);
   const { data: projects, error } = await client
     .from('projects')
-    .select('id,project_code')
+    .select('id,project_code,name')
     .like('project_code', `${STAGING_PROJECT_CODE_PREFIX}%`);
   failOn(error, 'list isolated school-import E2E projects');
 
   const removedProjectIds = [];
+  let removedAuditLogCount = 0;
   for (const project of Array.isArray(projects) ? projects : []) {
     const projectCode = assertStagingSchoolImportProjectCode(project.project_code);
     const projectId = Number(project.id);
     if (!Number.isInteger(projectId) || projectId <= 0) {
       throw new Error(`Invalid isolated school-import project id for ${projectCode}.`);
     }
+    const auditResult = await deleteProjectAuditLogs(client, project);
+    removedAuditLogCount += Number(auditResult?.removedAuditLogCount || 0);
     await deleteProjectRows(client, 'project_site_equipment_targets', projectId);
     await deleteProjectRows(client, 'project_sites', projectId);
     await deleteProjectRows(client, 'project_site_imports', projectId);
@@ -347,7 +436,7 @@ export async function cleanupStagingSchoolImportProjects(
     failOn(projectError, `delete isolated school-import project ${projectCode}`);
     removedProjectIds.push(projectId);
   }
-  return { removedProjectIds };
+  return { removedProjectIds, removedAuditLogCount };
 }
 
 async function seedStagingSchoolImportProject(client, createdByUserId) {

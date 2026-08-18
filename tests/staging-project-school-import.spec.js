@@ -4,7 +4,6 @@ import { expect, test } from '@playwright/test';
 import {
   STAGING_PROJECT_CODE,
   STAGING_PROJECT_CODE_PREFIX,
-  STAGING_SUPABASE_URL,
   buildStagingAuthPassword,
   cleanupStagingSchoolImportProjects,
   createStagingServiceClient,
@@ -22,12 +21,13 @@ const adminEmail = String(
     || process.env.E2E_EMAIL
     || 'e2e.admin@staging.kumeelalnahab.com',
 ).trim();
-const adminPassword = buildStagingAuthPassword(
+const rawAdminPassword = String(
   process.env.E2E_ADMIN_PASSWORD
     || process.env.E2E_STAGING_PASSWORD
     || process.env.E2E_PASSWORD
     || '',
-);
+).trim();
+const adminPassword = rawAdminPassword ? buildStagingAuthPassword(rawAdminPassword) : '';
 
 async function buildWorkbook(rows) {
   const sheet = [
@@ -92,17 +92,19 @@ test.describe('Staging project school registry import', () => {
     const client = createStagingServiceClient(process.env);
     let workflowFailure;
     let cleanupFailure;
-    let cleanupResult = { removedProjectIds: [] };
+    let cleanupResult = { removedProjectIds: [], removedAuditLogCount: 0 };
     let projectId = 0;
+    let projectName = '';
 
     try {
       const { data: project, error: projectError } = await client
         .from('projects')
-        .select('id,project_code')
+        .select('id,project_code,name')
         .eq('project_code', STAGING_PROJECT_CODE)
         .single();
       if (projectError) throw new Error(`Unable to load isolated E2E project: ${projectError.message}`);
       projectId = Number(project?.id);
+      projectName = String(project?.name || projectId);
       expect(Number.isInteger(projectId) && projectId > 0).toBe(true);
       expect(project?.project_code).toBe(STAGING_PROJECT_CODE);
 
@@ -202,9 +204,7 @@ test.describe('Staging project school registry import', () => {
       workflowFailure = error;
     } finally {
       try {
-        cleanupResult = await cleanupStagingSchoolImportProjects(client, {
-          supabaseUrl: STAGING_SUPABASE_URL,
-        });
+        cleanupResult = await cleanupStagingSchoolImportProjects(client);
         const { data: remaining, error: remainingError } = await client
           .from('projects')
           .select('id,project_code')
@@ -212,6 +212,18 @@ test.describe('Staging project school registry import', () => {
         if (remainingError) throw remainingError;
         if (Array.isArray(remaining) && remaining.length) {
           throw new Error('Isolated school-import E2E projects remain after cleanup.');
+        }
+        const { data: remainingAuditRows, error: remainingAuditError } = await client
+          .from('audit_logs')
+          .select('id')
+          .eq('event_type', 'project_school_import')
+          .eq('target_type', 'project')
+          .eq('target_id', String(projectId))
+          .eq('target_label', projectName)
+          .eq('action', 'project_school_import_committed');
+        if (remainingAuditError) throw remainingAuditError;
+        if (Array.isArray(remainingAuditRows) && remainingAuditRows.length) {
+          throw new Error('Exact school-import E2E audit rows remain after cleanup.');
         }
       } catch (error) {
         cleanupFailure = error;
@@ -221,5 +233,6 @@ test.describe('Staging project school registry import', () => {
     if (cleanupFailure) throw cleanupFailure;
     if (workflowFailure) throw workflowFailure;
     expect(cleanupResult.removedProjectIds).toContain(projectId);
+    expect(cleanupResult.removedAuditLogCount).toBe(2);
   });
 });
