@@ -312,11 +312,6 @@ async function cleanupLifecycleAccounts(client) {
   }
 }
 
-async function deleteProjectRows(client, table, projectId) {
-  const { error } = await client.from(table).delete().eq('project_id', projectId);
-  failOn(error, `delete ${table} for isolated school-import project`);
-}
-
 function quoteSqlLiteral(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
 }
@@ -343,7 +338,7 @@ function exactProjectAuditQuery(client, project) {
     .eq('action', 'project_school_import_committed');
 }
 
-async function deleteVerifiedProjectAuditLogs(client, project) {
+async function deleteVerifiedStagingProjectGraph(client, project) {
   assertStagingTarget(client?.supabaseUrl);
   assertStagingSchoolImportProjectCode(project?.project_code);
   const projectId = Number(project?.id);
@@ -354,20 +349,55 @@ async function deleteVerifiedProjectAuditLogs(client, project) {
   const { data: auditRows, error: auditError } = await exactProjectAuditQuery(client, project);
   failOn(auditError, `list exact audit rows for isolated school-import project ${projectId}`);
   const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
-  if (!expectedCount) return { removedAuditLogCount: 0 };
-
   assertLinkedStagingProjectRef();
   const targetId = String(projectId);
   const targetLabel = String(project.name || targetId);
-  const sql = `with removed as (
+  const projectCode = assertStagingSchoolImportProjectCode(project.project_code);
+  const sql = `begin;
+  do $e2e_cleanup$
+  declare
+    v_project_code text;
+    v_project_name text;
+    v_removed_audit_count integer;
+  begin
+    select project_code, name
+      into v_project_code, v_project_name
+    from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+    for update;
+
+    if not found
+      or v_project_code <> ${quoteSqlLiteral(projectCode)}
+      or v_project_code not like 'E2E-SCHOOL-IMPORT-%'
+      or v_project_name <> ${quoteSqlLiteral(targetLabel)} then
+      raise exception using errcode = '22023', message = 'E2E_PROJECT_PREFIX_PROOF_FAILED';
+    end if;
+
     delete from public.audit_logs
     where event_type = 'project_school_import'
       and target_type = 'project'
       and target_id = ${quoteSqlLiteral(targetId)}
       and target_label = ${quoteSqlLiteral(targetLabel)}
-      and action = 'project_school_import_committed'
-    returning id
-  ) select count(*)::integer as removed_audit_log_count from removed`;
+      and action = 'project_school_import_committed';
+    get diagnostics v_removed_audit_count = row_count;
+    if v_removed_audit_count <> ${expectedCount} then
+      raise exception using errcode = '40001', message = 'E2E_AUDIT_COUNT_CHANGED';
+    end if;
+
+    delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+      and project_code = ${quoteSqlLiteral(projectCode)};
+    if not found then
+      raise exception using errcode = '40001', message = 'E2E_PROJECT_DELETE_CHANGED';
+    end if;
+  end
+  $e2e_cleanup$;
+  commit;`;
   const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const result = spawnSync(
     executable,
@@ -380,18 +410,7 @@ async function deleteVerifiedProjectAuditLogs(client, project) {
     },
   );
   if (result.status !== 0) {
-    throw new Error(`Exact Staging audit cleanup failed with exit ${result.status ?? 'unknown'}.`);
-  }
-
-  let removedCount;
-  try {
-    const payload = JSON.parse(result.stdout);
-    removedCount = Number(payload?.rows?.[0]?.removed_audit_log_count);
-  } catch {
-    throw new Error('Exact Staging audit cleanup returned an invalid response.');
-  }
-  if (removedCount !== expectedCount) {
-    throw new Error(`Exact Staging audit cleanup removed ${removedCount} of ${expectedCount} expected rows.`);
+    throw new Error(`Atomic Staging project cleanup failed with exit ${result.status ?? 'unknown'}.`);
   }
 
   const { data: remainingAuditRows, error: remainingAuditError } = await exactProjectAuditQuery(client, project);
@@ -399,12 +418,21 @@ async function deleteVerifiedProjectAuditLogs(client, project) {
   if (Array.isArray(remainingAuditRows) && remainingAuditRows.length) {
     throw new Error(`Audit rows remain for isolated school-import project ${projectId}.`);
   }
-  return { removedAuditLogCount: removedCount };
+  const { data: remainingProjects, error: remainingProjectError } = await client
+    .from('projects')
+    .select('id')
+    .eq('id', projectId)
+    .eq('project_code', projectCode);
+  failOn(remainingProjectError, `verify project cleanup for isolated school-import project ${projectId}`);
+  if (Array.isArray(remainingProjects) && remainingProjects.length) {
+    throw new Error(`Project graph remains for isolated school-import project ${projectId}.`);
+  }
+  return { removedAuditLogCount: expectedCount };
 }
 
 export async function cleanupStagingSchoolImportProjects(
   client,
-  { deleteProjectAuditLogs = deleteVerifiedProjectAuditLogs } = {},
+  { deleteProjectGraph = deleteVerifiedStagingProjectGraph } = {},
 ) {
   assertStagingTarget(client?.supabaseUrl);
   const { data: projects, error } = await client
@@ -421,19 +449,8 @@ export async function cleanupStagingSchoolImportProjects(
     if (!Number.isInteger(projectId) || projectId <= 0) {
       throw new Error(`Invalid isolated school-import project id for ${projectCode}.`);
     }
-    const auditResult = await deleteProjectAuditLogs(client, project);
+    const auditResult = await deleteProjectGraph(client, project);
     removedAuditLogCount += Number(auditResult?.removedAuditLogCount || 0);
-    await deleteProjectRows(client, 'project_site_equipment_targets', projectId);
-    await deleteProjectRows(client, 'project_sites', projectId);
-    await deleteProjectRows(client, 'project_site_imports', projectId);
-    await deleteProjectRows(client, 'project_area_targets', projectId);
-    await deleteProjectRows(client, 'project_areas', projectId);
-    const { error: projectError } = await client
-      .from('projects')
-      .delete()
-      .eq('id', projectId)
-      .eq('project_code', projectCode);
-    failOn(projectError, `delete isolated school-import project ${projectCode}`);
     removedProjectIds.push(projectId);
   }
   return { removedProjectIds, removedAuditLogCount };

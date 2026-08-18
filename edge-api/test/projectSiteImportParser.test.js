@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { zipSync } from "fflate";
 
 import {
+  MAX_PROJECT_SITE_ARCHIVE_ENTRIES,
+  MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES,
+  MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES,
   MAX_PROJECT_SITE_WORKBOOK_BYTES,
   assertProjectSiteWorkbookSize,
   normalizeProjectSiteRows,
@@ -144,6 +148,49 @@ describe("project school workbook parser", () => {
     );
   });
 
+  it("rejects a compressed-small workbook whose entry expands beyond the per-entry ceiling", async () => {
+    const archive = zipSync({
+      "xl/worksheets/sheet1.xml": new Uint8Array(MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES + 1),
+    }, { level: 9 });
+    assert.ok(archive.byteLength < MAX_PROJECT_SITE_WORKBOOK_BYTES);
+
+    await assert.rejects(
+      parseProjectSiteWorkbook({ arrayBuffer: archive.buffer, areas, existingSites: [] }),
+      (error) => error.code === "archive_size_exceeded" && error.status === 413,
+    );
+  });
+
+  it("rejects a compressed-small workbook whose entries exceed the total expanded ceiling", async () => {
+    const entryBytes = Math.floor(MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES / 3) + 1;
+    const archive = zipSync({
+      "xl/worksheets/sheet1.xml": new Uint8Array(entryBytes),
+      "xl/worksheets/sheet2.xml": new Uint8Array(entryBytes),
+      "xl/worksheets/sheet3.xml": new Uint8Array(entryBytes),
+    }, { level: 9 });
+    assert.ok(entryBytes < MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES);
+    assert.ok(archive.byteLength < MAX_PROJECT_SITE_WORKBOOK_BYTES);
+
+    await assert.rejects(
+      parseProjectSiteWorkbook({ arrayBuffer: archive.buffer, areas, existingSites: [] }),
+      (error) => error.code === "archive_size_exceeded" && error.status === 413,
+    );
+  });
+
+  it("rejects a workbook ZIP with too many entries before extracting them", async () => {
+    const entries = Object.fromEntries(
+      Array.from(
+        { length: MAX_PROJECT_SITE_ARCHIVE_ENTRIES + 1 },
+        (_unused, index) => [`xl/worksheets/entry-${index}.xml`, new Uint8Array([index % 255])],
+      ),
+    );
+    const archive = zipSync(entries);
+
+    await assert.rejects(
+      parseProjectSiteWorkbook({ arrayBuffer: archive.buffer, areas, existingSites: [] }),
+      (error) => error.code === "archive_entry_limit_exceeded" && error.status === 413,
+    );
+  });
+
   it("maps malformed workbook containers to a stable 400 error", async () => {
     await assert.rejects(
       parseProjectSiteWorkbook({
@@ -274,6 +321,38 @@ describe("project school workbook parser", () => {
         "invalid_coordinate",
       ],
     );
+  });
+
+  it("blocks quantities outside the PostgreSQL integer range", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [{
+        school_code: "SCH-INT",
+        school_name: "Integer overflow",
+        area_code: "JED",
+        window_units: 2147483648,
+        split_units: 1,
+      }],
+      areas,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["invalid_quantity"]);
+  });
+
+  it("blocks a row that would overflow an aggregate PostgreSQL integer total", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        { school_code: "SCH-A", school_name: "A", area_code: "JED", window_units: 2147483647, split_units: 1 },
+        { school_code: "SCH-B", school_name: "B", area_code: "JED", window_units: 1, split_units: 1 },
+      ],
+      areas,
+      existingSites: [],
+    });
+
+    assert.deepEqual(result.rows.map((row) => row.schoolCode), ["SCH-A"]);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["quantity_total_exceeded"]);
+    assert.equal(result.summary.windowUnitCount, 2147483647);
   });
 
   it("classifies add, update, and unchanged rows and computes exact area totals", async () => {

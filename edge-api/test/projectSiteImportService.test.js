@@ -5,6 +5,7 @@ import { createProjectSiteImportService } from "../src/services/projectSiteImpor
 
 const IMPORT_ID = "123e4567-e89b-42d3-a456-426614174000";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_MULTIPART_REQUEST_BYTES = MAX_FILE_BYTES + 256 * 1024;
 
 function json(data, status) {
   return { data, status };
@@ -80,6 +81,22 @@ function parsedPreview(overrides = {}) {
       },
     ],
     ...overrides,
+  };
+}
+
+function committedDataForService() {
+  return {
+    importId: IMPORT_ID,
+    projectId: 7,
+    status: "committed",
+    sourceRevision: 3,
+    addedCount: 1,
+    updatedCount: 0,
+    unchangedCount: 0,
+    missingCount: 0,
+    uniqueSchoolCount: 1,
+    windowUnitCount: 8,
+    splitUnitCount: 5,
   };
 }
 
@@ -195,7 +212,18 @@ describe("project site import service", () => {
     }
   });
 
-  it("enforces 5 MiB from content-length before reading multipart data", async () => {
+  it("allows bounded multipart overhead beyond the 5 MiB file ceiling", async () => {
+    const { service } = createService();
+    const response = await service.previewImport(
+      fileRequest(workbookFile(), { "content-length": String(MAX_MULTIPART_REQUEST_BYTES) }),
+      "7",
+      {},
+    );
+
+    assert.equal(response.status, 200);
+  });
+
+  it("enforces the separate multipart request ceiling before reading multipart data", async () => {
     let fileRead = false;
     const { service } = createService({
       getDatabase: () => {
@@ -205,7 +233,7 @@ describe("project site import service", () => {
     const response = await service.previewImport(
       fileRequest(
         workbookFile({ onRead: () => { fileRead = true; } }),
-        { "content-length": String(MAX_FILE_BYTES + 1) },
+        { "content-length": String(MAX_MULTIPART_REQUEST_BYTES + 1) },
       ),
       "7",
       {},
@@ -230,6 +258,17 @@ describe("project site import service", () => {
 
     assert.equal(response.status, 413);
     assert.deepEqual(response.data, { message: "Project site file is too large" });
+  });
+
+  it("allows a file of exactly 5 MiB after multipart parsing", async () => {
+    const { service } = createService();
+    const response = await service.previewImport(
+      fileRequest(workbookFile({ bytes: new Uint8Array(MAX_FILE_BYTES) })),
+      "7",
+      {},
+    );
+
+    assert.equal(response.status, 200);
   });
 
   it("rejects files that are not xlsx before reading their bytes", async () => {
@@ -488,6 +527,34 @@ describe("project site import service", () => {
     assert.deepEqual(variance.data, { message: "A variance reason is required before committing this import" });
     assert.equal(duplicate.status, 409);
     assert.deepEqual(duplicate.data, { message: "This project site file has already been committed" });
+  });
+
+  it("rejects a trimmed nine-character variance reason and accepts ten characters", async () => {
+    let committedReason = null;
+    const { service } = createService({
+      storeOverrides: {
+        commit: async (payload) => {
+          committedReason = payload.p_variance_reason;
+          return { body: committedDataForService() };
+        },
+      },
+    });
+
+    const short = await service.commitImport(
+      jsonRequest({ importId: IMPORT_ID, expectedSourceRevision: 2, varianceReason: " 123456789 " }),
+      "7",
+      {},
+    );
+    assert.equal(short.status, 422);
+    assert.deepEqual(short.data, { message: "Variance reason must contain at least 10 characters" });
+
+    const accepted = await service.commitImport(
+      jsonRequest({ importId: IMPORT_ID, expectedSourceRevision: 2, varianceReason: " 1234567890 " }),
+      "7",
+      {},
+    );
+    assert.equal(accepted.status, 200);
+    assert.equal(committedReason, "1234567890");
   });
 
   it("sends actor and request audit context to commit and returns counts without preview rows", async () => {

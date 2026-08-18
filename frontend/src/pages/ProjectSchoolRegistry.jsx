@@ -273,6 +273,8 @@ export default function ProjectSchoolRegistry({
   const [announcement, setAnnouncement] = useState('');
   const [registryError, setRegistryError] = useState('');
   const [registryLoading, setRegistryLoading] = useState(true);
+  const [workspaceRefreshError, setWorkspaceRefreshError] = useState('');
+  const [workspaceRefreshPending, setWorkspaceRefreshPending] = useState(false);
   const [registryReloadRevision, setRegistryReloadRevision] = useState(0);
   const [fileInputRevision, setFileInputRevision] = useState(0);
   const [sitesData, setSitesData] = useState({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
@@ -288,7 +290,7 @@ export default function ProjectSchoolRegistry({
   const [appliedPresence, setAppliedPresence] = useState('');
   const previewRequestSequence = useRef(0);
   const registryRequestSequence = useRef(0);
-  const registryRetryScope = useRef(null);
+  const workspaceRefreshSequence = useRef(0);
 
   const areaNames = useMemo(
     () => new Map(areas.map((area) => [String(area.id), area.name])),
@@ -301,7 +303,7 @@ export default function ProjectSchoolRegistry({
   useEffect(() => {
     const requestSequence = ++registryRequestSequence.current;
     setRegistryLoading(true);
-    if (registryRetryScope.current !== 'workspace-and-registry') setRegistryError('');
+    setRegistryError('');
     void fetchRegistryPages(
       projectId,
       siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
@@ -311,12 +313,9 @@ export default function ProjectSchoolRegistry({
         if (requestSequence !== registryRequestSequence.current) return;
         setSitesData(nextSites);
         setHistoryData(nextHistory);
-        if (registryRetryScope.current !== 'workspace-and-registry') registryRetryScope.current = null;
       })
       .catch((error) => {
-        if (requestSequence === registryRequestSequence.current
-          && registryRetryScope.current !== 'workspace-and-registry') {
-          registryRetryScope.current = 'registry';
+        if (requestSequence === registryRequestSequence.current) {
           setRegistryError(apiErrorMessage(error, ui.loadFailed));
         }
       })
@@ -330,34 +329,52 @@ export default function ProjectSchoolRegistry({
     };
   }, [projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, registryReloadRevision, ui.loadFailed]);
 
+  useEffect(() => () => {
+    workspaceRefreshSequence.current += 1;
+  }, [projectId]);
+
   const refreshWorkspaceAndRegistry = async () => {
-    const requestSequence = ++registryRequestSequence.current;
-    registryRetryScope.current = 'workspace-and-registry';
+    const registrySequence = ++registryRequestSequence.current;
+    const workspaceSequence = ++workspaceRefreshSequence.current;
     setRegistryLoading(true);
     setRegistryError('');
+    setWorkspaceRefreshPending(true);
+    setWorkspaceRefreshError('');
     const pagesPromise = fetchRegistryPages(
       projectId,
       siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
       historyPage
     );
     const workspacePromise = Promise.resolve().then(() => onWorkspaceRefresh?.());
-    try {
-      const [[nextSites, nextHistory]] = await Promise.all([pagesPromise, workspacePromise]);
-      if (requestSequence !== registryRequestSequence.current) return;
-      setSitesData(nextSites);
-      setHistoryData(nextHistory);
-      registryRetryScope.current = null;
-    } catch (error) {
-      if (requestSequence === registryRequestSequence.current) {
-        setRegistryError(apiErrorMessage(error, ui.refreshFailed));
-      }
-    } finally {
-      if (requestSequence === registryRequestSequence.current) setRegistryLoading(false);
-    }
+    await Promise.all([
+      pagesPromise
+        .then(([nextSites, nextHistory]) => {
+          if (registrySequence !== registryRequestSequence.current) return;
+          setSitesData(nextSites);
+          setHistoryData(nextHistory);
+        })
+        .catch((error) => {
+          if (registrySequence === registryRequestSequence.current) {
+            setRegistryError(apiErrorMessage(error, ui.refreshFailed));
+          }
+        })
+        .finally(() => {
+          if (registrySequence === registryRequestSequence.current) setRegistryLoading(false);
+        }),
+      workspacePromise
+        .catch((error) => {
+          if (workspaceSequence === workspaceRefreshSequence.current) {
+            setWorkspaceRefreshError(apiErrorMessage(error, ui.refreshFailed));
+          }
+        })
+        .finally(() => {
+          if (workspaceSequence === workspaceRefreshSequence.current) setWorkspaceRefreshPending(false);
+        }),
+    ]);
   };
 
   const handleRegistryRetry = () => {
-    if (registryRetryScope.current === 'workspace-and-registry') {
+    if (workspaceRefreshError) {
       void refreshWorkspaceAndRegistry();
       return;
     }
@@ -603,13 +620,13 @@ export default function ProjectSchoolRegistry({
           <button type="submit">{ui.applyFilters}</button>
         </form>
 
-        {registryError ? (
+        {workspaceRefreshError || registryError ? (
           <div className="project-form-error project-registry-load-error" role="alert">
-            <span>{registryError}</span>
+            <span>{workspaceRefreshError || registryError}</span>
             <button type="button" onClick={handleRegistryRetry}>{ui.retryLoading}</button>
           </div>
         ) : null}
-        {registryLoading ? <p className="project-registry-loading" role="status">{ui.loadingRegistry}</p> : null}
+        {registryLoading || workspaceRefreshPending ? <p className="project-registry-loading" role="status">{ui.loadingRegistry}</p> : null}
 
         <div className="project-table-wrap project-school-table-wrap">
           <table className="project-plan-table project-school-table" aria-label={ui.registryTitle}>

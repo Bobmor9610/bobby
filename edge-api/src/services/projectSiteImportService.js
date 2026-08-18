@@ -2,6 +2,7 @@ import { parseProjectSiteWorkbook } from "./projectSiteImportParser.js";
 
 const PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_MULTIPART_REQUEST_BYTES = MAX_FILE_BYTES + 256 * 1024;
 const MAX_PAGE = 100000;
 const MAX_PAGE_SIZE = 200;
 const DEFAULT_PAGE_SIZE = 50;
@@ -25,7 +26,7 @@ export function createProjectSiteImportService(deps = {}) {
     if (!id) return json({ message: "Valid project id is required" }, 400, request, env);
 
     const contentLength = Number(request?.headers?.get?.("content-length") || 0);
-    if (contentLength > MAX_FILE_BYTES) return fileTooLarge(request, env);
+    if (contentLength > MAX_MULTIPART_REQUEST_BYTES) return fileTooLarge(request, env);
 
     let form;
     try {
@@ -130,6 +131,9 @@ export function createProjectSiteImportService(deps = {}) {
     }
     if (varianceReason.length > 2000) {
       return json({ message: "Variance reason must not exceed 2000 characters" }, 400, request, env);
+    }
+    if (varianceReason.length > 0 && varianceReason.length < 10) {
+      return json({ message: "Variance reason must contain at least 10 characters" }, 422, request, env);
     }
 
     let committed;

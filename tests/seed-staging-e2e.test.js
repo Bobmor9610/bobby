@@ -58,29 +58,18 @@ test('the Supabase client exposes its configured URL for the runtime cleanup gua
   assert.equal(client.supabaseUrl, STAGING_SUPABASE_URL);
 });
 
-test('school import cleanup removes exact audit rows before the project graph', async () => {
-  const sequence = [];
+test('school import cleanup delegates the exact audit rows and complete project graph to one transaction', async () => {
   const project = {
     id: 41,
     project_code: 'E2E-SCHOOL-IMPORT-ORDERING',
     name: '[E2E] School Import Ordering',
   };
-  let projectRead = false;
-  const deletionBuilder = (table) => ({
-    delete() {
-      sequence.push(`graph:${table}`);
-      return this;
-    },
-    eq() { return this; },
-    then(resolve, reject) {
-      return Promise.resolve({ error: null }).then(resolve, reject);
-    },
-  });
+  let fromCalls = 0;
   const client = {
     supabaseUrl: STAGING_SUPABASE_URL,
     from(table) {
-      if (table !== 'projects' || projectRead) return deletionBuilder(table);
-      projectRead = true;
+      fromCalls += 1;
+      assert.equal(table, 'projects');
       return {
         select() { return this; },
         like() { return Promise.resolve({ data: [project], error: null }); },
@@ -89,75 +78,53 @@ test('school import cleanup removes exact audit rows before the project graph', 
   };
 
   const result = await stagingSeed.cleanupStagingSchoolImportProjects(client, {
-    deleteProjectAuditLogs: async (_client, verifiedProject) => {
+    deleteProjectGraph: async (_client, verifiedProject) => {
       assert.deepEqual(verifiedProject, project);
-      sequence.push('audit:41');
       return { removedAuditLogCount: 2 };
     },
   });
 
-  assert.equal(sequence[0], 'audit:41');
+  assert.equal(fromCalls, 1, 'service client must only read the isolated project list');
   assert.deepEqual(result, { removedProjectIds: [41], removedAuditLogCount: 2 });
 });
 
-test('school import cleanup can retry safely after a partial graph failure', async () => {
+test('school import cleanup can retry safely after an atomic transaction failure', async () => {
   const project = {
     id: 42,
     project_code: 'E2E-SCHOOL-IMPORT-RETRY',
     name: '[E2E] School Import Retry',
   };
-  let projectDeleted = false;
   let failedOnce = false;
-  let auditCalls = 0;
+  let cleanupCalls = 0;
   const client = {
     supabaseUrl: STAGING_SUPABASE_URL,
     from(table) {
-      let deleting = false;
-      let readingProjects = false;
+      assert.equal(table, 'projects');
       return {
-        select() {
-          readingProjects = table === 'projects';
-          return this;
-        },
-        like() {
-          return Promise.resolve({ data: projectDeleted ? [] : [project], error: null });
-        },
-        delete() {
-          deleting = true;
-          return this;
-        },
-        eq() { return this; },
-        then(resolve, reject) {
-          let result = { error: null };
-          if (deleting && table === 'project_sites' && !failedOnce) {
-            failedOnce = true;
-            result = { error: { message: 'synthetic partial failure' } };
-          } else if (deleting && table === 'projects') {
-            projectDeleted = true;
-          } else if (readingProjects) {
-            result = { data: projectDeleted ? [] : [project], error: null };
-          }
-          return Promise.resolve(result).then(resolve, reject);
-        },
+        select() { return this; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
       };
     },
   };
-  const deleteProjectAuditLogs = async () => {
-    auditCalls += 1;
-    return { removedAuditLogCount: auditCalls === 1 ? 2 : 0 };
+  const deleteProjectGraph = async () => {
+    cleanupCalls += 1;
+    if (!failedOnce) {
+      failedOnce = true;
+      throw new Error('synthetic transaction failure');
+    }
+    return { removedAuditLogCount: 2 };
   };
 
   await assert.rejects(
-    () => stagingSeed.cleanupStagingSchoolImportProjects(client, { deleteProjectAuditLogs }),
-    /synthetic partial failure/,
+    () => stagingSeed.cleanupStagingSchoolImportProjects(client, { deleteProjectGraph }),
+    /synthetic transaction failure/,
   );
   const retried = await stagingSeed.cleanupStagingSchoolImportProjects(client, {
-    deleteProjectAuditLogs,
+    deleteProjectGraph,
   });
 
-  assert.equal(projectDeleted, true);
-  assert.equal(auditCalls, 2);
-  assert.deepEqual(retried, { removedProjectIds: [42], removedAuditLogCount: 0 });
+  assert.equal(cleanupCalls, 2);
+  assert.deepEqual(retried, { removedProjectIds: [42], removedAuditLogCount: 2 });
 });
 
 test('an explicit E2E env file replaces repository-local env candidates', () => {

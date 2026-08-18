@@ -50,7 +50,7 @@ The school-registry import lifecycle adds four tables:
 
 The row fingerprint is SHA-256 over the normalized school code, school name, area code, window/split quantities, address, coordinates, contact name/phone, and notes. The whole-file hash controls duplicate preview/commit content; the row fingerprint controls database-authoritative classification. School codes are matched case-insensitively after trimming: a missing code is `added`, a present row with a different fingerprint or prior `missing_from_latest` presence is `updated`, an equal fingerprint already marked `present` is `unchanged`, and an existing project site absent from the import is `missing`.
 
-Each preview reconciles imported window/split sums against `project_area_targets.unit_count` for every area represented by either side. The result records imported/planned totals, deltas, and `match|mismatch`; any mismatch requires a non-blank variance reason at commit. This reconciliation does not reinterpret `site_allocation_count` as unique schools.
+Each preview reconciles imported window/split sums against `project_area_targets.unit_count` for every area represented by either side. The result records imported/planned totals, deltas, and `match|mismatch`; any mismatch requires a trimmed variance reason of at least 10 characters at commit. A supplied non-blank reason shorter than 10 characters is rejected even when totals match. This reconciliation does not reinterpret `site_allocation_count` as unique schools.
 
 Preview creation snapshots the current `projects.source_revision`. Commit locks the project row and requires the client's expected revision to equal both the current project revision and the preview revision; otherwise it raises a serialization conflict. A successful commit increments the revision exactly once, assigns it to the project, import, and affected site source metadata, then writes a project-school-import audit event in the same transaction.
 
@@ -98,7 +98,7 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 ## Access Model
 
 - Public-schema tables have RLS enabled.
-- The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. The backend `service_role` receives only the required select/insert/update privileges, with update revoked from preview rows and issues after creation. No delete grant is provided.
+- The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. After revoking inherited/default table access, the backend `service_role` receives `SELECT, INSERT, UPDATE` on `project_site_imports` and `project_site_equipment_targets`, but only `SELECT, INSERT` on immutable `project_site_import_rows` and `project_site_import_issues`. It receives sequence `USAGE` only for the two identity-backed tables. No school-import table grants `DELETE`; isolated Staging E2E cleanup uses an exact linked-database transaction after proving the live project prefix rather than broadening the Worker Data API role.
 - Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
 - Direct browser table access is not part of the current application flow.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.

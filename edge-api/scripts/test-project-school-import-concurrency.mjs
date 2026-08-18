@@ -108,6 +108,7 @@ try {
     "supabase/migrations/20260818090000_project_workspace_foundation.sql",
     "supabase/migrations/20260818150000_project_school_registry.sql",
     "supabase/migrations/20260818151000_project_school_import_rpcs.sql",
+    "supabase/migrations/20260818152000_narrow_project_school_import_privileges.sql",
   ]) {
     applySqlFile(path.resolve(repositoryDirectory, relativePath));
   }

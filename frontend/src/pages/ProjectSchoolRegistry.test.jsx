@@ -675,4 +675,64 @@ describe('ProjectSchoolRegistry', () => {
 
     await view.unmount();
   });
+
+  it('preserves a failed post-commit workspace refresh while filters change, then retries to convergence', async () => {
+    const firstWorkspaceRefresh = deferred();
+    const revisedSites = {
+      ...pageWithSchool('Filtered revised registry'),
+      sites: [{ ...sitePage.sites[0], name: 'Filtered revised registry', sourceRevision: 3 }],
+    };
+    const revisedHistory = {
+      ...pageWithImport('filtered-revised.xlsx'),
+      imports: [{ ...historyPage.imports[0], fileName: 'filtered-revised.xlsx', sourceRevision: 3 }],
+    };
+    coreRepository.projects.listSites
+      .mockResolvedValueOnce(sitePage)
+      .mockResolvedValueOnce(revisedSites)
+      .mockResolvedValueOnce(revisedSites)
+      .mockResolvedValueOnce(revisedSites);
+    coreRepository.projects.listSiteImports
+      .mockResolvedValueOnce(historyPage)
+      .mockResolvedValueOnce(revisedHistory)
+      .mockResolvedValueOnce(revisedHistory)
+      .mockResolvedValueOnce(revisedHistory);
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    coreRepository.projects.commitSiteImport.mockResolvedValue(committedData());
+    const refreshWorkspace = jest.fn()
+      .mockReturnValueOnce(firstWorkspaceRefresh.promise)
+      .mockResolvedValueOnce(3);
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const view = await renderRefreshingRegistry(refreshWorkspace);
+
+    await chooseFile(view.container, 'schools-v3-filtered.xlsx');
+    await act(async () => {
+      button(view.container, 'Commit import').click();
+      await flush();
+    });
+    await typeInto(controlByLabel(view.container, 'Search schools'), 'Filtered');
+    await act(async () => {
+      button(view.container, 'Apply filters').click();
+      await flush();
+    });
+    await act(async () => {
+      firstWorkspaceRefresh.reject(new Error('Workspace refresh failed after filter'));
+      await flush();
+    });
+
+    expect(view.container.textContent).toContain('Workspace refresh failed after filter');
+    expect(button(view.container, 'Retry loading')).toBeDefined();
+    expect(view.container.querySelector('.project-current-source-revision').textContent).toContain('2');
+
+    await act(async () => {
+      button(view.container, 'Retry loading').click();
+      await flush();
+    });
+
+    expect(refreshWorkspace).toHaveBeenCalledTimes(2);
+    expect(view.container.querySelector('.project-current-source-revision').textContent).toBe('Current source revision: 3');
+    expect(view.container.textContent).toContain('Filtered revised registry');
+    expect(view.container.textContent).not.toContain('Workspace refresh failed after filter');
+
+    await view.unmount();
+  });
 });

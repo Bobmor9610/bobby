@@ -255,6 +255,121 @@ describe("project school import preview concurrency", () => {
   });
 });
 
+describe("project school import least privileges", () => {
+  it("grants service_role only the table operations used by the adapter and RPCs", async () => {
+    const result = await runPsql(`
+      select table_name, privilege, has_table_privilege('service_role', 'public.' || table_name, privilege)
+      from (values
+        ('project_site_imports', 'SELECT'),
+        ('project_site_imports', 'INSERT'),
+        ('project_site_imports', 'UPDATE'),
+        ('project_site_imports', 'DELETE'),
+        ('project_site_import_rows', 'SELECT'),
+        ('project_site_import_rows', 'INSERT'),
+        ('project_site_import_rows', 'UPDATE'),
+        ('project_site_import_rows', 'DELETE'),
+        ('project_site_import_issues', 'SELECT'),
+        ('project_site_import_issues', 'INSERT'),
+        ('project_site_import_issues', 'UPDATE'),
+        ('project_site_import_issues', 'DELETE'),
+        ('project_site_equipment_targets', 'SELECT'),
+        ('project_site_equipment_targets', 'INSERT'),
+        ('project_site_equipment_targets', 'UPDATE'),
+        ('project_site_equipment_targets', 'DELETE')
+      ) expected(table_name, privilege)
+      order by table_name, privilege;
+    `);
+    assertPsqlSuccess(result, "service_role table privilege matrix");
+    assert.equal(result.stdout.trim(), [
+      "project_site_equipment_targets|DELETE|f",
+      "project_site_equipment_targets|INSERT|t",
+      "project_site_equipment_targets|SELECT|t",
+      "project_site_equipment_targets|UPDATE|t",
+      "project_site_import_issues|DELETE|f",
+      "project_site_import_issues|INSERT|t",
+      "project_site_import_issues|SELECT|t",
+      "project_site_import_issues|UPDATE|f",
+      "project_site_import_rows|DELETE|f",
+      "project_site_import_rows|INSERT|t",
+      "project_site_import_rows|SELECT|t",
+      "project_site_import_rows|UPDATE|f",
+      "project_site_imports|DELETE|f",
+      "project_site_imports|INSERT|t",
+      "project_site_imports|SELECT|t",
+      "project_site_imports|UPDATE|t",
+    ].join("\n"));
+  });
+
+  it("keeps both RPCs executable only by service_role", async () => {
+    const result = await runPsql(`
+      select
+        p.proname,
+        has_function_privilege('service_role', p.oid, 'EXECUTE'),
+        has_function_privilege('anon', p.oid, 'EXECUTE'),
+        has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+        coalesce(array_to_string(p.proacl, ','), '') !~ '(^|,)=.*X'
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.proname in ('create_project_site_import_preview', 'commit_project_site_import')
+      order by p.proname;
+    `);
+    assertPsqlSuccess(result, "school import RPC execute privilege matrix");
+    assert.equal(result.stdout.trim(), [
+      "commit_project_site_import|t|f|f|t",
+      "create_project_site_import_preview|t|f|f|t",
+    ].join("\n"));
+  });
+});
+
+describe("project school import variance reason", () => {
+  it("rejects nine trimmed characters and commits with ten", async () => {
+    const seed = await runPsql(`
+      insert into public.projects (id, project_code, name)
+      values (204, 'P-204', 'Project 204');
+      insert into public.project_areas (id, project_id, code, name)
+      values (306, 204, 'A-204', 'Area 204');
+      insert into public.project_area_targets (
+        project_id, project_area_id, equipment_type_code, equipment_type_name, unit_count
+      ) values (204, 306, 'window', 'Window', 1);
+      insert into public.project_site_imports (
+        id, project_id, file_name, content_sha256, status, source_revision,
+        row_count, valid_row_count, previewed_by_user_id, expires_at
+      ) values (
+        '00000000-0000-0000-0000-000000000701', 204, 'variance.xlsx',
+        '${"7".repeat(64)}', 'preview', 0, 1, 1, 101, now() + interval '24 hours'
+      );
+      insert into public.project_site_import_rows (
+        import_id, row_number, school_code, school_name, project_area_id,
+        area_code, window_units, split_units, row_fingerprint
+      ) values (
+        '00000000-0000-0000-0000-000000000701', 2, 'SCH-204', 'School 204', 306,
+        'A-204', 2, 0, '${"8".repeat(64)}'
+      );
+    `);
+    assertPsqlSuccess(seed, "variance reason fixture seed");
+
+    const shortReason = await runPsql(`
+      set role service_role;
+      select public.commit_project_site_import(
+        204, '00000000-0000-0000-0000-000000000701', 101,
+        ' 123456789 ', 0, '{"name":"Variance Test","role":"admin"}'::jsonb
+      );
+    `);
+    assert.notEqual(shortReason.code, 0);
+    assert.match(shortReason.stderr, /PROJECT_SITE_IMPORT_VARIANCE_REASON_REQUIRED/);
+
+    const accepted = await runPsql(`
+      set role service_role;
+      select public.commit_project_site_import(
+        204, '00000000-0000-0000-0000-000000000701', 101,
+        ' 1234567890 ', 0, '{"name":"Variance Test","role":"admin"}'::jsonb
+      );
+    `);
+    assertPsqlSuccess(accepted, "ten-character variance commit");
+  });
+});
+
 describe("project school import preview snapshot", () => {
   it("classifies source fingerprints and reconciles exact, imported-only, planned-only, and mismatch areas", async () => {
     const seed = await runPsql(`

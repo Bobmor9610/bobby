@@ -3,6 +3,7 @@ import filterZipArchiveEntry from "../../node_modules/read-excel-file/modules/ex
 import parseSpreadsheetContents from "../../node_modules/read-excel-file/modules/xlsx/parseSpreadsheetContents.js";
 import xml from "../../node_modules/read-excel-file/modules/xml/xml.js";
 import unzipFromArrayBufferSync from "../../node_modules/read-excel-file/modules/zip/unzipFromArrayBufferSync.js";
+import { unzipSync } from "fflate";
 
 export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   schoolCode: ["school_code", "كود المدرسة"],
@@ -19,6 +20,10 @@ export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   notes: ["notes", "ملاحظات"],
 });
 export const MAX_PROJECT_SITE_WORKBOOK_BYTES = 5 * 1024 * 1024;
+export const MAX_PROJECT_SITE_ARCHIVE_ENTRIES = 256;
+export const MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES = 16 * 1024 * 1024;
+export const MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES = 32 * 1024 * 1024;
+const POSTGRES_INTEGER_MAX = 2147483647;
 
 const normalizeText = (value) => String(value ?? "").trim();
 const normalizeLookup = (value) => normalizeText(value).toLowerCase();
@@ -27,7 +32,32 @@ const hasValues = (row) =>
     ? row.some((value) => normalizeText(value) !== "")
     : Object.values(row || {}).some((value) => normalizeText(value) !== "");
 
+const assertProjectSiteArchiveLimits = (arrayBuffer) => {
+  let entryCount = 0;
+  let totalOriginalSize = 0;
+  unzipSync(new Uint8Array(arrayBuffer), {
+    filter: ({ originalSize }) => {
+      entryCount += 1;
+      if (entryCount > MAX_PROJECT_SITE_ARCHIVE_ENTRIES) {
+        throw codedError("archive_entry_limit_exceeded", 413);
+      }
+      if (!Number.isSafeInteger(originalSize) || originalSize < 0) {
+        throw codedError("invalid_workbook", 400);
+      }
+      if (originalSize > MAX_PROJECT_SITE_ARCHIVE_ENTRY_BYTES) {
+        throw codedError("archive_size_exceeded", 413);
+      }
+      totalOriginalSize += originalSize;
+      if (totalOriginalSize > MAX_PROJECT_SITE_ARCHIVE_TOTAL_BYTES) {
+        throw codedError("archive_size_exceeded", 413);
+      }
+      return false;
+    },
+  });
+};
+
 const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
+  assertProjectSiteArchiveLimits(arrayBuffer);
   const contents = convertValuesFromUint8ArraysToStrings(
     unzipFromArrayBufferSync(arrayBuffer, { filter: filterZipArchiveEntry }),
   );
@@ -122,13 +152,13 @@ const parseQuantity = ({ value, rowNumber, fieldName, issues }) => {
   }
 
   const numeric = Number(normalized);
-  if (!Number.isInteger(numeric) || numeric < 0) {
+  if (!Number.isInteger(numeric) || numeric < 0 || numeric > POSTGRES_INTEGER_MAX) {
     issues.push(
       makeIssue({
         rowNumber,
         code: "invalid_quantity",
         fieldName,
-        message: `${fieldName} must be a non-negative integer`,
+        message: `${fieldName} must be a non-negative PostgreSQL integer`,
         safeValue: normalized,
       }),
     );
@@ -241,6 +271,8 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
   const normalizedRows = [];
   const issues = [];
   const seenSchoolCodes = new Set();
+  let windowUnitTotal = 0;
+  let splitUnitTotal = 0;
   const sourceRows = (Array.isArray(rows) ? rows : []).filter(hasValues);
 
   for (const [index, sourceRow] of (Array.isArray(rows) ? rows : []).entries()) {
@@ -355,6 +387,24 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
       continue;
     }
 
+    const aggregateOverflows = [
+      ["windowUnits", windowUnitTotal, windowUnits],
+      ["splitUnits", splitUnitTotal, splitUnits],
+    ].filter(([, total, quantity]) => total + quantity > POSTGRES_INTEGER_MAX);
+    if (aggregateOverflows.length) {
+      for (const [fieldName] of aggregateOverflows) {
+        issues.push(
+          makeIssue({
+            rowNumber,
+            code: "quantity_total_exceeded",
+            fieldName,
+            message: `${fieldName} total exceeds the PostgreSQL integer range`,
+          }),
+        );
+      }
+      continue;
+    }
+
     const normalized = {
       rowNumber,
       schoolCode,
@@ -372,6 +422,8 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
     };
     normalized.rowFingerprint = await createFingerprint(normalized);
     normalizedRows.push(normalized);
+    windowUnitTotal += windowUnits;
+    splitUnitTotal += splitUnits;
   }
 
   return {
