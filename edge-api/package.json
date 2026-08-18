@@ -14,6 +14,7 @@
     "staging:gate:remote": "node ./scripts/validate-staging-config.mjs --remote",
     "observability:gate": "node ./scripts/validate-observability-config.mjs",
     "test": "node --test test/*.test.js",
+    "test:project-school-import-concurrency": "node ./scripts/test-project-school-import-concurrency.mjs",
     "lint": "eslint \"src/**/*.js\" \"scripts/**/*.mjs\"",
     "db:migrate:local": "wrangler d1 execute tarkeeb_pro_db --local --file=./migrations/schema.sql",
     "db:migrate:remote": "wrangler d1 execute tarkeeb_pro_db --remote --file=./migrations/schema.sql",
