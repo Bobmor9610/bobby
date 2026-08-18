@@ -271,6 +271,20 @@ describe("project site import service", () => {
     assert.deepEqual(response.data, { message: "Project site workbook is invalid" });
   });
 
+  it("leaves unrelated parser failures on the Worker 500 path", async () => {
+    const implementationError = new Error("unexpected implementation failure");
+    const { service } = createService({
+      parseWorkbook: async () => {
+        throw implementationError;
+      },
+    });
+
+    await assert.rejects(
+      service.previewImport(fileRequest(workbookFile()), "7", {}),
+      (error) => error === implementationError,
+    );
+  });
+
   it("persists and returns a safe error-bearing preview without exposing normalized rows", async () => {
     const issue = {
       rowNumber: 2,

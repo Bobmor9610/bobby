@@ -36,12 +36,26 @@ const readXlsxFileWithoutWorker = (arrayBuffer, options) => {
 
 const codedError = (code, status) => Object.assign(new Error(code), { code, status });
 
+const READ_EXCEL_FILE_FORMAT_DIAGNOSTICS = Object.freeze([
+  /^Unsupported "inline string" cell value structure: [\s\S]+$/,
+  /^Unsupported "(?:boolean|date)" cell value: [^\r\n]*$/,
+  /^Invalid "shared" string index: [^\r\n]+$/,
+  /^An out-of-bounds "shared" string index: [^\r\n]+$/,
+  /^Invalid "numeric" cell value: [^\r\n]+$/,
+  /^Cell type not supported: [^\r\n]+$/,
+  /^Cell style not found: [^\r\n]+$/,
+  /^"[^"\r\n]+" file not found inside the \*\.xlsx file zip archive$/,
+  /^Sheet "[^"\r\n]+" not found\. Available sheets: [^\r\n]*$/,
+  /^Sheet number out of bounds: [^\r\n]+\. Available sheets count: \d+$/,
+  /^Sheet ID not found: [^\r\n]+$/,
+]);
+
 const isExpectedWorkbookFormatError = (error) => {
   const numericCode = Number(error?.code);
   if (Number.isInteger(numericCode) && numericCode >= 0 && numericCode <= 14) return true;
   if (String(error?.name || "") === "ParseError") return true;
-  return /(?:invalid|corrupt|unsupported|out-of-bounds|not found)[^\n]*(?:zip|xlsx|xml|sheet|cell|string|style)|(?:zip|xlsx|xml)[^\n]*(?:invalid|corrupt|malformed|parse|not found)/i
-    .test(String(error?.message || ""));
+  const message = String(error?.message || "");
+  return READ_EXCEL_FILE_FORMAT_DIAGNOSTICS.some((pattern) => pattern.test(message));
 };
 
 export const assertProjectSiteWorkbookSize = (arrayBuffer) => {

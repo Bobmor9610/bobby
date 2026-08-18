@@ -174,6 +174,37 @@ describe("project school workbook parser", () => {
     );
   });
 
+  it("classifies the read-excel-file unsupported cell type diagnostic", () => {
+    assert.equal(
+      projectSiteImportParserInternals.isExpectedWorkbookFormatError(
+        new TypeError("Cell type not supported: mystery"),
+      ),
+      true,
+    );
+  });
+
+  it("classifies the read-excel-file missing cell style diagnostic", () => {
+    assert.equal(
+      projectSiteImportParserInternals.isExpectedWorkbookFormatError(
+        new Error("Cell style not found: 41"),
+      ),
+      true,
+    );
+  });
+
+  it("classifies inconsistent and missing sheet relationship diagnostics", () => {
+    for (const message of [
+      "Sheet ID not found: rId9",
+      '"xl/worksheets/sheet9.xml" file not found inside the *.xlsx file zip archive',
+    ]) {
+      assert.equal(
+        projectSiteImportParserInternals.isExpectedWorkbookFormatError(new Error(message)),
+        true,
+        message,
+      );
+    }
+  });
+
   it("blocks duplicate codes and unknown areas without exposing contact values", async () => {
     const result = await normalizeProjectSiteRows({
       rows: [
