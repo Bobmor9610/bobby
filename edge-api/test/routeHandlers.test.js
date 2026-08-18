@@ -33,6 +33,54 @@ describe("route handlers", () => {
     assert.equal(await handlers.projectWorkspace({ request, id: "42", env }), "project-workspace");
   });
 
+  it("forwards project site import routes with project and query context", async () => {
+    const previewRequest = new Request("https://api.example.test/api/projects/42/site-imports/preview", { method: "POST" });
+    const commitRequest = new Request("https://api.example.test/api/projects/42/site-imports/commit", { method: "POST" });
+    const importsRequest = new Request("https://api.example.test/api/projects/42/site-imports?page=2");
+    const issuesRequest = new Request("https://api.example.test/api/projects/42/site-import-issues?importId=import-uuid");
+    const sitesRequest = new Request("https://api.example.test/api/projects/42/sites?presence=present");
+    const importsUrl = new URL(importsRequest.url);
+    const issuesUrl = new URL(issuesRequest.url);
+    const sitesUrl = new URL(sitesRequest.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      previewProjectSiteImport: async (request, id, nextEnv) => {
+        calls.push(["preview", request, id, nextEnv]);
+        return "preview-response";
+      },
+      commitProjectSiteImport: async (request, id, nextEnv) => {
+        calls.push(["commit", request, id, nextEnv]);
+        return "commit-response";
+      },
+      listProjectSiteImports: async (request, id, url, nextEnv) => {
+        calls.push(["imports", request, id, url, nextEnv]);
+        return "imports-response";
+      },
+      listProjectSiteImportIssues: async (request, id, url, nextEnv) => {
+        calls.push(["issues", request, id, url, nextEnv]);
+        return "issues-response";
+      },
+      listProjectSites: async (request, id, url, nextEnv) => {
+        calls.push(["sites", request, id, url, nextEnv]);
+        return "sites-response";
+      },
+    });
+
+    assert.equal(await handlers.projectSiteImportPreview({ request: previewRequest, id: "42", env }), "preview-response");
+    assert.equal(await handlers.projectSiteImportCommit({ request: commitRequest, id: "42", env }), "commit-response");
+    assert.equal(await handlers.projectSiteImportsList({ request: importsRequest, id: "42", url: importsUrl, env }), "imports-response");
+    assert.equal(await handlers.projectSiteImportIssuesList({ request: issuesRequest, id: "42", url: issuesUrl, env }), "issues-response");
+    assert.equal(await handlers.projectSitesList({ request: sitesRequest, id: "42", url: sitesUrl, env }), "sites-response");
+    assert.deepEqual(calls, [
+      ["preview", previewRequest, "42", env],
+      ["commit", commitRequest, "42", env],
+      ["imports", importsRequest, "42", importsUrl, env],
+      ["issues", issuesRequest, "42", issuesUrl, env],
+      ["sites", sitesRequest, "42", sitesUrl, env],
+    ]);
+  });
+
   it("builds the health response through the shared json helper", () => {
     const calls = [];
     const request = new Request("https://api.example.test/api/health");
