@@ -16,6 +16,26 @@ export const coreRepository = {
     async getWorkspace(projectId) {
       return getPayloadData(await projectsService.getWorkspace(projectId));
     },
+
+    async previewSiteImport(projectId, file) {
+      return getPayloadData(await projectsService.previewSiteImport(projectId, file));
+    },
+
+    async commitSiteImport(projectId, payload) {
+      return getPayloadData(await projectsService.commitSiteImport(projectId, payload));
+    },
+
+    async listSites(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSites(projectId, params));
+    },
+
+    async listSiteImports(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImports(projectId, params));
+    },
+
+    async listSiteImportIssues(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImportIssues(projectId, params));
+    },
   },
 
   customers: {
