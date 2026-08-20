@@ -19,6 +19,7 @@ import { buildSchoolAcProjectDraft, summarizeProjectAreas } from '../data/school
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import ProjectPlanningPanel from './ProjectPlanningPanel';
+import ProjectCommandCenter from './ProjectCommandCenter';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -565,17 +566,7 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
 
       {section === 'command' ? (
         <>
-          <section className="project-panel project-command-summary">
-            <div className="project-section-heading">
-              <div><p>{ui.eyebrow}</p><h2>{ui.commandCenter}</h2></div>
-              <span>{ui.commandCenterHint}</span>
-            </div>
-            <div className="project-command-facts">
-              <div><span>{ui.status}</span><StatusBadge status={project.status} lang={lang} /></div>
-              <div><span>{ui.sourceRevision}</span><strong>{formatNumber(project.sourceRevision, lang)}</strong></div>
-              <div><span>{ui.completionDate}</span><strong>{formatDate(project.targetCompletionDate, lang, ui.notSet)}</strong></div>
-            </div>
-          </section>
+          <ProjectCommandCenter lang={lang} projectId={project.id} />
           {areaPlanSection}
         </>
       ) : null}

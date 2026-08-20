@@ -38,6 +38,7 @@ jest.mock('../repositories/coreRepository', () => ({
       proposePlan: jest.fn(),
       listPlans: jest.fn(),
       approvePlan: jest.fn(),
+      getCommandCenter: jest.fn(),
     },
   },
 }));
@@ -88,6 +89,15 @@ describe('ProjectWorkspace', () => {
       },
     });
     coreRepository.projects.listPlans.mockResolvedValue({ plans: [] });
+    coreRepository.projects.getCommandCenter.mockResolvedValue({
+      source: { revision: 2, schoolCount: 0, windowUnits: 0, splitUnits: 0, isNewerThanApprovedPlan: false },
+      profile: { availableTeamCount: 3, requiredCompletionDate: '2026-09-30' },
+      approvedPlan: null,
+      latestProposal: null,
+      decisions: [{ code: 'plan_approval_required', severity: 'blocked', context: {} }],
+      areaRows: [],
+      waves: [],
+    });
   });
 
   it('keeps planned school allocations separate from registered school records', async () => {
@@ -110,6 +120,7 @@ describe('ProjectWorkspace', () => {
     expect(container.textContent).toContain('Registered schools');
     expect(container.textContent).toContain('Project command center');
     expect(container.textContent).toContain('Execution and closure');
+    expect(coreRepository.projects.getCommandCenter).toHaveBeenCalledWith(7);
     expect(container.querySelector('#project-overview')).not.toBeNull();
     expect(container.querySelector('#project-area-plan')).not.toBeNull();
     expect(container.textContent).not.toContain('Source presence');
