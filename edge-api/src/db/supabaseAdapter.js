@@ -1561,6 +1561,114 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    projectPlanning: {
+      getProfile: (projectId) =>
+        first("project_planning_profiles", {
+          select:
+            "project_id,window_units_per_team_day,split_units_per_team_day,working_iso_weekdays,non_working_dates,mobilization_working_days,risk_buffer_percent,available_team_count,plan_start_date,required_completion_date,productivity_change_reason,version,updated_by_user_id,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+        }),
+      saveProfile: async ({ projectId, expectedVersion, row }) => {
+        try {
+          const { body } = await request("project_planning_profiles", {
+            method: Number(expectedVersion) === 0 ? "POST" : "PATCH",
+            params: Number(expectedVersion) === 0
+              ? {}
+              : {
+                  project_id: `eq.${Number(projectId)}`,
+                  version: `eq.${Number(expectedVersion)}`,
+                },
+            headers: { Prefer: "return=representation" },
+            body: row,
+          });
+          return Array.isArray(body) ? body[0] || null : body;
+        } catch (error) {
+          if (String(error?.code || "") === "23505") return null;
+          throw error;
+        }
+      },
+      getContext: async (projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const [project, latestImport, areas, sites] = await Promise.all([
+          first("projects", {
+            select:
+              "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          first("project_site_imports", {
+            select:
+              "id,project_id,status,source_revision,unique_school_count,window_unit_count,split_unit_count,variance_reason,committed_at",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.committed",
+            order: "source_revision.desc,committed_at.desc",
+          }),
+          all("project_areas", {
+            select:
+              "id,project_id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          fetchAll("project_sites", {
+            select:
+              "id,project_id,project_area_id,source_presence_status,source_revision,project_site_equipment_targets(equipment_type_code,planned_unit_count,source_import_id)",
+            project_id: `eq.${normalizedProjectId}`,
+            source_presence_status: "eq.present",
+            order: "id.asc",
+            limit: "5000",
+          }),
+        ]);
+        return {
+          project,
+          latestImport,
+          areas: areas.results,
+          sites,
+        };
+      },
+      createProposal: async (payload) => {
+        const { body } = await request("rpc/create_project_plan_proposal", {
+          method: "POST",
+          body: payload,
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      approve: async (payload) => {
+        const { body } = await request("rpc/approve_project_plan", {
+          method: "POST",
+          body: payload,
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      listVersions: async ({ projectId, limit, offset }) => {
+        const { body, headers } = await request("project_plan_versions", {
+          params: {
+            select:
+              "id,project_id,version_number,status,source_revision,source_import_id,profile_version,assumptions_json,plan_start_date,expected_completion_date,opportunity_completion_date,required_completion_date,risk_level,reason_codes,total_team_days,approval_reason,created_at,approved_at",
+            project_id: `eq.${Number(projectId)}`,
+            order: "version_number.desc,id.desc",
+            limit: String(Math.max(1, Math.min(50, Number(limit) || 20))),
+            offset: String(Math.max(0, Number(offset) || 0)),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listVersionItems: async (planVersionIds = []) => {
+        const ids = [...new Set(planVersionIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+        if (!ids.length) return { results: [] };
+        return all("project_area_plan_items", {
+          select:
+            "id,project_id,plan_version_id,project_area_id,window_team_days,split_team_days,buffered_team_days,recommended_team_count,approved_team_count,parallel_wave,proposed_start_date,proposed_completion_date,approved_start_date,approved_completion_date,slack_working_days,risk_level,reason_codes",
+          plan_version_id: `in.(${ids.join(",")})`,
+          order: "plan_version_id.desc,parallel_wave.asc,project_area_id.asc",
+          limit: "2000",
+        });
+      },
+    },
     projectImports: {
       getContext: async (projectId) => ({
         project: await first("projects", {
