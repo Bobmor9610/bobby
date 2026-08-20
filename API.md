@@ -152,6 +152,7 @@ Assignment candidate reads are bounded to 500 actionable orders using the effect
 Imports are size- and row-bounded. Background jobs may be retried, so clients should use returned job identifiers instead of assuming a single request completes the import.
 In Supabase environments, each processing request atomically claims one available chunk. Completion and failure must present the exact database claim token; job counters are incremented transactionally. A second Queue worker therefore receives a busy/no-progress result instead of processing the same active chunk.
 Preview persistence, job reads, chunk progress, and job creation use the named `imports` database boundary. Creating a job, all of its chunks, and consuming an optional preview token is one database transaction; clients cannot observe a partially created import job.
+When an incoming business reference matches an archived order, restoration is internal and atomic: the original order ID and stored payload are preserved, terminal timestamps are cleared for active work, and the archive row is removed only after insertion succeeds. Only `admin`, `operations_manager`, `customer_service`, and `excel_uploader` sessions may reach this flow. Regional technician managers and ordinary technicians receive `403`; there is no direct archive endpoint.
 
 ## Technicians
 

@@ -415,6 +415,11 @@ CREATE TABLE IF NOT EXISTS service_order_archives (
   extras_total REAL NOT NULL DEFAULT 0,
   service_items_json TEXT NOT NULL DEFAULT '[]',
   created_by_user_id INTEGER,
+  zamil_status TEXT NOT NULL DEFAULT '',
+  return_phase TEXT NOT NULL DEFAULT 'none',
+  return_started_at TEXT NOT NULL DEFAULT '',
+  return_deadline TEXT NOT NULL DEFAULT '',
+  return_source TEXT NOT NULL DEFAULT '',
   original_created_at TEXT,
   original_updated_at TEXT,
   archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -427,6 +432,10 @@ CREATE INDEX IF NOT EXISTS idx_service_order_archives_request_number
   ON service_order_archives(request_number);
 CREATE INDEX IF NOT EXISTS idx_service_order_archives_archived_at
   ON service_order_archives(archived_at);
+CREATE INDEX IF NOT EXISTS idx_service_order_archives_external_order_id
+  ON service_order_archives(external_order_id);
+CREATE INDEX IF NOT EXISTS idx_service_order_archives_external_work_order_id
+  ON service_order_archives(external_work_order_id);
 
 CREATE TABLE IF NOT EXISTS service_order_photos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

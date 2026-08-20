@@ -24,6 +24,43 @@ export function createD1DatabaseAdapter(env = {}) {
     SELECT o.*, t.name AS technician_name, t.user_id AS technician_user_id
     FROM service_orders o
     LEFT JOIN technicians t ON t.id = o.technician_id`;
+  const archiveOrderColumns = [
+    "customer_name", "request_number", "phone", "secondary_phone", "whatsapp_phone", "district", "city",
+    "address", "address_text", "landmark", "map_link", "ac_type", "service_category",
+    "standard_duration_minutes", "work_started_at", "completion_note", "delay_reason", "delay_note",
+    "work_type", "ac_count", "status", "priority", "delivery_type", "preferred_date", "preferred_time",
+    "scheduled_date", "scheduled_time", "coordination_note", "source", "notes", "customer_action",
+    "reschedule_reason", "cancellation_reason", "canceled_at", "completed_at", "approval_status", "proof_status",
+    "approved_at", "approved_by", "client_signature", "zamil_closure_status", "zamil_close_requested_at",
+    "zamil_otp_code", "zamil_otp_submitted_at", "zamil_closed_at", "suspension_reason", "suspension_note",
+    "suspended_at", "exception_status", "audit_log_json", "technician_id", "copper_meters", "base_included",
+    "extras_total", "service_items_json", "created_by_user_id", "provider_id", "import_source",
+    "external_order_id", "external_work_order_id", "zamil_status", "return_phase", "return_started_at",
+    "return_deadline", "return_source",
+  ];
+
+  const normalizeReferenceValues = (values = []) => Array.from(new Set(
+    (Array.isArray(values) ? values : [values])
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  )).slice(0, 500);
+
+  const listReferenceRows = (table, references = [], excludeOrderId = null) => {
+    const normalized = normalizeReferenceValues(references);
+    if (!normalized.length) return { results: [] };
+    const fields = ["request_number", "external_order_id", "external_work_order_id"];
+    const placeholders = normalized.map(() => "LOWER(TRIM(?))").join(", ");
+    const predicate = fields.map((field) => `LOWER(TRIM(${field})) IN (${placeholders})`).join(" OR ");
+    const exclude = table === "service_orders" && Number(excludeOrderId) > 0 ? " AND id != ?" : "";
+    const bindings = fields.flatMap(() => normalized);
+    if (exclude) bindings.push(Number(excludeOrderId));
+    return all(
+      `SELECT id, ${table === "service_order_archives" ? "original_order_id, " : ""}customer_name,
+              request_number, external_order_id, external_work_order_id, notes
+       FROM ${table} WHERE (${predicate})${exclude} ORDER BY id DESC LIMIT 1000`,
+      bindings
+    );
+  };
 
   const normalizeServiceOrderChanges = (values = {}) => Object.fromEntries(
     Object.entries(values).filter(([column, value]) => serviceOrderColumns.has(column) && value !== undefined)
@@ -485,6 +522,8 @@ export function createD1DatabaseAdapter(env = {}) {
       getById: (id) => first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]),
       updateById: updateServiceOrderRow,
       create: createServiceOrderRow,
+      listReferenceRows: ({ references = [], excludeOrderId = null } = {}) =>
+        listReferenceRows("service_orders", references, excludeOrderId),
       listByIds: (ids = []) => {
         const normalized = ids.map(Number).filter((id) => Number.isInteger(id) && id > 0);
         if (!normalized.length) return { results: [] };
@@ -597,6 +636,58 @@ export function createD1DatabaseAdapter(env = {}) {
         [Number(photoId)]
       ),
     },
+    orderArchives: {
+      getById: (archiveId) => first(
+        "SELECT * FROM service_order_archives WHERE id = ?",
+        [Number(archiveId || 0)]
+      ),
+      listReferenceRows: async ({ references = [] } = {}) => {
+        try {
+          return await listReferenceRows("service_order_archives", references);
+        } catch (error) {
+          if (!/external_order_id|external_work_order_id|no such column/i.test(String(error?.message || error || ""))) {
+            throw error;
+          }
+          const normalized = normalizeReferenceValues(references);
+          if (!normalized.length) return { results: [] };
+          const placeholders = normalized.map(() => "LOWER(TRIM(?))").join(", ");
+          const notePredicates = normalized.map(() => "LOWER(notes) LIKE LOWER(?)").join(" OR ");
+          return all(
+            `SELECT id, original_order_id, customer_name, request_number, notes
+             FROM service_order_archives
+             WHERE LOWER(TRIM(request_number)) IN (${placeholders}) OR ${notePredicates}
+             ORDER BY id DESC LIMIT 1000`,
+            [...normalized, ...normalized.map((value) => `%${value}%`)]
+          );
+        }
+      },
+      restoreById: async (archiveId) => {
+        const normalizedArchiveId = Number(archiveId || 0);
+        if (!Number.isInteger(normalizedArchiveId) || normalizedArchiveId <= 0) {
+          return { outcome: "not_found" };
+        }
+        const archived = await first(
+          "SELECT id, original_order_id FROM service_order_archives WHERE id = ?",
+          [normalizedArchiveId]
+        );
+        const originalOrderId = Number(archived?.original_order_id || 0);
+        if (!originalOrderId) return { outcome: "not_found" };
+        const selectColumns = archiveOrderColumns.map((column) => {
+          if (column === "status") return "'pending'";
+          if (column === "canceled_at" || column === "completed_at") return "NULL";
+          return column;
+        });
+        await db.batch([
+          db.prepare(
+            `INSERT INTO service_orders (id, ${archiveOrderColumns.join(", ")}, created_at, updated_at)
+             SELECT original_order_id, ${selectColumns.join(", ")}, original_created_at, CURRENT_TIMESTAMP
+             FROM service_order_archives WHERE id = ?`
+          ).bind(normalizedArchiveId),
+          db.prepare("DELETE FROM service_order_archives WHERE id = ?").bind(normalizedArchiveId),
+        ]);
+        return { outcome: "restored", order_id: originalOrderId };
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first(
@@ -630,6 +721,34 @@ export function createD1DatabaseAdapter(env = {}) {
           .run(),
     },
     operations: {
+      replaceOrdersForDate: async ({ date, retainedRequestNumbers = [] } = {}) => {
+        const normalizedDate = String(date || "").slice(0, 10);
+        const retained = new Set(normalizeReferenceValues(retainedRequestNumbers));
+        const { results = [] } = await all(
+          `SELECT id, request_number FROM service_orders
+           WHERE COALESCE(NULLIF(scheduled_date, ''), NULLIF(preferred_date, ''), DATE(created_at)) = ?`,
+          [normalizedDate]
+        );
+        const staleIds = results
+          .filter((row) => !retained.has(String(row.request_number || "").trim()))
+          .map((row) => Number(row.id))
+          .filter((id) => Number.isInteger(id) && id > 0);
+        for (let offset = 0; offset < staleIds.length; offset += 100) {
+          const ids = staleIds.slice(offset, offset + 100);
+          const placeholders = ids.map(() => "?").join(", ");
+          await db.batch([
+            db.prepare(`DELETE FROM service_order_photos WHERE order_id IN (${placeholders})`).bind(...ids),
+            db.prepare(`DELETE FROM notifications WHERE related_order_id IN (${placeholders})`).bind(...ids),
+            db.prepare(`DELETE FROM service_order_archives WHERE original_order_id IN (${placeholders})`).bind(...ids),
+            db.prepare(`DELETE FROM service_orders WHERE id IN (${placeholders})`).bind(...ids),
+          ]);
+        }
+        return {
+          date: normalizedDate,
+          retained_count: retained.size,
+          removed_count: staleIds.length,
+        };
+      },
       listAssignmentCandidateRows: ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
         const normalizedState = String(assignmentState || "unassigned");
         const assignmentClause = normalizedState === "assigned"

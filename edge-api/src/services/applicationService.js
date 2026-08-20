@@ -21,6 +21,10 @@ import { createServiceOrdersService } from "./ordersService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
+import {
+  ORDER_ARCHIVE_MANAGEMENT_ROLES,
+  canManageOrderArchive,
+} from "./archiveAccessPolicy.js";
 import { createZamilTechnicianService, requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { getDatabase } from "../db/index.js";
 import {
@@ -1017,14 +1021,6 @@ async function supabaseRestRequest(env, table, options = {}) {
 function shouldUseSupabaseRest(env = {}) {
   const provider = String(env.DB_PROVIDER || "").trim().toLowerCase();
   return provider === "supabase" || provider === "postgres";
-}
-
-function serviceOrderTaskDateSql(env = {}, alias = "") {
-  const prefix = alias ? `${alias}.` : "";
-  if (shouldUseSupabaseRest(env)) {
-    return `COALESCE(${prefix}scheduled_date, ${prefix}preferred_date, (${prefix}created_at)::date)`;
-  }
-  return `COALESCE(NULLIF(${prefix}scheduled_date, ''), NULLIF(${prefix}preferred_date, ''), DATE(${prefix}created_at))`;
 }
 
 async function loginWithSupabaseAuth(
@@ -5987,7 +5983,10 @@ async function createServiceOrder(request, env) {
     }
   }
 
-  const registry = await readServiceOrderReferenceRegistry(env, null, { includeArchived: true });
+  const registry = await readServiceOrderReferenceRegistry(env, null, {
+    includeArchived: true,
+    sources: [normalized],
+  });
   const conflict = findDuplicateOrderReference(registry, normalized);
   if (conflict) {
     return json({ message: buildDuplicateOrderMessage(conflict) }, 409, request, env);
@@ -6814,8 +6813,8 @@ async function notifyImportSummary(env, report = {}, actor = {}) {
 }
 
 async function importServiceOrders(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!actor) {
+  const actor = await requireRoles(request, env, ORDER_ARCHIVE_MANAGEMENT_ROLES);
+  if (!actor || !canManageOrderArchive(actor)) {
     return json({ message: "Internal Excel import access required" }, 403, request, env);
   }
 
@@ -6871,31 +6870,15 @@ async function replaceServiceOrdersForDate(request, env) {
       .map((value) => String(value || "").trim())
       .filter(Boolean)
   );
-  const taskDateSql = serviceOrderTaskDateSql(env);
-  const { results } = await env.DB.prepare(
-    `SELECT id, request_number
-     FROM service_orders
-     WHERE ${taskDateSql} = ?`
-  )
-    .bind(date)
-    .all();
-  const staleIds = (results || [])
-    .filter((order) => !retainedRequestNumbers.has(String(order.request_number || "").trim()))
-    .map((order) => Number(order.id))
-    .filter((id) => Number.isInteger(id) && id > 0);
-
-  for (let index = 0; index < staleIds.length; index += 100) {
-    const ids = staleIds.slice(index, index + 100);
-    const placeholders = ids.map(() => "?").join(", ");
-    await env.DB.batch([
-      env.DB.prepare(`DELETE FROM service_order_photos WHERE order_id IN (${placeholders})`).bind(...ids),
-      env.DB.prepare(`DELETE FROM notifications WHERE related_order_id IN (${placeholders})`).bind(...ids),
-      env.DB.prepare(`DELETE FROM service_order_archives WHERE original_order_id IN (${placeholders})`).bind(...ids),
-      env.DB.prepare(`DELETE FROM service_orders WHERE id IN (${placeholders})`).bind(...ids),
-    ]);
-  }
-
-  return json({ date, retainedCount: retainedRequestNumbers.size, removedCount: staleIds.length }, 200, request, env);
+  const result = await getDatabase(env).operations.replaceOrdersForDate({
+    date,
+    retainedRequestNumbers: [...retainedRequestNumbers],
+  });
+  return json({
+    date,
+    retainedCount: Number(result?.retained_count ?? result?.retainedCount ?? retainedRequestNumbers.size),
+    removedCount: Number(result?.removed_count ?? result?.removedCount ?? 0),
+  }, 200, request, env);
 }
 
 async function autoAssignServiceOrders(request, env, runtime = {}) {
@@ -8042,8 +8025,8 @@ async function sendWhatsAppMessageByReference(request, env) {
 }
 
 async function createImportJob(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!actor) {
+  const actor = await requireRoles(request, env, ORDER_ARCHIVE_MANAGEMENT_ROLES);
+  if (!actor || !canManageOrderArchive(actor)) {
     return json({ message: "Internal Excel import access required" }, 403, request, env);
   }
 
@@ -8113,8 +8096,8 @@ async function createImportJob(request, env) {
 }
 
 async function getImportJob(request, jobId, env) {
-  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!actor) {
+  const actor = await requireRoles(request, env, ORDER_ARCHIVE_MANAGEMENT_ROLES);
+  if (!actor || !canManageOrderArchive(actor)) {
     return json({ message: "Admin, customer service, operations manager, or Excel uploader access required" }, 403, request, env);
   }
 
@@ -8127,8 +8110,8 @@ async function getImportJob(request, jobId, env) {
 }
 
 async function processImportJob(request, jobId, env) {
-  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!actor) {
+  const actor = await requireRoles(request, env, ORDER_ARCHIVE_MANAGEMENT_ROLES);
+  if (!actor || !canManageOrderArchive(actor)) {
     return json({ message: "Admin, customer service, operations manager, or Excel uploader access required" }, 403, request, env);
   }
 
@@ -8228,8 +8211,8 @@ async function tryLogExcelImportAudit(env, request, entry) {
 }
 
 async function previewExcelUpload(request, env) {
-  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!actor) {
+  const actor = await requireRoles(request, env, ORDER_ARCHIVE_MANAGEMENT_ROLES);
+  if (!actor || !canManageOrderArchive(actor)) {
     return json({ message: "Internal Excel upload access required" }, 403, request, env);
   }
 
@@ -8471,28 +8454,9 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
 }
 
 async function readArchivedServiceOrderRowById(env, archiveId) {
-  try {
-    return await env.DB.prepare(
-      `SELECT
-        id, original_order_id, customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address,
-        address_text, landmark, map_link, ac_type, service_category, standard_duration_minutes, work_started_at, completion_note,
-        delay_reason, delay_note, work_type, ac_count, status, priority, delivery_type, preferred_date, preferred_time,
-        scheduled_date, scheduled_time, coordination_note, source, notes, customer_action, reschedule_reason, cancellation_reason,
-        canceled_at, completed_at, approval_status, proof_status, approved_at, approved_by, client_signature,
-        zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at, zamil_closed_at, suspension_reason,
-        suspension_note, suspended_at, exception_status, audit_log_json, technician_id, copper_meters, base_included, extras_total,
-        service_items_json, created_by_user_id, original_created_at, original_updated_at, archived_at, archive_reason
-       FROM service_order_archives
-       WHERE id = ?`
-    )
-      .bind(Number(archiveId))
-      .first();
-  } catch (error) {
-    if (isMissingArchiveTableError(error)) {
-      return null;
-    }
-    throw error;
-  }
+  const normalizedArchiveId = Number(archiveId);
+  if (!Number.isInteger(normalizedArchiveId) || normalizedArchiveId <= 0) return null;
+  return getDatabase(env).orderArchives.getById(normalizedArchiveId);
 }
 
 async function restoreArchivedServiceOrder(env, archiveId) {
@@ -8501,53 +8465,9 @@ async function restoreArchivedServiceOrder(env, archiveId) {
     return null;
   }
 
-  let restored;
-  try {
-    restored = await env.DB.prepare(
-      `INSERT INTO service_orders (
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text, landmark, map_link,
-        ac_type, service_category, standard_duration_minutes, work_started_at, completion_note, delay_reason, delay_note, work_type,
-        ac_count, status, priority, delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note,
-        source, notes, customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status,
-        approved_at, approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
-        zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, created_by_user_id, created_at, updated_at
-      )
-      SELECT
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text, landmark, map_link,
-        ac_type, service_category, standard_duration_minutes, work_started_at, completion_note, delay_reason, delay_note, work_type,
-        ac_count, status, priority, delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note,
-        source, notes, customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status,
-        approved_at, approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
-        zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, created_by_user_id, original_created_at, CURRENT_TIMESTAMP
-      FROM service_order_archives
-      WHERE id = ?`
-    )
-      .bind(normalizedArchiveId)
-      .run();
-  } catch (error) {
-    if (isMissingArchiveTableError(error)) {
-      return null;
-    }
-    throw error;
-  }
-
-  const restoredOrderId = Number(restored?.meta?.last_row_id || 0);
-  if (!restoredOrderId) {
-    return null;
-  }
-
-  try {
-    await env.DB.prepare("DELETE FROM service_order_archives WHERE id = ?").bind(normalizedArchiveId).run();
-  } catch (error) {
-    if (!isMissingArchiveTableError(error)) {
-      throw error;
-    }
-  }
-  return {
-    orderId: restoredOrderId,
-  };
+  const restored = await getDatabase(env).orderArchives.restoreById(normalizedArchiveId);
+  const restoredOrderId = Number(restored?.order_id || restored?.orderId || 0);
+  return restored?.outcome === "restored" && restoredOrderId ? { orderId: restoredOrderId } : null;
 }
 
 function getRiyadhTodayString() {
@@ -8936,11 +8856,11 @@ async function syncArchivedServiceOrderFromIncomingData(env, archiveId, normaliz
     return null;
   }
 
-  await env.DB.prepare(
-    "UPDATE service_orders SET status = 'pending', completed_at = NULL, canceled_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-  )
-    .bind(Number(restored.orderId))
-    .run();
+  await getDatabase(env).serviceOrders.updateById(Number(restored.orderId), {
+    status: "pending",
+    completed_at: null,
+    canceled_at: null,
+  });
 
   const syncResult = await syncExistingServiceOrderFromIncomingData(env, restored.orderId, normalized, actor, options);
   return {
@@ -9792,7 +9712,9 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "Request number, customer name, phone, and map link are required" }, 400, request, env);
   }
 
-  const referenceRegistry = await readServiceOrderReferenceRegistry(env, orderId);
+  const referenceRegistry = await readServiceOrderReferenceRegistry(env, orderId, {
+    sources: [{ requestNumber, soId: soId || requestNumber, woId, notes: nextNotes }],
+  });
   const duplicateReference = findDuplicateOrderReference(referenceRegistry, {
     requestNumber,
     soId: soId || requestNumber,
@@ -10958,27 +10880,14 @@ async function readServiceOrderReferenceRegistry(env, excludeOrderId = null, opt
           .filter(Boolean);
       }))]
     : [];
-  const scopeClause = scopedReferences.length
-    ? `(${["request_number", "external_order_id", "external_work_order_id"]
-        .map((column) => `LOWER(TRIM(${column})) IN (${scopedReferences.map(() => "LOWER(TRIM(?))").join(", ")})`)
-        .join(" OR ")})`
-    : "";
-  const filters = [];
-  const bindings = [];
-  if (excludeOrderId !== null) {
-    filters.push("id != ?");
-    bindings.push(Number(excludeOrderId));
+  if (!scopedReferences.length) {
+    return { requestNumbers: new Map(), soIds: new Map(), woIds: new Map() };
   }
-  if (scopeClause) {
-    filters.push(scopeClause);
-    bindings.push(...scopedReferences, ...scopedReferences, ...scopedReferences);
-  }
-  let statement = env.DB.prepare(
-    `SELECT id, customer_name, request_number, external_order_id, external_work_order_id, notes
-     FROM service_orders${filters.length ? ` WHERE ${filters.join(" AND ")}` : ""}`
-  );
-  if (bindings.length) statement = statement.bind(...bindings);
-  const { results } = await statement.all();
+  const database = getDatabase(env);
+  const { results } = await database.serviceOrders.listReferenceRows({
+    references: scopedReferences,
+    excludeOrderId,
+  });
   const registry = {
     requestNumbers: new Map(),
     soIds: new Map(),
@@ -10994,32 +10903,7 @@ async function readServiceOrderReferenceRegistry(env, excludeOrderId = null, opt
   }
 
   if (includeArchived) {
-    let archivedRows = { results: [] };
-    try {
-      let archivedStatement = env.DB.prepare(
-        `SELECT id, original_order_id, customer_name, request_number, external_order_id, external_work_order_id, notes
-         FROM service_order_archives${scopeClause ? ` WHERE ${scopeClause}` : ""} ORDER BY id DESC`
-      );
-      if (scopeClause) archivedStatement = archivedStatement.bind(...scopedReferences, ...scopedReferences, ...scopedReferences);
-      archivedRows = await archivedStatement.all();
-    } catch (error) {
-      if (isMissingArchiveReferenceColumnError(error)) {
-        let fallbackArchivedStatement = env.DB.prepare(
-          `SELECT id, original_order_id, customer_name, request_number, notes
-           FROM service_order_archives ORDER BY id DESC`
-        );
-        archivedRows = await fallbackArchivedStatement.all();
-        if (scopedReferences.length) {
-          const scopedKeys = new Set(scopedReferences.map((value) => normalizeOrderReferenceKey(value)));
-          archivedRows.results = (archivedRows.results || []).filter((row) => {
-            const refs = readServiceOrderReferenceIds(row);
-            return [refs.requestNumber, refs.soId, refs.woId].some((value) => scopedKeys.has(normalizeOrderReferenceKey(value)));
-          });
-        }
-      } else if (!isMissingArchiveTableError(error)) {
-        throw error;
-      }
-    }
+    const archivedRows = await database.orderArchives.listReferenceRows({ references: scopedReferences });
 
     for (const row of archivedRows.results || []) {
       registerOrderReferenceIds(registry, row, {
@@ -11032,27 +10916,6 @@ async function readServiceOrderReferenceRegistry(env, excludeOrderId = null, opt
     }
   }
   return registry;
-}
-
-function isMissingArchiveTableError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  return message.includes("service_order_archives") && (
-    message.includes("no such table") ||
-    message.includes("does not exist") ||
-    message.includes("unknown table")
-  );
-}
-
-function isMissingArchiveReferenceColumnError(error) {
-  const message = String(error?.message || error || "").toLowerCase();
-  return (
-    message.includes("external_order_id") ||
-    message.includes("external_work_order_id")
-  ) && (
-    message.includes("does not exist") ||
-    message.includes("no such column") ||
-    message.includes("unknown column")
-  );
 }
 
 function registerOrderReferenceIds(registry, source = {}, entry = {}) {

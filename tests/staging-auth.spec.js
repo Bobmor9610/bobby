@@ -356,6 +356,15 @@ test.describe('Staging authenticated journey', () => {
       );
       expect(regionalMemberLogin.status()).toBe(200);
       const regionalMemberSession = await regionalMemberLogin.json();
+      for (const session of [regionalManagerSession, regionalMemberSession]) {
+        const archiveImportDenied = await bearerApi(
+          request,
+          '/api/operations/orders/import-jobs',
+          session.access_token,
+          { method: 'POST', data: { orders: [] } },
+        );
+        expect(archiveImportDenied.status, JSON.stringify(archiveImportDenied.body)).toBe(403);
+      }
       const memberDelegationDenied = await bearerApi(
         request,
         `/api/operations/orders/${conversationOrderId}`,

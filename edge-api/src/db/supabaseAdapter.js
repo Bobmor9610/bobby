@@ -77,6 +77,10 @@ const SERVICE_ORDER_WRITE_COLUMNS = new Set([
 
 const TECHNICIAN_COLUMNS =
   "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role";
+const ORDER_REFERENCE_COLUMNS =
+  "id,customer_name,request_number,external_order_id,external_work_order_id,notes";
+const ARCHIVE_REFERENCE_COLUMNS =
+  "id,original_order_id,customer_name,request_number,external_order_id,external_work_order_id,notes";
 
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
@@ -1415,6 +1419,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       getById: getServiceOrderRowById,
       updateById: updateServiceOrderRowById,
       create: createServiceOrderRow,
+      listReferenceRows: ({ references = [], excludeOrderId = null } = {}) => {
+        const normalized = normalizeReferenceValues(references);
+        if (!normalized.length) return { results: [] };
+        const values = normalized.map(formatPostgrestInValue).join(",");
+        return all("service_orders", {
+          select: ORDER_REFERENCE_COLUMNS,
+          or: `(request_number.in.(${values}),external_order_id.in.(${values}),external_work_order_id.in.(${values}))`,
+          ...(Number(excludeOrderId) > 0 ? { id: `neq.${Number(excludeOrderId)}` } : {}),
+          order: "id.desc",
+          limit: "1000",
+        });
+      },
       listByIds: async (ids = []) => {
         const normalized = normalizeIds(ids);
         if (!normalized.length) return { results: [] };
@@ -1753,6 +1769,30 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         };
       },
     },
+    orderArchives: {
+      getById: (archiveId) => first("service_order_archives", {
+        select: "*",
+        id: `eq.${Number(archiveId || 0)}`,
+      }),
+      listReferenceRows: ({ references = [] } = {}) => {
+        const normalized = normalizeReferenceValues(references);
+        if (!normalized.length) return { results: [] };
+        const values = normalized.map(formatPostgrestInValue).join(",");
+        return all("service_order_archives", {
+          select: ARCHIVE_REFERENCE_COLUMNS,
+          or: `(request_number.in.(${values}),external_order_id.in.(${values}),external_work_order_id.in.(${values}))`,
+          order: "id.desc",
+          limit: "1000",
+        });
+      },
+      restoreById: async (archiveId) => {
+        const { body } = await request("rpc/restore_archived_service_order", {
+          method: "POST",
+          body: { p_archive_id: Number(archiveId || 0) },
+        });
+        return body || { outcome: "not_found" };
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {
@@ -1785,6 +1825,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     operations: {
+      replaceOrdersForDate: async ({ date, retainedRequestNumbers = [] } = {}) => {
+        const normalized = normalizeReferenceValues(retainedRequestNumbers);
+        const { body } = await request("rpc/replace_service_orders_for_date", {
+          method: "POST",
+          body: {
+            p_date: String(date || "").slice(0, 10),
+            p_retained_request_numbers: normalized,
+          },
+        });
+        return body || { retained_count: normalized.length, removed_count: 0 };
+      },
       listAssignmentCandidateRows: async ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
         const { body } = await request("rpc/list_assignment_candidate_orders", {
           method: "POST",
@@ -2745,6 +2796,14 @@ function getSupabaseCityFilterValues(value) {
 
 function formatPostgrestInValue(value) {
   return `"${String(value || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+function normalizeReferenceValues(values = []) {
+  return Array.from(new Set(
+    (Array.isArray(values) ? values : [values])
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  )).slice(0, 500);
 }
 
 function sortServiceOrders(rows = [], sort = {}) {
