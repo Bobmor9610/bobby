@@ -70,6 +70,7 @@ describe('ProjectCommandCenter', () => {
   it('leads with the approved deadline risk and pending decisions', async () => {
     const { container, root } = await renderCommandCenter();
 
+    expect(container.querySelector('h2').textContent).toBe('Project command center');
     expect(container.textContent).toContain('Approved plan is late');
     expect(container.textContent).toContain('5 Oct 2026');
     expect(container.textContent).toContain('30 Sept 2026');

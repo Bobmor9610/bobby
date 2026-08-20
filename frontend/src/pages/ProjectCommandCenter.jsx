@@ -172,7 +172,7 @@ export default function ProjectCommandCenter({ projectId, lang = 'en' }) {
   return (
     <section className="project-command-center" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <header className="project-panel project-command-header">
-        <div><p>{ui.title}</p><h2>{displayPlan ? (isLate ? ui.late : data.approvedPlan ? ui.onTrack : ui.proposalRisk) : ui.noPlan}</h2><span>{displayPlan ? ui.subtitle : ui.noPlanHint}</span></div>
+        <div><h2>{ui.title}</h2><h3>{displayPlan ? (isLate ? ui.late : data.approvedPlan ? ui.onTrack : ui.proposalRisk) : ui.noPlan}</h3><span>{displayPlan ? ui.subtitle : ui.noPlanHint}</span></div>
         <div className={`project-command-risk project-command-risk-${displayPlan?.riskLevel || (critical ? 'blocked' : 'amber')}`}>
           {critical || isLate ? <FiAlertTriangle /> : <FiCheckCircle />}
           <strong>{riskLabel(displayPlan?.riskLevel || (critical ? 'blocked' : 'amber'), lang)}</strong>
