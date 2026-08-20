@@ -1,22 +1,69 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
 
-export const STAGING_PROJECT_REF = 'dfxmvsydcjabmlkzmsru';
-export const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
+export const STAGING_SUPABASE_REF = 'dfxmvsydcjabmlkzmsru';
+export const STAGING_PROJECT_REF = STAGING_SUPABASE_REF;
+export const STAGING_SUPABASE_URL = `https://${STAGING_SUPABASE_REF}.supabase.co`;
+export const STAGING_PROJECT_CODE_PREFIX = 'E2E-SCHOOL-IMPORT-';
+export const STAGING_PROJECT_CODE = 'E2E-SCHOOL-IMPORT-STAGING';
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
 export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.kumeelalnahab.com';
 export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
 
+const stagingSchoolImportProject = Object.freeze({
+  project: {
+    projectCode: STAGING_PROJECT_CODE,
+    name: '[E2E] School Import Registry',
+    description: 'Isolated Staging project for the school registry import E2E.',
+    status: 'planned',
+    transportMethodology: 'E2E only',
+    installationStartDate: '',
+    targetCompletionDate: '',
+  },
+  areas: [{
+    code: 'E2E-RYD',
+    name: 'E2E Riyadh',
+    status: 'planned',
+    plannedStartDate: '',
+    targetCompletionDate: '',
+    allocatedTeamCount: 1,
+    parallelGroupCode: 'E2E-WAVE-1',
+    sortOrder: 1,
+    targets: [
+      {
+        equipmentTypeCode: 'window',
+        equipmentTypeName: 'Window',
+        unitCount: 2,
+        siteAllocationCount: 2,
+      },
+      {
+        equipmentTypeCode: 'split',
+        equipmentTypeName: 'Split',
+        unitCount: 1,
+        siteAllocationCount: 1,
+      },
+    ],
+  }],
+});
+
+export function resolveStagingE2EEnvFiles(
+  env = process.env,
+  root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+) {
+  const explicitEnvFile = String(env.E2E_ENV_FILE || '').trim();
+  if (explicitEnvFile) return [path.resolve(explicitEnvFile)];
+  return ['.env.e2e', '.env.e2e.seed'].map((filename) => path.join(root, filename));
+}
+
 function loadLocalEnvFiles() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  for (const filename of ['.env.e2e', '.env.e2e.seed']) {
-    const target = path.join(root, filename);
+  for (const target of resolveStagingE2EEnvFiles()) {
     if (fs.existsSync(target)) process.loadEnvFile(target);
   }
 }
@@ -27,6 +74,14 @@ export function assertStagingTarget(urlValue) {
     throw new Error(`Seed safety gate rejected ${target.origin}. Expected ${STAGING_SUPABASE_URL}.`);
   }
   return target.origin;
+}
+
+export function assertStagingSchoolImportProjectCode(value) {
+  const projectCode = String(value || '').trim();
+  if (!projectCode.startsWith(STAGING_PROJECT_CODE_PREFIX)) {
+    throw new Error(`Cleanup requires the isolated school-import prefix ${STAGING_PROJECT_CODE_PREFIX}.`);
+  }
+  return projectCode;
 }
 
 function normalizeEmail(value) {
@@ -126,6 +181,14 @@ function validateSecretKey(key) {
     }
   }
   return value;
+}
+
+export function createStagingServiceClient(env = process.env) {
+  const url = assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
+  const secretKey = validateSecretKey(env.SUPABASE_STAGING_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY);
+  return createClient(url, secretKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
 }
 
 function failOn(error, operation) {
@@ -249,22 +312,201 @@ async function cleanupLifecycleAccounts(client) {
   }
 }
 
-export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
-  const url = assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
-  const accounts = buildSeedAccounts(env);
-  if (dryRun) {
-    return { ok: true, dryRun: true, projectRef: STAGING_PROJECT_REF, accounts: accounts.map(({ key, role }) => ({ key, role })) };
+function quoteSqlLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function assertLinkedStagingProjectRef() {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const linkedRefPath = path.join(root, 'supabase', '.temp', 'project-ref');
+  const linkedRef = fs.existsSync(linkedRefPath) ? fs.readFileSync(linkedRefPath, 'utf8').trim() : '';
+  if (linkedRef !== STAGING_SUPABASE_REF) {
+    throw new Error('Audit cleanup requires the exact linked Staging project ref.');
+  }
+}
+
+function exactProjectAuditQuery(client, project) {
+  const targetId = String(project.id);
+  const targetLabel = String(project.name || targetId);
+  return client
+    .from('audit_logs')
+    .select('id')
+    .eq('event_type', 'project_school_import')
+    .eq('target_type', 'project')
+    .eq('target_id', targetId)
+    .eq('target_label', targetLabel)
+    .eq('action', 'project_school_import_committed');
+}
+
+async function deleteVerifiedStagingProjectGraph(client, project) {
+  assertStagingTarget(client?.supabaseUrl);
+  assertStagingSchoolImportProjectCode(project?.project_code);
+  const projectId = Number(project?.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    throw new Error('Audit cleanup requires a valid isolated project id.');
   }
 
-  const secretKey = validateSecretKey(env.SUPABASE_STAGING_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY);
-  const client = createClient(url, secretKey, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  const { data: auditRows, error: auditError } = await exactProjectAuditQuery(client, project);
+  failOn(auditError, `list exact audit rows for isolated school-import project ${projectId}`);
+  const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
+  assertLinkedStagingProjectRef();
+  const targetId = String(projectId);
+  const targetLabel = String(project.name || targetId);
+  const projectCode = assertStagingSchoolImportProjectCode(project.project_code);
+  const sql = `begin;
+  do $e2e_cleanup$
+  declare
+    v_project_code text;
+    v_project_name text;
+    v_removed_audit_count integer;
+  begin
+    select project_code, name
+      into v_project_code, v_project_name
+    from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+    for update;
+
+    if not found
+      or v_project_code <> ${quoteSqlLiteral(projectCode)}
+      or v_project_code not like 'E2E-SCHOOL-IMPORT-%'
+      or v_project_name <> ${quoteSqlLiteral(targetLabel)} then
+      raise exception using errcode = '22023', message = 'E2E_PROJECT_PREFIX_PROOF_FAILED';
+    end if;
+
+    delete from public.audit_logs
+    where event_type = 'project_school_import'
+      and target_type = 'project'
+      and target_id = ${quoteSqlLiteral(targetId)}
+      and target_label = ${quoteSqlLiteral(targetLabel)}
+      and action = 'project_school_import_committed';
+    get diagnostics v_removed_audit_count = row_count;
+    if v_removed_audit_count <> ${expectedCount} then
+      raise exception using errcode = '40001', message = 'E2E_AUDIT_COUNT_CHANGED';
+    end if;
+
+    delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+      and project_code = ${quoteSqlLiteral(projectCode)};
+    if not found then
+      raise exception using errcode = '40001', message = 'E2E_PROJECT_DELETE_CHANGED';
+    end if;
+  end
+  $e2e_cleanup$;
+  commit;`;
+  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const result = spawnSync(
+    executable,
+    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
+    {
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+      encoding: 'utf8',
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(`Atomic Staging project cleanup failed with exit ${result.status ?? 'unknown'}.`);
+  }
+
+  const { data: remainingAuditRows, error: remainingAuditError } = await exactProjectAuditQuery(client, project);
+  failOn(remainingAuditError, `verify audit cleanup for isolated school-import project ${projectId}`);
+  if (Array.isArray(remainingAuditRows) && remainingAuditRows.length) {
+    throw new Error(`Audit rows remain for isolated school-import project ${projectId}.`);
+  }
+  const { data: remainingProjects, error: remainingProjectError } = await client
+    .from('projects')
+    .select('id')
+    .eq('id', projectId)
+    .eq('project_code', projectCode);
+  failOn(remainingProjectError, `verify project cleanup for isolated school-import project ${projectId}`);
+  if (Array.isArray(remainingProjects) && remainingProjects.length) {
+    throw new Error(`Project graph remains for isolated school-import project ${projectId}.`);
+  }
+  return { removedAuditLogCount: expectedCount };
+}
+
+export async function cleanupStagingSchoolImportProjects(
+  client,
+  { deleteProjectGraph = deleteVerifiedStagingProjectGraph } = {},
+) {
+  assertStagingTarget(client?.supabaseUrl);
+  const { data: projects, error } = await client
+    .from('projects')
+    .select('id,project_code,name')
+    .like('project_code', `${STAGING_PROJECT_CODE_PREFIX}%`);
+  failOn(error, 'list isolated school-import E2E projects');
+
+  const removedProjectIds = [];
+  let removedAuditLogCount = 0;
+  for (const project of Array.isArray(projects) ? projects : []) {
+    const projectCode = assertStagingSchoolImportProjectCode(project.project_code);
+    const projectId = Number(project.id);
+    if (!Number.isInteger(projectId) || projectId <= 0) {
+      throw new Error(`Invalid isolated school-import project id for ${projectCode}.`);
+    }
+    const auditResult = await deleteProjectGraph(client, project);
+    removedAuditLogCount += Number(auditResult?.removedAuditLogCount || 0);
+    removedProjectIds.push(projectId);
+  }
+  return { removedProjectIds, removedAuditLogCount };
+}
+
+async function seedStagingSchoolImportProject(client, createdByUserId) {
+  await cleanupStagingSchoolImportProjects(client);
+  const { data, error } = await client.rpc('create_project_workspace', {
+    p_project: stagingSchoolImportProject.project,
+    p_areas: stagingSchoolImportProject.areas,
+    p_created_by_user_id: Number(createdByUserId),
   });
+  failOn(error, 'create isolated school-import E2E project');
+  const projectId = Number(data?.project_id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    throw new Error('Project workspace RPC did not return the isolated school-import project id.');
+  }
+  return {
+    projectId,
+    projectCode: STAGING_PROJECT_CODE,
+    areaCode: stagingSchoolImportProject.areas[0].code,
+    windowUnitCount: stagingSchoolImportProject.areas[0].targets[0].unitCount,
+    splitUnitCount: stagingSchoolImportProject.areas[0].targets[1].unitCount,
+  };
+}
+
+function stagingSchoolImportProjectSummary() {
+  return {
+    projectCode: STAGING_PROJECT_CODE,
+    areaCode: stagingSchoolImportProject.areas[0].code,
+    windowUnitCount: stagingSchoolImportProject.areas[0].targets[0].unitCount,
+    splitUnitCount: stagingSchoolImportProject.areas[0].targets[1].unitCount,
+  };
+}
+
+export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
+  assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
+  const accounts = buildSeedAccounts(env);
+  if (dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      projectRef: STAGING_SUPABASE_REF,
+      accounts: accounts.map(({ key, role }) => ({ key, role })),
+      project: stagingSchoolImportProjectSummary(),
+    };
+  }
+
+  const client = createStagingServiceClient(env);
 
   await cleanupLifecycleAccounts(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
-  return { ok: true, dryRun: false, projectRef: STAGING_PROJECT_REF, accounts: seeded };
+  const adminAccount = seeded.find((account) => account.key === 'admin');
+  const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
+  return { ok: true, dryRun: false, projectRef: STAGING_SUPABASE_REF, accounts: seeded, project };
 }
 
 async function main() {

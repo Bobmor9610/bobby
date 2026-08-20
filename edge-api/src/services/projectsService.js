@@ -1,0 +1,323 @@
+const PROJECT_ACCESS_ROLES = Object.freeze(["admin", "operations_manager"]);
+
+export function createProjectsService(deps = {}) {
+  const { getDatabase, json, readJson, requireRoles } = deps;
+
+  async function createProjectWorkspace(request, env) {
+    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    if (!actor) {
+      return json({ message: "Project workspace access required" }, 403, request, env);
+    }
+
+    const normalized = normalizeProjectWorkspaceInput(await readJson(request));
+    if (normalized.errors.length) {
+      return json(
+        { message: "Project plan validation failed", errors: normalized.errors },
+        400,
+        request,
+        env
+      );
+    }
+
+    try {
+      const result = await getProjectStore(env).createWorkspace({
+        ...normalized.value,
+        createdByUserId: Number(actor.sub || actor.id || 0) || null,
+      });
+      const projectId = Number(result?.project_id || result?.projectId || 0);
+      if (!projectId) throw new Error("Project creation did not return an identifier");
+      return json({ projectId }, 201, request, env);
+    } catch (error) {
+      if (String(error?.code || "") === "23505" || /duplicate key|already exists/i.test(String(error?.message || ""))) {
+        return json({ message: "Project code already exists" }, 409, request, env);
+      }
+      throw error;
+    }
+  }
+
+  async function listProjects(request, env) {
+    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    if (!actor) {
+      return json({ message: "Project workspace access required" }, 403, request, env);
+    }
+
+    const projects = getProjectStore(env);
+    const { results = [] } = await projects.listRows({ limit: 100 });
+    return json({ projects: results.map(mapProjectRow) }, 200, request, env);
+  }
+
+  async function getProjectWorkspace(request, projectId, env) {
+    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    if (!actor) {
+      return json({ message: "Project workspace access required" }, 403, request, env);
+    }
+
+    const normalizedProjectId = Number(projectId);
+    if (!Number.isInteger(normalizedProjectId) || normalizedProjectId <= 0) {
+      return json({ message: "Valid project id is required" }, 400, request, env);
+    }
+
+    const projects = getProjectStore(env);
+    const projectRow = await projects.getById(normalizedProjectId);
+    if (!projectRow) {
+      return json({ message: "Project not found" }, 404, request, env);
+    }
+
+    const [areaResult, targetResult, siteCount] = await Promise.all([
+      projects.listAreaRows(normalizedProjectId),
+      projects.listAreaTargetRows(normalizedProjectId),
+      projects.countSiteRows(normalizedProjectId),
+    ]);
+    const targetsByAreaId = groupTargetsByArea(targetResult?.results || []);
+    const areas = (areaResult?.results || []).map((row) => mapProjectAreaRow(row, targetsByAreaId));
+
+    return json(
+      {
+        project: mapProjectRow(projectRow),
+        areas,
+        summary: buildProjectSummary(areas, siteCount),
+      },
+      200,
+      request,
+      env
+    );
+  }
+
+  function getProjectStore(env) {
+    const store = getDatabase(env)?.projects;
+    if (!store) {
+      throw new Error("Project workspace storage is unavailable for the selected database provider");
+    }
+    return store;
+  }
+
+  return { createProjectWorkspace, getProjectWorkspace, listProjects };
+}
+
+function normalizeProjectWorkspaceInput(body = {}) {
+  const errors = [];
+  const projectCode = requiredText(body.projectCode, "projectCode", 80, errors);
+  const name = requiredText(body.name, "name", 200, errors);
+  const description = optionalText(body.description, "description", 2000, errors);
+  const transportMethodology = optionalText(
+    body.transportMethodology,
+    "transportMethodology",
+    10000,
+    errors
+  );
+  const status = String(body.status || "draft").trim();
+  if (!["draft", "planned"].includes(status)) errors.push("status must be draft or planned");
+  const installationStartDate = normalizeDate(body.installationStartDate, "installationStartDate", errors);
+  const targetCompletionDate = normalizeDate(body.targetCompletionDate, "targetCompletionDate", errors);
+  if (installationStartDate && targetCompletionDate && targetCompletionDate < installationStartDate) {
+    errors.push("targetCompletionDate must be on or after installationStartDate");
+  }
+
+  const sourceAreas = Array.isArray(body.areas) ? body.areas : [];
+  if (!sourceAreas.length || sourceAreas.length > 50) errors.push("areas must contain between 1 and 50 entries");
+  const areaCodes = new Set();
+  const areaNames = new Set();
+  const areas = sourceAreas.slice(0, 50).map((area, areaIndex) => {
+    const prefix = `areas[${areaIndex}]`;
+    const code = requiredText(area?.code, `${prefix}.code`, 40, errors);
+    const areaName = requiredText(area?.name, `${prefix}.name`, 160, errors);
+    registerUnique(code, areaCodes, `${prefix}.code`, errors);
+    registerUnique(areaName, areaNames, `${prefix}.name`, errors);
+    const allocatedTeamCount = boundedInteger(
+      area?.allocatedTeamCount,
+      `${prefix}.allocatedTeamCount`,
+      0,
+      1000,
+      errors
+    );
+    const parallelGroupCode = optionalText(area?.parallelGroupCode, `${prefix}.parallelGroupCode`, 80, errors);
+    const plannedStartDate = normalizeDate(area?.plannedStartDate, `${prefix}.plannedStartDate`, errors);
+    const areaCompletionDate = normalizeDate(
+      area?.targetCompletionDate,
+      `${prefix}.targetCompletionDate`,
+      errors
+    );
+    if (plannedStartDate && areaCompletionDate && areaCompletionDate < plannedStartDate) {
+      errors.push(`${prefix}.targetCompletionDate must be on or after plannedStartDate`);
+    }
+
+    const sourceTargets = Array.isArray(area?.targets) ? area.targets : [];
+    if (!sourceTargets.length || sourceTargets.length > 20) {
+      errors.push(`${prefix}.targets must contain between 1 and 20 entries`);
+    }
+    const targetCodes = new Set();
+    const targets = sourceTargets.slice(0, 20).map((target, targetIndex) => {
+      const targetPrefix = `${prefix}.targets[${targetIndex}]`;
+      const equipmentTypeCode = requiredText(
+        target?.equipmentTypeCode,
+        `${targetPrefix}.equipmentTypeCode`,
+        60,
+        errors
+      );
+      registerUnique(equipmentTypeCode, targetCodes, `${targetPrefix}.equipmentTypeCode`, errors);
+      return {
+        equipmentTypeCode,
+        equipmentTypeName: requiredText(
+          target?.equipmentTypeName,
+          `${targetPrefix}.equipmentTypeName`,
+          120,
+          errors
+        ),
+        unitCount: boundedInteger(target?.unitCount, `${targetPrefix}.unitCount`, 0, 1000000, errors),
+        siteAllocationCount: boundedInteger(
+          target?.siteAllocationCount,
+          `${targetPrefix}.siteAllocationCount`,
+          0,
+          1000000,
+          errors
+        ),
+      };
+    });
+
+    return {
+      code,
+      name: areaName,
+      status: "planned",
+      plannedStartDate,
+      targetCompletionDate: areaCompletionDate,
+      allocatedTeamCount,
+      parallelGroupCode,
+      sortOrder: areaIndex + 1,
+      targets,
+    };
+  });
+
+  return {
+    errors,
+    value: {
+      project: {
+        projectCode,
+        name,
+        description,
+        status,
+        transportMethodology,
+        installationStartDate,
+        targetCompletionDate,
+      },
+      areas,
+    },
+  };
+}
+
+function requiredText(value, field, maxLength, errors) {
+  const normalized = String(value || "").trim();
+  if (!normalized) errors.push(`${field} is required`);
+  if (normalized.length > maxLength) errors.push(`${field} must not exceed ${maxLength} characters`);
+  return normalized.slice(0, maxLength);
+}
+
+function optionalText(value, field, maxLength, errors) {
+  const normalized = String(value || "").trim();
+  if (normalized.length > maxLength) errors.push(`${field} must not exceed ${maxLength} characters`);
+  return normalized.slice(0, maxLength);
+}
+
+function boundedInteger(value, field, minimum, maximum, errors) {
+  const normalized = Number(value ?? 0);
+  if (!Number.isInteger(normalized) || normalized < minimum || normalized > maximum) {
+    errors.push(`${field} must be an integer between ${minimum} and ${maximum}`);
+    return minimum;
+  }
+  return normalized;
+}
+
+function normalizeDate(value, field, errors) {
+  const normalized = String(value || "").trim();
+  if (!normalized) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    errors.push(`${field} must use YYYY-MM-DD`);
+    return null;
+  }
+  const parsed = new Date(`${normalized}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== normalized) {
+    errors.push(`${field} must be a valid date`);
+    return null;
+  }
+  return normalized;
+}
+
+function registerUnique(value, values, field, errors) {
+  if (!value) return;
+  const key = value.toLocaleLowerCase("en-US");
+  if (values.has(key)) errors.push(`${field} must be unique`);
+  values.add(key);
+}
+
+function mapProjectRow(row = {}) {
+  return {
+    id: Number(row.id),
+    projectCode: String(row.project_code || ""),
+    name: String(row.name || ""),
+    description: String(row.description || ""),
+    status: String(row.status || "draft"),
+    sourceRevision: Math.max(0, Number(row.source_revision || 0)),
+    transportMethodology: String(row.transport_methodology || ""),
+    installationStartDate: row.installation_start_date || null,
+    targetCompletionDate: row.target_completion_date || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function mapProjectAreaRow(row = {}, targetsByAreaId = new Map()) {
+  const targets = (targetsByAreaId.get(String(row.id)) || []).map((target) => ({
+    id: Number(target.id),
+    equipmentTypeCode: String(target.equipment_type_code || ""),
+    equipmentTypeName: String(target.equipment_type_name || target.equipment_type_code || ""),
+    unitCount: Math.max(0, Number(target.unit_count || 0)),
+    siteAllocationCount: Math.max(0, Number(target.site_allocation_count || 0)),
+  }));
+
+  return {
+    id: Number(row.id),
+    projectId: Number(row.project_id),
+    code: String(row.code || ""),
+    name: String(row.name || ""),
+    status: String(row.status || "planned"),
+    plannedStartDate: row.planned_start_date || null,
+    targetCompletionDate: row.target_completion_date || null,
+    allocatedTeamCount: Math.max(0, Number(row.allocated_team_count || 0)),
+    parallelGroupCode: String(row.parallel_group_code || ""),
+    sortOrder: Math.max(0, Number(row.sort_order || 0)),
+    targets,
+    targetUnitCount: targets.reduce((total, target) => total + target.unitCount, 0),
+    siteAllocationCount: targets.reduce((total, target) => total + target.siteAllocationCount, 0),
+  };
+}
+
+function groupTargetsByArea(rows = []) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const key = String(row.project_area_id || "");
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(row);
+  }
+  return grouped;
+}
+
+function buildProjectSummary(areas = [], siteCount = 0) {
+  const parallelGroups = new Set(
+    areas.map((area) => area.parallelGroupCode.trim()).filter(Boolean)
+  );
+  return {
+    areaCount: areas.length,
+    targetUnitCount: areas.reduce((total, area) => total + area.targetUnitCount, 0),
+    siteAllocationCount: areas.reduce((total, area) => total + area.siteAllocationCount, 0),
+    registeredSiteCount: Math.max(0, Number(siteCount || 0)),
+    allocatedTeamCount: areas.reduce((total, area) => total + area.allocatedTeamCount, 0),
+    parallelGroupCount: parallelGroups.size,
+  };
+}
+
+export const projectsServiceInternals = {
+  buildProjectSummary,
+  groupTargetsByArea,
+  mapProjectAreaRow,
+  mapProjectRow,
+  normalizeProjectWorkspaceInput,
+};

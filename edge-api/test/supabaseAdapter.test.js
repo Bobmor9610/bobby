@@ -9,6 +9,89 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("reads project planning through bounded named PostgREST operations", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const table = url.pathname.split("/").at(-1);
+      const body = table === "projects"
+        ? [{ id: 7, project_code: "SCHOOL-AC-2026", source_revision: 2 }]
+        : table === "project_areas"
+          ? [{ id: 11, project_id: 7, code: "JED" }]
+          : table === "project_area_targets"
+            ? [{ id: 21, project_id: 7, project_area_id: 11, unit_count: 800 }]
+            : [{ id: 31 }];
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(table === "project_sites" ? { "content-range": "0-0/1426" } : {}),
+        },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const list = await adapter.projects.listRows();
+    const project = await adapter.projects.getById(7);
+    const areas = await adapter.projects.listAreaRows(7);
+    const targets = await adapter.projects.listAreaTargetRows(7);
+    const siteCount = await adapter.projects.countSiteRows(7);
+
+    assert.equal(list.results[0].id, 7);
+    assert.equal(project.project_code, "SCHOOL-AC-2026");
+    assert.equal(project.source_revision, 2);
+    assert.equal(areas.results[0].code, "JED");
+    assert.equal(targets.results[0].unit_count, 800);
+    assert.equal(siteCount, 1426);
+    assert.deepEqual(requests.map(({ url }) => url.pathname), [
+      "/rest/v1/projects",
+      "/rest/v1/projects",
+      "/rest/v1/project_areas",
+      "/rest/v1/project_area_targets",
+      "/rest/v1/project_sites",
+    ]);
+    assert.equal(requests[0].url.searchParams.get("limit"), "100");
+    assert.match(requests[0].url.searchParams.get("select"), /source_revision/);
+    assert.match(requests[1].url.searchParams.get("select"), /source_revision/);
+    assert.equal(requests[2].url.searchParams.get("project_id"), "eq.7");
+    assert.equal(requests[4].init.headers.Prefer, "count=exact");
+  });
+
+  it("creates a complete project workspace through one transactional RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      requests.push({ url: new URL(String(input)), init, payload: JSON.parse(init.body || "{}") });
+      return new Response(JSON.stringify({ project_id: 7 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const input = {
+      project: { projectCode: "SCHOOL-AC-2026", name: "School AC" },
+      areas: [{ code: "JED", name: "Jeddah", targets: [] }],
+      createdByUserId: 9,
+    };
+
+    const result = await adapter.projects.createWorkspace(input);
+
+    assert.equal(result.project_id, 7);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/create_project_workspace");
+    assert.deepEqual(requests[0].payload, {
+      p_project: input.project,
+      p_areas: input.areas,
+      p_created_by_user_id: 9,
+    });
+  });
+
   it("reads legacy identity data through scoped PostgREST requests with column fallbacks", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

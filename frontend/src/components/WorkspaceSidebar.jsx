@@ -73,6 +73,7 @@ export default function WorkspaceSidebar() {
             role: getWorkspaceRoleLabel(user?.role, 'ar'),
             accountControl: 'الحسابات والصلاحيات',
             programsControl: 'البرامج والأجهزة',
+            projects: 'المشاريع',
             logout: t('logout'),
           }
         : {
@@ -124,6 +125,7 @@ export default function WorkspaceSidebar() {
             role: getWorkspaceRoleLabel(user?.role, 'en'),
             accountControl: 'Accounts and permissions',
             programsControl: 'Programs and devices',
+            projects: 'Projects',
             logout: t('logout'),
           },
     [lang, t, user?.role]

@@ -255,6 +255,31 @@ describe("security gateway helpers", () => {
     assert.equal(apiCalls, 0);
   });
 
+  it("routes only dynamic project school preview uploads to the Excel limiter", async () => {
+    let excelCalls = 0;
+    let apiCalls = 0;
+    const env = {
+      EXCEL_RATE_LIMITER: { limit: async () => { excelCalls += 1; return { success: true }; } },
+      API_RATE_LIMITER: { limit: async () => { apiCalls += 1; return { success: true }; } },
+    };
+
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/projects/47/site-imports/preview", { method: "POST" }),
+      env,
+    );
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/projects/47/site-imports/commit", { method: "POST" }),
+      env,
+    );
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/projects/47/sites"),
+      env,
+    );
+
+    assert.equal(excelCalls, 1);
+    assert.equal(apiCalls, 2);
+  });
+
 
   it("compares provider sync tokens without accepting empty values", () => {
     assert.equal(constantTimeEqual("sync-secret", "sync-secret"), true);

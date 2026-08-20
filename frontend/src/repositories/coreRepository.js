@@ -1,8 +1,43 @@
-import { operationsService } from '../services/api';
+import { operationsService, projectsService } from '../services/api';
 
 const getPayloadData = (response) => response?.data || {};
 
 export const coreRepository = {
+  projects: {
+    async list() {
+      const data = getPayloadData(await projectsService.list());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async create(payload) {
+      return getPayloadData(await projectsService.create(payload));
+    },
+
+    async getWorkspace(projectId) {
+      return getPayloadData(await projectsService.getWorkspace(projectId));
+    },
+
+    async previewSiteImport(projectId, file) {
+      return getPayloadData(await projectsService.previewSiteImport(projectId, file));
+    },
+
+    async commitSiteImport(projectId, payload) {
+      return getPayloadData(await projectsService.commitSiteImport(projectId, payload));
+    },
+
+    async listSites(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSites(projectId, params));
+    },
+
+    async listSiteImports(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImports(projectId, params));
+    },
+
+    async listSiteImportIssues(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImportIssues(projectId, params));
+    },
+  },
+
   customers: {
     async getFileByPhone(phone) {
       return getPayloadData(await operationsService.getCustomerFile({ phone }));
