@@ -58,6 +58,14 @@ Committed imports never delete `project_sites`. They first mark prior rows `miss
 
 Project planning is currently independent from `service_orders`; no existing order is migrated or linked in the foundation phase.
 
+The versioned planning lifecycle adds three tables:
+
+- `project_planning_profiles`: one mutable, optimistic-versioned profile per project containing the working calendar, non-working dates, mobilization, risk buffer, available-team capacity, required dates, and committed productivity. Database checks constrain the official baseline to window `[7,8]` and split `[4,5]`; values other than the conservative 7 window / 4 split defaults require a recorded reason. The 8 window / 5 split opportunity is calculated from the immutable proposal and is not an automatic profile update.
+- `project_plan_versions`: immutable proposal snapshots keyed by project/version. Each row owns the exact school source revision/import, profile version, assumptions JSON, official expected completion, separate opportunity completion, required deadline, risk/reason codes, total team-days, approval actor/reason, and lifecycle status. A partial unique index permits only one `approved` row per project; approving a replacement changes the previous row to `superseded` in the same transaction.
+- `project_area_plan_items`: immutable per-area load, wave, proposed dates, slack, and risk belonging to a plan version. Approval may record manager-reviewed team/date values on the candidate item, but never assigns individual schools to teams.
+
+The planning engine is outside Postgres and deterministic; Postgres owns snapshots and concurrency. Profile writes compare `version`. Proposal creation locks the project/profile and rejects a school source or profile changed since calculation. Approval locks the candidate and project, rejects a stale `source_revision`, supersedes the old approved version, applies bounded documented overrides, and writes the audit entry atomically. Source, plan, and execution tables remain separate, so these rows contain no delivery/installation/inspection/closure percentage.
+
 ### Import and provider integration
 
 - `import_jobs`, `import_job_chunks`, `import_previews`.
@@ -87,6 +95,8 @@ Project planning is currently independent from `service_orders`; no existing ord
 - `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
 - `create_project_site_import_preview(jsonb, jsonb, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that expires elapsed previews, verifies project/area ownership and hash uniqueness, persists the preview with immutable normalized rows/issues, derives authoritative classifications and area reconciliation from the complete project registry, and returns summary-only JSON.
 - `commit_project_site_import(bigint, uuid, bigint, text, integer, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that locks the project/import, enforces preview expiry, blocking-error, duplicate-hash, revision, area-ownership, and variance-reason guards, advances the source revision, marks presence without deleting schools, upserts normalized site data and equipment targets, and appends the audit record.
+- `create_project_plan_proposal(bigint, integer, integer, uuid, jsonb, jsonb, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` proposal transaction that locks and verifies the exact source/profile revisions, assigns the next project version, persists its immutable summary/area snapshot, and appends the proposal audit record.
+- `approve_project_plan(bigint, bigint, integer, jsonb, text, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` approval transaction that rejects a non-proposed or stale-source candidate, applies justified area overrides, supersedes an existing approval, approves the candidate, and appends the approval audit record.
 - `append_order_message(...)`: service-role-only, `SECURITY INVOKER` append of one internal order message and its service-order audit entry in the same transaction.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
@@ -100,6 +110,7 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 - Public-schema tables have RLS enabled.
 - The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. After revoking inherited/default table access, the backend `service_role` receives `SELECT, INSERT, UPDATE` on `project_site_imports` and `project_site_equipment_targets`, but only `SELECT, INSERT` on immutable `project_site_import_rows` and `project_site_import_issues`. It receives sequence `USAGE` only for the two identity-backed tables. No school-import table grants `DELETE`; isolated Staging E2E cleanup uses an exact linked-database transaction after proving the live project prefix rather than broadening the Worker Data API role.
 - Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
+- The three planning tables have RLS enabled and no direct `anon` or `authenticated` privileges. Planning table access and both planning RPCs are backend-only; the Worker authorizes `admin` and `operations_manager` before using its Supabase secret role.
 - Direct browser table access is not part of the current application flow.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
