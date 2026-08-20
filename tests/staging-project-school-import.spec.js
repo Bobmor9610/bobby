@@ -135,7 +135,7 @@ test.describe('Staging project school registry import', () => {
       ]);
 
       await signInAsAdmin(page);
-      await page.goto(`/admin/projects/${projectId}`);
+      await page.goto(`/admin/projects/${projectId}?section=schools`);
       await expect(page.getByRole('heading', { name: 'Project school registry' })).toBeVisible();
 
       await uploadAndCommit(page, 'e2e-school-import-initial.xlsx', initialWorkbook, {
