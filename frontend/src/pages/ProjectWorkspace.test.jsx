@@ -3,10 +3,15 @@ import { createRoot } from 'react-dom/client';
 import coreRepository from '../repositories/coreRepository';
 import ProjectWorkspace from './ProjectWorkspace';
 
+let mockProjectId = '7';
+let mockLocationHash = '';
+let mockLocationSearch = '';
+
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
   useNavigate: () => jest.fn(),
-  useParams: () => ({ projectId: '7' }),
+  useLocation: () => ({ hash: mockLocationHash, search: mockLocationSearch }),
+  useParams: () => ({ projectId: mockProjectId }),
 }));
 
 jest.mock('../context/AuthContext', () => ({
@@ -55,6 +60,14 @@ const workspaceData = {
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ProjectWorkspace', () => {
+  beforeEach(() => {
+    mockProjectId = '7';
+    mockLocationHash = '';
+    mockLocationSearch = '';
+    jest.clearAllMocks();
+    HTMLElement.prototype.scrollIntoView = jest.fn();
+  });
+
   it('keeps planned school allocations separate from registered school records', async () => {
     coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
     coreRepository.projects.listSites.mockResolvedValue({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
@@ -73,7 +86,70 @@ describe('ProjectWorkspace', () => {
     expect(container.textContent).toContain('1,426');
     expect(container.textContent).toContain('Schools planned in distribution tables');
     expect(container.textContent).toContain('Registered schools');
+    expect(container.textContent).toContain('Project command center');
+    expect(container.textContent).toContain('Execution and closure');
+    expect(container.querySelector('#project-overview')).not.toBeNull();
+    expect(container.querySelector('#project-area-plan')).not.toBeNull();
+    expect(container.textContent).not.toContain('Source presence');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('opens the school project setup from the dedicated new-project path', async () => {
+    mockProjectId = 'new';
+    coreRepository.projects.list.mockResolvedValue([]);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<ProjectWorkspace />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('Set up project plan');
+    expect(coreRepository.projects.getWorkspace).not.toHaveBeenCalledWith('new');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('shows the school registry in its own project tab', async () => {
+    mockLocationSearch = '?section=schools';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    coreRepository.projects.listSites.mockResolvedValue({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
+    coreRepository.projects.listSiteImports.mockResolvedValue({ imports: [], page: 1, pageSize: 10, total: 0, totalPages: 0 });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<ProjectWorkspace />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('Project school registry');
     expect(container.textContent).toContain('Source presence');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('does not invent execution or closure progress before that lifecycle exists', async () => {
+    mockLocationSearch = '?section=execution';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<ProjectWorkspace />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('Execution tracking is not configured yet');
+    expect(container.textContent).not.toContain('100% closed');
 
     await act(async () => root.unmount());
     container.remove();

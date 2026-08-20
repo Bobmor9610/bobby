@@ -74,6 +74,13 @@ export default function WorkspaceSidebar() {
             accountControl: 'الحسابات والصلاحيات',
             programsControl: 'البرامج والأجهزة',
             projects: 'المشاريع',
+            schoolProject: 'مشروع المدارس',
+            projectOverview: 'نظرة عامة على المشروع',
+            projectCommandCenter: 'مركز قيادة المشروع',
+            projectSetup: 'إعداد مشروع مدارس',
+            projectPlanning: 'التخطيط والإصدارات',
+            schoolRegistry: 'سجل المدارس',
+            projectExecution: 'التنفيذ والإغلاق',
             logout: t('logout'),
           }
         : {
@@ -126,14 +133,21 @@ export default function WorkspaceSidebar() {
             accountControl: 'Accounts and permissions',
             programsControl: 'Programs and devices',
             projects: 'Projects',
+            schoolProject: 'School project',
+            projectOverview: 'Project overview',
+            projectCommandCenter: 'Project command center',
+            projectSetup: 'Set up school project',
+            projectPlanning: 'Planning and versions',
+            schoolRegistry: 'School registry',
+            projectExecution: 'Execution and closure',
             logout: t('logout'),
           },
     [lang, t, user?.role]
   );
 
   const sections = useMemo(
-    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user),
-    [labels, user, workspaceBasePath]
+    () => getWorkspaceNavSections(user?.role, labels, workspaceBasePath, user, { pathname: location.pathname }),
+    [labels, location.pathname, user, workspaceBasePath]
   );
 
   useEffect(() => {
@@ -232,7 +246,14 @@ export default function WorkspaceSidebar() {
                 const Icon = item.icon;
                 return (
                   <NavLink
-                    className={({ isActive }) => `workspace-sidebar-link${isActive ? ' active' : ''}`}
+                    className={({ isActive }) => {
+                      const active = item.activeSearch
+                        ? location.pathname + location.search === item.to
+                        : item.activeHash
+                          ? location.pathname + location.hash === item.to
+                          : isActive;
+                      return `workspace-sidebar-link${active ? ' active' : ''}`;
+                    }}
                     end={item.end}
                     key={item.to}
                     onClick={() => {

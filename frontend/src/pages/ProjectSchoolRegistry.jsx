@@ -471,7 +471,7 @@ export default function ProjectSchoolRegistry({
         </span>
       </div>
 
-      <article className="project-panel project-import-panel">
+      <article className="project-panel project-import-panel" id="project-school-import">
         <div className="project-section-heading project-registry-section-heading">
           <div><p>{ui.importTitle}</p><h3>{ui.importTitle}</h3></div>
           <span>{ui.importSubtitle}</span>
@@ -590,7 +590,7 @@ export default function ProjectSchoolRegistry({
 
       <div className="project-registry-message" aria-live="polite" aria-atomic="true">{announcement}</div>
 
-      <article className="project-panel project-registry-panel">
+      <article className="project-panel project-registry-panel" id="project-school-registry">
         <form className="project-registry-toolbar" aria-label={ui.filters} onSubmit={applyFilters}>
           <label>
             <span>{ui.searchSchools}</span>
@@ -668,7 +668,7 @@ export default function ProjectSchoolRegistry({
         />
       </article>
 
-      <article className="project-panel project-history-panel">
+      <article className="project-panel project-history-panel" id="project-import-history">
         <div className="project-section-heading project-registry-section-heading">
           <div><p>{ui.importHistory}</p><h3>{ui.importHistory}</h3></div>
           <span>{ui.historySubtitle}</span>

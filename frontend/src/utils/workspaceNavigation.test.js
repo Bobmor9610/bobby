@@ -8,6 +8,13 @@ const labels = {
   installationTeams: 'Installation teams',
   myAccount: 'My account',
   projects: 'Projects',
+  schoolProject: 'School project',
+  projectOverview: 'Project overview',
+  projectCommandCenter: 'Project command center',
+  projectSetup: 'Set up school project',
+  projectPlanning: 'Planning',
+  schoolRegistry: 'School registry',
+  projectExecution: 'Execution and closure',
   returns: 'Returns',
   taskOverview: 'Overview',
   tasks: 'Tasks',
@@ -62,13 +69,35 @@ describe('workspace Android application controls', () => {
 });
 
 describe('project workspace navigation', () => {
-  it('adds the project workspace to admin and operations manager navigation', () => {
+  it('shows a dedicated school project section to admin and operations manager only', () => {
     const adminItems = flattenItems(getWorkspaceNavSections('admin', labels, '/admin', {}));
     const operationsItems = flattenItems(
       getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {})
     );
+    const technicianSections = getWorkspaceNavSections('technician', labels, '/technician', {
+      technician: { teamRole: 'manager' },
+    });
 
     expect(adminItems.some((item) => item.to === '/admin/projects')).toBe(true);
+    expect(adminItems.some((item) => item.to === '/admin/projects/new')).toBe(true);
     expect(operationsItems.some((item) => item.to === '/operations-manager/projects')).toBe(true);
+    expect(operationsItems.some((item) => item.to === '/operations-manager/projects/new')).toBe(true);
+    expect(technicianSections.some((section) => section.id === 'school-project')).toBe(false);
+  });
+
+  it('shows every school project destination while a project is open', () => {
+    const sections = getWorkspaceNavSections('admin', labels, '/admin', {}, {
+      pathname: '/admin/projects/7',
+    });
+    const projectSection = sections.find((section) => section.id === 'school-project');
+
+    expect(projectSection.items.map((item) => item.to)).toEqual([
+      '/admin/projects',
+      '/admin/projects/new',
+      '/admin/projects/7?section=command',
+      '/admin/projects/7?section=planning',
+      '/admin/projects/7?section=schools',
+      '/admin/projects/7?section=execution',
+    ]);
   });
 });

@@ -67,7 +67,34 @@ const canManageTechnicianTeam = (user = {}) => {
   );
 };
 
-export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}) {
+function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
+  const pathname = String(navigation.pathname || '');
+  const projectMatch = pathname.match(new RegExp(`^${workspaceBasePath}/projects/([^/]+?)/?$`));
+  const projectId = projectMatch?.[1] && projectMatch[1] !== 'new' ? projectMatch[1] : '';
+  const projectPath = projectId ? `${workspaceBasePath}/projects/${projectId}` : '';
+  const items = [
+    item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard', { end: true }),
+    item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'),
+  ];
+
+  if (projectPath) {
+    items.push(
+      item(`${projectPath}?section=command`, labels.projectCommandCenter, 'grid', { activeSearch: '?section=command' }),
+      item(`${projectPath}?section=planning`, labels.projectPlanning, 'barChart', { activeSearch: '?section=planning' }),
+      item(`${projectPath}?section=schools`, labels.schoolRegistry, 'search', { activeSearch: '?section=schools' }),
+      item(`${projectPath}?section=execution`, labels.projectExecution, 'activity', { activeSearch: '?section=execution' }),
+    );
+  }
+
+  return {
+    id: 'school-project',
+    title: labels.schoolProject,
+    grouped: true,
+    items,
+  };
+}
+
+export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
     const ownerEmail = String(user?.email || '').trim().toLowerCase();
     const systemItems = [
@@ -89,11 +116,11 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.commandCenter, 'grid', { end: true }),
-          item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard'),
           item(`${workspaceBasePath}/accounts`, labels.accountControl, 'users'),
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
       },
+      getSchoolProjectSection(labels, workspaceBasePath, navigation),
       {
         id: 'operations',
         title: labels.operations,
@@ -126,7 +153,6 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
-          item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard'),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
           item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
@@ -136,6 +162,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
+      getSchoolProjectSection(labels, workspaceBasePath, navigation),
       {
         id: 'reports',
         title: labels.reports,

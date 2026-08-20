@@ -1,0 +1,80 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import apiClient, { footerService, homeService, notificationsService, orderSourceService } from '../services/api';
+import coreRepository from '../repositories/coreRepository';
+import AdminSettings from './AdminSettings';
+
+jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
+
+jest.mock('react-router-dom', () => ({
+  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  useLocation: () => ({ hash: '' }),
+}));
+
+jest.mock('../context/LangContext', () => ({
+  useLang: () => ({ lang: 'en' }),
+}));
+
+jest.mock('../services/api', () => ({
+  __esModule: true,
+  default: { get: jest.fn().mockResolvedValue({ data: { message: 'ok' } }) },
+  footerService: { adminGet: jest.fn().mockResolvedValue({ data: { footer: {} } }) },
+  homeService: { adminGet: jest.fn().mockResolvedValue({ data: { homeSettings: {} } }) },
+  notificationsService: { getConfig: jest.fn().mockResolvedValue({ data: { enabled: true } }) },
+  orderSourceService: { list: jest.fn().mockResolvedValue({ data: { sources: [], queues: {} } }) },
+}));
+
+jest.mock('../repositories/coreRepository', () => ({
+  __esModule: true,
+  default: {
+    operations: {
+      getSummary: jest.fn().mockResolvedValue({ summary: { totalOrders: 0, activeOrders: 0 } }),
+      getAssignmentSettings: jest.fn().mockResolvedValue({ assignmentSettings: {} }),
+    },
+  },
+}));
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('AdminSettings access model', () => {
+  beforeEach(() => {
+    apiClient.get.mockResolvedValue({ data: { message: 'ok' } });
+    notificationsService.getConfig.mockResolvedValue({ data: { enabled: true } });
+    coreRepository.operations.getSummary.mockResolvedValue({ summary: { totalOrders: 0, activeOrders: 0 } });
+    homeService.adminGet.mockResolvedValue({ data: { homeSettings: {} } });
+    footerService.adminGet.mockResolvedValue({ data: { footer: {} } });
+    orderSourceService.list.mockResolvedValue({ data: { sources: [], queues: {} } });
+    coreRepository.operations.getAssignmentSettings.mockResolvedValue({ assignmentSettings: {} });
+  });
+
+  it('documents current school project, regional manager, and technician boundaries', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<AdminSettings />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const accessButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent.includes('Access and roles'));
+    expect(accessButton).toBeDefined();
+
+    await act(async () => {
+      accessButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain('School project access');
+    expect(container.textContent).toContain('Administration and operations manager');
+    expect(container.textContent).toContain('Regional technician manager');
+    expect(container.textContent).toContain('Linked regional team only');
+    expect(container.textContent).toContain('Technician member');
+    expect(container.textContent).toContain('Assigned orders only');
+    expect(container.querySelector('a[href="/admin/projects"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/admin/accounts"]')).not.toBeNull();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

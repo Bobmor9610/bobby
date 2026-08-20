@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   FiArrowLeft,
   FiArrowRight,
@@ -26,6 +26,19 @@ const copy = {
     listTitle: 'المشاريع',
     listSubtitle: 'نقطة الدخول إلى خطط النقل والتركيب وتوزيع المناطق والفرق.',
     detailSubtitle: 'ملخص تخطيطي مبني على البيانات المحفوظة للمشروع.',
+    commandCenter: 'مركز قيادة المشروع',
+    commandCenterHint: 'ملخص تنفيذي للبيانات المحفوظة حاليًا، دون احتساب تقدم تنفيذي غير مسجل.',
+    planningTab: 'التخطيط والإصدارات',
+    schoolsTab: 'سجل المدارس',
+    executionTab: 'التنفيذ والإغلاق',
+    sourceRevision: 'نسخة مصدر المدارس',
+    executionNotReady: 'متابعة التنفيذ والإغلاق غير مهيأة بعد',
+    executionNotReadyHint: 'لم تُنشأ بعد دورة توزيع المدارس على الفرق والتسليم والتركيب والفحص والإغلاق. لن يعرض النظام نسب إنجاز قبل وجود سجل تنفيذي حقيقي.',
+    deliveryStage: 'التسليم للموقع',
+    installationStage: 'التركيب',
+    inspectionStage: 'الفحص',
+    closureStage: 'الإغلاق',
+    lifecyclePending: 'بانتظار تهيئة دورة التنفيذ',
     loading: 'جارٍ تحميل بيانات المشاريع...',
     loadFailed: 'تعذر تحميل بيانات مساحة المشروع.',
     retry: 'إعادة المحاولة',
@@ -85,6 +98,19 @@ const copy = {
     listTitle: 'Projects',
     listSubtitle: 'The entry point for transport, installation, area, and team planning.',
     detailSubtitle: 'A planning summary built only from persisted project data.',
+    commandCenter: 'Project command center',
+    commandCenterHint: 'An executive summary of currently persisted data, without calculating unrecorded execution progress.',
+    planningTab: 'Planning and versions',
+    schoolsTab: 'School registry',
+    executionTab: 'Execution and closure',
+    sourceRevision: 'School source revision',
+    executionNotReady: 'Execution tracking is not configured yet',
+    executionNotReadyHint: 'School-to-team distribution, delivery, installation, inspection, and closure do not have an execution lifecycle yet. No progress percentage is shown without real execution records.',
+    deliveryStage: 'Site delivery',
+    installationStage: 'Installation',
+    inspectionStage: 'Inspection',
+    closureStage: 'Closure',
+    lifecyclePending: 'Waiting for execution lifecycle setup',
     loading: 'Loading project data...',
     loadFailed: 'Could not load the project workspace.',
     retry: 'Retry',
@@ -168,36 +194,45 @@ function StatusBadge({ status, lang }) {
 
 export default function ProjectWorkspace() {
   const { projectId } = useParams();
+  const isSetupRoute = projectId === 'new';
+  const activeProjectId = isSetupRoute ? '' : projectId;
   const { user } = useAuth();
   const { lang } = useLang();
   const ui = copy[lang] || copy.en;
   const basePath = getWorkspaceBasePath(user?.role);
+  const location = useLocation();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [showSetup, setShowSetup] = useState(false);
+  const [showSetup, setShowSetup] = useState(isSetupRoute);
 
   const refreshDetail = useCallback(async () => {
-    if (!projectId) return;
-    setData(await coreRepository.projects.getWorkspace(projectId));
-  }, [projectId]);
+    if (!activeProjectId) return;
+    setData(await coreRepository.projects.getWorkspace(activeProjectId));
+  }, [activeProjectId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(projectId ? await coreRepository.projects.getWorkspace(projectId) : await coreRepository.projects.list());
+      setData(activeProjectId ? await coreRepository.projects.getWorkspace(activeProjectId) : await coreRepository.projects.list());
     } catch (nextError) {
       setError(nextError?.response?.data?.message || ui.loadFailed);
     } finally {
       setLoading(false);
     }
-  }, [projectId, ui.loadFailed]);
+  }, [activeProjectId, ui.loadFailed]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || !activeProjectId || !location.hash) return;
+    const target = document.getElementById(location.hash.slice(1));
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [activeProjectId, loading, location.hash]);
 
   if (loading) {
     return <main className="project-workspace project-workspace-state" role="status">{ui.loading}</main>;
@@ -212,7 +247,7 @@ export default function ProjectWorkspace() {
     );
   }
 
-  if (!projectId) {
+  if (!activeProjectId) {
     const projects = Array.isArray(data) ? data : [];
     const createProject = async (payload) => {
       const result = await coreRepository.projects.create(payload);
@@ -267,6 +302,7 @@ export default function ProjectWorkspace() {
       basePath={basePath}
       lang={lang}
       project={project}
+      section={new URLSearchParams(location.search).get('section')}
       onWorkspaceRefresh={refreshDetail}
       summary={summary}
       ui={ui}
@@ -424,7 +460,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, summary, ui }) {
+function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, section: requestedSection, summary, ui }) {
   const equipmentTypes = useMemo(() => {
     const result = new Map();
     for (const area of areas) {
@@ -437,11 +473,63 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sum
     return Array.from(result, ([code, name]) => ({ code, name }));
   }, [areas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
+  const section = ['command', 'planning', 'schools', 'execution'].includes(requestedSection)
+    ? requestedSection
+    : 'command';
+  const projectPath = `${basePath}/projects/${project.id}`;
+  const areaPlanSection = (
+    <section className="project-panel project-area-panel" id="project-area-plan">
+      <div className="project-section-heading">
+        <div><p>{ui.areas}</p><h2>{ui.areaPlan}</h2></div>
+        <span>{ui.areaPlanHint}</span>
+      </div>
+      {areas.length ? (
+        <div className="project-table-wrap">
+          <table className="project-plan-table">
+            <thead>
+              <tr>
+                <th>{ui.area}</th>
+                <th>{ui.parallel}</th>
+                <th>{ui.teams}</th>
+                {equipmentTypes.map((type) => <th key={type.code}>{type.name}</th>)}
+                <th>{ui.total}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {areas.map((area) => {
+                const targets = new Map((area.targets || []).map((target) => [target.equipmentTypeCode, target]));
+                return (
+                  <tr key={area.id}>
+                    <td><strong>{area.name}</strong><small>{area.code}</small></td>
+                    <td>{area.parallelGroupCode || ui.noParallel}</td>
+                    <td>{formatNumber(area.allocatedTeamCount, lang)}</td>
+                    {equipmentTypes.map((type) => {
+                      const target = targets.get(type.code);
+                      return (
+                        <td key={type.code}>
+                          <strong>{formatNumber(target?.unitCount, lang)} {ui.units}</strong>
+                          <small>{formatNumber(target?.siteAllocationCount, lang)} {ui.schools}</small>
+                        </td>
+                      );
+                    })}
+                    <td>
+                      <strong>{formatNumber(area.targetUnitCount, lang)} {ui.units}</strong>
+                      <small>{formatNumber(area.siteAllocationCount, lang)} {ui.schools}</small>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="project-muted project-no-areas">{ui.noAreas}</p>}
+    </section>
+  );
 
   return (
     <main className="project-workspace" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <Link className="project-back-link" to={`${basePath}/projects`}><BackIcon /> {ui.back}</Link>
-      <header className="project-hero project-detail-hero">
+      <header className="project-hero project-detail-hero" id="project-overview">
         <div>
           <p>{ui.eyebrow}</p>
           <h1>{project.name}</h1>
@@ -454,6 +542,17 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sum
         </div>
       </header>
 
+      <nav className="project-workspace-tabs" aria-label={ui.commandCenter}>
+        {[
+          ['command', ui.commandCenter],
+          ['planning', ui.planningTab],
+          ['schools', ui.schoolsTab],
+          ['execution', ui.executionTab],
+        ].map(([key, label]) => (
+          <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{label}</Link>
+        ))}
+      </nav>
+
       <section className="project-metrics" aria-label={ui.detailSubtitle}>
         <Metric icon={FiMapPin} label={ui.areas} value={formatNumber(summary.areaCount, lang)} />
         <Metric icon={FiPackage} label={ui.plannedUnits} value={formatNumber(summary.targetUnitCount, lang)} />
@@ -463,6 +562,25 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sum
         <Metric icon={FiRefreshCw} label={ui.parallelGroups} value={formatNumber(summary.parallelGroupCount, lang)} />
       </section>
 
+      {section === 'command' ? (
+        <>
+          <section className="project-panel project-command-summary">
+            <div className="project-section-heading">
+              <div><p>{ui.eyebrow}</p><h2>{ui.commandCenter}</h2></div>
+              <span>{ui.commandCenterHint}</span>
+            </div>
+            <div className="project-command-facts">
+              <div><span>{ui.status}</span><StatusBadge status={project.status} lang={lang} /></div>
+              <div><span>{ui.sourceRevision}</span><strong>{formatNumber(project.sourceRevision, lang)}</strong></div>
+              <div><span>{ui.completionDate}</span><strong>{formatDate(project.targetCompletionDate, lang, ui.notSet)}</strong></div>
+            </div>
+          </section>
+          {areaPlanSection}
+        </>
+      ) : null}
+
+      {section === 'planning' ? (
+      <>
       <section className="project-planning-grid">
         <article className="project-panel">
           <div className="project-panel-title"><FiTruck /><h2>{ui.transportTitle}</h2></div>
@@ -478,54 +596,11 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sum
           </dl>
         </article>
       </section>
+      {areaPlanSection}
+      </>
+      ) : null}
 
-      <section className="project-panel project-area-panel">
-        <div className="project-section-heading">
-          <div><p>{ui.areas}</p><h2>{ui.areaPlan}</h2></div>
-          <span>{ui.areaPlanHint}</span>
-        </div>
-        {areas.length ? (
-          <div className="project-table-wrap">
-            <table className="project-plan-table">
-              <thead>
-                <tr>
-                  <th>{ui.area}</th>
-                  <th>{ui.parallel}</th>
-                  <th>{ui.teams}</th>
-                  {equipmentTypes.map((type) => <th key={type.code}>{type.name}</th>)}
-                  <th>{ui.total}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {areas.map((area) => {
-                  const targets = new Map((area.targets || []).map((target) => [target.equipmentTypeCode, target]));
-                  return (
-                    <tr key={area.id}>
-                      <td><strong>{area.name}</strong><small>{area.code}</small></td>
-                      <td>{area.parallelGroupCode || ui.noParallel}</td>
-                      <td>{formatNumber(area.allocatedTeamCount, lang)}</td>
-                      {equipmentTypes.map((type) => {
-                        const target = targets.get(type.code);
-                        return (
-                          <td key={type.code}>
-                            <strong>{formatNumber(target?.unitCount, lang)} {ui.units}</strong>
-                            <small>{formatNumber(target?.siteAllocationCount, lang)} {ui.schools}</small>
-                          </td>
-                        );
-                      })}
-                      <td>
-                        <strong>{formatNumber(area.targetUnitCount, lang)} {ui.units}</strong>
-                        <small>{formatNumber(area.siteAllocationCount, lang)} {ui.schools}</small>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="project-muted project-no-areas">{ui.noAreas}</p>}
-      </section>
-
+      {section === 'schools' ? (
       <ProjectSchoolRegistry
         areas={areas}
         lang={lang}
@@ -533,6 +608,21 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sum
         projectId={project.id}
         sourceRevision={project.sourceRevision}
       />
+      ) : null}
+
+      {section === 'execution' ? (
+        <section className="project-panel project-execution-empty">
+          <div className="project-section-heading">
+            <div><p>{ui.executionTab}</p><h2>{ui.executionNotReady}</h2></div>
+            <span>{ui.executionNotReadyHint}</span>
+          </div>
+          <div className="project-execution-stages">
+            {[ui.deliveryStage, ui.installationStage, ui.inspectionStage, ui.closureStage].map((stage) => (
+              <article key={stage}><strong>{stage}</strong><span>{ui.lifecyclePending}</span></article>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }
