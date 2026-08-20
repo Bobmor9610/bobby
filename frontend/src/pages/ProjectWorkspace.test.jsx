@@ -33,6 +33,11 @@ jest.mock('../repositories/coreRepository', () => ({
       commitSiteImport: jest.fn(),
       listSites: jest.fn(),
       listSiteImports: jest.fn(),
+      getPlanningProfile: jest.fn(),
+      updatePlanningProfile: jest.fn(),
+      proposePlan: jest.fn(),
+      listPlans: jest.fn(),
+      approvePlan: jest.fn(),
     },
   },
 }));
@@ -66,6 +71,23 @@ describe('ProjectWorkspace', () => {
     mockLocationSearch = '';
     jest.clearAllMocks();
     HTMLElement.prototype.scrollIntoView = jest.fn();
+    coreRepository.projects.getPlanningProfile.mockResolvedValue({
+      profile: {
+        projectId: 7,
+        windowUnitsPerTeamDay: 7,
+        splitUnitsPerTeamDay: 4,
+        workingIsoWeekdays: [7, 1, 2, 3, 4],
+        nonWorkingDates: [],
+        mobilizationWorkingDays: 1,
+        riskBufferPercent: 15,
+        availableTeamCount: 3,
+        planStartDate: '2026-09-01',
+        requiredCompletionDate: '2026-09-30',
+        version: 1,
+        isPersisted: true,
+      },
+    });
+    coreRepository.projects.listPlans.mockResolvedValue({ plans: [] });
   });
 
   it('keeps planned school allocations separate from registered school records', async () => {
@@ -150,6 +172,27 @@ describe('ProjectWorkspace', () => {
 
     expect(container.textContent).toContain('Execution tracking is not configured yet');
     expect(container.textContent).not.toContain('100% closed');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('shows the persisted planning profile and version controls in the planning tab', async () => {
+    mockLocationSearch = '?section=planning';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<ProjectWorkspace />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('Planning assumptions and versions');
+    expect(container.textContent).toContain('7 window units / team / day');
+    expect(container.textContent).toContain('Generate proposal');
+    expect(coreRepository.projects.getPlanningProfile).toHaveBeenCalledWith(7);
 
     await act(async () => root.unmount());
     container.remove();

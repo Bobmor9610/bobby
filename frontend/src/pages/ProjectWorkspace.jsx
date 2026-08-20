@@ -18,6 +18,7 @@ import coreRepository from '../repositories/coreRepository';
 import { buildSchoolAcProjectDraft, summarizeProjectAreas } from '../data/schoolAcProjectTemplate';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ProjectSchoolRegistry from './ProjectSchoolRegistry';
+import ProjectPlanningPanel from './ProjectPlanningPanel';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -581,6 +582,11 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
 
       {section === 'planning' ? (
       <>
+      <ProjectPlanningPanel
+        lang={lang}
+        onPlanChanged={onWorkspaceRefresh}
+        projectId={project.id}
+      />
       <section className="project-planning-grid">
         <article className="project-panel">
           <div className="project-panel-title"><FiTruck /><h2>{ui.transportTitle}</h2></div>

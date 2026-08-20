@@ -296,6 +296,50 @@
   margin-top: 18px;
 }
 
+.project-planning-panel { display: grid; gap: 18px; margin-top: 18px; }
+.project-planning-header { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
+.project-planning-header h2 { margin: 0 0 8px; }
+.project-planning-header p { max-width: 720px; margin: 0; color: #627873; line-height: 1.7; }
+.project-rate-contract { flex: 0 0 min(330px, 38%); display: grid; gap: 7px; padding: 15px; border: 1px solid #cde5df; border-radius: 14px; background: #f0faf7; color: #174d44; }
+.project-rate-contract span { margin-top: 3px; color: #8a5a12; font-size: 0.86rem; font-weight: 800; }
+.project-planning-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.project-planning-form > label,
+.project-approval-reason { display: grid; gap: 7px; color: #46625d; font-weight: 700; }
+.project-planning-form input,
+.project-planning-form select,
+.project-planning-form textarea,
+.project-plan-approval input,
+.project-plan-approval textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-planning-form input:focus,
+.project-planning-form select:focus,
+.project-planning-form textarea:focus,
+.project-plan-approval input:focus,
+.project-plan-approval textarea:focus { outline: 3px solid rgba(28, 138, 120, 0.16); border-color: #1c8a78; }
+.project-planning-weekdays { grid-column: span 4; display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid #dbe7e4; border-radius: 12px; padding: 14px; }
+.project-planning-weekdays legend { padding-inline: 6px; color: #46625d; font-weight: 800; }
+.project-planning-weekdays label { display: flex; align-items: center; gap: 6px; color: #566e69; }
+.project-planning-weekdays input { width: auto; }
+.project-planning-wide { grid-column: span 2; }
+.project-planning-validation { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 0; color: #9b4d12; font-weight: 800; }
+.project-planning-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.project-planning-actions button { display: inline-flex; align-items: center; gap: 7px; border: 0; border-radius: 10px; padding: 11px 16px; background: #136f63; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.project-planning-actions button:disabled { cursor: not-allowed; opacity: 0.5; }
+.project-planning-message { min-height: 1.5em; color: #315b54; font-weight: 800; }
+.project-plan-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.project-plan-summary-card h3 { margin-top: 0; }
+.project-plan-summary-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.project-plan-summary-card dl > div { display: grid; gap: 5px; padding: 12px; border-radius: 12px; background: #f7faf9; }
+.project-plan-summary-card dt { color: #657a76; font-size: 0.82rem; }
+.project-plan-summary-card dd { margin: 0; font-weight: 800; }
+.project-risk-green { color: #14643d; }
+.project-risk-amber { color: #9b5f0f; }
+.project-risk-red { color: #b42318; }
+.project-plan-approval { padding: 0; overflow: hidden; }
+.project-plan-approval > h3 { padding: 24px 24px 8px; margin: 0; }
+.project-plan-approval input { min-width: 130px; }
+.project-approval-reason { margin: 22px 24px; }
+.project-plan-approval > .project-planning-actions { padding: 0 24px 24px; }
+
 .project-command-summary,
 .project-execution-empty { margin-top: 18px; padding: 0; overflow: hidden; }
 .project-command-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 24px 24px; }
@@ -400,6 +444,11 @@
   .project-identity { min-width: 0; }
   .project-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-planning-grid { grid-template-columns: 1fr; }
+  .project-planning-header { flex-direction: column; }
+  .project-rate-contract { width: 100%; box-sizing: border-box; }
+  .project-planning-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-planning-weekdays { grid-column: span 2; }
+  .project-plan-comparison { grid-template-columns: 1fr; }
   .project-command-facts { grid-template-columns: 1fr; }
   .project-execution-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-form-grid { grid-template-columns: 1fr; }
@@ -414,4 +463,7 @@
 @media (max-width: 430px) {
   .project-metrics { grid-template-columns: 1fr; }
   .project-execution-stages { grid-template-columns: 1fr; }
+  .project-planning-form { grid-template-columns: 1fr; }
+  .project-planning-weekdays,
+  .project-planning-wide { grid-column: auto; }
 }
