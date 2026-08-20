@@ -9,6 +9,40 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("reads archived references and restores one order through the atomic RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: init.body ? JSON.parse(init.body) : null });
+      const body = url.pathname.endsWith("/restore_archived_service_order")
+        ? { outcome: "restored", order_id: 47 }
+        : [{ id: 9, original_order_id: 47, customer_name: "Archive Customer", request_number: "SO-47", external_order_id: "SO-47", external_work_order_id: "WO-47", notes: "" }];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const archived = await adapter.orderArchives.listReferenceRows({ references: ["SO-47", "WO-47"] });
+    const restored = await adapter.orderArchives.restoreById(9);
+    assert.equal(archived.results[0].original_order_id, 47);
+    assert.deepEqual(restored, { outcome: "restored", order_id: 47 });
+    assert.equal(requests[0].url.pathname, "/rest/v1/service_order_archives");
+    assert.match(requests[0].url.searchParams.get("or"), /request_number\.in\./);
+    assert.equal(requests[1].url.pathname, "/rest/v1/rpc/restore_archived_service_order");
+    assert.deepEqual(requests[1].payload, { p_archive_id: 9 });
+  });
+
+  it("replaces one operational date through a bounded atomic RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), payload: JSON.parse(init.body || "{}") };
+      return new Response(JSON.stringify({ date: "2026-08-20", retained_count: 2, removed_count: 3 }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const result = await adapter.operations.replaceOrdersForDate({ date: "2026-08-20", retainedRequestNumbers: ["SO-1", "SO-2"] });
+    assert.equal(result.removed_count, 3);
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/replace_service_orders_for_date");
+    assert.deepEqual(captured.payload, { p_date: "2026-08-20", p_retained_request_numbers: ["SO-1", "SO-2"] });
+  });
+
   it("reads project planning through bounded named PostgREST operations", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
