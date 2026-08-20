@@ -26,8 +26,8 @@
 
 ## File Map
 
-- `supabase/migrations/20260818160000_project_planning_versions.sql`: profiles, plan versions/items, constraints, indexes, RLS, grants.
-- `supabase/migrations/20260818161000_project_plan_rpcs.sql`: proposal persistence and atomic approval/supersession RPCs.
+- `supabase/migrations/20260820070600_project_planning_versions.sql`: profiles, plan versions/items, constraints, indexes, RLS, grants.
+- `supabase/migrations/20260820070700_project_plan_rpcs.sql`: proposal persistence and atomic approval/supersession RPCs.
 - `edge-api/src/services/projectPlanningEngine.js`: working-day calendar, load, wave packing, dates, slack, risk, reason codes.
 - `edge-api/src/services/projectPlanningService.js`: profile/proposal/version/approval/command-center API behavior.
 - `edge-api/src/db/supabaseAdapter.js`: planning profile, source snapshot, versions, and command-center reads.
@@ -45,7 +45,7 @@
 ### Task 1: Create planning profile and immutable plan version schema
 
 **Files:**
-- Create: `supabase/migrations/20260818160000_project_planning_versions.sql`
+- Create: `supabase/migrations/20260820070600_project_planning_versions.sql`
 - Create: `edge-api/test/projectPlanningMigration.test.js`
 
 **Interfaces:**
@@ -160,14 +160,14 @@ Expected: PASS.
 - [ ] **Step 5: Commit the schema**
 
 ```bash
-git add supabase/migrations/20260818160000_project_planning_versions.sql edge-api/test/projectPlanningMigration.test.js
+git add supabase/migrations/20260820070600_project_planning_versions.sql edge-api/test/projectPlanningMigration.test.js
 git commit -m "feat: add project planning version schema"
 ```
 
 ### Task 2: Add proposal persistence and atomic approval RPCs
 
 **Files:**
-- Create: `supabase/migrations/20260818161000_project_plan_rpcs.sql`
+- Create: `supabase/migrations/20260820070700_project_plan_rpcs.sql`
 - Create: `edge-api/test/projectPlanRpcMigration.test.js`
 
 **Interfaces:**
@@ -253,7 +253,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit the RPCs**
 
 ```bash
-git add supabase/migrations/20260818161000_project_plan_rpcs.sql edge-api/test/projectPlanRpcMigration.test.js
+git add supabase/migrations/20260820070700_project_plan_rpcs.sql edge-api/test/projectPlanRpcMigration.test.js
 git commit -m "feat: add atomic project plan lifecycle RPCs"
 ```
 
@@ -849,7 +849,7 @@ Expected: `ok: true` with only Staging resources.
 
 - [ ] **Step 5: Apply Staging migrations and run parity/advisors**
 
-Use the repository-approved database workflow after the exact ref check. Verify remote migration history includes `20260818160000` and `20260818161000`. Run Supabase security and performance advisors; any new warning attributable to this phase blocks deployment.
+Use the repository-approved database workflow after the exact ref check. Verify remote migration history includes `20260820070600` and `20260820070700`. Run Supabase security and performance advisors; any new warning attributable to this phase blocks deployment.
 
 - [ ] **Step 6: Deploy locked Staging, enable for the bounded test, and execute E2E**
 

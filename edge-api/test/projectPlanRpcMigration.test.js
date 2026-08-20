@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const migrationUrl = new URL(
-  "../../supabase/migrations/20260818161000_project_plan_rpcs.sql",
+  "../../supabase/migrations/20260820070700_project_plan_rpcs.sql",
   import.meta.url,
 );
 
