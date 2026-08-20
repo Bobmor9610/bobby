@@ -21,6 +21,66 @@ test('uses an isolated project code for school import E2E', () => {
   assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
 });
 
+test('guards command-center fixtures with exact Staging identifiers', () => {
+  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
+  assert.match(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE, /^E2E-COMMAND-CENTER-/);
+  assert.equal(
+    stagingSeed.assertStagingCommandCenterProjectCode(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE),
+    stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE,
+  );
+  assert.throws(
+    () => stagingSeed.assertStagingCommandCenterProjectCode('SCHOOL-COMMAND-CENTER-STAGING'),
+    /isolated command-center prefix/,
+  );
+});
+
+test('command-center cleanup rejects a Production client before its first query', async () => {
+  let fromCalls = 0;
+  const productionClient = {
+    supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+    from() {
+      fromCalls += 1;
+      throw new Error('Production-like client was queried.');
+    },
+  };
+
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingCommandCenterProjects(productionClient),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('command-center cleanup delegates only an exact prefixed project graph', async () => {
+  const project = {
+    id: 51,
+    project_code: 'E2E-COMMAND-CENTER-ORDERING',
+    name: '[E2E] Command Center Ordering',
+  };
+  let fromCalls = 0;
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      fromCalls += 1;
+      assert.equal(table, 'projects');
+      return {
+        select() { return this; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
+      };
+    },
+  };
+
+  const result = await stagingSeed.cleanupStagingCommandCenterProjects(client, {
+    deleteProjectGraph: async (_client, verifiedProject) => {
+      assert.deepEqual(verifiedProject, project);
+      return { removedAuditLogCount: 4 };
+    },
+  });
+
+  assert.equal(fromCalls, 1);
+  assert.deepEqual(result, { removedProjectIds: [51], removedAuditLogCount: 4 });
+});
+
 test('school import cleanup rejects every project outside the isolated prefix', () => {
   assert.equal(typeof stagingSeed.assertStagingSchoolImportProjectCode, 'function');
   assert.equal(
@@ -176,5 +236,11 @@ test('dry run does not require or expose a service key', async () => {
     areaCode: 'E2E-RYD',
     windowUnitCount: 2,
     splitUnitCount: 1,
+  });
+  assert.deepEqual(result.commandCenterProject, {
+    projectCode: 'E2E-COMMAND-CENTER-STAGING',
+    areaCodes: ['E2E-CMD-RYD', 'E2E-CMD-JED'],
+    windowUnitCount: 21,
+    splitUnitCount: 12,
   });
 });

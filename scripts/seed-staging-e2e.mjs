@@ -11,6 +11,8 @@ export const STAGING_PROJECT_REF = STAGING_SUPABASE_REF;
 export const STAGING_SUPABASE_URL = `https://${STAGING_SUPABASE_REF}.supabase.co`;
 export const STAGING_PROJECT_CODE_PREFIX = 'E2E-SCHOOL-IMPORT-';
 export const STAGING_PROJECT_CODE = 'E2E-SCHOOL-IMPORT-STAGING';
+export const STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX = 'E2E-COMMAND-CENTER-';
+export const STAGING_COMMAND_CENTER_PROJECT_CODE = 'E2E-COMMAND-CENTER-STAGING';
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
@@ -53,6 +55,48 @@ const stagingSchoolImportProject = Object.freeze({
   }],
 });
 
+const stagingCommandCenterProject = Object.freeze({
+  project: {
+    projectCode: STAGING_COMMAND_CENTER_PROJECT_CODE,
+    name: '[E2E] Project Planning Command Center',
+    description: 'Isolated Staging project for the planning lifecycle E2E.',
+    status: 'planned',
+    transportMethodology: 'E2E planning only',
+    installationStartDate: '2026-09-01',
+    targetCompletionDate: '2026-09-30',
+  },
+  areas: [
+    {
+      code: 'E2E-CMD-RYD',
+      name: 'E2E Command Riyadh',
+      status: 'planned',
+      plannedStartDate: '',
+      targetCompletionDate: '',
+      allocatedTeamCount: 0,
+      parallelGroupCode: '',
+      sortOrder: 1,
+      targets: [
+        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 14, siteAllocationCount: 2 },
+        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 8, siteAllocationCount: 2 },
+      ],
+    },
+    {
+      code: 'E2E-CMD-JED',
+      name: 'E2E Command Jeddah',
+      status: 'planned',
+      plannedStartDate: '',
+      targetCompletionDate: '',
+      allocatedTeamCount: 0,
+      parallelGroupCode: '',
+      sortOrder: 2,
+      targets: [
+        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 7, siteAllocationCount: 1 },
+        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 4, siteAllocationCount: 1 },
+      ],
+    },
+  ],
+});
+
 export function resolveStagingE2EEnvFiles(
   env = process.env,
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -80,6 +124,14 @@ export function assertStagingSchoolImportProjectCode(value) {
   const projectCode = String(value || '').trim();
   if (!projectCode.startsWith(STAGING_PROJECT_CODE_PREFIX)) {
     throw new Error(`Cleanup requires the isolated school-import prefix ${STAGING_PROJECT_CODE_PREFIX}.`);
+  }
+  return projectCode;
+}
+
+export function assertStagingCommandCenterProjectCode(value) {
+  const projectCode = String(value || '').trim();
+  if (!projectCode.startsWith(STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX)) {
+    throw new Error(`Cleanup requires the isolated command-center prefix ${STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX}.`);
   }
   return projectCode;
 }
@@ -456,6 +508,138 @@ export async function cleanupStagingSchoolImportProjects(
   return { removedProjectIds, removedAuditLogCount };
 }
 
+function exactCommandCenterAuditQuery(client, project) {
+  const targetId = String(project.id);
+  const targetLabel = String(project.name || targetId);
+  return client
+    .from('audit_logs')
+    .select('id')
+    .in('event_type', ['project_school_import', 'project_plan'])
+    .eq('target_type', 'project')
+    .eq('target_id', targetId)
+    .eq('target_label', targetLabel);
+}
+
+async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
+  assertStagingTarget(client?.supabaseUrl);
+  assertStagingCommandCenterProjectCode(project?.project_code);
+  const projectId = Number(project?.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    throw new Error('Command-center cleanup requires a valid isolated project id.');
+  }
+
+  const { data: auditRows, error: auditError } = await exactCommandCenterAuditQuery(client, project);
+  failOn(auditError, `list exact audit rows for isolated command-center project ${projectId}`);
+  const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
+  assertLinkedStagingProjectRef();
+  const targetId = String(projectId);
+  const targetLabel = String(project.name || targetId);
+  const projectCode = assertStagingCommandCenterProjectCode(project.project_code);
+  const sql = `begin;
+  do $e2e_cleanup$
+  declare
+    v_project_code text;
+    v_project_name text;
+    v_removed_audit_count integer;
+  begin
+    select project_code, name
+      into v_project_code, v_project_name
+    from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+    for update;
+
+    if not found
+      or v_project_code <> ${quoteSqlLiteral(projectCode)}
+      or v_project_code not like 'E2E-COMMAND-CENTER-%'
+      or v_project_name <> ${quoteSqlLiteral(targetLabel)} then
+      raise exception using errcode = '22023', message = 'E2E_COMMAND_PROJECT_PREFIX_PROOF_FAILED';
+    end if;
+
+    delete from public.audit_logs
+    where event_type in ('project_school_import', 'project_plan')
+      and target_type = 'project'
+      and target_id = ${quoteSqlLiteral(targetId)}
+      and target_label = ${quoteSqlLiteral(targetLabel)};
+    get diagnostics v_removed_audit_count = row_count;
+    if v_removed_audit_count <> ${expectedCount} then
+      raise exception using errcode = '40001', message = 'E2E_COMMAND_AUDIT_COUNT_CHANGED';
+    end if;
+
+    delete from public.project_area_plan_items where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_plan_versions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_planning_profiles where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.projects
+    where id = ${quoteSqlLiteral(targetId)}::bigint
+      and project_code = ${quoteSqlLiteral(projectCode)};
+    if not found then
+      raise exception using errcode = '40001', message = 'E2E_COMMAND_PROJECT_DELETE_CHANGED';
+    end if;
+  end
+  $e2e_cleanup$;
+  commit;`;
+  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const result = spawnSync(
+    executable,
+    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
+    {
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+      encoding: 'utf8',
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0) {
+    throw new Error(`Atomic Staging command-center cleanup failed with exit ${result.status ?? 'unknown'}.`);
+  }
+
+  const { data: remainingAuditRows, error: remainingAuditError } = await exactCommandCenterAuditQuery(client, project);
+  failOn(remainingAuditError, `verify audit cleanup for isolated command-center project ${projectId}`);
+  if (Array.isArray(remainingAuditRows) && remainingAuditRows.length) {
+    throw new Error(`Audit rows remain for isolated command-center project ${projectId}.`);
+  }
+  const { data: remainingProjects, error: remainingProjectError } = await client
+    .from('projects')
+    .select('id')
+    .eq('id', projectId)
+    .eq('project_code', projectCode);
+  failOn(remainingProjectError, `verify project cleanup for isolated command-center project ${projectId}`);
+  if (Array.isArray(remainingProjects) && remainingProjects.length) {
+    throw new Error(`Project graph remains for isolated command-center project ${projectId}.`);
+  }
+  return { removedAuditLogCount: expectedCount };
+}
+
+export async function cleanupStagingCommandCenterProjects(
+  client,
+  { deleteProjectGraph = deleteVerifiedStagingCommandCenterProjectGraph } = {},
+) {
+  assertStagingTarget(client?.supabaseUrl);
+  const { data: projects, error } = await client
+    .from('projects')
+    .select('id,project_code,name')
+    .like('project_code', `${STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX}%`);
+  failOn(error, 'list isolated command-center E2E projects');
+
+  const removedProjectIds = [];
+  let removedAuditLogCount = 0;
+  for (const project of Array.isArray(projects) ? projects : []) {
+    const projectCode = assertStagingCommandCenterProjectCode(project.project_code);
+    const projectId = Number(project.id);
+    if (!Number.isInteger(projectId) || projectId <= 0) {
+      throw new Error(`Invalid isolated command-center project id for ${projectCode}.`);
+    }
+    const auditResult = await deleteProjectGraph(client, project);
+    removedAuditLogCount += Number(auditResult?.removedAuditLogCount || 0);
+    removedProjectIds.push(projectId);
+  }
+  return { removedProjectIds, removedAuditLogCount };
+}
+
 async function seedStagingSchoolImportProject(client, createdByUserId) {
   await cleanupStagingSchoolImportProjects(client);
   const { data, error } = await client.rpc('create_project_workspace', {
@@ -486,6 +670,34 @@ function stagingSchoolImportProjectSummary() {
   };
 }
 
+async function seedStagingCommandCenterProject(client, createdByUserId) {
+  await cleanupStagingCommandCenterProjects(client);
+  const { data, error } = await client.rpc('create_project_workspace', {
+    p_project: stagingCommandCenterProject.project,
+    p_areas: stagingCommandCenterProject.areas,
+    p_created_by_user_id: Number(createdByUserId),
+  });
+  failOn(error, 'create isolated command-center E2E project');
+  const projectId = Number(data?.project_id);
+  if (!Number.isInteger(projectId) || projectId <= 0) {
+    throw new Error('Project workspace RPC did not return the isolated command-center project id.');
+  }
+  return { projectId, ...stagingCommandCenterProjectSummary() };
+}
+
+function stagingCommandCenterProjectSummary() {
+  return {
+    projectCode: STAGING_COMMAND_CENTER_PROJECT_CODE,
+    areaCodes: stagingCommandCenterProject.areas.map((area) => area.code),
+    windowUnitCount: stagingCommandCenterProject.areas.reduce((sum, area) => (
+      sum + Number(area.targets.find((target) => target.equipmentTypeCode === 'window')?.unitCount || 0)
+    ), 0),
+    splitUnitCount: stagingCommandCenterProject.areas.reduce((sum, area) => (
+      sum + Number(area.targets.find((target) => target.equipmentTypeCode === 'split')?.unitCount || 0)
+    ), 0),
+  };
+}
+
 export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const accounts = buildSeedAccounts(env);
@@ -496,6 +708,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
       projectRef: STAGING_SUPABASE_REF,
       accounts: accounts.map(({ key, role }) => ({ key, role })),
       project: stagingSchoolImportProjectSummary(),
+      commandCenterProject: stagingCommandCenterProjectSummary(),
     };
   }
 
@@ -506,7 +719,15 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
-  return { ok: true, dryRun: false, projectRef: STAGING_SUPABASE_REF, accounts: seeded, project };
+  const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
+  return {
+    ok: true,
+    dryRun: false,
+    projectRef: STAGING_SUPABASE_REF,
+    accounts: seeded,
+    project,
+    commandCenterProject,
+  };
 }
 
 async function main() {
