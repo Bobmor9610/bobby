@@ -81,6 +81,36 @@ describe("route handlers", () => {
     ]);
   });
 
+  it("forwards project planning reads and mutations with project and query context", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/plans?page=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      getProjectPlanningProfile: async (...args) => (calls.push(["profile-get", ...args]), "profile-get"),
+      updateProjectPlanningProfile: async (...args) => (calls.push(["profile-put", ...args]), "profile-put"),
+      createProjectPlanProposal: async (...args) => (calls.push(["propose", ...args]), "propose"),
+      listProjectPlanVersions: async (...args) => (calls.push(["plans", ...args]), "plans"),
+      approveProjectPlanVersion: async (...args) => (calls.push(["approve", ...args]), "approve"),
+      getProjectCommandCenter: async (...args) => (calls.push(["command", ...args]), "command"),
+    });
+
+    assert.equal(await handlers.projectPlanningProfileGet({ request, id: "42", env }), "profile-get");
+    assert.equal(await handlers.projectPlanningProfileUpdate({ request, id: "42", env }), "profile-put");
+    assert.equal(await handlers.projectPlanPropose({ request, id: "42", env }), "propose");
+    assert.equal(await handlers.projectPlansList({ request, id: "42", url, env }), "plans");
+    assert.equal(await handlers.projectPlanApprove({ request, id: "42", env }), "approve");
+    assert.equal(await handlers.projectCommandCenter({ request, id: "42", url, env }), "command");
+    assert.deepEqual(calls, [
+      ["profile-get", request, "42", env],
+      ["profile-put", request, "42", env],
+      ["propose", request, "42", env],
+      ["plans", request, "42", url, env],
+      ["approve", request, "42", env],
+      ["command", request, "42", url, env],
+    ]);
+  });
+
   it("builds the health response through the shared json helper", () => {
     const calls = [];
     const request = new Request("https://api.example.test/api/health");

@@ -20,6 +20,7 @@ import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
+import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createZamilTechnicianService, requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { getDatabase } from "../db/index.js";
 import {
@@ -311,6 +312,12 @@ function createRouteHandlerDependencies() {
     listProjectSiteImports,
     listProjectSiteImportIssues,
     listProjectSites,
+    getProjectPlanningProfile,
+    updateProjectPlanningProfile,
+    createProjectPlanProposal,
+    listProjectPlanVersions,
+    approveProjectPlanVersion,
+    getProjectCommandCenter,
     getOperationsDashboard,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
@@ -550,6 +557,20 @@ const {
 });
 
 const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProjectsService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
+  getProfile: getProjectPlanningProfile,
+  updateProfile: updateProjectPlanningProfile,
+  createProposal: createProjectPlanProposal,
+  listVersions: listProjectPlanVersions,
+  approveVersion: approveProjectPlanVersion,
+  getCommandCenter: getProjectCommandCenter,
+} = createProjectPlanningService({
   getDatabase,
   json,
   readJson,

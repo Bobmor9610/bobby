@@ -884,6 +884,12 @@ export const projectsService = {
   listSites: (projectId, params = {}) => remoteProjectsService.listSites(projectId, params),
   listSiteImports: (projectId, params = {}) => remoteProjectsService.listSiteImports(projectId, params),
   listSiteImportIssues: (projectId, params = {}) => remoteProjectsService.listSiteImportIssues(projectId, params),
+  getPlanningProfile: (projectId) => remoteProjectsService.getPlanningProfile(projectId),
+  updatePlanningProfile: (projectId, payload) => remoteProjectsService.updatePlanningProfile(projectId, payload),
+  proposePlan: (projectId) => remoteProjectsService.proposePlan(projectId),
+  listPlans: (projectId, params = {}) => remoteProjectsService.listPlans(projectId, params),
+  approvePlan: (projectId, payload) => remoteProjectsService.approvePlan(projectId, payload),
+  getCommandCenter: (projectId) => remoteProjectsService.getCommandCenter(projectId),
 };
 
 export const authService = {

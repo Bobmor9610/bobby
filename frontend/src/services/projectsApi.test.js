@@ -71,4 +71,29 @@ describe('remote projects API school registry contract', () => {
     expect(received[0].data.get('file')).toBe(file);
     expect(received[0].headers.getContentType()).not.toBe('application/json');
   });
+
+  test('uses versioned project planning endpoints without changing the shared auth transport', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      post: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+    const profile = { expectedVersion: 2, availableTeamCount: 7 };
+    const approval = { planVersionId: 31, expectedSourceRevision: 4, overrides: [], approvalReason: '' };
+
+    await api.getPlanningProfile('north/7');
+    await api.updatePlanningProfile('north/7', profile);
+    await api.proposePlan('north/7');
+    await api.listPlans('north/7', { page: 2 });
+    await api.approvePlan('north/7', approval);
+    await api.getCommandCenter('north/7');
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/planning-profile');
+    expect(client.put).toHaveBeenCalledWith('/projects/north%2F7/planning-profile', profile);
+    expect(client.post).toHaveBeenNthCalledWith(1, '/projects/north%2F7/plans/propose', {});
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/plans', { params: { page: 2 } });
+    expect(client.post).toHaveBeenNthCalledWith(2, '/projects/north%2F7/plans/approve', approval);
+    expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/command-center');
+  });
 });

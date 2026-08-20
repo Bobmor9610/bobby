@@ -36,6 +36,30 @@ export const coreRepository = {
     async listSiteImportIssues(projectId, params = {}) {
       return getPayloadData(await projectsService.listSiteImportIssues(projectId, params));
     },
+
+    async getPlanningProfile(projectId) {
+      return getPayloadData(await projectsService.getPlanningProfile(projectId));
+    },
+
+    async updatePlanningProfile(projectId, payload) {
+      return getPayloadData(await projectsService.updatePlanningProfile(projectId, payload));
+    },
+
+    async proposePlan(projectId) {
+      return getPayloadData(await projectsService.proposePlan(projectId));
+    },
+
+    async listPlans(projectId, params = {}) {
+      return getPayloadData(await projectsService.listPlans(projectId, params));
+    },
+
+    async approvePlan(projectId, payload) {
+      return getPayloadData(await projectsService.approvePlan(projectId, payload));
+    },
+
+    async getCommandCenter(projectId) {
+      return getPayloadData(await projectsService.getCommandCenter(projectId));
+    },
   },
 
   customers: {
