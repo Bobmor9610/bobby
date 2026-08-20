@@ -233,6 +233,38 @@
   margin-top: 18px;
 }
 
+.project-workspace-tabs {
+  display: flex;
+  gap: 9px;
+  margin-top: 18px;
+  padding: 8px;
+  overflow-x: auto;
+  border: 1px solid #dfeae7;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 10px 28px rgba(25, 70, 61, 0.05);
+}
+
+.project-workspace-tabs a {
+  flex: 0 0 auto;
+  padding: 10px 15px;
+  border-radius: 11px;
+  color: #59716c;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.project-workspace-tabs a:hover,
+.project-workspace-tabs a.active {
+  background: #e3f5ef;
+  color: #116f61;
+}
+
+.project-workspace-tabs a:focus-visible {
+  outline: 3px solid rgba(28, 138, 120, 0.22);
+  outline-offset: 2px;
+}
+
 .project-metric {
   min-width: 0;
   display: flex;
@@ -263,6 +295,16 @@
   gap: 18px;
   margin-top: 18px;
 }
+
+.project-command-summary,
+.project-execution-empty { margin-top: 18px; padding: 0; overflow: hidden; }
+.project-command-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0 24px 24px; }
+.project-command-facts > div { display: grid; gap: 8px; padding: 16px; border: 1px solid #e2ece9; border-radius: 14px; background: #f8fbfa; }
+.project-command-facts span { color: #657a76; font-size: 0.82rem; }
+.project-command-facts strong { color: #183b35; }
+.project-execution-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 0 24px 24px; }
+.project-execution-stages article { display: grid; gap: 8px; min-height: 92px; align-content: center; padding: 16px; border: 1px dashed #c8d9d5; border-radius: 14px; background: #f8fbfa; }
+.project-execution-stages span { color: #71837f; font-size: 0.82rem; line-height: 1.5; }
 
 .project-panel { padding: 24px; border-radius: 20px; }
 .project-panel-title { display: flex; align-items: center; gap: 10px; }
@@ -358,6 +400,8 @@
   .project-identity { min-width: 0; }
   .project-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-planning-grid { grid-template-columns: 1fr; }
+  .project-command-facts { grid-template-columns: 1fr; }
+  .project-execution-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-form-grid { grid-template-columns: 1fr; }
   .project-form-wide { grid-column: auto; }
   .project-metric { align-items: flex-start; padding: 14px; }
@@ -369,4 +413,5 @@
 
 @media (max-width: 430px) {
   .project-metrics { grid-template-columns: 1fr; }
+  .project-execution-stages { grid-template-columns: 1fr; }
 }

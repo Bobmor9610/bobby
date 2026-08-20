@@ -29,6 +29,7 @@ const linksToLines = (items = [], keyName = 'label') =>
     .join('\n');
 
 const settingsSectionByHash = {
+  '#admin-settings-access': 'access',
   '#admin-settings-assignment': 'assignment',
   '#admin-settings-connections': 'connections',
   '#admin-settings-system': 'system',
@@ -54,6 +55,19 @@ const copyMap = {
     content: 'المحتوى',
     accounts: 'الحسابات',
     operations: 'العمليات',
+    accessSection: 'الصلاحيات والمشاريع',
+    accessHint: 'مرجع واضح لمسارات مشروع المدارس وحدود المدير الإقليمي والفني بعد تحديث دورة التعيين.',
+    schoolProjectAccess: 'صلاحية مشروع المدارس',
+    schoolProjectRole: 'الإدارة ومدير العمليات',
+    schoolProjectAccessHint: 'إنشاء المشروع وخطة المناطق واستيراد سجل المدارس ومراجعته متاح فقط لمساحتي الإدارة ومدير العمليات.',
+    regionalManagerAccess: 'المدير الفني الإقليمي',
+    regionalManagerScope: 'الفريق الإقليمي المرتبط فقط',
+    regionalManagerAccessHint: 'يعمل بحساب فني قائد؛ يستلم الطلب من العمليات ثم ينفذه أو يفوضه لعضو مرتبط بفريقه فقط.',
+    technicianMemberAccess: 'الفني العضو',
+    technicianMemberScope: 'الطلبات المسندة إليه فقط',
+    technicianMemberAccessHint: 'يشاهد وينفذ الطلبات المسندة إليه، ولا يملك إعدادات الإدارة أو مشروع المدارس أو تفويض الطلبات.',
+    manageSchoolProject: 'فتح مشروع المدارس',
+    manageRoleAccounts: 'إدارة الحسابات والربط',
     systemSection: 'صحة النظام',
     contentSection: 'محتوى الموقع',
     toolsSection: 'أدوات الإدارة',
@@ -231,6 +245,19 @@ const copyMap = {
     content: 'Content',
     accounts: 'Accounts',
     operations: 'Operations',
+    accessSection: 'Access and roles',
+    accessHint: 'A clear reference for school project routes and the current regional manager and technician boundaries.',
+    schoolProjectAccess: 'School project access',
+    schoolProjectRole: 'Administration and operations manager',
+    schoolProjectAccessHint: 'Project setup, area planning, school registry import, and review are limited to administration and operations manager workspaces.',
+    regionalManagerAccess: 'Regional technician manager',
+    regionalManagerScope: 'Linked regional team only',
+    regionalManagerAccessHint: 'Uses a lead technician account; receives work from operations and may execute it or delegate only to a linked team member.',
+    technicianMemberAccess: 'Technician member',
+    technicianMemberScope: 'Assigned orders only',
+    technicianMemberAccessHint: 'Can view and execute assigned orders, without admin settings, school project access, or delegation rights.',
+    manageSchoolProject: 'Open school project',
+    manageRoleAccounts: 'Manage accounts and links',
     systemSection: 'System health',
     contentSection: 'Site content',
     toolsSection: 'Admin tools',
@@ -588,7 +615,29 @@ export default function AdminSettings() {
     },
   ];
 
+  const accessCards = [
+    {
+      icon: FiDatabase,
+      label: ui.schoolProjectAccess,
+      value: ui.schoolProjectRole,
+      hint: ui.schoolProjectAccessHint,
+    },
+    {
+      icon: FiUsers,
+      label: ui.regionalManagerAccess,
+      value: ui.regionalManagerScope,
+      hint: ui.regionalManagerAccessHint,
+    },
+    {
+      icon: FiShield,
+      label: ui.technicianMemberAccess,
+      value: ui.technicianMemberScope,
+      hint: ui.technicianMemberAccessHint,
+    },
+  ];
+
   const settingsSections = [
+    { key: 'access', label: ui.accessSection, hint: ui.accessHint },
     { key: 'assignment', label: ui.assignmentSection, hint: ui.assignmentHint },
     { key: 'connections', label: ui.connectionsSection, hint: ui.connectionsHint },
     { key: 'system', label: ui.systemSection, hint: ui.systemHint },
@@ -833,6 +882,35 @@ export default function AdminSettings() {
           </button>
         ))}
       </nav>
+
+      {activeSettingsSection === 'access' ? (
+      <section className="panel admin-settings-section" id="admin-settings-access">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">{ui.accessSection}</p>
+            <h2>{ui.accessSection}</h2>
+            <p>{ui.accessHint}</p>
+          </div>
+        </div>
+        <div className="admin-settings-status-grid admin-settings-access-grid">
+          {accessCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article className="admin-settings-status-card neutral" key={item.label}>
+                <Icon aria-hidden="true" />
+                <span>{item.label}</span>
+                <strong>{item.value}</strong>
+                <small>{item.hint}</small>
+              </article>
+            );
+          })}
+        </div>
+        <div className="helper-actions admin-settings-access-actions">
+          <Link className="btn-primary" to="/admin/projects">{ui.manageSchoolProject}</Link>
+          <Link className="btn-light" to="/admin/accounts">{ui.manageRoleAccounts}</Link>
+        </div>
+      </section>
+      ) : null}
 
       {activeSettingsSection === 'assignment' ? (
       <section className="panel admin-settings-section admin-settings-assignment-panel" id="admin-settings-assignment">
