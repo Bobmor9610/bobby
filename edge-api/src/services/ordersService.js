@@ -296,6 +296,28 @@ export function createServiceOrdersService(deps = {}) {
         throw error;
       }
 
+      if (!query.technicianIds.length) {
+        return json(
+          {
+            technician: mapTechnician(technician),
+            isRegionalLead,
+            teamTechnicians: isRegionalLead ? teamTechnicians : [],
+            pricing: operationsPricing,
+            timeStandards,
+            areaClusters,
+            orders: [],
+            completedOrders: [],
+            pagination: { page: query.pagination.page, pageSize: query.pagination.pageSize, hasMore: false },
+            completedPagination: query.includeCompleted
+              ? { page: 1, pageSize: query.completedPagination.pageSize, hasMore: false }
+              : null,
+          },
+          200,
+          request,
+          env
+        );
+      }
+
       const scopedUser = { ...user, role: "technician", technicianIds: query.technicianIds };
       const mergePagination = { page: 1, pageSize: query.mergeWindow, offset: 0 };
       const exceptionTechnicians = isRegionalLead

@@ -1383,6 +1383,29 @@ describe("Supabase adapter", () => {
     assert.doesNotMatch(predicates, /scheduled_date\.lte\.2026-08-20/);
   });
 
+  it("treats an explicitly empty technician scope as deny-empty instead of profile fallback", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/service_orders")) {
+        assert.equal(url.searchParams.get("technician_id"), "eq.0");
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret",
+    });
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: { technicianIds: [] }, sort: { by: "id", direction: "desc" },
+      pagination: { pageSize: 50, offset: 0 }, includeTotal: false,
+      user: { role: "technician", technicianIds: [], sub: 42 },
+    });
+    assert.deepEqual(page.results, []);
+    assert.equal(requests.some((url) => url.pathname.endsWith("/technicians")), false);
+  });
+
   it("reads imported exceptions through normalized team tokens and calls the summary RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

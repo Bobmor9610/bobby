@@ -98,4 +98,20 @@ describe("bounded technician order service", () => {
     assert.equal(new Set(response.data.orders.map((order) => order.id)).size, 50);
     assert.equal(response.data.pagination.hasMore, true);
   });
+
+  it("returns an empty assigned-team page without adapter reads when a manager has no direct members", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null, excel_technician_code: "M-10" },
+      team: [],
+    });
+    const response = await service.getTechnicianOrders(new Request(
+      "https://example.test/api/technician/orders?assignmentState=assigned_to_team&includeCompleted=true&pageSize=50"
+    ), {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data.orders, []);
+    assert.deepEqual(response.data.completedOrders, []);
+    assert.deepEqual(response.data.pagination, { page: 1, pageSize: 50, hasMore: false });
+    assert.deepEqual(response.data.completedPagination, { page: 1, pageSize: 50, hasMore: false });
+    assert.equal(calls.some(([type]) => ["orders", "exceptions"].includes(type)), false);
+  });
 });

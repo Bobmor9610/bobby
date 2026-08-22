@@ -1030,11 +1030,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     if (user.role !== "technician") {
       return;
     }
-    const technicianIds = Array.isArray(user.technicianIds)
-      ? normalizeIds(user.technicianIds)
-      : [];
-    if (technicianIds.length) {
-      params.technician_id = `in.(${technicianIds.join(",")})`;
+    if (Array.isArray(user.technicianIds)) {
+      const technicianIds = normalizeIds(user.technicianIds);
+      params.technician_id = technicianIds.length ? `in.(${technicianIds.join(",")})` : "eq.0";
       return;
     }
     const technicianId = Number(user.technicianId || 0);
