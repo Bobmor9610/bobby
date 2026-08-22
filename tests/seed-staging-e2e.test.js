@@ -213,12 +213,14 @@ test('seed plan uses the exact configured password for every account', () => {
   const accounts = buildSeedAccounts(seedEnv);
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
     { key: 'admin', role: 'admin' },
+    { key: 'operationsManager', role: 'operations_manager' },
     { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 4);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 5);
   assert.equal(accounts.find((account) => account.key === 'admin').authMode, 'rolling_migration');
+  assert.deepEqual(accounts.find((account) => account.key === 'operationsManager').workspaceRoles, ['operations_manager']);
   const technician = accounts.find((account) => account.key === 'technician');
   const technicianManager = accounts.find((account) => account.key === 'technicianManager');
   assert.equal(technicianManager.technician.team_role, 'manager');

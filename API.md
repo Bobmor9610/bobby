@@ -145,7 +145,11 @@ Internal message creation atomically appends both `order_messages` and the servi
 `GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
 `technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
 references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
-order history into memory.
+order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
+supporting reads are `GET /api/operations/analytics`, `GET /api/operations/reference-data`, and the numeric-only
+`GET /api/operations/orders/:id` detail route. Analytics and reference data are separate from the paginated row
+response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
+operator submits the form; a single result is never opened automatically.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
@@ -167,7 +171,8 @@ When an incoming business reference matches an archived order, restoration is in
 ## Technicians
 
 - Runtime/config: `GET /api/technician/runtime`
-- Assigned orders: `GET /api/technician/orders` and `GET /api/operations/technician/orders`
+- Assigned orders: `GET /api/technician/orders`, scoped detail `GET /api/technician/orders/:id`, and the legacy alias `GET /api/operations/technician/orders`
+- Top-level manager summary: `GET /api/technician/team-summary`
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
@@ -175,6 +180,13 @@ When an incoming business reference matches an archived order, restoration is in
 - Availability: `PUT /api/operations/technicians/:id/status`
 
 Photo and closure flows validate order ownership before provider or storage actions.
+The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
+`page`, `pageSize`, `search`, `source`, `status`, `technicianId`, `assignmentState`, `city`, `district`, `dateFrom`,
+`dateTo`, `workQueue`, `operationalDate`, and `slaRisk`. A normal technician is always restricted to the resolved
+self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
+manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
+team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
+`/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
 Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
 changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
 response closes the order in RentIT immediately.

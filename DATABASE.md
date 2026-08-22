@@ -104,6 +104,10 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 - `create_project_plan_proposal(bigint, integer, integer, uuid, jsonb, jsonb, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` proposal transaction that locks and verifies the exact source/profile revisions, assigns the next project version, persists its immutable summary/area snapshot, and appends the proposal audit record.
 - `approve_project_plan(bigint, bigint, integer, jsonb, text, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` approval transaction that rejects a non-proposed, stale-source, or stale-profile candidate, applies justified area overrides, supersedes an existing approval, approves the candidate, and appends the approval audit record.
 - `append_order_message(...)`: service-role-only, `SECURITY INVOKER` append of one internal order message and its service-order audit entry in the same transaction.
+- `get_technician_manager_team_summary(bigint)`: stable, `SECURITY INVOKER` aggregate for one verified top-level
+  technician manager. It returns only that manager and directly linked active members with bounded ordinary-order,
+  follow-up, and open project-school counts. `PUBLIC`, `anon`, and `authenticated` execution are revoked; only the
+  Worker's backend `service_role` may execute it after route authorization.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 

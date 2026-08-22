@@ -166,6 +166,18 @@ export function buildSeedAccounts(env = process.env) {
       authMode: 'rolling_migration',
     },
     {
+      key: 'operationsManager',
+      name: '[E2E] Staging Operations Manager',
+      email: normalizeEmail(
+        env.E2E_OPERATIONS_MANAGER_EMAIL || 'e2e.operations-manager@staging.kumeelalnahab.com',
+      ),
+      password: env.E2E_OPERATIONS_MANAGER_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_OPERATIONS_MANAGER_PASSWORD)
+        : sharedPassword,
+      role: 'operations_manager',
+      workspaceRoles: ['operations_manager'],
+    },
+    {
       key: 'technicianManager',
       name: '[E2E] Staging Technician Manager',
       email: normalizeEmail(

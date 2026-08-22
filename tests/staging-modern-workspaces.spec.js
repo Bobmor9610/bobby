@@ -1,0 +1,155 @@
+// @ts-check
+import { expect, test } from '@playwright/test';
+import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+
+test.use({ trace: 'off', video: 'off' });
+
+const appEnabled = process.env.E2E_APP_ENABLED === 'true';
+const roleAccounts = Object.freeze({
+  admin: {
+    email: String(process.env.E2E_ADMIN_EMAIL || '').trim(),
+    password: buildStagingAuthPassword(process.env.E2E_ADMIN_PASSWORD || ''),
+    path: '/admin',
+  },
+  operationsManager: {
+    email: String(process.env.E2E_OPERATIONS_MANAGER_EMAIL || '').trim(),
+    password: buildStagingAuthPassword(process.env.E2E_OPERATIONS_MANAGER_PASSWORD || ''),
+    path: '/operations-manager',
+  },
+  technicianManager: {
+    email: String(process.env.E2E_TECHNICIAN_MANAGER_EMAIL || '').trim(),
+    password: buildStagingAuthPassword(process.env.E2E_TECHNICIAN_MANAGER_PASSWORD || ''),
+    path: '/technician',
+  },
+  technician: {
+    email: String(process.env.E2E_TECHNICIAN_EMAIL || '').trim(),
+    password: buildStagingAuthPassword(process.env.E2E_TECHNICIAN_PASSWORD || ''),
+    path: '/technician',
+  },
+});
+
+function requireRoleCredentials(role, account) {
+  expect(account.email, `Missing explicit ${role} Staging E2E email`).not.toBe('');
+  expect(account.password, `Missing explicit ${role} Staging E2E password`).not.toBe('');
+}
+
+async function signIn(page, role, { lang = 'en' } = {}) {
+  const account = roleAccounts[role];
+  requireRoleCredentials(role, account);
+  await page.addInitScript((nextLang) => window.localStorage.setItem('lang', nextLang), lang);
+  await page.goto('/signin');
+  await page.locator('input[name="email"]').fill(account.email);
+  await page.locator('input[name="password"]').fill(account.password);
+  await page.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(new RegExp(`${account.path}(?:[/?#]|$)`), { timeout: 20_000 });
+  expect(new URL(page.url()).hostname).toBe('staging.kumeelalnahab.com');
+}
+
+const apiPath = (request) => {
+  const url = new URL(request.url());
+  return url.hostname === 'staging.kumeelalnahab.com' && url.pathname.startsWith('/api/')
+    ? `${url.pathname}${url.search}`
+    : '';
+};
+
+test.describe('Modern bounded Staging workspaces', () => {
+  test.describe.configure({ mode: 'serial', retries: 0 });
+  test.skip(!appEnabled, 'Modern workspaces run only inside the bounded APP_ENABLED=true window.');
+
+  test('operations manager loads focused endpoints and submits search explicitly', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    await signIn(page, 'operationsManager');
+
+    await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/analytics'))).toBe(true);
+    await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/orders?'))).toBe(true);
+    await expect(page.locator('a[href="/operations-manager/daily"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/operations-manager/weekly"]')).toHaveCount(0);
+
+    const search = page.locator('.ops-global-search-panel input[type="search"]');
+    const beforeSearchRequests = requests.filter((path) => path.includes('/api/operations/orders?') && path.includes('search=0500000001')).length;
+    await search.fill('0500000001');
+    await page.waitForTimeout(300);
+    expect(requests.filter((path) => path.includes('/api/operations/orders?') && path.includes('search=0500000001')).length).toBe(beforeSearchRequests);
+    await expect(page).toHaveURL(/\/operations-manager\/?$/);
+
+    const submitted = page.waitForRequest((request) => apiPath(request).includes('/api/operations/orders?') && request.url().includes('search=0500000001'));
+    await page.locator('.ops-global-search-form').getByRole('button', { name: /بحث|Search/i }).click();
+    await submitted;
+    await expect(page).toHaveURL(/\/operations-manager\/?$/);
+  });
+
+  test('technician manager separates ordinary, team, and project reads', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    await signIn(page, 'technicianManager');
+    await expect.poll(() => requests.some((path) => path.startsWith('/api/technician/orders'))).toBe(true);
+    await page.waitForTimeout(300);
+    expect(requests.some((path) => path.startsWith('/api/technician/projects'))).toBe(false);
+    expect(requests.some((path) => path.startsWith('/api/technician/team-summary'))).toBe(false);
+
+    await expect(page.locator('a[href="/technician/today"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/technician/week"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/technician/projects"]')).toHaveCount(1);
+    await expect(page.locator('a[href="/technician/team"]')).toHaveCount(1);
+
+    const response = await page.request.get('/api/technician/orders?page=1&pageSize=50');
+    expect(response.status()).toBe(200);
+    const payload = await response.json();
+    const searchable = (Array.isArray(payload.orders) ? payload.orders : []).find((order) => String(order.phone || '').trim());
+    expect(searchable, 'The Staging technician-manager fixture must include one scoped order with a phone.').toBeTruthy();
+    const testOrderPhone = String(searchable.phone).trim();
+    const initialCount = await page.locator('.technician-order-row').count();
+    const searchInput = page.locator('.technician-order-filters input[type="search"]');
+    const beforeSubmitted = requests.filter((path) => path.includes(`search=${encodeURIComponent(testOrderPhone)}`)).length;
+    await searchInput.fill(testOrderPhone);
+    await page.waitForTimeout(300);
+    expect(requests.filter((path) => path.includes(`search=${encodeURIComponent(testOrderPhone)}`)).length).toBe(beforeSubmitted);
+    await expect(page.locator('.technician-order-row')).toHaveCount(initialCount);
+    await expect(page).toHaveURL(/\/technician\/?$/);
+
+    const searchedRequest = page.waitForRequest((request) => apiPath(request).includes('/api/technician/orders')
+      && request.url().includes(`search=${encodeURIComponent(testOrderPhone)}`));
+    await page.locator('.technician-order-filters').getByRole('button', { name: /ابحث|Search/i }).click();
+    await searchedRequest;
+    await expect(page.locator('.technician-order-row').first()).toContainText(testOrderPhone);
+    await expect(page).toHaveURL(/\/technician\/?$/);
+
+    const projectsRequest = page.waitForRequest((request) => apiPath(request).startsWith('/api/technician/projects'));
+    await page.locator('a[href="/technician/projects"]').click();
+    await projectsRequest;
+    await expect(page).toHaveURL(/\/technician\/projects/);
+    expect(requests.some((path) => path.startsWith('/api/technician/team-summary'))).toBe(false);
+
+    const teamRequest = page.waitForRequest((request) => apiPath(request).startsWith('/api/technician/team-summary'));
+    await page.locator('a[href="/technician/team"]').click();
+    await teamRequest;
+    await expect(page).toHaveURL(/\/technician\/team/);
+  });
+
+  test('ordinary technician keeps the compact workspace without manager reads', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    await signIn(page, 'technician');
+    await expect.poll(() => requests.some((path) => path.startsWith('/api/technician/orders'))).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page.locator('a[href="/technician/today"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/technician/week"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/technician/projects"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/technician/team"]')).toHaveCount(0);
+    expect(requests.some((path) => path.startsWith('/api/technician/projects'))).toBe(false);
+    expect(requests.some((path) => path.startsWith('/api/technician/team-summary'))).toBe(false);
+  });
+
+  test('reload restores authentication and the language direction toggles RTL/LTR', async ({ page }) => {
+    await signIn(page, 'technician', { lang: 'ar' });
+    const authenticatedPath = new URL(page.url()).pathname;
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(`${authenticatedPath}(?:[?#]|$)`));
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await page.getByRole('button', { name: 'English' }).click();
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+    await expect(page.getByRole('button', { name: 'العربية' })).toBeVisible();
+  });
+});

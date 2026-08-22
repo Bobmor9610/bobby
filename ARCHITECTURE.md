@@ -92,6 +92,15 @@ Real school execution enters through `projectExecutionService` and named `db.pro
 
 Archived-order lookup and restoration also stay behind named database adapters. Reads are bounded to incoming business references; restoration locks the archive row, recreates the active order with its original ID and complete stored payload, resets only terminal workflow fields, and removes the archive in the same transaction. Regional managers and ordinary technicians cannot invoke this import-driven lifecycle.
 
+The modern operations and technician workspaces are route-driven read shells. Operations analytics, reference
+data, bounded order pages, and one numeric order detail use separate Worker contracts; no dashboard response carries
+the complete order history. Technician ordinary orders use a 50-row paginated self/direct-team scope, while the
+top-level manager team summary is a bounded aggregate RPC and project schools remain in the independent project
+execution lifecycle. React keeps search as draft state until submit, cancels stale page reads, does not poll, and
+does not auto-open one search result. Manager project and team endpoints are disabled until their routes are active;
+the ordinary technician never receives those navigation entries or permissions. Legacy technician date routes are
+normalized to inline query scopes so they do not restore the removed eager daily/weekly workspaces.
+
 Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
 
 ## Request Flow
@@ -151,10 +160,12 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
 
 1. Apply and verify migrations on isolated Staging.
 2. Run unit tests, lint, the local safety gate, and Wrangler dry-run.
-3. Bootstrap the Staging Worker with `APP_ENABLED=false` if it does not yet exist.
+3. Bootstrap or redeploy the Staging Worker from `edge-api/` with the explicit `wrangler.toml`; the committed
+   Staging value is always `APP_ENABLED=false`.
 4. Install Staging-only secrets and run the remote safety gate.
 5. Run health, smoke, concurrency, queue, storage, and log checks.
-6. Enable Staging for the test window and repeat smoke/load checks.
+6. Enable Staging only through a temporary `--var APP_ENABLED:true` test-window deployment, then unconditionally
+   redeploy the locked default and prove five consecutive direct and proxied API `503` responses.
 7. Keep Production unchanged until a separate, explicit production approval.
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.
