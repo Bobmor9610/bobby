@@ -198,6 +198,36 @@ describe("project planning service", () => {
     assert.equal(response.data.code, "PLAN_SOURCE_STALE");
   });
 
+  it("maps stale-profile approval to a conflict", async () => {
+    const stale = new Error("PLAN_PROFILE_STALE");
+    stale.code = "40001";
+    const { service } = createHarness({ overrides: { approve: async () => { throw stale; } } });
+    const response = await service.approveVersion(request({
+      planVersionId: 31,
+      expectedSourceRevision: 2,
+      overrides: [],
+      approvalReason: "",
+    }), "7", {});
+
+    assert.equal(response.status, 409);
+    assert.equal(response.data.code, "PLAN_PROFILE_STALE");
+  });
+
+  it("maps plan-version rollback approval to a conflict", async () => {
+    const stale = new Error("PLAN_VERSION_STALE");
+    stale.code = "40001";
+    const { service } = createHarness({ overrides: { approve: async () => { throw stale; } } });
+    const response = await service.approveVersion(request({
+      planVersionId: 31,
+      expectedSourceRevision: 2,
+      overrides: [],
+      approvalReason: "",
+    }), "7", {});
+
+    assert.equal(response.status, 409);
+    assert.equal(response.data.code, "PLAN_VERSION_STALE");
+  });
+
   it("returns a truthful no-plan command center without percentages", async () => {
     const { service } = createHarness();
     const response = await service.getCommandCenter(request(), "7", new URL("https://example.test/api/projects/7/command-center"), {});

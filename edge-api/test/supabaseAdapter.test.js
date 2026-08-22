@@ -126,6 +126,90 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("reads bounded project execution data and preserves exact atomic RPC payloads", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      const payload = init.body ? JSON.parse(init.body) : null;
+      requests.push({ url, payload });
+      const resource = url.pathname.split("/").at(-1);
+      let body = [];
+      if (resource === "projects") body = [{ id: 7, name: "Schools" }];
+      if (resource === "project_areas") body = [{ id: 11, project_id: 7, name: "Jeddah" }];
+      if (resource === "project_execution_teams") body = [{ id: 20, project_id: 7, status: "active" }];
+      if (resource === "project_sites") body = [{
+        id: 101,
+        project_id: 7,
+        project_area_id: 11,
+        site_code: "SCH-1",
+        name: "School One",
+        project_site_executions: [{ id: 30, team_id: 20, stage: "assigned", version: 1 }],
+        project_site_equipment_targets: [],
+      }];
+      if (resource === "project_execution_events") body = [{ id: 40, project_site_id: 101 }];
+      if (resource === "upsert_project_execution_team") body = { teamId: 20, version: 1 };
+      if (resource === "assign_project_sites_to_team") body = { assignments: [{ siteId: 101, version: 1 }] };
+      if (resource === "transition_project_site_execution") body = { siteId: 101, stage: "delivered", version: 2 };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const dashboard = await adapter.projectExecution.getDashboard({ projectId: 7, limit: 50, offset: 0 });
+    const teamPayload = { p_project_id: 7, p_team_id: null, p_expected_version: 0 };
+    const assignmentPayload = { p_project_id: 7, p_team_id: 20, p_assignments: [{ siteId: 101, expectedVersion: 0 }] };
+    const transitionPayload = { p_project_id: 7, p_project_site_id: 101, p_next_stage: "delivered" };
+    await adapter.projectExecution.upsertTeam(teamPayload);
+    await adapter.projectExecution.assignSites(assignmentPayload);
+    await adapter.projectExecution.transitionSite(transitionPayload);
+
+    assert.equal(dashboard.totalSites, 1);
+    assert.equal(dashboard.sites[0].execution.stage, "assigned");
+    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites"));
+    assert.equal(siteRequest.url.searchParams.get("project_id"), "eq.7");
+    assert.equal(siteRequest.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(siteRequest.url.searchParams.get("status"), "eq.active");
+    assert.equal(siteRequest.url.searchParams.get("limit"), "1000");
+    assert.deepEqual(requests.slice(-3).map(({ url, payload }) => [url.pathname, payload]), [
+      ["/rest/v1/rpc/upsert_project_execution_team", teamPayload],
+      ["/rest/v1/rpc/assign_project_sites_to_team", assignmentPayload],
+      ["/rest/v1/rpc/transition_project_site_execution", transitionPayload],
+    ]);
+  });
+
+  it("allows only the individual project assignee or its team lead to transition a distributed school", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/project_site_executions")) {
+        return new Response(JSON.stringify([{ team_id: 20, assigned_user_id: 15 }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/project_execution_team_members")) {
+        const userId = Number(String(url.searchParams.get("user_id") || "").replace("eq.", ""));
+        return new Response(JSON.stringify([{
+          id: 80 + userId,
+          member_role: userId === 14 ? "lead" : "member",
+        }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 15), true);
+    assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 14), true);
+    assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 16), false);
+  });
+
   it("reads legacy identity data through scoped PostgREST requests with column fallbacks", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

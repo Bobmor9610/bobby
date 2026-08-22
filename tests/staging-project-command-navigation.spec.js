@@ -19,7 +19,7 @@ const rawPassword = String(
 ).trim();
 const adminPassword = rawPassword ? buildStagingAuthPassword(rawPassword) : '';
 
-test('shows the school project command workspace and honest execution state', async ({ page }) => {
+test('shows the school project command workspace and persisted execution controls', async ({ page }) => {
   test.skip(!appEnabled || !adminEmail || !adminPassword, 'An enabled Staging admin session is required.');
 
   await page.addInitScript(() => window.localStorage.setItem('lang', 'en'));
@@ -36,14 +36,22 @@ test('shows the school project command workspace and honest execution state', as
   expect(Number.isInteger(projectId) && projectId > 0).toBe(true);
 
   await page.goto(`/admin/projects/${projectId}?section=command`);
-  await expect(page.getByRole('heading', { name: 'Project command center' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Project command center' })).toBeVisible({ timeout: 30_000 });
   const projectTabs = page.getByRole('navigation', { name: 'Project command center' });
   await expect(projectTabs.getByRole('link', { name: 'Planning and versions', exact: true })).toBeVisible();
   await expect(projectTabs.getByRole('link', { name: 'School registry', exact: true })).toBeVisible();
   await expect(projectTabs.getByRole('link', { name: 'Execution and closure', exact: true })).toBeVisible();
 
+  const executionResponsePromise = page.waitForResponse((response) => response.url().includes(`/api/projects/${projectId}/execution`));
+  const customerAccessResponsePromise = page.waitForResponse((response) => response.url().includes(`/api/projects/${projectId}/customer-access`));
   await projectTabs.getByRole('link', { name: 'Execution and closure', exact: true }).click();
+  const executionResponse = await executionResponsePromise;
+  const customerAccessResponse = await customerAccessResponsePromise;
+  expect(executionResponse.status(), await executionResponse.text()).toBe(200);
+  expect(customerAccessResponse.status(), await customerAccessResponse.text()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/admin/projects/${projectId}\\?section=execution$`));
-  await expect(page.getByRole('heading', { name: 'Execution tracking is not configured yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'School execution control' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Project customer access' })).toBeVisible();
+  await expect(page.getByText('Closure rate')).toBeVisible();
   await expect(page.getByText('100% closed')).toHaveCount(0);
 });

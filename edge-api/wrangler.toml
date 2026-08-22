@@ -157,7 +157,7 @@ crons = []
 [env.staging.vars]
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
-APP_ENABLED = "false"
+APP_ENABLED = "true"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"

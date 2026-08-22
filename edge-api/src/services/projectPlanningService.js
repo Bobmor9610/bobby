@@ -154,7 +154,10 @@ export function createProjectPlanningService(deps = {}) {
     const itemsByVersion = groupItemsByVersion(itemResult?.results || []);
     const versions = versionRows.map((row) => mapPlanVersionRow(row, itemsByVersion.get(Number(row.id)) || []));
     const approvedPlan = versions.find((plan) => plan.status === "approved") || null;
-    const latestProposal = versions.find((plan) => plan.status === "proposed") || null;
+    const latestProposal = versions.find((plan) => (
+      plan.status === "proposed"
+      && (!approvedPlan || plan.versionNumber > approvedPlan.versionNumber)
+    )) || null;
     const source = mapSourceContext(context);
     source.isNewerThanApprovedPlan = Boolean(approvedPlan && source.revision > approvedPlan.sourceRevision);
     const decisions = buildDecisions({ profileRow, source, approvedPlan, latestProposal });
@@ -481,11 +484,13 @@ function planningErrorResponse(error, request, env, jsonResponse) {
     "PROJECT_SOURCE_REVISION_CONFLICT",
     "PROJECT_PROFILE_VERSION_CONFLICT",
     "PLAN_SOURCE_STALE",
+    "PLAN_PROFILE_STALE",
+    "PLAN_VERSION_STALE",
     "PLAN_NOT_PROPOSED",
     "PLAN_OVERRIDE_INVALID",
     "PLAN_OVERRIDE_AREA_NOT_FOUND",
   ].find((candidate) => message.includes(candidate)) || code;
-  if (code === "40001" || stableCode.includes("CONFLICT") || stableCode === "PLAN_SOURCE_STALE") {
+  if (code === "40001" || stableCode.includes("CONFLICT") || ["PLAN_SOURCE_STALE", "PLAN_PROFILE_STALE", "PLAN_VERSION_STALE"].includes(stableCode)) {
     return jsonResponse({ message: "Project planning state changed", code: stableCode }, 409, request, env);
   }
   if (code === "P0002" || stableCode.endsWith("NOT_FOUND")) {

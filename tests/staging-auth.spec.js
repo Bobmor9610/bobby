@@ -39,6 +39,19 @@ const accounts = [
     expectedPathPrefix: '/technician',
   },
   {
+    role: 'technician',
+    kind: 'technicianManager',
+    email: String(
+      process.env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.kumeelalnahab.com',
+    ).trim(),
+    password: process.env.E2E_TECHNICIAN_MANAGER_PASSWORD
+      ? buildStagingAuthPassword(process.env.E2E_TECHNICIAN_MANAGER_PASSWORD)
+      : process.env.E2E_TECHNICIAN_PASSWORD
+        ? buildStagingAuthPassword(process.env.E2E_TECHNICIAN_PASSWORD)
+        : sharedPassword,
+    expectedPathPrefix: '/technician',
+  },
+  {
     role: 'customer',
     email: String(
       process.env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com',
@@ -625,8 +638,8 @@ test.describe('Staging authenticated journey', () => {
     test.setTimeout(90_000);
     const account = accounts.find(({ role }) => role === 'technician');
     test.skip(
-      !account?.email || !account?.password,
-      'Set a Staging-only password for the technician E2E account.',
+      !process.env.E2E_TECHNICIAN_EMAIL || !process.env.E2E_TECHNICIAN_PASSWORD || !account?.email || !account?.password,
+      'Set explicit Staging-only technician credentials before testing the mobile token lifecycle.',
     );
 
     const loginResponse = await request.post('/api/mobile/auth/login', {
@@ -691,6 +704,20 @@ test.describe('Staging authenticated journey', () => {
     }
     expect(rejectedRefresh.status()).toBe(401);
     expect(rejectedRefresh.headers()['x-auth-invalidated']).toBe('true');
+  });
+
+  test('technician manager sees project orders separately from ordinary service orders', async ({ page }) => {
+    const account = accounts.find(({ kind }) => kind === 'technicianManager');
+    test.skip(!account?.email || !account?.password, 'Set Staging-only technician manager credentials.');
+
+    await signIn(page, account);
+    const managedProjects = await pageApi(page, '/api/technician/projects');
+    expect(managedProjects.status, JSON.stringify(managedProjects.body)).toBe(200);
+    expect(Array.isArray(managedProjects.body.projects)).toBe(true);
+
+    await page.goto('/technician/projects');
+    await expect(page.getByText(/طلبات المشاريع|Project orders/i).first()).toBeVisible();
+    await expect(page.getByText(/مهامي|My tasks|جميع الطلبات|All tasks/i).first()).toBeVisible();
   });
 
 });

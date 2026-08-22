@@ -141,7 +141,7 @@ function normalizeEmail(value) {
 }
 
 export function buildStagingAuthPassword(value) {
-  return `Aa1!${String(value || '')}`;
+  return String(value || '');
 }
 
 export function buildSeedAccounts(env = process.env) {
@@ -164,6 +164,31 @@ export function buildSeedAccounts(env = process.env) {
       role: 'admin',
       workspaceRoles: ['admin'],
       authMode: 'rolling_migration',
+    },
+    {
+      key: 'technicianManager',
+      name: '[E2E] Staging Technician Manager',
+      email: normalizeEmail(
+        env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.kumeelalnahab.com',
+      ),
+      password: env.E2E_TECHNICIAN_MANAGER_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_TECHNICIAN_MANAGER_PASSWORD)
+        : env.E2E_TECHNICIAN_PASSWORD
+          ? buildStagingAuthPassword(env.E2E_TECHNICIAN_PASSWORD)
+          : sharedPassword,
+      role: 'technician',
+      workspaceRoles: ['technician'],
+      technician: {
+        name: '[E2E] Staging Technician Manager',
+        phone: '0500000000',
+        zone: 'E2E-STAGING',
+        coverage_json: [],
+        status: 'available',
+        notes: 'Managed by scripts/seed-staging-e2e.mjs',
+        excel_technician_code: 'E2E-TECH-MANAGER',
+        manager_technician_id: null,
+        team_role: 'manager',
+      },
     },
     {
       key: 'technician',
@@ -717,6 +742,22 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
   await cleanupLifecycleAccounts(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
+  const managerAccount = seeded.find((account) => account.key === 'technicianManager');
+  const technicianAccount = seeded.find((account) => account.key === 'technician');
+  const { data: managerProfile, error: managerProfileError } = await client
+    .from('technicians')
+    .select('id')
+    .eq('user_id', Number(managerAccount?.id || 0))
+    .single();
+  failOn(managerProfileError, 'read E2E technician manager profile');
+  const { error: memberLinkError } = await client
+    .from('technicians')
+    .update({
+      manager_technician_id: Number(managerProfile?.id || 0),
+      team_role: 'member',
+    })
+    .eq('user_id', Number(technicianAccount?.id || 0));
+  failOn(memberLinkError, 'link E2E technician member to technician manager');
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);

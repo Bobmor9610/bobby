@@ -1577,6 +1577,334 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    projectExecution: {
+      getDashboard: async ({
+        projectId,
+        teamIds = null,
+        areaId = null,
+        teamId = null,
+        stage = "",
+        query = "",
+        limit = 50,
+        offset = 0,
+      } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const [project, areas, teams, eligibleTechnicians, rawSites] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          all("project_areas", {
+            select: "id,project_id,code,name,status,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          all("project_execution_teams", {
+            select: "id,project_id,project_area_id,team_code,name,status,version,created_at,updated_at,project_execution_team_members(id,user_id,member_role,status,users!project_execution_team_members_user_id_fkey(id,name,email,status))",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "status.asc,name.asc,id.asc",
+            limit: "1000",
+          }),
+          all("users", {
+            select: "id,name,email,status,role",
+            role: "eq.technician",
+            status: "eq.active",
+            order: "name.asc,id.asc",
+            limit: "1000",
+          }),
+          fetchAll("project_sites", {
+            select: "id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_code,planned_unit_count),project_site_executions(id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status))",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            order: "name.asc,id.asc",
+            limit: "5000",
+          }),
+        ]);
+        const normalizedSites = rawSites.map((row) => ({
+          ...row,
+          execution: Array.isArray(row.project_site_executions)
+            ? row.project_site_executions[0] || null
+            : row.project_site_executions || null,
+        }));
+        const scopedTeamIds = Array.isArray(teamIds)
+          ? new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))
+          : null;
+        const roleScopedSites = scopedTeamIds
+          ? normalizedSites.filter((row) => row.execution && scopedTeamIds.has(Number(row.execution.team_id)))
+          : normalizedSites;
+        const stageCounts = {
+          unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0,
+        };
+        for (const row of roleScopedSites) stageCounts[row.execution?.stage || "unassigned"] += 1;
+        const normalizedQuery = String(query || "").toLocaleLowerCase("ar");
+        const filtered = roleScopedSites.filter((row) => {
+          if (areaId && Number(row.project_area_id) !== Number(areaId)) return false;
+          if (teamId && Number(row.execution?.team_id || 0) !== Number(teamId)) return false;
+          if (stage && String(row.execution?.stage || "unassigned") !== String(stage)) return false;
+          if (normalizedQuery && !`${row.site_code || ""} ${row.name || ""}`.toLocaleLowerCase("ar").includes(normalizedQuery)) return false;
+          return true;
+        });
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+        const safeOffset = Math.max(0, Number(offset) || 0);
+        const sites = filtered.slice(safeOffset, safeOffset + safeLimit);
+        const siteIds = sites.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+        const events = siteIds.length
+          ? (await all("project_execution_events", {
+              select: "id,project_id,project_area_id,project_site_id,execution_id,team_id,assigned_user_id,event_type,from_stage,to_stage,public_note,internal_note,actor_user_id,occurred_at,project_execution_evidence(id,file_name,content_type,size_bytes,evidence_kind,visibility,created_at)",
+              project_id: `eq.${normalizedProjectId}`,
+              project_site_id: `in.(${siteIds.join(",")})`,
+              order: "occurred_at.desc,id.desc",
+              limit: "1000",
+            })).results
+          : [];
+        const scopedTeams = scopedTeamIds
+          ? teams.results.filter((team) => scopedTeamIds.has(Number(team.id)))
+          : teams.results;
+        return {
+          project,
+          areas: areas.results,
+          teams: scopedTeams,
+          eligibleTechnicians: eligibleTechnicians.results,
+          sites,
+          events,
+          stageCounts,
+          totalSites: roleScopedSites.length,
+          filteredTotal: filtered.length,
+        };
+      },
+      listTeamIdsForUser: async (projectId, userId) => {
+        const rows = await all("project_execution_team_members", {
+          select: "team_id",
+          project_id: `eq.${Number(projectId)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          order: "team_id.asc",
+          limit: "1000",
+        });
+        return rows.results.map((row) => Number(row.team_id)).filter((id) => Number.isInteger(id) && id > 0);
+      },
+      getTechnicianManagerContext: async (userId) => {
+        const manager = await first("technicians", {
+          select: "id,user_id,team_role,manager_technician_id",
+          user_id: `eq.${Number(userId)}`,
+        });
+        const isManager = Boolean(
+          manager
+          && String(manager.team_role || "manager") === "manager"
+          && !manager.manager_technician_id
+        );
+        if (!isManager) {
+          return {
+            technicianId: Number(manager?.id || 0) || null,
+            userId: Number(userId),
+            isManager: false,
+            memberUserIds: [Number(userId)].filter((id) => Number.isInteger(id) && id > 0),
+          };
+        }
+        const children = await all("technicians", {
+          select: "id,user_id,team_role,manager_technician_id",
+          manager_technician_id: `eq.${Number(manager.id)}`,
+          team_role: "eq.member",
+          order: "id.asc",
+          limit: "1000",
+        });
+        return {
+          technicianId: Number(manager.id),
+          userId: Number(userId),
+          isManager: true,
+          memberUserIds: [Number(userId), ...children.results.map((row) => Number(row.user_id))]
+            .filter((id) => Number.isInteger(id) && id > 0),
+        };
+      },
+      listManagedProjects: async (userId) => {
+        const memberships = await all("project_execution_team_members", {
+          select: "project_id,team_id",
+          user_id: `eq.${Number(userId)}`,
+          member_role: "eq.lead",
+          status: "eq.active",
+          order: "project_id.asc,team_id.asc",
+          limit: "1000",
+        });
+        const projectTeamIds = new Map();
+        for (const row of memberships.results) {
+          const projectId = Number(row.project_id);
+          const teamId = Number(row.team_id);
+          if (!projectTeamIds.has(projectId)) projectTeamIds.set(projectId, []);
+          if (Number.isInteger(teamId) && teamId > 0) projectTeamIds.get(projectId).push(teamId);
+        }
+        const projectIds = [...projectTeamIds.keys()].filter((id) => Number.isInteger(id) && id > 0);
+        if (!projectIds.length) return [];
+        const projects = await all("projects", {
+          select: "id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at",
+          id: `in.(${projectIds.join(",")})`,
+          order: "updated_at.desc,id.desc",
+          limit: "1000",
+        });
+        return projects.results.map((project) => ({
+          ...project,
+          teamIds: projectTeamIds.get(Number(project.id)) || [],
+        }));
+      },
+      isUserAssignedToSite: async (projectId, projectSiteId, userId) => {
+        const execution = await first("project_site_executions", {
+          select: "team_id,assigned_user_id",
+          project_id: `eq.${Number(projectId)}`,
+          project_site_id: `eq.${Number(projectSiteId)}`,
+        });
+        if (!execution?.team_id) return false;
+        const membership = await first("project_execution_team_members", {
+          select: "id,member_role",
+          project_id: `eq.${Number(projectId)}`,
+          team_id: `eq.${Number(execution.team_id)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!membership) return false;
+        if (!execution.assigned_user_id) return true;
+        return Number(execution.assigned_user_id) === Number(userId)
+          || String(membership.member_role || "") === "lead";
+      },
+      upsertTeam: async (payload) => {
+        const { body } = await request("rpc/upsert_project_execution_team", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      assignSites: async (payload) => {
+        const { body } = await request("rpc/assign_project_sites_to_team", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      assignSiteTechnician: async (payload) => {
+        const { body } = await request("rpc/assign_project_site_technician", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      transitionSite: async (payload) => {
+        const { body } = await request("rpc/transition_project_site_execution", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      getEvidenceById: async (projectId, evidenceId) => {
+        const row = await first("project_execution_evidence", {
+          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,content_sha256,evidence_kind,visibility,created_at,project_execution_events!inner(project_site_id)",
+          id: `eq.${Number(evidenceId)}`,
+          project_id: `eq.${Number(projectId)}`,
+        });
+        if (!row) return null;
+        return {
+          ...row,
+          project_site_id: Number(row.project_execution_events?.project_site_id || 0) || null,
+        };
+      },
+    },
+    projectCustomers: {
+      listProjectAccess: async (projectId) => {
+        const [accessRows, customerRows] = await Promise.all([
+          all("project_customer_access", {
+            select: "id,project_id,user_id,status,can_view_evidence,created_at,updated_at,users!project_customer_access_user_id_fkey!inner(id,name,email,status,role)",
+            project_id: `eq.${Number(projectId)}`,
+            order: "status.asc,updated_at.desc,id.desc",
+            limit: "1000",
+          }),
+          all("users", {
+            select: "id,name,email,status,role",
+            role: "eq.customer",
+            status: "eq.active",
+            order: "name.asc,id.asc",
+            limit: "1000",
+          }),
+        ]);
+        return { access: accessRows.results, customers: customerRows.results };
+      },
+      setAccess: async (payload) => {
+        const { body } = await request("rpc/set_project_customer_access", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      listCustomerProjects: async (userId) => {
+        const rows = await all("project_customer_access", {
+          select: "can_view_evidence,projects!inner(id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at)",
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          order: "updated_at.desc,id.desc",
+          limit: "100",
+        });
+        return rows.results.map((row) => ({ ...row.projects, canViewEvidence: row.can_view_evidence === true }));
+      },
+      getCustomerDashboard: async (userId, projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const [project, areasResult, siteRows] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name,description,status,installation_start_date,target_completion_date",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          all("project_areas", {
+            select: "id,code,name,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          fetchAll("project_sites", {
+            select: "id,site_code,name,project_area_id,project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            order: "name.asc,id.asc",
+            limit: "5000",
+          }),
+        ]);
+        if (!project) return null;
+        const sites = siteRows.map((row) => ({
+          id: row.id,
+          school_code: row.site_code,
+          school_name: row.name,
+          project_area_id: row.project_area_id,
+          execution: Array.isArray(row.project_site_executions) ? row.project_site_executions[0] || null : row.project_site_executions || null,
+        }));
+        const siteIds = sites.map((site) => Number(site.id));
+        const eventsResult = siteIds.length ? await all("project_execution_events", {
+          select: "id,project_site_id,event_type,from_stage,to_stage,public_note,occurred_at",
+          project_id: `eq.${normalizedProjectId}`,
+          project_site_id: `in.(${siteIds.join(",")})`,
+          order: "occurred_at.desc,id.desc",
+          limit: "5000",
+        }) : { results: [] };
+        const eventIds = eventsResult.results.map((event) => Number(event.id));
+        const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
+          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          project_id: `eq.${normalizedProjectId}`,
+          event_id: `in.(${eventIds.join(",")})`,
+          visibility: "eq.client",
+          order: "created_at.desc,id.desc",
+          limit: "5000",
+        }) : { results: [] };
+        const summary = { total: sites.length, unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0, completionPercentage: 0 };
+        for (const site of sites) summary[site.execution?.stage || "unassigned"] += 1;
+        summary.completionPercentage = summary.total ? Math.round((summary.closed / summary.total) * 100) : 0;
+        return { project, access, areas: areasResult.results, sites, events: eventsResult.results, evidence: evidenceResult.results, summary };
+      },
+      getCustomerEvidence: async (userId, projectId, evidenceId) => {
+        const access = await first("project_customer_access", {
+          select: "id",
+          project_id: `eq.${Number(projectId)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          can_view_evidence: "eq.true",
+        });
+        if (!access) return null;
+        return first("project_execution_evidence", {
+          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,visibility",
+          id: `eq.${Number(evidenceId)}`,
+          project_id: `eq.${Number(projectId)}`,
+          visibility: "eq.client",
+        });
+      },
+    },
     projectPlanning: {
       getProfile: (projectId) =>
         first("project_planning_profiles", {

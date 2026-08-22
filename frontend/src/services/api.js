@@ -890,6 +890,16 @@ export const projectsService = {
   listPlans: (projectId, params = {}) => remoteProjectsService.listPlans(projectId, params),
   approvePlan: (projectId, payload) => remoteProjectsService.approvePlan(projectId, payload),
   getCommandCenter: (projectId) => remoteProjectsService.getCommandCenter(projectId),
+  getExecution: (projectId, params = {}) => remoteProjectsService.getExecution(projectId, params),
+  listTechnicianManaged: () => remoteProjectsService.listTechnicianManaged(),
+  upsertExecutionTeam: (projectId, payload) => remoteProjectsService.upsertExecutionTeam(projectId, payload),
+  assignExecutionSites: (projectId, payload) => remoteProjectsService.assignExecutionSites(projectId, payload),
+  assignExecutionTechnician: (projectId, payload) => remoteProjectsService.assignExecutionTechnician(projectId, payload),
+  transitionExecutionSite: (projectId, payload) => remoteProjectsService.transitionExecutionSite(projectId, payload),
+  listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
+  setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
+  listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
+  getCustomerProject: (projectId) => remoteProjectsService.getCustomerProject(projectId),
 };
 
 export const authService = {

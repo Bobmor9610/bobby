@@ -60,6 +60,48 @@ export const coreRepository = {
     async getCommandCenter(projectId) {
       return getPayloadData(await projectsService.getCommandCenter(projectId));
     },
+
+    async getExecution(projectId, params = {}) {
+      return getPayloadData(await projectsService.getExecution(projectId, params));
+    },
+
+    async listTechnicianManaged() {
+      const data = getPayloadData(await projectsService.listTechnicianManaged());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async upsertExecutionTeam(projectId, payload) {
+      return getPayloadData(await projectsService.upsertExecutionTeam(projectId, payload));
+    },
+
+    async assignExecutionSites(projectId, payload) {
+      return getPayloadData(await projectsService.assignExecutionSites(projectId, payload));
+    },
+
+    async assignExecutionTechnician(projectId, payload) {
+      return getPayloadData(await projectsService.assignExecutionTechnician(projectId, payload));
+    },
+
+    async transitionExecutionSite(projectId, payload) {
+      return getPayloadData(await projectsService.transitionExecutionSite(projectId, payload));
+    },
+
+    async listCustomerAccess(projectId) {
+      return getPayloadData(await projectsService.listCustomerAccess(projectId));
+    },
+
+    async setCustomerAccess(projectId, payload) {
+      return getPayloadData(await projectsService.setCustomerAccess(projectId, payload));
+    },
+
+    async listCustomerProjects() {
+      const data = getPayloadData(await projectsService.listCustomerProjects());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async getCustomerProject(projectId) {
+      return getPayloadData(await projectsService.getCustomerProject(projectId));
+    },
   },
 
   customers: {

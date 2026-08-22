@@ -39,6 +39,12 @@ jest.mock('../repositories/coreRepository', () => ({
       listPlans: jest.fn(),
       approvePlan: jest.fn(),
       getCommandCenter: jest.fn(),
+      getExecution: jest.fn(),
+      upsertExecutionTeam: jest.fn(),
+      assignExecutionSites: jest.fn(),
+      transitionExecutionSite: jest.fn(),
+      listCustomerAccess: jest.fn(),
+      setCustomerAccess: jest.fn(),
     },
   },
 }));
@@ -98,6 +104,12 @@ describe('ProjectWorkspace', () => {
       areaRows: [],
       waves: [],
     });
+    coreRepository.projects.getExecution.mockResolvedValue({
+      project: workspaceData.project,
+      summary: { total: 0, unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0, completionPercentage: 0 },
+      areas: [], teams: [], sites: [], events: [], total: 0,
+    });
+    coreRepository.projects.listCustomerAccess.mockResolvedValue({ access: [], customers: [] });
   });
 
   it('keeps planned school allocations separate from registered school records', async () => {
@@ -169,7 +181,7 @@ describe('ProjectWorkspace', () => {
     container.remove();
   });
 
-  it('does not invent execution or closure progress before that lifecycle exists', async () => {
+  it('shows the persisted execution lifecycle without inventing closure progress', async () => {
     mockLocationSearch = '?section=execution';
     coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
     const container = document.createElement('div');
@@ -181,8 +193,10 @@ describe('ProjectWorkspace', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(container.textContent).toContain('Execution tracking is not configured yet');
+    expect(container.textContent).toContain('School execution control');
+    expect(container.textContent).toContain('0%');
     expect(container.textContent).not.toContain('100% closed');
+    expect(coreRepository.projects.getExecution).toHaveBeenCalledWith(7, expect.objectContaining({ limit: 100 }));
 
     await act(async () => root.unmount());
     container.remove();

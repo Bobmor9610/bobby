@@ -20,6 +20,8 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import ProjectPlanningPanel from './ProjectPlanningPanel';
 import ProjectCommandCenter from './ProjectCommandCenter';
+import ProjectExecutionPanel from './ProjectExecutionPanel';
+import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -608,17 +610,10 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
       ) : null}
 
       {section === 'execution' ? (
-        <section className="project-panel project-execution-empty">
-          <div className="project-section-heading">
-            <div><p>{ui.executionTab}</p><h2>{ui.executionNotReady}</h2></div>
-            <span>{ui.executionNotReadyHint}</span>
-          </div>
-          <div className="project-execution-stages">
-            {[ui.deliveryStage, ui.installationStage, ui.inspectionStage, ui.closureStage].map((stage) => (
-              <article key={stage}><strong>{stage}</strong><span>{ui.lifecyclePending}</span></article>
-            ))}
-          </div>
-        </section>
+        <>
+          <ProjectExecutionPanel lang={lang} projectId={project.id} />
+          <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
+        </>
       ) : null}
     </main>
   );

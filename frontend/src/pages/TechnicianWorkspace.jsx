@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import {
   FiAlertCircle,
   FiBell,
+  FiBriefcase,
   FiClock,
   FiFileText,
   FiMapPin,
@@ -20,6 +21,7 @@ import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
 import TechnicianOrderPage from '../components/TechnicianOrderPage';
 import TechnicianOrderPreview from '../components/TechnicianOrderPreview';
+import TechnicianManagerProjects from './TechnicianManagerProjects';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
@@ -670,7 +672,7 @@ const buildWeekDateOptions = (startDate, lang = 'ar') => {
   return options;
 };
 
-const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, activeOrdersCount, isSearchingOrders) => {
+const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, activeOrdersCount, isSearchingOrders, lang) => {
   if (isSearchingOrders) {
     return { title: t.searchResults, subtitle: t.searchHint };
   }
@@ -694,6 +696,14 @@ const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, a
   }
   if (activeSectionKey === 'team') {
     return { title: t.teamsTitle, subtitle: t.teamsHint };
+  }
+  if (activeSectionKey === 'projects') {
+    return {
+      title: lang === 'ar' ? 'طلبات المشاريع' : 'Project orders',
+      subtitle: lang === 'ar'
+        ? 'توزيع المدارس ومتابعة التنفيذ بعيدًا عن الطلبات التشغيلية اليومية.'
+        : 'Distribute schools and track execution separately from daily service orders.',
+    };
   }
   if (activeSectionKey === 'account') {
     return { title: t.myAccount, subtitle: t.accountHint };
@@ -892,11 +902,11 @@ export default function TechnicianWorkspace() {
     [activeOrders, followUpSortDir, operationalDate]
   );
   const requestedSectionKey = String(viewKey || '').trim();
-  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['team'] : [])];
+  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['projects', 'team'] : [])];
   const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
-  const isOrderSection = !['account', 'announcements', 'team'].includes(activeSectionKey);
+  const isOrderSection = !['account', 'announcements', 'projects', 'team'].includes(activeSectionKey);
   const visibleOrders =
     activeSectionKey === 'today'
       ? todayOrders
@@ -998,6 +1008,7 @@ export default function TechnicianWorkspace() {
     { key: 'returns', label: t.returnJobs, count: tabCounts.returns, path: '/technician/returns' },
     { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
     { key: 'announcements', label: t.announcements, count: tabCounts.announcements, path: '/technician/announcements' },
+    ...(isRegionalLead ? [{ key: 'projects', label: lang === 'ar' ? 'طلبات المشاريع' : 'Project orders', count: null, path: '/technician/projects' }] : []),
     ...(isRegionalLead ? [{ key: 'team', label: t.teamsTitle, count: teamTechnicians.length, path: '/technician/team' }] : []),
     { key: 'account', label: t.myAccount, count: null, path: '/technician/account' },
   ];
@@ -1027,7 +1038,8 @@ export default function TechnicianWorkspace() {
     operationalDate,
     tomorrowDate,
     activeOrders.length,
-    isSearchingOrders
+    isSearchingOrders,
+    lang
   );
 
   useEffect(() => {
@@ -1775,6 +1787,17 @@ export default function TechnicianWorkspace() {
             </button>
             {isRegionalLead ? (
               <button
+                className={`tech-summary-card interactive-summary-card${activeSectionKey === 'projects' ? ' is-active' : ''}`}
+                onClick={() => navigate('/technician/projects')}
+                type="button"
+              >
+                <span>{lang === 'ar' ? 'طلبات المشاريع' : 'Project orders'}</span>
+                <strong><FiBriefcase aria-hidden="true" /></strong>
+                <small>{lang === 'ar' ? 'التوزيع والمتابعة منفصلان عن طلبات التشغيل' : 'Separate distribution and progress tracking'}</small>
+              </button>
+            ) : null}
+            {isRegionalLead ? (
+              <button
                 className={`tech-summary-card interactive-summary-card${activeSectionKey === 'team' ? ' is-active' : ''}`}
                 onClick={() => navigate('/technician/team')}
                 type="button"
@@ -1843,7 +1866,13 @@ export default function TechnicianWorkspace() {
                 </div>
               </div>
 
-              {activeSectionKey === 'team' && isRegionalLead ? (
+              {activeSectionKey === 'projects' && isRegionalLead ? (
+                <TechnicianManagerProjects
+                  lang={lang}
+                  managerTechnician={technician}
+                  teamTechnicians={teamTechnicians}
+                />
+              ) : activeSectionKey === 'team' && isRegionalLead ? (
                 <TeamsPanel
                   busyTeams={busyTeamMembers}
                   canManage={isRegionalLead}

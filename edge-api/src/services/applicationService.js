@@ -21,6 +21,8 @@ import { createServiceOrdersService } from "./ordersService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
+import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createProjectCustomerService } from "./projectCustomerService.js";
 import {
   ORDER_ARCHIVE_MANAGEMENT_ROLES,
   canManageOrderArchive,
@@ -322,6 +324,18 @@ function createRouteHandlerDependencies() {
     listProjectPlanVersions,
     approveProjectPlanVersion,
     getProjectCommandCenter,
+    getProjectExecution,
+    listTechnicianProjects,
+    upsertProjectExecutionTeam,
+    assignProjectExecutionSites,
+    assignProjectExecutionTechnician,
+    transitionProjectExecutionSite,
+    getProjectExecutionEvidence,
+    listProjectCustomerAccess,
+    setProjectCustomerAccess,
+    listCustomerProjects,
+    getCustomerProject,
+    getCustomerProjectEvidence,
     getOperationsDashboard,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
@@ -588,6 +602,34 @@ const {
   listImportIssues: listProjectSiteImportIssues,
   listSites: listProjectSites,
 } = createProjectSiteImportService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
+  getExecution: getProjectExecution,
+  listManagedProjects: listTechnicianProjects,
+  upsertTeam: upsertProjectExecutionTeam,
+  assignSites: assignProjectExecutionSites,
+  assignTechnician: assignProjectExecutionTechnician,
+  transitionSite: transitionProjectExecutionSite,
+  getEvidence: getProjectExecutionEvidence,
+} = createProjectExecutionService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
+  listProjectAccess: listProjectCustomerAccess,
+  setProjectAccess: setProjectCustomerAccess,
+  listMyProjects: listCustomerProjects,
+  getMyProject: getCustomerProject,
+  getMyEvidence: getCustomerProjectEvidence,
+} = createProjectCustomerService({
   getDatabase,
   json,
   readJson,

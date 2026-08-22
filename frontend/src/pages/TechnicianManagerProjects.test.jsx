@@ -1,0 +1,86 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import coreRepository from '../repositories/coreRepository';
+import TechnicianManagerProjects from './TechnicianManagerProjects';
+
+jest.mock('../repositories/coreRepository', () => ({
+  __esModule: true,
+  default: {
+    projects: {
+      listTechnicianManaged: jest.fn(),
+      getExecution: jest.fn(),
+      assignExecutionTechnician: jest.fn(),
+    },
+  },
+}));
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const dashboard = {
+  project: { id: 7, name: 'مشروع مدارس الرياض' },
+  summary: { total: 2, assigned: 1, delivered: 0, installed: 1, inspected: 0, closed: 0, completionPercentage: 0 },
+  teams: [{ id: 20, name: 'فريق الرياض' }],
+  sites: [
+    {
+      id: 101,
+      name: 'مدرسة النور',
+      site_code: 'SCH-101',
+      execution: { team_id: 20, assigned_user_id: null, stage: 'assigned', version: 1 },
+    },
+    {
+      id: 102,
+      name: 'مدرسة المستقبل',
+      site_code: 'SCH-102',
+      execution: { team_id: 20, assigned_user_id: 15, stage: 'installed', version: 3 },
+    },
+  ],
+};
+
+describe('TechnicianManagerProjects', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    coreRepository.projects.listTechnicianManaged.mockResolvedValue([
+      { id: 7, project_code: 'SCH-7', name: 'مشروع مدارس الرياض', status: 'active' },
+    ]);
+    coreRepository.projects.getExecution.mockResolvedValue(dashboard);
+    coreRepository.projects.assignExecutionTechnician.mockResolvedValue({ version: 2 });
+  });
+
+  it('shows assigned projects separately and distributes an unstarted school to a linked technician', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <TechnicianManagerProjects
+          lang="ar"
+          managerTechnician={{ userId: '14', name: 'مدير الرياض' }}
+          teamTechnicians={[{ userId: '15', name: 'فني الرياض' }]}
+        />
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(container.textContent).toContain('طلبات المشاريع');
+    expect(container.textContent).toContain('مشروع مدارس الرياض');
+    expect(container.textContent).toContain('مدرسة النور');
+    expect(container.textContent).toContain('فني الرياض');
+    expect(container.textContent).not.toContain('إنشاء فريق');
+
+    const select = container.querySelector('select[aria-label="إسناد مدرسة النور"]');
+    await act(async () => {
+      select.value = '15';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(coreRepository.projects.assignExecutionTechnician).toHaveBeenCalledWith(7, {
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+    });
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

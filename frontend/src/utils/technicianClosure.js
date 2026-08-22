@@ -1,6 +1,7 @@
 export function getTechnicianClosureAction(order = {}) {
-  const status = String(order.status || '').trim();
-  const closureStatus = String(order.zamilClosureStatus || '').trim();
+  const safeOrder = order && typeof order === 'object' ? order : {};
+  const status = String(safeOrder.status || '').trim();
+  const closureStatus = String(safeOrder.zamilClosureStatus || '').trim();
 
   if (status === 'completed' || ['closed', 'completed'].includes(closureStatus)) {
     return 'closed';

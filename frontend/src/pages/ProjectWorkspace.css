@@ -350,6 +350,52 @@
 .project-execution-stages article { display: grid; gap: 8px; min-height: 92px; align-content: center; padding: 16px; border: 1px dashed #c8d9d5; border-radius: 14px; background: #f8fbfa; }
 .project-execution-stages span { color: #71837f; font-size: 0.82rem; line-height: 1.5; }
 
+.project-execution { display: grid; gap: 18px; margin-top: 18px; }
+.project-execution-header { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin: 0; }
+.project-execution-header p { margin: 0 0 6px; color: #177b6c; font-size: .8rem; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
+.project-execution-header h2 { margin: 0 0 8px; color: #173f38; }
+.project-execution-header span { color: #627873; line-height: 1.65; }
+.project-execution-rate { flex: 0 0 auto; display: grid; place-items: center; min-width: 112px; padding: 15px; border-radius: 16px; background: #e8f6ef; color: #14643d; }
+.project-execution-rate strong { font-size: 1.6rem; }
+.project-execution-rate span { color: inherit; font-size: .78rem; font-weight: 800; }
+.project-execution-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.project-execution-kpis article { display: grid; gap: 8px; margin: 0; padding: 14px; }
+.project-execution-kpis span { color: #657a76; font-size: .78rem; }
+.project-execution-kpis strong { color: #173f38; font-size: 1.35rem; }
+.project-execution-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); gap: 18px; }
+.project-execution-team-form, .project-execution-teams { display: grid; gap: 13px; margin: 0; }
+.project-execution-team-form label, .project-execution-transition label { display: grid; gap: 6px; color: #46625d; font-weight: 700; }
+.project-execution-team-form input, .project-execution-team-form select, .project-execution-transition textarea, .project-execution-filters input, .project-execution-filters select, .project-execution-assignment select { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-execution button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; padding: 9px 13px; background: #136f63; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.project-execution button:disabled { cursor: not-allowed; opacity: .5; }
+.project-execution-teams article { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #e2ece9; border-radius: 11px; background: #f8fbfa; }
+.project-execution-teams article span { color: #657a76; font-size: .8rem; }
+.project-execution-message { display: flex; align-items: center; gap: 7px; margin: 0; color: #14643d; font-weight: 800; }
+.project-execution-schools { margin: 0; padding: 0; overflow: hidden; }
+.project-execution-filters { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; padding: 0 24px 16px; }
+.project-execution-assignment { display: flex; justify-content: flex-end; gap: 10px; padding: 0 24px 16px; }
+.project-execution-assignment select { width: min(300px, 100%); }
+.project-execution-schools td button { padding: 7px 10px; font-size: .78rem; }
+.project-execution-stage { display: inline-flex; padding: 5px 9px; border-radius: 999px; background: #eef4f2; color: #49625d; font-size: .76rem; font-weight: 850; white-space: nowrap; }
+.project-execution-stage-closed { background: #e8f6ef; color: #14643d; }
+.project-execution-stage-inspected, .project-execution-stage-installed { background: #e9f1ff; color: #285c9b; }
+.project-execution-stage-delivered, .project-execution-stage-assigned { background: #fff5df; color: #8a5a12; }
+.project-execution-transition { position: fixed; z-index: 50; inset-inline: max(24px, calc((100vw - 760px) / 2)); top: 12vh; max-height: 76vh; overflow: auto; display: grid; gap: 14px; margin: 0; box-shadow: 0 24px 80px rgba(20, 54, 48, .28); }
+.project-execution-transition .project-section-heading { padding: 0; }
+.project-execution-transition .project-section-heading button { background: #eef4f2; color: #294f48; font-size: 1.3rem; }
+.project-execution-file { padding: 14px; border: 1px dashed #9fc8c0; border-radius: 11px; background: #f4faf8; }
+.project-execution-check { display: flex !important; grid-template-columns: auto 1fr; align-items: center; }
+.project-execution-check input { width: auto; }
+.project-customer-access { margin-top: 18px; padding: 0; overflow: hidden; }
+.project-customer-access > form { display: grid; grid-template-columns: minmax(240px, 1fr) auto auto; align-items: end; gap: 14px; padding: 0 24px 22px; }
+.project-customer-access > form > label:first-child { display: grid; gap: 6px; color: #46625d; font-weight: 700; }
+.project-customer-access select { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-customer-access button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; padding: 10px 13px; background: #136f63; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.project-customer-access-list { display: grid; gap: 9px; padding: 0 24px 24px; }
+.project-customer-access-list article { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #e2ece9; border-radius: 12px; background: #f8fbfa; }
+.project-customer-access-list article div { display: grid; gap: 3px; }
+.project-customer-access-list article div span { color: #657a76; font-size: .82rem; }
+
 .project-command-center { display: grid; gap: 18px; margin-top: 18px; }
 .project-command-center > .project-panel[role="status"] { margin: 0; }
 .project-command-header { display: flex; justify-content: space-between; gap: 24px; align-items: center; }
@@ -479,6 +525,7 @@
 
 @media (max-width: 1180px) {
   .project-metrics { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+  .project-execution-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 760px) {
@@ -498,6 +545,11 @@
   .project-command-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-decision-list { grid-template-columns: 1fr; }
   .project-execution-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-execution-header { align-items: flex-start; }
+  .project-execution-layout { grid-template-columns: 1fr; }
+  .project-execution-filters { grid-template-columns: 1fr 1fr; }
+  .project-execution-transition { inset-inline: 14px; top: 7vh; max-height: 86vh; }
+  .project-customer-access > form { grid-template-columns: 1fr; align-items: stretch; }
   .project-form-grid { grid-template-columns: 1fr; }
   .project-form-wide { grid-column: auto; }
   .project-metric { align-items: flex-start; padding: 14px; }
@@ -510,6 +562,9 @@
 @media (max-width: 430px) {
   .project-metrics { grid-template-columns: 1fr; }
   .project-execution-stages { grid-template-columns: 1fr; }
+  .project-execution-header { flex-direction: column; }
+  .project-execution-kpis, .project-execution-filters { grid-template-columns: 1fr; }
+  .project-execution-assignment { flex-direction: column; }
   .project-command-header { flex-direction: column; }
   .project-command-kpis { grid-template-columns: 1fr; }
   .project-planning-form { grid-template-columns: 1fr; }

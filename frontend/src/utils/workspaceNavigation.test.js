@@ -48,7 +48,9 @@ describe('workspace technician navigation', () => {
     });
 
     expect(flattenItems(managerSections).some((item) => item.to === '/technician/team')).toBe(true);
+    expect(flattenItems(managerSections).some((item) => item.to === '/technician/projects')).toBe(true);
     expect(flattenItems(memberSections).some((item) => item.to === '/technician/team')).toBe(false);
+    expect(flattenItems(memberSections).some((item) => item.to === '/technician/projects')).toBe(false);
   });
 });
 

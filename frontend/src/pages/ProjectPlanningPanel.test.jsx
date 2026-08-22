@@ -37,6 +37,7 @@ const proposedPlan = {
   versionNumber: 2,
   status: 'proposed',
   sourceRevision: 3,
+  profileVersion: 1,
   expectedCompletionDate: '2026-09-24',
   opportunityCompletionDate: '2026-09-20',
   requiredCompletionDate: '2026-09-30',
@@ -56,8 +57,8 @@ const proposedPlan = {
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function renderPanel(props = {}, { plans = [] } = {}) {
-  coreRepository.projects.getPlanningProfile.mockResolvedValue({ profile });
+async function renderPanel(props = {}, { plans = [], planningProfile = profile } = {}) {
+  coreRepository.projects.getPlanningProfile.mockResolvedValue({ profile: planningProfile });
   coreRepository.projects.listPlans.mockResolvedValue({ plans });
   coreRepository.projects.updatePlanningProfile.mockResolvedValue({ profile: { ...profile, version: 2 } });
   coreRepository.projects.proposePlan.mockResolvedValue({ planVersionId: 31, plan: { summary: proposedPlan, areaItems: proposedPlan.areaItems } });
@@ -152,6 +153,46 @@ describe('ProjectPlanningPanel', () => {
       changeField(field(container, 'Approval reason'), 'Team allocation changed after field review');
     });
     expect(approve.disabled).toBe(false);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('blocks approval when the proposal uses an older planning profile', async () => {
+    const changedProfile = { ...profile, version: 2 };
+    const { container, root } = await renderPanel({}, { plans: [proposedPlan], planningProfile: changedProfile });
+    const approve = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Approve plan'));
+
+    expect(container.textContent).toContain('planning assumptions changed');
+    expect(approve.disabled).toBe(true);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('blocks approval when an override completion date precedes its start date', async () => {
+    const { container, root } = await renderPanel({}, { plans: [proposedPlan] });
+    const approve = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Approve plan'));
+
+    await act(async () => {
+      changeField(field(container, 'Approved start - 11'), '2026-09-20');
+      changeField(field(container, 'Approved completion - 11'), '2026-09-10');
+    });
+
+    expect(container.textContent).toContain('completion must be on or after its start');
+    expect(approve.disabled).toBe(true);
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('does not offer an older abandoned proposal after a newer plan is approved', async () => {
+    const approved = { ...proposedPlan, id: 42, versionNumber: 3, status: 'approved' };
+    const abandoned = { ...proposedPlan, id: 31, versionNumber: 2, status: 'proposed' };
+    const { container, root } = await renderPanel({}, { plans: [approved, abandoned] });
+
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent.includes('Approve plan'))).toBe(false);
+    expect(container.textContent).toContain('No proposal has been generated yet.');
 
     await act(async () => root.unmount());
     container.remove();

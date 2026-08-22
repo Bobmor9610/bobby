@@ -37,17 +37,20 @@ SUPABASE_STAGING_SECRET_KEY='set-in-a-secure-shell-or-secret-store' \
   npm run seed:e2e:staging
 ```
 
-The seed creates or updates an admin, technician, and customer. It rotates their
-password hashes on every run and repairs roles and the technician profile. By
-default the three identities share `E2E_STAGING_PASSWORD`; role-specific
-password variables can override it. The admin email uses `E2E_STAGING_EMAIL`,
-while the technician and customer have deterministic Staging-only defaults. The
+The seed creates or updates an admin, technician manager, ordinary technician, and customer. It uses each
+configured password exactly as written, rotates its hash on every run, and
+repairs roles and the technician profile. By default the three identities share
+`E2E_STAGING_PASSWORD`; role-specific password variables can override it. The admin email uses `E2E_STAGING_EMAIL`,
+while the technician manager, ordinary technician, and customer have deterministic Staging-only defaults. The
 safety gate accepts only Supabase project `dfxmvsydcjabmlkzmsru`; Production and
 look-alike hostnames are rejected before a database client is created.
 
-The technician seed assigns the test identity the non-manager `member` team
-role. It can still recreate the login identity on an older schema, but the
-database migration readiness gate must repair missing team-management columns.
+The manager identity is a top-level `team_role=manager` profile. The ordinary
+technician identity remains `team_role=member` and is linked to that manager,
+which protects the unchanged field-technician interface while allowing the
+manager-only project and team tabs to be tested independently. The seed can
+still recreate login identities on an older schema, but the database migration
+readiness gate must repair missing team-management columns.
 
 For repeatable local operation, the server-only key may be placed in
 `.env.e2e.seed`, which is ignored by Git and must be set to mode `600`. Never put

@@ -204,7 +204,7 @@ test('seed safety gate accepts only the exact Staging Supabase origin', () => {
   assert.throws(() => assertStagingTarget('https://dfxmvsydcjabmlkzmsru.supabase.co.evil.example'), /safety gate rejected/);
 });
 
-test('seed plan contains distinct admin, technician, and customer accounts', () => {
+test('seed plan uses the exact configured password for every account', () => {
   assert.equal(STAGING_LIFECYCLE_EMAIL, 'e2e.lifecycle@staging.kumeelalnahab.com');
   assert.equal(
     STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
@@ -213,16 +213,20 @@ test('seed plan contains distinct admin, technician, and customer accounts', () 
   const accounts = buildSeedAccounts(seedEnv);
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
     { key: 'admin', role: 'admin' },
+    { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 3);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 4);
   assert.equal(accounts.find((account) => account.key === 'admin').authMode, 'rolling_migration');
   const technician = accounts.find((account) => account.key === 'technician');
+  const technicianManager = accounts.find((account) => account.key === 'technicianManager');
+  assert.equal(technicianManager.technician.team_role, 'manager');
+  assert.equal(technicianManager.technician.manager_technician_id, null);
   assert.equal(technician.technician.excel_technician_code, 'E2E-TECH');
   assert.equal(technician.technician.team_role, 'member');
-  assert.equal(accounts.every((account) => account.password.startsWith('Aa1!')), true);
-  assert.equal(buildStagingAuthPassword('test-value'), 'Aa1!test-value');
+  assert.equal(accounts.every((account) => account.password === seedEnv.E2E_PASSWORD), true);
+  assert.equal(buildStagingAuthPassword('test-value'), 'test-value');
 });
 
 test('dry run does not require or expose a service key', async () => {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useLocation } from 'react-router-dom';
-import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiGlobe, FiLink, FiPower, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiEye, FiGlobe, FiLink, FiPower, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
 import apiClient, { footerService, homeService, notificationsService, orderSourceService } from '../services/api';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
@@ -59,13 +59,16 @@ const copyMap = {
     accessHint: 'مرجع واضح لمسارات مشروع المدارس وحدود المدير الإقليمي والفني بعد تحديث دورة التعيين.',
     schoolProjectAccess: 'صلاحية مشروع المدارس',
     schoolProjectRole: 'الإدارة ومدير العمليات',
-    schoolProjectAccessHint: 'إنشاء المشروع وخطة المناطق واستيراد سجل المدارس ومراجعته متاح فقط لمساحتي الإدارة ومدير العمليات.',
+    schoolProjectAccessHint: 'إنشاء المشروع والتخطيط واستيراد المدارس وإنشاء فرق التنفيذ والتوزيع وربط حسابات العميل متاح للإدارة ومدير العمليات.',
     regionalManagerAccess: 'المدير الفني الإقليمي',
     regionalManagerScope: 'الفريق الإقليمي المرتبط فقط',
     regionalManagerAccessHint: 'يعمل بحساب فني قائد؛ يستلم الطلب من العمليات ثم ينفذه أو يفوضه لعضو مرتبط بفريقه فقط.',
     technicianMemberAccess: 'الفني العضو',
     technicianMemberScope: 'الطلبات المسندة إليه فقط',
-    technicianMemberAccessHint: 'يشاهد وينفذ الطلبات المسندة إليه، ولا يملك إعدادات الإدارة أو مشروع المدارس أو تفويض الطلبات.',
+    technicianMemberAccessHint: 'ينقل المدارس المسندة لفريقه فقط بين مراحل التنفيذ مع الدليل، ولا يملك إنشاء الفرق أو التوزيع أو إعدادات الإدارة.',
+    projectCustomerAccess: 'عميل المشروع',
+    projectCustomerScope: 'المشاريع المرتبطة صراحة فقط',
+    projectCustomerAccessHint: 'متابعة للقراءة فقط للنسب والمدارس والملاحظات العامة والأدلة المعلّمة للعميل؛ دون الملاحظات الداخلية أو بيانات الفرق.',
     manageSchoolProject: 'فتح مشروع المدارس',
     manageRoleAccounts: 'إدارة الحسابات والربط',
     systemSection: 'صحة النظام',
@@ -249,13 +252,16 @@ const copyMap = {
     accessHint: 'A clear reference for school project routes and the current regional manager and technician boundaries.',
     schoolProjectAccess: 'School project access',
     schoolProjectRole: 'Administration and operations manager',
-    schoolProjectAccessHint: 'Project setup, area planning, school registry import, and review are limited to administration and operations manager workspaces.',
+    schoolProjectAccessHint: 'Project setup, planning, school import, execution teams, assignment, and customer account links are limited to administration and operations managers.',
     regionalManagerAccess: 'Regional technician manager',
     regionalManagerScope: 'Linked regional team only',
     regionalManagerAccessHint: 'Uses a lead technician account; receives work from operations and may execute it or delegate only to a linked team member.',
     technicianMemberAccess: 'Technician member',
     technicianMemberScope: 'Assigned orders only',
-    technicianMemberAccessHint: 'Can view and execute assigned orders, without admin settings, school project access, or delegation rights.',
+    technicianMemberAccessHint: 'Can move only schools assigned to an active project team through evidence-backed stages, without team creation, bulk assignment, or admin settings.',
+    projectCustomerAccess: 'Project customer',
+    projectCustomerScope: 'Explicitly linked projects only',
+    projectCustomerAccessHint: 'Read-only progress, schools, public notes, and client-visible evidence; internal notes and team identities remain hidden.',
     manageSchoolProject: 'Open school project',
     manageRoleAccounts: 'Manage accounts and links',
     systemSection: 'System health',
@@ -633,6 +639,12 @@ export default function AdminSettings() {
       label: ui.technicianMemberAccess,
       value: ui.technicianMemberScope,
       hint: ui.technicianMemberAccessHint,
+    },
+    {
+      icon: FiEye,
+      label: ui.projectCustomerAccess,
+      value: ui.projectCustomerScope,
+      hint: ui.projectCustomerAccessHint,
     },
   ];
 

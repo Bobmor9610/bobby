@@ -50,6 +50,11 @@ const text = {
     approvedMessage: 'Plan approved.',
     reasonRequired: 'Enter at least 10 characters to explain the override.',
     profileRequired: 'Save a complete planning profile before generating a proposal.',
+    staleProposal: 'The planning assumptions changed after this proposal was generated. Generate a new proposal before approval.',
+    invalidOverride: 'Every approved team count must be positive and each completion must be on or after its start.',
+    version: 'Plan version',
+    sourceRevision: 'Source revision',
+    profileVersion: 'Assumptions version',
   },
   ar: {
     title: 'افتراضات التخطيط وإصدارات الخطة',
@@ -98,6 +103,11 @@ const text = {
     approvedMessage: 'تم اعتماد الخطة.',
     reasonRequired: 'أدخل سببًا من 10 أحرف على الأقل لتوضيح التعديل.',
     profileRequired: 'احفظ ملف تخطيط مكتمل قبل إنشاء المقترح.',
+    staleProposal: 'تغيرت افتراضات التخطيط بعد إنشاء هذا المقترح. أنشئ مقترحًا جديدًا قبل الاعتماد.',
+    invalidOverride: 'يجب أن يكون عدد الفرق المعتمدة موجبًا وأن يكون تاريخ الإكمال مساويًا للبداية أو بعدها.',
+    version: 'إصدار الخطة',
+    sourceRevision: 'مراجعة المصدر',
+    profileVersion: 'نسخة الافتراضات',
   },
 };
 
@@ -157,8 +167,11 @@ export default function ProjectPlanningPanel({ projectId, lang = 'en', onPlanCha
     return () => { active = false; };
   }, [load, ui.loadFailed]);
 
-  const latestProposal = plans.find((plan) => plan.status === 'proposed') || null;
   const approvedPlan = plans.find((plan) => plan.status === 'approved') || null;
+  const latestProposal = plans.find((plan) => (
+    plan.status === 'proposed'
+    && (!approvedPlan || Number(plan.versionNumber) > Number(approvedPlan.versionNumber))
+  )) || null;
 
   useEffect(() => {
     if (!latestProposal) {
@@ -189,7 +202,22 @@ export default function ProjectPlanningPanel({ projectId, lang = 'en', onPlanCha
         || next.approvedCompletionDate !== item.proposedCompletionDate;
     }).map((item) => ({ projectAreaId: item.projectAreaId, ...overrides[item.projectAreaId] }));
   }, [latestProposal, overrides]);
+  const proposalCurrent = Boolean(
+    latestProposal
+    && profile
+    && Number(latestProposal.profileVersion) === Number(profile.version),
+  );
+  const overridesValid = !latestProposal || (latestProposal.areaItems || []).every((item) => {
+    const value = overrides[item.projectAreaId] || {};
+    return Number.isInteger(Number(value.approvedTeamCount))
+      && Number(value.approvedTeamCount) > 0
+      && Boolean(value.approvedStartDate)
+      && Boolean(value.approvedCompletionDate)
+      && value.approvedCompletionDate >= value.approvedStartDate;
+  });
   const approvalValid = Boolean(latestProposal)
+    && proposalCurrent
+    && overridesValid
     && (!changedOverrides.length || approvalReason.trim().length >= 10);
 
   const updateForm = (field, value) => setForm((current) => ({ ...current, [field]: value }));
@@ -231,7 +259,12 @@ export default function ProjectPlanningPanel({ projectId, lang = 'en', onPlanCha
       setPlans(result.plans || []);
       onPlanChanged();
     } catch (nextError) {
-      setMessage(nextError?.response?.data?.message || ui.loadFailed);
+      if (nextError?.response?.status === 409) {
+        await load();
+        setMessage(ui.staleProposal);
+      } else {
+        setMessage(nextError?.response?.data?.message || ui.loadFailed);
+      }
     } finally {
       setGenerating(false);
     }
@@ -253,7 +286,12 @@ export default function ProjectPlanningPanel({ projectId, lang = 'en', onPlanCha
       setMessage(ui.approvedMessage);
       onPlanChanged();
     } catch (nextError) {
-      setMessage(nextError?.response?.data?.message || ui.loadFailed);
+      if (nextError?.response?.status === 409) {
+        await load();
+        setMessage(ui.staleProposal);
+      } else {
+        setMessage(nextError?.response?.data?.message || ui.loadFailed);
+      }
     } finally {
       setApproving(false);
     }
@@ -305,6 +343,8 @@ export default function ProjectPlanningPanel({ projectId, lang = 'en', onPlanCha
       {latestProposal ? (
         <section className="project-panel project-plan-approval">
           <h3>{ui.areaPlan}</h3>
+          {!proposalCurrent ? <p className="project-planning-validation" role="alert"><FiAlertTriangle /> {ui.staleProposal}</p> : null}
+          {!overridesValid ? <p className="project-planning-validation" role="alert"><FiAlertTriangle /> {ui.invalidOverride}</p> : null}
           <div className="project-table-wrap">
             <table className="project-plan-table">
               <thead><tr><th>{ui.area}</th><th>{ui.wave}</th><th>{ui.recommendedTeams}</th><th>{ui.approvedTeams}</th><th>{ui.proposedDates}</th><th>{ui.approvedStart}</th><th>{ui.approvedCompletion}</th></tr></thead>
@@ -334,7 +374,7 @@ function PlanSummary({ label, plan, ui, empty = 'Not available' }) {
   return (
     <article className="project-panel project-plan-summary-card">
       <h3>{label}</h3>
-      {!plan ? <p className="project-muted">{empty}</p> : <dl><div><dt>{ui.expected}</dt><dd>{plan.expectedCompletionDate}</dd></div><div><dt>{ui.opportunityDate}</dt><dd>{plan.opportunityCompletionDate}</dd></div><div><dt>{ui.required}</dt><dd>{plan.requiredCompletionDate}</dd></div><div><dt>{ui.risk}</dt><dd className={`project-risk-${plan.riskLevel}`}>{plan.riskLevel}</dd></div></dl>}
+      {!plan ? <p className="project-muted">{empty}</p> : <dl><div><dt>{ui.version}</dt><dd>{plan.versionNumber}</dd></div><div><dt>{ui.sourceRevision}</dt><dd>{plan.sourceRevision}</dd></div><div><dt>{ui.profileVersion}</dt><dd>{plan.profileVersion}</dd></div><div><dt>{ui.expected}</dt><dd>{plan.expectedCompletionDate}</dd></div><div><dt>{ui.opportunityDate}</dt><dd>{plan.opportunityCompletionDate}</dd></div><div><dt>{ui.required}</dt><dd>{plan.requiredCompletionDate}</dd></div><div><dt>{ui.risk}</dt><dd className={`project-risk-${plan.riskLevel}`}>{plan.riskLevel}</dd></div></dl>}
     </article>
   );
 }
