@@ -742,13 +742,24 @@ git commit -m "feat: add bounded technician manager reads"
 ### Task 5: Build the modern technician order list and manager filters
 
 **Files:**
+- Modify: `edge-api/src/services/ordersService.js`
+- Modify: `edge-api/src/routeMatcher.js`
+- Modify: `edge-api/src/routeHandlers.js`
+- Test: `edge-api/test/technicianOrdersService.test.js`
+- Test: `edge-api/test/supabaseAdapter.test.js`
+- Test: `edge-api/test/routeMatcher.test.js`
+- Test: `edge-api/test/routeHandlers.test.js`
 - Create: `frontend/src/components/TechnicianTaskScopePicker.jsx`
 - Create: `frontend/src/components/technician/TechnicianOrderFilters.jsx`
 - Create: `frontend/src/components/technician/TechnicianOrderList.jsx`
 - Create: `frontend/src/hooks/useTechnicianOrderList.js`
+- Create: `frontend/src/utils/technicianOrderQuery.js`
+- Test: `frontend/src/utils/technicianOrderQuery.test.js`
 - Modify: `frontend/src/services/operationsApi.js`
+- Test: `frontend/src/services/operationsApi.test.js`
 - Modify: `frontend/src/services/api.js`
 - Modify: `frontend/src/repositories/coreRepository.js`
+- Test: `frontend/src/repositories/coreRepository.test.js`
 - Modify: `frontend/src/pages/TechnicianWorkspace.jsx`
 - Modify: `frontend/src/index.css`
 - Test: `frontend/src/components/TechnicianTaskScopePicker.test.jsx`
@@ -759,81 +770,130 @@ git commit -m "feat: add bounded technician manager reads"
 
 **Interfaces:**
 - Consumes: Task 4 paginated technician order contract.
-- Produces: `useTechnicianOrderList(query, { enabled })`, explicit `onSubmit(nextQuery)`, and `onOpenOrder(order)` only from row activation.
+- Produces: scoped `GET /api/technician/orders/:id`, `useTechnicianOrderList(submittedQuery, { enabled })`, explicit `onSubmit(nextQuery)`, and `onOpenOrder(order)` only from row activation.
+- Compatibility: preserve the current ordinary-technician closure OTP, optional photos, returns, follow-up, availability, account, drawer, and full-page actions. Do not change sidebar contents or legacy date redirects until Task 6.
 
-- [ ] **Step 1: Write failing ordinary-technician and manager filter tests**
+- [ ] **Step 1: Write failing scoped-detail, query, and component tests**
 
-```jsx
-fireEvent.change(screen.getByLabelText('البحث'), { target: { value: '0500000000' } });
-expect(repository.technicians.listOrders).not.toHaveBeenCalled();
-fireEvent.click(screen.getByRole('button', { name: 'ابحث' }));
-expect(repository.technicians.listOrders).toHaveBeenCalledWith(
-  expect.objectContaining({ search: '0500000000', page: 1 }), expect.any(Object)
-);
-expect(onOpenOrder).not.toHaveBeenCalled();
-```
+Use the repository's existing `createRoot`, `act`, DOM query, and DOM event test style. Do not introduce `@testing-library/react` solely for this task; it is not currently a direct dependency.
 
-```jsx
-render(<TechnicianWorkspace user={ordinaryTechnician} />);
-expect(screen.queryByLabelText('الفني')).not.toBeInTheDocument();
-render(<TechnicianWorkspace user={regionalManager} />);
-expect(screen.getByLabelText('الفني')).toBeInTheDocument();
+Lock these backend detail cases before frontend work:
 
-repository.orders.delegate.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Assignment changed' } } });
-fireEvent.click(screen.getByRole('button', { name: 'توزيع' }));
-expect(await screen.findByRole('alert')).toHaveTextContent('تم تغيير إسناد الطلب');
-expect(repository.technicians.listOrders).toHaveBeenCalledTimes(2);
-```
+- an ordinary technician may read an order assigned directly to them;
+- a top-level technician manager may read an order assigned to them or a direct linked member;
+- another technician, a cross-team manager, and an unlinked account receive `403`, not an empty or partially populated order;
+- an imported-exception order is visible only when its normalized technician code belongs to the authenticated technician or direct team scope;
+- an absent order returns `404`, and malformed identifiers return `400` without reading a global list.
+- the Supabase adapter performs one exact-ID read and does not implement the detail lookup as a paginated or unbounded list scan.
+
+Frontend tests must prove:
+
+- typing a complete phone or order reference does not request data until the `ابحث`/`Search` submit button is clicked;
+- submit resets `page` to `1`, passes `pageSize: 50`, and never opens a single result automatically;
+- ordinary technicians never see technician, assignment, or distribution controls;
+- a top-level manager sees technician, district, status, work-queue, date, and assignment filters;
+- changing draft filters does not change the hook key before submit;
+- a `409` from `coreRepository.orders.update(orderId, { technicianId })` renders the stale-assignment alert and refreshes the active page exactly once;
+- a direct `/technician/orders/:id` reload uses the scoped detail endpoint and does not scan technician-order pages.
 
 - [ ] **Step 2: Run and confirm failure**
 
 ```bash
+node --test edge-api/test/technicianOrdersService.test.js \
+  edge-api/test/supabaseAdapter.test.js \
+  edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js
 npm --prefix frontend run test:ci -- --runTestsByPath \
+  src/utils/technicianOrderQuery.test.js \
   src/components/TechnicianTaskScopePicker.test.jsx \
   src/components/technician/TechnicianOrderFilters.test.jsx \
   src/components/technician/TechnicianOrderList.test.jsx \
   src/hooks/useTechnicianOrderList.test.js \
+  src/services/operationsApi.test.js \
+  src/repositories/coreRepository.test.js \
   src/pages/TechnicianWorkspace.test.jsx
 ```
 
-Expected: FAIL because the focused components and hook are missing.
+Expected: FAIL because the scoped detail route, focused query utility, components, hook, and repository interfaces are missing.
 
-- [ ] **Step 3: Add repository and API query interfaces**
+- [ ] **Step 3: Add a scoped technician order-detail read**
+
+Add `GET /api/technician/orders/:id` through `routeMatcher.js`, `routeHandlers.js`, and the focused order service. The handler must authenticate the technician, resolve the real technician profile, derive the same self/direct-team IDs and normalized imported-assignment tokens used by Task 4, then authorize before returning `{ order }`. Use and regression-test the adapter's exact `serviceOrders.getById` read; do not introduce a list-shaped detail adapter.
+
+Do not call the operations detail endpoint and do not read pages until the requested ID is found. `/api/operations/orders/:id` is operations-only, and the existing technician search does not search the internal order ID. The scoped read must cover both a normal `technician_id` assignment and the bounded imported-exception ownership rule. Reuse the existing row mapper and controlled photo read only after ownership is established.
+
+- [ ] **Step 4: Add the actual API and repository contracts**
 
 ```js
 // operationsApi.js
 getTechnicianOrders: (params = {}, config = {}) =>
   apiClient.get('/technician/orders', { ...config, params }),
+getTechnicianOrderById: (orderId, config = {}) =>
+  apiClient.get(`/technician/orders/${String(orderId)}`, { ...config }),
 
 // coreRepository.js
-listOrders(params = {}, config = {}) {
-  return getPayloadData(operationsService.getTechnicianOrders(params, config));
+async listOrders(params = {}, config = {}) {
+  return getPayloadData(await operationsService.getTechnicianOrders(params, config));
+},
+async getOrderById(orderId, config = {}) {
+  const data = getPayloadData(await operationsService.getTechnicianOrderById(orderId, config));
+  return data.order || null;
 }
 ```
+
+Replace the old frontend caller that sends `pageSize: 200` and merges `completedOrders` into `orders`. Map `orders` and `completedOrders` independently and forward the request config so AbortSignal works. Keep a temporary `getWorkspace` alias only if another verified caller still needs it; `TechnicianWorkspace` must move to `listOrders`.
 
 Return shape:
 
 ```js
 {
   technician, isRegionalLead, teamTechnicians,
+  pricing, timeStandards, areaClusters,
   orders: [],
-  pagination: { page, pageSize, hasMore }
+  completedOrders: [],
+  pagination: { page, pageSize, hasMore },
+  completedPagination
 }
 ```
 
-- [ ] **Step 4: Implement the abortable list hook**
+- [ ] **Step 5: Normalize only submitted query state**
+
+Create `technicianOrderQuery.js` as the single serializer for:
+
+```js
+{
+  page, pageSize: 50, search, source, status, technicianId, assignmentState,
+  city, district, dateFrom, dateTo, workQueue, operationalDate, slaRisk
+}
+```
+
+Map inline `today`, `tomorrow`, `week`, and `custom` scopes to bounded `dateFrom`/`dateTo`. The seven-day scope begins on the operational date. Route sections map to `active`, `follow-up`, and `completed` work queues; returns use the canonical return statuses. `pending_distribution` means work assigned to the manager and awaiting distribution, not globally unassigned work. Changing any submitted filter resets `page` to `1`.
+
+The form owns draft values. Typing search text or changing a select must not update the URL/query key or make a request until submit. Pressing a scope button is itself an explicit submit action.
+
+- [ ] **Step 6: Implement the abortable, non-polling list hook**
 
 The hook key includes only submitted filters:
 
 ```js
-const key = JSON.stringify({ page, pageSize: 50, search, source, status, technicianId, assignmentState, city, district, dateFrom, dateTo });
+const key = JSON.stringify(buildTechnicianOrderParams(submittedQuery));
 ```
 
-On key change, abort the prior request; preserve visible rows on a retryable network error; reset page to 1 in the filter submit handler. A `403` is rendered as a permission error, a `409` refreshes only the active page, and a `401` remains handled by the existing session-invalidating API client.
+On key change, abort or ignore the prior request. Preserve the last visible rows with a visible retry alert on a retryable network error. Expose the response metadata plus `orders`, `pagination`, `retry`, `nextPage`, `previousPage`, and a local `replaceOrder` operation so existing OTP, status, photo, and availability mutations do not require an eager workspace reload.
 
-- [ ] **Step 5: Implement inline scopes, explicit filters, and 50-row list**
+A `403` is rendered as a permission error. A `401` remains handled by the existing session-refresh/session-invalidating API client. Do not add interval polling. Do not subscribe to a broad update event if it would duplicate the explicit single-page refresh required after a `409` assignment conflict.
 
-Port `TechnicianTaskScopePicker` from Production. Manager-only controls are rendered from `isRegionalLead`; ordinary technician sees source/status/location/date controls but not technician or distribution controls.
+- [ ] **Step 7: Implement inline scopes, explicit filters, and the 50-row list**
+
+Port only `TechnicianTaskScopePicker` from Production. Do not copy the Production `TechnicianWorkspace`, navigation, API wrapper, or the large `index.css` diff. Manager-only controls are rendered from verified `isRegionalLead`; an ordinary technician sees source/status/location/date controls but not technician, assignment, or distribution controls.
+
+Render distribution controls as a sibling of the row-activation button, never a nested interactive control inside a button. Distribution uses the existing atomic path:
+
+```js
+await coreRepository.orders.update(order.id, { technicianId: nextTechnicianId });
+```
+
+There is no `repository.orders.delegate` method. On a `409`, show `تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.` (or its English equivalent) and invoke exactly one active-page retry. A success may replace the visible row or refresh only when the submitted technician/assignment filter means the row has left the page.
 
 Rows show:
 
@@ -848,9 +908,9 @@ Rows show:
 </button>
 ```
 
-Do not retain `lastSearchAutoOpenRef` or any effect that opens a single search result.
+Use the shared reference, source-label, and status helpers rather than adding a second interpretation. Include SLA/follow-up warning state where present. Render at most 50 server-returned rows. Do not retain `lastSearchAutoOpenRef`, preselect the first row, or add any effect that opens a single search result.
 
-- [ ] **Step 6: Reduce `TechnicianWorkspace` to a route shell**
+- [ ] **Step 8: Convert `TechnicianWorkspace` incrementally to a lazy route shell**
 
 Use these enabled gates:
 
@@ -859,35 +919,68 @@ const isOrdinaryOrdersRoute = !['projects', 'team', 'announcements', 'account'].
 const ordersQuery = useTechnicianOrderList(submittedQuery, { enabled: isOrdinaryOrdersRoute });
 ```
 
-Fetch announcements only when `activeSectionKey === 'announcements'`. Preserve closure OTP, optional photos, returns, follow-up, delegation, and detail routes.
+`completed`, `follow-up`, `returns`, and `/technician/orders/:id` remain ordinary-order routes. Fetch announcements only when `activeSectionKey === 'announcements'`. Project and team reads remain disabled until their own route is active.
 
-- [ ] **Step 7: Run focused and full frontend verification**
+When ordinary orders are disabled, derive the initial manager identity from the authenticated `user.technician` fields (`teamRole === 'manager'` with no `managerTechnicianId`) so `/technician/projects` and `/technician/team` are not hidden merely because the list hook did not run. Reconcile it with `isRegionalLead` when a list response exists.
+
+Make this an incremental extraction from the current Staging file. Preserve the ordinary technician's closure dialog and OTP, optional camera/gallery photos, returns, follow-up, availability/account, contact/share/export actions, detail drawer, full order page, and status/closure mutations exactly. Preserve `TechnicianManagerProjects` and all project/customer imports and route branches. Do not introduce completed/reschedule/in-transit actions back into the compact card.
+
+A direct detail route loads `getOrderById` on reload. A row click is the only list action that opens a detail; a completed search never opens it.
+
+- [ ] **Step 9: Add selective RTL styles and run focused/full verification**
+
+Add only namespaced `.technician-task-scope` and `.technician-order-*` selectors, use logical layout properties and `text-align: start`, and verify Arabic RTL plus English LTR. Do not overwrite existing `.tech-manager-project-*`, `.customer-project-*`, or school project selectors.
 
 ```bash
+node --test edge-api/test/technicianOrdersService.test.js \
+  edge-api/test/supabaseAdapter.test.js \
+  edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js
 npm --prefix frontend run test:ci -- --runTestsByPath \
+  src/utils/technicianOrderQuery.test.js \
   src/components/TechnicianTaskScopePicker.test.jsx \
   src/components/technician/TechnicianOrderFilters.test.jsx \
   src/components/technician/TechnicianOrderList.test.jsx \
   src/hooks/useTechnicianOrderList.test.js \
+  src/services/operationsApi.test.js \
+  src/repositories/coreRepository.test.js \
   src/pages/TechnicianWorkspace.test.jsx
+npm --prefix edge-api test
+npm --prefix edge-api run lint
 npm --prefix frontend run test:ci
+npm --prefix frontend run worker:test
 npm --prefix frontend run lint
 ```
 
-Expected: explicit-search test, no-auto-open test, manager filter test, and ordinary-technician permission test pass.
-
-- [ ] **Step 8: Commit**
+Then run preservation checks:
 
 ```bash
-git add frontend/src/components/TechnicianTaskScopePicker.jsx \
+rg -n "TechnicianClosureDialog|TechnicianOrderCardActions|uploadProof|requestClosure|submitClosureOtp|TechnicianManagerProjects" frontend/src/pages/TechnicianWorkspace.jsx
+rg -n "ProjectWorkspace|/admin/projects|/operations-manager/projects|/technician/projects" frontend/src/App.js frontend/src/utils/workspaceNavigation.js
+rg -n "customer-project-|tech-manager-project-|project-(workspace|planning|execution|school)" frontend/src/index.css
+```
+
+Expected: scoped-detail authorization, explicit submit, no-auto-open, `pageSize: 50`, abort/no-polling behavior, manager filters, exact one-refresh `409`, ordinary-technician compatibility, lazy route reads, RTL/LTR, and all school/customer preservation checks pass.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add edge-api/src/services/ordersService.js edge-api/src/routeMatcher.js edge-api/src/routeHandlers.js \
+  edge-api/test/technicianOrdersService.test.js edge-api/test/supabaseAdapter.test.js \
+  edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js frontend/src/components/TechnicianTaskScopePicker.jsx \
   frontend/src/components/TechnicianTaskScopePicker.test.jsx \
   frontend/src/components/technician frontend/src/hooks/useTechnicianOrderList.js \
-  frontend/src/hooks/useTechnicianOrderList.test.js frontend/src/services/operationsApi.js \
-  frontend/src/services/api.js frontend/src/repositories/coreRepository.js \
+  frontend/src/hooks/useTechnicianOrderList.test.js frontend/src/utils/technicianOrderQuery.js \
+  frontend/src/utils/technicianOrderQuery.test.js frontend/src/services/operationsApi.js \
+  frontend/src/services/operationsApi.test.js frontend/src/services/api.js \
+  frontend/src/repositories/coreRepository.js frontend/src/repositories/coreRepository.test.js \
   frontend/src/pages/TechnicianWorkspace.jsx frontend/src/pages/TechnicianWorkspace.test.jsx \
   frontend/src/index.css
 git commit -m "feat: modernize technician order workspace"
 ```
+
+Task 5 must not modify technician sidebar items, normalize legacy `/today`, `/tomorrow`, or `/week` URLs, build the team-summary page, or adapt project portfolio filtering; those remain Task 6 responsibilities. Do not deploy between Tasks 4 and 5.
 
 ### Task 6: Integrate manager project orders, team route, and modern navigation
 
