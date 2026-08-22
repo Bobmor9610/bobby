@@ -43,7 +43,7 @@
 - `edge-api/src/services/technicianOrdersQuery.js`: validates technician-manager list filters and intersects requested technician with authorized scope.
 - `edge-api/src/services/ordersService.js`: uses the bounded technician query and returns only the active page plus metadata.
 - `edge-api/src/services/technicianTeamSummaryService.js`: top-level manager-only team summary endpoint.
-- `supabase/migrations/20260820110000_technician_manager_team_summary.sql`: bounded team aggregate RPC, executable only by the backend role.
+- `supabase/migrations/<generated_timestamp>_technician_manager_team_summary.sql`: bounded team aggregate RPC, created with `supabase migration new` and executable only by the backend role.
 - `frontend/src/hooks/useTechnicianOrderList.js`: ordinary-order query state and cancellation.
 - `frontend/src/components/technician/TechnicianOrderFilters.jsx`: explicit-submit filters.
 - `frontend/src/components/technician/TechnicianOrderList.jsx`: responsive 50-row list.
@@ -472,19 +472,24 @@ git commit -m "feat: restore compact operations workspaces"
 **Files:**
 - Create: `edge-api/src/services/technicianOrdersQuery.js`
 - Create: `edge-api/src/services/technicianTeamSummaryService.js`
-- Create: `supabase/migrations/20260820110000_technician_manager_team_summary.sql`
+- Create with Supabase CLI: `supabase/migrations/<generated_timestamp>_technician_manager_team_summary.sql`
+- Modify: `edge-api/src/services/applicationService.js`
 - Modify: `edge-api/src/services/ordersService.js`
 - Modify: `edge-api/src/db/supabaseAdapter.js`
 - Modify: `edge-api/src/routeMatcher.js`
 - Modify: `edge-api/src/routeHandlers.js`
 - Test: `edge-api/test/technicianOrdersQuery.test.js`
+- Test: `edge-api/test/technicianOrdersService.test.js`
 - Test: `edge-api/test/technicianTeamSummaryService.test.js`
 - Test: `edge-api/test/technicianManagerTeamSummaryMigration.test.js`
+- Test: `edge-api/test/supabaseAdapter.test.js`
 - Test: `edge-api/test/routeMatcher.test.js`
+- Test: `edge-api/test/routeHandlers.test.js`
 
 **Interfaces:**
-- Consumes: authenticated technician, top-level manager profile, linked team technicians, existing project assignment tables.
+- Consumes: authenticated technician, `operations.getTechnicianRowForUser`, `operations.listTeamTechnicianRows`, linked team technicians, and existing project assignment tables.
 - Produces: `readTechnicianOrdersQuery(url, context)`, paginated `/api/technician/orders`, and manager-only `GET /api/technician/team-summary`.
+- Compatibility: keep the current technician response shape and the legacy query keys used by `/api/operations/technician/orders`; do not deploy Task 4 independently from Task 5.
 
 - [ ] **Step 1: Write failing query-scope tests**
 
@@ -508,15 +513,31 @@ Also assert:
 assignmentState=pending_distribution // maps to manager technician id 10
 district=Al Olaya                  // bounded to 80 characters
 search=05                          // accepted only when submitted and at least 2 characters
+workQueue=follow-up                // bounded manager/technician follow-up queue
+operationalDate=2026-08-20         // ISO date used for overdue follow-up
+slaRisk=true                       // strict boolean flag
 ```
+
+Cover these compatibility and authorization cases before implementation:
+
+- `page`, `pageSize`, and legacy `limit` default to `1/50` and cap the page size at `100`;
+- legacy `includeCompleted`, `completedLimit`, `q`, `from`, and `to` remain accepted and bounded;
+- `source`, `status`, `city`, `district`, `dateFrom`, `dateTo`, `workQueue`, `operationalDate`, and `slaRisk` are validated and bounded;
+- an ordinary technician always resolves to their own single technician ID, and a supplied different `technicianId` returns `403`;
+- a manager may narrow to themself or a linked member, while a cross-team ID returns `403` rather than an empty result;
+- `pending_distribution` resolves to the manager's technician ID, never to globally unassigned orders;
+- invalid date ranges, one-character searches, invalid assignment states, and invalid numeric values return `400`;
+- unknown query keys have no effect, preserving compatibility with harmless client metadata.
 
 - [ ] **Step 2: Run and confirm failure**
 
 ```bash
-node --test edge-api/test/technicianOrdersQuery.test.js edge-api/test/technicianTeamSummaryService.test.js
+node --test edge-api/test/technicianOrdersQuery.test.js \
+  edge-api/test/technicianOrdersService.test.js \
+  edge-api/test/technicianTeamSummaryService.test.js
 ```
 
-Expected: FAIL because query and summary services do not exist.
+Expected: FAIL because the focused query and summary services and the bounded service integration do not exist.
 
 - [ ] **Step 3: Implement the bounded technician query contract**
 
@@ -527,16 +548,32 @@ export function readTechnicianOrdersQuery(url, context) {
   const requestedId = readOptionalPositiveId(url, 'technicianId');
   const authorizedIds = new Set(context.scopedTechnicianIds.map(Number));
   if (requestedId && !authorizedIds.has(requestedId)) throw forbidden('Technician outside manager team');
-  const technicianIds = requestedId
-    ? [requestedId]
-    : url.searchParams.get('assignmentState') === 'pending_distribution'
-      ? [Number(context.managerTechnicianId)]
-      : [...authorizedIds];
+  const technicianIds = !context.isRegionalLead
+    ? [Number(context.managerTechnicianId)]
+    : requestedId
+      ? [requestedId]
+      : url.searchParams.get('assignmentState') === 'pending_distribution'
+        ? [Number(context.managerTechnicianId)]
+        : [...authorizedIds];
   return { page, pageSize, offset: (page - 1) * pageSize, technicianIds, filters };
 }
 ```
 
-Validate allowlisted query keys and bounded `search`, `source`, `status`, `city`, `district`, `dateFrom`, and `dateTo` values. Ordinary technicians always receive a single authorized ID regardless of supplied query fields.
+Recognize the current and new bounded query keys: `page`, `pageSize`, `limit`, `includeCompleted`, `completedLimit`, `search`, `q`, `source`, `status`, `technicianId`, `assignmentState`, `city`, `district`, `dateFrom`, `from`, `dateTo`, `to`, `workQueue`, `operationalDate`, and `slaRisk`. Ignore unknown keys, but reject malformed recognized values. The context uses the real fields `isRegionalLead`, `managerTechnicianId`, and `scopedTechnicianIds`; do not invent `context.manager`.
+
+The service must derive the context from the authenticated profile:
+
+```js
+const isRegionalLead = technician.team_role === 'manager' && !technician.manager_technician_id;
+const teamRows = isRegionalLead
+  ? (await db.operations.listTeamTechnicianRows(technician.id)).results || []
+  : [];
+const scopedTechnicianIds = isRegionalLead
+  ? [technician.id, ...teamRows.map((row) => row.id)]
+  : [technician.id];
+```
+
+This hierarchy link is the read authority. Coverage, city, and region labels are filters or presentation data, not an alternative authorization boundary. Preserve ordinary-technician closure, OTP, optional-photo, return, and follow-up behavior.
 
 - [ ] **Step 4: Apply district and intersected technician filters before pagination**
 
@@ -550,7 +587,31 @@ if (filters.district) {
 
 Pass only the already-intersected `technicianIds` to `listServiceOrderRowsForApi`; never pass both arbitrary `technicianId` and manager scope.
 
-- [ ] **Step 5: Write and implement the aggregate team summary RPC**
+Add integration and adapter tests proving that technician scope, submitted search, location, status, work queue, and dates are applied before `limit`/`offset`. The service response remains:
+
+```js
+{
+  technician, isRegionalLead, teamTechnicians,
+  pricing, timeStandards, areaClusters,
+  orders, completedOrders,
+  pagination: { page, pageSize, hasMore },
+  completedPagination
+}
+```
+
+The current imported-exception merge must also become bounded. Add a scoped adapter read for imported exception orders that accepts only normalized match tokens for the authenticated technician/team and applies the same status, search, location, date, `workQueue`, and `operationalDate` filters before its limit. Merge the two already-scoped result sets by ID, sort once, and then slice the requested page. Cap the combined merge window at `1,000` rows and return `400` for a deeper offset instead of reading an unbounded history. Do not append the existing global 250-row exception candidate set after pagination, because that can exceed `pageSize`, omit a matching exception, and report incorrect `hasMore`.
+
+Task 4 may temporarily make the old frontend's `pageSize=200` request resolve to the new maximum of `100`; Task 5 changes that caller to `50`. Treat Tasks 4 and 5 as one atomic compatibility chain and do not deploy between them.
+
+- [ ] **Step 5: Create and test the aggregate team summary migration**
+
+Create the migration through the repository-linked Supabase CLI rather than choosing a timestamp manually:
+
+```bash
+supabase migration new technician_manager_team_summary
+```
+
+Use the exact generated file name in the migration test and commit. Do not rename it to `20260820110000_technician_manager_team_summary.sql`.
 
 The migration must expose this backend-only contract:
 
@@ -567,8 +628,9 @@ returns table (
   project_site_count bigint
 )
 language sql
+stable
 security invoker
-set search_path = public
+set search_path = ''
 as $$
   with manager_row as (
     select t.id, t.user_id
@@ -579,24 +641,33 @@ as $$
       and t.status <> 'inactive'
   ),
   team_rows as (
-    select t.id, t.user_id, t.name, t.status, t.coverage_json
+    select t.id, t.user_id, t.name, t.status,
+      coalesce(t.coverage_json::jsonb, '[]'::jsonb) as coverage_json
     from public.technicians t
-    join manager_row m on t.id = m.id or t.manager_technician_id = m.id
+    join manager_row m
+      on t.id = m.id
+      or (t.team_role = 'member' and t.manager_technician_id = m.id)
     where t.status <> 'inactive'
   ),
   order_counts as (
     select so.technician_id,
       count(*) filter (where so.status not in ('completed', 'canceled')) as active_order_count,
-      count(*) filter (where so.status in ('suspended', 'rescheduled', 'in_transit', 'return', 'return_request')) as follow_up_order_count
+      count(*) filter (where
+        so.status in ('suspended', 'rescheduled', 'in_transit', 'delayed', 'return', 'return_request')
+        or so.return_phase = 'open'
+        or so.zamil_closure_status in ('requested', 'otp_submitted')
+        or so.exception_status not in ('', 'none', 'closed', 'resolved')
+      ) as follow_up_order_count
     from public.service_orders so
     join team_rows tr on tr.id = so.technician_id
     group by so.technician_id
   ),
   project_counts as (
     select pse.assigned_user_id as user_id,
-      count(*) filter (where pse.stage <> 'closed') as project_site_count
+      count(*) as project_site_count
     from public.project_site_executions pse
     join team_rows tr on tr.user_id = pse.assigned_user_id
+    where pse.stage <> 'closed'
     group by pse.assigned_user_id
   )
   select tr.id, tr.user_id, tr.name, tr.status, tr.coverage_json,
@@ -612,44 +683,59 @@ revoke all on function public.get_technician_manager_team_summary(bigint) from p
 grant execute on function public.get_technician_manager_team_summary(bigint) to service_role;
 ```
 
-The migration test must assert the four CTE names, `security invoker`, the service-role-only grants, and the join through `project_site_executions.assigned_user_id`.
+The migration test must discover the CLI-generated suffix, assert the four CTE names, `security invoker`, empty `search_path`, absence of `security definer`, the exact service-role-only grants, the top-level manager predicate, the defensive `coverage_json::jsonb` cast, the follow-up semantics, and the join through `project_site_executions.assigned_user_id`.
+
+Do not add an index speculatively. The existing service-order aggregate is supported by `idx_service_orders_technician_status_task_date`. The existing project execution index begins with `project_id` and may not serve the cross-project `assigned_user_id` aggregate efficiently. Before adding an assignee-active partial index, capture `EXPLAIN (ANALYZE, BUFFERS)` against representative Staging data during the Task 7 database gate. Add a follow-up migration only if that measured plan justifies it.
 
 - [ ] **Step 6: Expose manager-only team summary service**
 
 ```js
 async function getTechnicianTeamSummary(request, env) {
   const user = await requireRoles(request, env, ['technician']);
-  const context = await db.operations.getTechnicianManagerContext(user.id);
-  if (!context?.manager) return json({ message: 'Manager access required' }, 403, request, env);
-  const members = await db.operations.getTechnicianManagerTeamSummary(user.id);
+  if (!user) return json({ message: 'Field access required' }, 403, request, env);
+  const db = getDatabase(env);
+  const technician = await db.operations.getTechnicianRowForUser(user.sub || user.id);
+  const isManager = technician
+    && technician.team_role === 'manager'
+    && !technician.manager_technician_id;
+  if (!isManager) return json({ message: 'Manager access required' }, 403, request, env);
+  const members = await db.operations.getTechnicianManagerTeamSummary(user.sub || user.id);
   return json({ members: members.slice(0, 100) }, 200, request, env);
 }
 ```
 
 Route: `GET /api/technician/team-summary`.
 
+Wire the new service through `applicationService.js`, `routeHandlers.js`, and `routeMatcher.js`. The route remains covered by the existing `/api/technician/*` gateway rate-limit family, but authorization is enforced in the service. `SECURITY INVOKER` executes as the Worker service role and does not replace the actor/profile authorization check. Do not add direct-client RLS policies.
+
 - [ ] **Step 7: Run focused and full backend verification**
 
 ```bash
 node --test edge-api/test/technicianOrdersQuery.test.js \
+  edge-api/test/technicianOrdersService.test.js \
   edge-api/test/technicianTeamSummaryService.test.js \
   edge-api/test/technicianManagerTeamSummaryMigration.test.js \
-  edge-api/test/routeMatcher.test.js
+  edge-api/test/supabaseAdapter.test.js \
+  edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js
 npm --prefix edge-api test
 npm --prefix edge-api run lint
 ```
 
-Expected: scope is applied before pagination; ordinary technician cross-team filters and team summaries return 403.
+Expected: scope and all submitted filters are applied before pagination; exception merging stays inside the 1,000-row safety window; ordinary technician cross-team filters and team summaries return `403`; current ordinary technician actions and response fields remain intact.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add edge-api/src/services/technicianOrdersQuery.js \
-  edge-api/src/services/technicianTeamSummaryService.js edge-api/src/services/ordersService.js \
+  edge-api/src/services/technicianTeamSummaryService.js edge-api/src/services/applicationService.js \
+  edge-api/src/services/ordersService.js \
   edge-api/src/db/supabaseAdapter.js edge-api/src/routeMatcher.js edge-api/src/routeHandlers.js \
-  edge-api/test/technicianOrdersQuery.test.js edge-api/test/technicianTeamSummaryService.test.js \
-  edge-api/test/technicianManagerTeamSummaryMigration.test.js edge-api/test/routeMatcher.test.js \
-  supabase/migrations/20260820110000_technician_manager_team_summary.sql
+  edge-api/test/technicianOrdersQuery.test.js edge-api/test/technicianOrdersService.test.js \
+  edge-api/test/technicianTeamSummaryService.test.js \
+  edge-api/test/technicianManagerTeamSummaryMigration.test.js edge-api/test/supabaseAdapter.test.js \
+  edge-api/test/routeMatcher.test.js edge-api/test/routeHandlers.test.js \
+  supabase/migrations/*_technician_manager_team_summary.sql
 git commit -m "feat: add bounded technician manager reads"
 ```
 
@@ -1038,7 +1124,7 @@ npx supabase db push --linked
 npx supabase migration list --linked
 ```
 
-Expected: dry run lists only `20260820110000_technician_manager_team_summary.sql`; final local/remote history matches. Run Supabase security and performance advisors and require no new issue before deploying Workers.
+Expected: dry run lists only the CLI-generated `*_technician_manager_team_summary.sql`; final local/remote history matches. Run Supabase security and performance advisors and require no new issue before deploying Workers.
 
 - [ ] **Step 6: Deploy the Staging API and frontend with explicit configs**
 
