@@ -2,16 +2,17 @@ import { attachOperationsWorkspaceRefresh, getOperationsWorkspaceReadPlan, loadO
 
 const createRepository = () => ({
   getDashboard: jest.fn(async () => ({ technicians: [{ id: 1 }] })),
+  getReferenceData: jest.fn(async () => ({ technicians: [{ id: 1 }], areas: [] })),
   getAssignmentReview: jest.fn(async () => ({ orders: [{ id: 30 }] })),
   listOpenReturns: jest.fn(async () => [{ id: 40 }]),
   listOrdersForDate: jest.fn(async (date) => ({ orders: [{ id: date.endsWith('20') ? 20 : 21 }] })),
 });
 
 test.each([
-  ['assignments', { dashboard: 1, dates: 2, review: 1, returns: 0 }],
-  ['teams', { dashboard: 1, dates: 2, review: 0, returns: 0 }],
-  ['returns', { dashboard: 1, dates: 0, review: 0, returns: 1 }],
-  ['follow-up', { dashboard: 1, dates: 2, review: 0, returns: 1 }],
+  ['assignments', { dates: 2, reference: 1, review: 1, returns: 0 }],
+  ['teams', { dates: 2, reference: 1, review: 0, returns: 0 }],
+  ['returns', { dates: 0, reference: 0, review: 0, returns: 1 }],
+  ['follow-up', { dates: 2, reference: 0, review: 0, returns: 1 }],
 ])('loads only the endpoints required by the %s route', async (workspaceView, expected) => {
   const repository = createRepository();
   const snapshot = await loadOperationsWorkspaceSnapshot({
@@ -22,7 +23,8 @@ test.each([
     workspaceView,
   });
 
-  expect(repository.getDashboard).toHaveBeenCalledTimes(expected.dashboard);
+  expect(repository.getDashboard).not.toHaveBeenCalled();
+  expect(repository.getReferenceData).toHaveBeenCalledTimes(expected.reference);
   expect(repository.listOrdersForDate).toHaveBeenCalledTimes(expected.dates);
   expect(repository.getAssignmentReview).toHaveBeenCalledTimes(expected.review);
   expect(repository.listOpenReturns).toHaveBeenCalledTimes(expected.returns);

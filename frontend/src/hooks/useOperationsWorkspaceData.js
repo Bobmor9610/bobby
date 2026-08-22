@@ -8,12 +8,12 @@ import { createOperationsEventOriginGuard, subscribeToOperationsUpdates } from '
 const BOARD_STATUS_FILTER = 'pending,scheduled,in_transit,suspended,completed,return_request';
 
 const READ_PLANS = Object.freeze({
-  assignments: Object.freeze({ active: true, dashboard: true, today: true, tomorrow: true, assignmentReview: true, returns: false }),
-  teams: Object.freeze({ active: true, dashboard: true, today: true, tomorrow: true, assignmentReview: false, returns: false }),
-  returns: Object.freeze({ active: true, dashboard: true, today: false, tomorrow: false, assignmentReview: false, returns: true }),
-  'follow-up': Object.freeze({ active: true, dashboard: true, today: true, tomorrow: true, assignmentReview: false, returns: true }),
+  assignments: Object.freeze({ active: true, reference: true, today: true, tomorrow: true, assignmentReview: true, returns: false }),
+  teams: Object.freeze({ active: true, reference: true, today: true, tomorrow: true, assignmentReview: false, returns: false }),
+  returns: Object.freeze({ active: true, reference: false, today: false, tomorrow: false, assignmentReview: false, returns: true }),
+  'follow-up': Object.freeze({ active: true, reference: false, today: true, tomorrow: true, assignmentReview: false, returns: true }),
 });
-const INACTIVE_PLAN = Object.freeze({ active: false, dashboard: false, today: false, tomorrow: false, assignmentReview: false, returns: false });
+const INACTIVE_PLAN = Object.freeze({ active: false, reference: false, today: false, tomorrow: false, assignmentReview: false, returns: false });
 
 export const getOperationsWorkspaceReadPlan = (workspaceView) => READ_PLANS[workspaceView] || INACTIVE_PLAN;
 
@@ -35,7 +35,7 @@ export async function loadOperationsWorkspaceSnapshot({
     sortBy: 'scheduledDate',
     sortDir: 'asc',
   });
-  const dashboardPromise = plan.dashboard ? repository.getDashboard({ includeOrders: false }) : Promise.resolve({});
+  const referencePromise = plan.reference ? repository.getReferenceData() : Promise.resolve({});
   const todayPromise = plan.today ? fetchDateOrders(operationalDate) : Promise.resolve(null);
   const tomorrowPromise = plan.tomorrow ? fetchDateOrders(tomorrowDate) : Promise.resolve(null);
   const reviewPromise = plan.assignmentReview
@@ -45,8 +45,8 @@ export async function loadOperationsWorkspaceSnapshot({
     ? repository.listOpenReturns({ pageSize: 100, maxPages: 8 })
     : Promise.resolve(null);
 
-  const [dashboardResponse, todayResponse, tomorrowResponse, reviewResponse, returnOrders] = await Promise.all([
-    dashboardPromise, todayPromise, tomorrowPromise, reviewPromise, returnsPromise,
+  const [referenceResponse, todayResponse, tomorrowResponse, reviewResponse, returnOrders] = await Promise.all([
+    referencePromise, todayPromise, tomorrowPromise, reviewPromise, returnsPromise,
   ]);
   const todayOrders = readOrders(todayResponse);
   const tomorrowOrders = readOrders(tomorrowResponse);
@@ -59,7 +59,8 @@ export async function loadOperationsWorkspaceSnapshot({
   return {
     assignmentReviewQueue: readOrders(reviewResponse),
     dashboard: {
-      ...(dashboardResponse || {}),
+      technicians: Array.isArray(referenceResponse?.technicians) ? referenceResponse.technicians : [],
+      areas: Array.isArray(referenceResponse?.areas) ? referenceResponse.areas : [],
       orders: Array.from(ordersById.values()),
       ordersPage: {
         page: 1,
