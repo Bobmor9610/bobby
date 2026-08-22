@@ -24,6 +24,7 @@ import TechnicianOrderPreview from '../components/TechnicianOrderPreview';
 import TechnicianTaskScopePicker from '../components/TechnicianTaskScopePicker';
 import TechnicianOrderFilters from '../components/technician/TechnicianOrderFilters';
 import TechnicianOrderList from '../components/technician/TechnicianOrderList';
+import TechnicianOrderLoadState from '../components/technician/TechnicianOrderLoadState';
 import TechnicianManagerProjects from './TechnicianManagerProjects';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
@@ -747,6 +748,8 @@ export default function TechnicianWorkspace() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [closureDialogOrder, setClosureDialogOrder] = useState(null);
   const [assignmentConflictAlert, setAssignmentConflictAlert] = useState('');
+  const [detailLoad, setDetailLoad] = useState({ error: null, loading: false });
+  const [detailRetryToken, setDetailRetryToken] = useState(0);
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
   const weekEndDate = nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(operationalDate))))));
@@ -787,12 +790,16 @@ export default function TechnicianWorkspace() {
   useEffect(() => {
     if (!isFullOrderPage) return undefined;
     const controller = new AbortController();
+    setDetailLoad({ error: null, loading: true });
     coreRepository.technicians.getOrderById(orderId, { signal: controller.signal }).then(
-      (order) => setPayload((current) => ({ ...(current || {}), technician: current?.technician || user?.technician, orders: order ? [order] : [] })),
-      (error) => { if (error?.name !== 'AbortError') setPayload((current) => ({ ...(current || {}), orders: [] })); }
+      (order) => {
+        setPayload((current) => ({ ...(current || {}), technician: current?.technician || user?.technician, orders: order ? [order] : [] }));
+        setDetailLoad({ error: null, loading: false });
+      },
+      (error) => { if (error?.name !== 'AbortError') setDetailLoad({ error, loading: false }); }
     );
     return () => controller.abort();
-  }, [isFullOrderPage, orderId, user?.technician]);
+  }, [detailRetryToken, isFullOrderPage, orderId, user?.technician]);
 
   useEffect(() => {
     if (!ordinaryOrdersEnabled) return;
@@ -947,7 +954,7 @@ export default function TechnicianWorkspace() {
       return;
     }
     const availablePool = displayedOrders.length ? displayedOrders : visibleOrders;
-    const nextSelected = availablePool.find((order) => String(order.id) === String(selectedOrderId)) || availablePool[0] || null;
+    const nextSelected = availablePool.find((order) => String(order.id) === String(selectedOrderId)) || null;
     setSelectedOrderId(nextSelected ? String(nextSelected.id) : '');
   }, [displayedOrders, isDetailDismissed, selectedOrderId, visibleOrders]);
 
@@ -1591,7 +1598,7 @@ export default function TechnicianWorkspace() {
     );
   };
 
-  if ((ordinaryOrdersEnabled && orderList.loading && !payload) || (isFullOrderPage && !payload)) {
+  if ((ordinaryOrdersEnabled && orderList.loading && !payload) || (isFullOrderPage && (detailLoad.loading || (!payload && !detailLoad.error)))) {
     return (
       <section className="page-shell technician-app-shell" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="card">{t.loading}</div>
@@ -1623,6 +1630,17 @@ export default function TechnicianWorkspace() {
         </div>
       </section>
     );
+  }
+
+  if (isFullOrderPage && detailLoad.error) {
+    return <section className="page-shell technician-app-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+      <TechnicianOrderLoadState
+        detail
+        error={detailLoad.error}
+        labels={{ unauthorized: lang === 'ar' ? 'انتهت الجلسة. سجّل الدخول مجددًا.' : 'Your session ended. Sign in again.', forbidden: lang === 'ar' ? 'لا تملك صلاحية عرض هذا الطلب.' : 'You cannot view this order.', notFound: t.orderNotFound, detailError: lang === 'ar' ? 'تعذر تحميل الطلب. حاول مجددًا.' : 'Could not load the order. Try again.', retry: t.retry }}
+        onRetry={() => setDetailRetryToken((value) => value + 1)}
+      />
+    </section>;
   }
 
   if (isFullOrderPage) {
@@ -1975,16 +1993,17 @@ export default function TechnicianWorkspace() {
                 </div>
               ) : (
                 <>
-                  <TechnicianTaskScopePicker customDate={draftQuery.customDate || ''} labels={{ taskRange: lang === 'ar' ? 'نطاق المهام' : 'Task range', today: t.today, tomorrow: t.tomorrow, week: t.week, customDate: lang === 'ar' ? 'تاريخ محدد' : 'Custom date' }} onCustomDateChange={(value) => setDraftQuery((current) => ({ ...current, customDate: value }))} onScopeChange={(scope) => { const next = submitTechnicianOrderQuery(draftQuery, { scope }); setDraftQuery(next); setSubmittedQuery(next); }} scope={draftQuery.scope || ''} />
+                  <TechnicianTaskScopePicker customDate={draftQuery.customDate || ''} labels={{ taskRange: lang === 'ar' ? 'نطاق المهام' : 'Task range', today: t.today, tomorrow: t.tomorrow, week: t.week, customDate: lang === 'ar' ? 'تاريخ محدد' : 'Custom date' }} onCustomDateChange={(value) => setDraftQuery((current) => ({ ...current, customDate: value }))} onScopeChange={(scope) => { const next = submitTechnicianOrderQuery(draftQuery, { scope }); setDraftQuery(next); setSubmittedQuery(next); setSelectedOrderId(''); setIsDetailOpen(false); }} scope={draftQuery.scope || ''} />
                   <TechnicianOrderFilters
                     draft={{ ...draftQuery, search: orderSearchDraft }}
                     isManager={isRegionalLead}
                     labels={{ search: t.searchLabel, source: lang === 'ar' ? 'المصدر' : 'Source', status: t.status, city: t.city, district: t.district, technician: t.assignedTechnician, assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', queue: lang === 'ar' ? 'قائمة العمل' : 'Work queue', dateFrom: lang === 'ar' ? 'من تاريخ' : 'From date', dateTo: lang === 'ar' ? 'إلى تاريخ' : 'To date', slaRisk: lang === 'ar' ? 'مخاطر SLA' : 'SLA risk', atRisk: lang === 'ar' ? 'معرض للتأخير' : 'At risk', all: t.allTasks, pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', assignedTeam: lang === 'ar' ? 'مسند للفريق' : 'Assigned to team', active: t.activeOrders, followUp: t.followUpJobs, completed: t.completedOrders, submit: lang === 'ar' ? 'ابحث' : 'Search' }}
                     onChange={(key, value) => { if (key === 'search') setOrderSearchDraft(value); else setDraftQuery((current) => ({ ...current, [key]: value })); }}
-                    onSubmit={() => { const next = submitTechnicianOrderQuery(draftQuery, { search: orderSearchDraft }); setSubmittedQuery(next); setOrderSearch(orderSearchDraft); setIsDetailOpen(false); }}
+                    onSubmit={() => { const next = submitTechnicianOrderQuery(draftQuery, { search: orderSearchDraft }); setSubmittedQuery(next); setOrderSearch(orderSearchDraft); setSelectedOrderId(''); setIsDetailOpen(false); }}
                     technicians={[technician, ...teamTechnicians].filter(Boolean)}
                   />
                   {assignmentConflictAlert ? <div className="technician-order-alert" role="alert">{assignmentConflictAlert}</div> : null}
+                  <TechnicianOrderLoadState error={orderList.error} labels={{ listError: lang === 'ar' ? 'تعذر تحديث الطلبات؛ ما زالت آخر نتائج ناجحة ظاهرة.' : 'Could not refresh orders; the last successful results remain visible.', retry: t.retry }} onRetry={orderList.retry} />
 
                   {activeSectionKey === 'follow-up' ? (
                     <div className="technician-search-panel technician-sort-panel">
@@ -2024,7 +2043,7 @@ export default function TechnicianWorkspace() {
                   {displayedOrders.length ? (isRegionalLead ? (
                     <TechnicianOrderList
                       isManager
-                      labels={{ assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', staleAssignment: lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.' }}
+                      labels={{ assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', assignmentError: lang === 'ar' ? 'تعذر تحديث الإسناد.' : 'Could not update assignment.', retry: t.retry, pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', staleAssignment: lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.' }}
                       lang={lang}
                       onConflictRefresh={orderList.retry}
                       onOpenOrder={(order) => handleSelectOrder(order.id)}

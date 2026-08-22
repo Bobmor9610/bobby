@@ -20,3 +20,14 @@ test('opens only on row activation and a 409 refreshes exactly once', async () =
   expect(onOpenOrder).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
 });
+
+test('renders a retryable inline error for non-conflict assignment failures', async () => {
+  const host = document.createElement('div'); const root = createRoot(host); const retry = jest.fn().mockResolvedValue(null);
+  coreRepository.orders.update.mockRejectedValue({ response: { status: 503 }, message: 'offline' });
+  act(() => root.render(<TechnicianOrderList isManager labels={{ ...labels, assignmentError: 'Assignment failed', retry: 'Retry' }} lang="en" onConflictRefresh={retry} onOpenOrder={() => {}} onReplaceOrder={() => {}} orders={[{ id: 'ORD-8', requestNumber: 'SO-8', status: 'scheduled' }]} teamTechnicians={[{ id: 9, name: 'Tech' }]} />));
+  await act(async () => { const select = host.querySelector('select'); select.value = '9'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+  expect(host.querySelector('[role="alert"]').textContent).toContain('Assignment failed');
+  await act(async () => host.querySelector('[role="alert"] button').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  expect(retry).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+});

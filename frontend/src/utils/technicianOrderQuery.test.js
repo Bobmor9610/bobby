@@ -11,5 +11,7 @@ describe('technician order query', () => {
     expect(buildTechnicianOrderParams(queryForTechnicianSection('week', '2026-08-20'))).toEqual(expect.objectContaining({ dateFrom: '2026-08-20', dateTo: '2026-08-26' }));
     expect(buildTechnicianOrderParams(queryForTechnicianSection('follow-up', '2026-08-20')).workQueue).toBe('follow-up');
     expect(buildTechnicianOrderParams(queryForTechnicianSection('completed', '2026-08-20'))).toEqual(expect.objectContaining({ workQueue: 'completed', status: 'completed' }));
+    expect(buildTechnicianOrderParams(queryForTechnicianSection('returns', '2026-08-20'))).toEqual(expect.objectContaining({ workQueue: 'returns' }));
+    expect(buildTechnicianOrderParams(queryForTechnicianSection('returns', '2026-08-20')).status).toBeUndefined();
   });
 });

@@ -49,7 +49,7 @@ export function queryForTechnicianSection(section, operationalDate = getOperatio
   if (['today', 'tomorrow', 'week'].includes(section)) return { ...base, scope: section };
   if (section === 'follow-up') return { ...base, workQueue: 'follow-up' };
   if (section === 'completed') return { ...base, workQueue: 'completed', status: 'completed' };
-  if (section === 'returns') return { ...base, status: 'return_request' };
+  if (section === 'returns') return { ...base, workQueue: 'returns' };
   return { ...base, workQueue: 'active' };
 }
 

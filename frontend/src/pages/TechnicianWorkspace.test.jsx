@@ -12,6 +12,7 @@ describe('technician workspace integration guardrails', () => {
   test('uses scoped detail reads and never restores search auto-open', () => {
     expect(source).toContain('coreRepository.technicians.getOrderById(orderId');
     expect(source).not.toContain('lastSearchAutoOpenRef');
+    expect(source).not.toContain('availablePool[0]');
     expect(source).toContain("submit: lang === 'ar' ? 'ابحث' : 'Search'");
   });
 
