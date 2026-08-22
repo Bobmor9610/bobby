@@ -990,58 +990,103 @@ Task 5 must not modify technician sidebar items, normalize legacy `/today`, `/to
 - Modify: `frontend/src/pages/TechnicianManagerProjects.jsx`
 - Modify: `frontend/src/pages/TechnicianManagerProjects.test.jsx`
 - Modify: `frontend/src/pages/TechnicianWorkspace.jsx`
+- Modify: `frontend/src/pages/TechnicianWorkspace.test.jsx`
+- Modify: `frontend/src/utils/technicianOrderQuery.js`
+- Modify: `frontend/src/utils/technicianOrderQuery.test.js`
 - Modify: `frontend/src/utils/workspaceNavigation.js`
 - Modify: `frontend/src/utils/workspaceNavigation.test.js`
 - Modify: `frontend/src/components/WorkspaceSidebar.jsx`
 - Modify: `frontend/src/App.js`
 - Modify: `frontend/src/repositories/coreRepository.js`
+- Modify: `frontend/src/repositories/coreRepository.test.js`
 - Modify: `frontend/src/services/api.js`
+- Modify: `frontend/src/services/operationsApi.js`
+- Modify: `frontend/src/services/operationsApi.test.js`
 - Modify: `frontend/src/index.css`
 
 **Interfaces:**
 - Consumes: Task 4 team-summary endpoint, existing project portfolio endpoints, and Task 5 technician shell.
 - Produces: manager-only `/technician/projects` and `/technician/team`; legacy date routes normalize to inline scopes.
+- The frontend team-summary chain is `operationsApi.getTechnicianTeamSummary(config)` -> `operationsService.getTechnicianTeamSummary(config)` -> `coreRepository.technicians.getTeamSummary(config)`. It must forward `AbortSignal` and normalize `members` to an array.
+- `TechnicianWorkspace` remains the route shell. `TechnicianTeamManagement` owns only the team-summary call, while `TechnicianManagerProjects` owns only managed-project, project-execution, and project-assignment calls.
 
-- [ ] **Step 1: Write failing navigation and lazy-loading tests**
+- [ ] **Step 1: Write failing API-chain, navigation, authorization, and lazy-loading tests**
+
+In `operationsApi.test.js` and `coreRepository.test.js`, require the exact manager summary route, config forwarding, and safe array normalization:
+
+```js
+await api.getTechnicianTeamSummary({ signal });
+expect(apiClient.get).toHaveBeenCalledWith('/technician/team-summary', { signal });
+
+operationsService.getTechnicianTeamSummary.mockResolvedValue({ data: { members: null } });
+await expect(coreRepository.technicians.getTeamSummary({ signal })).resolves.toEqual({ members: [] });
+```
+
+Use exact destination arrays instead of snapshots that could silently preserve obsolete date links:
 
 ```js
 const ordinaryItems = flatten(getWorkspaceNavSections('technician', labels, '/technician', ordinaryUser));
-expect(ordinaryItems.map((item) => item.to)).not.toEqual(expect.arrayContaining([
-  '/technician/today', '/technician/tomorrow', '/technician/week', '/technician/projects', '/technician/team'
-]));
+expect(ordinaryItems.map((item) => item.to)).toEqual([
+  '/technician', '/technician/completed', '/technician/follow-up',
+  '/technician/returns', '/technician/announcements', '/technician/account',
+]);
 
 const managerItems = flatten(getWorkspaceNavSections('technician', labels, '/technician', managerUser));
-expect(managerItems.map((item) => item.to)).toEqual(expect.arrayContaining([
-  '/technician', '/technician/completed', '/technician/projects', '/technician/team'
-]));
-
-for (const role of ['admin', 'operations_manager', 'customer_service', 'customer', 'excel_uploader']) {
-  expect(getWorkspaceNavSections(role, labels, getWorkspaceBasePath(role), users[role])).toMatchSnapshot(role);
-}
+expect(managerItems.map((item) => item.to)).toEqual([
+  '/technician', '/technician/completed', '/technician/follow-up',
+  '/technician/returns', '/technician/announcements',
+  '/technician/projects', '/technician/team', '/technician/account',
+]);
 ```
+
+Test both camel-case and snake-case top-level manager profile fields. A linked member must receive the ordinary array, and none of the technician variants may contain `/technician/today`, `/technician/tomorrow`, or `/technician/week`.
+
+The other role maps are explicit:
+
+- Admin administration: `/admin`, `/admin/accounts`, `/admin/programs`.
+- Admin operations: `/admin/operations`, `/admin/complaints`, `/admin/operations/assignments`, `/admin/operations/returns`, `/admin/operations/teams`, `/admin/excel-import`. Do not render `/admin/daily` or `/admin/weekly` in the sidebar; keep their direct routes in `App.js` for compatibility.
+- Operations manager: `/operations-manager`, `/operations-manager/complaints`, `/operations-manager/follow-up`, `/operations-manager/assignments`, `/operations-manager/returns`, `/operations-manager/teams`. Do not render `/operations-manager/daily` or `/operations-manager/weekly`; keep their direct routes.
+- Keep the current admin system/report links and the current customer-service, customer, and Excel-uploader maps unchanged.
+- Keep `getSchoolProjectSection` for both admin and operations manager. On a project route, assert the contextual command, planning, schools, and execution links in addition to project list/setup.
+
+Test route-owned reads through the real repository names:
 
 ```jsx
 renderAt('/technician');
-expect(projectRepository.listManaged).not.toHaveBeenCalled();
-expect(teamRepository.getSummary).not.toHaveBeenCalled();
+expect(coreRepository.projects.listTechnicianManaged).not.toHaveBeenCalled();
+expect(coreRepository.technicians.getTeamSummary).not.toHaveBeenCalled();
 renderAt('/technician/projects');
-expect(projectRepository.listManaged).toHaveBeenCalledTimes(1);
-expect(teamRepository.getSummary).not.toHaveBeenCalled();
+expect(coreRepository.projects.listTechnicianManaged).toHaveBeenCalledTimes(1);
+expect(coreRepository.technicians.getTeamSummary).not.toHaveBeenCalled();
+expect(coreRepository.technicians.listOrders).not.toHaveBeenCalled();
+renderAt('/technician/team');
+expect(coreRepository.technicians.getTeamSummary).toHaveBeenCalledTimes(1);
+expect(coreRepository.projects.listTechnicianManaged).not.toHaveBeenCalled();
+expect(coreRepository.technicians.listOrders).not.toHaveBeenCalled();
 ```
+
+Also require announcements to load only on their route, manager pages to render a permission state for an ordinary technician without calling either manager endpoint, and no interval polling. Preserve the Task 5 closure, OTP, optional-photo, return, account, drawer, and full-page-action assertions.
 
 - [ ] **Step 2: Run and confirm failure**
 
 ```bash
 npm --prefix frontend run test:ci -- --runTestsByPath \
+  src/services/operationsApi.test.js \
+  src/repositories/coreRepository.test.js \
+  src/utils/technicianOrderQuery.test.js \
   src/utils/workspaceNavigation.test.js \
   src/pages/TechnicianManagerProjects.test.jsx \
   src/pages/TechnicianTeamManagement.test.jsx \
   src/pages/TechnicianWorkspace.test.jsx
 ```
 
-Expected: FAIL because navigation still contains obsolete date destinations and team route is missing.
+Expected: FAIL because the frontend team-summary chain and team page are missing, navigation still contains obsolete date destinations, legacy query parameters are not a route source, and direct manager-route permission behavior is not implemented.
 
-- [ ] **Step 3: Reconcile modern navigation and preserve project groups**
+- [ ] **Step 3: Add the frontend team-summary API and repository chain**
+
+Add `getTechnicianTeamSummary(config = {})` to `createRemoteOperationsApi`, forward it through `operationsService` without a local fallback that invents data, and expose `coreRepository.technicians.getTeamSummary(config)`. Preserve an absent or malformed `members` value as `[]`, but do not translate `403` into an empty team.
+
+- [ ] **Step 4: Reconcile compact navigation and preserve project groups**
 
 Technician items are exactly:
 
@@ -1061,7 +1106,11 @@ const taskItems = [
 
 Keep `getSchoolProjectSection` for admin and operations manager. Do not copy the Production deletion of Staging project navigation.
 
-- [ ] **Step 4: Implement the team summary page**
+Add the bilingual `completedOrders` and `projectOrders` sidebar labels and the `list` icon mapping. Apply the explicit admin and operations-manager maps from Step 1, removing only the obsolete sidebar destinations; their direct routes remain compatible. Do not alter customer-service, customer, or Excel-uploader navigation.
+
+- [ ] **Step 5: Implement the bounded team summary page**
+
+`TechnicianTeamManagement` loads only when `/technician/team` is active. Use one abortable request per explicit load, ignore stale completions, introduce no timers or polling, and keep already visible members during a network retry. Render the server-provided `activeOrderCount`, `followUpOrderCount`, and `projectSiteCount`; never fetch order pages to derive counts.
 
 Each row renders bounded server counts and links back to submitted filters:
 
@@ -1076,11 +1125,15 @@ Each row renders bounded server counts and links back to submitted filters:
 
 403 renders a permission alert; network failure preserves rows and exposes retry.
 
-- [ ] **Step 5: Adapt the project portfolio to the modern shell**
+- [ ] **Step 6: Adapt the project portfolio to the modern shell**
 
-Keep `TechnicianManagerProjects` as the sole owner of project API calls. Add query-string technician filtering within already returned project execution rows; do not call the ordinary-order endpoint from this component. Preserve row-level `403` authorization feedback and `409` optimistic-version feedback without clearing the rest of the project table.
+Keep `TechnicianManagerProjects` as the sole owner of project API calls. Its assignment choices and assigned-name lookup come from the project execution response's backend-scoped `eligibleTechnicians`, not from the ordinary-order response or team-summary endpoint. Add query-string `technicianId` filtering within the currently returned bounded execution rows; label it as a current-page presentation filter and do not claim a project-wide filtered total.
 
-- [ ] **Step 6: Normalize legacy technician date URLs**
+Ignore stale project responses when the selected project changes. Preserve row-keyed `403` authorization feedback and `409` optimistic-version feedback without clearing the rest of the project table. A `409` performs at most one execution-dashboard refresh; a failed refresh leaves existing rows visible.
+
+- [ ] **Step 7: Make URL query state authoritative and normalize legacy date URLs**
+
+Add a small pure parser in `technicianOrderQuery.js` for the supported `scope` and `technicianId` URL values. The submitted technician query must initialize and resynchronize from `location.search`, so the team-page links and a browser reload preserve the selected scope or technician.
 
 In the technician shell:
 
@@ -1092,12 +1145,31 @@ useEffect(() => {
 }, [legacyScope, navigate]);
 ```
 
-The sidebar never renders those legacy URLs.
+Disable the ordinary-order hook while a legacy date path is awaiting replacement. After replacement, `/technician?scope=today|tomorrow|week` must trigger exactly one bounded order read with the matching date scope, not an obsolete-path read followed by an unscoped read. The sidebar and the internal technician section navigation never render those legacy URLs; the inline scope picker remains.
 
-- [ ] **Step 7: Run focused and full frontend verification**
+When `/technician/projects` or `/technician/team` is requested by a non-manager technician, render a permission alert or replace the route with the ordinary workspace before any manager-domain read. Do not rely on hidden navigation as authorization; backend `403` remains authoritative.
+
+- [ ] **Step 8: Add scoped styles and run preservation checks**
+
+Add only namespaced `.technician-team-management`, `.technician-team-header`, `.technician-team-state`, `.technician-team-alert`, `.technician-team-table-wrap`, `.technician-team-table`, `.technician-team-identity`, `.technician-team-coverage`, `.technician-team-counts`, `.technician-team-actions`, `.tech-manager-project-filter`, and `.tech-manager-project-row-error` selectors, plus their focused responsive rules. Use logical properties and `text-align: start` for Arabic RTL and English LTR. Do not rewrite the broad historical technician blocks.
+
+Preservation searches must cover both style files:
+
+```bash
+rg -n "customer-project-|tech-manager-project-" frontend/src/index.css
+rg -n "project-(workspace|planning|execution|school)" frontend/src/pages/ProjectWorkspace.css
+rg -n "ProjectWorkspace|/admin/projects|/operations-manager/projects|/customer|/technician/orders/:orderId" frontend/src/App.js
+```
+
+Expected: customer portal styles, technician-manager project styles, every school project workspace family, customer routes, project routes, and the technician detail route remain present.
+
+- [ ] **Step 9: Run focused and full frontend verification**
 
 ```bash
 npm --prefix frontend run test:ci -- --runTestsByPath \
+  src/services/operationsApi.test.js \
+  src/repositories/coreRepository.test.js \
+  src/utils/technicianOrderQuery.test.js \
   src/utils/workspaceNavigation.test.js \
   src/pages/TechnicianManagerProjects.test.jsx \
   src/pages/TechnicianTeamManagement.test.jsx \
@@ -1107,9 +1179,9 @@ npm --prefix frontend run worker:test
 npm --prefix frontend run lint
 ```
 
-Expected: modern navigation, lazy domain loading, and all project regression tests pass.
+Expected: exact role navigation, one-domain-per-route reads, URL/reload compatibility, no duplicate legacy read, no polling, manager-only permissions, bounded server counts, row-level project conflicts, ordinary-technician compatibility, and all school/customer project regressions pass.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add frontend/src/pages/TechnicianTeamManagement.jsx \
@@ -1117,8 +1189,12 @@ git add frontend/src/pages/TechnicianTeamManagement.jsx \
   frontend/src/pages/TechnicianManagerProjects.jsx \
   frontend/src/pages/TechnicianManagerProjects.test.jsx \
   frontend/src/pages/TechnicianWorkspace.jsx frontend/src/utils/workspaceNavigation.js \
-  frontend/src/utils/workspaceNavigation.test.js frontend/src/components/WorkspaceSidebar.jsx \
-  frontend/src/App.js frontend/src/repositories/coreRepository.js frontend/src/services/api.js \
+  frontend/src/pages/TechnicianWorkspace.test.jsx frontend/src/utils/technicianOrderQuery.js \
+  frontend/src/utils/technicianOrderQuery.test.js frontend/src/utils/workspaceNavigation.test.js \
+  frontend/src/components/WorkspaceSidebar.jsx frontend/src/App.js \
+  frontend/src/repositories/coreRepository.js frontend/src/repositories/coreRepository.test.js \
+  frontend/src/services/api.js frontend/src/services/operationsApi.js \
+  frontend/src/services/operationsApi.test.js \
   frontend/src/index.css
 git commit -m "feat: separate technician manager workspaces"
 ```
