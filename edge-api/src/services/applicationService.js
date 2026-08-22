@@ -5591,6 +5591,7 @@ const {
 } = createOperationsReadService({
   json,
   requireRoles,
+  readActiveUser,
   getDatabase,
   readTechnicians,
   readInternalAreaClusters,

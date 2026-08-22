@@ -102,14 +102,15 @@ describe("route matcher smoke coverage", () => {
   });
 
   it("never captures named operations subroutes as numeric order details", () => {
-    for (const path of [
-      "/api/operations/orders/import-jobs",
-      "/api/operations/orders/status-updates",
-      "/api/operations/orders/assignment-review",
-      "/api/operations/orders/42/messages",
-      "/api/operations/orders/42/whatsapp-chat",
+    for (const [method, path, expectedId] of [
+      ["POST", "/api/operations/orders/import-jobs", "importJobCreate"],
+      ["POST", "/api/operations/orders/status-updates", "ordersStatusBatchUpdate"],
+      ["POST", "/api/operations/orders/sync-from-android", "ordersSyncFromAndroid"],
+      ["GET", "/api/operations/orders/assignment-review", "ordersAssignmentReview"],
+      ["GET", "/api/operations/orders/42/messages", "orderMessagesGet"],
+      ["GET", "/api/operations/orders/42/whatsapp-chat", "orderWhatsAppChatGet"],
     ]) {
-      assert.notEqual(matchRoute(path, "GET").id, "operationsOrderGet");
+      assert.deepEqual(matchRoute(path, method), { id: expectedId, params: expectedId.includes("Messages") || expectedId.includes("WhatsApp") ? { id: "42" } : {} });
     }
   });
 });

@@ -192,8 +192,15 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     return results;
   }
 
-  async function fetchTechniciansById() {
-    const technicians = await fetchCompatibleTechnicians();
+  async function fetchTechniciansById(rows = []) {
+    const technicianIds = normalizeIds((Array.isArray(rows) ? rows : []).map((row) => row?.technician_id));
+    if (!technicianIds.length) return new Map();
+    const technicians = await fetchAll("technicians", {
+      select: "id,user_id,name",
+      id: `in.(${technicianIds.join(",")})`,
+      order: "id.asc",
+      limit: String(technicianIds.length),
+    }, technicianIds.length);
     return new Map(technicians.map((row) => [String(row.id), row]));
   }
 
@@ -777,7 +784,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const pageSize = Math.max(1, Number(pagination.pageSize || 50));
     const pageWindow = rows.slice(offset, offset + (includeTotal && !cursor ? pageSize : pageSize + 1));
     const pageRows = includeTotal && !cursor ? pageWindow : pageWindow.slice(0, pageSize);
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(pageRows);
 
     return {
       results: pageRows.map((row) => mergeTechnician(withServiceOrderCursorValue(row, sort), techniciansById)),
@@ -830,7 +837,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       ]);
       const rows = Array.isArray(body) ? body : [];
       const rawRows = includeTotal && !cursor ? rows : rows.slice(0, pageSize);
-      const techniciansById = await fetchTechniciansById();
+      const techniciansById = await fetchTechniciansById(rawRows);
       const total = includeTotal
         ? cursor ? cursorTotal : parseSupabaseContentRangeTotal(headers, rows.length)
         : null;
@@ -883,7 +890,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     for (const row of branchResponses.flat()) candidatesById.set(String(row.id), row);
     const candidates = sortRowsByCursorValue([...candidatesById.values()], direction);
     const rawRows = candidates.slice(0, pageSize);
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(rawRows);
     return {
       results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
       total: includeTotal ? total : null,
@@ -1120,7 +1127,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
       orders = (await fetchCompatibleServiceOrders()).slice(0, 500);
     }
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(orders);
 
     return { results: orders.map((row) => mergeTechnician(row, techniciansById)) };
   }
@@ -1563,7 +1570,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           id: `in.(${normalized.join(",")})`,
           order: "id.desc",
         });
-        const techniciansById = await fetchTechniciansById();
+        const techniciansById = await fetchTechniciansById(results);
         return { results: results.map((row) => mergeTechnician(row, techniciansById)) };
       },
       listByFieldValues: listServiceOrdersByFieldValues,

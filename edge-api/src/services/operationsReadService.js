@@ -88,14 +88,25 @@ function readOrderId(value) {
 }
 
 export function createOperationsReadService({
-  json, requireRoles, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
+  json, requireRoles, readActiveUser, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
   now = () => new Date().toISOString(),
 }) {
-  const requireOperationsAccess = (request, env) => requireRoles(request, env, OPERATIONS_ROLES);
+  async function requireOperationsAccess(request, env) {
+    const user = await requireRoles(request, env, OPERATIONS_ROLES);
+    if (user) return { user, status: 200 };
+    const activeUser = typeof readActiveUser === "function" ? await readActiveUser(request, env) : null;
+    return { user: null, status: activeUser ? 403 : 401 };
+  }
+
+  function accessDenied(access, request, env) {
+    const status = access?.status === 401 ? 401 : 403;
+    const message = status === 401 ? "Authentication required" : "Operations access required";
+    return json({ message }, status, request, env);
+  }
 
   async function getOperationsAnalytics(request, url, env) {
-    const user = await requireOperationsAccess(request, env);
-    if (!user) return json({ message: "Operations access required" }, 403, request, env);
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
     for (const key of url.searchParams.keys()) {
       if (!ANALYTICS_QUERY_KEYS.has(key)) throw badRequest("Invalid analytics filter");
     }
@@ -119,8 +130,8 @@ export function createOperationsReadService({
   }
 
   async function getOperationsReferenceData(request, env) {
-    const user = await requireOperationsAccess(request, env);
-    if (!user) return json({ message: "Operations access required" }, 403, request, env);
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
     const [technicians, areas] = await Promise.all([readTechnicians(env), readInternalAreaClusters(env)]);
     return json({
       technicians: rows(technicians, MAX_REFERENCE_ROWS, normalizeTechnicianReference),
@@ -130,8 +141,8 @@ export function createOperationsReadService({
   }
 
   async function getOperationsOrderById(request, id, env) {
-    const user = await requireOperationsAccess(request, env);
-    if (!user) return json({ message: "Operations access required" }, 403, request, env);
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
     const order = await readServiceOrderById(env, readOrderId(id));
     if (!order) return json({ message: "Order not found" }, 404, request, env);
     return json({ order }, 200, request, env);

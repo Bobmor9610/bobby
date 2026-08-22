@@ -110,6 +110,31 @@ describe("focused operations order list", () => {
     assert.deepEqual(received.queryWhere.bindings.slice(0, 7), Array(7).fill("SO,42%"));
   });
 
+  for (const [direction, expectedOrder, expectedComparator] of [
+    ["asc", "o.customer_name ASC, o.id ASC", "o.id > ?"],
+    ["desc", "o.customer_name DESC, o.id DESC", "o.id < ?"],
+  ]) {
+    it(`keeps D1 ${direction} cursor ties stable and directionally consistent`, async () => {
+      let received;
+      const service = createService({ getDatabase: () => ({
+        provider: "d1",
+        operations: {
+          listServiceOrderRowsForD1: async (options) => {
+            received = options;
+            return { results: [], total: null, hasMore: false };
+          },
+        },
+      }) });
+      const cursor = encodeOperationsCursor({ sortBy: "customerName", direction, value: "Alya", id: 42 });
+      const url = new URL(`https://api.example.test/api/operations/orders?sortBy=customerName&sortDir=${direction}&cursor=${encodeURIComponent(cursor)}`);
+      const response = await service.listServiceOrders(new Request(url), url, {});
+      assert.equal(response.status, 200);
+      assert.match(received.sort.sql, new RegExp(expectedOrder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.match(received.queryWhere.sql, new RegExp(expectedComparator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.deepEqual(received.queryWhere.bindings, ["Alya", "Alya", 42]);
+    });
+  }
+
   it("uses the effective scheduled task date for persistence and next cursor", async () => {
     let received;
     const database = { provider: "supabase", operations: {

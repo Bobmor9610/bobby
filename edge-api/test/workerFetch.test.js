@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createWorkerFetchHandler } from "../src/workerFetch.js";
 import { json } from "../src/modules/responseHelpers.js";
+import { readAnalyticsQuery, readOperationsListQuery } from "../src/services/operationsReadContract.js";
 
 function createFetchHandler(deps = {}) {
   return createWorkerFetchHandler({
@@ -54,6 +55,45 @@ function createCounterNamespace() {
 }
 
 describe("worker fetch flow", () => {
+  for (const [label, url, dependency] of [
+    ["short operations search", "https://api.example.test/api/operations/orders?search=x", "listServiceOrders"],
+    ["invalid operations pagination", "https://api.example.test/api/operations/orders?page=0", "listServiceOrders"],
+    ["invalid analytics range", "https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-09-30", "getOperationsAnalytics"],
+  ]) {
+    it(`returns a safe 400 through the real route flow for ${label}`, async () => {
+      const parse = dependency === "getOperationsAnalytics" ? readAnalyticsQuery : readOperationsListQuery;
+      const fetchHandler = createFetchHandler({
+        [dependency]: async (_request, nextUrl) => {
+          parse(nextUrl);
+          throw new Error("must not continue after validation");
+        },
+      });
+      const response = await fetchHandler(new Request(url), { ENVIRONMENT: "development" });
+      const body = await response.json();
+      assert.equal(response.status, 400);
+      assert.match(body.message, /Invalid/);
+      assert.equal("error" in body, false);
+      assert.doesNotMatch(JSON.stringify(body), /must not continue|stack|supabase/i);
+    });
+  }
+
+  for (const [label, status, payload] of [
+    ["missing operations session", 401, { message: "Authentication required" }],
+    ["wrong operations role", 403, { message: "Operations access required" }],
+  ]) {
+    it(`preserves ${status} through the real focused operations route for ${label}`, async () => {
+      const fetchHandler = createFetchHandler({
+        getOperationsReferenceData: async (request, env) => json(payload, status, request, env),
+      });
+      const response = await fetchHandler(
+        new Request("https://api.example.test/api/operations/reference-data"),
+        { ENVIRONMENT: "development" }
+      );
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), payload);
+    });
+  }
+
   it("serves /api/health through matcher, dispatcher, and handlers", async () => {
     const fetchHandler = createFetchHandler();
     const response = await fetchHandler(new Request("https://api.example.test/api/health"), {

@@ -156,18 +156,31 @@ export function createWorkerFetchHandler(options = {}) {
       });
       return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
+      const clientError = Number(error?.status) === 400;
+      const publicMessage = clientError ? readPublicBadRequestMessage(error) : "Internal error";
       const response = jsonResponse(
-        {
-          message: "Internal error",
-          error: isProduction(runtimeEnv) ? "Request failed" : error?.message || "Unknown error",
-        },
-        500,
+        clientError
+          ? { message: publicMessage }
+          : {
+              message: "Internal error",
+              error: isProduction(runtimeEnv) ? "Request failed" : error?.message || "Unknown error",
+            },
+        clientError ? 400 : 500,
         request,
         runtimeEnv
       );
-      return observeResponse(response, request, runtimeEnv, executionContext, error, observation);
+      return observeResponse(response, request, runtimeEnv, executionContext, clientError ? null : error, observation);
     }
   };
+}
+
+function readPublicBadRequestMessage(error) {
+  const message = String(error?.message || "")
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return /^(Invalid\b|Cursor required\b)/.test(message) ? message : "Invalid request";
 }
 
 async function observeResponse(response, request, env, executionContext, error = null, observation = {}) {

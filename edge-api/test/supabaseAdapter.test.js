@@ -1209,6 +1209,41 @@ describe("Supabase adapter", () => {
     assert.equal(requests[0].init.headers?.Prefer, undefined);
   });
 
+  it("reads only technicians referenced by the bounded order page", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/service_orders")) {
+        return new Response(JSON.stringify([
+          { id: 1, customer_name: "A", technician_id: 7 },
+          { id: 2, customer_name: "B", technician_id: 8 },
+          { id: 3, customer_name: "C", technician_id: 7 },
+        ]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        assert.equal(url.searchParams.get("id"), "in.(7,8)");
+        assert.equal(url.searchParams.get("limit"), "2");
+        return new Response(JSON.stringify([
+          { id: 7, name: "T7", user_id: 70 },
+          { id: 8, name: "T8", user_id: 80 },
+        ]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const page = await adapter.operations.listServiceOrderRowsForApi({
+      filters: {}, sort: { by: "id", direction: "asc" },
+      pagination: { pageSize: 3, offset: 0 }, includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+    assert.equal(requests.filter((url) => url.pathname.endsWith("/technicians")).length, 1);
+    assert.deepEqual(page.results.map((row) => row.technician_name), ["T7", "T8", "T7"]);
+  });
+
   it("pushes focused filters and a stable cursor before bounded PostgREST pagination", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

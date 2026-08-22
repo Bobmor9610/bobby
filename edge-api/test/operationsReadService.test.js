@@ -11,6 +11,7 @@ function createService(overrides = {}) {
   const service = createOperationsReadService({
     json,
     requireRoles: overrides.requireRoles || (async () => ({ id: 7, role: "operations_manager" })),
+    readActiveUser: overrides.readActiveUser || (async () => ({ id: 8, role: "technician" })),
     getDatabase: () => ({ operations: { getDashboardAnalytics: async (query) => {
       calls.push(query);
       return overrides.analytics || {
@@ -47,6 +48,30 @@ describe("operations read service", () => {
     assert.equal((await service.getOperationsAnalytics(request, new URL(request.url), {})).status, 403);
     assert.equal((await service.getOperationsReferenceData(request, {})).status, 403);
     assert.equal((await service.getOperationsOrderById(request, "42", {})).status, 403);
+  });
+
+  it("returns 401 when the focused read has no active session", async () => {
+    const { service } = createService({
+      requireRoles: async () => null,
+      readActiveUser: async () => null,
+    });
+    const request = new Request("https://example.test/api/operations/reference-data");
+    assert.deepEqual(await service.getOperationsReferenceData(request, {}), {
+      status: 401,
+      data: { message: "Authentication required" },
+    });
+  });
+
+  it("returns 403 for an authenticated user with the wrong workspace role", async () => {
+    const { service } = createService({
+      requireRoles: async () => null,
+      readActiveUser: async () => ({ id: 8, role: "technician" }),
+    });
+    const request = new Request("https://example.test/api/operations/reference-data");
+    assert.deepEqual(await service.getOperationsReferenceData(request, {}), {
+      status: 403,
+      data: { message: "Operations access required" },
+    });
   });
 
   it("delegates normalized analytics and returns only bounded aggregate fields", async () => {

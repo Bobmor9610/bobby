@@ -3866,7 +3866,7 @@ export function createServiceOrdersService(deps = {}) {
       by: sortColumns[sortBy] ? sortBy : "scheduledDate",
       column,
       direction,
-      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id DESC`,
+      sql: `ORDER BY ${column} ${tieBreakDirection}, o.id ${tieBreakDirection}`,
     };
   }
 
@@ -3877,7 +3877,7 @@ export function createServiceOrdersService(deps = {}) {
 
     const operator = sort.direction === "asc" ? ">" : "<";
     return {
-      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id < ?))`,
+      sql: `(${sort.column} ${operator} ? OR (${sort.column} = ? AND o.id ${operator} ?))`,
       bindings: [cursor.value, cursor.value, cursor.id],
     };
   }
