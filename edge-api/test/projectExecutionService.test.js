@@ -85,12 +85,80 @@ describe("project execution service", () => {
     });
   });
 
-  it("scopes technician reads to active project team ids", async () => {
+  it("scopes a linked top-level manager read to project teams and linked technicians", async () => {
     const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
     const response = await service.getExecution(new Request("https://example.test/api/projects/7/execution"), "7", new URL("https://example.test/api/projects/7/execution"), {});
 
     assert.equal(response.status, 200);
-    assert.deepEqual(calls.find((call) => call.type === "dashboard").input.teamIds, [20]);
+    assert.deepEqual(calls.find((call) => call.type === "dashboard").input, {
+      projectId: 7,
+      teamIds: [20],
+      eligibleUserIds: [14, 15],
+      includeEligibleTechnicians: true,
+      areaId: null,
+      teamId: null,
+      stage: "",
+      query: "",
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it("rejects an ordinary technician execution read without leaking team identities", async () => {
+    const { calls, service } = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: {
+        getTechnicianManagerContext: async () => ({
+          technicianId: 5,
+          userId: 15,
+          isManager: false,
+          memberUserIds: [15],
+        }),
+        getDashboard: async () => {
+          throw new Error("dashboard must not be read for an ordinary technician");
+        },
+      },
+    });
+
+    const response = await service.getExecution(
+      new Request("https://example.test/api/projects/7/execution"),
+      "7",
+      new URL("https://example.test/api/projects/7/execution"),
+      {},
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(calls.some((call) => call.type === "dashboard"), false);
+    assert.doesNotMatch(JSON.stringify(response.data), /name|email|technicianId|memberUserIds/i);
+  });
+
+  it("rejects a top-level manager who is not a lead on the requested project", async () => {
+    const { calls, service } = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: { listManagedProjects: async () => [] },
+    });
+
+    const response = await service.getExecution(
+      new Request("https://example.test/api/projects/8/execution"),
+      "8",
+      new URL("https://example.test/api/projects/8/execution"),
+      {},
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(calls.some((call) => call.type === "dashboard"), false);
+  });
+
+  it("caps execution pages at 100 rows before calling storage", async () => {
+    const { calls, service } = createHarness();
+    const url = new URL("https://example.test/api/projects/7/execution?limit=500&offset=25");
+
+    const response = await service.getExecution(new Request(url), "7", url, {});
+
+    assert.equal(response.status, 200);
+    const input = calls.find((call) => call.type === "dashboard").input;
+    assert.equal(input.limit, 100);
+    assert.equal(input.offset, 25);
   });
 
   it("lists only projects led by the authenticated technician manager", async () => {

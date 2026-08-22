@@ -22,10 +22,30 @@ export function createProjectExecutionService(deps = {}) {
     const access = await authorize(request, env, projectId, OPERATION_ROLES);
     if (access.response) return access.response;
     const filters = executionFilters(url);
-    const teamIds = access.actor.role === "technician"
-      ? await access.store.listTeamIdsForUser(access.projectId, actorId(access.actor))
-      : null;
-    const data = await access.store.getDashboard({ projectId: access.projectId, teamIds, ...filters });
+    let teamIds = null;
+    let eligibleUserIds = null;
+    if (access.actor.role === "technician") {
+      const userId = actorId(access.actor);
+      const manager = await access.store.getTechnicianManagerContext(userId);
+      if (!manager?.isManager) {
+        return json({ message: "Project technician manager access required" }, 403, request, env);
+      }
+      const managedProjects = await access.store.listManagedProjects(userId);
+      const managedProject = (managedProjects || []).find((project) => Number(project.id) === access.projectId);
+      teamIds = (managedProject?.teamIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0);
+      if (!teamIds.length) {
+        return json({ message: "Project technician manager access required" }, 403, request, env);
+      }
+      eligibleUserIds = (manager.memberUserIds || []).map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0);
+    }
+    const data = await access.store.getDashboard({
+      projectId: access.projectId,
+      teamIds,
+      eligibleUserIds,
+      includeEligibleTechnicians: true,
+      ...filters,
+    });
     if (!data?.project) return json({ message: "Project not found" }, 404, request, env);
     return json(mapExecutionDashboard(data), 200, request, env);
   }

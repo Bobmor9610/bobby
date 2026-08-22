@@ -137,7 +137,7 @@ describe("Supabase adapter", () => {
       if (resource === "projects") body = [{ id: 7, name: "Schools" }];
       if (resource === "project_areas") body = [{ id: 11, project_id: 7, name: "Jeddah" }];
       if (resource === "project_execution_teams") body = [{ id: 20, project_id: 7, status: "active" }];
-      if (resource === "project_sites") body = [{
+      if (resource === "project_sites" && (url.searchParams.get("select") || "").includes("site_code")) body = [{
         id: 101,
         project_id: 7,
         project_area_id: 11,
@@ -146,18 +146,44 @@ describe("Supabase adapter", () => {
         project_site_executions: [{ id: 30, team_id: 20, stage: "assigned", version: 1 }],
         project_site_equipment_targets: [],
       }];
+      if (resource === "users") body = [
+        { id: 14, name: "Lead", email: "lead@example.test", status: "active", role: "technician" },
+        { id: 15, name: "Member", email: "member@example.test", status: "active", role: "technician" },
+      ];
       if (resource === "project_execution_events") body = [{ id: 40, project_site_id: 101 }];
       if (resource === "upsert_project_execution_team") body = { teamId: 20, version: 1 };
       if (resource === "assign_project_sites_to_team") body = { assignments: [{ siteId: 101, version: 1 }] };
       if (resource === "transition_project_site_execution") body = { siteId: 101, stage: "delivered", version: 2 };
-      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      const siteCount = resource === "project_sites"
+        ? ((url.searchParams.get("select") || "").includes("site_code")
+            ? 1426
+            : url.searchParams.get("project_site_executions.stage") === "eq.assigned" ? 1 : 0)
+        : null;
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          ...(resource === "project_sites" ? { "content-range": `0-0/${siteCount}` } : {}),
+        },
+      });
     };
     const adapter = createSupabaseDatabaseAdapter({
       SUPABASE_URL: "https://example.supabase.co",
       SUPABASE_SECRET_KEY: "secret",
     });
 
-    const dashboard = await adapter.projectExecution.getDashboard({ projectId: 7, limit: 50, offset: 0 });
+    const dashboard = await adapter.projectExecution.getDashboard({
+      projectId: 7,
+      teamIds: [20],
+      eligibleUserIds: [14, 15],
+      includeEligibleTechnicians: true,
+      areaId: 11,
+      teamId: 20,
+      stage: "assigned",
+      query: "School One",
+      limit: 50,
+      offset: 25,
+    });
     const teamPayload = { p_project_id: 7, p_team_id: null, p_expected_version: 0 };
     const assignmentPayload = { p_project_id: 7, p_team_id: 20, p_assignments: [{ siteId: 101, expectedVersion: 0 }] };
     const transitionPayload = { p_project_id: 7, p_project_site_id: 101, p_next_stage: "delivered" };
@@ -167,11 +193,25 @@ describe("Supabase adapter", () => {
 
     assert.equal(dashboard.totalSites, 1);
     assert.equal(dashboard.sites[0].execution.stage, "assigned");
-    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites"));
+    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites")
+      && (url.searchParams.get("select") || "").includes("site_code"));
     assert.equal(siteRequest.url.searchParams.get("project_id"), "eq.7");
     assert.equal(siteRequest.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(siteRequest.url.searchParams.get("status"), "eq.active");
-    assert.equal(siteRequest.url.searchParams.get("limit"), "1000");
+    assert.equal(siteRequest.url.searchParams.get("project_area_id"), "eq.11");
+    assert.equal(siteRequest.url.searchParams.get("project_site_executions.stage"), "eq.assigned");
+    assert.match(siteRequest.url.searchParams.get("or"), /site_code\.ilike\.\*School One\*/);
+    assert.equal(siteRequest.url.searchParams.get("limit"), "50");
+    assert.equal(siteRequest.url.searchParams.get("offset"), "25");
+    assert.match(siteRequest.url.searchParams.get("select"), /project_site_executions!inner/);
+    assert.equal(siteRequest.url.searchParams.get("project_site_executions.team_id"), "in.(20)");
+    assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")
+      && url.searchParams.get("limit") === "5000"), false);
+    const eventRequest = requests.find(({ url }) => url.pathname.endsWith("/project_execution_events"));
+    assert.equal(eventRequest.url.searchParams.get("limit"), "250");
+    const eligibleRequest = requests.find(({ url }) => url.pathname.endsWith("/users"));
+    assert.equal(eligibleRequest.url.searchParams.get("id"), "in.(14,15)");
+    assert.equal(dashboard.filteredTotal, 1426);
     assert.deepEqual(requests.slice(-3).map(({ url, payload }) => [url.pathname, payload]), [
       ["/rest/v1/rpc/upsert_project_execution_team", teamPayload],
       ["/rest/v1/rpc/assign_project_sites_to_team", assignmentPayload],

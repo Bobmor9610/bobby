@@ -1581,6 +1581,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       getDashboard: async ({
         projectId,
         teamIds = null,
+        eligibleUserIds = null,
+        includeEligibleTechnicians = false,
         areaId = null,
         teamId = null,
         stage = "",
@@ -1589,7 +1591,66 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         offset = 0,
       } = {}) => {
         const normalizedProjectId = Number(projectId);
-        const [project, areas, teams, eligibleTechnicians, rawSites] = await Promise.all([
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+        const safeOffset = Math.max(0, Number(offset) || 0);
+        const scopedTeamIds = Array.isArray(teamIds)
+          ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+          : null;
+        const requestedTeamId = Number(teamId);
+        const effectiveTeamIds = Number.isInteger(requestedTeamId) && requestedTeamId > 0
+          ? (!scopedTeamIds || scopedTeamIds.includes(requestedTeamId) ? [requestedTeamId] : [])
+          : scopedTeamIds;
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status)";
+
+        const buildSiteParams = ({ selectedStage = stage, details = false, paginated = false } = {}) => {
+          const impossibleTeamScope = Array.isArray(effectiveTeamIds) && effectiveTeamIds.length === 0;
+          const unassigned = selectedStage === "unassigned";
+          const requiresExecution = !unassigned && (
+            (Array.isArray(effectiveTeamIds) && effectiveTeamIds.length > 0)
+            || Boolean(selectedStage)
+          );
+          const executionSelect = requiresExecution
+            ? `project_site_executions!inner(${details ? executionColumns : "id"})`
+            : `project_site_executions(${details ? executionColumns : "id"})`;
+          return {
+            select: details
+              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_code,planned_unit_count),${executionSelect}`
+              : `id,${executionSelect}`,
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            ...(impossibleTeamScope || (unassigned && Array.isArray(scopedTeamIds)) ? { id: "eq.0" } : {}),
+            ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
+            ...(safeQuery ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` } : {}),
+            ...(Array.isArray(effectiveTeamIds) && effectiveTeamIds.length
+              ? { "project_site_executions.team_id": `in.(${effectiveTeamIds.join(",")})` }
+              : {}),
+            ...(!unassigned && selectedStage
+              ? { "project_site_executions.stage": `eq.${selectedStage}` }
+              : {}),
+            ...(unassigned && !Array.isArray(scopedTeamIds)
+              ? { project_site_executions: "is.null" }
+              : {}),
+            order: "name.asc,id.asc",
+            ...(paginated ? { limit: String(safeLimit), offset: String(safeOffset) } : { limit: "1", offset: "0" }),
+          };
+        };
+
+        const pageRequest = request("project_sites", {
+          params: buildSiteParams({ details: true, paginated: true }),
+          headers: { Prefer: "count=exact" },
+        });
+        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+          .map((selectedStage) => request("project_sites", {
+            params: buildSiteParams({ selectedStage }),
+            headers: { Prefer: "count=exact" },
+          }));
+        const eligibleIds = Array.isArray(eligibleUserIds)
+          ? [...new Set(eligibleUserIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+          : null;
+
+        const [project, areas, teams, eligibleTechnicians, sitePage, ...stageCountResponses] = await Promise.all([
           first("projects", {
             select: "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
             id: `eq.${normalizedProjectId}`,
@@ -1603,52 +1664,38 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           all("project_execution_teams", {
             select: "id,project_id,project_area_id,team_code,name,status,version,created_at,updated_at,project_execution_team_members(id,user_id,member_role,status,users!project_execution_team_members_user_id_fkey(id,name,email,status))",
             project_id: `eq.${normalizedProjectId}`,
+            ...(Array.isArray(scopedTeamIds) ? { id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" } : {}),
             order: "status.asc,name.asc,id.asc",
-            limit: "1000",
+            limit: String(Array.isArray(scopedTeamIds) ? Math.max(1, Math.min(100, scopedTeamIds.length)) : 1000),
           }),
-          all("users", {
-            select: "id,name,email,status,role",
-            role: "eq.technician",
-            status: "eq.active",
-            order: "name.asc,id.asc",
-            limit: "1000",
-          }),
-          fetchAll("project_sites", {
-            select: "id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_code,planned_unit_count),project_site_executions(id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status))",
-            project_id: `eq.${normalizedProjectId}`,
-            status: "eq.active",
-            source_presence_status: "eq.present",
-            order: "name.asc,id.asc",
-            limit: "5000",
-          }),
+          includeEligibleTechnicians
+            ? all("users", {
+                select: "id,name,email,status,role",
+                role: "eq.technician",
+                status: "eq.active",
+                ...(Array.isArray(eligibleIds) ? { id: eligibleIds.length ? `in.(${eligibleIds.join(",")})` : "eq.0" } : {}),
+                order: "name.asc,id.asc",
+                limit: String(Array.isArray(eligibleIds) ? Math.max(1, Math.min(100, eligibleIds.length)) : 1000),
+              })
+            : Promise.resolve({ results: [] }),
+          pageRequest,
+          ...stageCountRequests,
         ]);
+        const rawSites = Array.isArray(sitePage.body) ? sitePage.body : [];
         const normalizedSites = rawSites.map((row) => ({
           ...row,
           execution: Array.isArray(row.project_site_executions)
             ? row.project_site_executions[0] || null
             : row.project_site_executions || null,
         }));
-        const scopedTeamIds = Array.isArray(teamIds)
-          ? new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))
-          : null;
-        const roleScopedSites = scopedTeamIds
-          ? normalizedSites.filter((row) => row.execution && scopedTeamIds.has(Number(row.execution.team_id)))
-          : normalizedSites;
-        const stageCounts = {
-          unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0,
-        };
-        for (const row of roleScopedSites) stageCounts[row.execution?.stage || "unassigned"] += 1;
-        const normalizedQuery = String(query || "").toLocaleLowerCase("ar");
-        const filtered = roleScopedSites.filter((row) => {
-          if (areaId && Number(row.project_area_id) !== Number(areaId)) return false;
-          if (teamId && Number(row.execution?.team_id || 0) !== Number(teamId)) return false;
-          if (stage && String(row.execution?.stage || "unassigned") !== String(stage)) return false;
-          if (normalizedQuery && !`${row.site_code || ""} ${row.name || ""}`.toLocaleLowerCase("ar").includes(normalizedQuery)) return false;
-          return true;
-        });
-        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
-        const safeOffset = Math.max(0, Number(offset) || 0);
-        const sites = filtered.slice(safeOffset, safeOffset + safeLimit);
+        const stageCounts = Object.fromEntries(
+          ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+            .map((stageName, index) => [
+              stageName,
+              parseSupabaseContentRangeTotal(stageCountResponses[index]?.headers, 0),
+            ]),
+        );
+        const sites = normalizedSites;
         const siteIds = sites.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
         const events = siteIds.length
           ? (await all("project_execution_events", {
@@ -1656,22 +1703,19 @@ export function createSupabaseDatabaseAdapter(env = {}) {
               project_id: `eq.${normalizedProjectId}`,
               project_site_id: `in.(${siteIds.join(",")})`,
               order: "occurred_at.desc,id.desc",
-              limit: "1000",
+              limit: String(Math.min(500, safeLimit * 5)),
             })).results
           : [];
-        const scopedTeams = scopedTeamIds
-          ? teams.results.filter((team) => scopedTeamIds.has(Number(team.id)))
-          : teams.results;
         return {
           project,
           areas: areas.results,
-          teams: scopedTeams,
+          teams: teams.results,
           eligibleTechnicians: eligibleTechnicians.results,
           sites,
           events,
           stageCounts,
-          totalSites: roleScopedSites.length,
-          filteredTotal: filtered.length,
+          totalSites: Object.values(stageCounts).reduce((sum, value) => sum + value, 0),
+          filteredTotal: parseSupabaseContentRangeTotal(sitePage.headers, sites.length),
         };
       },
       listTeamIdsForUser: async (projectId, userId) => {
