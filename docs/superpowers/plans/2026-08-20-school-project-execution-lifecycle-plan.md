@@ -52,11 +52,11 @@
 - Produces `createProjectExecutionService(deps)` with `getExecution`, `upsertTeam`, `assignSites`, `transitionSite`, and `getEvidence`.
 - Consumes the three Task 1 RPCs and private `FILES_BUCKET` operations.
 
-- [ ] Write failing service tests for manager access, technician team scope, forbidden customer access, pagination/filter bounds, stale conflict mapping, exact next-stage validation, MIME/size/count limits, evidence rollback on RPC failure, and private evidence authorization.
+- [ ] Write failing service tests proving that only a top-level technician manager who actively leads the project can read its team-scoped dashboard/roster, while an ordinary technician receives no dashboard or roster and may use transition/evidence only for a school assigned individually to that technician; also cover forbidden customer access, pagination/filter bounds, stale conflict mapping, exact next-stage validation, MIME/size/count limits, evidence rollback on RPC failure, and private evidence authorization.
 - [ ] Write failing adapter tests for project-scoped PostgREST filters, exact totals, bounded limits, and exact RPC payloads.
 - [ ] Run both focused test files and confirm missing-service/adapter failures.
 - [ ] Add a focused `projectExecution` adapter with summary/team/site/event/evidence reads and the three RPC calls.
-- [ ] Implement service authorization and DTO mapping. Upload R2 objects before the transition RPC under `project-execution/{projectId}/{siteId}/{uuid}-{safeName}` and delete uploaded objects if the database transaction fails.
+- [ ] Implement service authorization and DTO mapping: admin/operations managers retain the administrative dashboard, only a top-level manager with active project-lead membership receives the team-scoped technician dashboard, and ordinary technicians receive no dashboard/roster while transition/evidence authorization requires individual site assignment. Upload R2 objects before the transition RPC under `project-execution/{projectId}/{siteId}/{uuid}-{safeName}` and delete uploaded objects if the database transaction fails.
 - [ ] Map stale versions/state to `409`, validation to `400/413/415/422`, absent entities to `404`, unauthenticated to `401`, and authenticated out-of-scope users to `403`.
 - [ ] Run focused and full Worker tests.
 

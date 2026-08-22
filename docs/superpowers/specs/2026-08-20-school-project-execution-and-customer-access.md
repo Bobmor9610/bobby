@@ -15,7 +15,8 @@ Turn the committed school registry into an auditable field-execution lifecycle, 
 - Files are private R2 objects. Access is always proxied through the authenticated Worker; the database stores metadata and object keys, never public URLs.
 - Evidence accepts JPEG, PNG, WebP, and PDF; at most 5 files per transition, 10 MiB per file, and 25 MiB for the complete multipart request.
 - Administrators and operations managers may create teams, assign schools, and transition any assigned school.
-- A technician may read and transition only schools assigned to a project team containing that technician's active application user.
+- Only a top-level technician manager who is an active lead on the requested project may read the execution dashboard and roster; that response is restricted to the manager's led project teams and linked operational technicians.
+- An ordinary technician cannot read the execution dashboard or roster. The technician may use only the transition and private-evidence routes for a school assigned individually to that technician; another ordinary project-team member remains out of scope.
 - A customer may read only projects explicitly linked through `project_customer_access`. Customers cannot create teams, assign schools, transition stages, or read internal notes/evidence.
 - Client-visible percentages are calculated from the current persisted execution stage. No planned or missing record counts as completed.
 - Client-visible evidence is limited to evidence marked `client`; internal evidence never appears in customer responses.
@@ -57,11 +58,11 @@ All RPCs are `SECURITY INVOKER`, use an empty search path, revoke `PUBLIC`/`anon
 
 ## Worker API
 
-- `GET /api/projects/:id/execution`: authorized execution summary, teams, paginated/filterable schools, and event/evidence counts.
+- `GET /api/projects/:id/execution`: admin/operations-manager summary or top-level project-lead manager dashboard, with team-scoped identities and paginated/filterable schools; ordinary technicians receive `403` without roster data.
 - `POST /api/projects/:id/execution/teams`: admin/operations manager team create/update.
 - `POST /api/projects/:id/execution/assign`: admin/operations manager atomic assignment batch.
-- `POST /api/projects/:id/execution/transition`: authorized manager or assigned technician multipart transition with evidence.
-- `GET /api/projects/:id/execution/evidence?evidenceId=`: authorized private evidence stream.
+- `POST /api/projects/:id/execution/transition`: authorized manager or individually assigned technician multipart transition with evidence.
+- `GET /api/projects/:id/execution/evidence?evidenceId=`: authorized private evidence stream, including only the individually assigned ordinary technician.
 - `GET /api/projects/:id/customer-access`: admin/operations manager access list and eligible customer accounts.
 - `POST /api/projects/:id/customer-access`: admin-only grant/revoke operation.
 - `GET /api/customer/projects`: projects linked to the active customer.
