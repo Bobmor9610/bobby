@@ -1206,6 +1206,8 @@ git commit -m "feat: separate technician manager workspaces"
 - Modify: `ARCHITECTURE.md`
 - Modify: `DATABASE.md`
 - Modify: `docs/E2E_TESTING.md`
+- Modify: `edge-api/wrangler.toml`
+- Modify: `.github/workflows/staging-release-gate.yml`
 - Modify: `tests/staging-auth.spec.js`
 - Create: `tests/staging-modern-workspaces.spec.js`
 
@@ -1239,6 +1241,13 @@ await expect(page.locator('[data-order-row]')).toContainText(testOrderPhone);
 
 Also record requests and assert `/api/technician/projects` is absent until the project route opens, and `/api/technician/team-summary` is absent until the team route opens.
 
+Cover the existing school-project journeys too: registry/import, command center,
+contextual navigation, planning readiness, and smoke. Provision a distinct
+Staging-only `operations_manager` E2E identity if no existing seeded account has
+that role; never reuse or mutate a Production identity. Fail closed when a
+required role credential is absent rather than silently running that journey as
+admin.
+
 - [ ] **Step 2: Update canonical documentation**
 
 Document:
@@ -1251,6 +1260,12 @@ Document:
 - Staging-only deployment boundary.
 
 - [ ] **Step 3: Run all local required verification**
+
+Restore and verify the locked-by-default contract first. Staging
+`APP_ENABLED` in `edge-api/wrangler.toml` must be `"false"`; bootstrap and the
+unconditional relock deploy that default. Only the temporary E2E window may
+override it with `--var APP_ENABLED:true`. `staging:wait:locked` verifies the
+lock but does not perform it.
 
 ```bash
 export PATH=/home/bob/.nvm/versions/node/v24.18.1/bin:$PATH
@@ -1267,6 +1282,8 @@ REACT_APP_SUPABASE_PUBLISHABLE_KEY=sb_publishable_staging_browser_unused \
   npm --prefix frontend run build
 npm --prefix frontend run staging:gate
 npm --prefix frontend run staging:build:verify
+npm run ops:staging-gate:remote
+npm --prefix frontend run staging:gate:remote
 ```
 
 Expected: every command exits 0 and the Staging build contains no Production identifier.
@@ -1275,11 +1292,11 @@ Expected: every command exits 0 and the Staging build contains no Production ide
 
 ```bash
 test "$(tr -d '\n' < supabase/.temp/project-ref)" = "dfxmvsydcjabmlkzmsru"
-(cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml)
-(cd frontend && npx wrangler deployments status --env staging --config wrangler.toml)
+(cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml --json)
+(cd frontend && npx wrangler deployments status --env staging --config wrangler.toml --json)
 ```
 
-Expected: targets are `tarkeeb-pro-edge-api-staging` and `tarkeeb-pro-frontend-staging`; save both current version IDs in release evidence.
+Expected: targets are `tarkeeb-pro-edge-api-staging` and `tarkeeb-pro-frontend-staging`, each with one version at 100% traffic. Save both current version IDs and separately record the Production API/frontend deployment IDs for the final non-mutation comparison. Never run Wrangler from the repository root.
 
 - [ ] **Step 5: Apply only the pending Staging migration and run advisors**
 
@@ -1289,32 +1306,46 @@ source /home/bob/rentit/.env.e2e.seed
 set +a
 npx supabase migration list --linked
 npx supabase db push --linked --dry-run
-npx supabase db push --linked
+npx supabase db push --linked --yes
 npx supabase migration list --linked
+npx supabase db advisors --linked --type all --level warn --fail-on error
 ```
 
-Expected: dry run lists only the CLI-generated `*_technician_manager_team_summary.sql`; final local/remote history matches. Run Supabase security and performance advisors and require no new issue before deploying Workers.
+Expected: dry run lists only `20260822033551_technician_manager_team_summary.sql`; final local/remote history matches and advisors have no new error. Measure the project-site count query with `EXPLAIN` on Staging before considering the deferred partial index; add no index unless the measured plan demonstrates the need and the migration is reviewed before push. Stop immediately if any command resolves to Production.
 
-- [ ] **Step 6: Deploy the Staging API and frontend with explicit configs**
+- [ ] **Step 6: Deploy the locked Staging API and frontend with explicit configs**
 
 ```bash
 (cd edge-api && npx wrangler deploy --env staging --config wrangler.toml --message "Modern bounded Staging workspaces")
 (cd frontend && npx wrangler deploy --env staging --config wrangler.toml --message "Modern technician manager workspace")
 ```
 
-Expected: no root Wrangler config is generated; only the two named Staging Workers receive new versions.
+Expected: no root Wrangler config is generated; only the two named Staging Workers receive new versions. The API remains locked (`APP_ENABLED=false`) and five consecutive 503 checks pass before the test window opens. On deployment or smoke failure, roll each Worker back to its saved version ID from its own directory with `--env staging` and explicit `--config wrangler.toml`; Worker rollback does not undo the Supabase migration.
 
-- [ ] **Step 7: Run authenticated Staging E2E**
+- [ ] **Step 7: Open a temporary authenticated test window, run E2E, and always relock**
 
 ```bash
 set -a
 source /home/bob/rentit/.env.e2e
 set +a
+(cd edge-api && npx wrangler deploy --env staging --config wrangler.toml \
+  --var APP_ENABLED:true --message "Temporary modern workspace E2E window")
 E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true \
-  npx playwright test tests/staging-auth.spec.js tests/staging-modern-workspaces.spec.js --project=chromium
+  npx playwright test \
+    tests/staging-auth.spec.js \
+    tests/staging-modern-workspaces.spec.js \
+    tests/staging-project-school-import.spec.js \
+    tests/staging-project-command-center.spec.js \
+    tests/staging-project-command-navigation.spec.js \
+    tests/staging-project-planning-ready.spec.js \
+    tests/staging-smoke.spec.js \
+    --project=chromium
+(cd edge-api && npx wrangler deploy --env staging --config wrangler.toml \
+  --message "Relock after modern workspace E2E")
+npm run staging:wait:locked
 ```
 
-Expected: ordinary technician, technician manager, operations manager, and admin journeys pass; reload preserves the authenticated route; Arabic RTL and English LTR assertions pass.
+Expected: ordinary technician, technician manager, operations manager, admin, and school-project journeys pass; reload preserves the authenticated route; Arabic RTL and English LTR assertions pass. Relock and five locked checks are mandatory in an `always`/trap path after success, test failure, interruption, or rollback. Never leave the temporary `APP_ENABLED=true` version serving traffic.
 
 - [ ] **Step 8: Commit release tests and documentation**
 
@@ -1332,4 +1363,4 @@ git log --oneline --decorate -8
 curl -fsS https://staging.kumeelalnahab.com/api/health
 ```
 
-Expected: no secret or generated artifact is tracked, Staging health is `ok`, and Production deployment status/version remains unchanged from the recorded pre-work evidence.
+Expected: no secret or generated artifact is tracked, Staging is deliberately locked after evidence collection, both Staging rollback IDs remain recorded, and the Production Supabase ref plus API/frontend deployment IDs are byte-for-byte unchanged from the pre-work evidence.
