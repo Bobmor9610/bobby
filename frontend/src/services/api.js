@@ -1369,30 +1369,29 @@ export const operationsService = {
       },
       () => localOperationsService.quickUpdateOrderStatus(orderId, status)
     ),
-  getTechnicianOrders: (technicianId) =>
+  getTechnicianOrders: (params = {}, config = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
-          completedLimit: 50,
-          includeCompleted: true,
-          pageSize: 200,
-          status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
-        });
-        const ordersById = new Map();
-        [...(response.data?.orders || []), ...(response.data?.completedOrders || [])]
-          .map(mapRemoteOrder)
-          .forEach((order) => ordersById.set(String(order.id), order));
-        const orders = sortOrders(Array.from(ordersById.values()));
+        const response = await remoteOperationsService.getTechnicianOrders(params, config);
         return {
           data: {
             ...response.data,
-            orders,
+            orders: (response.data?.orders || []).map(mapRemoteOrder),
+            completedOrders: (response.data?.completedOrders || []).map(mapRemoteOrder),
           },
         };
       },
       async () => {
         throw new Error('Technician orders are unavailable in local mode');
       }
+    ),
+  getTechnicianOrderById: (orderId, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.getTechnicianOrderById(orderId, config);
+        return { ...response, data: { ...response.data, order: response.data?.order ? mapRemoteOrder(response.data.order) : null } };
+      },
+      async () => { throw new Error('Technician order is unavailable in local mode'); }
     ),
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(

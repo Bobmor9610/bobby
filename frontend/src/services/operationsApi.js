@@ -13,8 +13,8 @@ export function createRemoteOperationsApi(apiClient) {
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),
     createEndOfDaySnapshot: (data = {}) => apiClient.post('/operations/end-of-day-snapshots', data),
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
-    getTechnicianOrders: (technicianId, params = {}) =>
-      apiClient.get('/operations/technician/orders', { params: { ...params, technicianId } }),
+    getTechnicianOrders: (params = {}, config = {}) => apiClient.get('/technician/orders', { ...config, params }),
+    getTechnicianOrderById: (orderId, config = {}) => apiClient.get(`/technician/orders/${String(orderId).replace(/^ORD-/, '')}`, { ...config }),
     createOrder: (data) => apiClient.post('/operations/orders', data),
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),
     getComplaints: (params = {}) => apiClient.get('/customer-service/complaints', { params }),

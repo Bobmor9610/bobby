@@ -7,6 +7,8 @@ jest.mock('../services/api', () => ({
     getAnalytics: jest.fn(),
     getReferenceData: jest.fn(),
     getOrderById: jest.fn(),
+    getTechnicianOrders: jest.fn(),
+    getTechnicianOrderById: jest.fn(),
     listTaskPage: jest.fn(),
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
@@ -20,6 +22,8 @@ const mockGetOrderById = operationsService.getOrderById;
 const mockListTaskPage = operationsService.listTaskPage;
 const mockUpdateOrder = operationsService.updateOrder;
 const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
+const mockGetTechnicianOrders = operationsService.getTechnicianOrders;
+const mockGetTechnicianOrderById = operationsService.getTechnicianOrderById;
 
 describe('focused operations repository clients', () => {
   beforeEach(() => {
@@ -60,6 +64,16 @@ describe('focused operations repository clients', () => {
       reason: 'done',
       returnPhase: 'received',
     });
+  });
+
+  test('forwards bounded technician list and scoped detail config', async () => {
+    const signal = new AbortController().signal;
+    mockGetTechnicianOrders.mockResolvedValue({ data: { orders: [{ id: 1 }], completedOrders: [], pagination: { page: 1, pageSize: 50 } } });
+    mockGetTechnicianOrderById.mockResolvedValue({ data: { order: { id: 7 } } });
+    await expect(coreRepository.technicians.listOrders({ pageSize: 50, search: '050' }, { signal })).resolves.toEqual(expect.objectContaining({ orders: [{ id: 1 }] }));
+    await expect(coreRepository.technicians.getOrderById('7', { signal })).resolves.toEqual({ id: 7 });
+    expect(mockGetTechnicianOrders).toHaveBeenCalledWith({ pageSize: 50, search: '050' }, { signal });
+    expect(mockGetTechnicianOrderById).toHaveBeenCalledWith('7', { signal });
   });
 
   test('forwards an order update origin separately from the persisted patch', async () => {

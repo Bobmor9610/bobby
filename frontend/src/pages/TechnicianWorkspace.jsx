@@ -21,12 +21,16 @@ import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
 import TechnicianOrderPage from '../components/TechnicianOrderPage';
 import TechnicianOrderPreview from '../components/TechnicianOrderPreview';
+import TechnicianTaskScopePicker from '../components/TechnicianTaskScopePicker';
+import TechnicianOrderFilters from '../components/technician/TechnicianOrderFilters';
+import TechnicianOrderList from '../components/technician/TechnicianOrderList';
 import TechnicianManagerProjects from './TechnicianManagerProjects';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
 import coreRepository from '../repositories/coreRepository';
 import useOperationsTeams from '../hooks/useOperationsTeams';
+import useTechnicianOrderList from '../hooks/useTechnicianOrderList';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import {
@@ -58,6 +62,7 @@ import { getTechnicianCoverageLabel } from '../utils/technicianCoverage';
 import { shareOrderSummary } from '../utils/orderSharing';
 import { getTechnicianClosureAction } from '../utils/technicianClosure';
 import operationsCopy from '../constants/operationsWorkspaceCopy';
+import { queryForTechnicianSection, submitTechnicianOrderQuery } from '../utils/technicianOrderQuery';
 
 const regionalCopy = {
   en: {
@@ -720,8 +725,6 @@ export default function TechnicianWorkspace() {
   const navigate = useNavigate();
   const location = useLocation();
   const { viewKey = '', orderId = '' } = useParams();
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
   const [payload, setPayload] = useState(null);
   const [announcements, setAnnouncements] = useState([]);
   const [selectedOrderId, setSelectedOrderId] = useState('');
@@ -736,22 +739,32 @@ export default function TechnicianWorkspace() {
   const [followUpSortDir, setFollowUpSortDir] = useState('newest');
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth <= 768 : false));
   const [orderSearch, setOrderSearch] = useState('');
+  const [orderSearchDraft, setOrderSearchDraft] = useState('');
   const [boardFilters, setBoardFilters] = useState(() => createOrderBoardFilters());
   const [coverageAvailabilityDraft, setCoverageAvailabilityDraft] = useState({});
   const [supportReason, setSupportReason] = useState('');
   const [supportNote, setSupportNote] = useState('');
   const [uploadingProof, setUploadingProof] = useState(false);
   const [closureDialogOrder, setClosureDialogOrder] = useState(null);
+  const [assignmentConflictAlert, setAssignmentConflictAlert] = useState('');
   const operationalDate = getOperationalDate();
   const tomorrowDate = nextDateString(operationalDate);
   const weekEndDate = nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(nextDateString(operationalDate))))));
   const detailPanelRef = useRef(null);
-  const lastSearchAutoOpenRef = useRef('');
   const closureTriggerRef = useRef(null);
   const isFullOrderPage = Boolean(String(orderId || '').trim());
 
+  const requestedSectionKey = String(viewKey || '').trim();
+  const ordinaryOrdersEnabled = !isFullOrderPage && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey);
+  const [draftQuery, setDraftQuery] = useState(() => queryForTechnicianSection(requestedSectionKey, operationalDate));
+  const [submittedQuery, setSubmittedQuery] = useState(() => queryForTechnicianSection(requestedSectionKey, operationalDate));
+  const orderList = useTechnicianOrderList(submittedQuery, { enabled: ordinaryOrdersEnabled });
+  const retryOrderList = orderList.retry;
+
   const technician = payload?.technician || user?.technician || null;
-  const isRegionalLead = Boolean(payload?.isRegionalLead);
+  const inferredManager = String(user?.technician?.teamRole || user?.technician?.team_role || '') === 'manager'
+    && !(user?.technician?.managerTechnicianId || user?.technician?.manager_technician_id);
+  const isRegionalLead = payload?.isRegionalLead === undefined ? inferredManager : Boolean(payload.isRegionalLead);
   const teamTechnicians = useMemo(
     () => (Array.isArray(payload?.teamTechnicians) ? payload.teamTechnicians : []),
     [payload]
@@ -765,44 +778,30 @@ export default function TechnicianWorkspace() {
     [technician?.coverageKeys, technician?.zone]
   );
 
-  const refreshWorkspace = useCallback(async ({ silent = false } = {}) => {
-    try {
-      if (!silent) {
-        setLoading(true);
-      }
-      const workspaceData = await coreRepository.technicians.getWorkspace(user?.technicianId);
-      setPayload(workspaceData || null);
-      setLoadError(null);
-      return workspaceData || null;
-    } catch (error) {
-      const message = error?.response?.data?.message || error.message || 'Unable to load technician workspace';
-      if (!silent) {
-        setLoadError({
-          status: Number(error?.response?.status || 0),
-          message,
-        });
-        toast.error(message);
-      }
-      throw error;
-    } finally {
-      if (!silent) {
-        setLoading(false);
-      }
-    }
-  }, [user?.technicianId]);
+  const refreshWorkspace = useCallback(() => retryOrderList(), [retryOrderList]);
 
   useEffect(() => {
-    refreshWorkspace().catch(() => {});
-    const onUpdate = () => refreshWorkspace({ silent: true }).catch(() => {});
-    window.addEventListener('operations-updated', onUpdate);
-    window.addEventListener('operations-date-updated', onUpdate);
-    return () => {
-      window.removeEventListener('operations-updated', onUpdate);
-      window.removeEventListener('operations-date-updated', onUpdate);
-    };
-  }, [refreshWorkspace]);
+    if (orderList.data) setPayload(orderList.data);
+  }, [orderList.data]);
 
   useEffect(() => {
+    if (!isFullOrderPage) return undefined;
+    const controller = new AbortController();
+    coreRepository.technicians.getOrderById(orderId, { signal: controller.signal }).then(
+      (order) => setPayload((current) => ({ ...(current || {}), technician: current?.technician || user?.technician, orders: order ? [order] : [] })),
+      (error) => { if (error?.name !== 'AbortError') setPayload((current) => ({ ...(current || {}), orders: [] })); }
+    );
+    return () => controller.abort();
+  }, [isFullOrderPage, orderId, user?.technician]);
+
+  useEffect(() => {
+    if (!ordinaryOrdersEnabled) return;
+    const next = queryForTechnicianSection(requestedSectionKey, operationalDate);
+    setDraftQuery(next); setSubmittedQuery(next); setOrderSearch(''); setOrderSearchDraft('');
+  }, [ordinaryOrdersEnabled, operationalDate, requestedSectionKey]);
+
+  useEffect(() => {
+    if (requestedSectionKey !== 'announcements') return undefined;
     const loadAnnouncements = async () => {
       try {
         const response = await notificationsService.list();
@@ -816,7 +815,7 @@ export default function TechnicianWorkspace() {
     loadAnnouncements();
     window.addEventListener('operations-updated', loadAnnouncements);
     return () => window.removeEventListener('operations-updated', loadAnnouncements);
-  }, []);
+  }, [requestedSectionKey]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -901,7 +900,6 @@ export default function TechnicianWorkspace() {
     },
     [activeOrders, followUpSortDir, operationalDate]
   );
-  const requestedSectionKey = String(viewKey || '').trim();
   const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['projects', 'team'] : [])];
   const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
@@ -943,26 +941,6 @@ export default function TechnicianWorkspace() {
     [filteredVisibleOrders, isOrderSection, isSearchingOrders, orders, trimmedOrderSearch]
   );
   const todayDevices = useMemo(() => todayOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), [todayOrders]);
-
-  useEffect(() => {
-    if (!isSearchingOrders || displayedOrders.length !== 1 || !isOrderSection) {
-      if (!trimmedOrderSearch) {
-        lastSearchAutoOpenRef.current = '';
-      }
-      return;
-    }
-
-    const orderId = String(displayedOrders[0].id);
-    const autoOpenKey = `${trimmedOrderSearch}::${orderId}`;
-    if (lastSearchAutoOpenRef.current === autoOpenKey) {
-      return;
-    }
-
-    lastSearchAutoOpenRef.current = autoOpenKey;
-    setIsDetailDismissed(false);
-    setSelectedOrderId(orderId);
-    setIsDetailOpen(true);
-  }, [displayedOrders, isOrderSection, isSearchingOrders, trimmedOrderSearch]);
 
   useEffect(() => {
     if (isDetailDismissed) {
@@ -1046,6 +1024,7 @@ export default function TechnicianWorkspace() {
     setIsDetailDismissed(false);
     setIsDetailOpen(false);
     setOrderSearch('');
+    setOrderSearchDraft('');
     setBoardFilters(createOrderBoardFilters());
   }, [activeSectionKey]);
 
@@ -1147,7 +1126,14 @@ export default function TechnicianWorkspace() {
       setSelectedOrderId(String(nextOrder.id));
       toast.success(t.statusSaved);
     } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.updating);
+      if (Number(error?.response?.status) === 409) {
+        const message = lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.';
+        setAssignmentConflictAlert(message);
+        toast.error(message);
+        await orderList.retry();
+      } else {
+        toast.error(error?.response?.data?.message || error.message || t.updating);
+      }
     } finally {
       setUpdatingOrderId('');
     }
@@ -1323,14 +1309,24 @@ export default function TechnicianWorkspace() {
         technicianId: targetTechnicianId,
         technicianName: targetTechnicianName,
       };
-      replaceOrder(nextOrder);
+      const rowLeavesActivePage = Boolean(submittedQuery.technicianId)
+        && String(submittedQuery.technicianId) !== String(targetTechnicianId);
+      if (rowLeavesActivePage) await orderList.retry();
+      else replaceOrder(nextOrder);
       setSelectedOrderId(String(nextOrder.id));
       setDelegateTechnicianId(String(nextOrder.technicianId || targetTechnicianId));
       setPendingDelegation(null);
       toast.success(t.delegateSaved);
-      window.dispatchEvent(new CustomEvent('operations-updated'));
     } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || t.updating);
+      if (Number(error?.response?.status) === 409) {
+        const message = lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.';
+        setAssignmentConflictAlert(message);
+        setPendingDelegation(null);
+        toast.error(message);
+        await orderList.retry();
+      } else {
+        toast.error(error?.response?.data?.message || error.message || t.updating);
+      }
     } finally {
       setDelegatingOrderId('');
     }
@@ -1595,7 +1591,7 @@ export default function TechnicianWorkspace() {
     );
   };
 
-  if (loading) {
+  if ((ordinaryOrdersEnabled && orderList.loading && !payload) || (isFullOrderPage && !payload)) {
     return (
       <section className="page-shell technician-app-shell" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="card">{t.loading}</div>
@@ -1603,7 +1599,8 @@ export default function TechnicianWorkspace() {
     );
   }
 
-  if (loadError) {
+  if (ordinaryOrdersEnabled && orderList.error && !payload) {
+    const loadError = { status: Number(orderList.error?.response?.status || 0), message: orderList.error?.response?.data?.message || orderList.error.message || 'Unable to load technician workspace' };
     const normalizedMessage = String(loadError.message || '').toLowerCase();
     const hint = normalizedMessage.includes('profile')
       ? t.profileMissingHint
@@ -1620,7 +1617,7 @@ export default function TechnicianWorkspace() {
             <p className="section-subtitle">{hint}</p>
           </div>
           <p className="muted">{loadError.message}</p>
-          <button className="btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('operations-updated'))} type="button">
+          <button className="btn-primary" onClick={() => orderList.retry()} type="button">
             {t.retry}
           </button>
         </div>
@@ -1978,27 +1975,16 @@ export default function TechnicianWorkspace() {
                 </div>
               ) : (
                 <>
-                  <div className="technician-search-panel">
-                    <label className="technician-search-field">
-                      <span>{t.searchLabel}</span>
-                      <input
-                        className="input"
-                        inputMode="search"
-                        onChange={(event) => setOrderSearch(event.target.value)}
-                        placeholder={t.searchPlaceholder}
-                        type="search"
-                        value={orderSearch}
-                      />
-                    </label>
-                    <div className="technician-search-meta">
-                      <small>{t.searchHint}</small>
-                      {trimmedOrderSearch ? (
-                        <button className="btn-light" onClick={() => setOrderSearch('')} type="button">
-                          {t.searchClear}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
+                  <TechnicianTaskScopePicker customDate={draftQuery.customDate || ''} labels={{ taskRange: lang === 'ar' ? 'نطاق المهام' : 'Task range', today: t.today, tomorrow: t.tomorrow, week: t.week, customDate: lang === 'ar' ? 'تاريخ محدد' : 'Custom date' }} onCustomDateChange={(value) => setDraftQuery((current) => ({ ...current, customDate: value }))} onScopeChange={(scope) => { const next = submitTechnicianOrderQuery(draftQuery, { scope }); setDraftQuery(next); setSubmittedQuery(next); }} scope={draftQuery.scope || ''} />
+                  <TechnicianOrderFilters
+                    draft={{ ...draftQuery, search: orderSearchDraft }}
+                    isManager={isRegionalLead}
+                    labels={{ search: t.searchLabel, source: lang === 'ar' ? 'المصدر' : 'Source', status: t.status, city: t.city, district: t.district, technician: t.assignedTechnician, assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', queue: lang === 'ar' ? 'قائمة العمل' : 'Work queue', dateFrom: lang === 'ar' ? 'من تاريخ' : 'From date', dateTo: lang === 'ar' ? 'إلى تاريخ' : 'To date', slaRisk: lang === 'ar' ? 'مخاطر SLA' : 'SLA risk', atRisk: lang === 'ar' ? 'معرض للتأخير' : 'At risk', all: t.allTasks, pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', assignedTeam: lang === 'ar' ? 'مسند للفريق' : 'Assigned to team', active: t.activeOrders, followUp: t.followUpJobs, completed: t.completedOrders, submit: lang === 'ar' ? 'ابحث' : 'Search' }}
+                    onChange={(key, value) => { if (key === 'search') setOrderSearchDraft(value); else setDraftQuery((current) => ({ ...current, [key]: value })); }}
+                    onSubmit={() => { const next = submitTechnicianOrderQuery(draftQuery, { search: orderSearchDraft }); setSubmittedQuery(next); setOrderSearch(orderSearchDraft); setIsDetailOpen(false); }}
+                    technicians={[technician, ...teamTechnicians].filter(Boolean)}
+                  />
+                  {assignmentConflictAlert ? <div className="technician-order-alert" role="alert">{assignmentConflictAlert}</div> : null}
 
                   {activeSectionKey === 'follow-up' ? (
                     <div className="technician-search-panel technician-sort-panel">
@@ -2035,7 +2021,18 @@ export default function TechnicianWorkspace() {
                     variant="compact"
                   />
 
-                  {displayedOrders.length ? (
+                  {displayedOrders.length ? (isRegionalLead ? (
+                    <TechnicianOrderList
+                      isManager
+                      labels={{ assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', staleAssignment: lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.' }}
+                      lang={lang}
+                      onConflictRefresh={orderList.retry}
+                      onOpenOrder={(order) => handleSelectOrder(order.id)}
+                      onReplaceOrder={replaceOrder}
+                      orders={displayedOrders}
+                      teamTechnicians={[technician, ...teamTechnicians].filter(Boolean)}
+                    />
+                  ) : (
                     <div className="technician-simple-grid">
                       {displayedOrders.map((order) => {
                         const attentionBadges = buildOrderAttentionBadges(order, operationalDate, t, lang);
@@ -2171,7 +2168,7 @@ export default function TechnicianWorkspace() {
                         );
                       })}
                     </div>
-                  ) : (
+                  )) : (
                     <div className="tech-empty-state">
                       {isSearchingOrders
                         ? t.searchNoResults
@@ -2184,6 +2181,11 @@ export default function TechnicianWorkspace() {
                             : t.noTasks}
                     </div>
                   )}
+                  <div className="technician-order-pagination">
+                    <button className="btn-light" disabled={Number(orderList.pagination.page || 1) <= 1 || orderList.loading} onClick={() => setSubmittedQuery(orderList.previousPage())} type="button">{lang === 'ar' ? 'السابق' : 'Previous'}</button>
+                    <span>{lang === 'ar' ? 'الصفحة' : 'Page'} {orderList.pagination.page || 1}</span>
+                    <button className="btn-light" disabled={!orderList.pagination.hasMore || orderList.loading} onClick={() => setSubmittedQuery(orderList.nextPage())} type="button">{lang === 'ar' ? 'التالي' : 'Next'}</button>
+                  </div>
                 </>
               )}
             </div>

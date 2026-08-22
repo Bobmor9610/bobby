@@ -14457,3 +14457,74 @@ button.ops-bi-kpi-card:focus-visible {
   justify-content: center;
   margin-top: 1rem;
 }
+/* Bounded technician task search and list controls. */
+.technician-task-scope,
+.technician-order-filters,
+.technician-order-list {
+  display: grid;
+  gap: 0.75rem;
+  text-align: start;
+}
+
+.technician-task-scope-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.technician-task-scope-options button {
+  border: 1px solid var(--border-color, #d9e2ec);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  padding: 0.55rem 0.9rem;
+}
+
+.technician-task-scope-options button.is-active {
+  border-color: var(--primary, #176b87);
+  color: var(--primary, #176b87);
+}
+
+.technician-order-filters {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+}
+
+.technician-order-filters label,
+.technician-task-custom-date {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.technician-order-alert {
+  border-inline-start: 4px solid #c77800;
+  border-radius: 0.5rem;
+  background: #fff5df;
+  color: #6c4300;
+  padding: 0.75rem 1rem;
+  text-align: start;
+}
+
+.technician-order-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+}
+
+.technician-order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 240px);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.technician-order-open {
+  display: grid;
+  gap: 0.25rem;
+  text-align: start;
+}
+
+@media (max-width: 720px) {
+  .technician-order-row { grid-template-columns: 1fr; }
+}
