@@ -181,6 +181,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedOrder(null)}
+        onMutationOrigin={taskQuery.suppressUpdateOrigin}
         onOrderUpdated={(after, before) => {
           taskQuery.applyMutation(before, after);
           setSelectedOrder(after);

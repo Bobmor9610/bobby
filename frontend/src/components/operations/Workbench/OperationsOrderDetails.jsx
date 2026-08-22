@@ -7,7 +7,7 @@ import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api
 import { getOrderSoId } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 
-export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onOrderUpdated, order }) {
+export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onMutationOrigin, onOrderUpdated, order }) {
   const [displayOrder, setDisplayOrder] = useState(order);
   const isArabic = lang === 'ar';
   const labels = useMemo(() => ({
@@ -61,6 +61,7 @@ export default function OperationsOrderDetails({ canManageAssignment = false, la
         <OperationsOrderAssignmentPanel
           lang={lang}
           onLocalOrderChange={setDisplayOrder}
+          onMutationOrigin={onMutationOrigin}
           onOrderUpdated={onOrderUpdated}
           order={displayOrder}
         />

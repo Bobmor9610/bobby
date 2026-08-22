@@ -88,6 +88,7 @@ export default function OperationsOrderDrawer({
   isRTL = false,
   lang = 'en',
   onClose,
+  onMutationOrigin,
   onOrderUpdated,
   onReturnPhaseChange,
   open = false,
@@ -185,6 +186,7 @@ export default function OperationsOrderDrawer({
           <OperationsOrderDetails
             canManageAssignment={canManageAssignment}
             lang={lang}
+            onMutationOrigin={onMutationOrigin}
             onOrderUpdated={onOrderUpdated}
             order={order}
           />

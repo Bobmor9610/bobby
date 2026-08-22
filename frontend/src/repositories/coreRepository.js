@@ -129,8 +129,8 @@ export const coreRepository = {
       return getPayloadData(await operationsService.createOrder(payload));
     },
 
-    async update(orderId, patch) {
-      return getPayloadData(await operationsService.updateOrder(orderId, patch));
+    async update(orderId, patch, options = {}) {
+      return getPayloadData(await operationsService.updateOrder(orderId, patch, options));
     },
 
     async updateStatus(orderId, status) {

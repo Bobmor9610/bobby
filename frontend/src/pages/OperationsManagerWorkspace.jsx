@@ -166,6 +166,10 @@ function OperationsDashboardWorkspace() {
     if (action === 'uncertain') await retryWorkbench();
     analyticsInvalidate();
   }, [analyticsInvalidate, applyWorkbenchMutation, retryWorkbench]);
+  const suppressAssignmentOrigin = useCallback((originToken) => {
+    suppressWorkbenchUpdate(originToken);
+    suppressAnalyticsUpdate(originToken);
+  }, [suppressAnalyticsUpdate, suppressWorkbenchUpdate]);
 
   return (
     <section className="page-shell operations-manager-shell ops-view-dashboard" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -219,6 +223,7 @@ function OperationsDashboardWorkspace() {
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
+        onMutationOrigin={suppressAssignmentOrigin}
         onReturnPhaseChange={handleReturnPhaseChange}
         onOrderUpdated={handleAssignmentUpdated}
         open={Boolean(selectedOrder)}
@@ -271,6 +276,7 @@ function OperationsLegacyWorkspace() {
     loading,
     setDashboard,
     setRateLimitedFor,
+    suppressUpdateOrigin,
     syncStatus,
   } = useOperationsWorkspaceData({ lang, operationalDate, ordersPageSize, tomorrowDate, workspaceView });
 
@@ -447,7 +453,13 @@ function OperationsLegacyWorkspace() {
     }
     try {
       setUpdatingOrderId(String(orderId));
-      const data = await coreRepository.orders.update(orderId, { technicianId: technicianId || null });
+      const eventOriginToken = createOperationsEventOrigin();
+      suppressUpdateOrigin(eventOriginToken);
+      const data = await coreRepository.orders.update(
+        orderId,
+        { technicianId: technicianId || null },
+        { eventOriginToken }
+      );
       replaceOrder(data?.order);
       if (!options.silentSuccess) {
         toast.success(t.assignmentSaved);
@@ -459,7 +471,7 @@ function OperationsLegacyWorkspace() {
     } finally {
       setUpdatingOrderId('');
     }
-  }, [orders, replaceOrder, t.assignmentOutsideCoverage, t.assignmentSaved, t.assignmentUpdateError, technicians]);
+  }, [orders, replaceOrder, suppressUpdateOrigin, t.assignmentOutsideCoverage, t.assignmentSaved, t.assignmentUpdateError, technicians]);
 
   const handleAssignOrder = useCallback((orderId, technicianId, options = {}) => {
     const order = orders.find((item) => String(item.id) === String(orderId));
@@ -872,6 +884,7 @@ function OperationsLegacyWorkspace() {
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}
+        onMutationOrigin={suppressUpdateOrigin}
         onReturnPhaseChange={handleReturnPhaseChange}
         onOrderUpdated={replaceOrder}
         open={Boolean(selectedWorkbenchOrder)}

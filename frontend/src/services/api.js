@@ -1336,11 +1336,11 @@ export const operationsService = {
         throw new Error('Technician deletion is unavailable in local mode');
       }
     ),
-  updateOrder: (orderId, data) =>
+  updateOrder: (orderId, data, options = {}) =>
     withFallback(
       async () => {
         const response = await remoteOperationsService.updateOrder(orderId, data);
-        window.dispatchEvent(new CustomEvent('operations-updated'));
+        broadcastOperationsRefresh('order-updated', { originToken: options.eventOriginToken });
         return response;
       },
       () => localOperationsService.updateOrder(orderId, data)

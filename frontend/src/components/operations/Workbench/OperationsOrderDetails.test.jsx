@@ -14,8 +14,9 @@ jest.mock('../../../repositories/coreRepository', () => ({
     operations: {
       getReferenceData: jest.fn(async () => ({
         technicians: [
-          { id: '11', name: 'Riyadh Team', assignmentEligible: true },
+          { id: '11', name: 'Riyadh Team', assignmentEligible: true, coverageKeys: ['riyadh'] },
           { id: '12', name: 'Team Member', assignmentEligible: false },
+          { id: '13', name: 'Jeddah Team', assignmentEligible: true, coverageKeys: ['jeddah'] },
         ],
         areas: [],
       })),
@@ -48,6 +49,7 @@ afterEach(() => {
 
 it('shows internal conversation and lazily changes assignment to an eligible regional team', async () => {
   const updates = [];
+  const mutationOrigins = [];
   let resolveReferences;
   coreRepository.operations.getReferenceData.mockImplementationOnce(() => new Promise((resolve) => {
     resolveReferences = resolve;
@@ -57,8 +59,9 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
       <OperationsOrderDetails
         canManageAssignment
         lang="ar"
+        onMutationOrigin={(token) => mutationOrigins.push(token)}
         onOrderUpdated={(order) => updates.push(order)}
-        order={{ id: 7, customerName: 'Customer', status: 'scheduled', technicianId: '10', technicianName: 'Old Team' }}
+        order={{ id: 7, city: 'Riyadh', customerName: 'Customer', status: 'scheduled', technicianId: '10', technicianName: 'Old Team' }}
       />
     );
   });
@@ -74,8 +77,9 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
   expect(coreRepository.operations.getReferenceData).toHaveBeenCalledTimes(1);
   await act(async () => resolveReferences({
     technicians: [
-      { id: '11', name: 'Riyadh Team', assignmentEligible: true },
+      { id: '11', name: 'Riyadh Team', assignmentEligible: true, coverageKeys: ['riyadh'] },
       { id: '12', name: 'Team Member', assignmentEligible: false },
+      { id: '13', name: 'Jeddah Team', assignmentEligible: true, coverageKeys: ['jeddah'] },
     ],
     areas: [],
   }));
@@ -97,7 +101,31 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
     order: { id: 7, customerName: 'Customer', status: 'scheduled', technicianId: '11', technicianName: 'Riyadh Team' },
   }));
 
-  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11' });
+  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11' }, expect.objectContaining({ eventOriginToken: expect.any(String) }));
+  expect(mutationOrigins).toEqual([coreRepository.orders.update.mock.calls[0][2].eventOriginToken]);
   expect(updates).toHaveLength(1);
   expect(host.textContent).toContain('Riyadh Team');
+});
+
+it('excludes and rejects an assignment-eligible team outside the order city coverage', async () => {
+  await act(async () => {
+    root.render(
+      <OperationsOrderDetails
+        canManageAssignment
+        lang="en"
+        order={{ id: 7, city: 'Riyadh', customerName: 'Customer', status: 'scheduled' }}
+      />
+    );
+  });
+  const changeButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Change assignment'));
+  await act(async () => changeButton.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  const select = host.querySelector('[data-assignment-select]');
+  expect(Array.from(select.options).map((option) => option.textContent)).not.toContain('Jeddah Team');
+
+  Object.defineProperty(select, 'value', { configurable: true, value: '13' });
+  act(() => select.dispatchEvent(new Event('change', { bubbles: true })));
+  const saveButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Save assignment'));
+  click(saveButton);
+  expect(coreRepository.orders.update).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]').textContent).toContain('cover');
 });

@@ -3,12 +3,15 @@ import { FiRefreshCw, FiUserCheck } from 'react-icons/fi';
 
 import coreRepository from '../../../repositories/coreRepository';
 import { isOrderTerminalStatus } from '../../../utils/internalOrders';
+import { createOperationsEventOrigin } from '../../../utils/operations/events';
+import { doesTechnicianCoverCity } from '../../../utils/technicianCoverage';
 
 const copy = {
   ar: {
     change: 'تغيير التعيين',
     current: 'الفريق الحالي',
     failed: 'تعذر تحميل فرق التعيين.',
+    outsideCoverage: 'لا يمكن إسناد الطلب إلى فريق خارج تغطية مدينة الطلب.',
     loading: 'جارٍ تحميل الفرق...',
     none: 'بدون تعيين',
     save: 'حفظ التعيين',
@@ -20,6 +23,7 @@ const copy = {
     change: 'Change assignment',
     current: 'Current team',
     failed: 'Unable to load assignment teams.',
+    outsideCoverage: 'The selected team does not cover the order city.',
     loading: 'Loading teams...',
     none: 'Unassigned',
     save: 'Save assignment',
@@ -29,7 +33,7 @@ const copy = {
   },
 };
 
-export default function OperationsOrderAssignmentPanel({ lang = 'ar', onOrderUpdated, order, onLocalOrderChange }) {
+export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutationOrigin, onOrderUpdated, order, onLocalOrderChange }) {
   const t = copy[lang] || copy.en;
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -41,7 +45,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onOrderUpd
   const eligibleTeams = useMemo(() => {
     const byId = new Map(
       technicians
-        .filter((technician) => technician?.assignmentEligible === true)
+        .filter((technician) => technician?.assignmentEligible === true && doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order?.city))
         .map((technician) => [String(technician.id), technician])
     );
     const currentId = String(order?.technicianId || '');
@@ -49,7 +53,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onOrderUpd
       byId.set(currentId, { id: currentId, name: order?.technicianName || currentId });
     }
     return Array.from(byId.values());
-  }, [order?.technicianId, order?.technicianName, technicians]);
+  }, [order?.city, order?.technicianId, order?.technicianName, technicians]);
 
   const openAssignment = async () => {
     setExpanded(true);
@@ -69,13 +73,27 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onOrderUpd
 
   const saveAssignment = async () => {
     if (!order?.id || terminal || saving || selectedId === String(order.technicianId || '')) return;
+    const selectedTechnician = technicians.find((technician) => String(technician.id) === selectedId);
+    if (selectedId && (
+      selectedTechnician?.assignmentEligible !== true
+      || !doesTechnicianCoverCity(selectedTechnician.coverageKeys || selectedTechnician.zone, order?.city)
+    )) {
+      setError(t.outsideCoverage);
+      return;
+    }
     try {
       setError('');
       setSaving(true);
-      const data = await coreRepository.orders.update(order.id, { technicianId: selectedId || null });
+      const eventOriginToken = createOperationsEventOrigin();
+      onMutationOrigin?.(eventOriginToken);
+      const data = await coreRepository.orders.update(
+        order.id,
+        { technicianId: selectedId || null },
+        { eventOriginToken }
+      );
       if (data?.order) {
         onLocalOrderChange?.(data.order);
-        onOrderUpdated?.(data.order, order);
+        onOrderUpdated?.(data.order, order, eventOriginToken);
         setSelectedId(String(data.order.technicianId || ''));
         setExpanded(false);
       }
