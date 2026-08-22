@@ -319,6 +319,7 @@ describe("Supabase adapter", () => {
     assert.equal(requests.filter((url) => url.pathname.endsWith("/users")).length, 2);
     assert.equal(requests[0].searchParams.get("email"), "eq.legacy@example.com");
     assert.equal(requests.at(-1).searchParams.get("user_id"), "eq.7");
+    assert.equal(requests.at(-1).searchParams.get("limit"), "1");
   });
 
   it("updates a managed identity and its roles through one transactional RPC", async () => {

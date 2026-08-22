@@ -1,5 +1,9 @@
 import { json } from "../modules/responseHelpers.js";
 import { buildClearAuthCookie } from "./authService.js";
+import {
+  buildTechnicianAuthFields,
+  readMappedTechnicianAuthProfile,
+} from "./technicianAuthProfile.js";
 
 export function createAuthSessionService({
   readActiveUser,
@@ -35,10 +39,14 @@ export function createAuthSessionService({
         )
       );
       const userId = String(authUser.sub || authUser.id || "");
-      const technicianRow = role === "technician"
-        ? await readTechnicianForUser(env, userId)
-        : null;
-      const technician = technicianRow ? mapTechnician(technicianRow) : null;
+      const technician = await readMappedTechnicianAuthProfile({
+        env,
+        userId,
+        role,
+        email: authUser.email,
+        readTechnicianForUser,
+        mapTechnician,
+      });
 
       return json(
         {
@@ -49,11 +57,7 @@ export function createAuthSessionService({
             role,
             workspaceRoles,
             status: "active",
-            technicianId: technician?.id || null,
-            region: technician?.region || null,
-            zone: technician?.zone || null,
-            technicianName: technician?.name || null,
-            technician,
+            ...buildTechnicianAuthFields(technician),
           },
         },
         200,

@@ -79,6 +79,10 @@ import {
 } from "./authService.js";
 import { createAuthRequestHelpers } from "../middleware/authRequest.js";
 import { createAuthSessionService } from "./authSessionService.js";
+import {
+  buildTechnicianAuthFields,
+  readMappedTechnicianAuthProfile,
+} from "./technicianAuthProfile.js";
 import { createAuthRefreshService } from "./authRefreshService.js";
 import { createAuthLogoutService } from "./authLogoutService.js";
 import { buildLoginResponsePayload } from "./authLoginContract.js";
@@ -944,10 +948,14 @@ async function loginWithLegacyAuth(
   const workspaceRoles = await readLegacyLoginWorkspaceRoles(env, user.id, user.role);
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
 
-  const technician =
-    normalizeServerRole(activeRole) === "technician"
-      ? await readLegacyLoginTechnician(env, user.id)
-      : null;
+  const technician = await readMappedTechnicianAuthProfile({
+    env,
+    userId: user.id,
+    role: normalizeServerRole(activeRole),
+    email: user.email,
+    readTechnicianForUser: readLegacyLoginTechnician,
+    mapTechnician,
+  });
 
   const jwtSecret = getJwtSecret(env, request);
   const token = await signJwt(
@@ -984,11 +992,7 @@ async function loginWithLegacyAuth(
         workspaceRoles,
         status: user.status || "active",
         sessionVersion: Number(user.session_version || 1) || 1,
-        technicianId: technician ? String(technician.id) : null,
-        region: technician ? mapTechnician(technician).region : null,
-        zone: technician ? mapTechnician(technician).zone : null,
-        technicianName: technician?.name || null,
-        technician: technician ? mapTechnician({ ...technician, email: user.email }) : null,
+        ...buildTechnicianAuthFields(technician),
       },
     },
     200,
@@ -1120,6 +1124,14 @@ async function loginWithSupabaseAuth(
   ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const technician = await readMappedTechnicianAuthProfile({
+    env,
+    userId: profile.id,
+    role: normalizeServerRole(activeRole),
+    email: profile.email || email,
+    readTechnicianForUser: readLegacyLoginTechnician,
+    mapTechnician,
+  });
 
   return authJson(
     {
@@ -1133,11 +1145,7 @@ async function loginWithSupabaseAuth(
         role: activeRole,
         workspaceRoles,
         status: "active",
-        technicianId: null,
-        region: null,
-        zone: null,
-        technicianName: null,
-        technician: null,
+        ...buildTechnicianAuthFields(technician),
       },
     },
     200,

@@ -93,6 +93,54 @@ describe("auth session service", () => {
     });
   });
 
+  it("restores top-level manager navigation fields without changing their technician role", async () => {
+    let reads = 0;
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({
+        sub: "manager-user-8",
+        email: "manager@example.com",
+        name: "Regional Manager",
+        role: "technician",
+        workspaceRoles: ["technician"],
+        status: "active",
+      }),
+      readTechnicianForUser: async () => {
+        reads += 1;
+        return {
+          id: 88,
+          user_id: "manager-user-8",
+          name: "Regional Manager",
+          zone: "riyadh",
+          team_role: "manager",
+          manager_technician_id: null,
+        };
+      },
+      mapTechnician: (row) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        name: row.name,
+        email: row.email,
+        region: "الرياض",
+        zone: row.zone,
+        teamRole: row.team_role,
+        managerTechnicianId: row.manager_technician_id,
+      }),
+    });
+
+    const response = await service.getAuthSession(
+      new Request("https://api.example.test/api/auth/session"),
+      {}
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(reads, 1);
+    assert.equal(body.user.role, "technician");
+    assert.equal(body.user.technician.teamRole, "manager");
+    assert.equal(body.user.technician.managerTechnicianId, null);
+    assert.equal(body.user.technician.email, "manager@example.com");
+  });
+
   it("rejects an invalid session and expires the stale cookie", async () => {
     const service = createAuthSessionService({ readActiveUser: async () => null });
     const request = new Request("https://api.example.test/api/auth/session", {
