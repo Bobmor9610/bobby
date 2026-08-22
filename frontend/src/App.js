@@ -24,6 +24,7 @@ import CustomerComplaints from './pages/CustomerComplaints';
 import CustomerFilePage from './pages/CustomerFilePage';
 import InternalDailyTasks from './pages/InternalDailyTasks';
 import InternalWeeklyTasks from './pages/InternalWeeklyTasks';
+import OperationsOrderPage from './pages/OperationsOrderPage';
 import OperationsDatePage from './pages/OperationsDatePage';
 import TechnicianWorkspace from './pages/TechnicianWorkspace';
 import CustomerPortal from './pages/CustomerPortal';
@@ -202,6 +203,7 @@ function AppChrome() {
             <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
@@ -217,6 +219,7 @@ function AppChrome() {
             <Route path="/admin/tarkib-pro-control" element={<ProtectedRoute allowedRoles={['admin']}><TarkibProAppControl /></ProtectedRoute>} />
             <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
             <Route path="/operations-manager" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/orders/:orderId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations/orders/:orderId"><OperationsOrderPage /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/projects" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/projects/:projectId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/daily" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily"><InternalDailyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />

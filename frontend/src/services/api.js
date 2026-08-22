@@ -12,8 +12,8 @@ import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
 import { createRemoteProjectsApi } from './projectsApi';
 import { createRemoteSettingsApi } from './settingsApi';
+import { dispatchOperationsUpdate } from '../utils/operations/events';
 
-const OPERATIONS_REFRESH_EVENT_KEY = 'tarkeeb-pro-operations-refresh-event';
 const SESSION_STORAGE_KEYS = new Set(['authToken', 'authUser']);
 
 const getBrowserStorage = (key) => (SESSION_STORAGE_KEYS.has(key) ? window.sessionStorage : window.localStorage);
@@ -58,28 +58,8 @@ const removeStorage = (key) => {
   }
 };
 
-const broadcastOperationsRefresh = (reason = 'operations-updated') => {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  const payload = {
-    reason,
-    at: new Date().toISOString(),
-  };
-
-  try {
-    window.dispatchEvent(new CustomEvent('operations-updated', { detail: payload }));
-  } catch {
-    window.dispatchEvent(new CustomEvent('operations-updated'));
-  }
-
-  try {
-    window.localStorage.setItem(OPERATIONS_REFRESH_EVENT_KEY, JSON.stringify(payload));
-  } catch {
-    return;
-  }
-};
+const broadcastOperationsRefresh = (reason = 'operations-updated', options = {}) =>
+  dispatchOperationsUpdate(reason, options);
 
 const safeJson = (value, fallback) => {
   try {
@@ -969,6 +949,34 @@ export const auditService = {
 };
 
 export const operationsService = {
+  getAnalytics: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getAnalytics(params, config),
+      async () => ({ data: {} })
+    ),
+  getReferenceData: (config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getReferenceData(config),
+      async () => ({ data: { technicians: [], areas: [], updatedAt: null } })
+    ),
+  getOrderById: (orderId, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.getOrderById(orderId, config);
+        return { data: { ...response.data, order: response.data?.order ? mapRemoteOrder(response.data.order) : null } };
+      },
+      async () => ({ data: { order: null } })
+    ),
+  listTaskPage: (params = {}, config = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.listTaskPage(params, config);
+        const orders = (Array.isArray(response.data?.orders) ? response.data.orders : Array.isArray(response.data?.items) ? response.data.items : [])
+          .map(mapRemoteOrder);
+        return { data: { ...response.data, orders, items: orders } };
+      },
+      () => localOperationsService.getOrders(params)
+    ),
   getDashboard: (params = {}) =>
     withFallback(
       async () => {
@@ -986,6 +994,13 @@ export const operationsService = {
         };
       },
       () => localOperationsService.getDashboard(params)
+    ),
+  getDailyReport: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getDailyReport(params, config),
+      async () => {
+        throw new Error('Daily operations reports require the remote operations service');
+      }
     ),
   listEndOfDaySnapshots: (params = {}) =>
     withFallback(
@@ -1382,8 +1397,10 @@ export const operationsService = {
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.updateTechnicianStatus(orderId, { status, ...extra });
-        window.dispatchEvent(new CustomEvent('operations-updated'));
+        const combined = typeof status === 'object' && status !== null ? { ...status, ...extra } : { status, ...extra };
+        const { eventOriginToken, ...payload } = combined;
+        const response = await remoteOperationsService.updateTechnicianStatus(orderId, payload);
+        broadcastOperationsRefresh('technician-status-updated', { originToken: eventOriginToken });
         return {
           ...response,
           data: {

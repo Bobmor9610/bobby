@@ -137,10 +137,11 @@ export const coreRepository = {
       return getPayloadData(await operationsService.updateOrderStatus(orderId, status));
     },
 
-    async updateReturnPhase(orderId, returnPhase, reason = '') {
+    async updateReturnPhase(orderId, returnPhase, reason = '', options = {}) {
       return getPayloadData(await operationsService.updateTechnicianStatus(orderId, {
         returnPhase,
         reason,
+        eventOriginToken: options.eventOriginToken,
       }));
     },
 
@@ -203,12 +204,48 @@ export const coreRepository = {
   },
 
   operations: {
+    async getAnalytics(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.getAnalytics(params, config));
+      return {
+        ...data,
+        byStatus: Array.isArray(data.byStatus) ? data.byStatus : [],
+        byDate: Array.isArray(data.byDate) ? data.byDate : [],
+        byTechnician: Array.isArray(data.byTechnician) ? data.byTechnician : [],
+        byArea: Array.isArray(data.byArea) ? data.byArea : [],
+      };
+    },
+
+    async getReferenceData(config = {}) {
+      const data = getPayloadData(await operationsService.getReferenceData(config));
+      return {
+        ...data,
+        technicians: Array.isArray(data.technicians) ? data.technicians : [],
+        areas: Array.isArray(data.areas) ? data.areas : [],
+      };
+    },
+
+    async getOrderById(orderId, config = {}) {
+      const data = getPayloadData(await operationsService.getOrderById(orderId, config));
+      return data.order || null;
+    },
+
+    async listTaskPage(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.listTaskPage(params, config));
+      const orders = Array.isArray(data.orders) ? data.orders : Array.isArray(data.items) ? data.items : [];
+      return { ...data, orders, items: orders };
+    },
+
     async getDashboard(params = {}) {
       return getPayloadData(await operationsService.getDashboard(params));
     },
 
     async getSummary() {
       return getPayloadData(await operationsService.getSummary());
+    },
+
+    async getDailyReport(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.getDailyReport(params, config));
+      return data.report || null;
     },
 
     async getAssignmentSettings() {
@@ -250,25 +287,20 @@ export const coreRepository = {
       return getPayloadData(await operationsService.sendAnnouncement(payload));
     },
 
-    async listOrdersForDate(date, { pageSize = 200, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
-      const firstData = await coreRepository.orders.list({
-        page: 1,
-        pageSize,
-        dateFrom: date,
-        dateTo: date,
-        status: status || undefined,
-        sortBy,
-        sortDir,
-        includeTotal: true,
-      });
-      const firstOrders = firstData.orders || firstData.items || [];
-      const orders = [...firstOrders];
-      let cursor = firstData.nextCursor || '';
-      const totalPages = Math.min(Math.max(1, Number(firstData.totalPages || 1)), Math.max(1, Number(maxPages || 1)));
-      for (let page = 2; page <= totalPages && firstData.hasMore; page += 1) {
+    async listOrdersForDate(date, { pageSize = 50, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 10));
+      const seenCursors = new Set();
+      const orders = [];
+      let cursor = '';
+      let firstData = null;
+      let hasMore = false;
+      let nextCursor = null;
+
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           dateFrom: date,
           dateTo: date,
@@ -277,20 +309,24 @@ export const coreRepository = {
           sortDir,
           includeTotal: false,
         });
+        if (!firstData) firstData = data;
         const pageOrders = data.orders || data.items || [];
         orders.push(...pageOrders);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore || pageOrders.length < pageSize) {
-          break;
-        }
+        hasMore = Boolean(data.hasMore);
+        nextCursor = data.nextCursor || null;
+        if (!hasMore) break;
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
       return {
-        ...firstData,
+        ...(firstData || {}),
         orders,
         items: orders,
         page: 1,
-        pageSize,
-        hasMore: false,
+        pageSize: boundedPageSize,
+        hasMore,
+        nextCursor: hasMore ? nextCursor : null,
       };
     },
 
@@ -298,32 +334,44 @@ export const coreRepository = {
       dateFrom,
       dateTo,
       status,
+      technicianId,
+      city,
+      slaRisk,
+      search,
       sortBy = 'scheduledDate',
       sortDir = 'asc',
-      pageSize = 200,
+      pageSize = 50,
       maxPages = 12,
     } = {}) {
       const items = [];
       let cursor = '';
+      const seenCursors = new Set();
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 12));
 
-      for (let page = 1; page <= maxPages; page += 1) {
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           dateFrom,
           dateTo,
           status: status || undefined,
+          ...(technicianId ? { technicianId } : {}),
+          ...(city ? { city } : {}),
+          ...(slaRisk ? { slaRisk: true } : {}),
+          ...(search ? { search } : {}),
           sortBy,
           sortDir,
-          includeTotal: page === 1,
+          includeTotal: false,
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore || pageItems.length < pageSize) {
-          break;
-        }
+        if (!data.hasMore) break;
+        const nextCursor = data.nextCursor || '';
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
 
       return Array.from(
@@ -339,26 +387,30 @@ export const coreRepository = {
       );
     },
 
-    async listOpenReturns({ pageSize = 200, maxPages = 8 } = {}) {
+    async listOpenReturns({ pageSize = 50, maxPages = 8 } = {}) {
       const items = [];
       let cursor = '';
+      const seenCursors = new Set();
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 8));
 
-      for (let page = 1; page <= maxPages; page += 1) {
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
-          pageSize,
+          pageSize: boundedPageSize,
           cursor: cursor || undefined,
           status: 'return_request',
           sortBy: 'updatedAt',
           sortDir: 'desc',
-          includeTotal: page === 1,
+          includeTotal: false,
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore || pageItems.length < pageSize) {
-          break;
-        }
+        if (!data.hasMore) break;
+        const nextCursor = data.nextCursor || '';
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
 
       return Array.from(

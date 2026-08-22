@@ -1,0 +1,146 @@
+import { operationsService } from '../services/api';
+import { coreRepository } from './coreRepository';
+
+jest.mock('../services/api', () => ({
+  operationsService: {
+    getOrders: jest.fn(),
+    getAnalytics: jest.fn(),
+    getReferenceData: jest.fn(),
+    getOrderById: jest.fn(),
+    listTaskPage: jest.fn(),
+    updateTechnicianStatus: jest.fn(),
+  },
+}));
+
+const mockGetOrders = operationsService.getOrders;
+const mockGetAnalytics = operationsService.getAnalytics;
+const mockGetReferenceData = operationsService.getReferenceData;
+const mockGetOrderById = operationsService.getOrderById;
+const mockListTaskPage = operationsService.listTaskPage;
+const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
+
+describe('focused operations repository clients', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  test('normalizes arrays while preserving a null server total', async () => {
+    const signal = new AbortController().signal;
+    mockListTaskPage.mockResolvedValue({ data: { orders: 'bad', hasMore: false, nextCursor: null, total: null, totalExact: false } });
+    mockGetReferenceData.mockResolvedValue({ data: { technicians: null, areas: 'bad', updatedAt: null } });
+    mockGetAnalytics.mockResolvedValue({ data: { totals: { orders: 5 }, byDate: null } });
+    mockGetOrderById.mockResolvedValue({ data: { order: { id: 8 } } });
+
+    await expect(coreRepository.operations.listTaskPage({ pageSize: 50 }, { signal })).resolves.toEqual({
+      orders: [],
+      items: [],
+      hasMore: false,
+      nextCursor: null,
+      total: null,
+      totalExact: false,
+    });
+    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({ technicians: [], areas: [], updatedAt: null });
+    await expect(coreRepository.operations.getAnalytics({}, { signal })).resolves.toEqual({
+      totals: { orders: 5 },
+      byStatus: [],
+      byDate: [],
+      byTechnician: [],
+      byArea: [],
+    });
+    await expect(coreRepository.operations.getOrderById('8', { signal })).resolves.toEqual({ id: 8 });
+  });
+
+  test('forwards the dashboard mutation origin without adding it to order data', async () => {
+    mockUpdateTechnicianStatus.mockResolvedValue({ data: { order: { id: 41, returnPhase: 'received' } } });
+    await coreRepository.orders.updateReturnPhase(41, 'received', 'done', { eventOriginToken: 'dashboard-41' });
+    expect(mockUpdateTechnicianStatus).toHaveBeenCalledWith(41, {
+      eventOriginToken: 'dashboard-41',
+      reason: 'done',
+      returnPhase: 'received',
+    });
+  });
+
+  test('legacy range walkers use bounded cursor pages without exact counts', async () => {
+    mockGetOrders
+      .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })
+      .mockResolvedValueOnce({ data: { orders: [{ id: 2 }], hasMore: false, nextCursor: null, total: null } });
+
+    await expect(coreRepository.operations.listOrdersForDateRange({
+      dateFrom: '2026-08-10',
+      dateTo: '2026-08-16',
+      pageSize: 200,
+    })).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+
+    expect(mockGetOrders.mock.calls.map(([params]) => params)).toEqual([
+      {
+        page: 1,
+        pageSize: 100,
+        cursor: undefined,
+        dateFrom: '2026-08-10',
+        dateTo: '2026-08-16',
+        status: undefined,
+        sortBy: 'scheduledDate',
+        sortDir: 'asc',
+        includeTotal: false,
+      },
+      {
+        page: 2,
+        pageSize: 100,
+        cursor: 'cursor-1',
+        dateFrom: '2026-08-10',
+        dateTo: '2026-08-16',
+        status: undefined,
+        sortBy: 'scheduledDate',
+        sortDir: 'asc',
+        includeTotal: false,
+      },
+    ]);
+  });
+
+  test('range export traversal forwards every server-side task filter', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: false, nextCursor: null } });
+
+    await coreRepository.operations.listOrdersForDateRange({
+      dateFrom: '2026-08-12',
+      dateTo: '2026-08-12',
+      technicianId: '7',
+      city: 'Riyadh',
+      slaRisk: true,
+      search: 'SO-41',
+    });
+
+    expect(mockGetOrders).toHaveBeenCalledWith(expect.objectContaining({
+      technicianId: '7',
+      city: 'Riyadh',
+      slaRisk: true,
+      search: 'SO-41',
+    }));
+  });
+
+  test('daily traversal uses cursors without a count and stops on a repeated cursor', async () => {
+    mockGetOrders
+      .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })
+      .mockResolvedValueOnce({ data: { orders: [{ id: 2 }], hasMore: true, nextCursor: 'cursor-1', total: null } });
+
+    await expect(coreRepository.operations.listOrdersForDate('2026-08-10', {
+      pageSize: 200,
+      maxPages: 50,
+    })).resolves.toEqual(expect.objectContaining({
+      orders: [{ id: 1 }, { id: 2 }],
+      pageSize: 100,
+      hasMore: true,
+      nextCursor: 'cursor-1',
+      total: null,
+    }));
+
+    expect(mockGetOrders.mock.calls.map(([params]) => ({
+      page: params.page,
+      pageSize: params.pageSize,
+      cursor: params.cursor,
+      includeTotal: params.includeTotal,
+    }))).toEqual([
+      { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
+      { page: 2, pageSize: 100, cursor: 'cursor-1', includeTotal: false },
+    ]);
+  });
+});

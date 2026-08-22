@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FiAlertTriangle, FiCamera, FiCheckCircle, FiRefreshCw, FiX } from 'react-icons/fi';
 
-import CopySoIdButton from '../../CopySoIdButton';
-import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
-import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
+import OperationsOrderDetails from './OperationsOrderDetails';
 import {
   formatOrderReturnSlaLabel,
   getOrderDeviceCount,
@@ -86,15 +84,18 @@ const copy = {
 const normalizeStatusText = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, '_');
 
 export default function OperationsOrderDrawer({
+  canManageAssignment = false,
   isRTL = false,
   lang = 'en',
   onClose,
+  onOrderUpdated,
   onReturnPhaseChange,
+  open = false,
   order,
   updating = false,
 }) {
   const t = copy[lang] || copy.en;
-  const open = Boolean(order?.id);
+  const isOpen = Boolean(open && order?.id);
   const photosCount = Array.isArray(order?.photos) ? order.photos.length : 0;
   const zamilStatus = getOrderExternalStatus(order) || order?.zamilStatus || '';
   const siteStatus = String(order?.status || '').trim();
@@ -105,15 +106,8 @@ export default function OperationsOrderDrawer({
   const soId = getOrderSoId(order);
   const woId = getOrderWoId(order);
 
-  const contactActions = useMemo(() => buildDefaultOrderContactActions({
-    lang,
-    labels: { call: t.call, whatsapp: t.whatsapp, map: t.map },
-    getOrderReference: getOperationsOrderReference,
-    formatSaudiPhoneDisplay,
-  }), [lang, t.call, t.map, t.whatsapp]);
-
   useEffect(() => {
-    if (!open || typeof document === 'undefined') return undefined;
+    if (!isOpen || typeof document === 'undefined') return undefined;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (event) => {
@@ -124,9 +118,9 @@ export default function OperationsOrderDrawer({
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose, open]);
+  }, [isOpen, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleReturnPhase = (returnPhase) => {
     onReturnPhaseChange?.(
@@ -188,29 +182,11 @@ export default function OperationsOrderDrawer({
             </div>
           ) : null}
 
-          <div className="ops-intel-quick-actions">
-            <CopySoIdButton lang={lang} order={order} />
-            <a className="btn-light" href={`tel:${order.phone || ''}`}>{t.call}</a>
-            <a className="btn-light" href={buildWhatsAppUrl(order.whatsappPhone || order.phone, `SO ID: ${getOperationsOrderReference(order)}`)} rel="noreferrer" target="_blank">{t.whatsapp}</a>
-          </div>
-
-          <OrderDetailCoreSections
-            contactActions={contactActions}
-            getOrderReference={getOperationsOrderReference}
-            labels={{
-              preferred: t.preferredSlot,
-              scheduled: t.scheduledSlot,
-              deviceCount: t.devices,
-              devicesTitle: t.orderDevicesTitle,
-              serviceTitle: t.serviceTitle,
-              notes: t.fullAuditTrail,
-            }}
+          <OperationsOrderDetails
+            canManageAssignment={canManageAssignment}
             lang={lang}
+            onOrderUpdated={onOrderUpdated}
             order={order}
-            trailingSections={<div className="ops-intel-extra-grid">
-              <span>{t.assignment}: <strong>{order.technicianName || t.unassigned}</strong></span>
-              <span>{t.source}: <strong>{order.sourceChannel || order.source || order.importSource || '—'}</strong></span>
-            </div>}
           />
         </div>
       </aside>
