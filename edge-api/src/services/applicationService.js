@@ -384,6 +384,7 @@ function createRouteHandlerDependencies() {
     updateTechnician,
     deleteTechnician,
     getTechnicianOrders,
+    getTechnicianOrderById,
     getTechnicianTeamSummary,
     listNotifications,
     registerFcmDeviceToken,
@@ -5527,6 +5528,7 @@ function doesTechnicianCoverCity(coverageValues = [], cityValue = "") {
 const {
   listServiceOrders,
   getTechnicianOrders,
+  getTechnicianOrderById,
   cancelServiceOrder,
   updateServiceOrderStatus,
   updateServiceOrderStatusBatch,

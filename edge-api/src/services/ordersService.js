@@ -544,6 +544,54 @@ export function createServiceOrdersService(deps = {}) {
     );
   }
 
+  async function getTechnicianOrderById(request, orderId, env) {
+    const numericOrderId = Number(String(orderId || "").trim());
+    if (!Number.isSafeInteger(numericOrderId) || numericOrderId <= 0) {
+      return json({ message: "Invalid order identifier" }, 400, request, env);
+    }
+
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) {
+      return json({ message: "Field access required" }, 403, request, env);
+    }
+
+    const db = getDatabase(env);
+    if (typeof db.operations?.getTechnicianRowForUser !== "function") {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+    const technician = await db.operations.getTechnicianRowForUser(user.sub || user.id);
+    if (!technician) {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+
+    const teamRows = isTechnicianTeamManager(technician) && typeof db.operations.listTeamTechnicianRows === "function"
+      ? (await db.operations.listTeamTechnicianRows(technician.id)).results || []
+      : [];
+    const scopedTechnicians = isTechnicianTeamManager(technician) ? [technician, ...teamRows] : [technician];
+    const scopedIds = new Set(scopedTechnicians.map((item) => Number(item.id)).filter(Boolean));
+    const row = await serviceOrderStore(env).getById(numericOrderId);
+    if (!row) {
+      return json({ message: "Order not found" }, 404, request, env);
+    }
+
+    const directlyOwned = scopedIds.has(Number(row.technician_id));
+    const importedOwned = !row.technician_id
+      && isImportedTechnicianException(row)
+      && doesImportedOrderBelongToTechnicians(row, buildTechnicianImportMatchList(scopedTechnicians));
+    if (!directlyOwned && !importedOwned) {
+      return json({ message: "Order access denied" }, 403, request, env);
+    }
+
+    const areaClusters = await readInternalAreaClusters(env);
+    const photosByOrderId = await readServiceOrderPhotosByOrderIds(env, [row.id]);
+    const order = mapServiceOrderRow(
+      row,
+      areaClusters,
+      photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || []
+    );
+    return json({ order }, 200, request, env);
+  }
+
   async function updateServiceOrderExtras(request, id, env) {
     const user = await requireRoles(request, env, ["admin", "technician"]);
     if (!user) {
@@ -633,6 +681,21 @@ export function createServiceOrdersService(deps = {}) {
       (importedTechId && importedTechId === technician.excelCode) ||
       (importedTechId && importedTechId === technician.techId) ||
       (importedTechCode && importedTechCode === technician.techCode)
+    );
+  }
+
+  function isImportedTechnicianException(row = {}) {
+    const status = String(row.status || "").trim().toLowerCase();
+    const returnPhase = String(row.return_phase || "").trim().toLowerCase();
+    const zamilStatus = String(row.zamil_status || "").trim();
+    const notes = String(row.notes || "").toLowerCase();
+    return (
+      ["canceled", "return_request"].includes(status)
+      || ["open", "resolved", "canceled"].includes(returnPhase)
+      || isZamilOpenReturnStatus(zamilStatus)
+      || isZamilClosedReturnStatus(zamilStatus)
+      || notes.includes("excel status: return request")
+      || notes.includes("excel status: partially completed")
     );
   }
 
@@ -4133,6 +4196,7 @@ export function createServiceOrdersService(deps = {}) {
   return {
     listServiceOrders,
     getTechnicianOrders,
+    getTechnicianOrderById,
     cancelServiceOrder,
     updateServiceOrderStatus,
     updateServiceOrderStatusBatch,

@@ -9,6 +9,22 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("reads technician detail through one exact service-order ID request", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input)); requests.push(url);
+      return new Response(JSON.stringify([{ id: 71, technician_id: 12 }]), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const row = await adapter.serviceOrders.getById(71);
+    assert.equal(row.id, 71);
+    assert.equal(requests.filter((url) => url.pathname === "/rest/v1/service_orders").length, 1);
+    assert.equal(requests[0].pathname, "/rest/v1/service_orders");
+    assert.equal(requests[0].searchParams.get("id"), "eq.71");
+    assert.equal(requests[1].pathname, "/rest/v1/technicians");
+    assert.equal(requests[1].searchParams.get("id"), "eq.12");
+  });
+
   it("reads archived references and restores one order through the atomic RPC", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

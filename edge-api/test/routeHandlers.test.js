@@ -10,6 +10,15 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards scoped technician order detail reads", async () => {
+    const request = new Request("https://api.example.test/api/technician/orders/42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianOrderById: async (...args) => (assert.deepEqual(args, [request, "42", env]), "technician-order-response"),
+    });
+    assert.equal(await handlers.technicianOrderGet({ request, id: "42", env }), "technician-order-response");
+  });
+
   it("forwards the technician manager team summary route", async () => {
     const request = new Request("https://api.example.test/api/technician/team-summary");
     const env = { name: "env" };

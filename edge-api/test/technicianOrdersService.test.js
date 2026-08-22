@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
 
-function createHarness({ technician, team = [], orderRows = [], exceptionRows = [] }) {
+function createHarness({ technician, team = [], orderRows = [], exceptionRows = [], detailRow = null, authenticatedUser = { id: 42, sub: 42, role: "technician" } }) {
   const calls = [];
   const operations = {
     getTechnicianRowForUser: async () => technician,
@@ -13,8 +13,13 @@ function createHarness({ technician, team = [], orderRows = [], exceptionRows = 
   };
   const service = createServiceOrdersService({
     json: (data, status) => ({ data, status }),
-    requireRoles: async () => ({ id: 42, sub: 42, role: "technician" }),
-    getDatabase: () => ({ provider: "supabase", operations, serviceOrderPhotos: { listByOrderIds: async () => ({ results: [] }) } }),
+    requireRoles: async () => authenticatedUser,
+    getDatabase: () => ({
+      provider: "supabase",
+      operations,
+      serviceOrders: { getById: async (id) => (calls.push(["detail", id]), detailRow) },
+      serviceOrderPhotos: { listByOrderIds: async () => ({ results: [] }) },
+    }),
     readInternalAreaClusters: async () => [], readServiceTimeStandards: async () => [],
     mapTechnician: (row) => row, mapOrderStatusLabel: (value) => value,
     readImportedTechnicianAssignment: ({ notes = "" } = {}) => ({
@@ -113,5 +118,62 @@ describe("bounded technician order service", () => {
     assert.deepEqual(response.data.pagination, { page: 1, pageSize: 50, hasMore: false });
     assert.deepEqual(response.data.completedPagination, { page: 1, pageSize: 50, hasMore: false });
     assert.equal(calls.some(([type]) => ["orders", "exceptions"].includes(type)), false);
+  });
+});
+
+describe("scoped technician order detail", () => {
+  it("allows a technician to read one exactly assigned order", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 12, user_id: 42, team_role: "member", manager_technician_id: 10 },
+      detailRow: { id: 91, technician_id: 12, status: "scheduled" },
+    });
+    const response = await service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/91"), "91", {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.order.id, "ORD-91");
+    assert.deepEqual(calls.filter(([type]) => type === "detail"), [["detail", 91]]);
+    assert.equal(calls.some(([type]) => type === "orders"), false);
+  });
+
+  it("allows a top-level manager to read a direct team order but denies cross-team ownership", async () => {
+    const allowed = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null },
+      team: [{ id: 11, manager_technician_id: 10 }],
+      detailRow: { id: 92, technician_id: 11, status: "scheduled" },
+    });
+    assert.equal((await allowed.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/92"), "92", {})).status, 200);
+
+    const denied = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null },
+      team: [{ id: 11, manager_technician_id: 10 }],
+      detailRow: { id: 93, technician_id: 99, status: "scheduled" },
+    });
+    assert.equal((await denied.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/93"), "93", {})).status, 403);
+  });
+
+  it("authorizes only matching imported return exceptions in the authenticated scope", async () => {
+    const matching = createHarness({
+      technician: { id: 12, user_id: 42, excel_technician_code: "T-12" },
+      detailRow: { id: 94, technician_id: null, status: "return_request", notes: "Tech ID: T-12" },
+    });
+    assert.equal((await matching.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/94"), "94", {})).status, 200);
+
+    const nonException = createHarness({
+      technician: { id: 12, user_id: 42, excel_technician_code: "T-12" },
+      detailRow: { id: 95, technician_id: null, status: "scheduled", notes: "Tech ID: T-12" },
+    });
+    assert.equal((await nonException.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/95"), "95", {})).status, 403);
+  });
+
+  it("returns 400 before reads, 404 for an absent exact ID, and 403 without auth", async () => {
+    const malformed = createHarness({ technician: { id: 12 } });
+    assert.equal((await malformed.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/nope"), "nope", {})).status, 400);
+    assert.equal(malformed.calls.length, 0);
+
+    const absent = createHarness({ technician: { id: 12, user_id: 42 }, detailRow: null });
+    assert.equal((await absent.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/999"), "999", {})).status, 404);
+
+    const unauthenticated = createHarness({ technician: { id: 12 }, authenticatedUser: null });
+    assert.equal((await unauthenticated.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/1"), "1", {})).status, 403);
+    assert.equal(unauthenticated.calls.length, 0);
   });
 });
