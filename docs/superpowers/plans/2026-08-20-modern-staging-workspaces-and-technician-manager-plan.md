@@ -138,13 +138,16 @@ Expected: the remaining worktree is clean except for this implementation plan if
 - Modify: `edge-api/src/routeHandlers.js`
 - Modify: `edge-api/src/services/applicationService.js`
 - Modify: `edge-api/src/services/ordersService.js`
+- Modify: `edge-api/src/db/supabaseAdapter.js`
 - Test: `edge-api/test/operationsReadContract.test.js`
 - Test: `edge-api/test/operationsReadService.test.js`
+- Test: `edge-api/test/operationsOrderList.test.js`
 - Test: `edge-api/test/routeMatcher.test.js`
 - Test: `edge-api/test/routeHandlers.test.js`
+- Test: `edge-api/test/supabaseAdapter.test.js`
 
 **Interfaces:**
-- Consumes: `db.operations.getDashboardAnalytics(query)`, `readTechnicians(env)`, `readInternalAreaClusters(env)`, and `readServiceOrderById(env, id)` already present in the project branch.
+- Consumes: the existing analytics migration `20260809040920_operations_dashboard_analytics.sql`, `readTechnicians(env)`, `readInternalAreaClusters(env)`, and `readServiceOrderById(env, id)`. Task 2 must add the missing `db.operations.getDashboardAnalytics(query)` adapter method rather than assuming it already exists.
 - Produces: `readOperationsListQuery(url)`, `getOperationsAnalytics(request, url, env)`, `getOperationsReferenceData(request, env)`, and `getOperationsOrderById(request, id, env)`.
 
 - [ ] **Step 1: Write failing contract and authorization tests**
@@ -179,6 +182,8 @@ Add route expectations for:
 ['GET', '/api/operations/orders/ORD-42', 'operationsOrderGet', { id: 'ORD-42' }]
 ```
 
+Add adapter/list assertions that the default page is 50, requested 500 is capped to 100, an unfiltered request remains a limited PostgREST request, cursor and effective task-date pagination reach persistence, `technicianId=unassigned`, `slaRisk`, prefix search, and city aliases are applied before pagination, and the response remains flat with top-level `orders`, `pageSize`, `hasMore`, and `nextCursor`.
+
 - [ ] **Step 2: Run focused tests and confirm they fail**
 
 Run:
@@ -186,8 +191,10 @@ Run:
 ```bash
 node --test edge-api/test/operationsReadContract.test.js \
   edge-api/test/operationsReadService.test.js \
+  edge-api/test/operationsOrderList.test.js \
   edge-api/test/routeMatcher.test.js \
-  edge-api/test/routeHandlers.test.js
+  edge-api/test/routeHandlers.test.js \
+  edge-api/test/supabaseAdapter.test.js
 ```
 
 Expected: FAIL because the focused contract, service, and routes do not exist.
@@ -211,10 +218,10 @@ Wire only additive route handlers:
 ```js
 { id: 'operationsAnalytics', method: 'GET', path: '/api/operations/analytics' }
 { id: 'operationsReferenceData', method: 'GET', path: '/api/operations/reference-data' }
-{ id: 'operationsOrderGet', method: 'GET', pattern: /^\/api\/operations\/orders\/([^/]+)$/ }
+{ id: 'operationsOrderGet', method: 'GET', pattern: /^\/api\/operations\/orders\/((?:ORD-)?[1-9]\d{0,15})$/i }
 ```
 
-Place the generic order-detail pattern after every exact `/api/operations/orders/*` route so it cannot capture `assignment-review`, `import-jobs`, or another named endpoint. Keep all project, auth-session, import, and technician-project routes already present in Staging.
+Place the numeric order-detail pattern after every exact `/api/operations/orders/*` route. Add negative route tests proving `import-jobs`, `status-updates`, `assignment-review`, messages, and WhatsApp routes are never captured. Keep all project, auth-session, import, and technician-project routes already present in Staging.
 
 - [ ] **Step 4: Use the bounded list parser in the existing operations order list**
 
@@ -225,20 +232,26 @@ const query = readOperationsListQuery(new URL(request.url));
 const page = await db.operations.listServiceOrderRowsForApi({
   filters: query.filters,
   sort: query.sort,
+  cursor: query.cursor,
   pagination: query.pagination,
   includeTotal: query.includeTotal,
+  useEffectiveTaskDatePagination: query.sort.by === 'scheduledDate',
   user,
 });
 ```
 
-Return `{ orders, pagination: { page, pageSize, hasMore, nextCursor } }`; do not include raw analytics rows.
+Use this path only when `url.pathname === '/api/operations/orders'`; preserve `/api/orders` as the tested legacy contract. Return the established flat contract `{ orders, items, page, pageSize, total, totalPages, hasMore, nextCursor, totalExact, filters, sort, currentUser }`; do not nest pagination because the modern hook reads `data.orders` and `data.nextCursor`.
+
+Add the selective adapter pieces required by that contract: bounded unfiltered PostgREST reads, cursor predicates with stable tie-breaking, effective task-date pagination, unassigned/SLA/city-alias/prefix-search filters, and the analytics RPC adapter. Do not copy the Production adapter wholesale or remove project/auth methods.
 
 - [ ] **Step 5: Run focused and full Worker verification**
 
 Run:
 
 ```bash
-node --test edge-api/test/operationsReadContract.test.js edge-api/test/operationsReadService.test.js edge-api/test/routeMatcher.test.js edge-api/test/routeHandlers.test.js
+node --test edge-api/test/operationsReadContract.test.js edge-api/test/operationsReadService.test.js \
+  edge-api/test/operationsOrderList.test.js edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js edge-api/test/supabaseAdapter.test.js
 npm --prefix edge-api test
 npm --prefix edge-api run lint
 ```
@@ -250,9 +263,10 @@ Expected: all tests and lint pass.
 ```bash
 git add edge-api/src/services/operationsReadContract.js edge-api/src/services/operationsReadService.js \
   edge-api/src/routeMatcher.js edge-api/src/routeHandlers.js \
-  edge-api/src/services/applicationService.js edge-api/src/services/ordersService.js \
+  edge-api/src/services/applicationService.js edge-api/src/services/ordersService.js edge-api/src/db/supabaseAdapter.js \
   edge-api/test/operationsReadContract.test.js edge-api/test/operationsReadService.test.js \
-  edge-api/test/routeMatcher.test.js edge-api/test/routeHandlers.test.js
+  edge-api/test/operationsOrderList.test.js edge-api/test/routeMatcher.test.js \
+  edge-api/test/routeHandlers.test.js edge-api/test/supabaseAdapter.test.js
 git commit -m "feat: add bounded operations read contracts"
 ```
 
