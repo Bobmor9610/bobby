@@ -21,6 +21,51 @@ test('uses an isolated project code for school import E2E', () => {
   assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
 });
 
+test('uses an exact isolated operations order fixture for submitted-search E2E', () => {
+  assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE, /^E2E-OPS-SEARCH-/);
+  assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_PHONE, /^05\d{8}$/);
+  assert.deepEqual(stagingSeed.stagingOperationsOrderSummary(), {
+    requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,
+    phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
+  });
+});
+
+test('operations search fixture replaces only its exact Staging reference', async () => {
+  const calls = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'service_orders');
+      return {
+        delete() { calls.push(['delete']); return this; },
+        eq(column, value) { calls.push(['eq', column, value]); return Promise.resolve({ error: null }); },
+        insert(row) { calls.push(['insert', row]); return this; },
+        select(columns) { calls.push(['select', columns]); return this; },
+        single() { return Promise.resolve({ data: { id: 77 }, error: null }); },
+      };
+    },
+  };
+
+  const result = await stagingSeed.seedStagingOperationsOrder(client, 10);
+  assert.equal(result.orderId, 77);
+  assert.deepEqual(calls[1], ['eq', 'request_number', stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE]);
+  assert.equal(calls[2][1].request_number, stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE);
+  assert.equal(calls[2][1].phone, stagingSeed.STAGING_OPERATIONS_ORDER_PHONE);
+  assert.equal(calls[2][1].created_by_user_id, 10);
+});
+
+test('operations search fixture rejects a Production client before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.seedStagingOperationsOrder({
+      supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+      from() { fromCalls += 1; },
+    }, 10),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
 test('guards command-center fixtures with exact Staging identifiers', () => {
   assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
   assert.match(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE, /^E2E-COMMAND-CENTER-/);
@@ -248,5 +293,9 @@ test('dry run does not require or expose a service key', async () => {
     areaCodes: ['E2E-CMD-RYD', 'E2E-CMD-JED'],
     windowUnitCount: 21,
     splitUnitCount: 12,
+  });
+  assert.deepEqual(result.operationsOrder, {
+    requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,
+    phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
   });
 });

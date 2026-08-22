@@ -53,6 +53,13 @@ manager-only project and team tabs to be tested independently. The seed can
 still recreate login identities on an older schema, but the database migration
 readiness gate must repair missing team-management columns.
 
+The seed also replaces one exact `E2E-OPS-SEARCH-*` service order with a
+deterministic phone number. Cleanup is restricted to that complete request
+reference and rejects any non-Staging Supabase origin before its first query.
+The operations-manager browser test submits that provisioned phone, requires
+successful analytics, list, and search responses, fails on zero matches, and
+verifies the matching row is rendered without being opened automatically.
+
 For repeatable local operation, the server-only key may be placed in
 `.env.e2e.seed`, which is ignored by Git and must be set to mode `600`. Never put
 that key in a `REACT_APP_*` variable, Playwright browser storage, screenshots,
@@ -111,15 +118,20 @@ the Staging kill switch. It is manually dispatched, serialized with
    KV, Queue, R2, Worker secrets, and service bindings.
 2. Link only Supabase project `dfxmvsydcjabmlkzmsru`, preview migrations, apply
    them, prove parity, and run database advisors.
-3. Recreate the isolated E2E identities.
-4. Deploy the Edge API with its committed `APP_ENABLED=false`, then build and
+3. Recreate the isolated E2E identities and exact operations-search fixture.
+4. Capture the currently active API and frontend version IDs, requiring exactly
+   one version at 100% traffic for each Worker. Status JSON stays in the runner
+   temporary directory and is never appended to release evidence.
+5. Deploy the Edge API with its committed `APP_ENABLED=false`, then build and
    deploy the Staging frontend with Staging Supabase values. Every Wrangler
    command runs from the exact Worker directory with `--config wrangler.toml`.
-5. Require five consecutive locked checks and run locked smoke tests.
-6. Open only the Staging Worker, require five consecutive healthy checks, and
+6. Require five consecutive locked checks and run locked smoke tests.
+7. Open only the Staging Worker, require five consecutive healthy checks, and
    run Playwright with one worker.
-7. Under `always()`, redeploy `APP_ENABLED=false`, prove five consecutive `503`
-   responses, and upload sanitized evidence.
+8. If API deploy, frontend deploy, smoke, or authenticated E2E fails, roll both
+   Workers back to the exact captured IDs. Under `always()`, redeploy the API's
+   committed `APP_ENABLED=false`, prove five consecutive direct and proxied
+   `503` responses, and upload sanitized evidence.
 
 The protected GitHub `staging` Environment must provide these secrets:
 

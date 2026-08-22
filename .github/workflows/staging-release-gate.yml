@@ -141,6 +141,23 @@ jobs:
       - name: Recreate isolated E2E identities
         run: npm run seed:e2e:staging
 
+      - name: Capture exact active Staging rollback versions
+        id: rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-before.json"
+          FRONTEND_STATUS_FILE="$RUNNER_TEMP/staging-frontend-deployment-before.json"
+          (cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$API_STATUS_FILE"
+          (cd frontend && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$FRONTEND_STATUS_FILE"
+          api_version="$(node scripts/cloudflare-deployment-state.mjs "$API_STATUS_FILE" tarkeeb-pro-edge-api-staging)"
+          frontend_version="$(node scripts/cloudflare-deployment-state.mjs "$FRONTEND_STATUS_FILE" tarkeeb-pro-frontend-staging)"
+          {
+            echo "api_version=$api_version"
+            echo "frontend_version=$frontend_version"
+          } >> "$GITHUB_OUTPUT"
+          echo "rollback_versions_captured=true" >> staging-release-gate.log
+
       - name: Synchronize Supabase credentials to Staging Worker
         working-directory: edge-api
         run: |
@@ -148,10 +165,12 @@ jobs:
           printf '%s' "$SUPABASE_STAGING_SECRET_KEY" | npx wrangler secret put SUPABASE_SECRET_KEY --env staging --config wrangler.toml
 
       - name: Deploy Edge API locked
+        id: api_deploy
         working-directory: edge-api
         run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
 
       - name: Build and deploy Staging frontend
+        id: frontend_deploy
         working-directory: frontend
         env:
           # Keep browser API traffic same-origin so the Frontend Worker routes it
@@ -172,6 +191,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run locked smoke tests
+        id: locked_smoke
         env:
           E2E_APP_ENABLED: "false"
         run: npm run test:e2e -- --workers=1 --grep "Staging safety and smoke"
@@ -184,9 +204,27 @@ jobs:
         run: npm run staging:wait:enabled | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
+        id: authenticated_e2e
         env:
           E2E_APP_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
+
+      - name: Roll back both Staging Workers after candidate failure
+        if: ${{ failure() && steps.rollback.outputs.api_version != '' && steps.rollback.outputs.frontend_version != '' }}
+        shell: bash
+        env:
+          API_ROLLBACK_VERSION: ${{ steps.rollback.outputs.api_version }}
+          FRONTEND_ROLLBACK_VERSION: ${{ steps.rollback.outputs.frontend_version }}
+        run: |
+          set +e
+          (cd frontend && npx wrangler rollback "$FRONTEND_ROLLBACK_VERSION" --env staging --config wrangler.toml --yes --message "Restore pre-release Staging frontend after candidate failure")
+          frontend_rollback=$?
+          (cd edge-api && npx wrangler rollback "$API_ROLLBACK_VERSION" --env staging --config wrangler.toml --yes --message "Restore pre-release Staging API after candidate failure")
+          api_rollback=$?
+          set -e
+          echo "candidate_rollback_attempted=true" >> staging-release-gate.log
+          test "$frontend_rollback" -eq 0
+          test "$api_rollback" -eq 0
 
       - name: Always restore APP_ENABLED=false
         if: ${{ always() }}

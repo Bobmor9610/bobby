@@ -1,6 +1,9 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
-import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+import {
+  STAGING_OPERATIONS_ORDER_PHONE,
+  buildStagingAuthPassword,
+} from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -59,7 +62,22 @@ test.describe('Modern bounded Staging workspaces', () => {
   test('operations manager loads focused endpoints and submits search explicitly', async ({ page }) => {
     const requests = [];
     page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    const analyticsResponsePromise = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/operations/analytics');
+    const ordersResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/operations/orders' && !url.searchParams.has('search');
+    });
     await signIn(page, 'operationsManager');
+
+    const [analyticsResponse, ordersResponse] = await Promise.all([
+      analyticsResponsePromise,
+      ordersResponsePromise,
+    ]);
+    expect(analyticsResponse.ok(), `analytics returned ${analyticsResponse.status()}`).toBe(true);
+    expect(ordersResponse.ok(), `operations orders returned ${ordersResponse.status()}`).toBe(true);
+    const initialOrders = await ordersResponse.json();
+    expect(Array.isArray(initialOrders.orders)).toBe(true);
 
     await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/analytics'))).toBe(true);
     await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/orders?'))).toBe(true);
@@ -67,15 +85,27 @@ test.describe('Modern bounded Staging workspaces', () => {
     await expect(page.locator('a[href="/operations-manager/weekly"]')).toHaveCount(0);
 
     const search = page.locator('.ops-global-search-panel input[type="search"]');
-    const beforeSearchRequests = requests.filter((path) => path.includes('/api/operations/orders?') && path.includes('search=0500000001')).length;
-    await search.fill('0500000001');
+    const encodedPhone = encodeURIComponent(STAGING_OPERATIONS_ORDER_PHONE);
+    const beforeSearchRequests = requests.filter((path) => path.includes('/api/operations/orders?') && path.includes(`search=${encodedPhone}`)).length;
+    await search.fill(STAGING_OPERATIONS_ORDER_PHONE);
     await page.waitForTimeout(300);
-    expect(requests.filter((path) => path.includes('/api/operations/orders?') && path.includes('search=0500000001')).length).toBe(beforeSearchRequests);
+    expect(requests.filter((path) => path.includes('/api/operations/orders?') && path.includes(`search=${encodedPhone}`)).length).toBe(beforeSearchRequests);
     await expect(page).toHaveURL(/\/operations-manager\/?$/);
 
-    const submitted = page.waitForRequest((request) => apiPath(request).includes('/api/operations/orders?') && request.url().includes('search=0500000001'));
+    const submitted = page.waitForResponse((response) => apiPath(response.request()).includes('/api/operations/orders?')
+      && response.url().includes(`search=${encodedPhone}`));
     await page.locator('.ops-global-search-form').getByRole('button', { name: /بحث|Search/i }).click();
-    await submitted;
+    const searchResponse = await submitted;
+    expect(searchResponse.ok(), `operations search returned ${searchResponse.status()}`).toBe(true);
+    const searchPayload = await searchResponse.json();
+    const matchedOrders = Array.isArray(searchPayload.orders) ? searchPayload.orders : [];
+    expect(matchedOrders.length, 'Provisioned operations search fixture returned zero results.').toBeGreaterThan(0);
+    expect(matchedOrders.some((order) => String(order.phone || '') === STAGING_OPERATIONS_ORDER_PHONE)).toBe(true);
+    const matchedRow = page.locator('.ops-global-search-list > button', {
+      hasText: STAGING_OPERATIONS_ORDER_PHONE,
+    });
+    await expect(matchedRow).toHaveCount(1);
+    await expect(matchedRow).toContainText(STAGING_OPERATIONS_ORDER_PHONE);
     await expect(page).toHaveURL(/\/operations-manager\/?$/);
   });
 

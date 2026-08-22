@@ -56,3 +56,35 @@ test('authenticated release step runs the complete Playwright suite', () => {
     /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
   );
 });
+
+test('captures one 100-percent version for both Staging Workers before candidate deploys', () => {
+  const capture = workflow.indexOf('name: Capture exact active Staging rollback versions');
+  const apiDeploy = workflow.indexOf('name: Deploy Edge API locked');
+  const frontendDeploy = workflow.indexOf('name: Build and deploy Staging frontend');
+  assert.ok(capture > 0 && capture < apiDeploy && capture < frontendDeploy);
+  assert.match(workflow, /\(cd edge-api && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
+  assert.match(workflow, /\(cd frontend && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
+  assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-edge-api-staging/);
+  assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-frontend-staging/);
+});
+
+test('every candidate failure path rolls both Workers back to the captured IDs before relock', () => {
+  const rollback = workflow.indexOf('name: Roll back both Staging Workers after candidate failure');
+  const relock = workflow.indexOf('name: Always restore APP_ENABLED=false');
+  assert.ok(rollback > 0 && rollback < relock);
+  for (const stepId of ['api_deploy', 'frontend_deploy', 'locked_smoke', 'authenticated_e2e']) {
+    const candidateStep = workflow.indexOf(`id: ${stepId}`);
+    assert.ok(candidateStep > 0 && candidateStep < rollback, `${stepId} must precede rollback`);
+  }
+  assert.match(workflow, /name: Roll back both Staging Workers after candidate failure\n\s+if: \$\{\{ failure\(\)[^\n]*\}\}/);
+  assert.match(workflow, /wrangler rollback "\$FRONTEND_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
+  assert.match(workflow, /wrangler rollback "\$API_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
+  assert.match(workflow, /FRONTEND_ROLLBACK_VERSION: \$\{\{ steps\.rollback\.outputs\.frontend_version \}\}/);
+  assert.match(workflow, /API_ROLLBACK_VERSION: \$\{\{ steps\.rollback\.outputs\.api_version \}\}/);
+});
+
+test('deployment status JSON and captured IDs are never printed to the release log', () => {
+  assert.doesNotMatch(workflow, /deployments status[^\n]*\|\s*tee/);
+  assert.doesNotMatch(workflow, /(?:cat|tee)[^\n]*(?:deployment-before|rollback_version)/);
+  assert.match(workflow, /deployments status[^\n]*--json[^\n]*> "\$[A-Z_]+"/);
+});

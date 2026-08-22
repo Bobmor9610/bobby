@@ -18,6 +18,8 @@ export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com'
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
 export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.kumeelalnahab.com';
 export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
+export const STAGING_OPERATIONS_ORDER_REFERENCE = 'E2E-OPS-SEARCH-STAGING';
+export const STAGING_OPERATIONS_ORDER_PHONE = '0500000098';
 
 const stagingSchoolImportProject = Object.freeze({
   project: {
@@ -282,6 +284,50 @@ export function createStagingServiceClient(env = process.env) {
 
 function failOn(error, operation) {
   if (error) throw new Error(`${operation}: ${error.message}`);
+}
+
+export function stagingOperationsOrderSummary() {
+  return {
+    requestNumber: STAGING_OPERATIONS_ORDER_REFERENCE,
+    phone: STAGING_OPERATIONS_ORDER_PHONE,
+  };
+}
+
+export async function seedStagingOperationsOrder(client, createdByUserId) {
+  assertStagingTarget(client?.supabaseUrl);
+  const actorId = Number(createdByUserId);
+  if (!Number.isInteger(actorId) || actorId <= 0) {
+    throw new Error('Operations search fixture requires a valid Staging admin user id.');
+  }
+  const { error: cleanupError } = await client
+    .from('service_orders')
+    .delete()
+    .eq('request_number', STAGING_OPERATIONS_ORDER_REFERENCE);
+  failOn(cleanupError, 'replace exact operations search E2E fixture');
+
+  const { data, error } = await client
+    .from('service_orders')
+    .insert({
+      customer_name: '[E2E] Operations Search Customer',
+      request_number: STAGING_OPERATIONS_ORDER_REFERENCE,
+      phone: STAGING_OPERATIONS_ORDER_PHONE,
+      address: 'Isolated Staging E2E fixture',
+      address_text: 'Isolated Staging E2E fixture',
+      ac_type: 'split',
+      service_category: 'split_installation',
+      status: 'pending',
+      source: 'e2e_staging',
+      notes: 'Managed only by scripts/seed-staging-e2e.mjs',
+      created_by_user_id: actorId,
+    })
+    .select('id')
+    .single();
+  failOn(error, 'create exact operations search E2E fixture');
+  const orderId = Number(data?.id);
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    throw new Error('Operations search fixture did not return a valid order id.');
+  }
+  return { orderId, ...stagingOperationsOrderSummary() };
 }
 
 async function findAuthIdentity(client, account) {
@@ -746,6 +792,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
       accounts: accounts.map(({ key, role }) => ({ key, role })),
       project: stagingSchoolImportProjectSummary(),
       commandCenterProject: stagingCommandCenterProjectSummary(),
+      operationsOrder: stagingOperationsOrderSummary(),
     };
   }
 
@@ -771,6 +818,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
     .eq('user_id', Number(technicianAccount?.id || 0));
   failOn(memberLinkError, 'link E2E technician member to technician manager');
   const adminAccount = seeded.find((account) => account.key === 'admin');
+  const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   return {
@@ -780,6 +828,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
     accounts: seeded,
     project,
     commandCenterProject,
+    operationsOrder,
   };
 }
 
