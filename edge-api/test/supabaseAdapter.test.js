@@ -1120,6 +1120,7 @@ describe("Supabase adapter", () => {
 
       if (url.pathname.endsWith("/service_orders")) {
         assert.equal(url.searchParams.get("technician_id"), "in.(9,10)");
+        assert.match(url.searchParams.get("select") || "", /(?:^|,)phone(?:,|$)/);
         assert.equal(url.searchParams.get("status"), "in.(completed)");
         assert.equal(url.searchParams.get("limit"), "501");
         assert.equal(url.searchParams.get("offset"), "0");
@@ -1130,6 +1131,7 @@ describe("Supabase adapter", () => {
               id: 11,
               request_number: "SO-11",
               customer_name: "Customer",
+              phone: "0500000098",
               status: "completed",
               city: "Riyadh",
               technician_id: 9,
@@ -1166,6 +1168,7 @@ describe("Supabase adapter", () => {
     assert.equal(page.total, null);
     assert.equal(page.hasMore, false);
     assert.equal(page.results[0].id, 11);
+    assert.equal(page.results[0].phone, "0500000098");
   });
 
   it("calls the bounded operations analytics RPC with normalized arguments", async () => {

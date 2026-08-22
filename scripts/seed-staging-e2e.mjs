@@ -293,11 +293,15 @@ export function stagingOperationsOrderSummary() {
   };
 }
 
-export async function seedStagingOperationsOrder(client, createdByUserId) {
+export async function seedStagingOperationsOrder(client, createdByUserId, technicianManagerId) {
   assertStagingTarget(client?.supabaseUrl);
   const actorId = Number(createdByUserId);
   if (!Number.isInteger(actorId) || actorId <= 0) {
     throw new Error('Operations search fixture requires a valid Staging admin user id.');
+  }
+  const scopedTechnicianId = Number(technicianManagerId);
+  if (!Number.isInteger(scopedTechnicianId) || scopedTechnicianId <= 0) {
+    throw new Error('Operations search fixture requires a valid Staging technician manager id.');
   }
   const { error: cleanupError } = await client
     .from('service_orders')
@@ -319,6 +323,7 @@ export async function seedStagingOperationsOrder(client, createdByUserId) {
       source: 'e2e_staging',
       notes: 'Managed only by scripts/seed-staging-e2e.mjs',
       created_by_user_id: actorId,
+      technician_id: scopedTechnicianId,
     })
     .select('id')
     .single();
@@ -809,16 +814,20 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
     .eq('user_id', Number(managerAccount?.id || 0))
     .single();
   failOn(managerProfileError, 'read E2E technician manager profile');
+  const managerProfileId = Number(managerProfile?.id || 0);
+  if (!Number.isInteger(managerProfileId) || managerProfileId <= 0) {
+    throw new Error('E2E technician manager profile did not return a valid id.');
+  }
   const { error: memberLinkError } = await client
     .from('technicians')
     .update({
-      manager_technician_id: Number(managerProfile?.id || 0),
+      manager_technician_id: managerProfileId,
       team_role: 'member',
     })
     .eq('user_id', Number(technicianAccount?.id || 0));
   failOn(memberLinkError, 'link E2E technician member to technician manager');
   const adminAccount = seeded.find((account) => account.key === 'admin');
-  const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id);
+  const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   return {

@@ -126,9 +126,10 @@ test.describe('Modern bounded Staging workspaces', () => {
     const response = await page.request.get('/api/technician/orders?page=1&pageSize=50');
     expect(response.status()).toBe(200);
     const payload = await response.json();
-    const searchable = (Array.isArray(payload.orders) ? payload.orders : []).find((order) => String(order.phone || '').trim());
-    expect(searchable, 'The Staging technician-manager fixture must include one scoped order with a phone.').toBeTruthy();
-    const testOrderPhone = String(searchable.phone).trim();
+    expect(Array.isArray(payload.orders)).toBe(true);
+    expect(payload.orders.some((order) => String(order.phone || '') === STAGING_OPERATIONS_ORDER_PHONE),
+      'The technician-manager adapter must return the scoped fixture phone.').toBe(true);
+    const testOrderPhone = STAGING_OPERATIONS_ORDER_PHONE;
     const initialCount = await page.locator('.technician-order-row').count();
     const searchInput = page.locator('.technician-order-filters input[type="search"]');
     const beforeSubmitted = requests.filter((path) => path.includes(`search=${encodeURIComponent(testOrderPhone)}`)).length;
@@ -138,11 +139,17 @@ test.describe('Modern bounded Staging workspaces', () => {
     await expect(page.locator('.technician-order-row')).toHaveCount(initialCount);
     await expect(page).toHaveURL(/\/technician\/?$/);
 
-    const searchedRequest = page.waitForRequest((request) => apiPath(request).includes('/api/technician/orders')
-      && request.url().includes(`search=${encodeURIComponent(testOrderPhone)}`));
+    const searchedResponse = page.waitForResponse((result) => apiPath(result.request()).includes('/api/technician/orders')
+      && result.url().includes(`search=${encodeURIComponent(testOrderPhone)}`));
     await page.locator('.technician-order-filters').getByRole('button', { name: /ابحث|Search/i }).click();
-    await searchedRequest;
-    await expect(page.locator('.technician-order-row').first()).toContainText(testOrderPhone);
+    const managerSearchResponse = await searchedResponse;
+    expect(managerSearchResponse.ok(), `technician manager search returned ${managerSearchResponse.status()}`).toBe(true);
+    const managerSearchPayload = await managerSearchResponse.json();
+    const managerMatches = Array.isArray(managerSearchPayload.orders) ? managerSearchPayload.orders : [];
+    expect(managerMatches.some((order) => String(order.phone || '') === testOrderPhone)).toBe(true);
+    const managerMatchedRow = page.locator('.technician-order-row', { hasText: testOrderPhone });
+    await expect(managerMatchedRow).toHaveCount(1);
+    await expect(managerMatchedRow).toContainText(testOrderPhone);
     await expect(page).toHaveURL(/\/technician\/?$/);
 
     const projectsRequest = page.waitForRequest((request) => apiPath(request).startsWith('/api/technician/projects'));

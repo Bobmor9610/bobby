@@ -54,11 +54,14 @@ still recreate login identities on an older schema, but the database migration
 readiness gate must repair missing team-management columns.
 
 The seed also replaces one exact `E2E-OPS-SEARCH-*` service order with a
-deterministic phone number. Cleanup is restricted to that complete request
-reference and rejects any non-Staging Supabase origin before its first query.
+deterministic phone number and assigns it to the seeded technician-manager
+profile. Cleanup is restricted to that complete request reference and rejects
+any non-Staging Supabase origin before its first query.
 The operations-manager browser test submits that provisioned phone, requires
 successful analytics, list, and search responses, fails on zero matches, and
 verifies the matching row is rendered without being opened automatically.
+The technician-manager test uses the same scoped fixture and requires its phone
+in both the bounded API response and the explicitly submitted search result.
 
 For repeatable local operation, the server-only key may be placed in
 `.env.e2e.seed`, which is ignored by Git and must be set to mode `600`. Never put

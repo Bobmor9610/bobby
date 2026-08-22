@@ -46,12 +46,25 @@ test('operations search fixture replaces only its exact Staging reference', asyn
     },
   };
 
-  const result = await stagingSeed.seedStagingOperationsOrder(client, 10);
+  const result = await stagingSeed.seedStagingOperationsOrder(client, 10, 21);
   assert.equal(result.orderId, 77);
   assert.deepEqual(calls[1], ['eq', 'request_number', stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE]);
   assert.equal(calls[2][1].request_number, stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE);
   assert.equal(calls[2][1].phone, stagingSeed.STAGING_OPERATIONS_ORDER_PHONE);
   assert.equal(calls[2][1].created_by_user_id, 10);
+  assert.equal(calls[2][1].technician_id, 21);
+});
+
+test('operations search fixture requires a scoped technician manager before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.seedStagingOperationsOrder({
+      supabaseUrl: STAGING_SUPABASE_URL,
+      from() { fromCalls += 1; },
+    }, 10, 0),
+    /technician manager id/,
+  );
+  assert.equal(fromCalls, 0);
 });
 
 test('operations search fixture rejects a Production client before mutation', async () => {
