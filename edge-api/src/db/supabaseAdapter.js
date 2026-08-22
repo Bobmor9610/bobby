@@ -975,6 +975,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         "or(status.in.(suspended,rescheduled,in_transit,delayed,return,return_request),return_phase.eq.open,zamil_closure_status.in.(requested,otp_submitted),exception_status.not.in.(\"\",none,closed,resolved))"
       );
     }
+    if (filters.workQueue === "returns") {
+      booleanExpressions.push(
+        "or(status.in.(return_request,return,returned),return_phase.eq.open,zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*)"
+      );
+    }
     if (filters.operationalDate && filters.workQueue === "follow-up") {
       const operationalDateExpression = buildSupabaseServiceOrderDateExpression({ dateTo: filters.operationalDate });
       if (operationalDateExpression) booleanExpressions.push(operationalDateExpression);

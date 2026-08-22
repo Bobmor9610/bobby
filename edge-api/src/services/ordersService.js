@@ -21,6 +21,7 @@ function returnDeadlineValue(value, startedAt = "") {
 export function createServiceOrdersService(deps = {}) {
   const {
     json,
+    readActiveUser,
     requireRoles,
     requireAdmin,
     readJson,
@@ -550,9 +551,14 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order identifier" }, 400, request, env);
     }
 
-    const user = await requireRoles(request, env, ["technician"]);
-    if (!user) {
-      return json({ message: "Field access required" }, 403, request, env);
+    let user;
+    if (typeof readActiveUser === "function") {
+      user = await readActiveUser(request, env);
+      if (!user) return json({ message: "Authentication required" }, 401, request, env);
+      if (String(user.role || "") !== "technician") return json({ message: "Field access required" }, 403, request, env);
+    } else {
+      user = await requireRoles(request, env, ["technician"]);
+      if (!user) return json({ message: "Field access required" }, 403, request, env);
     }
 
     const db = getDatabase(env);

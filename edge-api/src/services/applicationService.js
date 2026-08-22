@@ -5548,6 +5548,7 @@ const {
 } =
   createServiceOrdersService({
     json,
+    readActiveUser,
     requireRoles,
     requireAdmin,
     readJson,

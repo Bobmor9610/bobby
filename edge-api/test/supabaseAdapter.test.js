@@ -1399,6 +1399,25 @@ describe("Supabase adapter", () => {
     assert.doesNotMatch(predicates, /scheduled_date\.lte\.2026-08-20/);
   });
 
+  it("pushes the canonical open-return semantics before technician pagination", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input)); requests.push(url);
+      return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: { technicianIds: [12], workQueue: "returns" },
+      sort: { by: "id", direction: "desc" }, pagination: { pageSize: 50, offset: 0 },
+      includeTotal: false, user: { role: "technician", technicianIds: [12] },
+    });
+    const predicates = `${requests[0].searchParams.get("or") || ""} ${requests[0].searchParams.get("and") || ""}`;
+    assert.match(predicates, /status\.in\.\(return_request,return,returned\)/);
+    assert.match(predicates, /return_phase\.eq\.open/);
+    assert.match(predicates, /zamil_status\.ilike\.\*return request\*/);
+    assert.equal(requests[0].searchParams.get("limit"), "51");
+  });
+
   it("treats an explicitly empty technician scope as deny-empty instead of profile fallback", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

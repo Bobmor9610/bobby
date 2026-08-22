@@ -9,6 +9,13 @@ const managerContext = {
 };
 
 describe("technician orders query contract", () => {
+  it("accepts the canonical returns work queue", () => {
+    const query = readTechnicianOrdersQuery(new URL("https://example.test/api/technician/orders?workQueue=returns"), {
+      isRegionalLead: false, managerTechnicianId: 12, scopedTechnicianIds: [12],
+    });
+    assert.equal(query.filters.workQueue, "returns");
+    assert.equal(query.filters.status, "");
+  });
   it("defaults to a bounded first page and preserves legacy controls", () => {
     const query = readTechnicianOrdersQuery(new URL(
       "https://example.test/api/technician/orders?includeCompleted=true&completedLimit=500&limit=500&q=0500&from=2026-08-01&to=2026-08-20"

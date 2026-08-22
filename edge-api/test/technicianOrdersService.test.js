@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
 
-function createHarness({ technician, team = [], orderRows = [], exceptionRows = [], detailRow = null, authenticatedUser = { id: 42, sub: 42, role: "technician" } }) {
+function createHarness({ technician, team = [], orderRows = [], exceptionRows = [], detailRow = null, authenticatedUser = { id: 42, sub: 42, role: "technician" }, activeUser = authenticatedUser }) {
   const calls = [];
   const operations = {
     getTechnicianRowForUser: async () => technician,
@@ -14,6 +14,7 @@ function createHarness({ technician, team = [], orderRows = [], exceptionRows = 
   const service = createServiceOrdersService({
     json: (data, status) => ({ data, status }),
     requireRoles: async () => authenticatedUser,
+    readActiveUser: async () => activeUser,
     getDatabase: () => ({
       provider: "supabase",
       operations,
@@ -172,8 +173,12 @@ describe("scoped technician order detail", () => {
     const absent = createHarness({ technician: { id: 12, user_id: 42 }, detailRow: null });
     assert.equal((await absent.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/999"), "999", {})).status, 404);
 
-    const unauthenticated = createHarness({ technician: { id: 12 }, authenticatedUser: null });
-    assert.equal((await unauthenticated.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/1"), "1", {})).status, 403);
+    const unauthenticated = createHarness({ technician: { id: 12 }, authenticatedUser: null, activeUser: null });
+    assert.equal((await unauthenticated.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/1"), "1", {})).status, 401);
     assert.equal(unauthenticated.calls.length, 0);
+
+    const wrongRole = createHarness({ technician: { id: 12 }, authenticatedUser: null, activeUser: { id: 42, sub: 42, role: "customer_service" } });
+    assert.equal((await wrongRole.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/1"), "1", {})).status, 403);
+    assert.equal(wrongRole.calls.length, 0);
   });
 });

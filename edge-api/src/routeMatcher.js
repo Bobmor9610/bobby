@@ -79,6 +79,7 @@ const routeDefinitions = [
   { id: "technicianSyncProcess", method: "POST", path: "/api/technician/sync/process" },
   { id: "technicianOrders", method: "GET", path: "/api/technician/orders" },
   { id: "technicianOrderGet", method: "GET", pattern: /^\/api\/technician\/orders\/([1-9]\d{0,15})$/ },
+  { id: "technicianOrderGet", method: "GET", pattern: /^\/api\/technician\/orders\/([^/]+)$/ },
   { id: "technicianTeamSummary", method: "GET", path: "/api/technician/team-summary" },
   { id: "technicianZamilWorkOrderSearch", method: "GET", path: "/api/technician/work-orders/search" },
   { id: "technicianZamilWorkOrderGet", method: "GET", pattern: /^\/api\/technician\/work-orders\/([^/]+)$/ },
