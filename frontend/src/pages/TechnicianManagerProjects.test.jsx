@@ -94,4 +94,19 @@ describe('TechnicianManagerProjects', () => {
     expect(container.textContent).toContain('مدرسة المستقبل');
     await act(async () => root.unmount()); container.remove();
   });
+
+  it('retries an initial project-list failure with a real abort signal', async () => {
+    coreRepository.projects.listTechnicianManaged
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([{ id: 7, project_code: 'SCH-7', name: 'Recovered project' }]);
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianManagerProjects lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const retry = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Retry'));
+    await act(async () => { retry.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(coreRepository.projects.listTechnicianManaged).toHaveBeenCalledTimes(2);
+    expect(coreRepository.projects.listTechnicianManaged.mock.calls[1][0].signal).toBeInstanceOf(AbortSignal);
+    expect(container.textContent).toContain('Recovered project');
+    await act(async () => root.unmount()); container.remove();
+  });
 });

@@ -43,6 +43,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
   const [message, setMessage] = useState('');
   const [busySiteId, setBusySiteId] = useState('');
   const [rowErrors, setRowErrors] = useState({});
+  const [projectReload, setProjectReload] = useState(0);
   const projectRequest = useRef(0);
   const dashboardRequest = useRef(0);
 
@@ -83,7 +84,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
     }
   }, [projectId, ui.failed]);
 
-  useEffect(() => { const controller = new AbortController(); void loadProjects(controller.signal); return () => controller.abort(); }, [loadProjects]);
+  useEffect(() => { const controller = new AbortController(); void loadProjects(controller.signal); return () => controller.abort(); }, [loadProjects, projectReload]);
   useEffect(() => { const controller = new AbortController(); void loadDashboard(controller.signal); return () => controller.abort(); }, [loadDashboard]);
 
   const technicians = useMemo(() => {
@@ -128,7 +129,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
   };
 
   if (loading && !projects.length && !dashboard) return <div className="tech-manager-projects-state">{ui.loading}</div>;
-  if (error && !projects.length) return <div className="tech-manager-projects-state"><p role="alert">{error}</p><button className="btn-primary" onClick={loadProjects} type="button"><FiRefreshCw /> {ui.retry}</button></div>;
+  if (error && !projects.length) return <div className="tech-manager-projects-state"><p role="alert">{error}</p><button className="btn-primary" onClick={() => setProjectReload((value) => value + 1)} type="button"><FiRefreshCw /> {ui.retry}</button></div>;
 
   const summary = dashboard?.summary || {};
   const sites = dashboard?.sites || [];
