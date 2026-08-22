@@ -18,6 +18,7 @@ import {
 } from "./techniciansService.js";
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { createOperationsReadService } from "./operationsReadService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
@@ -340,6 +341,9 @@ function createRouteHandlerDependencies() {
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     listServiceOrders,
+    getOperationsAnalytics,
+    getOperationsReferenceData,
+    getOperationsOrderById,
     getOperationsSummary,
     getServiceTimeStandards,
     updateServiceTimeStandards,
@@ -5579,6 +5583,19 @@ const {
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
   });
+
+const {
+  getOperationsAnalytics,
+  getOperationsReferenceData,
+  getOperationsOrderById,
+} = createOperationsReadService({
+  json,
+  requireRoles,
+  getDatabase,
+  readTechnicians,
+  readInternalAreaClusters,
+  readServiceOrderById,
+});
 
 const {
   getTechnicianZamilWorkOrder,

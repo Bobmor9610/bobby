@@ -41,6 +41,9 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/customer/projects/42/evidence", "customerProjectEvidence", { id: "42" }],
     ["GET", "/api/projects/42", "projectWorkspace", { id: "42" }],
     ["GET", "/api/operations/orders", "operationsOrdersList", {}],
+    ["GET", "/api/operations/analytics", "operationsAnalytics", {}],
+    ["GET", "/api/operations/reference-data", "operationsReferenceData", {}],
+    ["GET", "/api/operations/orders/ORD-42", "operationsOrderGet", { id: "ORD-42" }],
     ["GET", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotsList", {}],
     ["POST", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotCreate", {}],
     ["GET", "/api/operations/assignment-settings", "assignmentSettingsGet", {}],
@@ -96,5 +99,17 @@ describe("route matcher smoke coverage", () => {
   it("does not match the removed direct Zamil chat route", () => {
     assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "GET"), { id: "notFound", params: {} });
     assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "POST"), { id: "notFound", params: {} });
+  });
+
+  it("never captures named operations subroutes as numeric order details", () => {
+    for (const path of [
+      "/api/operations/orders/import-jobs",
+      "/api/operations/orders/status-updates",
+      "/api/operations/orders/assignment-review",
+      "/api/operations/orders/42/messages",
+      "/api/operations/orders/42/whatsapp-chat",
+    ]) {
+      assert.notEqual(matchRoute(path, "GET").id, "operationsOrderGet");
+    }
   });
 });

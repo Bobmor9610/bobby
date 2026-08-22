@@ -10,6 +10,23 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards focused operations reads without changing their arguments", async () => {
+    const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
+    const analyticsUrl = new URL(analyticsRequest.url);
+    const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
+    const orderRequest = new Request("https://api.example.test/api/operations/orders/ORD-42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getOperationsAnalytics: async (...args) => (assert.deepEqual(args, [analyticsRequest, analyticsUrl, env]), "analytics-response"),
+      getOperationsReferenceData: async (...args) => (assert.deepEqual(args, [referenceRequest, env]), "reference-response"),
+      getOperationsOrderById: async (...args) => (assert.deepEqual(args, [orderRequest, "ORD-42", env]), "order-response"),
+    });
+
+    assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
+    assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
+    assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "ORD-42", env }), "order-response");
+  });
+
   it("forwards project creation, list, and workspace reads", async () => {
     const request = new Request("https://api.example.test/api/projects/42");
     const env = { name: "env" };

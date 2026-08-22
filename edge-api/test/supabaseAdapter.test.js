@@ -859,7 +859,8 @@ describe("Supabase adapter", () => {
       if (url.pathname.endsWith("/service_orders")) {
         assert.equal(url.searchParams.get("limit"), "200");
         assert.equal(url.searchParams.get("offset"), "0");
-        assert.match(url.searchParams.get("or") || "", /scheduled_date\.gte\.2026-07-11/);
+        const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
+        assert.match(booleanFilters, /scheduled_date\.gte\.2026-07-11/);
         assert.equal(init.headers?.Prefer, "count=exact");
         return new Response(
           JSON.stringify([
@@ -1149,5 +1150,141 @@ describe("Supabase adapter", () => {
     assert.equal(page.total, null);
     assert.equal(page.hasMore, false);
     assert.equal(page.results[0].id, 11);
+  });
+
+  it("calls the bounded operations analytics RPC with normalized arguments", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), payload: JSON.parse(init.body || "{}") };
+      return new Response(JSON.stringify({ totals: { orders: 3 }, byStatus: [], byDate: [], byTechnician: [], byArea: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const analytics = await adapter.operations.getDashboardAnalytics({
+      dateFrom: "2026-08-09",
+      dateTo: "2026-08-15",
+      statuses: ["pending"],
+      technicianId: 7,
+      cityValues: [" Riyadh ", "Riyadh", "Jeddah"],
+      slaRisk: true,
+    });
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/operations_dashboard_analytics");
+    assert.deepEqual(captured.payload, {
+      p_date_from: "2026-08-09", p_date_to: "2026-08-15", p_statuses: ["pending"],
+      p_technician_id: 7, p_unassigned: false, p_city_values: ["Riyadh", "Jeddah"], p_sla_risk: true,
+    });
+    assert.equal(analytics.totals.orders, 3);
+  });
+
+  it("keeps an unfiltered operations read bounded in PostgREST", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        requests.push({ url, init });
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: {}, sort: { by: "id", direction: "desc" },
+      pagination: { pageSize: 50, offset: 0 }, includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.searchParams.get("limit"), "51");
+    assert.equal(requests[0].url.searchParams.get("offset"), "0");
+    assert.equal(requests[0].init.headers?.Prefer, undefined);
+  });
+
+  it("pushes focused filters and a stable cursor before bounded PostgREST pagination", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        requests.push(url);
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: {
+        cityValues: ["Dammam", "الدمام", "Khobar", "الخبر"],
+        technicianId: "unassigned",
+        dateFrom: "2026-08-09",
+        dateTo: "2026-08-10",
+        search: "SO-42",
+        slaRisk: true,
+      },
+      sort: { by: "customerName", direction: "asc" },
+      cursor: { sortBy: "customerName", direction: "asc", value: "Mona", id: 9 },
+      pagination: { pageSize: 50, offset: 0 },
+      includeTotal: false,
+      user: { role: "operations_manager" },
+    });
+    assert.equal(requests.length, 1);
+    const url = requests[0];
+    assert.equal(url.searchParams.get("limit"), "51");
+    assert.equal(url.searchParams.get("technician_id"), "is.null");
+    const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
+    assert.match(booleanFilters, /city\.ilike\."Dammam"/);
+    assert.match(booleanFilters, /request_number\.ilike\."SO-42\*"/);
+    assert.match(booleanFilters, /scheduled_date\.gte\.2026-08-09/);
+    assert.match(booleanFilters, /status\.in\.\(delayed,suspended\)/);
+    assert.match(booleanFilters, /customer_name\.gt/);
+  });
+
+  it("uses effective task-date branch pagination for scheduled-date cursors", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders")) {
+        requests.push(url);
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/technicians")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: {}, sort: { by: "scheduledDate", direction: "asc" },
+      cursor: { sortBy: "scheduledDate", direction: "asc", value: "2026-08-08T00:00:00.000Z", id: 6 },
+      pagination: { pageSize: 50, offset: 0 }, includeTotal: false,
+      useEffectiveTaskDatePagination: true, user: { role: "operations_manager" },
+    });
+    assert.equal(requests.length, 3);
+    assert.deepEqual(requests.map((url) => url.searchParams.get("limit")), ["51", "51", "51"]);
+    assert.deepEqual(requests.map((url) => url.searchParams.get("offset")), ["0", "0", "0"]);
+    assert.ok(requests.some((url) => url.searchParams.get("scheduled_date") === "not.is.null"));
+    assert.ok(requests.some((url) => url.searchParams.get("preferred_date") === "not.is.null"));
+    assert.ok(requests.some((url) => url.searchParams.get("preferred_date") === "is.null"));
+    assert.ok(requests.every((url) => `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`.includes("id.gt.6")));
   });
 });

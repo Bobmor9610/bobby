@@ -4,6 +4,7 @@ import { INPUT_METHODS, ORDER_STATUSES, SOURCE_COMPANIES, USER_ROLES } from "../
 import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFieldsFromSyncItem } from "./returnsService.js";
 import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
+import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -94,21 +95,28 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Internal access required" }, 403, request, env);
     }
 
-    const pagination = readOrdersPagination(url);
-    const filters = readOrdersFilters(url);
+    const focusedOperationsRead = url.pathname === "/api/operations/orders";
+    const query = focusedOperationsRead ? readOperationsListQuery(new URL(request.url)) : null;
+    const pagination = query?.pagination || readOrdersPagination(url);
+    const filters = query?.filters || readOrdersFilters(url);
     const sort = readOrdersSort(url);
-    const cursor = readOrdersCursor(url);
-    const includeTotal = String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
+    const cursor = query?.cursor || readOrdersCursor(url);
+    const includeTotal = query?.includeTotal
+      ?? String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
 
     const db = getDatabase(env);
     if (typeof db.operations.listServiceOrderRowsForApi === "function") {
+      const persistenceFilters = focusedOperationsRead && filters.city
+        ? { ...filters, cityValues: resolveServiceOrderCityFilter(filters.city).cities }
+        : filters;
       const { results, total, hasMore } = await listServiceOrderRowsWithAdapter(env, {
-        filters,
+        filters: persistenceFilters,
         sort,
         pagination,
         includeTotal,
         user,
         cursor,
+        useEffectiveTaskDatePagination: focusedOperationsRead && sort.by === "scheduledDate",
       });
       const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
       const areaClusters = await readInternalAreaClusters(env);
@@ -119,9 +127,18 @@ export function createServiceOrdersService(deps = {}) {
       const items = rawRows.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
       );
-      const reportedTotal = includeTotal ? Number(total || 0) : pagination.offset + items.length + (hasMore ? 1 : 0);
+      const reportedTotal = includeTotal
+        ? Number(total || 0)
+        : focusedOperationsRead ? null : pagination.offset + items.length + (hasMore ? 1 : 0);
       const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(reportedTotal / pagination.pageSize) : null;
-      const nextCursor = hasMore && rawRows.length && !cursor ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
+      const operationsCursorTuple = focusedOperationsRead && rawRows.length
+        ? getOrderCursorTuple(rawRows[rawRows.length - 1], sort)
+        : null;
+      const nextCursor = hasMore && rawRows.length
+        ? focusedOperationsRead
+          ? operationsCursorTuple ? encodeOperationsCursor(operationsCursorTuple) : null
+          : !cursor ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null
+        : null;
 
       return json(
         {
@@ -3758,19 +3775,27 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (filters.search) {
-      const searchValue = `%${filters.search.replace(/[%_]/g, "\\$&")}%`;
+      const searchValue = `${filters.search.replace(/[%_]/g, "\\$&")}%`;
       clauses.push(
-        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.notes LIKE ? ESCAPE '\\' OR o.city LIKE ? ESCAPE '\\')`
+        `(o.request_number LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.external_work_order_id LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.secondary_phone LIKE ? ESCAPE '\\' OR o.whatsapp_phone LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\')`
       );
       bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
     if (filters.technicianId) {
-      const technicianId = Number(filters.technicianId);
-      if (Number.isInteger(technicianId) && technicianId > 0) {
-        clauses.push("o.technician_id = ?");
-        bindings.push(technicianId);
+      if (filters.technicianId === "unassigned") {
+        clauses.push("o.technician_id IS NULL");
+      } else {
+        const technicianId = Number(filters.technicianId);
+        if (Number.isInteger(technicianId) && technicianId > 0) {
+          clauses.push("o.technician_id = ?");
+          bindings.push(technicianId);
+        }
       }
+    }
+
+    if (filters.slaRisk) {
+      clauses.push("(o.status IN ('delayed', 'suspended') OR LOWER(COALESCE(o.notes, '')) LIKE '%completed exceed sla:%yes%')");
     }
 
     if (user.role === "technician") {

@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createOperationsReadService } from "../src/services/operationsReadService.js";
+
+function json(data, status) {
+  return { data, status };
+}
+
+function createService(overrides = {}) {
+  const calls = [];
+  const service = createOperationsReadService({
+    json,
+    requireRoles: overrides.requireRoles || (async () => ({ id: 7, role: "operations_manager" })),
+    getDatabase: () => ({ operations: { getDashboardAnalytics: async (query) => {
+      calls.push(query);
+      return overrides.analytics || {
+        totals: { orders: 4, devices: 6, completed: 1, canceled: 0, unassigned: 2, slaRisk: 1 },
+        byStatus: [{ status: "pending", count: 3 }],
+        byDate: [{ date: "2026-08-09", total: 4, actionable: 3, historical: 1, canceled: 0 }],
+        byTechnician: Array.from({ length: 25 }, (_, index) => ({ technicianId: index + 1, technicianName: `T${index + 1}`, count: 1, secret: true })),
+        byArea: Array.from({ length: 25 }, (_, index) => ({ area: `A${index + 1}`, count: 1, secret: true })),
+        orders: [{ id: 99 }],
+        updatedAt: "2026-08-09T12:00:00.000Z",
+      };
+    } } }),
+    readTechnicians: overrides.readTechnicians || (async () => [{
+      id: "7", name: "Technician", status: "available", coverageKeys: ["riyadh"],
+      teamRole: "manager", managerTechnicianId: null, phone: "private",
+    }]),
+    readInternalAreaClusters: overrides.readInternalAreaClusters || (async () => [{
+      areaKey: "riyadh-central", label: "Riyadh Central", arLabel: "وسط الرياض",
+      city: "Riyadh", district: "Central", internal: "private",
+    }]),
+    readServiceOrderById: overrides.readServiceOrderById || (async (_env, id) => ({ id: `ORD-${id}`, numericId: id })),
+    now: () => "2026-08-09T13:00:00.000Z",
+  });
+  return { service, calls };
+}
+
+describe("operations read service", () => {
+  it("rejects technician access to every focused operations read", async () => {
+    const { service } = createService({ requireRoles: async (_request, _env, roles) => {
+      assert.deepEqual(roles, ["admin", "operations_manager"]);
+      return null;
+    } });
+    const request = new Request("https://example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
+    assert.equal((await service.getOperationsAnalytics(request, new URL(request.url), {})).status, 403);
+    assert.equal((await service.getOperationsReferenceData(request, {})).status, 403);
+    assert.equal((await service.getOperationsOrderById(request, "42", {})).status, 403);
+  });
+
+  it("delegates normalized analytics and returns only bounded aggregate fields", async () => {
+    const { service, calls } = createService();
+    const request = new Request("https://example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09&status=pending,completed&technicianId=unassigned&city=Riyadh&slaRisk=true");
+    const response = await service.getOperationsAnalytics(request, new URL(request.url), {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [{
+      dateFrom: "2026-08-01", dateTo: "2026-08-09", statuses: ["pending", "completed"],
+      technicianId: null, unassigned: true, cityValues: ["Riyadh"], slaRisk: true,
+    }]);
+    assert.equal(response.data.byTechnician.length, 20);
+    assert.equal(response.data.byArea.length, 20);
+    assert.deepEqual(Object.keys(response.data).sort(), ["byArea", "byDate", "byStatus", "byTechnician", "totals", "updatedAt"]);
+  });
+
+  it("returns a migration-specific 503 when the analytics RPC is unavailable", async () => {
+    const service = createOperationsReadService({
+      json,
+      requireRoles: async () => ({ id: 7, role: "operations_manager" }),
+      getDatabase: () => ({ operations: { getDashboardAnalytics: async () => {
+        const error = new Error("Supabase operations analytics RPC is required");
+        error.code = "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING";
+        throw error;
+      } } }),
+    });
+    const request = new Request("https://example.test/api/operations/analytics?dateFrom=2026-08-10&dateTo=2026-08-11");
+    const response = await service.getOperationsAnalytics(request, new URL(request.url), {});
+    assert.equal(response.status, 503);
+    assert.equal(response.data.code, "SUPABASE_OPERATIONS_ANALYTICS_RPC_MISSING");
+    assert.equal(response.data.migration, "20260809040920_operations_dashboard_analytics.sql");
+  });
+
+  it("returns bounded reference-only data", async () => {
+    const { service } = createService();
+    const response = await service.getOperationsReferenceData(
+      new Request("https://example.test/api/operations/reference-data"),
+      {}
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data.technicians, [{
+      id: "7", name: "Technician", status: "available", coverageKeys: ["riyadh"], assignmentEligible: true,
+    }]);
+    assert.deepEqual(response.data.areas, [{
+      key: "riyadh-central", label: "Riyadh Central", arLabel: "وسط الرياض", city: "Riyadh", district: "Central",
+    }]);
+  });
+
+  it("accepts only safe numeric order identifiers through the canonical reader", async () => {
+    let requestedId;
+    const { service } = createService({ readServiceOrderById: async (_env, id) => {
+      requestedId = id;
+      return { id: `ORD-${id}` };
+    } });
+    const request = new Request("https://example.test/api/operations/orders/ORD-42");
+    assert.equal((await service.getOperationsOrderById(request, "ORD-42", {})).status, 200);
+    assert.equal(requestedId, 42);
+    await assert.rejects(() => service.getOperationsOrderById(request, "import-jobs", {}), /Invalid order id/);
+  });
+});
