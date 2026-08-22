@@ -312,6 +312,43 @@ describe("project execution service", () => {
     assert.equal(response.status, 403);
   });
 
+  it("allows an ordinary technician to transition only a school assigned individually to that user", async () => {
+    const authorizationChecks = [];
+    const { calls, service } = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: {
+        isUserAssignedToSite: async (...args) => {
+          authorizationChecks.push(args);
+          return true;
+        },
+      },
+    });
+    const file = new File([new Uint8Array([1])], "proof.png", { type: "image/png" });
+    const response = await service.transitionSite(transitionRequest({
+      siteId: 102, expectedVersion: 3, nextStage: "inspected",
+    }, [file]), "7", {});
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(authorizationChecks, [[7, 102, 15]]);
+    assert.equal(calls.some((call) => call.type === "transitionSite"), true);
+  });
+
+  it("blocks ordinary-technician evidence when the school has no individual assignment", async () => {
+    const { calls, service } = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: { isUserAssignedToSite: async () => false },
+    });
+    const response = await service.getEvidence(
+      new Request("https://example.test/api/projects/7/execution/evidence?evidenceId=88"),
+      "7",
+      new URL("https://example.test/api/projects/7/execution/evidence?evidenceId=88"),
+      {},
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(calls.some((call) => call.type === "readFile"), false);
+  });
+
   it("streams an authorized private evidence object without exposing its R2 key", async () => {
     const { service } = createHarness();
     const response = await service.getEvidence(new Request("https://example.test/api/projects/7/execution/evidence?evidenceId=88"), "7", new URL("https://example.test/api/projects/7/execution/evidence?evidenceId=88"), {});

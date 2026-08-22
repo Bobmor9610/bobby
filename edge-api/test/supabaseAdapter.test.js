@@ -223,7 +223,11 @@ describe("Supabase adapter", () => {
     globalThis.fetch = async (input) => {
       const url = new URL(String(input));
       if (url.pathname.endsWith("/project_site_executions")) {
-        return new Response(JSON.stringify([{ team_id: 20, assigned_user_id: 15 }]), {
+        const siteId = Number(String(url.searchParams.get("project_site_id") || "").replace("eq.", ""));
+        return new Response(JSON.stringify([{
+          team_id: 20,
+          assigned_user_id: siteId === 101 ? 15 : null,
+        }]), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -248,6 +252,8 @@ describe("Supabase adapter", () => {
     assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 15), true);
     assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 14), true);
     assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 101, 16), false);
+    assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 102, 15), false);
+    assert.equal(await adapter.projectExecution.isUserAssignedToSite(7, 102, 14), true);
   });
 
   it("reads legacy identity data through scoped PostgREST requests with column fallbacks", async () => {

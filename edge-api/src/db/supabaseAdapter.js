@@ -1806,9 +1806,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           status: "eq.active",
         });
         if (!membership) return false;
-        if (!execution.assigned_user_id) return true;
-        return Number(execution.assigned_user_id) === Number(userId)
-          || String(membership.member_role || "") === "lead";
+        if (String(membership.member_role || "") === "lead") return true;
+        if (!execution.assigned_user_id) return false;
+        return Number(execution.assigned_user_id) === Number(userId);
       },
       upsertTeam: async (payload) => {
         const { body } = await request("rpc/upsert_project_execution_team", { method: "POST", body: payload });
