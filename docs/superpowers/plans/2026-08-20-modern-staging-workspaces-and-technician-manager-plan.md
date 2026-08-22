@@ -276,12 +276,17 @@ git commit -m "feat: add bounded operations read contracts"
 - Create: `frontend/src/utils/operations/taskQuery.js`
 - Create: `frontend/src/utils/operations/taskRoutes.js`
 - Create: `frontend/src/utils/operations/taskExport.js`
+- Modify: `frontend/src/utils/operations/events.js`
 - Create: `frontend/src/hooks/useOperationsTaskList.js`
 - Create: `frontend/src/hooks/useOperationsAnalyticsData.js`
 - Create: `frontend/src/hooks/useOperationsReferenceData.js`
+- Create: `frontend/src/hooks/useCanonicalTaskSearch.js`
 - Create: `frontend/src/components/operations/Tasks/OperationsTaskFilters.jsx`
 - Create: `frontend/src/components/operations/Tasks/OperationsTaskList.jsx`
 - Create: `frontend/src/components/operations/Tasks/OperationsOrderPageView.jsx`
+- Create: `frontend/src/components/operations/Workbench/OperationsOrderDetails.jsx`
+- Create: `frontend/src/components/operations/Workbench/OperationsOrderAssignmentPanel.jsx`
+- Modify: `frontend/src/components/operations/Workbench/OperationsOrderDrawer.jsx`
 - Create: `frontend/src/pages/OperationsOrderPage.jsx`
 - Modify: `frontend/src/services/operationsApi.js`
 - Modify: `frontend/src/services/api.js`
@@ -290,11 +295,24 @@ git commit -m "feat: add bounded operations read contracts"
 - Modify: `frontend/src/pages/OperationsManagerWorkspace.jsx`
 - Modify: `frontend/src/App.js`
 - Modify: `frontend/src/index.css`
-- Test: matching `*.test.js` and `*.test.jsx` files from the modern Production implementation.
+- Test: `frontend/src/utils/operations/taskQuery.test.js`
+- Test: `frontend/src/utils/operations/taskRoutes.test.js`
+- Test: `frontend/src/utils/operations/taskExport.test.js`
+- Test: `frontend/src/utils/operations/events.test.js`
+- Test: `frontend/src/hooks/useOperationsDataQueries.test.js`
+- Test: `frontend/src/hooks/useCanonicalTaskSearch.test.js`
+- Test: `frontend/src/components/operations/Tasks/OperationsTaskFilters.test.jsx`
+- Test: `frontend/src/components/operations/Tasks/OperationsTaskList.test.js`
+- Test: `frontend/src/components/operations/Tasks/OperationsOrderPageView.test.jsx`
+- Test: `frontend/src/components/operations/Workbench/OperationsOrderDetails.test.jsx`
+- Test: `frontend/src/pages/OperationsManagerWorkspace.test.js`
+- Test: `frontend/src/services/operationsApi.test.js`
+- Test: `frontend/src/repositories/coreRepository.test.js`
 
 **Interfaces:**
 - Consumes: Task 2 focused Worker endpoints.
 - Produces: `buildTaskListParams(state)`, `useOperationsTaskList(state, options)`, `useOperationsAnalyticsData(range, options)`, and `useOperationsReferenceData(options)`.
+- Pagination is cursor-only. React sends `cursor` and `pageSize: 50`, consumes `nextCursor`, and never sends or derives a numeric `page` for this focused contract.
 
 - [ ] **Step 1: Write failing query and request-deduplication tests**
 
@@ -302,11 +320,12 @@ Add these behaviors to `taskQuery.test.js` and `useOperationsDataQueries.test.js
 
 ```js
 expect(buildTaskListParams({
-  page: 1, pageSize: 50, search: 'SO-42', status: 'pending', activeDate: '2026-08-20'
+  cursor: '', search: 'SO-42', status: 'pending', activeDate: '2026-08-20'
 })).toMatchObject({
-  page: 1, pageSize: 50, search: 'SO-42', status: 'pending',
+  pageSize: 50, search: 'SO-42', status: 'pending',
   dateFrom: '2026-08-20', dateTo: '2026-08-20'
 });
+expect(buildTaskListParams({ activeDate: '2026-08-20' })).not.toHaveProperty('page');
 
 expect(fetcher).toHaveBeenCalledTimes(1); // two subscribers share one in-flight key
 expect(abortedRequest.signal.aborted).toBe(true); // route/filter key retired
@@ -324,16 +343,18 @@ Expected: FAIL because the query utilities and hooks are missing.
 
 - [ ] **Step 3: Port query utilities and hooks from the reviewed Production files**
 
-Reconcile commits `8a7f00d`, `7b02276`, `a183062`, `58ed204`, `7693483`, and `19967df`. Keep these exact limits:
+Reconcile commits `8a7f00d`, `7b02276`, `a183062`, `58ed204`, `7693483`, and `19967df`. Also bring the event-origin guard and its tests from `19967df`; the hooks import `createOperationsEventOriginGuard` and cannot be ported independently from `frontend/src/utils/operations/events.js`. Keep these exact limits:
 
 ```js
 export const TASK_STALE_MS = 5 * 60 * 1000;
 export const ANALYTICS_STALE_MS = 10 * 60 * 1000;
 export const REFERENCE_STALE_MS = 10 * 60 * 1000;
 export const TASK_CACHE_MAX_KEYS = 10;
+export const TASK_PAGE_SIZE = 50;
 ```
 
 Every inactive hook receives `{ enabled: false }`, disposes its controller, and returns an empty non-loading state.
+Do not preserve Production's historical page size of 40 in `taskQuery`, task export, repository defaults, or test expectations. Do not add interval polling.
 
 - [ ] **Step 4: Write failing compact-list and explicit-search tests**
 
@@ -342,19 +363,24 @@ render(<OperationsTaskFilters value={value} labels={labels} onSubmit={onSubmit} 
 fireEvent.change(screen.getByLabelText(labels.search), { target: { value: 'SO-42' } });
 expect(onSubmit).not.toHaveBeenCalled();
 fireEvent.click(screen.getByRole('button', { name: labels.searchButton }));
-expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ search: 'SO-42', page: 1 }));
+expect(onChange).not.toHaveBeenCalledWith('search', expect.anything());
+expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ search: 'SO-42', cursor: '' }));
 
 expect(document.querySelectorAll('[data-order-row]')).toHaveLength(50);
 ```
 
+Port and adjust the query, route, export, API, repository, canonical-search, and event tests. Production's combined task-list test currently expects search to propagate after two characters; replace that assertion with the explicit-submit behavior above. Assert separately that the request uses `pageSize: 50`, two subscribers share one in-flight request, an obsolete cursor/filter request is aborted, and an inactive hook performs no request.
+
 - [ ] **Step 5: Implement compact list, filters, details, and route**
 
-Use the Production task components as structure, with two deliberate differences required by the spec:
+Use `181f3e2` for the compact list, order route, and shared order details; `941c148` for canonical URL replacement, route, and bounded export integration; `0af2392` for query hardening; `68d53b7` for the focused analytics dashboard; and `5359871` for assignment details and internal chat. These are selective references, not commits to cherry-pick wholesale.
+
+Use the Production task components as structure, with deliberate differences required by the spec:
 
 ```jsx
 <form onSubmit={(event) => {
   event.preventDefault();
-  onSubmit({ ...value, search: searchDraft.trim(), page: 1 });
+  onSubmit({ ...value, search: searchDraft.trim(), cursor: '' });
 }}>
   <input aria-label={labels.search} value={searchDraft} onChange={updateDraft} />
   <button type="submit">{labels.searchButton}</button>
@@ -366,10 +392,17 @@ const PAGE_SIZE = 50;
 ```
 
 Do not retain the Production behavior that submits search automatically after two characters.
+All non-search filters may continue to apply immediately, clearing `cursor`; typing in the search field changes local draft state only. An empty submitted search intentionally clears the active search. Search submission must update the canonical URL without opening a matching order. Only row activation or the explicit open action may open a drawer or navigate to an order route.
+
+Create `useCanonicalTaskSearch.js` and its test rather than leaving `InternalDailyTasks` with an unresolved import. Create `OperationsOrderDetails.jsx` and `OperationsOrderAssignmentPanel.jsx` with their focused tests before using `OperationsOrderPageView`; selectively refactor `OperationsOrderDrawer` to share the details component while preserving the existing Staging return actions and internal chat. A direct order page must reconcile router state with a fresh `getOrderById` read and render explicit loading, 404, and error states.
+
+In `operationsApi.js`, add only `getAnalytics`, `getReferenceData`, `getOrderById`, and `listTaskPage` (and any already-supported focused method proven necessary by a test). In `api.js`, add only their remote wrappers plus the event-origin propagation required to suppress a mutation's own refresh. Do not replace either service file.
+
+In `coreRepository.js`, retain the `projectsService` import and the entire existing `projects` repository object. Merge only the focused operations reads, cursor-bounded date/range helpers, and tested mutation origin options. The date/range helpers default to 50, cap at 100, stop on a missing/repeated `nextCursor`, and never infer completion from `items.length < pageSize`.
 
 - [ ] **Step 6: Replace eager operations list rendering with focused hooks**
 
-`OperationsManagerWorkspace` uses:
+Mount the modern focused dashboard only for the dashboard route. It may use hooks that are always enabled while that dashboard component is mounted, or use the following explicit gates in a shared shell:
 
 ```js
 const analyticsQuery = useOperationsAnalyticsData(analyticsRange, { enabled: workspaceView === 'dashboard' });
@@ -377,33 +410,60 @@ const workbenchQuery = useOperationsTaskList(taskState, { enabled: workspaceView
 const referenceQuery = useOperationsReferenceData({ enabled: workspaceView === 'dashboard' || workspaceView === 'assignments' });
 ```
 
-`InternalDailyTasks` uses only `useOperationsTaskList`; it must not call the legacy full dashboard reader.
+Do not combine these two lifecycle patterns. In either implementation, leaving the dashboard retires its query controller, and assignments/teams/returns/follow-up preserve their existing Staging behavior without eager dashboard reads.
 
-Preserve all existing Staging project routes and imports in `App.js`.
+`InternalDailyTasks` uses only `useOperationsTaskList` and `useOperationsReferenceData`; it must not call the legacy full dashboard reader. Its daily and range URLs remain canonical and cursor-only.
+
+In `App.js`, add `/admin/operations/orders/:orderId` before `/admin/operations/*` and `/operations-manager/orders/:orderId` before `/operations-manager/*`. Preserve the `ProjectWorkspace` import and every existing Staging project route, including `/admin/projects`, `/admin/projects/:projectId`, `/operations-manager/projects`, and `/operations-manager/projects/:projectId`. Do not copy the Production deletions of project routes, project services, or project repository methods.
+
+Port CSS by reviewed hunk or scoped selector only: `.operations-task-*`, `.operations-order-*`, the modern `.ops-dashboard-*` selectors, and the assignment/detail selectors actually used by the new components. Never replace `index.css`; retain all school registry, project planning/execution, customer-project, and technician-manager project styles. Run a post-merge search proving those project selector families still exist.
 
 - [ ] **Step 7: Run focused and full frontend checks**
 
 ```bash
 npm --prefix frontend run test:ci -- --runTestsByPath \
   src/utils/operations/taskQuery.test.js \
+  src/utils/operations/taskRoutes.test.js \
+  src/utils/operations/taskExport.test.js \
+  src/utils/operations/events.test.js \
   src/hooks/useOperationsDataQueries.test.js \
+  src/hooks/useCanonicalTaskSearch.test.js \
+  src/components/operations/Tasks/OperationsTaskFilters.test.jsx \
   src/components/operations/Tasks/OperationsTaskList.test.js \
+  src/components/operations/Tasks/OperationsOrderPageView.test.jsx \
+  src/components/operations/Workbench/OperationsOrderDetails.test.jsx \
+  src/services/operationsApi.test.js \
+  src/repositories/coreRepository.test.js \
   src/pages/OperationsManagerWorkspace.test.js
 npm --prefix frontend run test:ci
 npm --prefix frontend run lint
 ```
 
-Expected: all tests pass; tests prove explicit search and no inactive request.
+Then verify preservation explicitly:
+
+```bash
+rg -n "ProjectWorkspace|/admin/projects|/operations-manager/projects" frontend/src/App.js
+rg -n "projectsService|projects:" frontend/src/repositories/coreRepository.js frontend/src/services/api.js
+rg -n "customer-project-|tech-manager-project-|project-(workspace|planning|execution|school)" frontend/src/index.css
+```
+
+Expected: all tests pass; tests prove explicit search, cursor-only `pageSize: 50`, request deduplication and cancellation, no inactive request, direct-order error handling, assignment detail behavior, and preserved project routes/repository/styles.
 
 - [ ] **Step 8: Commit**
 
 ```bash
 git add frontend/src/utils/operations frontend/src/hooks/useOperationsTaskList.js \
   frontend/src/hooks/useOperationsAnalyticsData.js frontend/src/hooks/useOperationsReferenceData.js \
+  frontend/src/hooks/useCanonicalTaskSearch.js \
   frontend/src/components/operations/Tasks frontend/src/pages/OperationsOrderPage.jsx \
+  frontend/src/components/operations/Workbench/OperationsOrderDetails.jsx \
+  frontend/src/components/operations/Workbench/OperationsOrderAssignmentPanel.jsx \
+  frontend/src/components/operations/Workbench/OperationsOrderDrawer.jsx \
   frontend/src/pages/InternalDailyTasks.jsx frontend/src/pages/OperationsManagerWorkspace.jsx \
   frontend/src/services/operationsApi.js frontend/src/services/api.js \
-  frontend/src/repositories/coreRepository.js frontend/src/App.js frontend/src/index.css
+  frontend/src/repositories/coreRepository.js frontend/src/App.js frontend/src/index.css \
+  frontend/src/hooks/useOperationsDataQueries.test.js frontend/src/hooks/useCanonicalTaskSearch.test.js \
+  frontend/src/services/operationsApi.test.js frontend/src/repositories/coreRepository.test.js
 git commit -m "feat: restore compact operations workspaces"
 ```
 
