@@ -60,6 +60,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/tarkib-pro/app-status", "tarkibProAppStatus", {}],
     ["POST", "/api/technician/sync/process", "technicianSyncProcess", {}],
     ["GET", "/api/technician/orders", "technicianOrders", {}],
+    ["GET", "/api/technician/team-summary", "technicianTeamSummary", {}],
     ["GET", "/api/technician/work-orders/search", "technicianZamilWorkOrderSearch", {}],
     ["GET", "/api/technician/work-orders/52216241355", "technicianZamilWorkOrderGet", { id: "52216241355" }],
     ["POST", "/api/technician/work-orders/52216241355/installed", "technicianZamilInstalled", { id: "52216241355" }],

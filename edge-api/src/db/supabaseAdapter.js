@@ -813,7 +813,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
       }
       const pageSize = Math.max(1, Number(pagination.pageSize || 50));
-      const rowsLimit = includeTotal && !cursor ? pageSize : pageSize + 1;
+      const rowsLimit = Math.min(1000, includeTotal && !cursor ? pageSize : pageSize + 1);
       const params = {
         select: SERVICE_ORDER_COLUMNS,
         limit: String(rowsLimit),
@@ -929,6 +929,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         booleanExpressions.push(`or(${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
       }
     }
+    if (filters.district) {
+      params.district = `eq.${String(filters.district).trim()}`;
+    }
     if (filters.source) {
       params.source = `eq.${String(filters.source).trim()}`;
     }
@@ -965,6 +968,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const dateExpression = buildSupabaseServiceOrderDateExpression(filters);
     if (dateExpression) booleanExpressions.push(dateExpression);
     if (filters.slaRisk) booleanExpressions.push("or(status.in.(delayed,suspended),notes.ilike.*completed exceed sla:*yes*)");
+    if (filters.workQueue === "active") booleanExpressions.push("status.not.in.(completed,canceled,cancelled)");
+    if (filters.workQueue === "completed") booleanExpressions.push("status.in.(completed,returned)");
+    if (filters.workQueue === "follow-up") {
+      booleanExpressions.push(
+        "or(status.in.(suspended,rescheduled,in_transit,delayed,return,return_request),return_phase.eq.open,zamil_closure_status.in.(requested,otp_submitted),exception_status.not.in.(\"\",none,closed,resolved))"
+      );
+    }
+    if (filters.operationalDate && filters.workQueue === "follow-up") {
+      const operationalDateExpression = buildSupabaseServiceOrderDateExpression({ dateTo: filters.operationalDate });
+      if (operationalDateExpression) booleanExpressions.push(operationalDateExpression);
+    }
     for (const expression of booleanExpressions) appendPostgrestBooleanExpression(params, expression);
   }
 
@@ -2509,6 +2523,15 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           return { results: [] };
         }
       },
+      getTechnicianManagerTeamSummary: async (managerUserId) => {
+        const userId = Number(managerUserId || 0);
+        if (!Number.isInteger(userId) || userId <= 0) return { results: [] };
+        const { body } = await request("rpc/get_technician_manager_team_summary", {
+          method: "POST",
+          body: { p_manager_user_id: userId },
+        });
+        return { results: Array.isArray(body) ? body : [] };
+      },
       listTechnicianRows: async () => {
         const [technicians, users] = await Promise.all([
           fetchCompatibleTechnicians(),
@@ -2539,6 +2562,34 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
           return { results: [] };
         }
+      },
+      listTechnicianImportedExceptionRows: async ({ matchTokens = [], filters = {}, limit = 100 } = {}) => {
+        const tokens = uniqueStringValues((Array.isArray(matchTokens) ? matchTokens : []).flatMap((match) =>
+          match && typeof match === "object" ? [match.excelCode, match.techId, match.techCode] : [match]
+        )).map((value) => value.toUpperCase()).filter((value) => /^[\p{L}\p{N}._/-]{1,80}$/u.test(value)).slice(0, 100);
+        if (!tokens.length) return { results: [], hasMore: false };
+        const pageSize = Math.max(1, Math.min(1000, Number(limit) || 100));
+        const params = {
+          select: SERVICE_ORDER_COLUMNS,
+          technician_id: "is.null",
+          order: "id.desc",
+          limit: String(pageSize),
+        };
+        const safeFilters = { ...(filters || {}) };
+        delete safeFilters.technicianIds;
+        delete safeFilters.technicianId;
+        applySupabaseServiceOrderFilters(params, safeFilters);
+        appendPostgrestBooleanExpression(params,
+          `or(${tokens.flatMap((token) => [
+            `notes.ilike.${formatPostgrestFilterValue(`*Tech ID: ${token}*`)}`,
+            `notes.ilike.${formatPostgrestFilterValue(`*Tech Code: ${token}*`)}`,
+          ]).join(",")})`
+        );
+        appendPostgrestBooleanExpression(params,
+          "or(status.in.(canceled,return_request),return_phase.in.(open,resolved,canceled),zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*,notes.ilike.*excel status: return request*,notes.ilike.*excel status: partially completed*)"
+        );
+        const { results } = await all("service_orders", params, pageSize);
+        return { results: results.slice(0, pageSize), hasMore: false };
       },
       listServiceTimeStandardRows: () =>
         optionalAll("service_time_standards", {

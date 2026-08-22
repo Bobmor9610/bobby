@@ -78,6 +78,7 @@ const routeDefinitions = [
   { id: "tarkibProAppStatus", method: "POST", path: "/api/tarkib-pro/app-status" },
   { id: "technicianSyncProcess", method: "POST", path: "/api/technician/sync/process" },
   { id: "technicianOrders", method: "GET", path: "/api/technician/orders" },
+  { id: "technicianTeamSummary", method: "GET", path: "/api/technician/team-summary" },
   { id: "technicianZamilWorkOrderSearch", method: "GET", path: "/api/technician/work-orders/search" },
   { id: "technicianZamilWorkOrderGet", method: "GET", pattern: /^\/api\/technician\/work-orders\/([^/]+)$/ },
   { id: "technicianZamilInstalled", method: "POST", pattern: /^\/api\/technician\/work-orders\/([^/]+)\/installed$/ },

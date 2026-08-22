@@ -5,6 +5,7 @@ import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFields
 import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
+import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -246,6 +247,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const url = new URL(request.url);
+    const db = getDatabase(env);
     const pagination = readOrdersPagination(url);
     const requestFilters = readOrdersFilters(url);
     const includeCompleted = String(url.searchParams.get("includeCompleted") || "").toLowerCase() === "true";
@@ -255,7 +257,6 @@ export function createServiceOrdersService(deps = {}) {
       pageSize: Math.max(1, Math.min(100, Number.isFinite(requestedCompletedLimit) ? requestedCompletedLimit : 50)),
       offset: 0,
     };
-    const db = getDatabase(env);
     if (
       db.provider !== "d1" &&
       typeof db.operations.listServiceOrderRowsForApi === "function" &&
@@ -269,11 +270,11 @@ export function createServiceOrdersService(deps = {}) {
       if (!technician) {
         return json({ message: "Profile not found" }, 404, request, env);
       }
-      const teamRows = typeof db.operations.listTeamTechnicianRows === "function"
+      const isRegionalLead = isTechnicianTeamManager(technician);
+      const teamRows = isRegionalLead && typeof db.operations.listTeamTechnicianRows === "function"
         ? (await db.operations.listTeamTechnicianRows(technician.id)).results || []
         : [];
       const teamTechnicians = (teamRows || []).map((row) => mapTechnician(row));
-      const isRegionalLead = isTechnicianTeamManager(technician);
       const scopedTechnicianIds = Array.from(
         new Set(
           isRegionalLead
@@ -281,37 +282,64 @@ export function createServiceOrdersService(deps = {}) {
             : [Number(technician.id)]
         )
       ).filter(Boolean);
-      const scopedUser = { ...user, role: "technician", technicianIds: scopedTechnicianIds };
-      const [orderPage, completedOrderPage] = await Promise.all([
+      let query;
+      try {
+        query = readTechnicianOrdersQuery(url, {
+          isRegionalLead,
+          managerTechnicianId: Number(technician.id),
+          scopedTechnicianIds,
+        });
+      } catch (error) {
+        if ([400, 403].includes(Number(error?.status))) {
+          return json({ message: error.message }, Number(error.status), request, env);
+        }
+        throw error;
+      }
+
+      const scopedUser = { ...user, role: "technician", technicianIds: query.technicianIds };
+      const mergePagination = { page: 1, pageSize: query.mergeWindow, offset: 0 };
+      const exceptionTechnicians = isRegionalLead
+        ? [technician, ...teamRows].filter((row) => query.technicianIds.includes(Number(row.id)))
+        : [technician];
+      const technicianMatches = buildTechnicianImportMatchList(exceptionTechnicians);
+      const [orderWindow, completedOrderWindow, exceptionWindow, completedExceptionWindow] = await Promise.all([
         db.operations.listServiceOrderRowsForApi({
-          filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
+          filters: { ...query.filters, technicianIds: query.technicianIds },
           sort: { by: "id", direction: "desc" },
-          pagination,
+          pagination: mergePagination,
           includeTotal: false,
           user: scopedUser,
         }),
-        includeCompleted
+        query.includeCompleted
           ? db.operations.listServiceOrderRowsForApi({
-              filters: { status: "completed", technicianIds: scopedTechnicianIds },
+              filters: { ...query.filters, status: "completed", technicianIds: query.technicianIds },
               sort: { by: "id", direction: "desc" },
-              pagination: completedPagination,
+              pagination: { page: 1, pageSize: query.completedPagination.pageSize + 1, offset: 0 },
               includeTotal: false,
               user: scopedUser,
             })
           : Promise.resolve({ results: [], hasMore: false }),
+        readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians, {
+          filters: query.filters,
+          matchTokens: technicianMatches,
+          limit: query.mergeWindow,
+        }),
+        query.includeCompleted
+          ? readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians, {
+              filters: { ...query.filters, status: "completed" },
+              matchTokens: technicianMatches,
+              limit: query.completedPagination.pageSize + 1,
+            })
+          : Promise.resolve([]),
       ]);
-      const exceptionTechnicians = isRegionalLead
-        ? [technician, ...teamRows]
-        : [technician];
-      const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians);
-      const scopedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(orderPage.results || [], exceptionRows),
-        requestFilters.status
+      const mergedScopedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(orderWindow.results || [], exceptionWindow), query.filters.status
       );
-      const completedResults = filterOrderRowsByRequestedStatus(
-        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
-        "completed"
+      const scopedResults = mergedScopedResults.slice(query.pagination.offset, query.pagination.offset + query.pagination.pageSize);
+      const mergedCompletedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(completedOrderWindow.results || [], completedExceptionWindow), "completed"
       );
+      const completedResults = mergedCompletedResults.slice(0, query.completedPagination.pageSize);
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
         mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
@@ -333,12 +361,16 @@ export function createServiceOrdersService(deps = {}) {
           orders,
           completedOrders,
           pagination: {
-            page: pagination.page,
-            pageSize: pagination.pageSize,
-            hasMore: Boolean(orderPage.hasMore),
+            page: query.pagination.page,
+            pageSize: query.pagination.pageSize,
+            hasMore: mergedScopedResults.length > query.pagination.offset + query.pagination.pageSize || Boolean(orderWindow.hasMore),
           },
-          completedPagination: includeCompleted
-            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
+          completedPagination: query.includeCompleted
+            ? {
+                page: 1,
+                pageSize: query.completedPagination.pageSize,
+                hasMore: mergedCompletedResults.length > query.completedPagination.pageSize || Boolean(completedOrderWindow.hasMore),
+              }
             : null,
         },
         200,
@@ -528,13 +560,21 @@ export function createServiceOrdersService(deps = {}) {
     return json({ order }, 200, request, env);
   }
 
-  async function readTechnicianImportedExceptionOrderRows(env, technicians = []) {
-    const technicianMatches = buildTechnicianImportMatchList(technicians);
+  async function readTechnicianImportedExceptionOrderRows(env, technicians = [], options = {}) {
+    const technicianMatches = options.matchTokens || buildTechnicianImportMatchList(technicians);
     if (!technicianMatches.length) {
       return [];
     }
 
     const db = getDatabase(env);
+    if (typeof db.operations.listTechnicianImportedExceptionRows === "function") {
+      const { results } = await db.operations.listTechnicianImportedExceptionRows({
+        matchTokens: technicianMatches,
+        filters: options.filters || {},
+        limit: Math.max(1, Math.min(1000, Number(options.limit) || 100)),
+      });
+      return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
+    }
     if (typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
       const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows();
       return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
@@ -3961,7 +4001,7 @@ export function createServiceOrdersService(deps = {}) {
 
   function isTechnicianTeamManager(technician = {}) {
     return (
-      String(technician.team_role || "manager") === "manager" &&
+      String(technician.team_role || "") === "manager" &&
       !technician.manager_technician_id
     );
   }

@@ -19,6 +19,7 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
@@ -383,6 +384,7 @@ function createRouteHandlerDependencies() {
     updateTechnician,
     deleteTechnician,
     getTechnicianOrders,
+    getTechnicianTeamSummary,
     listNotifications,
     registerFcmDeviceToken,
     getPushNotificationConfig,
@@ -5596,6 +5598,12 @@ const {
   readTechnicians,
   readInternalAreaClusters,
   readServiceOrderById,
+});
+
+const { getTechnicianTeamSummary } = createTechnicianTeamSummaryService({
+  json,
+  requireRoles,
+  getDatabase,
 });
 
 const {

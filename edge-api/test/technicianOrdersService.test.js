@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createServiceOrdersService } from "../src/services/ordersService.js";
+
+function createHarness({ technician, team = [], orderRows = [], exceptionRows = [] }) {
+  const calls = [];
+  const operations = {
+    getTechnicianRowForUser: async () => technician,
+    listTeamTechnicianRows: async (id) => (calls.push(["team", id]), { results: team }),
+    listServiceOrderRowsForApi: async (options) => (calls.push(["orders", options]), { results: orderRows, hasMore: false }),
+    listTechnicianImportedExceptionRows: async (options) => (calls.push(["exceptions", options]), { results: exceptionRows, hasMore: false }),
+    listServiceOrderPhotoRows: async () => ({ results: [] }),
+  };
+  const service = createServiceOrdersService({
+    json: (data, status) => ({ data, status }),
+    requireRoles: async () => ({ id: 42, sub: 42, role: "technician" }),
+    getDatabase: () => ({ provider: "supabase", operations, serviceOrderPhotos: { listByOrderIds: async () => ({ results: [] }) } }),
+    readInternalAreaClusters: async () => [], readServiceTimeStandards: async () => [],
+    mapTechnician: (row) => row, mapOrderStatusLabel: (value) => value,
+    readImportedTechnicianAssignment: ({ notes = "" } = {}) => ({
+      techId: String(notes).match(/Tech ID:\s*(\S+)/i)?.[1] || "",
+      techCode: String(notes).match(/Tech Code:\s*(\S+)/i)?.[1] || "",
+    }), readServiceOrderReferenceIds: () => ({}), extractImportReferenceValue: () => "",
+    extractExcelStatusFromNotes: () => "", parseJsonArray: () => [],
+    deriveOrderAssignmentPresentation: () => ({}), resolveInternalAreaCluster: () => null,
+    resolveOrderRegionFields: () => ({}), normalizeDeliveryType: (value) => value,
+    normalizeServiceItems: () => [], parseStoredServiceItems: () => [], normalizeAuditLogEntries: () => [],
+  });
+  return { service, calls };
+}
+
+describe("bounded technician order service", () => {
+  it("derives manager authority from the actual direct-team hierarchy and forwards filters before pagination", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null, excel_technician_code: "M-10" },
+      team: [{ id: 11, user_id: 43, team_role: "member", manager_technician_id: 10, excel_technician_code: "T-11" }],
+    });
+    const response = await service.getTechnicianOrders(new Request(
+      "https://example.test/api/technician/orders?technicianId=11&search=05&district=Olaya&workQueue=follow-up&operationalDate=2026-08-20&pageSize=50"
+    ), {});
+    assert.equal(response.status, 200);
+    const orderCall = calls.find(([type]) => type === "orders")[1];
+    assert.deepEqual(orderCall.filters.technicianIds, [11]);
+    assert.equal(orderCall.filters.search, "05");
+    assert.equal(orderCall.filters.district, "Olaya");
+    assert.equal(orderCall.filters.workQueue, "follow-up");
+    assert.deepEqual(orderCall.pagination, { page: 1, pageSize: 51, offset: 0 });
+    assert.deepEqual(response.data.pagination, { page: 1, pageSize: 50, hasMore: false });
+    assert.equal(response.data.orders.length <= 50, true);
+    assert.equal(calls.some(([type]) => type === "exceptions"), true);
+  });
+
+  it("returns 403 before reads for an outside-team technician", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null },
+      team: [{ id: 11, team_role: "member", manager_technician_id: 10 }],
+    });
+    const response = await service.getTechnicianOrders(new Request(
+      "https://example.test/api/technician/orders?technicianId=99"
+    ), {});
+    assert.equal(response.status, 403);
+    assert.equal(calls.some(([type]) => type === "orders"), false);
+  });
+
+  it("rejects offsets beyond the bounded 1000-row exception merge window", async () => {
+    const { service, calls } = createHarness({ technician: { id: 12, team_role: "member", manager_technician_id: 10 } });
+    const response = await service.getTechnicianOrders(new Request(
+      "https://example.test/api/technician/orders?page=11&pageSize=100"
+    ), {});
+    assert.equal(response.status, 400);
+    assert.equal(calls.some(([type]) => type === "orders"), false);
+  });
+
+  it("treats legacy profiles without an explicit manager role as ordinary self-scoped technicians", async () => {
+    const { service, calls } = createHarness({ technician: { id: 12, user_id: 42, excel_technician_code: "T-12" } });
+    const response = await service.getTechnicianOrders(new Request("https://example.test/api/technician/orders"), {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.isRegionalLead, false);
+    assert.equal(calls.some(([type]) => type === "team"), false);
+    assert.deepEqual(calls.find(([type]) => type === "orders")[1].filters.technicianIds, [12]);
+  });
+
+  it("deduplicates the bounded imported merge and never returns more than pageSize", async () => {
+    const mainRows = Array.from({ length: 60 }, (_, index) => ({ id: 200 - index, status: "scheduled" }));
+    const exceptionRows = Array.from({ length: 60 }, (_, index) => ({
+      id: 170 - index, status: "scheduled", notes: "Tech ID: T-12",
+    }));
+    const { service } = createHarness({
+      technician: { id: 12, user_id: 42, team_role: "member", manager_technician_id: 10, excel_technician_code: "T-12" },
+      orderRows: mainRows,
+      exceptionRows,
+    });
+    const response = await service.getTechnicianOrders(new Request(
+      "https://example.test/api/technician/orders?pageSize=50"
+    ), {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.orders.length, 50);
+    assert.equal(new Set(response.data.orders.map((order) => order.id)).size, 50);
+    assert.equal(response.data.pagination.hasMore, true);
+  });
+});
