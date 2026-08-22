@@ -14528,3 +14528,89 @@ button.ops-bi-kpi-card:focus-visible {
 @media (max-width: 720px) {
   .technician-order-row { grid-template-columns: 1fr; }
 }
+/* Bounded technician-manager team summary */
+.technician-team-management {
+  display: grid;
+  gap: 1rem;
+}
+
+.technician-team-header {
+  align-items: start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.technician-team-header h2,
+.technician-team-header p,
+.technician-team-state,
+.technician-team-alert,
+.technician-team-table {
+  text-align: start;
+}
+
+.technician-team-state,
+.technician-team-alert {
+  border: 1px solid var(--border-color, #dfe5ec);
+  border-radius: 0.85rem;
+  padding: 1rem;
+}
+
+.technician-team-alert {
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.technician-team-table-wrap {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.technician-team-table {
+  border-collapse: collapse;
+  inline-size: 100%;
+  min-inline-size: 44rem;
+}
+
+.technician-team-table th,
+.technician-team-table td {
+  border-block-end: 1px solid var(--border-color, #e5e7eb);
+  padding: 0.8rem;
+}
+
+.technician-team-identity {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.technician-team-coverage,
+.technician-team-counts {
+  white-space: nowrap;
+}
+
+.technician-team-actions button {
+  inline-size: 100%;
+}
+
+.tech-manager-project-filter {
+  color: var(--muted-color, #64748b);
+  margin-block: 0.5rem;
+  text-align: start;
+}
+
+.tech-manager-project-row-error {
+  color: #b91c1c;
+  font-size: 0.8rem;
+  margin-block: 0.35rem 0;
+  text-align: start;
+}
+
+@media (max-width: 720px) {
+  .technician-team-header {
+    align-items: stretch;
+  }
+
+  .technician-team-table-wrap {
+    margin-inline: -0.5rem;
+  }
+}

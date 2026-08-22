@@ -1,4 +1,4 @@
-import { buildTechnicianOrderParams, createTechnicianOrderQuery, queryForTechnicianSection, submitTechnicianOrderQuery } from './technicianOrderQuery';
+import { buildTechnicianOrderParams, createTechnicianOrderQuery, parseTechnicianOrderUrlQuery, queryForTechnicianSection, submitTechnicianOrderQuery } from './technicianOrderQuery';
 
 describe('technician order query', () => {
   test('normalizes every request to pageSize 50 and resets page only on submit', () => {
@@ -13,5 +13,12 @@ describe('technician order query', () => {
     expect(buildTechnicianOrderParams(queryForTechnicianSection('completed', '2026-08-20'))).toEqual(expect.objectContaining({ workQueue: 'completed', status: 'completed' }));
     expect(buildTechnicianOrderParams(queryForTechnicianSection('returns', '2026-08-20'))).toEqual(expect.objectContaining({ workQueue: 'returns' }));
     expect(buildTechnicianOrderParams(queryForTechnicianSection('returns', '2026-08-20')).status).toBeUndefined();
+  });
+});
+
+describe('parseTechnicianOrderUrlQuery', () => {
+  test('accepts only supported scope and numeric technician id values', () => {
+    expect(parseTechnicianOrderUrlQuery('?scope=week&technicianId=42')).toEqual({ scope: 'week', technicianId: '42' });
+    expect(parseTechnicianOrderUrlQuery('?scope=forever&technicianId=abc')).toEqual({ scope: '', technicianId: '' });
   });
 });

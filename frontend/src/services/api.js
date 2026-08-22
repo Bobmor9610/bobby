@@ -870,8 +870,8 @@ export const projectsService = {
   listPlans: (projectId, params = {}) => remoteProjectsService.listPlans(projectId, params),
   approvePlan: (projectId, payload) => remoteProjectsService.approvePlan(projectId, payload),
   getCommandCenter: (projectId) => remoteProjectsService.getCommandCenter(projectId),
-  getExecution: (projectId, params = {}) => remoteProjectsService.getExecution(projectId, params),
-  listTechnicianManaged: () => remoteProjectsService.listTechnicianManaged(),
+  getExecution: (projectId, params = {}, config = {}) => remoteProjectsService.getExecution(projectId, params, config),
+  listTechnicianManaged: (config = {}) => remoteProjectsService.listTechnicianManaged(config),
   upsertExecutionTeam: (projectId, payload) => remoteProjectsService.upsertExecutionTeam(projectId, payload),
   assignExecutionSites: (projectId, payload) => remoteProjectsService.assignExecutionSites(projectId, payload),
   assignExecutionTechnician: (projectId, payload) => remoteProjectsService.assignExecutionTechnician(projectId, payload),
@@ -949,6 +949,7 @@ export const auditService = {
 };
 
 export const operationsService = {
+  getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
   getAnalytics: (params = {}, config = {}) =>
     withFallback(
       () => remoteOperationsService.getAnalytics(params, config),

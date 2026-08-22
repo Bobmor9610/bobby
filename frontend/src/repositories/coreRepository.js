@@ -61,12 +61,12 @@ export const coreRepository = {
       return getPayloadData(await projectsService.getCommandCenter(projectId));
     },
 
-    async getExecution(projectId, params = {}) {
-      return getPayloadData(await projectsService.getExecution(projectId, params));
+    async getExecution(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getExecution(projectId, params, config));
     },
 
-    async listTechnicianManaged() {
-      const data = getPayloadData(await projectsService.listTechnicianManaged());
+    async listTechnicianManaged(config = {}) {
+      const data = getPayloadData(await projectsService.listTechnicianManaged(config));
       return Array.isArray(data.projects) ? data.projects : [];
     },
 
@@ -166,6 +166,10 @@ export const coreRepository = {
   },
 
   technicians: {
+    async getTeamSummary(config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianTeamSummary(config));
+      return { ...data, members: Array.isArray(data.members) ? data.members : [] };
+    },
     async getWorkspace(technicianId) {
       return getPayloadData(await operationsService.getTechnicianOrders({ technicianId }));
     },

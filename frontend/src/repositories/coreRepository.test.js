@@ -9,6 +9,7 @@ jest.mock('../services/api', () => ({
     getOrderById: jest.fn(),
     getTechnicianOrders: jest.fn(),
     getTechnicianOrderById: jest.fn(),
+    getTechnicianTeamSummary: jest.fn(),
     listTaskPage: jest.fn(),
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
@@ -24,6 +25,7 @@ const mockUpdateOrder = operationsService.updateOrder;
 const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
 const mockGetTechnicianOrders = operationsService.getTechnicianOrders;
 const mockGetTechnicianOrderById = operationsService.getTechnicianOrderById;
+const mockGetTechnicianTeamSummary = operationsService.getTechnicianTeamSummary;
 
 describe('focused operations repository clients', () => {
   beforeEach(() => {
@@ -74,6 +76,15 @@ describe('focused operations repository clients', () => {
     await expect(coreRepository.technicians.getOrderById('7', { signal })).resolves.toEqual({ id: 7 });
     expect(mockGetTechnicianOrders).toHaveBeenCalledWith({ pageSize: 50, search: '050' }, { signal });
     expect(mockGetTechnicianOrderById).toHaveBeenCalledWith('7', { signal });
+  });
+
+  test('forwards team summary config and safely normalizes members', async () => {
+    const signal = new AbortController().signal;
+    mockGetTechnicianTeamSummary.mockResolvedValue({ data: { members: null, generatedAt: '2026-08-22T00:00:00Z' } });
+    await expect(coreRepository.technicians.getTeamSummary({ signal })).resolves.toEqual({
+      members: [], generatedAt: '2026-08-22T00:00:00Z',
+    });
+    expect(mockGetTechnicianTeamSummary).toHaveBeenCalledWith({ signal });
   });
 
   test('forwards an order update origin separately from the persisted patch', async () => {

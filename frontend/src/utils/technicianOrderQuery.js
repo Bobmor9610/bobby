@@ -3,6 +3,17 @@ import { getOperationalDate, nextDateString } from './internalOrders';
 export const TECHNICIAN_ORDER_PAGE_SIZE = 50;
 
 const clean = (value) => String(value ?? '').trim();
+const SUPPORTED_SCOPES = new Set(['today', 'tomorrow', 'week', 'custom']);
+
+export function parseTechnicianOrderUrlQuery(search = '') {
+  const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
+  const scope = clean(params.get('scope'));
+  const technicianId = clean(params.get('technicianId'));
+  return {
+    scope: SUPPORTED_SCOPES.has(scope) ? scope : '',
+    technicianId: /^\d+$/.test(technicianId) ? technicianId : '',
+  };
+}
 
 const addDays = (date, days) => {
   let value = date;

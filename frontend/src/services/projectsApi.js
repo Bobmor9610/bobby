@@ -27,8 +27,8 @@ export function createRemoteProjectsApi(apiClient) {
     listPlans: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/plans`, { params }),
     approvePlan: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/plans/approve`, payload),
     getCommandCenter: (projectId) => apiClient.get(`${projectPath(projectId)}/command-center`),
-    getExecution: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/execution`, { params }),
-    listTechnicianManaged: () => apiClient.get('/technician/projects'),
+    getExecution: (projectId, params = {}, config = {}) => apiClient.get(`${projectPath(projectId)}/execution`, { ...config, params }),
+    listTechnicianManaged: (config = {}) => apiClient.get('/technician/projects', { ...config }),
     upsertExecutionTeam: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/teams`, payload),
     assignExecutionSites: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/assign`, payload),
     assignExecutionTechnician: (projectId, payload) =>

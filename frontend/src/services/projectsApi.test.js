@@ -134,4 +134,14 @@ describe('remote projects API school registry contract', () => {
     expect(client.post.mock.calls[2][1].get('evidence')).toBe(evidence);
     expect(client.post.mock.calls[2][1].get('nextStage')).toBe('delivered');
   });
+
+  test('forwards abort config on manager-owned project reads', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.listTechnicianManaged({ signal });
+    await api.getExecution(7, { limit: 100 }, { signal });
+    expect(client.get).toHaveBeenNthCalledWith(1, '/technician/projects', { signal });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/7/execution', { signal, params: { limit: 100 } });
+  });
 });

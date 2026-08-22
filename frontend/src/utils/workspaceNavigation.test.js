@@ -20,6 +20,8 @@ const labels = {
   tasks: 'Tasks',
   tomorrow: 'Tomorrow',
   weekly: 'Weekly',
+  completedOrders: 'Completed orders',
+  projectOrders: 'Project orders',
 };
 
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
@@ -32,7 +34,7 @@ describe('workspace technician navigation', () => {
     expect(isTechnicianOrderPath('/technician/today')).toBe(false);
   });
 
-  it('shows team management only to technician team managers', () => {
+  it('uses exact compact maps and supports both manager profile field shapes', () => {
     const managerSections = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: {
         teamRole: 'manager',
@@ -47,10 +49,36 @@ describe('workspace technician navigation', () => {
       },
     });
 
-    expect(flattenItems(managerSections).some((item) => item.to === '/technician/team')).toBe(true);
-    expect(flattenItems(managerSections).some((item) => item.to === '/technician/projects')).toBe(true);
-    expect(flattenItems(memberSections).some((item) => item.to === '/technician/team')).toBe(false);
-    expect(flattenItems(memberSections).some((item) => item.to === '/technician/projects')).toBe(false);
+    const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
+      technician: { team_role: 'manager', manager_technician_id: null },
+    });
+    const ordinary = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/account'];
+    const manager = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/projects', '/technician/team', '/technician/account'];
+    expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
+    expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
+    expect(flattenItems(memberSections).map((entry) => entry.to)).toEqual(ordinary);
+  });
+});
+
+describe('compact operations navigation', () => {
+  it('removes obsolete daily and weekly sidebar destinations', () => {
+    const adminSections = getWorkspaceNavSections('admin', labels, '/admin', {});
+    const operationsSections = getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {});
+    const admin = flattenItems(adminSections).map((entry) => entry.to);
+    const operations = flattenItems(operationsSections).map((entry) => entry.to);
+    expect(admin).not.toContain('/admin/daily');
+    expect(admin).not.toContain('/admin/weekly');
+    expect(operations).not.toContain('/operations-manager/daily');
+    expect(operations).not.toContain('/operations-manager/weekly');
+    expect(adminSections.find((section) => section.id === 'administration').items.map((entry) => entry.to)).toEqual([
+      '/admin', '/admin/accounts', '/admin/programs',
+    ]);
+    expect(adminSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
+      '/admin/operations', '/admin/complaints', '/admin/operations/assignments', '/admin/operations/returns', '/admin/operations/teams', '/admin/excel-import',
+    ]);
+    expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
+      '/operations-manager', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
+    ]);
   });
 });
 

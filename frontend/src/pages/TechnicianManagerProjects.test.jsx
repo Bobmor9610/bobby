@@ -20,6 +20,7 @@ const dashboard = {
   project: { id: 7, name: 'مشروع مدارس الرياض' },
   summary: { total: 2, assigned: 1, delivered: 0, installed: 1, inspected: 0, closed: 0, completionPercentage: 0 },
   teams: [{ id: 20, name: 'فريق الرياض' }],
+  eligibleTechnicians: [{ userId: 14, name: 'مدير الرياض' }, { userId: 15, name: 'فني الرياض' }],
   sites: [
     {
       id: 101,
@@ -52,11 +53,7 @@ describe('TechnicianManagerProjects', () => {
     const root = createRoot(container);
     await act(async () => {
       root.render(
-        <TechnicianManagerProjects
-          lang="ar"
-          managerTechnician={{ userId: '14', name: 'مدير الرياض' }}
-          teamTechnicians={[{ userId: '15', name: 'فني الرياض' }]}
-        />
+        <TechnicianManagerProjects lang="ar" />
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -82,5 +79,19 @@ describe('TechnicianManagerProjects', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('keeps row-scoped conflict feedback and refreshes the execution page once', async () => {
+    coreRepository.projects.assignExecutionTechnician.mockRejectedValue({ response: { status: 409 } });
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianManagerProjects lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const initialReads = coreRepository.projects.getExecution.mock.calls.length;
+    const select = container.querySelector('select[aria-label="Assign مدرسة النور"]');
+    await act(async () => { select.value = '15'; select.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(coreRepository.projects.getExecution).toHaveBeenCalledTimes(initialReads + 1);
+    expect(container.querySelector('.tech-manager-project-row-error').textContent).toContain('changed');
+    expect(container.textContent).toContain('مدرسة المستقبل');
+    await act(async () => root.unmount()); container.remove();
   });
 });

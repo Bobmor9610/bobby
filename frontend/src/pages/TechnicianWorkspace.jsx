@@ -26,11 +26,10 @@ import TechnicianOrderFilters from '../components/technician/TechnicianOrderFilt
 import TechnicianOrderList from '../components/technician/TechnicianOrderList';
 import TechnicianOrderLoadState from '../components/technician/TechnicianOrderLoadState';
 import TechnicianManagerProjects from './TechnicianManagerProjects';
-import TeamsPanel from '../components/operations/Teams/TeamsPanel';
+import TechnicianTeamManagement from './TechnicianTeamManagement';
 import { ActionDialog } from '../components/ui';
 import { buildWhatsAppUrl, delayReasonOptions, formatSaudiPhoneDisplay, notificationsService } from '../services/api';
 import coreRepository from '../repositories/coreRepository';
-import useOperationsTeams from '../hooks/useOperationsTeams';
 import useTechnicianOrderList from '../hooks/useTechnicianOrderList';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
@@ -63,7 +62,7 @@ import { getTechnicianCoverageLabel } from '../utils/technicianCoverage';
 import { shareOrderSummary } from '../utils/orderSharing';
 import { getTechnicianClosureAction } from '../utils/technicianClosure';
 import operationsCopy from '../constants/operationsWorkspaceCopy';
-import { queryForTechnicianSection, submitTechnicianOrderQuery } from '../utils/technicianOrderQuery';
+import { parseTechnicianOrderUrlQuery, queryForTechnicianSection, submitTechnicianOrderQuery } from '../utils/technicianOrderQuery';
 
 const regionalCopy = {
   en: {
@@ -758,16 +757,20 @@ export default function TechnicianWorkspace() {
   const isFullOrderPage = Boolean(String(orderId || '').trim());
 
   const requestedSectionKey = String(viewKey || '').trim();
-  const ordinaryOrdersEnabled = !isFullOrderPage && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey);
-  const [draftQuery, setDraftQuery] = useState(() => queryForTechnicianSection(requestedSectionKey, operationalDate));
-  const [submittedQuery, setSubmittedQuery] = useState(() => queryForTechnicianSection(requestedSectionKey, operationalDate));
+  const inferredManager = String(user?.technician?.teamRole || user?.technician?.team_role || '') === 'manager'
+    && !(user?.technician?.managerTechnicianId || user?.technician?.manager_technician_id);
+  const isRegionalLead = payload?.isRegionalLead === undefined ? inferredManager : Boolean(payload.isRegionalLead);
+  const legacyScope = { today: 'today', tomorrow: 'tomorrow', week: 'week' }[requestedSectionKey];
+  const managerRouteRequested = ['projects', 'team'].includes(requestedSectionKey);
+  const managerRouteDenied = managerRouteRequested && !isRegionalLead;
+  const ordinaryOrdersEnabled = !isFullOrderPage && !legacyScope && !managerRouteDenied && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey);
+  const initialRouteQuery = () => ({ ...queryForTechnicianSection(requestedSectionKey, operationalDate), ...parseTechnicianOrderUrlQuery(location.search) });
+  const [draftQuery, setDraftQuery] = useState(initialRouteQuery);
+  const [submittedQuery, setSubmittedQuery] = useState(initialRouteQuery);
   const orderList = useTechnicianOrderList(submittedQuery, { enabled: ordinaryOrdersEnabled });
   const retryOrderList = orderList.retry;
 
   const technician = payload?.technician || user?.technician || null;
-  const inferredManager = String(user?.technician?.teamRole || user?.technician?.team_role || '') === 'manager'
-    && !(user?.technician?.managerTechnicianId || user?.technician?.manager_technician_id);
-  const isRegionalLead = payload?.isRegionalLead === undefined ? inferredManager : Boolean(payload.isRegionalLead);
   const teamTechnicians = useMemo(
     () => (Array.isArray(payload?.teamTechnicians) ? payload.teamTechnicians : []),
     [payload]
@@ -802,10 +805,15 @@ export default function TechnicianWorkspace() {
   }, [detailRetryToken, isFullOrderPage, orderId, user?.technician]);
 
   useEffect(() => {
+    if (!legacyScope) return;
+    navigate(`/technician?scope=${legacyScope}`, { replace: true });
+  }, [legacyScope, navigate]);
+
+  useEffect(() => {
     if (!ordinaryOrdersEnabled) return;
-    const next = queryForTechnicianSection(requestedSectionKey, operationalDate);
+    const next = { ...queryForTechnicianSection(requestedSectionKey, operationalDate), ...parseTechnicianOrderUrlQuery(location.search) };
     setDraftQuery(next); setSubmittedQuery(next); setOrderSearch(''); setOrderSearchDraft('');
-  }, [ordinaryOrdersEnabled, operationalDate, requestedSectionKey]);
+  }, [location.search, ordinaryOrdersEnabled, operationalDate, requestedSectionKey]);
 
   useEffect(() => {
     if (requestedSectionKey !== 'announcements') return undefined;
@@ -862,29 +870,6 @@ export default function TechnicianWorkspace() {
     () => activeOrders.filter((order) => orderMatchesDailyTaskDate(order, tomorrowDate)),
     [activeOrders, tomorrowDate]
   );
-  const setTeamDashboard = useCallback((updater) => {
-    setPayload((current) => {
-      if (!current) {
-        return current;
-      }
-      const currentDashboard = { technicians: Array.isArray(current.teamTechnicians) ? current.teamTechnicians : [] };
-      const nextDashboard = typeof updater === 'function' ? updater(currentDashboard) : updater;
-      return {
-        ...current,
-        teamTechnicians: Array.isArray(nextDashboard?.technicians) ? nextDashboard.technicians : currentDashboard.technicians,
-      };
-    });
-  }, []);
-  const teamManagement = useOperationsTeams({
-    lang,
-    orders,
-    setDashboard: setTeamDashboard,
-    t,
-    technicians: teamTechnicians,
-    todayOrders,
-    tomorrowOrders,
-  });
-  const busyTeamMembers = useMemo(() => teamTechnicians.filter((item) => item.status === 'busy').length, [teamTechnicians]);
   const weekOrders = useMemo(
     () => activeOrders.filter((order) => isOrderWithinTaskDateRange(order, operationalDate, weekEndDate)),
     [activeOrders, operationalDate, weekEndDate]
@@ -908,7 +893,7 @@ export default function TechnicianWorkspace() {
     [activeOrders, followUpSortDir, operationalDate]
   );
   const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['projects', 'team'] : [])];
-  const activeSectionKey = allowedSectionKeys.includes(requestedSectionKey)
+  const activeSectionKey = managerRouteDenied ? requestedSectionKey : allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
   const isOrderSection = !['account', 'announcements', 'projects', 'team'].includes(activeSectionKey);
@@ -986,9 +971,6 @@ export default function TechnicianWorkspace() {
   };
   const tabs = [
     { key: 'overview', label: t.allTasks, count: tabCounts.overview, path: '/technician' },
-    { key: 'today', label: t.today, count: tabCounts.today, path: '/technician/today' },
-    { key: 'tomorrow', label: t.tomorrow, count: tabCounts.tomorrow, path: '/technician/tomorrow' },
-    { key: 'week', label: t.week, count: tabCounts.week, path: '/technician/week' },
     { key: 'follow-up', label: t.followUpJobs, count: tabCounts.followUp, path: '/technician/follow-up' },
     { key: 'returns', label: t.returnJobs, count: tabCounts.returns, path: '/technician/returns' },
     { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
@@ -1734,7 +1716,7 @@ export default function TechnicianWorkspace() {
             </button>
             <button
               className={`tech-summary-card interactive-summary-card${activeSectionKey === 'today' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/today')}
+              onClick={() => navigate('/technician?scope=today')}
               type="button"
             >
               <span>{t.todayOrders}</span>
@@ -1748,7 +1730,7 @@ export default function TechnicianWorkspace() {
             </article>
             <button
               className={`tech-summary-card success interactive-summary-card${activeSectionKey === 'tomorrow' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/tomorrow')}
+              onClick={() => navigate('/technician?scope=tomorrow')}
               type="button"
             >
               <span>{t.tomorrowOrders}</span>
@@ -1757,7 +1739,7 @@ export default function TechnicianWorkspace() {
             </button>
             <button
               className={`tech-summary-card success interactive-summary-card${activeSectionKey === 'week' ? ' is-active' : ''}`}
-              onClick={() => navigate('/technician/week')}
+              onClick={() => navigate('/technician?scope=week')}
               type="button"
             >
               <span>{t.weekOrders}</span>
@@ -1818,8 +1800,8 @@ export default function TechnicianWorkspace() {
                 type="button"
               >
                 <span>{t.teamsTitle}</span>
-                <strong>{teamTechnicians.length}</strong>
-                <small>{busyTeamMembers} {t.busyTeams}</small>
+                <strong><FiBriefcase aria-hidden="true" /></strong>
+                <small>{t.teamsHint}</small>
               </button>
             ) : null}
             <button
@@ -1881,21 +1863,12 @@ export default function TechnicianWorkspace() {
                 </div>
               </div>
 
-              {activeSectionKey === 'projects' && isRegionalLead ? (
-                <TechnicianManagerProjects
-                  lang={lang}
-                  managerTechnician={technician}
-                  teamTechnicians={teamTechnicians}
-                />
+              {managerRouteDenied ? (
+                <div className="technician-team-alert" role="alert">{lang === 'ar' ? 'هذا الحساب لا يملك صلاحية إدارة فرق الفنيين.' : 'This account cannot manage technician teams.'}</div>
+              ) : activeSectionKey === 'projects' && isRegionalLead ? (
+                <TechnicianManagerProjects lang={lang} search={location.search} />
               ) : activeSectionKey === 'team' && isRegionalLead ? (
-                <TeamsPanel
-                  busyTeams={busyTeamMembers}
-                  canManage={isRegionalLead}
-                  lang={lang}
-                  sectionRef={null}
-                  t={t}
-                  teams={teamManagement}
-                />
+                <TechnicianTeamManagement lang={lang} navigate={navigate} />
               ) : activeSectionKey === 'account' ? (
                 <div className="technician-simple-grid">
                   <article className="technician-simple-card">

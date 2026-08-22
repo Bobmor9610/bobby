@@ -81,6 +81,8 @@ export default function WorkspaceSidebar() {
             projectPlanning: 'التخطيط والإصدارات',
             schoolRegistry: 'سجل المدارس',
             projectExecution: 'التنفيذ والإغلاق',
+            completedOrders: 'الطلبات المكتملة',
+            projectOrders: 'طلبات المشاريع',
             logout: t('logout'),
           }
         : {
@@ -140,6 +142,8 @@ export default function WorkspaceSidebar() {
             projectPlanning: 'Planning and versions',
             schoolRegistry: 'School registry',
             projectExecution: 'Execution and closure',
+            completedOrders: 'Completed orders',
+            projectOrders: 'Project orders',
             logout: t('logout'),
           },
     [lang, t, user?.role]

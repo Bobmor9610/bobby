@@ -18,6 +18,7 @@ describe('focused operations API client', () => {
     await api.listTaskPage({ pageSize: 50, includeTotal: false }, { signal: controller.signal });
     await api.getTechnicianOrders({ pageSize: 50, search: '050' }, { signal: controller.signal });
     await api.getTechnicianOrderById('ORD-71', { signal: controller.signal });
+    await api.getTechnicianTeamSummary({ signal: controller.signal });
 
     expect(calls).toEqual([
       ['/operations/analytics', { signal: controller.signal, params: { dateFrom: '2026-08-10', dateTo: '2026-08-10' } }],
@@ -27,6 +28,7 @@ describe('focused operations API client', () => {
       ['/operations/orders', { signal: controller.signal, params: { pageSize: 50, includeTotal: false } }],
       ['/technician/orders', { signal: controller.signal, params: { pageSize: 50, search: '050' } }],
       ['/technician/orders/71', { signal: controller.signal }],
+      ['/technician/team-summary', { signal: controller.signal }],
     ]);
   });
 });

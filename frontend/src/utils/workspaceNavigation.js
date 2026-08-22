@@ -8,6 +8,7 @@ import {
   FiFileText,
   FiGrid,
   FiHome,
+  FiList,
   FiMessageSquare,
   FiPlusCircle,
   FiRefreshCw,
@@ -32,6 +33,7 @@ const ICONS = {
   fileText: FiFileText,
   grid: FiGrid,
   home: FiHome,
+  list: FiList,
   message: FiMessageSquare,
   plus: FiPlusCircle,
   refresh: FiRefreshCw,
@@ -128,8 +130,6 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
-          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
-          item(`${workspaceBasePath}/weekly`, labels.allOrders || labels.weekly, 'clipboard'),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
@@ -154,9 +154,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
-          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
-          item(`${workspaceBasePath}/weekly`, labels.allOrders || labels.weekly, 'clipboard'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
@@ -194,16 +192,14 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'technician') {
     const taskItems = [
-      item(workspaceBasePath, labels.taskOverview, 'grid', { end: true }),
-      item(`${workspaceBasePath}/today`, labels.daily, 'calendar'),
-      item(`${workspaceBasePath}/tomorrow`, labels.tomorrow, 'clipboard'),
-      item(`${workspaceBasePath}/week`, labels.weekly, 'barChart'),
+      item(workspaceBasePath, labels.taskOverview, 'list', { end: true }),
+      item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
     if (canManageTechnicianTeam(user)) {
-      taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectExecution, 'clipboard'));
+      taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectOrders, 'clipboard'));
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
     }
 

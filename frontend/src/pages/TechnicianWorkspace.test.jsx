@@ -5,8 +5,17 @@ describe('technician workspace integration guardrails', () => {
   const source = fs.readFileSync(path.join(__dirname, 'TechnicianWorkspace.jsx'), 'utf8');
 
   test('keeps order reads lazy outside ordinary order routes', () => {
-    expect(source).toContain("!['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey)");
+    expect(source).toContain("!legacyScope && !managerRouteDenied && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey)");
     expect(source).toContain('useTechnicianOrderList(submittedQuery, { enabled: ordinaryOrdersEnabled })');
+    expect(source).toContain("const managerRouteDenied = managerRouteRequested && !isRegionalLead");
+    expect(source).toContain('<TechnicianTeamManagement lang={lang} navigate={navigate} />');
+    expect(source).toContain('<TechnicianManagerProjects lang={lang} search={location.search} />');
+  });
+
+  test('normalizes legacy date paths and never renders them as internal navigation', () => {
+    expect(source).toMatch(/navigate\(`\/technician\?scope=\$\{legacyScope\}`, \{ replace: true \}\)/);
+    expect(source).not.toContain("path: '/technician/today'");
+    expect(source).not.toContain("navigate('/technician/week')");
   });
 
   test('uses scoped detail reads and never restores search auto-open', () => {
