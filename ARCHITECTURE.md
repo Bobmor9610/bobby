@@ -164,8 +164,10 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
    Staging value is always `APP_ENABLED=false`.
 4. Install Staging-only secrets and run the remote safety gate.
 5. Run health, smoke, concurrency, queue, storage, and log checks.
-6. Enable Staging only through a temporary `--var APP_ENABLED:true` test-window deployment, then unconditionally
-   redeploy the locked default and prove five consecutive direct and proxied API `503` responses.
+6. Before candidate mutation, capture the single 100%-traffic API/frontend versions and prove the captured API is
+   locked. Enable Staging only through a temporary `--var APP_ENABLED:true` test-window deployment. On success,
+   deploy the candidate's locked default; on any earlier or relock failure, restore both exact captured versions.
+   Finally, without another deployment, prove five consecutive direct and proxied API `503` responses.
 7. Keep Production unchanged until a separate, explicit production approval.
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.

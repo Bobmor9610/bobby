@@ -158,6 +158,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "rollback_versions_captured=true" >> staging-release-gate.log
 
+      - name: Prove captured API rollback version is locked
+        run: |
+          npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
+          echo "captured_api_state=locked" >> staging-release-gate.log
+
       - name: Synchronize Supabase credentials to Staging Worker
         working-directory: edge-api
         run: |
@@ -209,6 +214,10 @@ jobs:
           E2E_APP_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
 
+      - name: Relock successful Staging candidate
+        working-directory: edge-api
+        run: npx wrangler deploy --env staging --config wrangler.toml --message "Successful Staging candidate relock ${GITHUB_SHA}"
+
       - name: Roll back both Staging Workers after candidate failure
         if: ${{ failure() && steps.rollback.outputs.api_version != '' && steps.rollback.outputs.frontend_version != '' }}
         shell: bash
@@ -225,13 +234,6 @@ jobs:
           echo "candidate_rollback_attempted=true" >> staging-release-gate.log
           test "$frontend_rollback" -eq 0
           test "$api_rollback" -eq 0
-
-      - name: Always restore APP_ENABLED=false
-        if: ${{ always() }}
-        working-directory: edge-api
-        run: |
-          if [ ! -x node_modules/.bin/wrangler ]; then npm ci; fi
-          npx wrangler deploy --env staging --config wrangler.toml --message "Mandatory Staging relock ${GITHUB_SHA}"
 
       - name: Always verify five locked 503 checks
         if: ${{ always() }}

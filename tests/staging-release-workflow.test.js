@@ -25,15 +25,13 @@ test('only the temporary E2E deployment enables Staging', () => {
   assert.match(enabledDeploys[0], /--env staging --config wrangler\.toml/);
 });
 
-test('relock and five locked checks run unconditionally', () => {
-  assert.match(
-    workflow,
-    /name: Always restore APP_ENABLED=false\n\s+if: \$\{\{ always\(\) \}\}[\s\S]*?npx wrangler deploy --env staging --config wrangler\.toml/,
-  );
+test('final five locked checks run unconditionally without another deploy', () => {
   assert.match(
     workflow,
     /name: Always verify five locked 503 checks\n\s+if: \$\{\{ always\(\) \}\}[\s\S]*?staging:wait:locked -- --consecutive=5/,
   );
+  const finalCheck = workflow.indexOf('name: Always verify five locked 503 checks');
+  assert.doesNotMatch(workflow.slice(finalCheck), /npx wrangler deploy --env staging --config wrangler\.toml/);
 });
 
 test('workflow requires distinct credentials for every authenticated role', () => {
@@ -59,28 +57,85 @@ test('authenticated release step runs the complete Playwright suite', () => {
 
 test('captures one 100-percent version for both Staging Workers before candidate deploys', () => {
   const capture = workflow.indexOf('name: Capture exact active Staging rollback versions');
+  const proveLocked = workflow.indexOf('name: Prove captured API rollback version is locked');
   const apiDeploy = workflow.indexOf('name: Deploy Edge API locked');
   const frontendDeploy = workflow.indexOf('name: Build and deploy Staging frontend');
-  assert.ok(capture > 0 && capture < apiDeploy && capture < frontendDeploy);
+  assert.ok(capture > 0 && capture < proveLocked && proveLocked < apiDeploy && proveLocked < frontendDeploy);
   assert.match(workflow, /\(cd edge-api && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /\(cd frontend && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-edge-api-staging/);
   assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-frontend-staging/);
+  assert.match(
+    workflow,
+    /name: Prove captured API rollback version is locked[\s\S]*?staging:wait:locked -- --consecutive=5/,
+  );
 });
 
-test('every candidate failure path rolls both Workers back to the captured IDs before relock', () => {
+test('candidate relock precedes fallback rollback and no deploy can overwrite a restored API', () => {
+  const authenticatedE2e = workflow.indexOf('id: authenticated_e2e');
+  const candidateRelock = workflow.indexOf('name: Relock successful Staging candidate');
   const rollback = workflow.indexOf('name: Roll back both Staging Workers after candidate failure');
-  const relock = workflow.indexOf('name: Always restore APP_ENABLED=false');
-  assert.ok(rollback > 0 && rollback < relock);
+  const final503 = workflow.indexOf('name: Always verify five locked 503 checks');
+  assert.ok(authenticatedE2e > 0 && authenticatedE2e < candidateRelock);
+  assert.ok(candidateRelock < rollback && rollback < final503);
+  const rollbackBlock = workflow.slice(rollback, final503);
+  const afterRollback = workflow.slice(rollback);
+  assert.doesNotMatch(afterRollback, /npx wrangler deploy --env staging --config wrangler\.toml/);
+  assert.match(
+    workflow,
+    /name: Relock successful Staging candidate\n\s+working-directory: edge-api[\s\S]*?npx wrangler deploy --env staging --config wrangler\.toml/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /name: Relock successful Staging candidate\n\s+if: \$\{\{ (?:always|failure)\(\)/,
+  );
   for (const stepId of ['api_deploy', 'frontend_deploy', 'locked_smoke', 'authenticated_e2e']) {
     const candidateStep = workflow.indexOf(`id: ${stepId}`);
     assert.ok(candidateStep > 0 && candidateStep < rollback, `${stepId} must precede rollback`);
   }
   assert.match(workflow, /name: Roll back both Staging Workers after candidate failure\n\s+if: \$\{\{ failure\(\)[^\n]*\}\}/);
-  assert.match(workflow, /wrangler rollback "\$FRONTEND_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
-  assert.match(workflow, /wrangler rollback "\$API_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
+  assert.match(rollbackBlock, /wrangler rollback "\$FRONTEND_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
+  assert.match(rollbackBlock, /wrangler rollback "\$API_ROLLBACK_VERSION" --env staging --config wrangler\.toml --yes/);
   assert.match(workflow, /FRONTEND_ROLLBACK_VERSION: \$\{\{ steps\.rollback\.outputs\.frontend_version \}\}/);
   assert.match(workflow, /API_ROLLBACK_VERSION: \$\{\{ steps\.rollback\.outputs\.api_version \}\}/);
+});
+
+test('cleanup conditions model success, earlier failure, and relock failure paths', () => {
+  const relockHasFailureCondition = /name: Relock successful Staging candidate\n\s+if: \$\{\{ failure\(\)/.test(workflow);
+  const rollbackUsesFailure = /name: Roll back both Staging Workers after candidate failure\n\s+if: \$\{\{ failure\(\)/.test(workflow);
+  const finalCheckUsesAlways = /name: Always verify five locked 503 checks\n\s+if: \$\{\{ always\(\)/.test(workflow);
+
+  const model = ({ earlierFailure = false, relockFailure = false } = {}) => {
+    let failed = earlierFailure;
+    const relockRuns = !failed && !relockHasFailureCondition;
+    if (relockRuns && relockFailure) failed = true;
+    const rollbackRuns = failed && rollbackUsesFailure;
+    return {
+      relockRuns,
+      rollbackRuns,
+      finalCheckRuns: finalCheckUsesAlways,
+      finalApiVersion: rollbackRuns ? 'captured' : (relockRuns ? 'candidate-locked' : 'unknown'),
+    };
+  };
+
+  assert.deepEqual(model(), {
+    relockRuns: true,
+    rollbackRuns: false,
+    finalCheckRuns: true,
+    finalApiVersion: 'candidate-locked',
+  });
+  assert.deepEqual(model({ earlierFailure: true }), {
+    relockRuns: false,
+    rollbackRuns: true,
+    finalCheckRuns: true,
+    finalApiVersion: 'captured',
+  });
+  assert.deepEqual(model({ relockFailure: true }), {
+    relockRuns: true,
+    rollbackRuns: true,
+    finalCheckRuns: true,
+    finalApiVersion: 'captured',
+  });
 });
 
 test('deployment status JSON and captured IDs are never printed to the release log', () => {

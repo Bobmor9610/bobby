@@ -121,17 +121,22 @@ the Staging kill switch. It is manually dispatched, serialized with
 3. Recreate the isolated E2E identities and exact operations-search fixture.
 4. Capture the currently active API and frontend version IDs, requiring exactly
    one version at 100% traffic for each Worker. Status JSON stays in the runner
-   temporary directory and is never appended to release evidence.
+   temporary directory and is never appended to release evidence. Before any
+   candidate mutation, require five consecutive locked responses so the
+   captured API version is a proven safe rollback target.
 5. Deploy the Edge API with its committed `APP_ENABLED=false`, then build and
    deploy the Staging frontend with Staging Supabase values. Every Wrangler
    command runs from the exact Worker directory with `--config wrangler.toml`.
 6. Require five consecutive locked checks and run locked smoke tests.
 7. Open only the Staging Worker, require five consecutive healthy checks, and
    run Playwright with one worker.
-8. If API deploy, frontend deploy, smoke, or authenticated E2E fails, roll both
-   Workers back to the exact captured IDs. Under `always()`, redeploy the API's
-   committed `APP_ENABLED=false`, prove five consecutive direct and proxied
-   `503` responses, and upload sanitized evidence.
+8. After successful E2E, deploy the candidate once with its committed
+   `APP_ENABLED=false`. If any earlier step or that relock fails, skip any new
+   candidate relock and roll both Workers back to the exact captured IDs.
+9. Under `always()`, perform no further deployment: prove five consecutive
+   direct and proxied `503` responses and upload sanitized evidence. Thus a
+   failed path ends on the exact captured API version, while a successful path
+   ends on the tested candidate in its locked state.
 
 The protected GitHub `staging` Environment must provide these secrets:
 
