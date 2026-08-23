@@ -1,4 +1,10 @@
 import { buildClearAuthCookie, getJwtSecret, readAuthTokenFromRequest, verifyJwt } from "../services/authService.js";
+import {
+  buildSupabaseServiceHeaders,
+  buildSupabaseUserHeaders,
+  getSupabaseBackendKey,
+  getSupabasePublicKey,
+} from "../services/supabaseKeyTransport.js";
 
 export function createAuthRequestHelpers(deps = {}) {
   const {
@@ -26,12 +32,12 @@ export function createAuthRequestHelpers(deps = {}) {
     }
 
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-    const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
+    const publishableKey = getSupabasePublicKey(env);
+    const secretKey = getSupabaseBackendKey(env);
     if (!baseUrl || !publishableKey || !secretKey) return null;
 
     const authResponse = await fetchImpl(`${baseUrl}/auth/v1/user`, {
-      headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
+      headers: buildSupabaseUserHeaders(publishableKey, token),
     });
     if (!authResponse.ok) return null;
     const authUser = await authResponse.json().catch(() => null);
@@ -39,7 +45,7 @@ export function createAuthRequestHelpers(deps = {}) {
 
     const profileResponse = await fetchImpl(
       `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role`,
-      { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
+      { headers: buildSupabaseServiceHeaders(secretKey) }
     );
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
@@ -47,7 +53,7 @@ export function createAuthRequestHelpers(deps = {}) {
 
     const rolesResponse = await fetchImpl(
       `${baseUrl}/rest/v1/user_workspace_roles?user_id=eq.${encodeURIComponent(profile.id)}&select=role`,
-      { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
+      { headers: buildSupabaseServiceHeaders(secretKey) }
     );
     const assignedRoles = await rolesResponse.json().catch(() => []);
     if (!rolesResponse.ok || !Array.isArray(assignedRoles)) return null;
@@ -162,7 +168,7 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
 
   const provider = String(env.DB_PROVIDER || "").trim().toLowerCase();
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const secretKey = getSupabaseBackendKey(env);
   if (["supabase", "postgres"].includes(provider) && baseUrl && secretKey) {
     return readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl);
   }
@@ -189,7 +195,7 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
 }
 
 async function readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl = fetch) {
-  const commonHeaders = { apikey: secretKey, Authorization: `Bearer ${secretKey}` };
+  const commonHeaders = buildSupabaseServiceHeaders(secretKey);
   const encodedUserId = encodeURIComponent(userId);
   let response = await fetchImpl(
     `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version&limit=1`,

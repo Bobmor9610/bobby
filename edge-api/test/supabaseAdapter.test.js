@@ -9,6 +9,42 @@ afterEach(() => {
 });
 
 describe("Supabase adapter", () => {
+  it("prefers the modern secret key and never sends it as a bearer token", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { input, init };
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "sb_secret_preferred",
+      SUPABASE_SERVICE_ROLE_KEY: "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature",
+    });
+
+    await adapter.operations.listTechnicianRows();
+
+    assert.equal(captured.init.headers.apikey, "sb_secret_preferred");
+    assert.equal(captured.init.headers.Authorization, undefined);
+  });
+
+  it("retains bearer transport for a legacy service-role JWT", async () => {
+    let captured;
+    const legacyKey = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature";
+    globalThis.fetch = async (_input, init = {}) => {
+      captured = init;
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: legacyKey,
+    });
+
+    await adapter.operations.listTechnicianRows();
+
+    assert.equal(captured.headers.apikey, legacyKey);
+    assert.equal(captured.headers.Authorization, `Bearer ${legacyKey}`);
+  });
+
   it("reads technician detail through one exact service-order ID request", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {

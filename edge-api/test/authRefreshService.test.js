@@ -31,6 +31,7 @@ describe("auth refresh service", () => {
     const response = await service.refreshAuthSession(request, {
       SUPABASE_URL: "https://project.supabase.co/",
       SUPABASE_PUBLISHABLE_KEY: "publishable-key",
+      SUPABASE_ANON_KEY: "legacy-anon-key",
     });
 
     assert.equal(response.status, 200);

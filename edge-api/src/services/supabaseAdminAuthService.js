@@ -1,3 +1,5 @@
+import { buildSupabaseServiceHeaders, getSupabaseBackendKey } from "./supabaseKeyTransport.js";
+
 export const SUPABASE_AUTH_MANAGED_PASSWORD_HASH = "supabase-auth-managed";
 
 export function isRollingAuthMigrationEnabled(env = {}) {
@@ -11,7 +13,7 @@ export function isManagedAuthLifecycleEnabled(env = {}) {
 export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
   async function request(env, path, { method = "GET", body } = {}) {
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const secretKey = getSupabaseBackendKey(env);
     if (!baseUrl || !secretKey) {
       return { ok: false, kind: "configuration", status: 500 };
     }
@@ -21,8 +23,7 @@ export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
       response = await fetchImpl(`${baseUrl}/auth/v1/admin/users${path}`, {
         method,
         headers: {
-          apikey: secretKey,
-          Authorization: `Bearer ${secretKey}`,
+          ...buildSupabaseServiceHeaders(secretKey),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),

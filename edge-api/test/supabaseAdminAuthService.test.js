@@ -10,7 +10,7 @@ import {
 describe("Supabase admin auth service", () => {
   const env = {
     SUPABASE_URL: "https://project.supabase.co",
-    SUPABASE_SECRET_KEY: "secret-key",
+    SUPABASE_SECRET_KEY: "sb_secret_test",
   };
 
   it("creates an email-confirmed identity with server-owned role metadata", async () => {
@@ -33,7 +33,8 @@ describe("Supabase admin auth service", () => {
     assert.equal(result.user.id, "auth-user-1");
     assert.equal(captured.url, "https://project.supabase.co/auth/v1/admin/users");
     assert.equal(captured.init.method, "POST");
-    assert.equal(captured.init.headers.apikey, "secret-key");
+    assert.equal(captured.init.headers.apikey, "sb_secret_test");
+    assert.equal(captured.init.headers.Authorization, undefined);
     assert.equal(captured.body.email_confirm, true);
     assert.equal(captured.body.ban_duration, "none");
     assert.deepEqual(captured.body.app_metadata.workspace_roles, ["technician"]);

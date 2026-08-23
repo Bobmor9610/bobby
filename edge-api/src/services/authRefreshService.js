@@ -6,6 +6,7 @@ import {
   buildRefreshCookie,
   readRefreshTokenFromRequest,
 } from "./authService.js";
+import { getSupabasePublicKey } from "./supabaseKeyTransport.js";
 
 const MIN_ACCESS_COOKIE_AGE_SECONDS = 60;
 const MAX_ACCESS_COOKIE_AGE_SECONDS = 60 * 60 * 24;
@@ -13,7 +14,7 @@ const MAX_ACCESS_COOKIE_AGE_SECONDS = 60 * 60 * 24;
 export function createAuthRefreshService({ fetchImpl = fetch } = {}) {
   const exchangeRefreshToken = async (refreshToken, env) => {
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
+    const publishableKey = getSupabasePublicKey(env);
     if (!baseUrl || !publishableKey) {
       return { kind: "configuration" };
     }

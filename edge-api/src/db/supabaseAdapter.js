@@ -1,3 +1,5 @@
+import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
+
 const DEFAULT_PAGE_SIZE = 1000;
 
 const SERVICE_ORDER_COLUMNS = [
@@ -84,14 +86,7 @@ const ARCHIVE_REFERENCE_COLUMNS =
 
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const apiKeys = [
-    env.SUPABASE_SERVICE_ROLE_KEY,
-    env.SUPABASE_SECRET_KEY,
-    env.SUPABASE_ANON_KEY,
-  ]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
-    .filter((value, index, values) => values.indexOf(value) === index);
+  const apiKeys = getSupabaseBackendKeys(env);
   const schema = String(env.SUPABASE_SCHEMA || "public").trim() || "public";
 
   if (!baseUrl || !apiKeys.length) {
@@ -111,8 +106,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         method: options.method || "GET",
         headers: {
           Accept: "application/json",
-          apikey: apiKey,
-          Authorization: `Bearer ${apiKey}`,
+          ...buildSupabaseServiceHeaders(apiKey),
           "Accept-Profile": schema,
           "Content-Profile": schema,
           ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),

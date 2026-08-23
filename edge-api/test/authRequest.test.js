@@ -196,9 +196,9 @@ describe("auth request helpers", () => {
   it("maps a Supabase Auth identity to the numeric application user and its workspace roles", async () => {
     const requestedUrls = [];
     const helpers = createAuthRequestHelpers({
-      fetchImpl: async (url) => {
+      fetchImpl: async (url, init = {}) => {
         const requestUrl = String(url);
-        requestedUrls.push(requestUrl);
+        requestedUrls.push({ url: requestUrl, headers: init.headers || {} });
         if (requestUrl.endsWith("/auth/v1/user")) {
           return Response.json({
             id: "4aa49c80-6ed8-4525-aaca-5116be2a3a20",
@@ -230,8 +230,8 @@ describe("auth request helpers", () => {
 
     const user = await helpers.readActiveUser(request, {
       SUPABASE_URL: "https://staging-project.supabase.co",
-      SUPABASE_PUBLISHABLE_KEY: "publishable-key",
-      SUPABASE_SECRET_KEY: "secret-key",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SECRET_KEY: "sb_secret_test",
     });
 
     assert.equal(user.sub, "44");
@@ -239,6 +239,14 @@ describe("auth request helpers", () => {
     assert.equal(user.role, "technician");
     assert.deepEqual(user.workspaceRoles, ["technician"]);
     assert.equal(requestedUrls.length, 3);
+    assert.deepEqual(requestedUrls[0].headers, {
+      apikey: "sb_publishable_test",
+      Authorization: "Bearer supabase-access-token",
+    });
+    assert.equal(requestedUrls[1].headers.apikey, "sb_secret_test");
+    assert.equal(requestedUrls[1].headers.Authorization, undefined);
+    assert.equal(requestedUrls[2].headers.apikey, "sb_secret_test");
+    assert.equal(requestedUrls[2].headers.Authorization, undefined);
   });
 
   it("allows admin access to operations manager routes but blocks unrelated roles", async () => {

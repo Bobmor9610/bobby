@@ -37,7 +37,8 @@ describe("storage service", () => {
     const fetchMock = mock.method(globalThis, "fetch", async (url, init = {}) => {
       if (String(url) === "https://example.supabase.co/storage/v1/bucket") {
         assert.equal(init.method, "POST");
-        assert.equal(init.headers.authorization, "Bearer supabase-secret");
+        assert.equal(init.headers.apikey, "sb_secret_storage");
+        assert.equal(init.headers.authorization, undefined);
         assert.deepEqual(JSON.parse(init.body), {
           id: "rentit-files",
           name: "rentit-files",
@@ -58,7 +59,7 @@ describe("storage service", () => {
     const result = await uploadServicePhotoToStorage(
       {
         SUPABASE_URL: "https://example.supabase.co",
-        SUPABASE_SECRET_KEY: "supabase-secret",
+        SUPABASE_SECRET_KEY: "sb_secret_storage",
         SUPABASE_STORAGE_S3_ACCESS_KEY_ID: "s3-access-key",
         SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: "s3-secret-key",
         SUPABASE_STORAGE_S3_REGION: "ap-northeast-1",
@@ -89,7 +90,8 @@ describe("storage service", () => {
       }
       assert.equal(url, "https://example.supabase.co/storage/v1/bucket");
       assert.equal(init.method, "POST");
-      assert.equal(init.headers.authorization, "Bearer supabase-secret");
+      assert.equal(init.headers.apikey, "sb_secret_storage");
+      assert.equal(init.headers.authorization, undefined);
       assert.deepEqual(JSON.parse(init.body), {
         id: "rentit-files",
         name: "rentit-files",
@@ -101,7 +103,7 @@ describe("storage service", () => {
     const result = await uploadServicePhotoToStorage(
       {
         SUPABASE_URL: "https://example.supabase.co",
-        SUPABASE_SECRET_KEY: "supabase-secret",
+        SUPABASE_SECRET_KEY: "sb_secret_storage",
         SUPABASE_STORAGE_S3_ACCESS_KEY_ID: "s3-access-key",
         SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: "s3-secret-key",
         SUPABASE_STORAGE_S3_BUCKET: "rentit-files",
@@ -130,7 +132,8 @@ describe("storage service", () => {
       }
       if (String(url) === "https://example.supabase.co/storage/v1/bucket/rentit-files") {
         assert.equal(init.method, "PUT");
-        assert.equal(init.headers.authorization, "Bearer supabase-secret");
+        assert.equal(init.headers.apikey, "sb_secret_storage");
+        assert.equal(init.headers.authorization, undefined);
         assert.equal(JSON.parse(init.body).public, true);
         return new Response("", { status: 200 });
       }
@@ -140,7 +143,7 @@ describe("storage service", () => {
     await uploadServicePhotoToStorage(
       {
         SUPABASE_URL: "https://example.supabase.co",
-        SUPABASE_SECRET_KEY: "supabase-secret",
+        SUPABASE_SECRET_KEY: "sb_secret_storage",
         SUPABASE_STORAGE_S3_ACCESS_KEY_ID: "s3-access-key",
         SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: "s3-secret-key",
         SUPABASE_STORAGE_S3_BUCKET: "rentit-files",

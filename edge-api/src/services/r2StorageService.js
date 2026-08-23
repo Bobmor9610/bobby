@@ -1,3 +1,5 @@
+import { buildSupabaseServiceHeaders, getSupabaseBackendKey } from "./supabaseKeyTransport.js";
+
 /**
  * Storage Service
  * آمن: يستخدم متغيرات البيئة فقط
@@ -456,7 +458,7 @@ function hasSupabaseBucketManagementConfig(env) {
 
 async function ensureSupabaseStorageBucket(env) {
   const supabaseUrl = readRuntimeEnv("SUPABASE_URL", env);
-  const serviceKey = readRuntimeEnv("SUPABASE_SECRET_KEY", env) || readRuntimeEnv("SUPABASE_SERVICE_ROLE_KEY", env);
+  const serviceKey = getSupabaseBackendKey(env);
   const bucket = readRuntimeEnv("SUPABASE_STORAGE_S3_BUCKET", env) || "rentit-files";
   if (!supabaseUrl || !serviceKey || !bucket) {
     throw new Error("SUPABASE_URL, SUPABASE_SECRET_KEY, and SUPABASE_STORAGE_S3_BUCKET are required to create storage bucket");
@@ -469,8 +471,7 @@ async function ensureSupabaseStorageBucket(env) {
   };
   const storageBaseUrl = `${supabaseUrl.replace(/\/+$/, "")}/storage/v1`;
   const headers = {
-    apikey: serviceKey,
-    authorization: `Bearer ${serviceKey}`,
+    ...buildSupabaseServiceHeaders(serviceKey),
     "content-type": "application/json",
   };
 

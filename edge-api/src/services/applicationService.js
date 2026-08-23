@@ -11,6 +11,12 @@ import {
   parseTechnicianAssignment,
 } from "./importService.js";
 import {
+  buildSupabaseServiceHeaders,
+  getSupabaseBackendKey,
+  getSupabaseBackendKeys,
+  getSupabasePublicKey,
+} from "./supabaseKeyTransport.js";
+import {
   buildTechnicianExcelCodeLookup,
   normalizeExcelTechnicianCodeField,
   normalizeExcelTechnicianCodeSingle,
@@ -759,7 +765,7 @@ async function login(
     return json({ message: "Email and password are required" }, 400, request, env);
   }
 
-  if (String(env.SUPABASE_PUBLISHABLE_KEY || "").trim()) {
+  if (getSupabasePublicKey(env)) {
     supabaseResponse = await loginWithSupabaseAuth(request, env, {
       email,
       password,
@@ -1024,14 +1030,7 @@ async function supabaseRestRows(env, table, params = {}) {
 
 async function supabaseRestRequest(env, table, options = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const apiKeys = [
-    env.SUPABASE_SERVICE_ROLE_KEY,
-    env.SUPABASE_SECRET_KEY,
-    env.SUPABASE_ANON_KEY,
-  ]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
-    .filter((value, index, values) => values.indexOf(value) === index);
+  const apiKeys = getSupabaseBackendKeys(env);
   const schema = String(env.SUPABASE_SCHEMA || "public").trim() || "public";
   if (!baseUrl || !apiKeys.length) {
     throw new Error("Supabase REST is not configured");
@@ -1048,8 +1047,7 @@ async function supabaseRestRequest(env, table, options = {}) {
       method: options.method || "GET",
       headers: {
         Accept: "application/json",
-        apikey: apiKey,
-        Authorization: `Bearer ${apiKey}`,
+        ...buildSupabaseServiceHeaders(apiKey),
         "Accept-Profile": schema,
         "Content-Profile": schema,
         ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -1082,8 +1080,8 @@ async function loginWithSupabaseAuth(
   { email, password, requestedWorkspaceRole, browserSessionOnly, nativeMobileSession }
 ) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-  const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
+  const publishableKey = getSupabasePublicKey(env);
+  const secretKey = getSupabaseBackendKey(env);
   if (!baseUrl || !publishableKey || !secretKey) {
     return json({ message: "Supabase authentication is not configured" }, 500, request, env);
   }
@@ -1100,7 +1098,7 @@ async function loginWithSupabaseAuth(
 
   const profileResponse = await fetch(
     `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authBody.user.id)}&select=id,name,email,status,role`,
-    { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
+    { headers: buildSupabaseServiceHeaders(secretKey) }
   );
   const profiles = await profileResponse.json().catch(() => []);
   const profile = Array.isArray(profiles) ? profiles[0] : null;

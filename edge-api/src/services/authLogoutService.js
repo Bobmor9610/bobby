@@ -5,6 +5,7 @@ import {
   readAuthTokenFromRequest,
   readRefreshTokenFromRequest,
 } from "./authService.js";
+import { buildSupabaseUserHeaders, getSupabasePublicKey } from "./supabaseKeyTransport.js";
 
 export function createAuthLogoutService({ fetchImpl = fetch } = {}) {
   return {
@@ -13,16 +14,13 @@ export function createAuthLogoutService({ fetchImpl = fetch } = {}) {
       const requestBody = await request.clone().json().catch(() => ({}));
       const refreshToken = readRefreshTokenFromRequest(request) || String(requestBody?.refreshToken || "").trim();
       const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-      const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
+      const publishableKey = getSupabasePublicKey(env);
 
       if (accessToken && refreshToken && baseUrl && publishableKey) {
         try {
           const providerResponse = await fetchImpl(`${baseUrl}/auth/v1/logout?scope=local`, {
             method: "POST",
-            headers: {
-              apikey: publishableKey,
-              Authorization: `Bearer ${accessToken}`,
-            },
+            headers: buildSupabaseUserHeaders(publishableKey, accessToken),
           });
           if (!providerResponse.ok) {
             console.warn("Supabase session revocation was not confirmed", { status: providerResponse.status });
