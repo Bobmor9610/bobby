@@ -194,16 +194,16 @@ function validateLocalConfig() {
     value: stagingWebPushPublicKey ? "configured" : "missing",
   });
   addCheck(
-    "auth_rolling_migration_staging_only",
+    "auth_rolling_migration_enabled",
     readString(stagingVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "true" &&
-      readString(productionVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "false",
-    { value: "staging=true,production=false" },
+      readString(productionVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "true",
+    { value: "staging=true,production=true" },
   );
   addCheck(
-    "auth_account_lifecycle_staging_only",
+    "auth_account_lifecycle_enabled",
     readString(stagingVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true" &&
-      readString(productionVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "false",
-    { value: "staging=true,production=false" },
+      readString(productionVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true",
+    { value: "staging=true,production=true" },
   );
   const missingSecretDeclarations = REQUIRED_SECRETS.filter((name) => !requiredSecrets.includes(name));
   addCheck("staging_secret_declarations", missingSecretDeclarations.length === 0, {

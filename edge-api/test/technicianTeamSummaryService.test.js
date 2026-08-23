@@ -29,7 +29,7 @@ describe("technician manager team summary service", () => {
     assert.equal(response.status, 200);
     assert.equal(response.data.members.length, 100);
     assert.deepEqual(response.data.members[0], {
-      technicianId: 1, userId: 100, name: "Tech 0", status: "available", coverageKeys: ["riyadh"],
+      technicianId: 1, userId: 100, name: "Tech 0", status: "available", teamRole: "", email: "", phone: "", notes: "", coverageKeys: ["riyadh"],
       activeOrderCount: 2, followUpOrderCount: 1, projectSiteCount: 3,
     });
     assert.deepEqual(calls, [["profile", 42], ["summary", 42]]);

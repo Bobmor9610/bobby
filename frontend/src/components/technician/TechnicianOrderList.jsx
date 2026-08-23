@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
 import coreRepository from '../../repositories/coreRepository';
-import { getOrderDisplayStatus, getOrderPrimaryReference } from '../../utils/internalOrders';
+import {
+  getOrderDisplayStatus,
+  getOrderMapsLink,
+  getOrderPrimaryReference,
+  getOrderServiceTypeLabel,
+  getOrderTaskDate,
+} from '../../utils/internalOrders';
 
 export default function TechnicianOrderList({ isManager, labels, lang, onConflictRefresh, onOpenOrder, onReplaceOrder, orders, teamTechnicians = [] }) {
   const [alert, setAlert] = useState('');
   const [assignmentError, setAssignmentError] = useState(false);
   const [busyId, setBusyId] = useState('');
+  const [warehouseBusyId, setWarehouseBusyId] = useState('');
   const assign = async (order, technicianId) => {
     try {
       setBusyId(String(order.id)); setAlert(''); setAssignmentError(false);
@@ -21,6 +28,15 @@ export default function TechnicianOrderList({ isManager, labels, lang, onConflic
       }
     } finally { setBusyId(''); }
   };
+  const updateWarehouseReceipt = async (order) => {
+    try {
+      setWarehouseBusyId(String(order.id)); setAlert(''); setAssignmentError(false);
+      const data = await coreRepository.technicians.updateWarehouseReceipt(order.id, !order.warehouseReceivedAt);
+      onReplaceOrder(data?.order || order);
+    } catch (error) {
+      setAlert(error?.response?.data?.message || error?.message || labels.warehouseUpdateError);
+    } finally { setWarehouseBusyId(''); }
+  };
   return <div className="technician-order-list">
     {alert ? <div className="technician-order-alert" role="alert">{alert}{assignmentError ? <button className="btn-light" onClick={() => Promise.resolve(onConflictRefresh()).catch(() => {})} type="button">{labels.retry || 'Retry'}</button> : null}</div> : null}
     {(orders || []).slice(0, 50).map((order) => <article className="technician-order-row" key={order.id}>
@@ -28,9 +44,11 @@ export default function TechnicianOrderList({ isManager, labels, lang, onConflic
         <strong>{getOrderPrimaryReference(order)}</strong><span>{order.source || '—'}</span>
         <span>{order.customerName || '—'} · {order.phone || '—'}</span>
         <span>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</span>
+        <span>{getOrderServiceTypeLabel(order, lang)} · {labels.installationDate}: {getOrderTaskDate(order) || '—'}</span>
         <span>{order.technicianName || labels.pendingDistribution}</span><span>{getOrderDisplayStatus(order, lang)}</span>
+        {isManager ? <span className={order.warehouseReceivedAt ? 'warehouse-receipt received' : 'warehouse-receipt pending'}>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</span> : null}
       </button>
-      {isManager ? <select aria-label={labels.assignment} className="input" disabled={busyId === String(order.id)} onChange={(event) => assign(order, event.target.value)} value={String(order.technicianId || '')}><option value="">{labels.pendingDistribution}</option>{teamTechnicians.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select> : null}
+      {isManager ? <div className="technician-order-manager-actions"><select aria-label={labels.assignment} className="input" disabled={busyId === String(order.id)} onChange={(event) => assign(order, event.target.value)} value={String(order.technicianId || '')}><option value="">{labels.pendingDistribution}</option>{teamTechnicians.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button className={order.warehouseReceivedAt ? 'btn-light' : 'btn-secondary'} disabled={warehouseBusyId === String(order.id)} onClick={() => updateWarehouseReceipt(order)} type="button">{warehouseBusyId === String(order.id) ? labels.updating : order.warehouseReceivedAt ? labels.undoWarehouseReceipt : labels.confirmWarehouseReceipt}</button>{getOrderMapsLink(order) ? <a className="btn-light" href={getOrderMapsLink(order)} rel="noreferrer" target="_blank">{labels.openMap}</a> : null}</div> : null}
     </article>)}
   </div>;
 }

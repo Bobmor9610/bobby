@@ -5,7 +5,7 @@ import TechnicianTeamManagement from './TechnicianTeamManagement';
 
 jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
-  default: { technicians: { getTeamSummary: jest.fn() } },
+  default: { technicians: { getTeamSummary: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() } },
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,7 +15,7 @@ describe('TechnicianTeamManagement', () => {
 
   test('uses one server summary and links counts back to submitted filters', async () => {
     const navigate = jest.fn();
-    coreRepository.technicians.getTeamSummary.mockResolvedValue({ members: [{ technicianId: 8, name: 'فني 8', activeOrderCount: 3, followUpOrderCount: 1, projectSiteCount: 2 }] });
+    coreRepository.technicians.getTeamSummary.mockResolvedValue({ members: [{ technicianId: 8, teamRole: 'member', name: 'فني 8', activeOrderCount: 3, followUpOrderCount: 1, projectSiteCount: 2 }] });
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => { root.render(<TechnicianTeamManagement lang="ar" navigate={navigate} />); await Promise.resolve(); });
@@ -29,7 +29,7 @@ describe('TechnicianTeamManagement', () => {
 
   test('retains visible members when an explicit refresh fails and offers retry', async () => {
     coreRepository.technicians.getTeamSummary
-      .mockResolvedValueOnce({ members: [{ technicianId: 9, name: 'Visible member', activeOrderCount: 1 }] })
+      .mockResolvedValueOnce({ members: [{ technicianId: 9, teamRole: 'member', name: 'Visible member', activeOrderCount: 1 }] })
       .mockRejectedValueOnce(new Error('offline'));
     const container = document.createElement('div'); document.body.appendChild(container);
     const root = createRoot(container);

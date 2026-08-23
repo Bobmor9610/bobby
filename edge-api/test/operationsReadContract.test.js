@@ -67,6 +67,17 @@ test("scheduled date pages after page one require a cursor", () => {
   );
 });
 
+test("operations list accepts bounded multi-select order filters", () => {
+  const query = readOperationsListQuery(new URL(
+    "https://example.test/api/operations/orders?status=pending,scheduled&cities=Riyadh,Jeddah&technicianIds=7,9&acTypes=split,window&warehouseReceipt=not_received"
+  ));
+  assert.equal(query.filters.status, "pending,scheduled");
+  assert.deepEqual(query.filters.cityValues, ["Riyadh", "Jeddah"]);
+  assert.deepEqual(query.filters.technicianIds, [7, 9]);
+  assert.deepEqual(query.filters.acTypes, ["split", "window"]);
+  assert.equal(query.filters.warehouseReceipt, "not_received");
+});
+
 test("analytics queries are bounded to 31 calendar days", () => {
   assert.deepEqual(readAnalyticsQuery(new URL(
     "https://example.test/api/operations/analytics?dateFrom=2026-08-09&dateTo=2026-09-08&status=pending"

@@ -25,7 +25,7 @@ export const createTechnicianOrderQuery = (overrides = {}) => ({
   page: 1,
   pageSize: TECHNICIAN_ORDER_PAGE_SIZE,
   search: '', source: '', status: '', technicianId: '', assignmentState: '',
-  city: '', district: '', dateFrom: '', dateTo: '', workQueue: '',
+  technicianIds: '', city: '', cities: '', district: '', acTypes: '', warehouseReceipt: '', dateFrom: '', dateTo: '', workQueue: '',
   operationalDate: getOperationalDate(), slaRisk: '', scope: '', customDate: '',
   ...overrides,
 });
@@ -47,7 +47,8 @@ export function buildTechnicianOrderParams(query = {}) {
     pageSize: TECHNICIAN_ORDER_PAGE_SIZE,
     search: clean(query.search), source: clean(query.source), status: clean(query.status),
     technicianId: clean(query.technicianId), assignmentState: clean(query.assignmentState),
-    city: clean(query.city), district: clean(query.district), dateFrom, dateTo,
+    technicianIds: clean(query.technicianIds), city: clean(query.city), cities: clean(query.cities),
+    district: clean(query.district), acTypes: clean(query.acTypes), warehouseReceipt: clean(query.warehouseReceipt), dateFrom, dateTo,
     workQueue: clean(query.workQueue), operationalDate, slaRisk: query.slaRisk === true || clean(query.slaRisk) === 'true' ? 'true' : '',
   };
   return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== ''));

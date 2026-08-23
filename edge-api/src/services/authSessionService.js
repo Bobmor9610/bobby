@@ -57,6 +57,7 @@ export function createAuthSessionService({
             role,
             workspaceRoles,
             status: "active",
+            mustChangePassword: Boolean(authUser.mustChangePassword),
             ...buildTechnicianAuthFields(technician),
           },
         },

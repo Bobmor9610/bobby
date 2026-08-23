@@ -44,7 +44,7 @@ export function createAuthRequestHelpers(deps = {}) {
     if (!authUser?.id) return null;
 
     const profileResponse = await fetchImpl(
-      `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role`,
+      `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role,must_change_password`,
       { headers: buildSupabaseServiceHeaders(secretKey) }
     );
     const profiles = await profileResponse.json().catch(() => []);
@@ -72,12 +72,25 @@ export function createAuthRequestHelpers(deps = {}) {
       workspaceRoles: roles,
       status: "active",
       supabaseUserId: authUser.id,
+      mustChangePassword: Boolean(profile.must_change_password),
     };
   }
 
   async function readActiveUser(request, env) {
     const payload = await readAuthUser(request, env);
     if (!payload || (payload.status || "active") !== "active") {
+      return null;
+    }
+
+    const pathname = new URL(request.url).pathname;
+    const passwordChangeAllowedPaths = new Set([
+      "/api/auth/session",
+      "/api/auth/password",
+      "/api/auth/refresh",
+      "/api/auth/logout",
+    ]);
+    const hasNativeBearerSession = String(request.headers.get("Authorization") || "").startsWith("Bearer ");
+    if (payload.mustChangePassword && !hasNativeBearerSession && !passwordChangeAllowedPaths.has(pathname)) {
       return null;
     }
 
@@ -159,6 +172,7 @@ async function refreshLegacySessionPayload(payload = {}, env = {}, fetchImpl = f
     role: sessionUser.role || payload.role || "",
     status: sessionUser.status || "active",
     sessionVersion: currentSessionVersion,
+    mustChangePassword: Boolean(sessionUser.must_change_password),
   };
 }
 
@@ -176,7 +190,7 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
   if (env.DB?.prepare) {
     try {
       return await env.DB.prepare(
-        "SELECT id, name, email, role, status, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
+        "SELECT id, name, email, role, status, COALESCE(session_version, 1) AS session_version, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE id = ?"
       )
         .bind(userId)
         .first();
@@ -198,7 +212,7 @@ async function readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchIm
   const commonHeaders = buildSupabaseServiceHeaders(secretKey);
   const encodedUserId = encodeURIComponent(userId);
   let response = await fetchImpl(
-    `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version&limit=1`,
+    `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version,must_change_password&limit=1`,
     { headers: commonHeaders }
   );
   let rows = await response.json().catch(() => []);

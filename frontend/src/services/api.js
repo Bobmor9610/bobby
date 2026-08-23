@@ -884,6 +884,7 @@ export const projectsService = {
 
 export const authService = {
   getSession: () => remoteAccountService.getSession(),
+  changePassword: (newPassword, confirmPassword) => remoteAccountService.changePassword(newPassword, confirmPassword),
   login: (email, password, workspaceRole = '') =>
     withFallback(
       () => remoteAccountService.login(email, password, workspaceRole),

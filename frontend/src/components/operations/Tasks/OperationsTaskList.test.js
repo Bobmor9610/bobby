@@ -88,6 +88,7 @@ describe('Operations task surface interactions', () => {
         <OperationsTaskFilters
           areas={['Riyadh']}
           labels={labels}
+          lang="en"
           onChange={(name, value) => changes.push([name, value])}
           onSubmit={(value) => submits.push(value)}
           technicians={[]}
@@ -110,12 +111,10 @@ describe('Operations task surface interactions', () => {
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Search'));
     expect(submits).toEqual([expect.objectContaining({ search: 'SO-2', cursor: '' })]);
 
-    const city = host.querySelector('select[name="city"]');
-    act(() => {
-      city.value = 'buraidah';
-      city.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(changes).toContainEqual(['city', 'buraidah']);
+    const cityOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
+      .find((label) => label.textContent === 'Buraidah');
+    click(cityOption.querySelector('input'));
+    expect(changes).toContainEqual(['cities', 'buraidah']);
     expect(changes).not.toContainEqual(['technician', 'buraidah']);
     expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
   });

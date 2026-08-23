@@ -14,6 +14,7 @@ import AppAccessBanner from './components/AppAccessBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/Home';
 import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
 import WorkspaceChooser from './pages/WorkspaceChooser';
 import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
@@ -165,7 +166,7 @@ function AppChrome() {
   const uiMode = useUiMode();
   const isMobileUi = uiMode === 'mobile';
   const isMobileShell = location.pathname === '/oauth/consent';
-  const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
+  const isAuthRoute = ['/login', '/signin', '/change-password'].includes(location.pathname);
   const hideFooter = location.pathname === '/' || isMobileShell || (isAuthRoute && isMobileUi);
   const isWorkspaceRoute =
     location.pathname.startsWith('/admin') ||
@@ -194,6 +195,7 @@ function AppChrome() {
             <Route path="/contact" element={<ContactUs />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signin" element={<Login />} />
+            <Route path="/change-password" element={<ChangePassword />} />
             <Route path="/choose-workspace" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceChooser /></ProtectedRoute>} />
             <Route path="/oauth/consent" element={<OAuthConsent />} />
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="overview" /></ProtectedRoute>} />

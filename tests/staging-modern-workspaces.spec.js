@@ -83,6 +83,7 @@ test.describe('Modern bounded Staging workspaces', () => {
     await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/orders?'))).toBe(true);
     await expect(page.locator('a[href="/operations-manager/daily"]')).toHaveCount(0);
     await expect(page.locator('a[href="/operations-manager/weekly"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/operations-manager/orders"]')).toHaveCount(1);
 
     const search = page.locator('.ops-global-search-panel input[type="search"]');
     const encodedPhone = encodeURIComponent(STAGING_OPERATIONS_ORDER_PHONE);
@@ -92,27 +93,53 @@ test.describe('Modern bounded Staging workspaces', () => {
     expect(requests.filter((path) => path.includes('/api/operations/orders?') && path.includes(`search=${encodedPhone}`)).length).toBe(beforeSearchRequests);
     await expect(page).toHaveURL(/\/operations-manager\/?$/);
 
+    const allOrdersResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/operations/orders' && url.searchParams.get('sortDir') === 'desc';
+    });
+    await page.locator('a[href="/operations-manager/orders"]').click();
+    expect((await allOrdersResponse).ok()).toBe(true);
+    await expect(page).toHaveURL(/\/operations-manager\/orders/);
+    await expect(page.locator('.operations-all-orders-filters')).toBeVisible();
+    await expect(page.locator('.multi-select-filter')).toHaveCount(4);
+    await expect(page.getByText(/استلام المستودع|Warehouse receipt/i).first()).toBeVisible();
+    await expect(page.locator('input[name="dateFrom"]')).toBeVisible();
+    await expect(page.locator('input[name="dateTo"]')).toBeVisible();
+    await expect(page.locator('.operations-export-panel')).toBeVisible();
+    await expect(page.locator('.operations-export-panel').getByRole('button')).toHaveCount(2);
+
+    const allOrdersSearch = page.locator('.operations-task-search input[type="search"]');
+    await allOrdersSearch.fill(STAGING_OPERATIONS_ORDER_PHONE);
     const submitted = page.waitForResponse((response) => apiPath(response.request()).includes('/api/operations/orders?')
       && response.url().includes(`search=${encodedPhone}`));
-    await page.locator('.ops-global-search-form').getByRole('button', { name: /بحث|Search/i }).click();
+    await page.locator('.operations-task-toolbar').getByRole('button', { name: /بحث|Search/i }).click();
     const searchResponse = await submitted;
     expect(searchResponse.ok(), `operations search returned ${searchResponse.status()}`).toBe(true);
     const searchPayload = await searchResponse.json();
     const matchedOrders = Array.isArray(searchPayload.orders) ? searchPayload.orders : [];
     expect(matchedOrders.length, 'Provisioned operations search fixture returned zero results.').toBeGreaterThan(0);
     expect(matchedOrders.some((order) => String(order.phone || '') === STAGING_OPERATIONS_ORDER_PHONE)).toBe(true);
-    const matchedRow = page.locator('.ops-global-search-list > button', {
+    const matchedRow = page.locator('.operations-task-row', {
       hasText: STAGING_OPERATIONS_ORDER_PHONE,
     });
     await expect(matchedRow).toHaveCount(1);
     await expect(matchedRow).toContainText(STAGING_OPERATIONS_ORDER_PHONE);
-    await expect(page).toHaveURL(/\/operations-manager\/?$/);
+    await expect(page).toHaveURL(/\/operations-manager\/orders/);
   });
 
   test('technician manager separates ordinary, team, and project reads', async ({ page }) => {
     const requests = [];
     page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    await page.setViewportSize({ width: 1852, height: 997 });
     await signIn(page, 'technicianManager');
+    await expect(page.locator('.technician-export-panel')).toBeVisible();
+    await expect(page.locator('.technician-export-panel').getByRole('button')).toHaveCount(3);
+    await expect(page.getByText(/Need help from operations|هل تحتاج دعمًا من العمليات/i)).toHaveCount(0);
+    const workspaceBox = await page.locator('.technician-workspace.is-regional-manager').boundingBox();
+    const queryBox = await page.locator('.technician-order-query-tools').boundingBox();
+    expect(workspaceBox).not.toBeNull();
+    expect(queryBox).not.toBeNull();
+    expect(queryBox.width / workspaceBox.width).toBeGreaterThan(0.9);
     await expect.poll(() => requests.some((path) => path.startsWith('/api/technician/orders'))).toBe(true);
     await page.waitForTimeout(300);
     expect(requests.some((path) => path.startsWith('/api/technician/projects'))).toBe(false);
@@ -131,7 +158,7 @@ test.describe('Modern bounded Staging workspaces', () => {
       'The technician-manager adapter must return the scoped fixture phone.').toBe(true);
     const testOrderPhone = STAGING_OPERATIONS_ORDER_PHONE;
     const initialCount = await page.locator('.technician-order-row').count();
-    const searchInput = page.locator('.technician-order-filters input[type="search"]');
+    const searchInput = page.locator('.technician-order-search-form input[type="search"]');
     const beforeSubmitted = requests.filter((path) => path.includes(`search=${encodeURIComponent(testOrderPhone)}`)).length;
     await searchInput.fill(testOrderPhone);
     await page.waitForTimeout(300);
@@ -141,16 +168,23 @@ test.describe('Modern bounded Staging workspaces', () => {
 
     const searchedResponse = page.waitForResponse((result) => apiPath(result.request()).includes('/api/technician/orders')
       && result.url().includes(`search=${encodeURIComponent(testOrderPhone)}`));
-    await page.locator('.technician-order-filters').getByRole('button', { name: /ابحث|Search/i }).click();
+    await page.locator('.technician-order-search-form').getByRole('button', { name: /ابحث|Search/i }).click();
     const managerSearchResponse = await searchedResponse;
     expect(managerSearchResponse.ok(), `technician manager search returned ${managerSearchResponse.status()}`).toBe(true);
     const managerSearchPayload = await managerSearchResponse.json();
     const managerMatches = Array.isArray(managerSearchPayload.orders) ? managerSearchPayload.orders : [];
     expect(managerMatches.some((order) => String(order.phone || '') === testOrderPhone)).toBe(true);
+    const managerSearchUrl = new URL(managerSearchResponse.url());
+    expect(managerSearchUrl.searchParams.has('cities')).toBe(false);
+    expect(managerSearchUrl.searchParams.has('acTypes')).toBe(false);
+    expect(managerSearchUrl.searchParams.has('warehouseReceipt')).toBe(false);
+    expect(managerSearchUrl.searchParams.has('workQueue')).toBe(false);
     const managerMatchedRow = page.locator('.technician-order-row', { hasText: testOrderPhone });
     await expect(managerMatchedRow).toHaveCount(1);
     await expect(managerMatchedRow).toContainText(testOrderPhone);
     await expect(page).toHaveURL(/\/technician\/?$/);
+    await expect(page.getByRole('button', { name: /إكسل المستودع|Warehouse Excel/i })).toBeVisible();
+    await expect(page.locator('.technician-order-filters').getByText(/استلام المستودع|Warehouse receipt/i)).toBeVisible();
 
     const projectsRequest = page.waitForRequest((request) => apiPath(request).startsWith('/api/technician/projects'));
     await page.locator('a[href="/technician/projects"]').click();

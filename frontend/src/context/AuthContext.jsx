@@ -161,6 +161,24 @@ export const AuthProvider = ({ children }) => {
     authService.logout().catch(() => {});
   };
 
+  const changePassword = async (newPassword, confirmPassword) => {
+    try {
+      setLoading(true);
+      setError(null);
+      await authService.changePassword(newPassword, confirmPassword);
+      setUser(null);
+      setToken(null);
+      removeStorage('authToken');
+      removeStorage('authUser');
+      return true;
+    } catch (err) {
+      setError(err?.response?.data?.message || err.message || 'Password change failed');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const setActiveRole = (nextRole) => {
     setUser((current) => {
       const normalizedCurrent = normalizeUser(current);
@@ -199,6 +217,7 @@ export const AuthProvider = ({ children }) => {
     loading,
     error,
     login,
+    changePassword,
     setActiveRole,
     logout,
     register: async () => false,

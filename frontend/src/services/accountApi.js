@@ -9,6 +9,11 @@ export function createRemoteAccountApi(apiClient) {
       skipAuthInvalidation: true,
       allowAuthRefresh: true,
     }),
+    changePassword: (newPassword, confirmPassword) => apiClient.post(
+      '/auth/password',
+      { newPassword, confirmPassword },
+      { skipAuthInvalidation: true, skipAuthRefresh: true }
+    ),
     logout: () => apiClient.post('/auth/logout'),
     listUsers: () => apiClient.get('/admin/users'),
     createCustomer: (payload) => apiClient.post('/admin/users', { ...payload, role: 'customer' }),

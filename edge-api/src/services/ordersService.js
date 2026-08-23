@@ -108,8 +108,15 @@ export function createServiceOrdersService(deps = {}) {
 
     const db = getDatabase(env);
     if (typeof db.operations.listServiceOrderRowsForApi === "function") {
-      const persistenceFilters = focusedOperationsRead && filters.city
-        ? { ...filters, cityValues: resolveServiceOrderCityFilter(filters.city).cities }
+      const requestedCities = Array.isArray(filters.cityValues) ? filters.cityValues : [];
+      const persistenceFilters = focusedOperationsRead && (filters.city || requestedCities.length)
+        ? {
+            ...filters,
+            cityValues: Array.from(new Set(
+              [filters.city, ...requestedCities].filter(Boolean)
+                .flatMap((city) => resolveServiceOrderCityFilter(city).cities)
+            )),
+          }
         : filters;
       const { results, total, hasMore } = await listServiceOrderRowsWithAdapter(env, {
         filters: persistenceFilters,
@@ -598,6 +605,62 @@ export function createServiceOrdersService(deps = {}) {
     return json({ order }, 200, request, env);
   }
 
+  async function updateTechnicianWarehouseReceipt(request, orderId, env) {
+    const numericOrderId = Number(String(orderId || "").trim());
+    if (!Number.isSafeInteger(numericOrderId) || numericOrderId <= 0) {
+      return json({ message: "Invalid order identifier" }, 400, request, env);
+    }
+
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) return json({ message: "Technician access required" }, 403, request, env);
+
+    const db = getDatabase(env);
+    if (typeof db.operations?.getTechnicianRowForUser !== "function") {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+    const manager = await db.operations.getTechnicianRowForUser(user.sub || user.id);
+    if (!manager) return json({ message: "Profile not found" }, 404, request, env);
+    if (!isTechnicianTeamManager(manager)) {
+      return json({ message: "Regional technician manager access required" }, 403, request, env);
+    }
+
+    const body = await readJson(request);
+    if (typeof body.received !== "boolean") {
+      return json({ message: "received must be a boolean" }, 422, request, env);
+    }
+
+    let result;
+    try {
+      result = await db.operations.setTechnicianWarehouseReceipt({
+        orderId: numericOrderId,
+        managerUserId: Number(user.sub || user.id),
+        received: body.received,
+      });
+    } catch (error) {
+      const message = String(error?.message || error || "");
+      if (/not found/i.test(message)) return json({ message: "Order not found" }, 404, request, env);
+      if (/access denied|manager access|required|permission/i.test(message)) return json({ message: "Order access denied" }, 403, request, env);
+      if (/closed orders/i.test(message)) return json({ message: "Closed orders cannot change warehouse receipt" }, 409, request, env);
+      throw error;
+    }
+
+    if (result?.changed && typeof writeAuditLog === "function") {
+      const order = await serviceOrderStore(env).getById(numericOrderId);
+      await writeAuditLog(env, request, {
+        eventType: AUDIT_EVENT_TYPES.ORDER_UPDATE,
+        actor: user,
+        action: AUDIT_ACTIONS.UPDATED_ORDER,
+        targetType: "service_order",
+        targetId: String(numericOrderId),
+        targetLabel: order.request_number || order.customer_name || String(numericOrderId),
+        before: { warehouseReceived: Boolean(result.previousReceived) },
+        after: { warehouseReceived: body.received },
+      });
+    }
+
+    return json({ order: await readServiceOrderById(env, numericOrderId) }, 200, request, env);
+  }
+
   async function updateServiceOrderExtras(request, id, env) {
     const user = await requireRoles(request, env, ["admin", "technician"]);
     if (!user) {
@@ -800,6 +863,9 @@ export function createServiceOrdersService(deps = {}) {
       }
       if (isTechnician && ["canceled", "return_request"].includes(requestedStatus)) {
         return json({ message: "Technicians cannot apply this status" }, 403, request, env);
+      }
+      if (isTechnician && requestedStatus === "completed") {
+        return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
       }
       if (requestedStatus === "rescheduled" && !isTechnician) {
         return json({ message: "This reschedule flow is reserved for technicians" }, 403, request, env);
@@ -1029,9 +1095,13 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Customer service can only update return phase from this endpoint" }, 403, request, env);
     }
 
+    if (isTechnician && requestedStatus === "completed") {
+      return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
+    }
+
     const status = isTechnician && requestedStatus === "rescheduled" ? "suspended" : requestedStatus;
     const allowedStatuses = isTechnician
-      ? ["pending", "scheduled", "in_transit", "completed", "rescheduled", "suspended"]
+      ? ["pending", "scheduled", "in_transit", "rescheduled", "suspended"]
       : [
           "pending",
           "scheduled",
@@ -3666,6 +3736,8 @@ export function createServiceOrdersService(deps = {}) {
       mapLink: row.map_link || row.address,
       address: row.address,
       acType: row.ac_type,
+      warehouseReceivedAt: String(row.warehouse_received_at || "").trim(),
+      warehouseReceivedByUserId: row.warehouse_received_by_user_id ? String(row.warehouse_received_by_user_id) : "",
       serviceCategory: row.service_category || "split_installation",
       standardDurationMinutes: Math.max(1, Number(row.standard_duration_minutes) || 120),
       workStartedAt: row.work_started_at,
@@ -3879,16 +3951,27 @@ export function createServiceOrdersService(deps = {}) {
       }
     }
 
-    if (filters.city) {
-      const cityFilter = resolveServiceOrderCityFilter(filters.city);
-      if (cityFilter.cities.length > 1) {
-        clauses.push(`o.city IN (${cityFilter.cities.map(() => "?").join(", ")})`);
-        bindings.push(...cityFilter.cities);
+    const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
+      ? filters.cityValues
+      : filters.city ? resolveServiceOrderCityFilter(filters.city).cities : [];
+    if (cityValues.length) {
+      if (cityValues.length > 1) {
+        clauses.push(`o.city IN (${cityValues.map(() => "?").join(", ")})`);
+        bindings.push(...cityValues);
       } else {
         clauses.push("LOWER(o.city) = LOWER(?)");
-        bindings.push(cityFilter.cities[0] || filters.city);
+        bindings.push(cityValues[0]);
       }
     }
+
+    const acTypes = Array.isArray(filters.acTypes) ? filters.acTypes.map(String).filter(Boolean).slice(0, 12) : [];
+    if (acTypes.length) {
+      clauses.push(`LOWER(o.ac_type) IN (${acTypes.map(() => "LOWER(?)").join(", ")})`);
+      bindings.push(...acTypes);
+    }
+
+    if (filters.warehouseReceipt === "received") clauses.push("o.warehouse_received_at IS NOT NULL");
+    if (filters.warehouseReceipt === "not_received") clauses.push("o.warehouse_received_at IS NULL");
 
     if (filters.source) {
       clauses.push("LOWER(o.source) = LOWER(?)");
@@ -3913,7 +3996,13 @@ export function createServiceOrdersService(deps = {}) {
       bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
-    if (filters.technicianId) {
+    const technicianIds = Array.isArray(filters.technicianIds)
+      ? filters.technicianIds.map(Number).filter((id) => Number.isInteger(id) && id > 0).slice(0, 100)
+      : [];
+    if (technicianIds.length) {
+      clauses.push(`o.technician_id IN (${technicianIds.map(() => "?").join(", ")})`);
+      bindings.push(...technicianIds);
+    } else if (filters.technicianId) {
       if (filters.technicianId === "unassigned") {
         clauses.push("o.technician_id IS NULL");
       } else {
@@ -4203,6 +4292,7 @@ export function createServiceOrdersService(deps = {}) {
     listServiceOrders,
     getTechnicianOrders,
     getTechnicianOrderById,
+    updateTechnicianWarehouseReceipt,
     cancelServiceOrder,
     updateServiceOrderStatus,
     updateServiceOrderStatusBatch,

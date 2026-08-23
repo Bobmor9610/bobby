@@ -63,6 +63,8 @@ const SERVICE_ORDER_COLUMNS = [
   "extras_total",
   "service_items_json",
   "zamil_status",
+  "warehouse_received_at",
+  "warehouse_received_by_user_id",
   "return_phase",
   "return_started_at",
   "return_deadline",
@@ -923,6 +925,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         booleanExpressions.push(`or(${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
       }
     }
+    if (Array.isArray(filters.acTypes) && filters.acTypes.length) {
+      const acTypes = uniqueStringValues(filters.acTypes);
+      if (acTypes.length) params.ac_type = `in.(${acTypes.map(formatPostgrestFilterValue).join(",")})`;
+    }
+    if (filters.warehouseReceipt === "received") params.warehouse_received_at = "not.is.null";
+    if (filters.warehouseReceipt === "not_received") params.warehouse_received_at = "is.null";
     if (filters.district) {
       params.district = `eq.${String(filters.district).trim()}`;
     }
@@ -1290,7 +1298,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       getLegacyUserByEmail: async (email) => {
         try {
           return await first("users", {
-            select: "id,name,email,password_hash,role,status,session_version,auth_user_id",
+            select: "id,name,email,password_hash,role,status,session_version,auth_user_id,must_change_password,password_changed_at",
             email: `eq.${String(email || "")}`,
           });
         } catch (error) {
@@ -1304,7 +1312,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       getManagedUserById: async (userId) => {
         try {
           return await first("users", {
-            select: "id,name,email,password_hash,role,status,auth_user_id,session_version",
+            select: "id,name,email,password_hash,role,status,auth_user_id,session_version,must_change_password,password_changed_at",
             id: `eq.${Number(userId || 0)}`,
           });
         } catch (error) {
@@ -1342,6 +1350,25 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             body: normalizedRoles.map((role) => ({ user_id: normalizedUserId, role })),
           });
         }
+      },
+      completePasswordChange: async ({ userId, authUserId } = {}) => {
+        const { body } = await request("rpc/complete_user_password_change", {
+          method: "POST",
+          body: {
+            p_user_id: Number(userId || 0),
+            p_auth_user_id: String(authUserId || ""),
+          },
+        });
+        return body || null;
+      },
+      requirePasswordChange: async ({ userId, authUserId } = {}) => {
+        await request("rpc/require_user_password_change", {
+          method: "POST",
+          body: {
+            p_user_id: Number(userId || 0),
+            p_auth_user_id: String(authUserId || ""),
+          },
+        });
       },
       updateManagedProfile: async ({ id, name, passwordHash = "", role, status, workspaceRoles } = {}) => {
         const { body } = await request("rpc/update_managed_user_profile", {
@@ -2529,6 +2556,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return { results: Array.isArray(body) ? body : [] };
       },
+      setTechnicianWarehouseReceipt: async ({ orderId, managerUserId, received } = {}) => {
+        const { body } = await request("rpc/set_service_order_warehouse_receipt", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId || 0),
+            p_manager_user_id: Number(managerUserId || 0),
+            p_received: Boolean(received),
+          },
+        });
+        return body || null;
+      },
       listTechnicianRows: async () => {
         const [technicians, users] = await Promise.all([
           fetchCompatibleTechnicians(),
@@ -3147,6 +3185,8 @@ function mapOpsioOrderToServiceOrder(row = {}) {
     return_started_at: String(metadata.return_started_at || ""),
     return_deadline: String(metadata.return_deadline || ""),
     return_source: String(metadata.return_source || ""),
+    warehouse_received_at: metadata.warehouse_received_at || null,
+    warehouse_received_by_user_id: metadata.warehouse_received_by_user_id || null,
   };
 }
 
@@ -3294,11 +3334,20 @@ function filterServiceOrders(rows = [], filters = {}) {
     if (filters.source && String(row.source || "").toLowerCase() !== String(filters.source).toLowerCase()) {
       return false;
     }
-    if (filters.technicianId) {
+    const technicianIds = Array.isArray(filters.technicianIds) ? normalizeIds(filters.technicianIds) : [];
+    if (technicianIds.length) {
+      if (!technicianIds.includes(Number(row.technician_id || 0))) return false;
+    } else if (filters.technicianId) {
       if (filters.technicianId === "unassigned") {
         if (Number(row.technician_id || 0) > 0) return false;
       } else if (Number(row.technician_id || 0) !== Number(filters.technicianId)) return false;
     }
+    const acTypes = Array.isArray(filters.acTypes)
+      ? uniqueStringValues(filters.acTypes).map((value) => value.toLowerCase())
+      : [];
+    if (acTypes.length && !acTypes.includes(String(row.ac_type || "").trim().toLowerCase())) return false;
+    if (filters.warehouseReceipt === "received" && !row.warehouse_received_at) return false;
+    if (filters.warehouseReceipt === "not_received" && row.warehouse_received_at) return false;
     const taskDate = getServiceOrderTaskDate(row);
     if (filters.dateFrom && taskDate < String(filters.dateFrom).slice(0, 10)) {
       return false;

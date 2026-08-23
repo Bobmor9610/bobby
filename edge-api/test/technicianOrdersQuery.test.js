@@ -68,10 +68,22 @@ describe("technician orders query contract", () => {
     ), managerContext);
     assert.deepEqual(query.technicianIds, [10]);
     assert.deepEqual(query.filters, {
-      search: "05", source: "zamil", status: "return_request", city: "Riyadh", district: "Al Olaya",
+      search: "05", source: "zamil", status: "return_request", city: "Riyadh", cityValues: [], district: "Al Olaya",
+      acTypes: [], warehouseReceipt: "",
       dateFrom: "2026-08-01", dateTo: "2026-08-20", workQueue: "follow-up",
       operationalDate: "2026-08-20", slaRisk: true,
     });
+  });
+
+  it("accepts authorized multi-select filters and warehouse receipt state", () => {
+    const query = readTechnicianOrdersQuery(new URL(
+      "https://example.test/api/technician/orders?technicianIds=10,12&cities=Riyadh,Jeddah&status=pending,scheduled&acTypes=split,window&warehouseReceipt=received"
+    ), managerContext);
+    assert.deepEqual(query.technicianIds, [10, 12]);
+    assert.equal(query.filters.status, "pending,scheduled");
+    assert.deepEqual(query.filters.cityValues, ["Riyadh", "Jeddah"]);
+    assert.deepEqual(query.filters.acTypes, ["split", "window"]);
+    assert.equal(query.filters.warehouseReceipt, "received");
   });
 
   it("rejects malformed recognized values", () => {

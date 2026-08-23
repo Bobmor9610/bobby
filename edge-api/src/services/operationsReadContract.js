@@ -50,6 +50,26 @@ function readStatuses(url) {
   return Array.from(new Set(statuses));
 }
 
+function readTextList(url, key, maxItemLength = 80, validator = () => true) {
+  const raw = readText(url, key, 960);
+  if (!raw) return [];
+  const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  if (
+    !values.length || values.length > MAX_FILTER_VALUES ||
+    values.some((value) => value.length > maxItemLength || !validator(value))
+  ) {
+    throw badRequest(`Invalid ${key}`);
+  }
+  return Array.from(new Set(values));
+}
+
+function readWarehouseReceipt(url) {
+  const value = readText(url, "warehouseReceipt", 16);
+  if (!value) return "";
+  if (!["received", "not_received"].includes(value)) throw badRequest("Invalid warehouseReceipt");
+  return value;
+}
+
 function readTechnicianId(url) {
   const value = readText(url, "technicianId", 32);
   if (!value || value === "unassigned") return value;
@@ -108,6 +128,9 @@ export function readOperationsListQuery(url) {
   const dateTo = readDate(url, "dateTo") || readDate(url, "to");
   if (dateFrom && dateTo && dateFrom > dateTo) throw badRequest("Invalid date range");
   const statuses = readStatuses(url);
+  const cities = readTextList(url, "cities", 80, (value) => !value.includes("*") && !value.includes("%"));
+  const technicianIds = readTextList(url, "technicianIds", 32, (value) => /^[1-9]\d*$/.test(value));
+  const acTypes = readTextList(url, "acTypes", 80, (value) => /^[\p{L}\p{N} _-]+$/u.test(value));
   const pagination = readPagination(url);
   const cursor = rawCursor ? decodeOperationsCursor(rawCursor, sort) : null;
   if (sort.by === "scheduledDate" && pagination.page > 1 && !cursor) {
@@ -117,7 +140,11 @@ export function readOperationsListQuery(url) {
     filters: {
       status: statuses.join(","),
       city: readText(url, "city", 80),
+      cityValues: cities,
       technicianId: readTechnicianId(url),
+      technicianIds: technicianIds.map(Number),
+      acTypes,
+      warehouseReceipt: readWarehouseReceipt(url),
       dateFrom,
       dateTo,
       search: readSearch(url),

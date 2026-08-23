@@ -15,6 +15,7 @@ export function createRemoteOperationsApi(apiClient) {
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
     getTechnicianOrders: (params = {}, config = {}) => apiClient.get('/technician/orders', { ...config, params }),
     getTechnicianOrderById: (orderId, config = {}) => apiClient.get(`/technician/orders/${String(orderId).replace(/^ORD-/, '')}`, { ...config }),
+    updateTechnicianWarehouseReceipt: (orderId, received) => apiClient.put(`/technician/orders/${compactOrderId(orderId)}/warehouse-receipt`, { received }),
     getTechnicianTeamSummary: (config = {}) => apiClient.get('/technician/team-summary', { ...config }),
     createOrder: (data) => apiClient.post('/operations/orders', data),
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),

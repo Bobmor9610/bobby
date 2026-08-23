@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import MultiSelectFilter from '../../MultiSelectFilter';
+import { getAcTypeLabel } from '../../../utils/internalOrders';
 import {
   getTechnicianCoverageLabel,
   getTechnicianCoverageOption,
@@ -44,6 +46,12 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
   const externalSearch = value.search;
   const [searchDraft, setSearchDraft] = useState(externalSearch);
   const cityOptions = buildTaskCityOptions(areas, lang);
+  const acTypeOptions = ['split', 'window', 'duct', 'cassette', 'concealed']
+    .map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
+  const technicianOptions = technicians.map((technician) => ({
+    value: String(technician.id),
+    label: technician.name || technician.email || technician.id,
+  }));
   useEffect(() => setSearchDraft(externalSearch), [externalSearch]);
   const update = (event) => onChange(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
   const updateSearch = (event) => setSearchDraft(event.target.value);
@@ -54,11 +62,11 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
 
   return (
     <form className="operations-task-toolbar" aria-label={labels.filters} onSubmit={submitSearch}>
-      {value.mode === 'weekly' ? (
+      {value.mode === 'weekly' || value.mode === 'all' ? (
         <>
           <label>
             <span>{labels.dateFrom}</span>
-            <input className="input" name="dateFrom" type="date" value={value.dateFrom} onChange={update} />
+            <input className="input" max={value.dateTo || undefined} name="dateFrom" type="date" value={value.dateFrom} onChange={update} />
           </label>
           <label>
             <span>{labels.dateTo}</span>
@@ -66,7 +74,7 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
           </label>
         </>
       ) : null}
-      {value.mode !== 'weekly' ? (
+      {value.mode === 'daily' || !value.mode ? (
         <label>
           <span>{labels.date}</span>
           <input className="input" name="activeDate" type="date" value={value.activeDate} onChange={update} />
@@ -74,26 +82,63 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
       ) : null}
       <label>
         <span>{labels.status}</span>
-        <select className="input" name="status" value={value.status} onChange={update}>
-          <option value="all">{labels.all}</option>
-          {statusOptions.map((status) => <option key={status} value={status}>{labels.statuses?.[status] || status}</option>)}
-        </select>
+        <MultiSelectFilter
+          allLabel={labels.allStatuses || labels.all}
+          label={labels.status}
+          onChange={(next) => onChange('status', next || 'all')}
+          options={statusOptions.map((status) => ({ value: status, label: labels.statuses?.[status] || status }))}
+          value={value.status === 'all' ? '' : value.status}
+        />
       </label>
       <label>
         <span>{labels.technician}</span>
-        <select className="input" name="technician" value={value.technician} onChange={update}>
-          <option value="all">{labels.all}</option>
-          <option value="unassigned">{labels.unassigned}</option>
-          {technicians.map((technician) => (
-            <option key={technician.id} value={technician.id}>{technician.name || technician.email || technician.id}</option>
-          ))}
-        </select>
+        <MultiSelectFilter
+          allLabel={labels.allTechnicians || labels.all}
+          label={labels.technician}
+          onChange={(next) => {
+            onChange('technicianIds', next);
+            if (next) onChange('technician', 'all');
+          }}
+          options={technicianOptions}
+          value={value.technicianIds}
+        />
       </label>
       <label>
         <span>{labels.city}</span>
-        <select className="input" name="city" value={value.city} onChange={update}>
-          <option value="all">{labels.all}</option>
-          {cityOptions.map((city) => <option key={city.value} value={city.value}>{city.label}</option>)}
+        <MultiSelectFilter
+          allLabel={labels.allCities || labels.all}
+          label={labels.city}
+          onChange={(next) => onChange('cities', next)}
+          options={cityOptions}
+          value={value.cities}
+        />
+      </label>
+      <label>
+        <span>{labels.acType}</span>
+        <MultiSelectFilter
+          allLabel={labels.allAcTypes || labels.all}
+          label={labels.acType}
+          onChange={(next) => onChange('acTypes', next)}
+          options={acTypeOptions}
+          value={value.acTypes}
+        />
+      </label>
+      <label>
+        <span>{labels.assignment || labels.technician}</span>
+        <select className="input" name="technician" value={value.technician || 'all'} onChange={(event) => {
+          update(event);
+          if (event.target.value === 'unassigned') onChange('technicianIds', '');
+        }}>
+          <option value="all">{labels.allAssignments || labels.all}</option>
+          <option value="unassigned">{labels.unassigned}</option>
+        </select>
+      </label>
+      <label>
+        <span>{labels.warehouseReceipt}</span>
+        <select className="input" name="warehouseReceipt" value={value.warehouseReceipt || ''} onChange={update}>
+          <option value="">{labels.allWarehouseStates || labels.all}</option>
+          <option value="received">{labels.warehouseReceived}</option>
+          <option value="not_received">{labels.warehouseNotReceived}</option>
         </select>
       </label>
       <label className="operations-task-search">

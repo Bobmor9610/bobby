@@ -63,6 +63,10 @@ export default function Login() {
     const nextUser = await login(email, password);
     if (nextUser) {
       await notificationHaptic('success');
+      if (nextUser.mustChangePassword) {
+        navigate('/change-password', { replace: true });
+        return;
+      }
       if (Array.isArray(nextUser.workspaceRoles) && nextUser.workspaceRoles.length > 1) {
         navigate('/choose-workspace', { replace: true, state: { from: location.state?.from || '' } });
         return;
@@ -145,6 +149,11 @@ export default function Login() {
           </label>
 
           {error ? <p className="error-text">{error}</p> : null}
+          {location.state?.passwordChanged ? (
+            <p className="success-text" role="status">
+              {lang === 'ar' ? 'تم حفظ كلمة المرور الجديدة. سجّل الدخول بها الآن.' : 'Your new password was saved. Sign in with it now.'}
+            </p>
+          ) : null}
 
           <p className="customer-login-access-note">
             <FiLock aria-hidden="true" />

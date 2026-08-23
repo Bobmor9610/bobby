@@ -7,6 +7,8 @@ import {
   FiAlertTriangle,
   FiBell,
   FiCalendar,
+  FiDownload,
+  FiFileText,
   FiRefreshCw,
   FiUsers,
 } from 'react-icons/fi';
@@ -18,6 +20,8 @@ import AssignmentReviewPanel from '../components/operations/Assignment/Assignmen
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import OperationsOrderDrawer from '../components/operations/Workbench/OperationsOrderDrawer';
 import OperationsWorkbench from '../components/operations/Workbench/OperationsWorkbench';
+import OperationsTaskFilters from '../components/operations/Tasks/OperationsTaskFilters';
+import OperationsTaskList from '../components/operations/Tasks/OperationsTaskList';
 import { ActionDialog } from '../components/ui';
 
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +33,7 @@ import useOperationsWorkspaceData from '../hooks/useOperationsWorkspaceData';
 import useOperationsAnalyticsData from '../hooks/useOperationsAnalyticsData';
 import useOperationsGlobalSearch from '../hooks/useOperationsGlobalSearch';
 import useOperationsTaskList from '../hooks/useOperationsTaskList';
+import useOperationsReferenceData from '../hooks/useOperationsReferenceData';
 
 import coreRepository from '../repositories/coreRepository';
 
@@ -60,11 +65,43 @@ import {
 } from '../utils/technicianCoverage';
 import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
 import { createOperationsEventOrigin } from '../utils/operations/events';
+import { buildTaskListParams } from '../utils/operations/taskQuery';
+import {
+  exportTechnicianDispatchExcel,
+  exportTechnicianDispatchPdf,
+} from '../utils/technicianDispatchExport';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 import copy from '../constants/operationsWorkspaceCopy';
 
 const createBoardFilters = createOrderBoardFilters;
+
+const allOrdersCopy = {
+  ar: {
+    eyebrow: 'إدارة الطلبات', title: 'جميع الطلبات', hint: 'قائمة خادمية محدودة تشمل كل المصادر والتواريخ، مع فلاتر مركبة ومتعددة الاختيار.',
+    filters: 'فلاتر جميع الطلبات', all: 'الكل', allStatuses: 'كل الحالات', allTechnicians: 'كل الفنيين', allCities: 'كل المدن',
+    allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', status: 'الحالة', technician: 'الفني', city: 'المدينة',
+    assignment: 'الإسناد', acType: 'نوع المكيف', warehouseReceipt: 'استلام المستودع', allWarehouseStates: 'كل حالات الاستلام',
+    warehouseReceived: 'تم الاستلام', warehouseNotReceived: 'لم يتم الاستلام', unassigned: 'غير مسند', search: 'بحث الطلبات',
+    searchPlaceholder: 'رقم SO أو WO أو الجوال', searchButton: 'ابحث', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', sort: 'الترتيب', scheduledDate: 'تاريخ المهمة', updatedAt: 'آخر تحديث',
+    customer: 'العميل', slaRisk: 'مخاطر SLA', loading: 'جارٍ تحميل الطلبات...', empty: 'لا توجد طلبات تطابق الفلاتر.',
+    loadFailed: 'تعذر تحميل قائمة الطلبات.', retry: 'إعادة المحاولة', pagination: 'صفحات الطلبات', previous: 'السابق', next: 'التالي', open: 'فتح الطلب',
+    exportTitle: 'تصدير جدول جميع الطلبات', exportHint: 'يُصدّر جميع الطلبات المطابقة للفلاتر المطبقة، وليس الصفحة الحالية فقط.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ تجهيز الملف...', exportSuccess: 'تم تصدير جدول الطلبات.', exportEmpty: 'لا توجد طلبات مطابقة لتصديرها.', exportFailed: 'تعذر تصدير جدول الطلبات.',
+    statuses: { pending: 'قيد الانتظار', scheduled: 'مجدول', in_transit: 'في الطريق', completed: 'مكتمل', canceled: 'ملغي', return_request: 'طلب استرجاع', return: 'استرجاع', suspended: 'معلق' },
+  },
+  en: {
+    eyebrow: 'Order management', title: 'All orders', hint: 'A bounded server list across all sources and dates with composable multi-select filters.',
+    filters: 'All-order filters', all: 'All', allStatuses: 'All statuses', allTechnicians: 'All technicians', allCities: 'All cities',
+    allAssignments: 'All assignment states', allAcTypes: 'All AC types', status: 'Status', technician: 'Technician', city: 'City',
+    assignment: 'Assignment', acType: 'AC type', warehouseReceipt: 'Warehouse receipt', allWarehouseStates: 'All receipt states',
+    warehouseReceived: 'Received', warehouseNotReceived: 'Not received', unassigned: 'Unassigned', search: 'Search orders',
+    searchPlaceholder: 'SO, WO, or phone', searchButton: 'Search', dateFrom: 'From date', dateTo: 'To date', sort: 'Sort', scheduledDate: 'Task date', updatedAt: 'Updated',
+    customer: 'Customer', slaRisk: 'SLA risk', loading: 'Loading orders...', empty: 'No orders match these filters.',
+    loadFailed: 'Could not load orders.', retry: 'Retry', pagination: 'Order pages', previous: 'Previous', next: 'Next', open: 'Open order',
+    exportTitle: 'Export all-orders schedule', exportHint: 'Exports every order matching the applied filters, not only the current page.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Preparing file...', exportSuccess: 'Order schedule exported.', exportEmpty: 'There are no matching orders to export.', exportFailed: 'Could not export the order schedule.',
+    statuses: { pending: 'Pending', scheduled: 'Scheduled', in_transit: 'In transit', completed: 'Completed', canceled: 'Canceled', return_request: 'Return request', return: 'Return', suspended: 'Suspended' },
+  },
+};
 
 const createDashboardTaskState = (activeDate) => ({
   activeDate,
@@ -234,8 +271,121 @@ function OperationsDashboardWorkspace() {
   );
 }
 
+function OperationsAllOrdersWorkspace() {
+  const { user } = useAuth();
+  const { lang, isRTL } = useLang();
+  const labels = allOrdersCopy[lang] || allOrdersCopy.en;
+  const [filters, setFilters] = useState(() => ({
+    mode: 'all', activeDate: '', dateFrom: '', dateTo: '', cursor: '', search: '', status: 'all',
+    technician: 'all', technicianIds: '', city: 'all', cities: '', acTypes: '', warehouseReceipt: '',
+    slaRisk: false, sortBy: 'scheduledDate', sortDir: 'desc',
+  }));
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [exportingFormat, setExportingFormat] = useState('');
+  const ordersQuery = useOperationsTaskList(filters, { enabled: true });
+  const references = useOperationsReferenceData({ enabled: true });
+
+  const changeFilter = useCallback((name, value) => {
+    setFilters((current) => ({ ...current, [name]: value, cursor: '' }));
+  }, []);
+  const submitFilters = useCallback((next) => {
+    setFilters((current) => ({ ...current, ...next, cursor: '' }));
+  }, []);
+  const openOrder = useCallback((order) => setSelectedOrder(order || null), []);
+  const closeOrder = useCallback(() => setSelectedOrder(null), []);
+  const handleOrderUpdated = useCallback(async (after, before) => {
+    const action = ordersQuery.applyMutation(before, after);
+    if (action === 'uncertain') await ordersQuery.retry();
+    setSelectedOrder(after || null);
+  }, [ordersQuery]);
+  const exportAllOrders = useCallback(async (format) => {
+    try {
+      setExportingFormat(format);
+      const rows = [];
+      let cursor = '';
+      for (let page = 0; page < 20; page += 1) {
+        const data = await coreRepository.operations.listTaskPage(buildTaskListParams({ ...filters, cursor }));
+        rows.push(...(data.orders || []));
+        cursor = String(data.nextCursor || data.pagination?.nextCursor || '');
+        if (!cursor || !data.hasMore) break;
+      }
+      const orders = Array.from(new Map(rows.map((order) => [String(order.id), order])).values());
+      if (!orders.length) throw new Error(labels.exportEmpty);
+      const fileDate = filters.dateFrom && filters.dateTo
+        ? `${filters.dateFrom}-to-${filters.dateTo}`
+        : getOperationalDate();
+      const options = {
+        orders,
+        lang,
+        fileDate,
+        filePrefix: 'operations-orders',
+        reportTitle: lang === 'ar' ? 'جدول جميع طلبات العمليات' : 'Operations all-orders schedule',
+        sheetName: lang === 'ar' ? 'جميع الطلبات' : 'All orders',
+      };
+      if (format === 'pdf') await exportTechnicianDispatchPdf(options);
+      else await exportTechnicianDispatchExcel(options);
+      toast.success(labels.exportSuccess);
+    } catch (error) {
+      toast.error(error?.message || labels.exportFailed);
+    } finally {
+      setExportingFormat('');
+    }
+  }, [filters, labels, lang]);
+
+  return (
+    <section className="page-shell operations-manager-shell ops-view-all-orders" dir={isRTL ? 'rtl' : 'ltr'}>
+      <header className="panel ops-dashboard-header">
+        <div><p className="eyebrow">{labels.eyebrow}</p><h1>{labels.title}</h1><p className="muted">{labels.hint}</p></div>
+        <button className="btn-light" type="button" onClick={ordersQuery.retry}><FiRefreshCw aria-hidden="true" />{labels.retry}</button>
+      </header>
+      <section className="panel operations-export-panel" aria-label={labels.exportTitle}>
+        <div><p className="eyebrow">{labels.eyebrow}</p><h2>{labels.exportTitle}</h2><p className="muted">{labels.exportHint}</p></div>
+        <div className="helper-actions operations-export-buttons">
+          <button className="btn-light" disabled={Boolean(exportingFormat)} onClick={() => exportAllOrders('excel')} type="button"><FiFileText aria-hidden="true" />{exportingFormat === 'excel' ? labels.exporting : labels.exportExcel}</button>
+          <button className="btn-primary" disabled={Boolean(exportingFormat)} onClick={() => exportAllOrders('pdf')} type="button"><FiDownload aria-hidden="true" />{exportingFormat === 'pdf' ? labels.exporting : labels.exportPdf}</button>
+        </div>
+      </section>
+      <section className="panel operations-all-orders-filters">
+        <OperationsTaskFilters
+          areas={references.areas}
+          labels={labels}
+          lang={lang}
+          onChange={changeFilter}
+          onSubmit={submitFilters}
+          technicians={references.technicians}
+          value={filters}
+        />
+      </section>
+      <OperationsTaskList
+        error={ordersQuery.error || references.error}
+        hasMore={ordersQuery.hasMore}
+        isRTL={isRTL}
+        labels={labels}
+        lang={lang}
+        loading={ordersQuery.loading}
+        onNext={ordersQuery.nextPage}
+        onOpenOrder={openOrder}
+        onPrevious={ordersQuery.previousPage}
+        onRetry={() => { ordersQuery.retry(); references.retry(); }}
+        orders={ordersQuery.orders}
+        previousAvailable={ordersQuery.previousAvailable}
+      />
+      <OperationsOrderDrawer
+        canManageAssignment={canUserManageOperationsTeams(user)}
+        isRTL={isRTL}
+        lang={lang}
+        onClose={closeOrder}
+        onOrderUpdated={handleOrderUpdated}
+        open={Boolean(selectedOrder)}
+        order={selectedOrder}
+      />
+    </section>
+  );
+}
+
 export default function OperationsManagerWorkspace() {
   const location = useLocation();
+  if (location.pathname.endsWith('/orders')) return <OperationsAllOrdersWorkspace />;
   const isDashboard = !['/assignments', '/teams', '/returns', '/follow-up']
     .some((suffix) => location.pathname.endsWith(suffix));
   return isDashboard ? <OperationsDashboardWorkspace /> : <OperationsLegacyWorkspace />;

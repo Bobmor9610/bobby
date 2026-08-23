@@ -41,4 +41,14 @@ describe('remote account API contract', () => {
     expect(response.config.method).toBe('delete');
     expect(response.config.url).toBe('/admin/users/42');
   });
+
+  test('sends the forced password change through the cookie session route', async () => {
+    const client = axios.create();
+    client.defaults.adapter = async (config) => ({ config, data: { passwordChanged: true }, headers: {}, status: 200, statusText: 'OK' });
+    const accountApi = createRemoteAccountApi(client);
+    const response = await accountApi.changePassword('NewPassword1!', 'NewPassword1!');
+    expect(response.config.url).toBe('/auth/password');
+    expect(response.config.skipAuthInvalidation).toBe(true);
+    expect(JSON.parse(response.config.data)).toEqual({ newPassword: 'NewPassword1!', confirmPassword: 'NewPassword1!' });
+  });
 });

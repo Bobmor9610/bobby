@@ -91,6 +91,7 @@ import {
 } from "./technicianAuthProfile.js";
 import { createAuthRefreshService } from "./authRefreshService.js";
 import { createAuthLogoutService } from "./authLogoutService.js";
+import { createPasswordChangeService } from "./passwordChangeService.js";
 import { buildLoginResponsePayload } from "./authLoginContract.js";
 import {
   SUPABASE_AUTH_MANAGED_PASSWORD_HASH,
@@ -319,6 +320,7 @@ function createRouteHandlerDependencies() {
     register,
     login,
     getAuthSession,
+    changePassword,
     refreshAuthSession,
     refreshMobileSession,
     logout,
@@ -395,6 +397,7 @@ function createRouteHandlerDependencies() {
     deleteTechnician,
     getTechnicianOrders,
     getTechnicianOrderById,
+    updateTechnicianWarehouseReceipt,
     getTechnicianTeamSummary,
     listNotifications,
     registerFcmDeviceToken,
@@ -662,6 +665,13 @@ const { getAuthSession } = createAuthSessionService({
 const { refreshAuthSession, refreshMobileSession } = createAuthRefreshService();
 const { logout } = createAuthLogoutService();
 const supabaseAdminAuth = createSupabaseAdminAuthService();
+const { changePassword } = createPasswordChangeService({
+  getDatabase,
+  readAuthUser,
+  readJson,
+  supabaseAdminAuth,
+  writeAuditLog,
+});
 
 const {
   getPushNotificationConfig,
@@ -874,6 +884,7 @@ async function migrateLegacyLoginToSupabaseAuth(
       body: {
         auth_user_id: authUserId,
         password_hash: SUPABASE_AUTH_MANAGED_PASSWORD_HASH,
+        must_change_password: true,
       },
     });
     linkedRows = Array.isArray(result) ? result : [];
@@ -998,6 +1009,7 @@ async function loginWithLegacyAuth(
         workspaceRoles,
         status: user.status || "active",
         sessionVersion: Number(user.session_version || 1) || 1,
+        mustChangePassword: Boolean(user.must_change_password),
         ...buildTechnicianAuthFields(technician),
       },
     },
@@ -1097,7 +1109,7 @@ async function loginWithSupabaseAuth(
   }
 
   const profileResponse = await fetch(
-    `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authBody.user.id)}&select=id,name,email,status,role`,
+    `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authBody.user.id)}&select=id,name,email,status,role,must_change_password`,
     { headers: buildSupabaseServiceHeaders(secretKey) }
   );
   const profiles = await profileResponse.json().catch(() => []);
@@ -1143,6 +1155,7 @@ async function loginWithSupabaseAuth(
         role: activeRole,
         workspaceRoles,
         status: "active",
+        mustChangePassword: Boolean(profile.must_change_password),
         ...buildTechnicianAuthFields(technician),
       },
     },
@@ -4828,6 +4841,9 @@ async function updateAdminUser(request, id, env) {
       }
       return managedAuthFailureResponse(authResult, request, env);
     }
+    if (password) {
+      await getDatabase(env).identity.requirePasswordChange({ userId: Number(id), authUserId });
+    }
   }
 
   const technician = await readTechnicianByUserId(env, Number(id));
@@ -5535,6 +5551,7 @@ const {
   listServiceOrders,
   getTechnicianOrders,
   getTechnicianOrderById,
+  updateTechnicianWarehouseReceipt,
   cancelServiceOrder,
   updateServiceOrderStatus,
   updateServiceOrderStatusBatch,
@@ -9220,6 +9237,12 @@ async function updateTechnician(request, technicianId, env) {
         teamRole: existing.team_role || "manager",
       });
       return managedAuthFailureResponse(authResult, request, env);
+    }
+    if (password) {
+      await getDatabase(env).identity.requirePasswordChange({
+        userId: Number(existing.user_id),
+        authUserId,
+      });
     }
   }
 

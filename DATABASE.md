@@ -17,7 +17,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 ### Identity and access
 
-- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth. After rolling migration or managed account creation succeeds, the legacy password hash is replaced by a non-secret managed marker and is no longer accepted by browser or native-mobile login. Application `status` remains the immediate authorization gate even when Supabase access tokens have not yet expired.
+- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth. `must_change_password` is the persistent one-time browser rotation gate and `password_changed_at` records successful completion. After rolling migration or managed account creation succeeds, the legacy password hash is replaced by a non-secret managed marker and is no longer accepted by browser or native-mobile login. Application `status` remains the immediate authorization gate even when Supabase access tokens have not yet expired.
 - `user_workspace_roles`: many-to-many workspace roles.
 - `audit_logs`: security and operational audit trail.
 
@@ -29,6 +29,9 @@ The repository should remain linked to Staging during Staging work. Always verif
 ### Service-order operations
 
 - `service_orders`: primary operational aggregate.
+- `service_orders.warehouse_received_at` and `warehouse_received_by_user_id`: optional manager-confirmed physical
+  receipt state for an active ordinary service order. It is independent from order status and records the confirming
+  application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
 - `assignment_settings`, `operations_day_snapshots`.
@@ -108,6 +111,8 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   technician manager. It returns only that manager and directly linked active members with bounded ordinary-order,
   follow-up, and open project-school counts. `PUBLIC`, `anon`, and `authenticated` execution are revoked; only the
   Worker's backend `service_role` may execute it after route authorization.
+- `set_service_order_warehouse_receipt(bigint, bigint, boolean)`: service-role-only, `SECURITY INVOKER` atomic receipt update. It locks the order, proves that the actor is a top-level manager and that the current assignee is that manager or a direct active member, rejects terminal work, and appends the receipt event without a read-modify-write race.
+- `complete_user_password_change(bigint, uuid)` and `require_user_password_change(bigint, uuid)`: service-role-only, `SECURITY INVOKER` transitions for the persistent password-rotation state. Both bind the numeric application identity to the exact Supabase Auth UUID and increment `session_version`.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 

@@ -97,6 +97,20 @@ describe("auth request helpers", () => {
     assert.equal(user.role, "operations_manager");
   });
 
+  it("restricts a browser cookie session to password routes while preserving native bearer compatibility", async () => {
+    const helpers = createHelpers();
+    const payload = { sub: 21, email: "rotate@example.com", role: "technician", mustChangePassword: true };
+    const browserRequest = await cookieAuthRequest(payload);
+    const browserSessionRequest = new Request("https://api.example.test/api/auth/session", {
+      headers: browserRequest.headers,
+    });
+    const nativeRequest = await authRequest(payload);
+
+    assert.equal(await helpers.readActiveUser(browserRequest, { JWT_SECRET: "test-secret" }), null);
+    assert.equal((await helpers.readActiveUser(browserSessionRequest, { JWT_SECRET: "test-secret" })).mustChangePassword, true);
+    assert.equal((await helpers.readActiveUser(nativeRequest, { JWT_SECRET: "test-secret" })).role, "technician");
+  });
+
   it("rejects inactive or missing auth users", async () => {
     const helpers = createHelpers();
     const inactiveRequest = await authRequest({ sub: 11, email: "x@example.com", role: "admin", status: "inactive" });

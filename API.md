@@ -54,6 +54,7 @@ Cloudflare bindings are authoritative in deployed environments. KV is only the f
 - `POST /api/mobile/auth/logout` — accepts the current refresh token in JSON, uses the bearer access token to request Supabase session revocation, and always permits local client cleanup.
 - `POST /api/auth/login` — legacy custom/Supabase bearer-token compatibility contract; blocked by the browser gateway and no longer used by the current Android application.
 - `GET /api/auth/session`
+- `POST /api/auth/password` — one-time browser password rotation for an authenticated managed account. Requires matching `newPassword` and `confirmPassword` values that satisfy the strong-password policy. A successful response persists the Supabase Auth password, clears `users.must_change_password`, revokes refresh sessions, clears both browser cookies, and requires login with the new password.
 - `POST /api/auth/refresh`
 - `POST /api/auth/logout`
 
@@ -68,9 +69,9 @@ Example login body:
 
 Successful browser authentication sets `tarkeeb_session` as an HttpOnly access cookie and `tarkeeb_refresh` as an HttpOnly, `SameSite=Strict` refresh cookie scoped to `/api/auth`. The browser JSON response is `{ "user": ... }`; React never receives either token. The access-cookie lifetime follows Supabase `expires_in` with a one-day safety cap; the refresh cookie has a seven-day browser lifetime. Supabase remains authoritative for the token's actual validity. Never log passwords or raw tokens.
 
-The legacy `/api/auth/login` response continues to expose bearer fields only for explicitly identified compatibility clients. The frontend Worker rejects both legacy `/api/auth/login` and `/api/auth/register`, preventing browser code from reaching token-bearing responses. Browser and native Android login never fall back to a custom JWT. In Staging, `AUTH_ROLLING_MIGRATION_ENABLED=true` allows an unlinked application user with valid legacy credentials to be created in Supabase Auth once, linked through `users.auth_user_id`, and issued a normal Supabase session. Linked users never fall back to the legacy password hash. Legacy application-user, workspace-role, and technician-link reads are provider-neutral through the `identity` database adapter; route code does not select D1 SQL or Supabase PostgREST. Production keeps rolling migration disabled until a separately approved migration window.
+The legacy `/api/auth/login` response continues to expose bearer fields only for explicitly identified compatibility clients. The frontend Worker rejects both legacy `/api/auth/login` and `/api/auth/register`, preventing browser code from reaching token-bearing responses. Browser and native Android login never fall back to a custom JWT. `AUTH_ROLLING_MIGRATION_ENABLED=true` allows an unlinked application user with valid legacy credentials to be created in Supabase Auth once, linked through `users.auth_user_id`, and issued a normal Supabase session. Linked users never fall back to the legacy password hash. Legacy application-user, workspace-role, and technician-link reads are provider-neutral through the `identity` database adapter; route code does not select D1 SQL or Supabase PostgREST.
 
-Staging also enables `AUTH_ACCOUNT_LIFECYCLE_ENABLED=true`. `POST /api/admin/users`, `PUT /api/admin/users/:id`, and `DELETE /api/admin/users/:id` create, update/ban, and delete the Supabase Auth identity together with the application profile. Managed updates atomically change the application profile, increment `session_version`, and replace workspace roles before updating Supabase Auth; a provider rejection restores the previous profile and roles. The operations technician create/update/delete routes use the same backend lifecycle. Creation compensates by removing a newly created Auth identity if the application record fails; deletion marks the application user inactive before removing the Auth identity and database profile. Production keeps this lifecycle flag disabled until its own release gate is approved.
+With `AUTH_ACCOUNT_LIFECYCLE_ENABLED=true`, `POST /api/admin/users`, `PUT /api/admin/users/:id`, and `DELETE /api/admin/users/:id` create, update/ban, and delete the Supabase Auth identity together with the application profile. Managed updates atomically change the application profile, increment `session_version`, and replace workspace roles before updating Supabase Auth; a provider rejection restores the previous profile and roles. The operations technician create/update/delete routes use the same backend lifecycle. Creation compensates by removing a newly created Auth identity if the application record fails; deletion marks the application user inactive before removing the Auth identity and database profile.
 
 Technician account creation and profile updates use named identity operations. Supabase creates the application user, workspace roles, and technician profile through one service-role-only transaction; updates atomically preserve `manager_technician_id` and `team_role` for regional managers and their members while revoking old application sessions. Email/code uniqueness checks and hierarchy/order deletion guards are also provider-neutral adapter operations. These lifecycle routes do not depend on the generic `execute_compat` SQL bridge; equivalent D1 statements remain only inside the explicitly selected local D1 adapter.
 
@@ -142,8 +143,9 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 
 Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
 
-`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
-`technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
+`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, comma-separated
+`status`, `cities`, `technicianIds`, and `acTypes`, single `city`, `technicianId`, `source`, `warehouseReceipt`
+(`received|not_received`), `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
 references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
 order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
 supporting reads are `GET /api/operations/analytics`, `GET /api/operations/reference-data`, and the numeric-only
@@ -172,7 +174,9 @@ When an incoming business reference matches an archived order, restoration is in
 
 - Runtime/config: `GET /api/technician/runtime`
 - Assigned orders: `GET /api/technician/orders`, scoped detail `GET /api/technician/orders/:id`, and the legacy alias `GET /api/operations/technician/orders`
+- Regional warehouse receipt: `PUT /api/technician/orders/:id/warehouse-receipt` with `{ "received": true|false }`
 - Top-level manager summary: `GET /api/technician/team-summary`
+- Regional team lifecycle: the existing `POST /api/operations/technicians`, `PUT /api/operations/technicians/:id`, and `DELETE /api/operations/technicians/:id` routes accept a top-level technician-manager session only for direct members of that same team. New and administrator-reset passwords are temporary and require the member to choose a personal password on browser sign-in.
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
@@ -181,15 +185,20 @@ When an incoming business reference matches an archived order, restoration is in
 
 Photo and closure flows validate order ownership before provider or storage actions.
 The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
-`page`, `pageSize`, `search`, `source`, `status`, `technicianId`, `assignmentState`, `city`, `district`, `dateFrom`,
-`dateTo`, `workQueue`, `operationalDate`, and `slaRisk`. A normal technician is always restricted to the resolved
+`page`, `pageSize`, `search`, `source`, comma-separated `status`, `technicianIds`, `cities`, and `acTypes`, single
+`technicianId`, `assignmentState`, `city`, `district`, `warehouseReceipt`, `dateFrom`, `dateTo`, `workQueue`,
+`operationalDate`, and `slaRisk`. Search is submitted independently from the manager's list filters and still stays
+inside the authenticated manager/direct-team scope. A normal technician is always restricted to the resolved
 self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
 manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
 team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
 `/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
 Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
 changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
-response closes the order in RentIT immediately.
+response closes the order in RentIT immediately. Direct technician status updates to `completed` return `409`; the
+OTP closure route is the only technician completion path. Only a top-level technician manager may update warehouse
+receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
+state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
 
 ## Customer Service, Products, and Bookings
 

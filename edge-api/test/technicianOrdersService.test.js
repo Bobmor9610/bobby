@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
 
-function createHarness({ technician, team = [], orderRows = [], exceptionRows = [], detailRow = null, authenticatedUser = { id: 42, sub: 42, role: "technician" }, activeUser = authenticatedUser }) {
+function createHarness({ technician, team = [], orderRows = [], exceptionRows = [], detailRow = null, receiptError = null, authenticatedUser = { id: 42, sub: 42, role: "technician" }, activeUser = authenticatedUser }) {
   const calls = [];
   const operations = {
     getTechnicianRowForUser: async () => technician,
@@ -10,15 +10,35 @@ function createHarness({ technician, team = [], orderRows = [], exceptionRows = 
     listServiceOrderRowsForApi: async (options) => (calls.push(["orders", options]), { results: orderRows, hasMore: false }),
     listTechnicianImportedExceptionRows: async (options) => (calls.push(["exceptions", options]), { results: exceptionRows, hasMore: false }),
     listServiceOrderPhotoRows: async () => ({ results: [] }),
+    setTechnicianWarehouseReceipt: async (input) => {
+      calls.push(["receipt", input]);
+      if (receiptError) throw receiptError;
+      const previousReceived = Boolean(detailRow?.warehouse_received_at);
+      detailRow = {
+        ...detailRow,
+        warehouse_received_at: input.received ? "2026-08-23T11:00:00.000Z" : null,
+        warehouse_received_by_user_id: input.received ? input.managerUserId : null,
+      };
+      return { changed: previousReceived !== input.received, previousReceived, received: input.received };
+    },
   };
   const service = createServiceOrdersService({
     json: (data, status) => ({ data, status }),
     requireRoles: async () => authenticatedUser,
     readActiveUser: async () => activeUser,
+    readJson: async (request) => request.json(),
+    writeAuditLog: async (_env, _request, entry) => calls.push(["audit", entry]),
     getDatabase: () => ({
       provider: "supabase",
       operations,
-      serviceOrders: { getById: async (id) => (calls.push(["detail", id]), detailRow) },
+      serviceOrders: {
+        getById: async (id) => (calls.push(["detail", id]), detailRow),
+        updateById: async (id, patch) => {
+          calls.push(["update", id, patch]);
+          detailRow = { ...detailRow, ...patch };
+          return detailRow;
+        },
+      },
       serviceOrderPhotos: { listByOrderIds: async () => ({ results: [] }) },
     }),
     readInternalAreaClusters: async () => [], readServiceTimeStandards: async () => [],
@@ -180,5 +200,54 @@ describe("scoped technician order detail", () => {
     const wrongRole = createHarness({ technician: { id: 12 }, authenticatedUser: null, activeUser: { id: 42, sub: 42, role: "customer_service" } });
     assert.equal((await wrongRole.service.getTechnicianOrderById(new Request("https://example.test/api/technician/orders/1"), "1", {})).status, 403);
     assert.equal(wrongRole.calls.length, 0);
+  });
+});
+
+describe("technician manager warehouse receipt", () => {
+  it("persists a team-scoped receipt with the authenticated manager identity", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null },
+      team: [{ id: 11, manager_technician_id: 10 }],
+      detailRow: { id: 96, technician_id: 11, status: "scheduled", audit_log_json: "[]" },
+    });
+
+    const response = await service.updateTechnicianWarehouseReceipt(new Request(
+      "https://example.test/api/technician/orders/96/warehouse-receipt",
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ received: true }) },
+    ), "96", {});
+
+    assert.equal(response.status, 200);
+    const receipt = calls.find(([type]) => type === "receipt");
+    assert.deepEqual(receipt[1], { orderId: 96, managerUserId: 42, received: true });
+    assert.equal(calls.some(([type]) => type === "audit"), true);
+  });
+
+  it("denies an ordinary technician before changing warehouse state", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 12, user_id: 42, team_role: "member", manager_technician_id: 10 },
+      detailRow: { id: 97, technician_id: 12, status: "scheduled" },
+    });
+
+    const response = await service.updateTechnicianWarehouseReceipt(new Request(
+      "https://example.test/api/technician/orders/97/warehouse-receipt",
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ received: true }) },
+    ), "97", {});
+
+    assert.equal(response.status, 403);
+    assert.equal(calls.some(([type]) => type === "receipt"), false);
+  });
+
+  it("maps an atomic cross-team rejection without writing an audit", async () => {
+    const { service, calls } = createHarness({
+      technician: { id: 10, user_id: 42, team_role: "manager", manager_technician_id: null },
+      detailRow: { id: 98, technician_id: 99, status: "scheduled" },
+      receiptError: new Error("Order access denied"),
+    });
+    const response = await service.updateTechnicianWarehouseReceipt(new Request(
+      "https://example.test/api/technician/orders/98/warehouse-receipt",
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ received: true }) },
+    ), "98", {});
+    assert.equal(response.status, 403);
+    assert.equal(calls.some(([type]) => type === "audit"), false);
   });
 });

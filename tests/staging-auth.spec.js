@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import {
   STAGING_LIFECYCLE_EMAIL,
   STAGING_CONVERSATION_ORDER_REFERENCE,
+  STAGING_OPERATIONS_ORDER_PHONE,
   STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL,
   STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
   buildStagingAuthPassword,
@@ -179,7 +180,127 @@ test.describe('Staging authenticated journey', () => {
   test.describe.configure({ retries: 0 });
   test.skip(!appEnabled, 'Authentication is tested only while APP_ENABLED=true in Staging.');
 
+  test('a user-selected password persists and is not requested again', async ({ browser, page }) => {
+    test.setTimeout(90_000);
+    const manager = accounts.find(({ kind }) => kind === 'technicianManager');
+    test.skip(!manager?.email || !manager?.password, 'Set Staging-only technician manager credentials.');
+
+    const rotationEmail = 'e2e.password-rotation@staging.kumeelalnahab.com';
+    const passwordBase = `Aa1!${randomBytes(18).toString('base64url')}`;
+    const temporaryPassword = `${passwordBase}Temporary1!`;
+    const chosenPassword = `${passwordBase}Chosen2!`;
+    let rotationTechnicianId = '';
+
+    await signIn(page, manager);
+
+    try {
+      const scopedOrders = await pageApi(
+        page,
+        `/api/technician/orders?page=1&pageSize=50&search=${encodeURIComponent(STAGING_OPERATIONS_ORDER_PHONE)}`,
+      );
+      expect(scopedOrders.status, JSON.stringify(scopedOrders.body)).toBe(200);
+      const receiptOrder = scopedOrders.body.orders?.find(
+        (order) => String(order.phone || '') === STAGING_OPERATIONS_ORDER_PHONE,
+      );
+      expect(receiptOrder).toBeTruthy();
+      const receiptOrderId = String(receiptOrder.numericId || receiptOrder.id || '').replace(/^ORD-/i, '');
+      expect(Number(receiptOrderId)).toBeGreaterThan(0);
+      const initiallyReceived = Boolean(receiptOrder.warehouseReceivedAt);
+      const changedReceipt = await pageApi(
+        page,
+        `/api/technician/orders/${receiptOrderId}/warehouse-receipt`,
+        { method: 'PUT', data: { received: !initiallyReceived } },
+      );
+      expect(changedReceipt.status, JSON.stringify(changedReceipt.body)).toBe(200);
+      expect(Boolean(changedReceipt.body.order?.warehouseReceivedAt)).toBe(!initiallyReceived);
+      const restoredReceipt = await pageApi(
+        page,
+        `/api/technician/orders/${receiptOrderId}/warehouse-receipt`,
+        { method: 'PUT', data: { received: initiallyReceived } },
+      );
+      expect(restoredReceipt.status, JSON.stringify(restoredReceipt.body)).toBe(200);
+      expect(Boolean(restoredReceipt.body.order?.warehouseReceivedAt)).toBe(initiallyReceived);
+
+      const existingTeam = await pageApi(page, '/api/technician/team-summary');
+      expect(existingTeam.status, JSON.stringify(existingTeam.body)).toBe(200);
+      const existingMember = existingTeam.body.members?.find(
+        (member) => String(member.email || '').toLowerCase() === rotationEmail,
+      );
+      if (existingMember?.technicianId) {
+        const removed = await pageApi(page, `/api/operations/technicians/${existingMember.technicianId}`, { method: 'DELETE' });
+        expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      }
+
+      const created = await pageApi(page, '/api/operations/technicians', {
+        method: 'POST',
+        data: {
+          firstName: '[E2E]',
+          lastName: 'Password Rotation',
+          email: rotationEmail,
+          phone: '0500000087',
+          password: temporaryPassword,
+          status: 'available',
+          notes: 'Password persistence and team lifecycle verification',
+        },
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      rotationTechnicianId = String(created.body.technician?.id || '');
+
+      const updated = await pageApi(page, `/api/operations/technicians/${rotationTechnicianId}`, {
+        method: 'PUT',
+        data: {
+          firstName: '[E2E]',
+          lastName: 'Password Rotation Updated',
+          email: rotationEmail,
+          phone: '0500000088',
+          status: 'busy',
+          notes: 'Updated by the owning regional manager',
+        },
+      });
+      expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+      expect(updated.body.technician).toMatchObject({
+        id: rotationTechnicianId,
+        teamRole: 'member',
+        status: 'busy',
+      });
+
+      const userContext = await browser.newContext({
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+      });
+      const userPage = await userContext.newPage();
+      try {
+        await userPage.goto('/signin');
+        await userPage.locator('input[name="email"]').fill(rotationEmail);
+        await userPage.locator('input[name="password"]').fill(temporaryPassword);
+        await userPage.locator('button[type="submit"]').click();
+        await expect(userPage).toHaveURL(/\/change-password(?:[/?#]|$)/, { timeout: 20_000 });
+
+        await userPage.locator('input[name="new-password"]').fill(chosenPassword);
+        await userPage.locator('input[name="confirm-password"]').fill(chosenPassword);
+        await userPage.locator('button[type="submit"]').click();
+        await expect(userPage).toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
+
+        await userPage.locator('input[name="email"]').fill(rotationEmail);
+        await userPage.locator('input[name="password"]').fill(chosenPassword);
+        await userPage.locator('button[type="submit"]').click();
+        await expect(userPage).toHaveURL(/\/technician(?:[/?#]|$)/, { timeout: 20_000 });
+        await expect(userPage).not.toHaveURL(/\/change-password(?:[/?#]|$)/);
+        await userPage.reload();
+        await expect(userPage).toHaveURL(/\/technician(?:[/?#]|$)/, { timeout: 20_000 });
+        await expect(userPage).not.toHaveURL(/\/change-password(?:[/?#]|$)/);
+      } finally {
+        await userContext.close();
+      }
+    } finally {
+      if (rotationTechnicianId) {
+        const removed = await pageApi(page, `/api/operations/technicians/${rotationTechnicianId}`, { method: 'DELETE' });
+        expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+      }
+    }
+  });
+
   test('legacy browser identity migrates and manages the full Supabase account lifecycle', async ({
+    browser,
     context,
     page,
     request,
@@ -222,6 +343,7 @@ test.describe('Staging authenticated journey', () => {
     const lifecyclePasswordBase = `Aa1!${randomBytes(18).toString('base64url')}`;
     const initialPassword = `${lifecyclePasswordBase}Lifecycle1!`;
     const changedPassword = `${lifecyclePasswordBase}Lifecycle2!`;
+    const userChosenPassword = `${lifecyclePasswordBase}Chosen3!`;
     const technicianInitialPassword = `${lifecyclePasswordBase}Technician1!`;
     const technicianChangedPassword = `${lifecyclePasswordBase}Technician2!`;
     let lifecycleUserId = '';
@@ -245,6 +367,41 @@ test.describe('Staging authenticated journey', () => {
       expect(created.body.user).toMatchObject({ authManaged: true, status: 'active' });
       lifecycleUserId = String(created.body.user.id);
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, initialPassword)).status()).toBe(200);
+
+      const rotationContext = await browser.newContext({
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+      });
+      const rotationPage = await rotationContext.newPage();
+      try {
+        await rotationPage.goto('/signin');
+        await rotationPage.locator('input[name="email"]').fill(STAGING_LIFECYCLE_EMAIL);
+        await rotationPage.locator('input[name="password"]').fill(initialPassword);
+        await rotationPage.locator('button[type="submit"]').click();
+        await expect(rotationPage).toHaveURL(/\/change-password(?:[/?#]|$)/, { timeout: 20_000 });
+
+        await rotationPage.locator('input[name="new-password"]').fill(userChosenPassword);
+        await rotationPage.locator('input[name="confirm-password"]').fill(userChosenPassword);
+        await rotationPage.locator('button[type="submit"]').click();
+        await expect(rotationPage).toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
+
+        for (let loginAttempt = 0; loginAttempt < 2; loginAttempt += 1) {
+          await rotationPage.locator('input[name="email"]').fill(STAGING_LIFECYCLE_EMAIL);
+          await rotationPage.locator('input[name="password"]').fill(userChosenPassword);
+          await rotationPage.locator('button[type="submit"]').click();
+          await expect(rotationPage).toHaveURL(/\/customer(?:[/?#]|$)/, { timeout: 20_000 });
+          await expect(rotationPage).not.toHaveURL(/\/change-password(?:[/?#]|$)/);
+
+          const persistedSession = await pageApi(rotationPage, '/api/auth/session');
+          expect(persistedSession.status, JSON.stringify(persistedSession.body)).toBe(200);
+          expect(persistedSession.body.user?.mustChangePassword).toBe(false);
+
+          const loggedOut = await pageApi(rotationPage, '/api/auth/logout', { method: 'POST' });
+          expect(loggedOut.status, JSON.stringify(loggedOut.body)).toBe(200);
+          await rotationPage.goto('/signin');
+        }
+      } finally {
+        await rotationContext.close();
+      }
 
       const disabled = await pageApi(page, `/api/admin/users/${lifecycleUserId}`, {
         method: 'PUT',
@@ -355,6 +512,24 @@ test.describe('Staging authenticated journey', () => {
       );
       expect(delegatedOrder.status, JSON.stringify(delegatedOrder.body)).toBe(200);
       expect(String(delegatedOrder.body.order.technicianId)).toBe(regionalMemberTechnicianId);
+
+      const receivedFromWarehouse = await bearerApi(
+        request,
+        `/api/technician/orders/${conversationOrderId}/warehouse-receipt`,
+        regionalManagerSession.access_token,
+        { method: 'PUT', data: { received: true } },
+      );
+      expect(receivedFromWarehouse.status, JSON.stringify(receivedFromWarehouse.body)).toBe(200);
+      expect(receivedFromWarehouse.body.order?.warehouseReceivedAt).toEqual(expect.any(String));
+
+      const undoneWarehouseReceipt = await bearerApi(
+        request,
+        `/api/technician/orders/${conversationOrderId}/warehouse-receipt`,
+        regionalManagerSession.access_token,
+        { method: 'PUT', data: { received: false } },
+      );
+      expect(undoneWarehouseReceipt.status, JSON.stringify(undoneWarehouseReceipt.body)).toBe(200);
+      expect(undoneWarehouseReceipt.body.order?.warehouseReceivedAt).toBeNull();
 
       const managerMessage = await bearerApi(
         request,

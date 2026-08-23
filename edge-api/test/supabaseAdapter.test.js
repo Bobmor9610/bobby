@@ -1395,7 +1395,7 @@ describe("Supabase adapter", () => {
     await adapter.operations.listServiceOrderRowsForApi({
       filters: {
         technicianIds: [10, 11], search: "05", source: "zamil", status: "return_request",
-        city: "Riyadh", district: "Olaya", dateFrom: "2026-08-01", dateTo: "2026-08-20",
+        cityValues: ["Riyadh", "Jeddah"], district: "Olaya", acTypes: ["split", "window"], warehouseReceipt: "not_received", dateFrom: "2026-08-01", dateTo: "2026-08-20",
         workQueue: "follow-up", operationalDate: "2026-08-20", slaRisk: true,
       },
       sort: { by: "id", direction: "desc" }, pagination: { pageSize: 50, offset: 0 },
@@ -1407,11 +1407,14 @@ describe("Supabase adapter", () => {
     assert.equal(url.searchParams.get("district"), "eq.Olaya");
     assert.equal(url.searchParams.get("source"), "eq.zamil");
     assert.equal(url.searchParams.get("status"), "in.(return_request)");
+    assert.equal(url.searchParams.get("ac_type"), 'in.("split","window")');
+    assert.equal(url.searchParams.get("warehouse_received_at"), "is.null");
     assert.equal(url.searchParams.get("limit"), "51");
     assert.equal(url.searchParams.get("offset"), "0");
     const predicates = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
     assert.match(predicates, /request_number\.ilike\."05\*"/);
     assert.match(predicates, /city\.ilike\."Riyadh"/);
+    assert.match(predicates, /city\.ilike\."Jeddah"/);
     assert.match(predicates, /return_phase\.eq\.open/);
     assert.match(predicates, /scheduled_date\.lte\.2026-08-20/);
     assert.match(predicates, /status\.in\.\(delayed,suspended\)/);
@@ -1492,6 +1495,9 @@ describe("Supabase adapter", () => {
       if (url.pathname.endsWith("/rpc/get_technician_manager_team_summary")) {
         return new Response(JSON.stringify([{ technician_id: 10 }]), { status: 200, headers: { "content-type": "application/json" } });
       }
+      if (url.pathname.endsWith("/rpc/set_service_order_warehouse_receipt")) {
+        return new Response(JSON.stringify({ orderId: 96, changed: true, received: true }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       throw new Error(`Unexpected Supabase request: ${url.pathname}`);
     };
     const adapter = createSupabaseDatabaseAdapter({
@@ -1503,6 +1509,7 @@ describe("Supabase adapter", () => {
       limit: 1000,
     });
     const summary = await adapter.operations.getTechnicianManagerTeamSummary(42);
+    const receipt = await adapter.operations.setTechnicianWarehouseReceipt({ orderId: 96, managerUserId: 42, received: true });
     const exceptionUrl = requests[0].url;
     assert.equal(exceptionUrl.searchParams.get("technician_id"), "is.null");
     assert.equal(exceptionUrl.searchParams.get("district"), "eq.Olaya");
@@ -1512,5 +1519,8 @@ describe("Supabase adapter", () => {
     assert.deepEqual(summary, { results: [{ technician_id: 10 }] });
     assert.equal(requests[1].url.pathname, "/rest/v1/rpc/get_technician_manager_team_summary");
     assert.deepEqual(requests[1].payload, { p_manager_user_id: 42 });
+    assert.deepEqual(receipt, { orderId: 96, changed: true, received: true });
+    assert.equal(requests[2].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
+    assert.deepEqual(requests[2].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
   });
 });

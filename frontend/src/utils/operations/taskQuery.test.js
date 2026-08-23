@@ -24,7 +24,11 @@ describe('operations task query contract', () => {
       dateTo: '',
       status: 'all',
       technician: 'all',
+      technicianIds: '',
       city: 'all',
+      cities: '',
+      acTypes: '',
+      warehouseReceipt: '',
       slaRisk: false,
       search: '',
       sortBy: 'scheduledDate',
@@ -73,6 +77,27 @@ describe('operations task query contract', () => {
       sortBy: 'scheduledDate',
       sortDir: 'asc',
     })).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', pageSize: 50, includeTotal: false });
+  });
+
+  test('sends the composed multi-select and warehouse filters to the server', () => {
+    expect(buildTaskListParams({
+      mode: 'all', dateFrom: '2026-08-01', dateTo: '2026-08-31', status: 'pending,scheduled', technician: 'all', technicianIds: '7,8',
+      city: 'all', cities: 'riyadh,jeddah', acTypes: 'split,window', warehouseReceipt: 'not_received',
+      sortBy: 'updatedAt', sortDir: 'desc',
+    })).toMatchObject({
+      dateFrom: '2026-08-01', dateTo: '2026-08-31',
+      status: 'pending,scheduled', technicianIds: '7,8', cities: 'riyadh,jeddah',
+      acTypes: 'split,window', warehouseReceipt: 'not_received',
+    });
+  });
+
+  test('does not send an inverted all-orders date range', () => {
+    const params = buildTaskListParams({
+      mode: 'all', dateFrom: '2026-08-31', dateTo: '2026-08-01',
+      status: 'all', technician: 'all', city: 'all', sortBy: 'scheduledDate', sortDir: 'desc',
+    });
+    expect(params).toMatchObject({ dateFrom: '2026-08-31' });
+    expect(params).not.toHaveProperty('dateTo');
   });
 
   test('canonicalizes equivalent multi-status filters to one stable value', () => {

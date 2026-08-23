@@ -129,6 +129,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
+          item(`${workspaceBasePath}/operations/orders`, labels.allOrders, 'list', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
@@ -153,6 +154,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
+          item(`${workspaceBasePath}/orders`, labels.allOrders, 'list', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),

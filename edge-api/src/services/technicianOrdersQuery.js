@@ -86,6 +86,23 @@ function readStatus(url) {
   return Array.from(new Set(values)).join(",");
 }
 
+function readList(url, key, maxItemLength = 80, validator = () => true) {
+  const raw = readText(url, key, 960);
+  if (!raw) return [];
+  const values = raw.split(",").map((item) => item.trim()).filter(Boolean);
+  if (!values.length || values.length > 12 || values.some((value) => value.length > maxItemLength || !validator(value))) {
+    throw badRequest(`Invalid ${key}`);
+  }
+  return Array.from(new Set(values));
+}
+
+function readWarehouseReceipt(url) {
+  const value = readText(url, "warehouseReceipt", 16);
+  if (!value) return "";
+  if (!["received", "not_received"].includes(value)) throw badRequest("Invalid warehouseReceipt");
+  return value;
+}
+
 function readRequestedTechnicianId(url) {
   const value = readText(url, "technicianId", 32);
   if (!value) return null;
@@ -103,6 +120,10 @@ export function readTechnicianOrdersQuery(url, context = {}) {
   if (!authorizedIds.includes(managerTechnicianId)) authorizedIds.unshift(managerTechnicianId);
 
   const requestedId = readRequestedTechnicianId(url);
+  const requestedIds = readList(url, "technicianIds", 32, (value) => /^[1-9]\d*$/.test(value)).map(Number);
+  if (requestedId && requestedIds.length) throw badRequest("Use technicianId or technicianIds, not both");
+  if (requestedIds.some((id) => !authorizedIds.includes(id))) throw forbidden("Technician outside manager team");
+  if (!isRegionalLead && requestedIds.some((id) => id !== managerTechnicianId)) throw forbidden("Technician outside manager team");
   if (requestedId && !authorizedIds.includes(requestedId)) throw forbidden("Technician outside manager team");
   if (!isRegionalLead && requestedId && requestedId !== managerTechnicianId) throw forbidden("Technician outside manager team");
 
@@ -111,7 +132,8 @@ export function readTechnicianOrdersQuery(url, context = {}) {
   if (!isRegionalLead && assignmentState === "pending_distribution") throw forbidden("Manager access required");
 
   let technicianIds;
-  if (!isRegionalLead) technicianIds = [managerTechnicianId];
+  if (requestedIds.length) technicianIds = requestedIds;
+  else if (!isRegionalLead) technicianIds = [managerTechnicianId];
   else if (requestedId) technicianIds = [requestedId];
   else if (["pending_distribution", "assigned_to_me"].includes(assignmentState)) technicianIds = [managerTechnicianId];
   else if (assignmentState === "assigned_to_team") technicianIds = authorizedIds.filter((id) => id !== managerTechnicianId);
@@ -140,7 +162,10 @@ export function readTechnicianOrdersQuery(url, context = {}) {
       source: readText(url, "source", 80),
       status: readStatus(url),
       city: readText(url, "city", 80),
+      cityValues: readList(url, "cities", 80, (value) => !value.includes("*") && !value.includes("%")),
       district: readText(url, "district", 80),
+      acTypes: readList(url, "acTypes", 80, (value) => /^[\p{L}\p{N} _-]+$/u.test(value)),
+      warehouseReceipt: readWarehouseReceipt(url),
       dateFrom,
       dateTo,
       workQueue,

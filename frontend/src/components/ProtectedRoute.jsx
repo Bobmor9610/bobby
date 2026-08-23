@@ -36,6 +36,10 @@ export default function ProtectedRoute({ children, adminOnly = false, allowedRol
     return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
   }
 
+  if (user?.mustChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+
   if (adminOnly && !permissions?.canManageSystem) {
     return <Navigate to="/" replace />;
   }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { getOrderDisplayStatus, getOrderSoId, getOrderWoId } from '../../../utils/internalOrders';
+import { getAcTypeLabel, getOrderDisplayStatus, getOrderSoId, getOrderWoId } from '../../../utils/internalOrders';
 
 const PAGE_SIZE = 50;
 
@@ -50,6 +50,11 @@ export default function OperationsTaskList({
                 <span><strong>{order.customerName || '—'}</strong><small>{order.phone || '—'}</small></span>
                 <span><strong>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</strong><small>{order.addressText || order.address || '—'}</small></span>
                 <span><strong>{order.technicianName || labels.unassigned}</strong><small>{order.scheduledDate || order.taskDate || '—'}</small></span>
+                <span><strong>{getAcTypeLabel(order.acType, lang)}</strong><small>{labels.acType}</small></span>
+                <span className={order.warehouseReceivedAt ? 'warehouse-receipt received' : 'warehouse-receipt pending'}>
+                  <strong>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</strong>
+                  <small>{labels.warehouseReceipt}</small>
+                </span>
                 <span className={`status-badge ${order.status || ''}`}>{getOrderDisplayStatus(order, lang)}</span>
               </button>
             </li>

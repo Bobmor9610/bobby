@@ -41,3 +41,18 @@ test('submitting a complete search never opens or selects the single returned ro
   act(() => host.querySelector('.technician-order-open').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(onOpenOrder).toHaveBeenCalledTimes(1); act(() => root.unmount());
 });
+
+test('keeps manager search submission independent from applying list filters', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  const onSearch = jest.fn(); const onSubmit = jest.fn();
+  act(() => root.render(<TechnicianOrderFilters draft={{ search: 'SO-42' }} isManager labels={labels} onChange={() => {}} onSearch={onSearch} onSubmit={onSubmit} technicians={[]} />));
+
+  act(() => host.querySelector('.technician-order-search-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(onSearch).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+
+  act(() => host.querySelector('.technician-order-filters').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(onSearch).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+});

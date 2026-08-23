@@ -183,6 +183,10 @@ export const coreRepository = {
       return data.order || null;
     },
 
+    async updateWarehouseReceipt(orderId, received) {
+      return getPayloadData(await operationsService.updateTechnicianWarehouseReceipt(orderId, received));
+    },
+
     async create(payload) {
       return getPayloadData(await operationsService.createTechnician(payload));
     },

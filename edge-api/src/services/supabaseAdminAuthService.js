@@ -90,6 +90,13 @@ export function createSupabaseAdminAuthService({ fetchImpl = fetch } = {}) {
       });
     },
 
+    updatePassword(env, userId, password) {
+      return request(env, `/${encodeURIComponent(String(userId || ""))}`, {
+        method: "PUT",
+        body: { password },
+      });
+    },
+
     deleteIdentity(env, userId) {
       return request(env, `/${encodeURIComponent(String(userId || ""))}`, { method: "DELETE" });
     },
