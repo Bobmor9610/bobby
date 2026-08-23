@@ -1,3 +1,4 @@
+import * as internalOrders from './internalOrders';
 import {
   CLOSED_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
@@ -14,6 +15,31 @@ import {
   nextStatusFor,
   normalizeOrderStatus,
 } from './internalOrders';
+
+test('builds the single-order PDF source in normal flow so html2canvas receives visible content', () => {
+  expect(typeof internalOrders.buildOrdersPdfElement).toBe('function');
+
+  const element = internalOrders.buildOrdersPdfElement({
+    orders: [{
+      id: 'ord-41',
+      requestNumber: 'SO-41',
+      customerName: 'Regional customer',
+      phone: '0500000041',
+      status: 'scheduled',
+      scheduledDate: '2026-08-24',
+      city: 'Riyadh',
+      serviceSummary: '1 x Window AC',
+    }],
+    lang: 'en',
+    scopeLabel: 'technician-order',
+    fileDate: '2026-08-24',
+    reportTitle: 'Technician order details',
+  });
+
+  expect(element.style.position).toBe('relative');
+  expect(element.textContent).toContain('SO-41');
+  expect(element.textContent).toContain('Regional customer');
+});
 
 describe('order status semantics', () => {
   it('falls back to the internal status label when no external status exists', () => {

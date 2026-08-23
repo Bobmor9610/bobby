@@ -690,6 +690,7 @@ export function createLocalOrderNormalization({
       assignmentReason: order.assignmentReason || order.assignment_reason || '',
       assignmentAuto: order.assignmentAuto === true || order.assignment_auto === true,
       assignmentCreatedAt: order.assignmentCreatedAt || order.assignment_created_at || '',
+      warehouseReceivedAt: order.warehouseReceivedAt || order.warehouse_received_at || null,
       importedExcelCode: order.importedExcelCode || order.imported_excel_code || order.excelTechnicianCode || order.excel_technician_code || '',
       excelTechnicianCode: order.excelTechnicianCode || order.excel_technician_code || order.importedExcelCode || order.imported_excel_code || '',
       reviewReasons: Array.isArray(order.reviewReasons) ? order.reviewReasons : Array.isArray(order.review_reasons) ? order.review_reasons : [],

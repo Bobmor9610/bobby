@@ -1395,6 +1395,20 @@ export const operationsService = {
       },
       async () => { throw new Error('Technician order is unavailable in local mode'); }
     ),
+  updateTechnicianWarehouseReceipt: (orderId, received) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.updateTechnicianWarehouseReceipt(orderId, received);
+        return {
+          ...response,
+          data: {
+            ...response.data,
+            order: response.data?.order ? mapRemoteOrder(response.data.order) : null,
+          },
+        };
+      },
+      async () => { throw new Error('Warehouse receipt updates are unavailable in local mode'); }
+    ),
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
       async () => {

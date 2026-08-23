@@ -1570,15 +1570,13 @@ const waitForPdfFonts = async () => {
   await new Promise((resolve) => window.setTimeout(resolve, 300));
 };
 
-const exportOrdersPdf = async (payload, scopeLabel, lang) => {
-  await waitForPdfFonts();
-  const html2pdf = await loadHtml2Pdf();
+const buildOrdersPdfElementFromPayload = (payload, lang) => {
   const wrapper = document.createElement('div');
   wrapper.setAttribute('data-pdf-export', 'true');
   wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const fontFamily =
     lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
-  wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;unicode-bidi:plaintext;`;
+  wrapper.style.cssText = `position:relative;box-sizing:border-box;width:1120px;max-width:1122px;min-height:720px;overflow:visible;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;unicode-bidi:plaintext;`;
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0}
@@ -1619,7 +1617,25 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
     ${buildPdfSections(payload, lang)}
   `;
 
-  document.body.appendChild(wrapper);
+  return wrapper;
+};
+
+export const buildOrdersPdfElement = ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), reportTitle }) =>
+  buildOrdersPdfElementFromPayload(
+    buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle),
+    lang
+  );
+
+const exportOrdersPdf = async (payload, scopeLabel, lang) => {
+  await waitForPdfFonts();
+  const html2pdf = await loadHtml2Pdf();
+  const wrapper = buildOrdersPdfElementFromPayload(payload, lang);
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;';
+  host.appendChild(wrapper);
+
+  document.body.appendChild(host);
   try {
     await new Promise((resolve) => window.setTimeout(resolve, 450));
     await html2pdf()
@@ -1658,7 +1674,7 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
       .from(wrapper)
       .save();
   } finally {
-    wrapper.remove();
+    host.remove();
   }
 };
 
