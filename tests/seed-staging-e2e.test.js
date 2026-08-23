@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as stagingSeed from '../scripts/seed-staging-e2e.mjs';
 import {
@@ -174,6 +175,64 @@ test('the Supabase client exposes its configured URL for the runtime cleanup gua
     SUPABASE_STAGING_SECRET_KEY: 'staging-test-secret',
   });
   assert.equal(client.supabaseUrl, STAGING_SUPABASE_URL);
+});
+
+test('modern Staging secret keys use apikey only for PostgREST and Auth Admin', async () => {
+  const requests = [];
+  const client = stagingSeed.createStagingServiceClient({
+    SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,
+    SUPABASE_STAGING_SECRET_KEY: 'sb_secret_staging_test',
+  }, {
+    fetchImpl: async (input, init = {}) => {
+      requests.push({ url: String(input), headers: new Headers(init.headers) });
+      if (String(input).includes('/auth/v1/admin/users')) {
+        return Response.json({ users: [], aud: 'authenticated' });
+      }
+      return Response.json([]);
+    },
+  });
+
+  await client.from('users').select('id').limit(1);
+  await client.auth.admin.listUsers({ page: 1, perPage: 1 });
+
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.headers.get('apikey'), 'sb_secret_staging_test');
+    assert.equal(request.headers.get('authorization'), null);
+  }
+});
+
+test('legacy Staging service-role JWT keeps compatibility without widening modern secret transport', async () => {
+  const legacyKey = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature';
+  let headers;
+  const client = stagingSeed.createStagingServiceClient({
+    SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,
+    SUPABASE_STAGING_SECRET_KEY: legacyKey,
+  }, {
+    fetchImpl: async (_input, init = {}) => {
+      headers = new Headers(init.headers);
+      return Response.json([]);
+    },
+  });
+
+  await client.from('users').select('id').limit(1);
+
+  assert.equal(headers.get('apikey'), legacyKey);
+  assert.equal(headers.get('authorization'), `Bearer ${legacyKey}`);
+});
+
+test('operational Supabase scripts do not manually place service keys in Bearer headers', async () => {
+  const sources = await Promise.all([
+    '../scripts/seed-staging-e2e.mjs',
+    '../scripts/cleanup-completed-zamil-orders.mjs',
+  ].map((relativePath) => readFile(new URL(relativePath, import.meta.url), 'utf8')));
+
+  for (const source of sources) {
+    assert.doesNotMatch(
+      source,
+      /(?:Authorization|authorization)\s*:\s*`Bearer \$\{(?:secretKey|serviceKey)\}`/,
+    );
+  }
 });
 
 test('school import cleanup delegates the exact audit rows and complete project graph to one transaction', async () => {

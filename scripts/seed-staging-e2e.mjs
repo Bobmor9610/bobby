@@ -5,6 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
+import {
+  buildSupabaseServiceHeaders,
+  isLegacySupabaseJwt,
+} from '../edge-api/src/services/supabaseKeyTransport.js';
 
 export const STAGING_SUPABASE_REF = 'dfxmvsydcjabmlkzmsru';
 export const STAGING_PROJECT_REF = STAGING_SUPABASE_REF;
@@ -274,11 +278,33 @@ function validateSecretKey(key) {
   return value;
 }
 
-export function createStagingServiceClient(env = process.env) {
+export function createStagingServiceFetch(secretKey, fetchImpl = globalThis.fetch) {
+  const normalizedKey = validateSecretKey(secretKey);
+  if (typeof fetchImpl !== 'function') {
+    throw new Error('A fetch implementation is required for the Staging service client.');
+  }
+  const serviceHeaders = buildSupabaseServiceHeaders(normalizedKey);
+  return async (input, init = {}) => {
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    for (const [name, value] of new Headers(init.headers || {}).entries()) {
+      headers.set(name, value);
+    }
+    headers.set('apikey', normalizedKey);
+    if (isLegacySupabaseJwt(normalizedKey)) {
+      headers.set('Authorization', serviceHeaders.Authorization);
+    } else if (headers.get('Authorization') === `Bearer ${normalizedKey}`) {
+      headers.delete('Authorization');
+    }
+    return fetchImpl(input, { ...init, headers });
+  };
+}
+
+export function createStagingServiceClient(env = process.env, { fetchImpl = globalThis.fetch } = {}) {
   const url = assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const secretKey = validateSecretKey(env.SUPABASE_STAGING_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY);
   return createClient(url, secretKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: { fetch: createStagingServiceFetch(secretKey, fetchImpl) },
   });
 }
 
