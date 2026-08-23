@@ -1,4 +1,5 @@
 // @ts-check
+import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import {
   STAGING_LIFECYCLE_EMAIL,
@@ -218,10 +219,11 @@ test.describe('Staging authenticated journey', () => {
       .poll(async () => (await context.cookies()).some((cookie) => cookie.name === 'tarkeeb_session'))
       .toBe(true);
 
-    const initialPassword = `${sharedPassword}Lifecycle1!`;
-    const changedPassword = `${sharedPassword}Lifecycle2!`;
-    const technicianInitialPassword = `${sharedPassword}Technician1!`;
-    const technicianChangedPassword = `${sharedPassword}Technician2!`;
+    const lifecyclePasswordBase = `Aa1!${randomBytes(18).toString('base64url')}`;
+    const initialPassword = `${lifecyclePasswordBase}Lifecycle1!`;
+    const changedPassword = `${lifecyclePasswordBase}Lifecycle2!`;
+    const technicianInitialPassword = `${lifecyclePasswordBase}Technician1!`;
+    const technicianChangedPassword = `${lifecyclePasswordBase}Technician2!`;
     let lifecycleUserId = '';
     let lifecycleTechnicianId = '';
     let regionalMemberUserId = '';
@@ -254,7 +256,7 @@ test.describe('Staging authenticated journey', () => {
           status: 'inactive',
         },
       });
-      expect(disabled.status).toBe(200);
+      expect(disabled.status, JSON.stringify(disabled.body)).toBe(200);
       expect(disabled.body.user).toMatchObject({ authManaged: true, status: 'inactive' });
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, changedPassword)).status()).not.toBe(200);
 
@@ -301,7 +303,7 @@ test.describe('Staging authenticated journey', () => {
       expect(regionalManagerLogin.status()).toBe(200);
       const regionalManagerSession = await regionalManagerLogin.json();
 
-      const regionalMemberPassword = `${sharedPassword}Regional1!`;
+      const regionalMemberPassword = `${lifecyclePasswordBase}Regional1!`;
       const createdRegionalMember = await bearerApi(
         request,
         '/api/operations/technicians',
