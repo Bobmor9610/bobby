@@ -14374,6 +14374,15 @@ textarea:focus {
   grid-column: span 2;
 }
 
+.operations-task-search-button,
+.operations-task-apply-button {
+  min-height: 44px;
+}
+
+.operations-task-apply-button {
+  grid-column: span 2;
+}
+
 .operations-task-checkbox {
   align-items: center;
   align-self: center;
@@ -14498,6 +14507,10 @@ textarea:focus {
   }
 
   .operations-task-search {
+    grid-column: auto;
+  }
+
+  .operations-task-apply-button {
     grid-column: auto;
   }
 

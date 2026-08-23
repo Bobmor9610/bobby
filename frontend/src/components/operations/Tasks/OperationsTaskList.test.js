@@ -38,6 +38,7 @@ const labels = {
   sort: 'Sort',
   status: 'Status',
   technician: 'Technician',
+  devices: 'Devices',
 };
 
 let host;
@@ -139,6 +140,12 @@ describe('Operations task surface interactions', () => {
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Next')));
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Previous')));
     expect(calls).toEqual(['retry', 'next', 'previous']);
+  });
+
+  it('shows the device count instead of an inferred AC type', () => {
+    render(<OperationsTaskList labels={labels} orders={[{ ...order(3), acType: 'split', acCount: 4 }]} />);
+    expect(host.textContent).toContain('4Devices');
+    expect(host.textContent).not.toContain('Split');
   });
 
   it('opens desktop details and navigates compact rows to the full route', () => {

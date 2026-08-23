@@ -1285,7 +1285,7 @@ export function createServiceOrdersService(deps = {}) {
     return String(source || "").trim() === INPUT_METHODS.DESKTOP_SYNC;
   }
 
-  function inferAcTypeFromDeviceName(value) {
+  function detectAcTypeFromDeviceName(value) {
     const text = String(value || "").trim().toLowerCase();
     if (text.includes("window") || text.includes("شباك")) {
       return "window";
@@ -1299,7 +1299,14 @@ export function createServiceOrdersService(deps = {}) {
     if (text.includes("concealed") || text.includes("مخفي")) {
       return "concealed";
     }
-    return "split";
+    if (text.includes("split") || text.includes("سبلت") || text.includes("سبليت")) {
+      return "split";
+    }
+    return "";
+  }
+
+  function inferAcTypeFromDeviceName(value) {
+    return detectAcTypeFromDeviceName(value) || "split";
   }
 
   function resolveAcDetailType(item = {}) {
@@ -1369,19 +1376,37 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
       const type = inferAcTypeFromDeviceName(name);
-      counts.set(type, (counts.get(type) || 0) + Math.max(1, Number(entry?.quantity) || 1));
+      const current = counts.get(type) || { quantity: 0, names: [] };
+      current.quantity += Math.max(1, Number(entry?.quantity) || 1);
+      if (name && !current.names.includes(name)) current.names.push(name);
+      counts.set(type, current);
     }
 
     const fallbackCount = Math.max(0, Number(item?.deviceCount || item?.acCount) || 0);
     if (!counts.size && fallbackCount > 0) {
-      counts.set("split", fallbackCount);
+      counts.set("split", { quantity: fallbackCount, names: [] });
     }
 
-    return Array.from(counts.entries()).map(([type, quantity], index) => ({
+    return Array.from(counts.entries()).map(([type, detail], index) => ({
       id: `device-${index}-${type}`,
       type,
-      quantity: Math.max(1, Number(quantity) || 1),
+      name: detail.names.join(" | "),
+      quantity: Math.max(1, Number(detail.quantity) || 1),
     }));
+  }
+
+  function resolvePrimaryAcType(item = {}, serviceItems = [], fallback = "split") {
+    const deviceText = serviceItems
+      .map((entry) => [entry?.name, entry?.description, entry?.type].filter(Boolean).join(" "))
+      .join(" ");
+    const rawText = [
+      item?.devRaw,
+      item?.devicesText,
+      item?.acType,
+      item?.ac_type,
+      item?.orderType,
+    ].filter(Boolean).join(" ");
+    return detectAcTypeFromDeviceName(`${deviceText} ${rawText}`) || fallback;
   }
 
   function upsertDesktopSyncNoteLine(notes = "", label = "", value = "") {
@@ -1653,7 +1678,9 @@ export function createServiceOrdersService(deps = {}) {
     const scheduledDate = installationDate || pickupDate || "";
     const preferredDate = installationDate || pickupDate || "";
     const nextServiceItems = normalizeDesktopDevices(item);
-    const deviceCount = Math.max(0, Number(item?.deviceCount ?? item?.acCount ?? nextServiceItems.length ?? 0) || 0);
+    const nextAcType = resolvePrimaryAcType(item, nextServiceItems);
+    const inferredDeviceCount = nextServiceItems.reduce((sum, entry) => sum + (Number(entry?.quantity) || 1), 0);
+    const deviceCount = Math.max(0, Number(item?.deviceCount ?? item?.acCount ?? inferredDeviceCount) || inferredDeviceCount);
     const customerName = String(item?.customer || item?.customerName || "").trim() || "عميل غير محدد";
     const phone = String(item?.phone || "").trim();
     const address = String(item?.address || "").trim();
@@ -1710,7 +1737,7 @@ export function createServiceOrdersService(deps = {}) {
       address_text: address,
       landmark: "",
       map_link: "",
-      ac_type: "split",
+      ac_type: nextAcType,
       service_category: "internal_request",
       standard_duration_minutes: 120,
       work_type: "Installation",
@@ -2290,7 +2317,10 @@ export function createServiceOrdersService(deps = {}) {
     const rawStatus = String(rawItem?.status || "").trim();
     const zamilStatus = String(rawItem?.zamilStatus || rawItem?.zamil_status || rawStatus || "").trim();
     const status = normalizeSiteOperationalStatus(rawStatus) || normalizeZamilStatusForSite(rawStatus) || "pending";
-    const deviceCount = Math.max(0, Number(rawItem?.deviceCount ?? rawItem?.acCount ?? 0) || 0);
+    const inferredDeviceCount = Array.isArray(rawItem?.devices)
+      ? rawItem.devices.reduce((sum, entry) => sum + Math.max(1, Number(entry?.quantity) || 1), 0)
+      : 0;
+    const deviceCount = Math.max(0, Number(rawItem?.deviceCount ?? rawItem?.acCount ?? inferredDeviceCount) || inferredDeviceCount);
     const installationDate = normalizeImportedDateValue(rawItem?.installationDate || rawItem?.installation_date || rawItem?.taskDate || "");
     const pickupDate = normalizeImportedDateValue(rawItem?.pickupDate || rawItem?.pickup_date || "");
     const orderDate = normalizeImportedDateValue(rawItem?.orderDate || rawItem?.order_date || rawItem?.date || "");
@@ -2474,6 +2504,7 @@ export function createServiceOrdersService(deps = {}) {
     const status = item.siteStatus || "pending";
     const returnFields = resolveReturnFieldsFromSyncItem(item, status);
     const serviceItems = normalizeDesktopDevices(item);
+    const nextAcType = resolvePrimaryAcType(item, serviceItems, String(existing.ac_type || "split"));
     const nextServiceItemsJson = serviceItems.length ? JSON.stringify(serviceItems) : String(existing.service_items_json || "[]");
     const now = new Date().toISOString();
     const completedAt = status === "completed" ? existing.completed_at || now : null;
@@ -2491,6 +2522,7 @@ export function createServiceOrdersService(deps = {}) {
       String(existing.district || "") !== item.district ||
       String(existing.address_text || "") !== item.address ||
       Number(existing.ac_count || 0) !== nextDeviceCount ||
+      String(existing.ac_type || "") !== nextAcType ||
       String(existing.status || "") !== status ||
       String(existing.scheduled_date || "") !== nextScheduledDate ||
       String(existing.preferred_date || "") !== nextPreferredDate ||
@@ -2537,6 +2569,7 @@ export function createServiceOrdersService(deps = {}) {
       address: item.address,
       address_text: item.address,
       ac_count: nextDeviceCount,
+      ac_type: nextAcType,
       status,
       preferred_date: nextPreferredDate,
       scheduled_date: nextScheduledDate,
@@ -2648,6 +2681,7 @@ export function createServiceOrdersService(deps = {}) {
     const nextAddress = String(sourceItem?.address || "").trim();
     const nextAcCount = Number(sourceItem?.deviceCount || sourceItem?.acCount || 0) || null;
     const nextServiceItems = normalizeDesktopDevices(sourceItem);
+    const nextAcType = resolvePrimaryAcType(sourceItem, nextServiceItems, String(order.ac_type || "split"));
     const nextScheduledDate = installationDate || String(order.scheduled_date || "").trim();
     const nextProviderId = providerFields.providerId || String(order.provider_id || "").trim();
     const nextImportSource = providerFields.importSource || String(order.import_source || "").trim();
@@ -2678,6 +2712,7 @@ export function createServiceOrdersService(deps = {}) {
       String(order.address_text || "") !== (nextAddress || order.address_text || "") ||
       String(order.scheduled_date || "") !== nextScheduledDate ||
       Number(order.ac_count || 1) !== nextAcCountValue ||
+      String(order.ac_type || "") !== nextAcType ||
       String(order.provider_id || "") !== nextProviderId ||
       String(order.import_source || "") !== nextImportSource ||
       String(order.external_order_id || "") !== nextExternalOrderId ||
@@ -2739,6 +2774,7 @@ export function createServiceOrdersService(deps = {}) {
       scheduled_date: nextScheduledDate,
       preferred_date: nextScheduledDate || order.preferred_date || "",
       ac_count: nextAcCountValue,
+      ac_type: nextAcType,
       service_items_json: nextServiceItemsJson,
       source: nextSource,
       provider_id: nextProviderId,
@@ -2976,7 +3012,7 @@ export function createServiceOrdersService(deps = {}) {
       district: firstNonEmptyString(rawItem?.district),
       address,
       mapLink,
-      acType: firstNonEmptyString(rawItem?.acType, workType, serviceItems[0]?.type, "غير محدد"),
+      acType: resolvePrimaryAcType(rawItem, serviceItems, "split"),
       workType,
       acCount,
       status: requestedStatus,
@@ -3015,13 +3051,15 @@ export function createServiceOrdersService(deps = {}) {
     const items = [];
     rawItems.forEach((entry, index) => {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-        const description = firstNonEmptyString(entry.description, entry.type, entry.name, entry.model, entry.label);
+        const description = firstNonEmptyString(entry.name, entry.description, entry.model, entry.label, entry.type);
         if (!description) {
           return;
         }
         items.push({
           id: firstNonEmptyString(entry.id, `android-${index + 1}`),
-          type: description,
+          type: detectAcTypeFromDeviceName(
+            [entry.name, entry.description, entry.model, entry.label, entry.type].filter(Boolean).join(" ")
+          ) || "split",
           description,
           price: Number(entry.price || 0) || 0,
           unit: firstNonEmptyString(entry.unit, "unit"),
@@ -3035,7 +3073,7 @@ export function createServiceOrdersService(deps = {}) {
       if (description) {
         items.push({
           id: `android-${index + 1}`,
-          type: description,
+          type: detectAcTypeFromDeviceName(description) || "split",
           description,
           price: 0,
           unit: "unit",
@@ -3049,7 +3087,7 @@ export function createServiceOrdersService(deps = {}) {
       const fallbackDescription = firstNonEmptyString(rawItem?.devRaw, rawItem?.orderType, "AC service");
       items.push({
         id: "android-1",
-        type: fallbackDescription,
+        type: detectAcTypeFromDeviceName(fallbackDescription) || "split",
         description: fallbackDescription,
         price: 0,
         unit: "unit",

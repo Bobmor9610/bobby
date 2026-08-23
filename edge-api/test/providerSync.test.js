@@ -8,6 +8,7 @@ function createProviderSyncOrders(getDatabase) {
     json,
     readJson,
     getDatabase,
+    normalizeAuditLogEntries: (entries) => entries,
   }).providerSyncOrders;
 }
 
@@ -88,5 +89,42 @@ describe("provider sync orders", () => {
     assert.equal(body.summary.updated, 1);
     assert.equal(body.summary.inserted, 0);
     assert.equal(body.items[0].action, "would_update");
+  });
+
+  it("persists the AC type inferred from the product name instead of forcing split", async () => {
+    let createdOrder;
+    const providerSyncOrders = createProviderSyncOrders(() => ({
+      serviceOrders: {
+        listByFieldValues: async () => ({ results: [] }),
+        create: async (input) => {
+          createdOrder = input;
+          return { id: 91 };
+        },
+      },
+    }));
+    const request = new Request("https://api.example.test/api/provider-sync/orders", {
+      method: "POST",
+      headers: { Authorization: "Bearer sync-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: "zamil",
+        source: "desktop-sync",
+        dryRun: false,
+        mode: "upsert",
+        orders: [{
+          externalOrderId: "SO-WINDOW-1",
+          externalWorkOrderId: "WO-WINDOW-1",
+          customerName: "Window Customer",
+          devices: [{ name: "Cooline - Window AC - 18000 BTU - Cold", type: "split", quantity: 2 }],
+          status: "scheduled",
+        }],
+      }),
+    });
+
+    const response = await providerSyncOrders(request, { SYNC_TOKEN: "sync-secret" });
+    assert.equal(response.status, 200);
+    assert.equal(createdOrder.ac_type, "window");
+    assert.equal(createdOrder.ac_count, 2);
+    assert.equal(createdOrder.service_items_json[0].type, "window");
+    assert.match(createdOrder.service_items_json[0].name, /Window AC/i);
   });
 });

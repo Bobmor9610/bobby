@@ -167,6 +167,7 @@ function AppChrome() {
   const isMobileUi = uiMode === 'mobile';
   const isMobileShell = location.pathname === '/oauth/consent';
   const isAuthRoute = ['/login', '/signin', '/change-password'].includes(location.pathname);
+  const isPasswordChangeRoute = location.pathname === '/change-password';
   const hideFooter = location.pathname === '/' || isMobileShell || (isAuthRoute && isMobileUi);
   const isWorkspaceRoute =
     location.pathname.startsWith('/admin') ||
@@ -181,7 +182,7 @@ function AppChrome() {
 
   return (
     <div className={`app-layout ui-${uiMode} ${isMobileShell ? 'mobile-route-layout' : ''} ${isAuthRoute ? 'auth-route-layout' : ''}`}>
-      {isMobileShell ? null : <Navbar />}
+      {isMobileShell || isPasswordChangeRoute ? null : <Navbar />}
       {showAccessBanner ? <AppAccessBanner /> : null}
       <main className={`app-shell ui-${uiMode} ${isMobileShell ? 'mobile-route-shell' : ''} ${isAuthRoute ? 'auth-route-shell' : ''} ${showSidebar ? 'app-shell-with-sidebar' : ''}`}>
         {showSidebar ? <WorkspaceSidebar /> : null}

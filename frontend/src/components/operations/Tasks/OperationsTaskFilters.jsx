@@ -42,9 +42,11 @@ export const buildTaskCityOptions = (areas = [], lang = 'ar') => {
   );
 };
 
-export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar', onChange, onSubmit, technicians = [], value }) {
+export default function OperationsTaskFilters({ areas = [], deferred = false, labels, lang = 'ar', onChange, onSubmit, technicians = [], value }) {
   const externalSearch = value.search;
   const [searchDraft, setSearchDraft] = useState(externalSearch);
+  const [filterDraft, setFilterDraft] = useState(value);
+  const displayedValue = deferred ? filterDraft : value;
   const cityOptions = buildTaskCityOptions(areas, lang);
   const acTypeOptions = ['split', 'window', 'duct', 'cassette', 'concealed']
     .map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
@@ -53,31 +55,42 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
     label: technician.name || technician.email || technician.id,
   }));
   useEffect(() => setSearchDraft(externalSearch), [externalSearch]);
-  const update = (event) => onChange(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
+  useEffect(() => setFilterDraft(value), [value]);
+  const setField = (name, nextValue) => {
+    if (deferred) {
+      setFilterDraft((current) => ({ ...current, [name]: nextValue, cursor: '' }));
+      return;
+    }
+    onChange(name, nextValue);
+  };
+  const update = (event) => setField(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
   const updateSearch = (event) => setSearchDraft(event.target.value);
   const submitSearch = (event) => {
     event.preventDefault();
     onSubmit?.({ ...value, search: searchDraft.trim(), cursor: '' });
   };
+  const applyFilters = () => {
+    onSubmit?.({ ...filterDraft, search: value.search, cursor: '' });
+  };
 
   return (
     <form className="operations-task-toolbar" aria-label={labels.filters} onSubmit={submitSearch}>
-      {value.mode === 'weekly' || value.mode === 'all' ? (
+      {displayedValue.mode === 'weekly' || displayedValue.mode === 'all' ? (
         <>
           <label>
             <span>{labels.dateFrom}</span>
-            <input className="input" max={value.dateTo || undefined} name="dateFrom" type="date" value={value.dateFrom} onChange={update} />
+            <input className="input" max={displayedValue.dateTo || undefined} name="dateFrom" type="date" value={displayedValue.dateFrom} onChange={update} />
           </label>
           <label>
             <span>{labels.dateTo}</span>
-            <input className="input" min={value.dateFrom} name="dateTo" type="date" value={value.dateTo} onChange={update} />
+            <input className="input" min={displayedValue.dateFrom} name="dateTo" type="date" value={displayedValue.dateTo} onChange={update} />
           </label>
         </>
       ) : null}
-      {value.mode === 'daily' || !value.mode ? (
+      {displayedValue.mode === 'daily' || !displayedValue.mode ? (
         <label>
           <span>{labels.date}</span>
-          <input className="input" name="activeDate" type="date" value={value.activeDate} onChange={update} />
+          <input className="input" name="activeDate" type="date" value={displayedValue.activeDate} onChange={update} />
         </label>
       ) : null}
       <label>
@@ -85,9 +98,9 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
         <MultiSelectFilter
           allLabel={labels.allStatuses || labels.all}
           label={labels.status}
-          onChange={(next) => onChange('status', next || 'all')}
+          onChange={(next) => setField('status', next || 'all')}
           options={statusOptions.map((status) => ({ value: status, label: labels.statuses?.[status] || status }))}
-          value={value.status === 'all' ? '' : value.status}
+          value={displayedValue.status === 'all' ? '' : displayedValue.status}
         />
       </label>
       <label>
@@ -96,11 +109,11 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
           allLabel={labels.allTechnicians || labels.all}
           label={labels.technician}
           onChange={(next) => {
-            onChange('technicianIds', next);
-            if (next) onChange('technician', 'all');
+            setField('technicianIds', next);
+            if (next) setField('technician', 'all');
           }}
           options={technicianOptions}
-          value={value.technicianIds}
+          value={displayedValue.technicianIds}
         />
       </label>
       <label>
@@ -108,9 +121,9 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
         <MultiSelectFilter
           allLabel={labels.allCities || labels.all}
           label={labels.city}
-          onChange={(next) => onChange('cities', next)}
+          onChange={(next) => setField('cities', next)}
           options={cityOptions}
-          value={value.cities}
+          value={displayedValue.cities}
         />
       </label>
       <label>
@@ -118,16 +131,16 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
         <MultiSelectFilter
           allLabel={labels.allAcTypes || labels.all}
           label={labels.acType}
-          onChange={(next) => onChange('acTypes', next)}
+          onChange={(next) => setField('acTypes', next)}
           options={acTypeOptions}
-          value={value.acTypes}
+          value={displayedValue.acTypes}
         />
       </label>
       <label>
         <span>{labels.assignment || labels.technician}</span>
-        <select className="input" name="technician" value={value.technician || 'all'} onChange={(event) => {
+        <select className="input" name="technician" value={displayedValue.technician || 'all'} onChange={(event) => {
           update(event);
-          if (event.target.value === 'unassigned') onChange('technicianIds', '');
+          if (event.target.value === 'unassigned') setField('technicianIds', '');
         }}>
           <option value="all">{labels.allAssignments || labels.all}</option>
           <option value="unassigned">{labels.unassigned}</option>
@@ -135,7 +148,7 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
       </label>
       <label>
         <span>{labels.warehouseReceipt}</span>
-        <select className="input" name="warehouseReceipt" value={value.warehouseReceipt || ''} onChange={update}>
+        <select className="input" name="warehouseReceipt" value={displayedValue.warehouseReceipt || ''} onChange={update}>
           <option value="">{labels.allWarehouseStates || labels.all}</option>
           <option value="received">{labels.warehouseReceived}</option>
           <option value="not_received">{labels.warehouseNotReceived}</option>
@@ -148,7 +161,7 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
       <button className="btn-primary operations-task-search-button" type="submit">{labels.searchButton}</button>
       <label>
         <span>{labels.sort}</span>
-        <select className="input" name="sortBy" value={value.sortBy} onChange={update}>
+        <select className="input" name="sortBy" value={displayedValue.sortBy} onChange={update}>
           <option value="scheduledDate">{labels.scheduledDate}</option>
           <option value="updatedAt">{labels.updatedAt}</option>
           <option value="status">{labels.status}</option>
@@ -157,9 +170,10 @@ export default function OperationsTaskFilters({ areas = [], labels, lang = 'ar',
         </select>
       </label>
       <label className="operations-task-checkbox">
-        <input checked={Boolean(value.slaRisk)} name="slaRisk" type="checkbox" onChange={update} />
+        <input checked={Boolean(displayedValue.slaRisk)} name="slaRisk" type="checkbox" onChange={update} />
         <span>{labels.slaRisk}</span>
       </label>
+      {deferred ? <button className="btn-primary operations-task-apply-button" type="button" onClick={applyFilters}>{labels.applyFilters}</button> : null}
     </form>
   );
 }

@@ -94,7 +94,7 @@ export function createApiClients({
 
   const isAuthLifecycleRequest = (config = {}) => {
     const path = String(config.url || '');
-    return ['/auth/login', '/auth/browser/login', '/auth/logout', '/auth/session', '/auth/refresh']
+    return ['/auth/login', '/auth/browser/login', '/auth/logout', '/auth/session', '/auth/refresh', '/auth/password']
       .some((endpoint) => path.includes(endpoint));
   };
 
@@ -155,7 +155,7 @@ export function createApiClients({
       return client.request(error.config);
     }
 
-    if (!error?.config?.skipAuthInvalidation) {
+    if (!error?.config?.skipAuthInvalidation && !isAuthLifecycleRequest(error?.config)) {
       if (shouldInvalidateSession?.(error)) {
         notifyInvalidSession?.();
       } else if (Number(error?.response?.status || 0) === 403) {

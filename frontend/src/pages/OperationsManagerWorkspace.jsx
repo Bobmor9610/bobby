@@ -83,7 +83,7 @@ const allOrdersCopy = {
     allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', status: 'الحالة', technician: 'الفني', city: 'المدينة',
     assignment: 'الإسناد', acType: 'نوع المكيف', warehouseReceipt: 'استلام المستودع', allWarehouseStates: 'كل حالات الاستلام',
     warehouseReceived: 'تم الاستلام', warehouseNotReceived: 'لم يتم الاستلام', unassigned: 'غير مسند', search: 'بحث الطلبات',
-    searchPlaceholder: 'رقم SO أو WO أو الجوال', searchButton: 'ابحث', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', sort: 'الترتيب', scheduledDate: 'تاريخ المهمة', updatedAt: 'آخر تحديث',
+    searchPlaceholder: 'رقم SO أو WO أو الجوال', searchButton: 'ابحث', applyFilters: 'تطبيق الفلاتر', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', sort: 'الترتيب', scheduledDate: 'تاريخ المهمة', updatedAt: 'آخر تحديث', devices: 'عدد المكيفات',
     customer: 'العميل', slaRisk: 'مخاطر SLA', loading: 'جارٍ تحميل الطلبات...', empty: 'لا توجد طلبات تطابق الفلاتر.',
     loadFailed: 'تعذر تحميل قائمة الطلبات.', retry: 'إعادة المحاولة', pagination: 'صفحات الطلبات', previous: 'السابق', next: 'التالي', open: 'فتح الطلب',
     exportTitle: 'تصدير جدول جميع الطلبات', exportHint: 'يُصدّر جميع الطلبات المطابقة للفلاتر المطبقة، وليس الصفحة الحالية فقط.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ تجهيز الملف...', exportSuccess: 'تم تصدير جدول الطلبات.', exportEmpty: 'لا توجد طلبات مطابقة لتصديرها.', exportFailed: 'تعذر تصدير جدول الطلبات.',
@@ -95,7 +95,7 @@ const allOrdersCopy = {
     allAssignments: 'All assignment states', allAcTypes: 'All AC types', status: 'Status', technician: 'Technician', city: 'City',
     assignment: 'Assignment', acType: 'AC type', warehouseReceipt: 'Warehouse receipt', allWarehouseStates: 'All receipt states',
     warehouseReceived: 'Received', warehouseNotReceived: 'Not received', unassigned: 'Unassigned', search: 'Search orders',
-    searchPlaceholder: 'SO, WO, or phone', searchButton: 'Search', dateFrom: 'From date', dateTo: 'To date', sort: 'Sort', scheduledDate: 'Task date', updatedAt: 'Updated',
+    searchPlaceholder: 'SO, WO, or phone', searchButton: 'Search', applyFilters: 'Apply filters', dateFrom: 'From date', dateTo: 'To date', sort: 'Sort', scheduledDate: 'Task date', updatedAt: 'Updated', devices: 'Devices',
     customer: 'Customer', slaRisk: 'SLA risk', loading: 'Loading orders...', empty: 'No orders match these filters.',
     loadFailed: 'Could not load orders.', retry: 'Retry', pagination: 'Order pages', previous: 'Previous', next: 'Next', open: 'Open order',
     exportTitle: 'Export all-orders schedule', exportHint: 'Exports every order matching the applied filters, not only the current page.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Preparing file...', exportSuccess: 'Order schedule exported.', exportEmpty: 'There are no matching orders to export.', exportFailed: 'Could not export the order schedule.',
@@ -348,6 +348,7 @@ function OperationsAllOrdersWorkspace() {
       <section className="panel operations-all-orders-filters">
         <OperationsTaskFilters
           areas={references.areas}
+          deferred
           labels={labels}
           lang={lang}
           onChange={changeFilter}

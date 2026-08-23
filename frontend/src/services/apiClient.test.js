@@ -354,6 +354,24 @@ describe('session invalidation', () => {
     expect(refreshAttempts).toBe(0);
     expect(notifyInvalidSession).not.toHaveBeenCalled();
   });
+
+  test('treats password rotation as an auth lifecycle request', async () => {
+    const notifyInvalidSession = jest.fn();
+    const { apiClient: client } = createApiClients({
+      isLocalhost: true,
+      shouldInvalidateSession: (error) => error?.response?.status === 401,
+      notifyInvalidSession,
+    });
+    let refreshAttempts = 0;
+    client.defaults.adapter = async (config) => {
+      if (config.url === '/auth/refresh') refreshAttempts += 1;
+      return Promise.reject({ config, response: { status: 401 } });
+    };
+
+    await expect(client.post('/auth/password', {})).rejects.toMatchObject({ response: { status: 401 } });
+    expect(refreshAttempts).toBe(0);
+    expect(notifyInvalidSession).not.toHaveBeenCalled();
+  });
 });
 
 describe('error guards', () => {
