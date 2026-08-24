@@ -1782,6 +1782,43 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     projectConfiguration: {
+      getValidationContext: async ({ projectId } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const siteParams = {
+          select: "id,project_area_id,status,source_presence_status",
+          project_id: `eq.${normalizedProjectId}`,
+          status: "eq.active",
+          source_presence_status: "eq.present",
+          order: "id.asc",
+        };
+        const [project, areas, equipmentTypes, siteCountResponse] = await Promise.all([
+          first("projects", { select: "id,source_revision", id: `eq.${normalizedProjectId}` }),
+          fetchAll("project_areas", {
+            select: "id,status",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "in.(planned,active,on_hold)",
+            order: "id.asc",
+            limit: "200",
+          }, 200),
+          fetchAll("project_equipment_types", {
+            select: "id,status",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            order: "id.asc",
+            limit: "200",
+          }, 200),
+          request("project_sites", {
+            params: { ...siteParams, select: "id", limit: "1" },
+            headers: { Prefer: "count=exact" },
+          }),
+        ]);
+        const siteCount = parseSupabaseContentRangeTotal(siteCountResponse.headers, Array.isArray(siteCountResponse.body) ? siteCountResponse.body.length : 0);
+        const sitesOverflow = siteCount > 20000;
+        const sites = project && !sitesOverflow
+          ? await fetchAll("project_sites", { ...siteParams, limit: "20000" })
+          : [];
+        return { project, areas, equipmentTypes, sites, siteCount, sitesOverflow };
+      },
       getConfiguration: async ({ projectId, configurationVersionId = null } = {}) => {
         const normalizedProjectId = Number(projectId);
         const project = await first("projects", {

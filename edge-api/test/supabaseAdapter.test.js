@@ -198,10 +198,18 @@ describe("Supabase adapter", () => {
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
 
     const configuration = await adapter.projectConfiguration.getConfiguration({ projectId: 5, configurationVersionId: 17 });
+    const validationContext = await adapter.projectConfiguration.getValidationContext({ projectId: 5 });
     const payloads = [["saveDraft", { p_project_id: 5 }], ["proposeDraft", { p_project_id: 5 }], ["publishVersion", { p_project_id: 5 }], ["saveChangeRequest", { p_project_id: 5 }], ["proposeChangeRequest", { p_project_id: 5 }], ["decideChangeRequest", { p_project_id: 5 }], ["applyChangeRequest", { p_project_id: 5 }]];
     for (const [method, payload] of payloads) await adapter.projectConfiguration[method](payload);
 
     assert.equal(configuration.siteTargets[0].baseline_unit_count, 8);
+    assert.equal(validationContext.project.source_revision, 8);
+    assert.equal(validationContext.sites.length, 0);
+    const validationSiteRead = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("limit") === "1000");
+    assert.equal(validationSiteRead.url.searchParams.get("status"), "eq.active");
+    assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");

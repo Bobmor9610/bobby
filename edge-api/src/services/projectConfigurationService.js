@@ -2,6 +2,7 @@ import {
   ProjectConfigurationContractError,
   parseConfigurationCommand,
   parseConfigurationDraft,
+  validateConfigurationDraftReadiness,
 } from "./projectConfigurationContract.js";
 
 const CONFIGURATION_ROLES = Object.freeze(["admin", "operations_manager"]);
@@ -40,9 +41,16 @@ export function createProjectConfigurationService(deps = {}) {
     const access = await authorize(request, projectId, env, CONFIGURATION_ROLES);
     if (access.response) return access.response;
     try {
-      const versionId = optionalPositiveInteger(new URL(request.url).searchParams.get("configurationVersionId"));
+      const url = new URL(request.url);
+      const hasExplicitVersion = url.searchParams.has("configurationVersionId");
+      const versionId = hasExplicitVersion
+        ? requirePositiveIntegerQuery(url.searchParams.get("configurationVersionId"), "configurationVersionId")
+        : null;
       const result = await store(env).getConfiguration({ projectId: access.projectId, configurationVersionId: versionId });
       if (!result?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
+      if (hasExplicitVersion && !result.configuration) {
+        return json({ message: "Configuration version not found", code: "PROJECT_CONFIGURATION_NOT_FOUND" }, 404, request, env);
+      }
       return json(mapConfiguration(result), 200, request, env);
     } catch (error) {
       return errorResponse(error, request, env);
@@ -85,7 +93,10 @@ export function createProjectConfigurationService(deps = {}) {
     if (oversized) return oversized;
     try {
       const draft = parseConfigurationDraft(await readJson(request));
-      return json({ valid: true, draft }, 200, request, env);
+      const context = await store(env).getValidationContext({ projectId: access.projectId });
+      if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
+      const issues = validateConfigurationDraftReadiness(draft, context);
+      return json({ valid: issues.length === 0, issues, draft }, 200, request, env);
     } catch (error) {
       return errorResponse(error, request, env);
     }
@@ -357,6 +368,14 @@ function requirePositiveInteger(value, name) {
 function optionalPositiveInteger(value) {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function requirePositiveIntegerQuery(value, name) {
+  const normalized = String(value ?? "");
+  if (!/^[1-9]\d*$/.test(normalized)) throw contractError(`${name} must be a positive integer`);
+  const parsed = Number(normalized);
+  if (!Number.isSafeInteger(parsed)) throw contractError(`${name} must be a positive integer`);
+  return parsed;
 }
 
 function contractError(message, code = "PROJECT_CONFIGURATION_PAYLOAD_INVALID") {

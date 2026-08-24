@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseConfigurationCommand, parseConfigurationDraft } from "../src/services/projectConfigurationContract.js";
+import {
+  parseConfigurationCommand,
+  parseConfigurationDraft,
+  validateConfigurationDraftReadiness,
+} from "../src/services/projectConfigurationContract.js";
 
 function validDraft(overrides = {}) {
   return {
@@ -12,6 +16,37 @@ function validDraft(overrides = {}) {
     targets: [{ projectAreaId: 12, equipmentTypeId: 7, targetUnits: 120, targetSchools: 15, unitsPerTeamDay: 7, riskBufferPercent: 10 }],
     siteTargets: [{ siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourcePresenceStatus: "present" }],
     ...overrides,
+  };
+}
+
+function completeMatrix() {
+  return parseConfigurationDraft(validDraft({
+    equipmentTypes: [
+      validDraft().equipmentTypes[0],
+      { equipmentTypeId: 8, code: "split", nameAr: "سبليت", nameEn: "Split", unitName: "unit", status: "active", sortOrder: 40 },
+    ],
+    targets: [
+      { ...validDraft().targets[0], targetUnits: 10, targetSchools: 2 },
+      { ...validDraft().targets[0], equipmentTypeId: 8, targetUnits: 3, targetSchools: 1 },
+    ],
+    siteTargets: [
+      { projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 91, equipmentTypeId: 8, baselineUnits: 0, sourceRevision: 8, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 92, equipmentTypeId: 7, baselineUnits: 2, sourceRevision: 8, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 92, equipmentTypeId: 8, baselineUnits: 3, sourceRevision: 8, sourcePresenceStatus: "present" },
+    ],
+  }));
+}
+
+function validationContext() {
+  return {
+    project: { id: 5, source_revision: 8 },
+    areas: [{ id: 12, status: "active" }],
+    equipmentTypes: [{ id: 7, status: "active" }, { id: 8, status: "active" }],
+    sites: [
+      { id: 91, project_area_id: 12, status: "active", source_presence_status: "present" },
+      { id: 92, project_area_id: 12, status: "active", source_presence_status: "present" },
+    ],
   };
 }
 
@@ -50,6 +85,47 @@ describe("project configuration contract", () => {
   it("enforces the 200/200/2000/20000 collection caps", () => {
     assert.throws(() => parseConfigurationDraft(validDraft({ areas: Array.from({ length: 201 }, () => validDraft().areas[0]) })), /areas.*200/i);
     assert.throws(() => parseConfigurationDraft(validDraft({ siteTargets: Array.from({ length: 20001 }, () => validDraft().siteTargets[0]) })), /siteTargets.*20000/i);
+  });
+
+  it("requires expectedVersion to be an explicitly supplied safe nonnegative JSON integer", () => {
+    for (const value of [undefined, null, "", "3", true, false, -1, Number.MAX_SAFE_INTEGER + 1]) {
+      const body = validDraft();
+      if (value === undefined) delete body.expectedVersion;
+      else body.expectedVersion = value;
+      assert.throws(() => parseConfigurationDraft(body), /expectedVersion.*integer/i, String(value));
+    }
+    assert.equal(parseConfigurationDraft(validDraft({ expectedVersion: 0 })).expectedVersion, 0);
+  });
+
+  it("reports omitted sites and equipment combinations as repairable readiness issues", () => {
+    const draft = completeMatrix();
+    const omittedSite = { ...draft, siteTargets: draft.siteTargets.filter((item) => item.siteId !== 92) };
+    const omittedType = { ...draft, siteTargets: draft.siteTargets.filter((item) => !(item.siteId === 91 && item.equipmentTypeId === 8)) };
+    const omittedAggregate = { ...draft, targets: draft.targets.filter((item) => item.equipmentTypeId !== 8) };
+
+    assert.equal(validateConfigurationDraftReadiness(omittedSite, validationContext()).some((issue) => issue.code === "site_missing"), true);
+    assert.equal(validateConfigurationDraftReadiness(omittedType, validationContext()).some((issue) => issue.code === "site_equipment_target_missing"), true);
+    assert.equal(validateConfigurationDraftReadiness(omittedAggregate, validationContext()).some((issue) => issue.code === "area_equipment_target_missing"), true);
+  });
+
+  it("reports a stale project or site source revision before proposal", () => {
+    const draft = completeMatrix();
+    const stale = { ...draft, sourceRevision: 7, siteTargets: draft.siteTargets.map((item) => ({ ...item, sourceRevision: 7 })) };
+    const codes = validateConfigurationDraftReadiness(stale, validationContext()).map((issue) => issue.code);
+    assert.equal(codes.includes("source_revision_stale"), true);
+    assert.equal(codes.includes("site_source_revision_stale"), true);
+  });
+
+  it("reconciles aggregate units and schools with the included site baselines", () => {
+    const draft = completeMatrix();
+    const mismatched = { ...draft, targets: draft.targets.map((item) => item.equipmentTypeId === 7 ? { ...item, targetUnits: 11, targetSchools: 1 } : item) };
+    const codes = validateConfigurationDraftReadiness(mismatched, validationContext()).map((issue) => issue.code);
+    assert.equal(codes.includes("aggregate_units_mismatch"), true);
+    assert.equal(codes.includes("aggregate_schools_mismatch"), true);
+  });
+
+  it("accepts a complete current matrix including explicit zero site quantities", () => {
+    assert.deepEqual(validateConfigurationDraftReadiness(completeMatrix(), validationContext()), []);
   });
 
   it("normalizes bounded command fields without changing versions or snapshots", () => {

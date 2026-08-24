@@ -13,7 +13,7 @@ export class ProjectConfigurationContractError extends Error {
 
 export function parseConfigurationDraft(body) {
   assertObject(body, "configuration draft");
-  const expectedVersion = integer(body.expectedVersion, "expectedVersion", 0);
+  const expectedVersion = strictInteger(body.expectedVersion, "expectedVersion", 0);
   const sourceRevision = integer(body.sourceRevision, "sourceRevision", 0);
   const areas = collection(body.areas, "areas", 200).map(parseArea);
   const equipmentTypes = collection(body.equipmentTypes, "equipmentTypes", 200).map(parseEquipmentType);
@@ -49,6 +49,115 @@ export function parseConfigurationDraft(body) {
     targets,
     siteTargets,
   };
+}
+
+export function validateConfigurationDraftReadiness(draft, context = {}) {
+  const issues = [];
+  const addIssue = (code, path, message, details = {}) => {
+    if (issues.length < 500) issues.push({ code, path, message, ...details });
+  };
+  const currentSourceRevision = Number(context.project?.source_revision ?? context.project?.sourceRevision);
+  if (draft.sourceRevision !== currentSourceRevision) {
+    addIssue("source_revision_stale", "sourceRevision", "Draft source revision does not match the current project source revision", {
+      expectedSourceRevision: currentSourceRevision,
+      actualSourceRevision: draft.sourceRevision,
+    });
+  }
+
+  const currentAreas = (context.areas || []).filter((row) => ["planned", "active", "on_hold"].includes(String(row.status || "")));
+  const currentTypes = (context.equipmentTypes || []).filter((row) => String(row.status || "") === "active");
+  const currentSites = (context.sites || []).filter((row) => String(row.status || "") === "active" && String(row.source_presence_status ?? row.sourcePresenceStatus ?? "") === "present");
+  const draftAreas = new Map(draft.areas.map((row) => [row.projectAreaId, row]));
+  const draftTypes = new Map(draft.equipmentTypes.map((row) => [row.equipmentTypeId, row]));
+  const targetGroups = groupBy(draft.targets, (row) => `${row.projectAreaId}:${row.equipmentTypeId}`);
+  const siteTargetGroups = groupBy(draft.siteTargets, (row) => `${row.siteId}:${row.equipmentTypeId}`);
+
+  for (const area of currentAreas) {
+    const areaId = Number(area.id);
+    if (!draftAreas.has(areaId) || draftAreas.get(areaId).status === "inactive") {
+      addIssue("area_missing", "areas", "An operable project area is missing from the configuration draft", { projectAreaId: areaId });
+    }
+  }
+  for (const equipment of currentTypes) {
+    const equipmentTypeId = Number(equipment.id);
+    if (!draftTypes.has(equipmentTypeId) || draftTypes.get(equipmentTypeId).status !== "active") {
+      addIssue("equipment_type_missing", "equipmentTypes", "An active equipment type is missing from the configuration draft", { equipmentTypeId });
+    }
+  }
+
+  const includedAreaIds = draft.areas.filter((row) => row.status !== "inactive").map((row) => row.projectAreaId);
+  const activeTypeIds = currentTypes.map((row) => Number(row.id));
+  if (includedAreaIds.length * activeTypeIds.length > 2000) {
+    addIssue("area_equipment_matrix_exceeds_limit", "targets", "The required area and equipment matrix exceeds the 2000 target limit");
+  } else {
+    for (const projectAreaId of includedAreaIds) {
+      for (const equipmentTypeId of activeTypeIds) {
+        if ((targetGroups.get(`${projectAreaId}:${equipmentTypeId}`) || []).length !== 1) {
+          addIssue("area_equipment_target_missing", "targets", "Each included area requires exactly one target for every active equipment type", { projectAreaId, equipmentTypeId });
+        }
+      }
+    }
+  }
+
+  const siteIdsWithTargets = new Set(draft.siteTargets.filter((row) => row.sourcePresenceStatus === "present").map((row) => row.siteId));
+  for (const site of currentSites) {
+    const siteId = Number(site.id);
+    if (!siteIdsWithTargets.has(siteId)) {
+      addIssue("site_missing", "siteTargets", "An active present project site is missing from the configuration draft", { siteId });
+    }
+  }
+
+  const requiredSiteTargetCount = currentSites.length * activeTypeIds.length;
+  if (context.sitesOverflow || requiredSiteTargetCount > 20000) {
+    addIssue("site_equipment_matrix_exceeds_limit", "siteTargets", "The required site and equipment matrix exceeds the 20000 site target limit");
+  } else {
+    for (const site of currentSites) {
+      const siteId = Number(site.id);
+      const projectAreaId = Number(site.project_area_id ?? site.projectAreaId);
+      for (const equipmentTypeId of activeTypeIds) {
+        const rows = siteTargetGroups.get(`${siteId}:${equipmentTypeId}`) || [];
+        const matching = rows.filter((row) => row.sourcePresenceStatus === "present" && (row.projectAreaId === undefined || row.projectAreaId === projectAreaId));
+        if (matching.length !== 1) {
+          addIssue("site_equipment_target_missing", "siteTargets", "Each active present site requires exactly one baseline for every active equipment type", { siteId, projectAreaId, equipmentTypeId });
+        }
+      }
+    }
+  }
+
+  for (const row of draft.siteTargets) {
+    if (row.sourcePresenceStatus === "present" && row.sourceRevision !== currentSourceRevision) {
+      addIssue("site_source_revision_stale", "siteTargets", "A site baseline source revision does not match the current project source revision", { siteId: row.siteId, equipmentTypeId: row.equipmentTypeId });
+    }
+  }
+
+  const currentSiteById = new Map(currentSites.map((row) => [Number(row.id), row]));
+  const baselineTotals = new Map();
+  for (const row of draft.siteTargets) {
+    const site = currentSiteById.get(row.siteId);
+    if (!site || row.sourcePresenceStatus !== "present") continue;
+    const projectAreaId = Number(site.project_area_id ?? site.projectAreaId);
+    const key = `${projectAreaId}:${row.equipmentTypeId}`;
+    const total = baselineTotals.get(key) || { units: 0, schools: 0 };
+    total.units += row.baselineUnits;
+    if (row.baselineUnits > 0) total.schools += 1;
+    baselineTotals.set(key, total);
+  }
+  for (const projectAreaId of includedAreaIds) {
+    for (const equipmentTypeId of activeTypeIds) {
+      const aggregate = (targetGroups.get(`${projectAreaId}:${equipmentTypeId}`) || [])[0];
+      if (!aggregate) continue;
+      const total = baselineTotals.get(`${projectAreaId}:${equipmentTypeId}`) || { units: 0, schools: 0 };
+      const baselineUnits = total.units;
+      const baselineSchools = total.schools;
+      if (aggregate.targetUnits !== baselineUnits) {
+        addIssue("aggregate_units_mismatch", "targets", "Area and equipment target units must equal the included site baselines", { projectAreaId, equipmentTypeId, expectedUnits: baselineUnits, actualUnits: aggregate.targetUnits });
+      }
+      if (aggregate.targetSchools !== baselineSchools) {
+        addIssue("aggregate_schools_mismatch", "targets", "Area and equipment target schools must equal sites with a positive baseline", { projectAreaId, equipmentTypeId, expectedSchools: baselineSchools, actualSchools: aggregate.targetSchools });
+      }
+    }
+  }
+  return issues;
 }
 
 export function parseConfigurationCommand(body) {
@@ -155,6 +264,22 @@ function unique(rows, keyOf, message) {
     if (seen.has(key)) invalid(message);
     seen.add(key);
   }
+}
+
+function groupBy(rows, keyOf) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = keyOf(row);
+    groups.set(key, [...(groups.get(key) || []), row]);
+  }
+  return groups;
+}
+
+function strictInteger(value, name, min, max = MAX_INT) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    invalid(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return value;
 }
 
 function integer(value, name, min, max = MAX_INT) {

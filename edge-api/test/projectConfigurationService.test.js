@@ -27,6 +27,12 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
   const calls = [];
   const store = {
     getConfiguration: async (input) => (calls.push(["getConfiguration", input]), { project: { id: 5 }, configuration: null, equipmentTypes: [] }),
+    getValidationContext: async (input) => (calls.push(["getValidationContext", input]), {
+      project: { id: 5, source_revision: 8 },
+      areas: [{ id: 12, status: "active" }],
+      equipmentTypes: [{ id: 7, status: "active" }],
+      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present" }],
+    }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
     proposeDraft: async (input) => (calls.push(["proposeDraft", input]), { configurationVersionId: 17, status: "proposed", version: 4 }),
     publishVersion: async (input) => (calls.push(["publishVersion", input]), { configurationVersionId: 17, status: "published", version: 5 }),
@@ -53,6 +59,24 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
 }
 
 describe("project configuration service", () => {
+  it("rejects explicitly invalid configuration version query values instead of falling back to latest", async () => {
+    for (const value of ["", "abc", "0", "-1", "1.5", "1e2", "9007199254740992"]) {
+      const { calls, service } = createHarness();
+      const response = await service.getConfiguration(request(null, { method: "GET", path: `/api/projects/5/configuration?configurationVersionId=${encodeURIComponent(value)}` }), "5", {});
+      assert.equal(response.status, 400, value);
+      assert.equal(calls.some(([type]) => type === "getConfiguration"), false, value);
+    }
+  });
+
+  it("returns stable 404 when an explicitly requested scoped configuration version is absent", async () => {
+    const { service } = createHarness({ overrides: {
+      getConfiguration: async () => ({ project: { id: 5 }, configuration: null, equipmentTypes: [], areas: [], targets: [], siteTargets: [] }),
+    } });
+    const response = await service.getConfiguration(request(null, { method: "GET", path: "/api/projects/5/configuration?configurationVersionId=999" }), "5", {});
+    assert.equal(response.status, 404);
+    assert.equal(response.data.code, "PROJECT_CONFIGURATION_NOT_FOUND");
+  });
+
   it("permits operations to save a complete draft and passes the bounded RPC context unchanged", async () => {
     const { calls, service } = createHarness();
     const response = await service.saveDraft(request(draftBody()), "5", {});
@@ -81,6 +105,17 @@ describe("project configuration service", () => {
     const response = await service.validateDraft(request(draftBody({ targets: "not-an-array" })), "5", {});
     assert.equal(response.status, 400);
     assert.equal(calls.some(([type]) => type === "saveDraft"), false);
+  });
+
+  it("validates the parsed draft against the bounded current project context", async () => {
+    const { calls, service } = createHarness();
+    const response = await service.validateDraft(request(draftBody({
+      targets: [{ ...draftBody().targets[0], targetUnits: 8, targetSchools: 1 }],
+    })), "5", {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.valid, true);
+    assert.deepEqual(response.data.issues, []);
+    assert.deepEqual(calls.find(([type]) => type === "getValidationContext"), ["getValidationContext", { projectId: 5 }]);
   });
 
   it("allows operations to propose configuration and request drafts", async () => {
