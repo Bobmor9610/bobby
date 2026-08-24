@@ -20,6 +20,7 @@ function validDraft(overrides = {}) {
 }
 
 function completeMatrix() {
+  const sourceImportId = "7a171c74-20ab-4bf7-8026-27407e4c70e4";
   return parseConfigurationDraft(validDraft({
     equipmentTypes: [
       validDraft().equipmentTypes[0],
@@ -30,10 +31,10 @@ function completeMatrix() {
       { ...validDraft().targets[0], equipmentTypeId: 8, targetUnits: 3, targetSchools: 1 },
     ],
     siteTargets: [
-      { projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourcePresenceStatus: "present" },
-      { projectAreaId: 12, siteId: 91, equipmentTypeId: 8, baselineUnits: 0, sourceRevision: 8, sourcePresenceStatus: "present" },
-      { projectAreaId: 12, siteId: 92, equipmentTypeId: 7, baselineUnits: 2, sourceRevision: 8, sourcePresenceStatus: "present" },
-      { projectAreaId: 12, siteId: 92, equipmentTypeId: 8, baselineUnits: 3, sourceRevision: 8, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourceImportId, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 91, equipmentTypeId: 8, baselineUnits: 0, sourceRevision: 8, sourceImportId, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 92, equipmentTypeId: 7, baselineUnits: 2, sourceRevision: 8, sourceImportId, sourcePresenceStatus: "present" },
+      { projectAreaId: 12, siteId: 92, equipmentTypeId: 8, baselineUnits: 3, sourceRevision: 8, sourceImportId, sourcePresenceStatus: "present" },
     ],
   }));
 }
@@ -44,8 +45,8 @@ function validationContext() {
     areas: [{ id: 12, status: "active" }],
     equipmentTypes: [{ id: 7, status: "active" }, { id: 8, status: "active" }],
     sites: [
-      { id: 91, project_area_id: 12, status: "active", source_presence_status: "present" },
-      { id: 92, project_area_id: 12, status: "active", source_presence_status: "present" },
+      { id: 91, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
+      { id: 92, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
     ],
   };
 }
@@ -114,6 +115,27 @@ describe("project configuration contract", () => {
     const codes = validateConfigurationDraftReadiness(stale, validationContext()).map((issue) => issue.code);
     assert.equal(codes.includes("source_revision_stale"), true);
     assert.equal(codes.includes("site_source_revision_stale"), true);
+  });
+
+  it("reports authoritative area and import identity gaps for active present site targets", () => {
+    const draft = completeMatrix();
+    const withoutArea = { ...draft, siteTargets: draft.siteTargets.map((item, index) => index === 0 ? (({ projectAreaId: _removed, ...rest }) => rest)(item) : item) };
+    const wrongArea = { ...draft, siteTargets: draft.siteTargets.map((item, index) => index === 0 ? { ...item, projectAreaId: 13 } : item) };
+    const withoutImport = { ...draft, siteTargets: draft.siteTargets.map((item, index) => index === 0 ? { ...item, sourceImportId: null } : item) };
+    const wrongImport = { ...draft, siteTargets: draft.siteTargets.map((item, index) => index === 0 ? { ...item, sourceImportId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } : item) };
+
+    assert.equal(validateConfigurationDraftReadiness(withoutArea, validationContext()).some((issue) => issue.code === "site_project_area_required"), true);
+    assert.equal(validateConfigurationDraftReadiness(wrongArea, validationContext()).some((issue) => issue.code === "site_project_area_mismatch"), true);
+    assert.equal(validateConfigurationDraftReadiness(withoutImport, validationContext()).some((issue) => issue.code === "site_source_import_required"), true);
+    assert.equal(validateConfigurationDraftReadiness(wrongImport, validationContext()).some((issue) => issue.code === "site_source_import_mismatch"), true);
+  });
+
+  it("never accepts an overflow-truncated authoritative area or equipment context", () => {
+    const draft = completeMatrix();
+    const context = { ...validationContext(), areas: [], equipmentTypes: [], sites: [], areasOverflow: true, equipmentTypesOverflow: true };
+    const codes = validateConfigurationDraftReadiness(draft, context).map((issue) => issue.code);
+    assert.equal(codes.includes("area_context_exceeds_limit"), true);
+    assert.equal(codes.includes("equipment_type_context_exceeds_limit"), true);
   });
 
   it("reconciles aggregate units and schools with the included site baselines", () => {

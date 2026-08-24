@@ -31,7 +31,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       project: { id: 5, source_revision: 8 },
       areas: [{ id: 12, status: "active" }],
       equipmentTypes: [{ id: 7, status: "active" }],
-      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present" }],
+      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }],
     }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
     proposeDraft: async (input) => (calls.push(["proposeDraft", input]), { configurationVersionId: 17, status: "proposed", version: 4 }),
@@ -60,7 +60,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
 
 describe("project configuration service", () => {
   it("rejects explicitly invalid configuration version query values instead of falling back to latest", async () => {
-    for (const value of ["", "abc", "0", "-1", "1.5", "1e2", "9007199254740992"]) {
+    for (const value of ["", "abc", "0", "00", "01", "001", "-1", "+1", " 1", "1.5", "1e2", "9007199254740992"]) {
       const { calls, service } = createHarness();
       const response = await service.getConfiguration(request(null, { method: "GET", path: `/api/projects/5/configuration?configurationVersionId=${encodeURIComponent(value)}` }), "5", {});
       assert.equal(response.status, 400, value);

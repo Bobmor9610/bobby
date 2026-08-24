@@ -56,6 +56,12 @@ export function validateConfigurationDraftReadiness(draft, context = {}) {
   const addIssue = (code, path, message, details = {}) => {
     if (issues.length < 500) issues.push({ code, path, message, ...details });
   };
+  if (context.areasOverflow) {
+    addIssue("area_context_exceeds_limit", "areas", "The authoritative operable-area context exceeds the 200 area limit", { limit: 200, actualCount: Number(context.areaCount || 0) });
+  }
+  if (context.equipmentTypesOverflow) {
+    addIssue("equipment_type_context_exceeds_limit", "equipmentTypes", "The authoritative active-equipment context exceeds the 200 equipment type limit", { limit: 200, actualCount: Number(context.equipmentTypeCount || 0) });
+  }
   const currentSourceRevision = Number(context.project?.source_revision ?? context.project?.sourceRevision);
   if (draft.sourceRevision !== currentSourceRevision) {
     addIssue("source_revision_stale", "sourceRevision", "Draft source revision does not match the current project source revision", {
@@ -116,7 +122,7 @@ export function validateConfigurationDraftReadiness(draft, context = {}) {
       const projectAreaId = Number(site.project_area_id ?? site.projectAreaId);
       for (const equipmentTypeId of activeTypeIds) {
         const rows = siteTargetGroups.get(`${siteId}:${equipmentTypeId}`) || [];
-        const matching = rows.filter((row) => row.sourcePresenceStatus === "present" && (row.projectAreaId === undefined || row.projectAreaId === projectAreaId));
+        const matching = rows.filter((row) => row.sourcePresenceStatus === "present" && row.projectAreaId === projectAreaId);
         if (matching.length !== 1) {
           addIssue("site_equipment_target_missing", "siteTargets", "Each active present site requires exactly one baseline for every active equipment type", { siteId, projectAreaId, equipmentTypeId });
         }
@@ -136,6 +142,18 @@ export function validateConfigurationDraftReadiness(draft, context = {}) {
     const site = currentSiteById.get(row.siteId);
     if (!site || row.sourcePresenceStatus !== "present") continue;
     const projectAreaId = Number(site.project_area_id ?? site.projectAreaId);
+    if (row.projectAreaId === undefined) {
+      addIssue("site_project_area_required", "siteTargets", "An active present site target requires projectAreaId", { siteId: row.siteId, equipmentTypeId: row.equipmentTypeId });
+    } else if (row.projectAreaId !== projectAreaId) {
+      addIssue("site_project_area_mismatch", "siteTargets", "A site target projectAreaId must match the authoritative project site area", { siteId: row.siteId, equipmentTypeId: row.equipmentTypeId, expectedProjectAreaId: projectAreaId, actualProjectAreaId: row.projectAreaId });
+    }
+    const sourceImportId = normalizeUuid(row.sourceImportId);
+    const expectedSourceImportId = normalizeUuid(site.last_seen_import_id ?? site.lastSeenImportId);
+    if (!sourceImportId) {
+      addIssue("site_source_import_required", "siteTargets", "An active present site target requires sourceImportId", { siteId: row.siteId, equipmentTypeId: row.equipmentTypeId });
+    } else if (!expectedSourceImportId || sourceImportId !== expectedSourceImportId) {
+      addIssue("site_source_import_mismatch", "siteTargets", "A site target sourceImportId must match the authoritative current site import", { siteId: row.siteId, equipmentTypeId: row.equipmentTypeId });
+    }
     const key = `${projectAreaId}:${row.equipmentTypeId}`;
     const total = baselineTotals.get(key) || { units: 0, schools: 0 };
     total.units += row.baselineUnits;
@@ -273,6 +291,11 @@ function groupBy(rows, keyOf) {
     groups.set(key, [...(groups.get(key) || []), row]);
   }
   return groups;
+}
+
+function normalizeUuid(value) {
+  const normalized = String(value || "").trim().toLowerCase().replace(/[{}-]/g, "");
+  return /^[0-9a-f]{32}$/.test(normalized) ? normalized : "";
 }
 
 function strictInteger(value, name, min, max = MAX_INT) {

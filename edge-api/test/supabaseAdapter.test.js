@@ -210,6 +210,7 @@ describe("Supabase adapter", () => {
     assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");
@@ -219,6 +220,32 @@ describe("Supabase adapter", () => {
       ["/rest/v1/rpc/propose_project_change_request", { p_project_id: 5 }], ["/rest/v1/rpc/decide_project_change_request", { p_project_id: 5 }],
       ["/rest/v1/rpc/apply_project_change_request", { p_project_id: 5 }],
     ]);
+  });
+
+  it("detects authoritative area and equipment overflow before bounded configuration validation reads", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split("/").at(-1);
+      const body = resource === "projects" ? [{ id: 5, source_revision: 8 }] : [];
+      const total = resource === "project_areas" || resource === "project_equipment_types" ? 201 : 0;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "content-range": `0-0/${total}` } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const context = await adapter.projectConfiguration.getValidationContext({ projectId: 5 });
+
+    assert.equal(context.areasOverflow, true);
+    assert.equal(context.equipmentTypesOverflow, true);
+    assert.deepEqual(context.areas, []);
+    assert.deepEqual(context.equipmentTypes, []);
+    for (const resource of ["project_areas", "project_equipment_types"]) {
+      const reads = requests.filter(({ url }) => url.pathname.endsWith(`/${resource}`));
+      assert.equal(reads.length, 1);
+      assert.equal(reads[0].url.searchParams.get("limit"), "1");
+      assert.equal(reads[0].init.headers.Prefer, "count=exact");
+    }
   });
 
   it("reads bounded project execution data and preserves exact atomic RPC payloads", async () => {
