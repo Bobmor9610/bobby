@@ -427,6 +427,346 @@ begin
 end;
 $$;
 
+create or replace function public.save_project_change_request_draft(
+  p_project_id bigint,
+  p_change_request_id bigint,
+  p_expected_version integer,
+  p_request_type text,
+  p_base_configuration_version_id bigint,
+  p_proposed_configuration_version_id bigint,
+  p_reason text,
+  p_expected_impact text,
+  p_before jsonb,
+  p_after jsonb,
+  p_actor_user_id bigint,
+  p_actor_role text,
+  p_actor jsonb,
+  p_idempotency_key text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  p_command_type constant text := 'save_project_change_request_draft';
+  v_project public.projects%rowtype;
+  v_base public.project_configuration_versions%rowtype;
+  v_proposed public.project_configuration_versions%rowtype;
+  v_request public.project_change_requests%rowtype;
+  v_before jsonb := '{}'::jsonb;
+  v_replayed jsonb;
+  v_result jsonb;
+  v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
+  v_request_type text := lower(btrim(coalesce(p_request_type, '')));
+begin
+  if coalesce(p_actor_user_id, 0) <= 0
+     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
+     or not exists (
+       select 1 from public.users actor
+       where actor.id = p_actor_user_id
+         and actor.status = 'active'
+         and (
+           actor.role = lower(btrim(p_actor_role))
+           or exists (
+             select 1 from public.user_workspace_roles role
+             where role.user_id = actor.id and role.role = lower(btrim(p_actor_role))
+           )
+         )
+     ) then
+    raise exception using errcode = '42501', message = 'PROJECT_CONFIGURATION_ACCESS_DENIED';
+  end if;
+
+  select * into v_project
+  from public.projects
+  where id = p_project_id
+  for update;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'PROJECT_NOT_FOUND';
+  end if;
+
+  if v_key is not null then
+    select result into v_replayed
+    from public.project_command_receipts
+    where project_id = p_project_id
+      and actor_user_id = p_actor_user_id
+      and command_type = p_command_type
+      and idempotency_key = v_key;
+    if found then return v_replayed; end if;
+  end if;
+
+  if v_request_type not in ('area', 'equipment', 'quantity', 'date', 'capacity', 'site', 'grouped')
+     or btrim(coalesce(p_reason, '')) = ''
+     or jsonb_typeof(coalesce(p_before, 'null'::jsonb)) <> 'object'
+     or jsonb_typeof(coalesce(p_after, 'null'::jsonb)) <> 'object'
+     or p_base_configuration_version_id is null
+     or p_proposed_configuration_version_id is null
+     or p_base_configuration_version_id = p_proposed_configuration_version_id then
+    raise exception using errcode = '22023', message = 'PROJECT_CHANGE_REQUEST_INVALID';
+  end if;
+
+  if p_change_request_id is null then
+    if coalesce(p_expected_version, -1) <> 0 then
+      raise exception using errcode = '40001', message = 'PROJECT_CHANGE_REQUEST_VERSION_CONFLICT';
+    end if;
+  else
+    select * into v_request
+    from public.project_change_requests
+    where project_id = p_project_id and id = p_change_request_id
+    for update;
+    if not found then
+      raise exception using errcode = 'P0002', message = 'PROJECT_CHANGE_REQUEST_NOT_FOUND';
+    end if;
+    if p_expected_version is null or p_expected_version <> v_request.version then
+      raise exception using errcode = '40001', message = 'PROJECT_CHANGE_REQUEST_VERSION_CONFLICT';
+    end if;
+    if v_request.status <> 'draft' then
+      raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_NOT_DRAFT';
+    end if;
+
+    v_before := jsonb_build_object(
+      'requestType', v_request.request_type,
+      'baseConfigurationVersionId', v_request.base_configuration_version_id,
+      'proposedConfigurationVersionId', v_request.proposed_configuration_version_id,
+      'reason', v_request.reason,
+      'expectedImpact', v_request.expected_impact,
+      'before', v_request.before_json,
+      'after', v_request.after_json,
+      'status', v_request.status,
+      'version', v_request.version
+    );
+  end if;
+
+  -- Lock both versions in deterministic identity order before validating them.
+  perform 1
+  from public.project_configuration_versions configuration
+  where configuration.id in (
+    p_base_configuration_version_id,
+    p_proposed_configuration_version_id
+  )
+  order by configuration.id
+  for update;
+
+  select * into v_base
+  from public.project_configuration_versions
+  where id = p_base_configuration_version_id;
+  select * into v_proposed
+  from public.project_configuration_versions
+  where id = p_proposed_configuration_version_id;
+
+  if v_base.id is null
+     or v_proposed.id is null
+     or v_base.project_id <> p_project_id
+     or v_proposed.project_id <> p_project_id
+     or v_base.status <> 'published'
+     or v_proposed.status not in ('draft', 'proposed') then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_CONFIGURATION_INVALID';
+  end if;
+
+  if p_change_request_id is null then
+    insert into public.project_change_requests (
+      project_id, request_type, base_configuration_version_id,
+      proposed_configuration_version_id, reason, expected_impact,
+      before_json, after_json, status, requested_by_user_id
+    ) values (
+      p_project_id, v_request_type, p_base_configuration_version_id,
+      p_proposed_configuration_version_id, btrim(p_reason),
+      btrim(coalesce(p_expected_impact, '')), p_before, p_after,
+      'draft', p_actor_user_id
+    ) returning * into v_request;
+  else
+    update public.project_change_requests
+    set request_type = v_request_type,
+        base_configuration_version_id = p_base_configuration_version_id,
+        proposed_configuration_version_id = p_proposed_configuration_version_id,
+        reason = btrim(p_reason),
+        expected_impact = btrim(coalesce(p_expected_impact, '')),
+        before_json = p_before,
+        after_json = p_after,
+        version = version + 1,
+        updated_at = now()
+    where project_id = p_project_id and id = p_change_request_id
+    returning * into v_request;
+  end if;
+
+  v_result := jsonb_build_object(
+    'changeRequestId', v_request.id,
+    'projectId', v_request.project_id,
+    'requestType', v_request.request_type,
+    'baseConfigurationVersionId', v_request.base_configuration_version_id,
+    'proposedConfigurationVersionId', v_request.proposed_configuration_version_id,
+    'reason', v_request.reason,
+    'expectedImpact', v_request.expected_impact,
+    'before', v_request.before_json,
+    'after', v_request.after_json,
+    'status', v_request.status,
+    'version', v_request.version,
+    'createdAt', v_request.created_at,
+    'updatedAt', v_request.updated_at
+  );
+
+  insert into public.audit_logs (
+    event_type, actor_user_id, actor_name, actor_email, actor_role,
+    target_type, target_id, target_label, action, before_json, after_json,
+    metadata_json, ip_address, user_agent
+  ) values (
+    'project_change_request', p_actor_user_id,
+    coalesce(p_actor->>'name', ''), coalesce(p_actor->>'email', ''), lower(btrim(p_actor_role)),
+    'project_change_request', v_request.id::text, v_project.name,
+    'project_change_request_draft_saved', v_before, v_result,
+    jsonb_build_object('projectId', p_project_id, 'idempotencyKey', v_key),
+    coalesce(p_actor->>'ipAddress', ''), coalesce(p_actor->>'userAgent', '')
+  );
+
+  if v_key is not null then
+    insert into public.project_command_receipts (
+      project_id, actor_user_id, command_type, idempotency_key, result
+    ) values (p_project_id, p_actor_user_id, p_command_type, v_key, v_result);
+  end if;
+
+  return v_result;
+end;
+$$;
+
+create or replace function public.propose_project_change_request(
+  p_project_id bigint,
+  p_change_request_id bigint,
+  p_expected_version integer,
+  p_actor_user_id bigint,
+  p_actor_role text,
+  p_actor jsonb,
+  p_idempotency_key text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  p_command_type constant text := 'propose_project_change_request';
+  v_project public.projects%rowtype;
+  v_base public.project_configuration_versions%rowtype;
+  v_proposed public.project_configuration_versions%rowtype;
+  v_request public.project_change_requests%rowtype;
+  v_replayed jsonb;
+  v_result jsonb;
+  v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
+begin
+  if v_key is null then
+    raise exception using errcode = '22023', message = 'PROJECT_IDEMPOTENCY_KEY_REQUIRED';
+  end if;
+  if coalesce(p_actor_user_id, 0) <= 0
+     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
+     or not exists (
+       select 1 from public.users actor
+       where actor.id = p_actor_user_id
+         and actor.status = 'active'
+         and (
+           actor.role = lower(btrim(p_actor_role))
+           or exists (
+             select 1 from public.user_workspace_roles role
+             where role.user_id = actor.id and role.role = lower(btrim(p_actor_role))
+           )
+         )
+     ) then
+    raise exception using errcode = '42501', message = 'PROJECT_CONFIGURATION_ACCESS_DENIED';
+  end if;
+
+  select * into v_project
+  from public.projects
+  where id = p_project_id
+  for update;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'PROJECT_NOT_FOUND';
+  end if;
+
+  select result into v_replayed
+  from public.project_command_receipts
+  where project_id = p_project_id
+    and actor_user_id = p_actor_user_id
+    and command_type = p_command_type
+    and idempotency_key = v_key;
+  if found then return v_replayed; end if;
+
+  select * into v_request
+  from public.project_change_requests
+  where project_id = p_project_id and id = p_change_request_id
+  for update;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'PROJECT_CHANGE_REQUEST_NOT_FOUND';
+  end if;
+  if p_expected_version is null or p_expected_version <> v_request.version then
+    raise exception using errcode = '40001', message = 'PROJECT_CHANGE_REQUEST_VERSION_CONFLICT';
+  end if;
+  if v_request.status <> 'draft' then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_NOT_DRAFT';
+  end if;
+
+  perform 1
+  from public.project_configuration_versions configuration
+  where configuration.id in (
+    v_request.base_configuration_version_id,
+    v_request.proposed_configuration_version_id
+  )
+  order by configuration.id
+  for update;
+
+  select * into v_base
+  from public.project_configuration_versions
+  where id = v_request.base_configuration_version_id;
+  select * into v_proposed
+  from public.project_configuration_versions
+  where id = v_request.proposed_configuration_version_id;
+
+  if v_base.id is null
+     or v_proposed.id is null
+     or v_base.project_id <> p_project_id
+     or v_proposed.project_id <> p_project_id
+     or v_base.status <> 'published'
+     or v_proposed.status <> 'proposed'
+     or v_proposed.source_revision <> v_project.source_revision then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_NOT_READY';
+  end if;
+
+  update public.project_change_requests
+  set status = 'proposed', proposed_at = now(), version = version + 1,
+      updated_at = now()
+  where project_id = p_project_id and id = p_change_request_id
+  returning * into v_request;
+
+  v_result := jsonb_build_object(
+    'changeRequestId', v_request.id,
+    'projectId', v_request.project_id,
+    'requestType', v_request.request_type,
+    'baseConfigurationVersionId', v_request.base_configuration_version_id,
+    'proposedConfigurationVersionId', v_request.proposed_configuration_version_id,
+    'status', v_request.status,
+    'version', v_request.version,
+    'proposedAt', v_request.proposed_at
+  );
+
+  insert into public.audit_logs (
+    event_type, actor_user_id, actor_name, actor_email, actor_role,
+    target_type, target_id, target_label, action, before_json, after_json,
+    metadata_json, ip_address, user_agent
+  ) values (
+    'project_change_request', p_actor_user_id,
+    coalesce(p_actor->>'name', ''), coalesce(p_actor->>'email', ''), lower(btrim(p_actor_role)),
+    'project_change_request', v_request.id::text, v_project.name,
+    'project_change_request_proposed',
+    jsonb_build_object('status', 'draft', 'version', p_expected_version), v_result,
+    jsonb_build_object('projectId', p_project_id),
+    coalesce(p_actor->>'ipAddress', ''), coalesce(p_actor->>'userAgent', '')
+  );
+
+  insert into public.project_command_receipts (
+    project_id, actor_user_id, command_type, idempotency_key, result
+  ) values (p_project_id, p_actor_user_id, p_command_type, v_key, v_result);
+
+  return v_result;
+end;
+$$;
+
 create or replace function public.propose_project_configuration(
   p_project_id bigint,
   p_configuration_version_id bigint,
@@ -456,7 +796,6 @@ declare
   v_replayed jsonb;
   v_result jsonb;
   v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
-  v_request_type text := nullif(lower(btrim(coalesce(p_change_request_type, ''))), '');
 begin
   if coalesce(p_actor_user_id, 0) <= 0
      or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
@@ -512,18 +851,22 @@ begin
   where project_id = p_project_id and status = 'published'
   for update;
 
-  if v_has_delivery and (v_request_type is null or v_base_configuration_id is null) then
-    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_REQUIRED';
+  if nullif(lower(btrim(coalesce(p_change_request_type, ''))), '') is not null then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_DRAFT_REQUIRED';
   end if;
 
-  if v_request_type is not null then
-    if v_base_configuration_id is null
-       or v_request_type not in ('area', 'equipment', 'quantity', 'date', 'capacity', 'site', 'grouped')
-       or btrim(coalesce(p_change_reason, '')) = ''
-       or jsonb_typeof(coalesce(p_before, 'null'::jsonb)) <> 'object'
-       or jsonb_typeof(coalesce(p_after, 'null'::jsonb)) <> 'object' then
-      raise exception using errcode = '22023', message = 'PROJECT_CHANGE_REQUEST_INVALID';
-    end if;
+  select request.id into v_change_request_id
+  from public.project_change_requests request
+  where request.project_id = p_project_id
+    and request.base_configuration_version_id = v_base_configuration_id
+    and request.proposed_configuration_version_id = p_configuration_version_id
+    and request.status = 'draft'
+  order by request.id desc
+  limit 1
+  for update;
+
+  if v_has_delivery and (v_base_configuration_id is null or v_change_request_id is null) then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_REQUIRED';
   end if;
 
   update public.project_configuration_versions
@@ -531,19 +874,6 @@ begin
       proposed_at = now(), version = version + 1
   where project_id = p_project_id and id = p_configuration_version_id
   returning * into v_configuration;
-
-  if v_request_type is not null then
-    insert into public.project_change_requests (
-      project_id, request_type, base_configuration_version_id,
-      proposed_configuration_version_id, reason, expected_impact,
-      before_json, after_json, status, requested_by_user_id, proposed_at
-    ) values (
-      p_project_id, v_request_type, v_base_configuration_id,
-      p_configuration_version_id, btrim(p_change_reason),
-      btrim(coalesce(p_expected_impact, '')), p_before, p_after,
-      'proposed', p_actor_user_id, now()
-    ) returning id into v_change_request_id;
-  end if;
 
   v_result := jsonb_build_object(
     'configurationVersionId', v_configuration.id,
@@ -859,7 +1189,7 @@ begin
   update public.project_change_requests
   set status = v_decision, decided_by_user_id = p_actor_user_id,
       decided_at = now(), decision_reason = btrim(coalesce(p_decision_reason, '')),
-      version = version + 1
+      version = version + 1, updated_at = now()
   where project_id = p_project_id and id = p_change_request_id
   returning * into v_request;
 
@@ -981,7 +1311,7 @@ begin
 
   update public.project_change_requests
   set status = 'applied', applied_by_user_id = p_actor_user_id,
-      applied_at = now(), version = version + 1
+      applied_at = now(), version = version + 1, updated_at = now()
   where project_id = p_project_id and id = p_change_request_id
   returning * into v_request;
 
@@ -1020,6 +1350,10 @@ revoke all on function public.save_project_configuration_draft(bigint, bigint, i
   from public, anon, authenticated;
 revoke all on function public.propose_project_configuration(bigint, bigint, integer, text, text, text, jsonb, jsonb, bigint, text, jsonb, text)
   from public, anon, authenticated;
+revoke all on function public.save_project_change_request_draft(bigint, bigint, integer, text, bigint, bigint, text, text, jsonb, jsonb, bigint, text, jsonb, text)
+  from public, anon, authenticated;
+revoke all on function public.propose_project_change_request(bigint, bigint, integer, bigint, text, jsonb, text)
+  from public, anon, authenticated;
 revoke all on function public.publish_project_configuration(bigint, bigint, integer, bigint, bigint, text, jsonb, text)
   from public, anon, authenticated;
 revoke all on function public.decide_project_change_request(bigint, bigint, integer, text, text, bigint, text, jsonb, text)
@@ -1030,6 +1364,10 @@ revoke all on function public.apply_project_change_request(bigint, bigint, integ
 grant execute on function public.save_project_configuration_draft(bigint, bigint, integer, integer, text, text, jsonb, jsonb, jsonb, bigint, text, jsonb, text)
   to service_role;
 grant execute on function public.propose_project_configuration(bigint, bigint, integer, text, text, text, jsonb, jsonb, bigint, text, jsonb, text)
+  to service_role;
+grant execute on function public.save_project_change_request_draft(bigint, bigint, integer, text, bigint, bigint, text, text, jsonb, jsonb, bigint, text, jsonb, text)
+  to service_role;
+grant execute on function public.propose_project_change_request(bigint, bigint, integer, bigint, text, jsonb, text)
   to service_role;
 grant execute on function public.publish_project_configuration(bigint, bigint, integer, bigint, bigint, text, jsonb, text)
   to service_role;

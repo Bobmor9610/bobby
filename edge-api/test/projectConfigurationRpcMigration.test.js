@@ -17,6 +17,8 @@ test("configuration commands enforce role, versions, idempotency, and atomic pub
   for (const name of [
     "save_project_configuration_draft",
     "propose_project_configuration",
+    "save_project_change_request_draft",
+    "propose_project_change_request",
     "publish_project_configuration",
     "decide_project_change_request",
     "apply_project_change_request",
@@ -33,7 +35,7 @@ test("configuration commands enforce role, versions, idempotency, and atomic pub
     assert.match(sql, new RegExp(`grant execute on function public\\.${name}[\\s\\S]+to service_role`, "i"));
   }
 
-  assert.equal((sql.match(/security definer/gi) || []).length, 5);
+  assert.equal((sql.match(/security definer/gi) || []).length, 7);
   assert.match(sql, /PROJECT_CONFIGURATION_ACCESS_DENIED/);
   assert.match(sql, /PROJECT_CONFIGURATION_VERSION_CONFLICT/);
   assert.match(sql, /PROJECT_CHANGE_REQUEST_VERSION_CONFLICT/);
@@ -177,6 +179,24 @@ function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
   )`;
 }
 
+function changeRequestDraftCall({
+  requestId = "null",
+  expectedVersion,
+  baseId,
+  proposedId,
+  actorId,
+  actorRole,
+  idempotencyKey,
+  reason = "Increase delivered baseline by one unit",
+}) {
+  return `public.save_project_change_request_draft(
+    10, ${requestId}, ${expectedVersion}, 'quantity', ${baseId}, ${proposedId},
+    '${reason}', 'Schedule and stock impact',
+    jsonb_build_object('window', 7), jsonb_build_object('window', 8),
+    ${actorId}, '${actorRole}', '{}'::jsonb, '${idempotencyKey}'
+  )`;
+}
+
 test("configuration command runtime enforces admin decisions and atomic request application", async (t) => {
   const postgresBin = await findPostgresBin();
   const dataDir = await mkdtemp(join(tmpdir(), "rentit-project-config-commands-"));
@@ -288,6 +308,12 @@ test("configuration command runtime enforces admin decisions and atomic request 
       insert into public.project_uploader_access (
         project_id, user_id, status, granted_by_user_id
       ) values (10, 3, 'active', 1);
+      insert into public.projects (id, project_code, name, status, source_revision)
+      values (11, 'P-11', 'Other Project', 'active', 0);
+      insert into public.project_configuration_versions (
+        project_id, version_number, source_revision, status, reason,
+        proposed_at, published_at
+      ) values (11, 1, 0, 'published', 'Ownership mismatch fixture', now(), now());
     `);
 
     const initialDraft = await readJson(draftCall({
@@ -383,24 +409,173 @@ test("configuration command runtime enforces admin decisions and atomic request 
       windowUnits: 8,
     }));
     const changeId = Number(changeDraft.configurationVersionId);
+
+    await t.test("uploader cannot save a change-request draft", async () => {
+      await executeAsService(expectDomainError(
+        changeRequestDraftCall({
+          expectedVersion: 0,
+          baseId: initialId,
+          proposedId: changeId,
+          actorId: 3,
+          actorRole: "excel_uploader",
+          idempotencyKey: "uploader-change-draft",
+        }),
+        "PROJECT_CONFIGURATION_ACCESS_DENIED",
+      ));
+    });
+
+    const requestDraft = await readJson(changeRequestDraftCall({
+      expectedVersion: 0,
+      baseId: initialId,
+      proposedId: changeId,
+      actorId: 2,
+      actorRole: "operations_manager",
+      idempotencyKey: "create-change-draft",
+    }));
+    const requestId = Number(requestDraft.changeRequestId);
+    assert.equal(requestDraft.status, "draft");
+    assert.equal(requestDraft.version, 1);
+
+    const editedRequestDraft = await readJson(changeRequestDraftCall({
+      requestId,
+      expectedVersion: 1,
+      baseId: initialId,
+      proposedId: changeId,
+      actorId: 1,
+      actorRole: "admin",
+      idempotencyKey: "edit-change-draft",
+      reason: "Increase delivered baseline after admin review",
+    }));
+    assert.equal(editedRequestDraft.version, 2);
+    assert.notEqual(editedRequestDraft.updatedAt, requestDraft.updatedAt);
+    {
+      const { stdout: receiptCount } = await executeAsService(`
+        select count(*) from public.project_command_receipts
+        where project_id = 10
+          and command_type = 'save_project_change_request_draft'
+          and idempotency_key in ('create-change-draft', 'edit-change-draft');
+      `);
+      const { stdout: auditCount } = await execute(`
+        select count(*) from public.audit_logs
+        where target_type = 'project_change_request'
+          and target_id = '${requestId}'
+          and action = 'project_change_request_draft_saved';
+      `);
+      assert.equal(receiptCount.trim(), "2");
+      assert.equal(auditCount.trim(), "2");
+    }
+
+    await t.test("draft version and project ownership failures do not partially mutate", async () => {
+      await executeAsService(expectDomainError(
+        changeRequestDraftCall({
+          requestId,
+          expectedVersion: 1,
+          baseId: initialId,
+          proposedId: changeId,
+          actorId: 2,
+          actorRole: "operations_manager",
+          idempotencyKey: "stale-change-draft",
+          reason: "Stale write must not persist",
+        }),
+        "PROJECT_CHANGE_REQUEST_VERSION_CONFLICT",
+      ));
+      await executeAsService(expectDomainError(
+        changeRequestDraftCall({
+          requestId,
+          expectedVersion: 2,
+          baseId: initialId,
+          proposedId: "(select id from public.project_configuration_versions where project_id = 11)",
+          actorId: 1,
+          actorRole: "admin",
+          idempotencyKey: "mismatched-change-draft",
+          reason: "Cross-project write must not persist",
+        }),
+        "PROJECT_CHANGE_REQUEST_CONFIGURATION_INVALID",
+      ));
+      const { stdout } = await executeAsService(`
+        select status || ':' || version || ':' || reason
+        from public.project_change_requests where id = ${requestId};
+      `);
+      assert.equal(
+        stdout.trim(),
+        "draft:2:Increase delivered baseline after admin review",
+      );
+    });
+
+    await t.test("change-request proposal rejects an unproposed configuration without mutation", async () => {
+      await executeAsService(expectDomainError(
+        `public.propose_project_change_request(
+          10, ${requestId}, 2, 2, 'operations_manager', '{}'::jsonb, 'premature-request-propose'
+        )`,
+        "PROJECT_CHANGE_REQUEST_NOT_READY",
+      ));
+      const { stdout } = await executeAsService(`
+        select status || ':' || version from public.project_change_requests where id = ${requestId};
+      `);
+      assert.equal(stdout.trim(), "draft:2");
+    });
+
     const changeProposed = await readJson(`public.propose_project_configuration(
-      10, ${changeId}, 1, 'quantity', 'Increase delivered baseline by one unit',
-      'Schedule and stock impact', jsonb_build_object('window', 7),
-      jsonb_build_object('window', 8), 2, 'operations_manager', '{}'::jsonb, 'change-propose'
+      10, ${changeId}, 1, null, null, null, '{}'::jsonb, '{}'::jsonb,
+      2, 'operations_manager', '{}'::jsonb, 'change-propose'
     )`);
-    const requestId = Number(changeProposed.changeRequestId);
+    assert.equal(Number(changeProposed.changeRequestId), requestId);
+
+    await t.test("change-request proposal requires a key, current version, and authorized actor", async () => {
+      await executeAsService(expectDomainError(
+        `public.propose_project_change_request(
+          10, ${requestId}, 2, 2, 'operations_manager', '{}'::jsonb, '   '
+        )`,
+        "PROJECT_IDEMPOTENCY_KEY_REQUIRED",
+      ));
+      await executeAsService(expectDomainError(
+        `public.propose_project_change_request(
+          10, ${requestId}, 2, 3, 'excel_uploader', '{}'::jsonb, 'uploader-request-propose'
+        )`,
+        "PROJECT_CONFIGURATION_ACCESS_DENIED",
+      ));
+      await executeAsService(expectDomainError(
+        `public.propose_project_change_request(
+          10, ${requestId}, 1, 2, 'operations_manager', '{}'::jsonb, 'stale-request-propose'
+        )`,
+        "PROJECT_CHANGE_REQUEST_VERSION_CONFLICT",
+      ));
+      const { stdout } = await executeAsService(`
+        select status || ':' || version from public.project_change_requests where id = ${requestId};
+      `);
+      assert.equal(stdout.trim(), "draft:2");
+    });
+
+    const requestProposed = await readJson(`public.propose_project_change_request(
+      10, ${requestId}, 2, 2, 'operations_manager', '{}'::jsonb, 'request-propose'
+    )`);
+    const requestProposedReplay = await readJson(`public.propose_project_change_request(
+      10, ${requestId}, 1, 2, 'operations_manager', '{}'::jsonb, 'request-propose'
+    )`);
+    assert.deepEqual(requestProposedReplay, requestProposed);
+    assert.equal(requestProposed.status, "proposed");
+    assert.equal(requestProposed.version, 3);
+    {
+      const { stdout } = await executeAsService(`
+        select count(*) from public.project_command_receipts
+        where project_id = 10 and actor_user_id = 2
+          and command_type = 'propose_project_change_request'
+          and idempotency_key = 'request-propose';
+      `);
+      assert.equal(stdout.trim(), "1");
+    }
 
     await t.test("only admin may decide and decision requires idempotency", async () => {
       await executeAsService(expectDomainError(
         `public.decide_project_change_request(
-          10, ${requestId}, 1, 'approved', 'Reviewed',
+          10, ${requestId}, 3, 'approved', 'Reviewed',
           2, 'operations_manager', '{}'::jsonb, 'ops-decide'
         )`,
         "PROJECT_CONFIGURATION_ACCESS_DENIED",
       ));
       await executeAsService(expectDomainError(
         `public.decide_project_change_request(
-          10, ${requestId}, 1, 'approved', 'Reviewed',
+          10, ${requestId}, 3, 'approved', 'Reviewed',
           1, 'admin', '{}'::jsonb, ''
         )`,
         "PROJECT_IDEMPOTENCY_KEY_REQUIRED",
@@ -408,11 +583,11 @@ test("configuration command runtime enforces admin decisions and atomic request 
     });
 
     const approved = await readJson(`public.decide_project_change_request(
-      10, ${requestId}, 1, 'approved', 'Reviewed and approved',
+      10, ${requestId}, 3, 'approved', 'Reviewed and approved',
       1, 'admin', '{}'::jsonb, 'approve-change'
     )`);
     const approvedReplay = await readJson(`public.decide_project_change_request(
-      10, ${requestId}, 1, 'approved', 'Reviewed and approved',
+      10, ${requestId}, 3, 'approved', 'Reviewed and approved',
       1, 'admin', '{}'::jsonb, 'approve-change'
     )`);
     assert.deepEqual(approvedReplay, approved);
@@ -441,20 +616,20 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ));
       await executeAsService(expectDomainError(
         `public.apply_project_change_request(
-          10, ${requestId}, 2, 2, 2, 'operations_manager', '{}'::jsonb, 'ops-apply'
+          10, ${requestId}, 4, 2, 2, 'operations_manager', '{}'::jsonb, 'ops-apply'
         )`,
         "PROJECT_CONFIGURATION_ACCESS_DENIED",
       ));
       await executeAsService(expectDomainError(
         `public.apply_project_change_request(
-          10, ${requestId}, 2, 2, 1, 'admin', '{}'::jsonb, '  '
+          10, ${requestId}, 4, 2, 1, 'admin', '{}'::jsonb, '  '
         )`,
         "PROJECT_IDEMPOTENCY_KEY_REQUIRED",
       ));
     });
 
     const applied = await readJson(`public.apply_project_change_request(
-      10, ${requestId}, 2, 2, 1, 'admin', '{}'::jsonb, 'apply-change'
+      10, ${requestId}, 4, 2, 1, 'admin', '{}'::jsonb, 'apply-change'
     )`);
     const appliedReplay = await readJson(`public.apply_project_change_request(
       10, ${requestId}, 1, 1, 1, 'admin', '{}'::jsonb, 'apply-change'
