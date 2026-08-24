@@ -221,7 +221,7 @@ declare
 begin
   if coalesce(p_project_id, 0) <= 0
      or coalesce(p_actor_user_id, 0) <= 0
-     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager', 'excel_uploader')
+     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
      or not exists (
        select 1
        from public.users actor
@@ -232,15 +232,6 @@ begin
            or exists (
              select 1 from public.user_workspace_roles role
              where role.user_id = actor.id and role.role = lower(btrim(p_actor_role))
-           )
-         )
-         and (
-           lower(btrim(p_actor_role)) in ('admin', 'operations_manager')
-           or exists (
-             select 1 from public.project_uploader_access access
-             where access.project_id = p_project_id
-               and access.user_id = actor.id
-               and access.status = 'active'
            )
          )
      ) then
@@ -468,7 +459,7 @@ declare
   v_request_type text := nullif(lower(btrim(coalesce(p_change_request_type, ''))), '');
 begin
   if coalesce(p_actor_user_id, 0) <= 0
-     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager', 'excel_uploader')
+     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
      or not exists (
        select 1 from public.users actor
        where actor.id = p_actor_user_id and actor.status = 'active'
@@ -476,11 +467,6 @@ begin
            actor.role = lower(btrim(p_actor_role))
            or exists (select 1 from public.user_workspace_roles role
                       where role.user_id = actor.id and role.role = lower(btrim(p_actor_role)))
-         )
-         and (
-           lower(btrim(p_actor_role)) in ('admin', 'operations_manager')
-           or exists (select 1 from public.project_uploader_access access
-                      where access.project_id = p_project_id and access.user_id = actor.id and access.status = 'active')
          )
      ) then
     raise exception using errcode = '42501', message = 'PROJECT_CONFIGURATION_ACCESS_DENIED';
@@ -593,57 +579,31 @@ begin
 end;
 $$;
 
-create or replace function public.publish_project_configuration(
+create or replace function public.execute_project_configuration_publication(
   p_project_id bigint,
   p_configuration_version_id bigint,
   p_expected_version integer,
   p_approved_change_request_id bigint,
   p_actor_user_id bigint,
   p_actor_role text,
-  p_actor jsonb,
-  p_idempotency_key text
+  p_actor jsonb
 )
 returns jsonb
 language plpgsql
-security definer
+security invoker
 set search_path = ''
 as $$
 declare
-  p_command_type constant text := 'publish_project_configuration';
   v_project public.projects%rowtype;
   v_configuration public.project_configuration_versions%rowtype;
   v_previous public.project_configuration_versions%rowtype;
   v_change_request public.project_change_requests%rowtype;
   v_has_delivery boolean;
-  v_replayed jsonb;
   v_result jsonb;
-  v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
 begin
-  if coalesce(p_actor_user_id, 0) <= 0
-     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
-     or not exists (
-       select 1 from public.users actor
-       where actor.id = p_actor_user_id and actor.status = 'active'
-         and (
-           actor.role = lower(btrim(p_actor_role))
-           or exists (select 1 from public.user_workspace_roles role
-                      where role.user_id = actor.id and role.role = lower(btrim(p_actor_role)))
-         )
-     ) then
-    raise exception using errcode = '42501', message = 'PROJECT_CONFIGURATION_ACCESS_DENIED';
-  end if;
-
   select * into v_project from public.projects
   where id = p_project_id for update;
   if not found then raise exception using errcode = 'P0002', message = 'PROJECT_NOT_FOUND'; end if;
-
-  if v_key is not null then
-    select result into v_replayed
-    from public.project_command_receipts
-    where project_id = p_project_id and actor_user_id = p_actor_user_id
-      and command_type = p_command_type and idempotency_key = v_key;
-    if found then return v_replayed; end if;
-  end if;
 
   select * into v_configuration
   from public.project_configuration_versions
@@ -750,11 +710,80 @@ begin
     coalesce(p_actor->>'ipAddress', ''), coalesce(p_actor->>'userAgent', '')
   );
 
-  if v_key is not null then
-    insert into public.project_command_receipts (
-      project_id, actor_user_id, command_type, idempotency_key, result
-    ) values (p_project_id, p_actor_user_id, p_command_type, v_key, v_result);
+  return v_result;
+end;
+$$;
+
+revoke all on function public.execute_project_configuration_publication(bigint, bigint, integer, bigint, bigint, text, jsonb)
+  from public, anon, authenticated, service_role;
+
+create or replace function public.publish_project_configuration(
+  p_project_id bigint,
+  p_configuration_version_id bigint,
+  p_expected_version integer,
+  p_approved_change_request_id bigint,
+  p_actor_user_id bigint,
+  p_actor_role text,
+  p_actor jsonb,
+  p_idempotency_key text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  p_command_type constant text := 'publish_project_configuration';
+  v_replayed jsonb;
+  v_result jsonb;
+  v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
+begin
+  if v_key is null then
+    raise exception using errcode = '22023', message = 'PROJECT_IDEMPOTENCY_KEY_REQUIRED';
   end if;
+  if coalesce(p_actor_user_id, 0) <= 0
+     or lower(btrim(coalesce(p_actor_role, ''))) <> 'admin'
+     or not exists (
+       select 1 from public.users actor
+       where actor.id = p_actor_user_id and actor.status = 'active'
+         and (
+           actor.role = 'admin'
+           or exists (select 1 from public.user_workspace_roles role
+                      where role.user_id = actor.id and role.role = 'admin')
+         )
+     ) then
+    raise exception using errcode = '42501', message = 'PROJECT_CONFIGURATION_ACCESS_DENIED';
+  end if;
+
+  perform 1 from public.projects where id = p_project_id for update;
+  if not found then raise exception using errcode = 'P0002', message = 'PROJECT_NOT_FOUND'; end if;
+
+  select result into v_replayed
+  from public.project_command_receipts
+  where project_id = p_project_id
+    and actor_user_id = p_actor_user_id
+    and command_type = p_command_type
+    and idempotency_key = v_key;
+  if found then return v_replayed; end if;
+
+  if p_approved_change_request_id is not null then
+    raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_APPLY_REQUIRED';
+  end if;
+
+  v_result := public.execute_project_configuration_publication(
+    p_project_id,
+    p_configuration_version_id,
+    p_expected_version,
+    null,
+    p_actor_user_id,
+    p_actor_role,
+    p_actor
+  );
+
+  insert into public.project_command_receipts (
+    project_id, actor_user_id, command_type, idempotency_key, result
+  ) values (p_project_id, p_actor_user_id, p_command_type, v_key, v_result);
+
   return v_result;
 end;
 $$;
@@ -784,8 +813,11 @@ declare
   v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
   v_decision text := lower(btrim(coalesce(p_decision, '')));
 begin
+  if v_key is null then
+    raise exception using errcode = '22023', message = 'PROJECT_IDEMPOTENCY_KEY_REQUIRED';
+  end if;
   if coalesce(p_actor_user_id, 0) <= 0
-     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
+     or lower(btrim(coalesce(p_actor_role, ''))) <> 'admin'
      or not exists (
        select 1 from public.users actor
        where actor.id = p_actor_user_id and actor.status = 'active'
@@ -902,7 +934,7 @@ begin
     raise exception using errcode = '22023', message = 'PROJECT_IDEMPOTENCY_KEY_REQUIRED';
   end if;
   if coalesce(p_actor_user_id, 0) <= 0
-     or lower(btrim(coalesce(p_actor_role, ''))) not in ('admin', 'operations_manager')
+     or lower(btrim(coalesce(p_actor_role, ''))) <> 'admin'
      or not exists (
        select 1 from public.users actor
        where actor.id = p_actor_user_id and actor.status = 'active'
@@ -937,15 +969,14 @@ begin
     raise exception using errcode = '23514', message = 'PROJECT_CHANGE_REQUEST_NOT_APPROVED';
   end if;
 
-  v_published := public.publish_project_configuration(
+  v_published := public.execute_project_configuration_publication(
     p_project_id,
     v_request.proposed_configuration_version_id,
     p_expected_configuration_version,
     v_request.id,
     p_actor_user_id,
     p_actor_role,
-    p_actor,
-    null
+    p_actor
   );
 
   update public.project_change_requests
