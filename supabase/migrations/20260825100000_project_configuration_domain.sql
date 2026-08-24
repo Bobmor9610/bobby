@@ -592,15 +592,22 @@ language plpgsql
 security invoker
 set search_path = ''
 as $$
-declare
-  snapshot_version_id bigint := old.configuration_version_id;
 begin
-  if exists (
-    select 1
-    from public.project_configuration_versions configuration
-    where configuration.id = snapshot_version_id
-      and configuration.status in ('published', 'superseded')
-  ) then
+  if tg_op <> 'INSERT' and exists (
+      select 1
+      from public.project_configuration_versions configuration
+      where configuration.id = old.configuration_version_id
+        and configuration.status in ('published', 'superseded')
+    ) then
+    raise exception 'PROJECT_CONFIGURATION_SNAPSHOT_IMMUTABLE';
+  end if;
+
+  if tg_op <> 'DELETE' and exists (
+      select 1
+      from public.project_configuration_versions configuration
+      where configuration.id = new.configuration_version_id
+        and configuration.status in ('published', 'superseded')
+    ) then
     raise exception 'PROJECT_CONFIGURATION_SNAPSHOT_IMMUTABLE';
   end if;
 
@@ -613,15 +620,15 @@ end;
 $$;
 
 create trigger trg_project_configuration_areas_immutable
-before update or delete on public.project_configuration_areas
+before insert or update or delete on public.project_configuration_areas
 for each row execute function public.reject_published_project_configuration_snapshot();
 
 create trigger trg_project_configuration_targets_immutable
-before update or delete on public.project_configuration_targets
+before insert or update or delete on public.project_configuration_targets
 for each row execute function public.reject_published_project_configuration_snapshot();
 
 create trigger trg_project_configuration_site_targets_immutable
-before update or delete on public.project_configuration_site_targets
+before insert or update or delete on public.project_configuration_site_targets
 for each row execute function public.reject_published_project_configuration_snapshot();
 
 create or replace function public.validate_project_uploader_access_target()
