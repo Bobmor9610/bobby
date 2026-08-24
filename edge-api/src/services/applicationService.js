@@ -27,6 +27,7 @@ import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createProjectsService } from "./projectsService.js";
+import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
@@ -327,6 +328,18 @@ function createRouteHandlerDependencies() {
     listProjects,
     createProjectWorkspace,
     getProjectWorkspace,
+    getProjectConfiguration,
+    saveProjectConfigurationDraft,
+    validateProjectConfigurationDraft,
+    proposeProjectConfigurationDraft,
+    publishProjectConfigurationVersion,
+    listProjectConfigurationVersions,
+    compareProjectConfigurationVersions,
+    listProjectChangeRequests,
+    saveProjectChangeRequest,
+    proposeProjectChangeRequest,
+    decideProjectChangeRequest,
+    applyProjectChangeRequest,
     previewProjectSiteImport,
     commitProjectSiteImport,
     listProjectSiteImports,
@@ -595,6 +608,26 @@ const {
 });
 
 const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProjectsService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
+  getConfiguration: getProjectConfiguration,
+  saveDraft: saveProjectConfigurationDraft,
+  validateDraft: validateProjectConfigurationDraft,
+  proposeDraft: proposeProjectConfigurationDraft,
+  publishVersion: publishProjectConfigurationVersion,
+  listVersions: listProjectConfigurationVersions,
+  compareVersions: compareProjectConfigurationVersions,
+  listChangeRequests: listProjectChangeRequests,
+  saveChangeRequest: saveProjectChangeRequest,
+  proposeChangeRequest: proposeProjectChangeRequest,
+  decideChangeRequest: decideProjectChangeRequest,
+  applyChangeRequest: applyProjectChangeRequest,
+} = createProjectConfigurationService({
   getDatabase,
   json,
   readJson,

@@ -22,6 +22,18 @@ const routeDefinitions = [
   { id: "logout", method: "POST", path: "/api/auth/logout" },
   { id: "projectsList", method: "GET", path: "/api/projects" },
   { id: "projectCreate", method: "POST", path: "/api/projects" },
+  { id: "projectConfigurationGet", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration$/ },
+  { id: "projectConfigurationDraftSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/draft$/ },
+  { id: "projectConfigurationValidate", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/validate$/ },
+  { id: "projectConfigurationPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/propose$/ },
+  { id: "projectConfigurationPublish", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/publish$/ },
+  { id: "projectConfigurationVersions", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration\/versions$/ },
+  { id: "projectConfigurationCompare", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration\/compare$/ },
+  { id: "projectChangeRequestsList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/change-requests$/ },
+  { id: "projectChangeRequestSave", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests$/ },
+  { id: "projectChangeRequestPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/propose$/, paramNames: ["id", "requestId"] },
+  { id: "projectChangeRequestDecision", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/decision$/, paramNames: ["id", "requestId"] },
+  { id: "projectChangeRequestApply", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/apply$/, paramNames: ["id", "requestId"] },
   { id: "projectSiteImportPreview", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/site-imports\/preview$/ },
   { id: "projectSiteImportCommit", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/site-imports\/commit$/ },
   { id: "projectSiteImportsList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/site-imports$/ },
@@ -184,7 +196,11 @@ export function matchRoute(path, method) {
     if (route.pattern) {
       const match = path.match(route.pattern);
       if (match) {
-        return { id: route.id, params: { id: match[1] } };
+        const paramNames = route.paramNames || ["id"];
+        return {
+          id: route.id,
+          params: Object.fromEntries(paramNames.map((name, index) => [name, match[index + 1]])),
+        };
       }
     }
   }

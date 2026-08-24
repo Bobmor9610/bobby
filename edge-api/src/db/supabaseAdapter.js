@@ -1291,6 +1291,41 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     )) || rows[0] || null;
   }
 
+  async function readProjectConfigurationSnapshot(projectId, configurationVersionId) {
+    const common = {
+      project_id: `eq.${Number(projectId)}`,
+      configuration_version_id: `eq.${Number(configurationVersionId)}`,
+    };
+    const [areas, targets, siteTargets] = await Promise.all([
+      fetchAll("project_configuration_areas", {
+        select: "id,project_id,configuration_version_id,project_area_id,code,name,status,start_date,target_completion_date,team_count,daily_capacity,parallel_group_code,sort_order,change_status",
+        ...common,
+        order: "sort_order.asc,project_area_id.asc",
+        limit: "200",
+      }, 200),
+      fetchAll("project_configuration_targets", {
+        select: "id,project_id,configuration_version_id,project_area_id,equipment_type_id,target_unit_count,target_school_count,units_per_team_day,risk_buffer_percent,schedule_constraints_json",
+        ...common,
+        order: "project_area_id.asc,equipment_type_id.asc",
+        limit: "2000",
+      }),
+      fetchAll("project_configuration_site_targets", {
+        select: "id,project_id,configuration_version_id,project_area_id,project_site_id,equipment_type_id,baseline_unit_count,source_revision,source_import_id,source_presence_status",
+        ...common,
+        order: "project_site_id.asc,equipment_type_id.asc",
+        limit: "20000",
+      }),
+    ]);
+    return { areas, targets, siteTargets };
+  }
+
+  async function projectConfigurationRpc(name, payload = {}) {
+    const bodyPayload = { ...payload };
+    delete bodyPayload.requestId;
+    const { body } = await request(`rpc/${name}`, { method: "POST", body: bodyPayload });
+    return Array.isArray(body) ? body[0] || null : body;
+  }
+
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
@@ -1745,6 +1780,82 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return Array.isArray(body) ? body[0] || null : body;
       },
+    },
+    projectConfiguration: {
+      getConfiguration: async ({ projectId, configurationVersionId = null } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const project = await first("projects", {
+          select: "id,project_code,name,status,source_revision,installation_start_date,target_completion_date,updated_at",
+          id: `eq.${normalizedProjectId}`,
+        });
+        if (!project) return { project: null, configuration: null, equipmentTypes: [], areas: [], targets: [], siteTargets: [] };
+        const configuration = await first("project_configuration_versions", {
+          select: "id,project_id,version_number,source_revision,status,reason,impact_summary,version,created_at,proposed_at,published_at,rejected_at",
+          project_id: `eq.${normalizedProjectId}`,
+          ...(configurationVersionId ? { id: `eq.${Number(configurationVersionId)}` } : {}),
+          order: "version_number.desc,id.desc",
+        });
+        const equipmentTypesPromise = all("project_equipment_types", {
+          select: "id,project_id,code,name_ar,name_en,unit_name,status,sort_order",
+          project_id: `eq.${normalizedProjectId}`,
+          order: "sort_order.asc,id.asc",
+          limit: "200",
+        });
+        if (!configuration) {
+          const equipmentTypes = await equipmentTypesPromise;
+          return { project, configuration: null, equipmentTypes: equipmentTypes.results, areas: [], targets: [], siteTargets: [] };
+        }
+        const snapshotPromise = readProjectConfigurationSnapshot(normalizedProjectId, Number(configuration.id));
+        const [equipmentTypes, snapshot] = await Promise.all([equipmentTypesPromise, snapshotPromise]);
+        return { project, configuration, equipmentTypes: equipmentTypes.results, ...snapshot };
+      },
+      getVersionSnapshot: async ({ projectId, configurationVersionId } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const normalizedVersionId = Number(configurationVersionId);
+        const version = await first("project_configuration_versions", {
+          select: "id,project_id,version_number,source_revision,status,reason,impact_summary,version,created_at,proposed_at,published_at,rejected_at",
+          project_id: `eq.${normalizedProjectId}`,
+          id: `eq.${normalizedVersionId}`,
+        });
+        if (!version) return { version: null, areas: [], targets: [], siteTargets: [] };
+        return { version, ...(await readProjectConfigurationSnapshot(normalizedProjectId, normalizedVersionId)) };
+      },
+      listVersions: async ({ projectId, limit = 50, offset = 0 } = {}) => {
+        const { body, headers } = await request("project_configuration_versions", {
+          params: {
+            select: "id,project_id,version_number,source_revision,status,reason,impact_summary,version,created_at,proposed_at,published_at,rejected_at",
+            project_id: `eq.${Number(projectId)}`,
+            order: "version_number.desc,id.desc",
+            limit: String(Math.max(1, Math.min(100, Number(limit) || 50))),
+            offset: String(Math.max(0, Number(offset) || 0)),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
+      },
+      listChangeRequests: async ({ projectId, status = "", limit = 50, offset = 0 } = {}) => {
+        const { body, headers } = await request("project_change_requests", {
+          params: {
+            select: "id,project_id,request_type,base_configuration_version_id,proposed_configuration_version_id,reason,expected_impact,before_json,after_json,status,requested_by_user_id,decided_by_user_id,applied_by_user_id,proposed_at,decided_at,applied_at,decision_reason,version,created_at,updated_at",
+            project_id: `eq.${Number(projectId)}`,
+            ...(status ? { status: `eq.${status}` } : {}),
+            order: "updated_at.desc,id.desc",
+            limit: String(Math.max(1, Math.min(100, Number(limit) || 50))),
+            offset: String(Math.max(0, Number(offset) || 0)),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
+      },
+      saveDraft: (payload) => projectConfigurationRpc("save_project_configuration_draft", payload),
+      proposeDraft: (payload) => projectConfigurationRpc("propose_project_configuration", payload),
+      publishVersion: (payload) => projectConfigurationRpc("publish_project_configuration", payload),
+      saveChangeRequest: (payload) => projectConfigurationRpc("save_project_change_request_draft", payload),
+      proposeChangeRequest: (payload) => projectConfigurationRpc("propose_project_change_request", payload),
+      decideChangeRequest: (payload) => projectConfigurationRpc("decide_project_change_request", payload),
+      applyChangeRequest: (payload) => projectConfigurationRpc("apply_project_change_request", payload),
     },
     projectExecution: {
       getDashboard: async ({

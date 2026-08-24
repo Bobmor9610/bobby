@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createProjectConfigurationService } from "../src/services/projectConfigurationService.js";
+
+function json(data, status) { return { data, status }; }
+
+function draftBody(overrides = {}) {
+  return {
+    configurationVersionId: 17,
+    expectedVersion: 3,
+    sourceRevision: 8,
+    reason: "Add northern schools",
+    impactSummary: "Adds capacity",
+    areas: [{ projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetDate: "2026-11-30", teamCount: 4, dailyCapacity: 28, parallelGroupCode: "A", sortOrder: 10 }],
+    equipmentTypes: [{ equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 }],
+    targets: [{ projectAreaId: 12, equipmentTypeId: 7, targetUnits: 120, targetSchools: 15, unitsPerTeamDay: 7, riskBufferPercent: 10 }],
+    siteTargets: [{ projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourceImportId: "7a171c74-20ab-4bf7-8026-27407e4c70e4", sourcePresenceStatus: "present" }],
+    ...overrides,
+  };
+}
+
+function request(body = null, { method = "POST", headers = {}, path = "/api/projects/5/configuration/draft" } = {}) {
+  return new Request(`https://api.example.test${path}`, { method, headers: { ...(body === null ? {} : { "content-type": "application/json" }), "x-request-id": "req-configuration-5", "idempotency-key": "opaque-key-5", ...headers }, body: body === null ? undefined : JSON.stringify(body) });
+}
+
+function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
+  const calls = [];
+  const store = {
+    getConfiguration: async (input) => (calls.push(["getConfiguration", input]), { project: { id: 5 }, configuration: null, equipmentTypes: [] }),
+    saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
+    proposeDraft: async (input) => (calls.push(["proposeDraft", input]), { configurationVersionId: 17, status: "proposed", version: 4 }),
+    publishVersion: async (input) => (calls.push(["publishVersion", input]), { configurationVersionId: 17, status: "published", version: 5 }),
+    listVersions: async (input) => (calls.push(["listVersions", input]), { results: [], total: 0 }),
+    getVersionSnapshot: async (input) => (calls.push(["getVersionSnapshot", input]), { version: { id: input.configurationVersionId } }),
+    listChangeRequests: async (input) => (calls.push(["listChangeRequests", input]), { results: [], total: 0 }),
+    saveChangeRequest: async (input) => (calls.push(["saveChangeRequest", input]), { changeRequestId: 9, status: "draft", version: 1 }),
+    proposeChangeRequest: async (input) => (calls.push(["proposeChangeRequest", input]), { changeRequestId: 9, status: "proposed", version: 2 }),
+    decideChangeRequest: async (input) => (calls.push(["decideChangeRequest", input]), { changeRequestId: 9, status: "approved", version: 3 }),
+    applyChangeRequest: async (input) => (calls.push(["applyChangeRequest", input]), { changeRequestId: 9, status: "applied", version: 4 }),
+    ...overrides,
+  };
+  let jsonReads = 0;
+  const service = createProjectConfigurationService({
+    json,
+    readJson: async (source) => (jsonReads += 1, source.json()),
+    requireRoles: async (_request, _env, roles) => {
+      calls.push(["roles", roles]);
+      return actor && roles.includes(actor.role) ? actor : null;
+    },
+    getDatabase: () => ({ projectConfiguration: store }),
+  });
+  return { calls, getJsonReads: () => jsonReads, service };
+}
+
+describe("project configuration service", () => {
+  it("permits operations to save a complete draft and passes the bounded RPC context unchanged", async () => {
+    const { calls, service } = createHarness();
+    const response = await service.saveDraft(request(draftBody()), "5", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls[0], ["roles", ["admin", "operations_manager"]]);
+    const saved = calls.find(([type]) => type === "saveDraft")[1];
+    assert.equal(saved.p_expected_version, 3);
+    assert.equal(saved.p_actor_user_id, "9");
+    assert.equal(saved.requestId, "req-configuration-5");
+    assert.equal(saved.p_reason, "Add northern schools");
+    assert.equal(saved.p_idempotency_key, "opaque-key-5");
+    assert.equal(saved.p_approved_change_request_id, undefined);
+    assert.deepEqual(saved.p_areas[0], { projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetCompletionDate: "2026-11-30", teamCount: 4, dailyCapacity: 28, parallelGroupCode: "A", sortOrder: 10, changeStatus: "unchanged" });
+    assert.equal(saved.p_site_targets[0].baselineUnitCount, 8);
+  });
+
+  it("rejects a declared configuration draft larger than 5 MiB before reading JSON", async () => {
+    const { getJsonReads, service } = createHarness();
+    const response = await service.saveDraft(request({}, { headers: { "content-length": String(5 * 1024 * 1024 + 1) } }), "5", {});
+    assert.equal(response.status, 413);
+    assert.equal(getJsonReads(), 0);
+  });
+
+  it("returns 400 for an invalid matrix without calling persistence", async () => {
+    const { calls, service } = createHarness();
+    const response = await service.validateDraft(request(draftBody({ targets: "not-an-array" })), "5", {});
+    assert.equal(response.status, 400);
+    assert.equal(calls.some(([type]) => type === "saveDraft"), false);
+  });
+
+  it("allows operations to propose configuration and request drafts", async () => {
+    const { calls, service } = createHarness();
+    assert.equal((await service.proposeDraft(request({ configurationVersionId: 17, expectedVersion: 3 }), "5", {})).status, 200);
+    assert.equal((await service.proposeChangeRequest(request({ expectedVersion: 1 }), "5", "9", {})).status, 200);
+    assert.equal(calls.some(([type]) => type === "proposeDraft"), true);
+    assert.equal(calls.some(([type]) => type === "proposeChangeRequest"), true);
+  });
+
+  it("denies operations publish, decision, and apply while admin can perform them", async () => {
+    const operations = createHarness();
+    assert.equal((await operations.service.publishVersion(request({ configurationVersionId: 17, expectedVersion: 4 }), "5", {})).status, 403);
+    assert.equal((await operations.service.decideChangeRequest(request({ expectedVersion: 2, decision: "approved", decisionReason: "Reviewed" }), "5", "9", {})).status, 403);
+    assert.equal((await operations.service.applyChangeRequest(request({ expectedVersion: 3, expectedConfigurationVersion: 4 }), "5", "9", {})).status, 403);
+    const admin = createHarness({ actor: { sub: "1", role: "admin", name: "Admin" } });
+    assert.equal((await admin.service.publishVersion(request({ configurationVersionId: 17, expectedVersion: 4 }), "5", {})).status, 200);
+    assert.equal((await admin.service.decideChangeRequest(request({ expectedVersion: 2, decision: "approved", decisionReason: "Reviewed" }), "5", "9", {})).status, 200);
+    assert.equal((await admin.service.applyChangeRequest(request({ expectedVersion: 3, expectedConfigurationVersion: 4 }), "5", "9", {})).status, 200);
+    assert.equal(admin.calls.find(([type]) => type === "publishVersion")[1].p_approved_change_request_id, null);
+  });
+
+  it("requires nonblank idempotency keys for publish, request proposal, decision, and apply", async () => {
+    const { service } = createHarness({ actor: { sub: "1", role: "admin" } });
+    const options = { headers: { "idempotency-key": "   " } };
+    assert.equal((await service.publishVersion(request({ configurationVersionId: 17, expectedVersion: 4 }, options), "5", {})).status, 400);
+    assert.equal((await service.proposeChangeRequest(request({ expectedVersion: 1 }, options), "5", "9", {})).status, 400);
+    assert.equal((await service.decideChangeRequest(request({ expectedVersion: 2, decision: "approved" }, options), "5", "9", {})).status, 400);
+    assert.equal((await service.applyChangeRequest(request({ expectedVersion: 3, expectedConfigurationVersion: 4 }, options), "5", "9", {})).status, 400);
+  });
+
+  it("maps bounded database domain codes without exposing database messages", async () => {
+    for (const [code, expectedStatus] of [["PROJECT_CONFIGURATION_ACCESS_DENIED", 403], ["PROJECT_NOT_FOUND", 404], ["PROJECT_CONFIGURATION_VERSION_CONFLICT", 409], ["PROJECT_CONFIGURATION_NOT_READY", 422], ["PROJECT_CONFIGURATION_PAYLOAD_INVALID", 400]]) {
+      const error = Object.assign(new Error(`Supabase RPC failed: secret database text ${code}`), { code });
+      const { service } = createHarness({ overrides: { proposeDraft: async () => { throw error; } } });
+      const response = await service.proposeDraft(request({ configurationVersionId: 17, expectedVersion: 3 }), "5", {});
+      assert.equal(response.status, expectedStatus, code);
+      assert.equal(JSON.stringify(response.data).includes("secret database text"), false, code);
+      assert.equal(response.data.code, code);
+    }
+  });
+});

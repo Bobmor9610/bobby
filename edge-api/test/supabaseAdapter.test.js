@@ -178,6 +178,41 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("uses bounded configuration reads, baseline quantities, and exact command RPCs", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      const payload = init.body ? JSON.parse(init.body) : null;
+      requests.push({ url, payload });
+      const resource = url.pathname.split("/").at(-1);
+      let body = [];
+      if (resource === "projects") body = [{ id: 5, source_revision: 8 }];
+      if (resource === "project_configuration_versions") body = [{ id: 17, project_id: 5, version_number: 3, status: "draft", version: 3 }];
+      if (resource === "project_equipment_types") body = [{ id: 7, project_id: 5, code: "cassette" }];
+      if (resource === "project_configuration_areas") body = [{ id: 12, project_id: 5, configuration_version_id: 17 }];
+      if (resource === "project_configuration_targets") body = [{ id: 20, project_id: 5, configuration_version_id: 17 }];
+      if (resource === "project_configuration_site_targets") body = [{ id: 30, baseline_unit_count: 8 }];
+      if (/^(save|propose|publish|decide|apply)_project_/.test(resource)) body = { status: "ok" };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "content-range": "0-0/1" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const configuration = await adapter.projectConfiguration.getConfiguration({ projectId: 5, configurationVersionId: 17 });
+    const payloads = [["saveDraft", { p_project_id: 5 }], ["proposeDraft", { p_project_id: 5 }], ["publishVersion", { p_project_id: 5 }], ["saveChangeRequest", { p_project_id: 5 }], ["proposeChangeRequest", { p_project_id: 5 }], ["decideChangeRequest", { p_project_id: 5 }], ["applyChangeRequest", { p_project_id: 5 }]];
+    for (const [method, payload] of payloads) await adapter.projectConfiguration[method](payload);
+
+    assert.equal(configuration.siteTargets[0].baseline_unit_count, 8);
+    const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
+    assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
+    assert.equal(siteRead.url.searchParams.get("limit"), "1000");
+    assert.deepEqual(requests.filter(({ url }) => url.pathname.includes("/rpc/")).map(({ url, payload }) => [url.pathname, payload]), [
+      ["/rest/v1/rpc/save_project_configuration_draft", { p_project_id: 5 }], ["/rest/v1/rpc/propose_project_configuration", { p_project_id: 5 }],
+      ["/rest/v1/rpc/publish_project_configuration", { p_project_id: 5 }], ["/rest/v1/rpc/save_project_change_request_draft", { p_project_id: 5 }],
+      ["/rest/v1/rpc/propose_project_change_request", { p_project_id: 5 }], ["/rest/v1/rpc/decide_project_change_request", { p_project_id: 5 }],
+      ["/rest/v1/rpc/apply_project_change_request", { p_project_id: 5 }],
+    ]);
+  });
+
   it("reads bounded project execution data and preserves exact atomic RPC payloads", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

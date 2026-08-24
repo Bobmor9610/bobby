@@ -146,6 +146,47 @@ describe("route handlers", () => {
     ]);
   });
 
+  it("forwards project configuration and change-request contracts without changing context", async () => {
+    const request = new Request("https://api.example.test/api/projects/5/configuration/compare?baseVersionId=1&targetVersionId=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const forwarding = (name) => async (...args) => (calls.push([name, ...args]), name);
+    const handlers = createRouteHandlers({
+      getProjectConfiguration: forwarding("get"),
+      saveProjectConfigurationDraft: forwarding("save"),
+      validateProjectConfigurationDraft: forwarding("validate"),
+      proposeProjectConfigurationDraft: forwarding("propose"),
+      publishProjectConfigurationVersion: forwarding("publish"),
+      listProjectConfigurationVersions: forwarding("versions"),
+      compareProjectConfigurationVersions: forwarding("compare"),
+      listProjectChangeRequests: forwarding("requests"),
+      saveProjectChangeRequest: forwarding("request-save"),
+      proposeProjectChangeRequest: forwarding("request-propose"),
+      decideProjectChangeRequest: forwarding("request-decision"),
+      applyProjectChangeRequest: forwarding("request-apply"),
+    });
+
+    assert.equal(await handlers.projectConfigurationGet({ request, id: "5", env }), "get");
+    assert.equal(await handlers.projectConfigurationDraftSave({ request, id: "5", env }), "save");
+    assert.equal(await handlers.projectConfigurationValidate({ request, id: "5", env }), "validate");
+    assert.equal(await handlers.projectConfigurationPropose({ request, id: "5", env }), "propose");
+    assert.equal(await handlers.projectConfigurationPublish({ request, id: "5", env }), "publish");
+    assert.equal(await handlers.projectConfigurationVersions({ request, id: "5", url, env }), "versions");
+    assert.equal(await handlers.projectConfigurationCompare({ request, id: "5", url, env }), "compare");
+    assert.equal(await handlers.projectChangeRequestsList({ request, id: "5", url, env }), "requests");
+    assert.equal(await handlers.projectChangeRequestSave({ request, id: "5", env }), "request-save");
+    assert.equal(await handlers.projectChangeRequestPropose({ request, id: "5", requestId: "9", env }), "request-propose");
+    assert.equal(await handlers.projectChangeRequestDecision({ request, id: "5", requestId: "9", env }), "request-decision");
+    assert.equal(await handlers.projectChangeRequestApply({ request, id: "5", requestId: "9", env }), "request-apply");
+    assert.deepEqual(calls, [
+      ["get", request, "5", env], ["save", request, "5", env], ["validate", request, "5", env],
+      ["propose", request, "5", env], ["publish", request, "5", env], ["versions", request, "5", url, env],
+      ["compare", request, "5", url, env], ["requests", request, "5", url, env], ["request-save", request, "5", env],
+      ["request-propose", request, "5", "9", env], ["request-decision", request, "5", "9", env], ["request-apply", request, "5", "9", env],
+    ]);
+  });
+
   it("builds the health response through the shared json helper", () => {
     const calls = [];
     const request = new Request("https://api.example.test/api/health");
