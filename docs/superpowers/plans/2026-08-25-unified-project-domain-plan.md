@@ -38,6 +38,7 @@
 
 - `supabase/migrations/20260825100000_project_configuration_domain.sql`: equipment catalog, immutable configuration snapshots, area/project/site targets, change requests, uploader access, idempotency records, and non-destructive fixed-type migration.
 - `supabase/migrations/20260825101500_project_configuration_commands.sql`: draft validation, proposal, publication, rejection, and atomic change-request application RPCs.
+- `supabase/migrations/20260825102500_project_configuration_catalog_command.sql`: guarded equipment/area catalog replacement, project catalog-version concurrency, idempotent receipts, and the backend-only catalog save RPC.
 - `supabase/migrations/20260825103000_project_execution_action_contract.sql`: equipment execution lines, correction state, explicit action RPC, assignment hardening, audit/event coupling, and compatibility wrapper.
 - `supabase/migrations/20260825104500_project_reporting_reads.sql`: one bounded project progress/reporting RPC shared by internal roles, customer-safe reads, and exports.
 - `edge-api/test/projectConfigurationMigration.test.js`: DDL, grants, RLS, constraints, fixed-type parity, and immutable-history contract.
@@ -1115,7 +1116,7 @@ supabase migration list --linked
 supabase db lint --linked --level warning
 ```
 
-Before the non-dry command, inspect that only `20260825100000`, `20260825101500`, `20260825103000`, and `20260825104500` are pending. Expected after application: local/remote migration parity and no newly introduced security or performance advisor finding. Stop and relock Staging if any Production identifier resolves or any migration outside this plan is unexpectedly pending.
+Before the non-dry command, inspect that only `20260825100000`, `20260825101500`, `20260825102500`, `20260825103000`, and `20260825104500` are pending. Expected after application: local/remote migration parity and no newly introduced security or performance advisor finding. Stop and relock Staging if any Production identifier resolves or any migration outside this plan is unexpectedly pending.
 
 - [ ] **Step 3: Push the reviewed candidate and invoke the protected Staging release gate**
 
