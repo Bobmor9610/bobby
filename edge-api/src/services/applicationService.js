@@ -329,6 +329,7 @@ function createRouteHandlerDependencies() {
     createProjectWorkspace,
     getProjectWorkspace,
     getProjectConfiguration,
+    saveProjectConfigurationCatalog,
     saveProjectConfigurationDraft,
     validateProjectConfigurationDraft,
     proposeProjectConfigurationDraft,
@@ -616,6 +617,7 @@ const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProj
 
 const {
   getConfiguration: getProjectConfiguration,
+  saveCatalog: saveProjectConfigurationCatalog,
   saveDraft: saveProjectConfigurationDraft,
   validateDraft: validateProjectConfigurationDraft,
   proposeDraft: proposeProjectConfigurationDraft,

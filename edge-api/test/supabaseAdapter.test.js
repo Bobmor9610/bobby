@@ -186,7 +186,7 @@ describe("Supabase adapter", () => {
       requests.push({ url, payload });
       const resource = url.pathname.split("/").at(-1);
       let body = [];
-      if (resource === "projects") body = [{ id: 5, source_revision: 8 }];
+      if (resource === "projects") body = [{ id: 5, source_revision: 8, configuration_catalog_version: 3 }];
       if (resource === "project_configuration_versions") body = [{ id: 17, project_id: 5, version_number: 3, status: "draft", version: 3 }];
       if (resource === "project_equipment_types") body = [{ id: 7, project_id: 5, code: "cassette" }];
       if (resource === "project_configuration_areas") body = [{ id: 12, project_id: 5, configuration_version_id: 17 }];
@@ -199,10 +199,13 @@ describe("Supabase adapter", () => {
 
     const configuration = await adapter.projectConfiguration.getConfiguration({ projectId: 5, configurationVersionId: 17 });
     const validationContext = await adapter.projectConfiguration.getValidationContext({ projectId: 5 });
-    const payloads = [["saveDraft", { p_project_id: 5 }], ["proposeDraft", { p_project_id: 5 }], ["publishVersion", { p_project_id: 5 }], ["saveChangeRequest", { p_project_id: 5 }], ["proposeChangeRequest", { p_project_id: 5 }], ["decideChangeRequest", { p_project_id: 5 }], ["applyChangeRequest", { p_project_id: 5 }]];
+    const payloads = [["saveCatalog", { p_project_id: 5, p_expected_catalog_version: 3 }], ["saveDraft", { p_project_id: 5 }], ["proposeDraft", { p_project_id: 5 }], ["publishVersion", { p_project_id: 5 }], ["saveChangeRequest", { p_project_id: 5 }], ["proposeChangeRequest", { p_project_id: 5 }], ["decideChangeRequest", { p_project_id: 5 }], ["applyChangeRequest", { p_project_id: 5 }]];
     for (const [method, payload] of payloads) await adapter.projectConfiguration[method](payload);
 
     assert.equal(configuration.siteTargets[0].baseline_unit_count, 8);
+    assert.equal(configuration.project.configuration_catalog_version, 3);
+    assert.match(requests.find(({ url }) => url.pathname.endsWith("/projects")).url.searchParams.get("select"), /configuration_catalog_version/);
+    assert.equal(requests.find(({ url }) => url.pathname.endsWith("/project_equipment_types")).url.searchParams.get("status"), null);
     assert.equal(validationContext.project.source_revision, 8);
     assert.equal(validationContext.sites.length, 0);
     const validationSiteRead = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("limit") === "1000");
@@ -215,6 +218,7 @@ describe("Supabase adapter", () => {
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");
     assert.deepEqual(requests.filter(({ url }) => url.pathname.includes("/rpc/")).map(({ url, payload }) => [url.pathname, payload]), [
+      ["/rest/v1/rpc/save_project_configuration_catalog", { p_project_id: 5, p_expected_catalog_version: 3 }],
       ["/rest/v1/rpc/save_project_configuration_draft", { p_project_id: 5 }], ["/rest/v1/rpc/propose_project_configuration", { p_project_id: 5 }],
       ["/rest/v1/rpc/publish_project_configuration", { p_project_id: 5 }], ["/rest/v1/rpc/save_project_change_request_draft", { p_project_id: 5 }],
       ["/rest/v1/rpc/propose_project_change_request", { p_project_id: 5 }], ["/rest/v1/rpc/decide_project_change_request", { p_project_id: 5 }],

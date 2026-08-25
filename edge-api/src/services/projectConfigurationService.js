@@ -1,5 +1,6 @@
 import {
   ProjectConfigurationContractError,
+  parseConfigurationCatalog,
   parseConfigurationCommand,
   parseConfigurationDraft,
   validateConfigurationDraftReadiness,
@@ -13,8 +14,12 @@ const DOMAIN_STATUS = Object.freeze({
   PROJECT_CONFIGURATION_ACCESS_DENIED: 403,
   PROJECT_NOT_FOUND: 404,
   PROJECT_CONFIGURATION_NOT_FOUND: 404,
+  PROJECT_CONFIGURATION_CATALOG_ITEM_NOT_FOUND: 404,
   PROJECT_CHANGE_REQUEST_NOT_FOUND: 404,
   PROJECT_CONFIGURATION_VERSION_CONFLICT: 409,
+  PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT: 409,
+  PROJECT_CONFIGURATION_CATALOG_INCOMPLETE: 409,
+  PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED: 409,
   PROJECT_SOURCE_REVISION_CONFLICT: 409,
   PROJECT_CHANGE_REQUEST_VERSION_CONFLICT: 409,
   PROJECT_CONFIGURATION_NOT_DRAFT: 409,
@@ -29,6 +34,7 @@ const DOMAIN_STATUS = Object.freeze({
   PROJECT_CHANGE_REQUEST_CONFIGURATION_INVALID: 422,
   PROJECT_CHANGE_REQUEST_NOT_READY: 422,
   PROJECT_CONFIGURATION_PAYLOAD_INVALID: 400,
+  PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID: 400,
   PROJECT_CHANGE_REQUEST_INVALID: 400,
   PROJECT_CHANGE_REQUEST_DECISION_INVALID: 400,
   PROJECT_IDEMPOTENCY_KEY_REQUIRED: 400,
@@ -60,7 +66,7 @@ export function createProjectConfigurationService(deps = {}) {
   async function saveDraft(request, projectId, env) {
     const access = await authorize(request, projectId, env, CONFIGURATION_ROLES);
     if (access.response) return access.response;
-    const oversized = rejectOversizedDraft(request, env);
+    const oversized = rejectOversizedPayload(request, env, "draft");
     if (oversized) return oversized;
     try {
       const body = await readJson(request);
@@ -86,10 +92,30 @@ export function createProjectConfigurationService(deps = {}) {
     }
   }
 
+  async function saveCatalog(request, projectId, env) {
+    const access = await authorize(request, projectId, env, ADMIN_ROLES);
+    if (access.response) return access.response;
+    const oversized = rejectOversizedPayload(request, env, "catalog");
+    if (oversized) return oversized;
+    try {
+      const catalog = parseConfigurationCatalog(await readJson(request));
+      const result = await store(env).saveCatalog({
+        p_project_id: access.projectId,
+        p_expected_catalog_version: catalog.expectedCatalogVersion,
+        p_areas: catalog.areas.map(toCatalogArea),
+        p_equipment_types: catalog.equipmentTypes.map(toCatalogEquipmentType),
+        ...commandContext(access.actor, request),
+      });
+      return json(result, 200, request, env);
+    } catch (error) {
+      return errorResponse(error, request, env);
+    }
+  }
+
   async function validateDraft(request, projectId, env) {
     const access = await authorize(request, projectId, env, CONFIGURATION_ROLES);
     if (access.response) return access.response;
-    const oversized = rejectOversizedDraft(request, env);
+    const oversized = rejectOversizedPayload(request, env, "draft");
     if (oversized) return oversized;
     try {
       const draft = parseConfigurationDraft(await readJson(request));
@@ -265,10 +291,10 @@ export function createProjectConfigurationService(deps = {}) {
     }
   }
 
-  function rejectOversizedDraft(request, env) {
+  function rejectOversizedPayload(request, env, resource) {
     const declared = Number(request.headers.get("content-length"));
     return Number.isFinite(declared) && declared > MAX_DRAFT_BYTES
-      ? json({ message: "Project configuration draft exceeds the 5 MiB limit" }, 413, request, env)
+      ? json({ message: `Project configuration ${resource} exceeds the 5 MiB limit` }, 413, request, env)
       : null;
   }
 
@@ -290,7 +316,7 @@ export function createProjectConfigurationService(deps = {}) {
     return json({ message: "Unable to process project configuration", code: "PROJECT_CONFIGURATION_ERROR" }, 500, request, env);
   }
 
-  return { applyChangeRequest, compareVersions, decideChangeRequest, getConfiguration, listChangeRequests, listVersions, proposeChangeRequest, proposeDraft, publishVersion, saveChangeRequest, saveDraft, validateDraft };
+  return { applyChangeRequest, compareVersions, decideChangeRequest, getConfiguration, listChangeRequests, listVersions, proposeChangeRequest, proposeDraft, publishVersion, saveCatalog, saveChangeRequest, saveDraft, validateDraft };
 }
 
 function commandContext(actor, request) {
@@ -312,6 +338,14 @@ function toAreaSnapshot(item) {
   return { projectAreaId: item.projectAreaId, code: item.code, name: item.name, status: item.status, startDate: item.startDate || null, targetCompletionDate: item.targetDate || null, teamCount: item.teamCount, dailyCapacity: item.dailyCapacity, parallelGroupCode: item.parallelGroupCode, sortOrder: item.sortOrder, changeStatus: item.changeStatus || "unchanged" };
 }
 
+function toCatalogArea(item) {
+  return { projectAreaId: item.projectAreaId, code: item.code, name: item.name, status: item.status, startDate: item.startDate || null, targetCompletionDate: item.targetDate || null, teamCount: item.teamCount, parallelGroupCode: item.parallelGroupCode, sortOrder: item.sortOrder };
+}
+
+function toCatalogEquipmentType(item) {
+  return { equipmentTypeId: item.equipmentTypeId, code: item.code, nameAr: item.nameAr, nameEn: item.nameEn, unitName: item.unitName, status: item.status, sortOrder: item.sortOrder };
+}
+
 function toTargetSnapshot(item) {
   return { projectAreaId: item.projectAreaId, equipmentTypeId: item.equipmentTypeId, targetUnitCount: item.targetUnits, targetSchoolCount: item.targetSchools, unitsPerTeamDay: item.unitsPerTeamDay, riskBufferPercent: item.riskBufferPercent, scheduleConstraints: item.scheduleConstraints || {} };
 }
@@ -321,7 +355,8 @@ function toSiteTargetSnapshot(item) {
 }
 
 function mapConfiguration(result) {
-  return { project: result.project, equipmentTypes: (result.equipmentTypes || []).map(mapEquipment), configuration: result.configuration ? mapVersion(result.configuration) : null, areas: (result.areas || []).map(mapArea), targets: (result.targets || []).map(mapTarget), siteTargets: (result.siteTargets || []).map(mapSiteTarget) };
+  const { configuration_catalog_version: catalogVersion = 1, ...project } = result.project || {};
+  return { project: { ...project, catalogVersion: Number(catalogVersion) }, equipmentTypes: (result.equipmentTypes || []).map(mapEquipment), configuration: result.configuration ? mapVersion(result.configuration) : null, areas: (result.areas || []).map(mapArea), targets: (result.targets || []).map(mapTarget), siteTargets: (result.siteTargets || []).map(mapSiteTarget) };
 }
 
 function mapSnapshot(snapshot) {

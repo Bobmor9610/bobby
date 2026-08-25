@@ -19,6 +19,15 @@ function draftBody(overrides = {}) {
   };
 }
 
+function catalogBody(overrides = {}) {
+  return {
+    expectedCatalogVersion: 1,
+    areas: [{ projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetDate: "2026-11-30", teamCount: 4, parallelGroupCode: "A", sortOrder: 10 }],
+    equipmentTypes: [{ equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 }],
+    ...overrides,
+  };
+}
+
 function request(body = null, { method = "POST", headers = {}, path = "/api/projects/5/configuration/draft" } = {}) {
   return new Request(`https://api.example.test${path}`, { method, headers: { ...(body === null ? {} : { "content-type": "application/json" }), "x-request-id": "req-configuration-5", "idempotency-key": "opaque-key-5", ...headers }, body: body === null ? undefined : JSON.stringify(body) });
 }
@@ -26,7 +35,7 @@ function request(body = null, { method = "POST", headers = {}, path = "/api/proj
 function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
   const calls = [];
   const store = {
-    getConfiguration: async (input) => (calls.push(["getConfiguration", input]), { project: { id: 5 }, configuration: null, equipmentTypes: [] }),
+    getConfiguration: async (input) => (calls.push(["getConfiguration", input]), { project: { id: 5, configuration_catalog_version: 3 }, configuration: null, equipmentTypes: [] }),
     getValidationContext: async (input) => (calls.push(["getValidationContext", input]), {
       project: { id: 5, source_revision: 8 },
       areas: [{ id: 12, status: "active" }],
@@ -34,6 +43,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }],
     }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
+    saveCatalog: async (input) => (calls.push(["saveCatalog", input]), { projectId: 5, catalogVersion: 2, areas: [], equipmentTypes: [] }),
     proposeDraft: async (input) => (calls.push(["proposeDraft", input]), { configurationVersionId: 17, status: "proposed", version: 4 }),
     publishVersion: async (input) => (calls.push(["publishVersion", input]), { configurationVersionId: 17, status: "published", version: 5 }),
     listVersions: async (input) => (calls.push(["listVersions", input]), { results: [], total: 0 }),
@@ -59,6 +69,52 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
 }
 
 describe("project configuration service", () => {
+  it("includes the optimistic catalog version in configuration reads", async () => {
+    const { service } = createHarness();
+    const response = await service.getConfiguration(request(null, { method: "GET", path: "/api/projects/5/configuration" }), "5", {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.project.catalogVersion, 3);
+    assert.equal(response.data.project.configuration_catalog_version, undefined);
+  });
+
+  it("allows only admin to save a bounded catalog through the exact RPC contract", async () => {
+    const operations = createHarness();
+    assert.equal((await operations.service.saveCatalog(request(catalogBody(), { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {})).status, 403);
+    assert.equal(operations.calls.some(([type]) => type === "saveCatalog"), false);
+
+    const admin = createHarness({ actor: { sub: "1", role: "admin", name: "Admin" } });
+    const response = await admin.service.saveCatalog(request(catalogBody(), { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(admin.calls[0], ["roles", ["admin"]]);
+    assert.deepEqual(admin.calls.find(([type]) => type === "saveCatalog")[1], {
+      p_project_id: 5,
+      p_expected_catalog_version: 1,
+      p_areas: [{ projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetCompletionDate: "2026-11-30", teamCount: 4, parallelGroupCode: "A", sortOrder: 10 }],
+      p_equipment_types: [{ equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 }],
+      p_actor_user_id: "1",
+      p_actor_role: "admin",
+      p_actor: { name: "Admin", email: "", ipAddress: "", userAgent: "" },
+      p_idempotency_key: "opaque-key-5",
+      requestId: "req-configuration-5",
+    });
+  });
+
+  it("rejects an oversized catalog before JSON parsing and maps catalog domain errors", async () => {
+    const oversized = createHarness({ actor: { sub: "1", role: "admin" } });
+    const response = await oversized.service.saveCatalog(request({}, { method: "PUT", path: "/api/projects/5/configuration/catalog", headers: { "content-length": String(5 * 1024 * 1024 + 1) } }), "5", {});
+    assert.equal(response.status, 413);
+    assert.equal(oversized.getJsonReads(), 0);
+
+    for (const [code, status] of [["PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID", 400], ["PROJECT_CONFIGURATION_CATALOG_ITEM_NOT_FOUND", 404], ["PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT", 409], ["PROJECT_CONFIGURATION_CATALOG_INCOMPLETE", 409], ["PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED", 409]]) {
+      const error = Object.assign(new Error(`private database text ${code}`), { code });
+      const { service } = createHarness({ actor: { sub: "1", role: "admin" }, overrides: { saveCatalog: async () => { throw error; } } });
+      const mapped = await service.saveCatalog(request(catalogBody(), { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {});
+      assert.equal(mapped.status, status, code);
+      assert.equal(mapped.data.code, code);
+      assert.equal(JSON.stringify(mapped.data).includes("private database text"), false);
+    }
+  });
+
   it("rejects explicitly invalid configuration version query values instead of falling back to latest", async () => {
     for (const value of ["", "abc", "0", "00", "01", "001", "-1", "+1", " 1", "1.5", "1e2", "9007199254740992"]) {
       const { calls, service } = createHarness();

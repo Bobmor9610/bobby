@@ -1,10 +1,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  parseConfigurationCatalog,
   parseConfigurationCommand,
   parseConfigurationDraft,
   validateConfigurationDraftReadiness,
 } from "../src/services/projectConfigurationContract.js";
+
+function validCatalog(overrides = {}) {
+  return {
+    expectedCatalogVersion: 1,
+    areas: [
+      { projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetDate: "2026-11-30", teamCount: 4, parallelGroupCode: "A", sortOrder: 10 },
+      { code: "south", name: "South", status: "canceled", startDate: null, targetDate: null, teamCount: 0, parallelGroupCode: "", sortOrder: 20 },
+    ],
+    equipmentTypes: [
+      { equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 },
+      { code: "split", nameAr: "سبليت", nameEn: "Split", unitName: "unit", status: "inactive", sortOrder: 40 },
+    ],
+    ...overrides,
+  };
+}
 
 function validDraft(overrides = {}) {
   return {
@@ -52,6 +68,44 @@ function validationContext() {
 }
 
 describe("project configuration contract", () => {
+  it("parses a complete catalog with stable existing IDs and null IDs for new items", () => {
+    const parsed = parseConfigurationCatalog(validCatalog({
+      areas: [validCatalog().areas[0], { ...validCatalog().areas[1], projectAreaId: null }],
+      equipmentTypes: [validCatalog().equipmentTypes[0], { ...validCatalog().equipmentTypes[1], equipmentTypeId: null }],
+    }));
+
+    assert.equal(parsed.expectedCatalogVersion, 1);
+    assert.equal(parsed.areas[0].projectAreaId, 12);
+    assert.equal(parsed.areas[1].projectAreaId, null);
+    assert.equal(parsed.equipmentTypes[0].equipmentTypeId, 7);
+    assert.equal(parsed.equipmentTypes[1].equipmentTypeId, null);
+  });
+
+  it("strictly validates catalog version, text, status, date, number, and collection caps", () => {
+    for (const value of [undefined, null, "", "1", true, false, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const body = validCatalog();
+      if (value === undefined) delete body.expectedCatalogVersion;
+      else body.expectedCatalogVersion = value;
+      assert.throws(() => parseConfigurationCatalog(body), /expectedCatalogVersion.*integer/i, String(value));
+    }
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ areas: Array.from({ length: 201 }, () => validCatalog().areas[0]) })), /areas.*200/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ equipmentTypes: Array.from({ length: 201 }, () => validCatalog().equipmentTypes[0]) })), /equipmentTypes.*200/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ areas: [{ ...validCatalog().areas[0], code: "x".repeat(81) }] })), /code.*80/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ areas: [{ ...validCatalog().areas[0], status: "inactive" }] })), /status/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ areas: [{ ...validCatalog().areas[0], startDate: "2026-02-30" }] })), /date/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ equipmentTypes: [{ ...validCatalog().equipmentTypes[0], sortOrder: -1 }] })), /sortOrder.*integer/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({ equipmentTypes: [{ ...validCatalog().equipmentTypes[0], metadata: { meaning: "changed" } }] })), /metadata.*not mutable/i);
+  });
+
+  it("rejects duplicate catalog identities before persistence", () => {
+    assert.throws(() => parseConfigurationCatalog(validCatalog({
+      areas: [validCatalog().areas[0], { ...validCatalog().areas[1], projectAreaId: 12 }],
+    })), /duplicate area id/i);
+    assert.throws(() => parseConfigurationCatalog(validCatalog({
+      equipmentTypes: [validCatalog().equipmentTypes[0], { ...validCatalog().equipmentTypes[1], code: "CASSETTE" }],
+    })), /duplicate equipment type code/i);
+  });
+
   it("returns the stable bounded draft shape and accepts explicit zero quantities", () => {
     const parsed = parseConfigurationDraft(validDraft({
       reason: "  Add northern schools  ",

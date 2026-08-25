@@ -23,6 +23,7 @@ const routeDefinitions = [
   { id: "projectsList", method: "GET", path: "/api/projects" },
   { id: "projectCreate", method: "POST", path: "/api/projects" },
   { id: "projectConfigurationGet", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration$/ },
+  { id: "projectConfigurationCatalogSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/catalog$/ },
   { id: "projectConfigurationDraftSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/draft$/ },
   { id: "projectConfigurationValidate", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/validate$/ },
   { id: "projectConfigurationPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/propose$/ },

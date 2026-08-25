@@ -18,6 +18,7 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/projects", "projectsList", {}],
     ["POST", "/api/projects", "projectCreate", {}],
     ["GET", "/api/projects/5/configuration", "projectConfigurationGet", { id: "5" }],
+    ["PUT", "/api/projects/5/configuration/catalog", "projectConfigurationCatalogSave", { id: "5" }],
     ["PUT", "/api/projects/5/configuration/draft", "projectConfigurationDraftSave", { id: "5" }],
     ["POST", "/api/projects/5/configuration/validate", "projectConfigurationValidate", { id: "5" }],
     ["POST", "/api/projects/5/configuration/propose", "projectConfigurationPropose", { id: "5" }],

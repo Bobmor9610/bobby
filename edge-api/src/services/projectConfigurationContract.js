@@ -11,6 +11,21 @@ export class ProjectConfigurationContractError extends Error {
   }
 }
 
+export function parseConfigurationCatalog(body) {
+  assertObject(body, "configuration catalog");
+  const expectedCatalogVersion = strictInteger(body.expectedCatalogVersion, "expectedCatalogVersion", 1);
+  const areas = catalogCollection(body.areas, "areas", 200).map(parseCatalogArea);
+  const equipmentTypes = catalogCollection(body.equipmentTypes, "equipmentTypes", 200).map(parseCatalogEquipmentType);
+
+  unique(areas.filter((item) => item.projectAreaId !== null), (item) => item.projectAreaId, "duplicate area id");
+  unique(areas, (item) => item.code.toLowerCase(), "duplicate area code");
+  unique(areas, (item) => item.name.toLowerCase(), "duplicate area name");
+  unique(equipmentTypes.filter((item) => item.equipmentTypeId !== null), (item) => item.equipmentTypeId, "duplicate equipment type id");
+  unique(equipmentTypes, (item) => item.code.toLowerCase(), "duplicate equipment type code");
+
+  return { expectedCatalogVersion, areas, equipmentTypes };
+}
+
 export function parseConfigurationDraft(body) {
   assertObject(body, "configuration draft");
   const expectedVersion = strictInteger(body.expectedVersion, "expectedVersion", 0);
@@ -239,6 +254,42 @@ function parseEquipmentType(row, index) {
   };
 }
 
+function parseCatalogArea(row, index) {
+  assertObject(row, `areas[${index}]`);
+  const startDate = strictDate(row.startDate, `areas[${index}].startDate`, true);
+  const targetDate = strictDate(row.targetDate ?? row.targetCompletionDate, `areas[${index}].targetDate`, true);
+  if (startDate && targetDate && targetDate < startDate) invalid(`areas[${index}] targetDate precedes startDate`);
+  const status = strictRequiredText(row.status, 20, `areas[${index}].status`).toLowerCase();
+  if (!["draft", "planned", "active", "on_hold", "completed", "canceled"].includes(status)) invalid(`areas[${index}].status is invalid`);
+  return {
+    projectAreaId: optionalStrictId(row.projectAreaId, `areas[${index}].projectAreaId`),
+    code: strictRequiredText(row.code, 80, `areas[${index}].code`),
+    name: strictRequiredText(row.name, 160, `areas[${index}].name`),
+    status,
+    startDate,
+    targetDate,
+    teamCount: strictInteger(row.teamCount, `areas[${index}].teamCount`, 0),
+    parallelGroupCode: strictText(row.parallelGroupCode, 40, `areas[${index}].parallelGroupCode`),
+    sortOrder: strictInteger(row.sortOrder, `areas[${index}].sortOrder`, 0),
+  };
+}
+
+function parseCatalogEquipmentType(row, index) {
+  assertObject(row, `equipmentTypes[${index}]`);
+  if (row.metadata !== undefined || row.metadataJson !== undefined) invalid(`equipmentTypes[${index}].metadata is not mutable through this command`);
+  const status = strictRequiredText(row.status, 20, `equipmentTypes[${index}].status`).toLowerCase();
+  if (!TYPE_STATUSES.has(status)) invalid(`equipmentTypes[${index}].status is invalid`);
+  return {
+    equipmentTypeId: optionalStrictId(row.equipmentTypeId, `equipmentTypes[${index}].equipmentTypeId`),
+    code: strictRequiredText(row.code, 80, `equipmentTypes[${index}].code`),
+    nameAr: strictRequiredText(row.nameAr, 160, `equipmentTypes[${index}].nameAr`),
+    nameEn: strictRequiredText(row.nameEn, 160, `equipmentTypes[${index}].nameEn`),
+    unitName: strictRequiredText(row.unitName, 40, `equipmentTypes[${index}].unitName`),
+    status,
+    sortOrder: strictInteger(row.sortOrder, `equipmentTypes[${index}].sortOrder`, 0),
+  };
+}
+
 function parseTarget(row, index) {
   assertObject(row, `targets[${index}]`);
   const scheduleConstraints = row.scheduleConstraints ?? {};
@@ -275,6 +326,12 @@ function collection(value, name, cap) {
   return value;
 }
 
+function catalogCollection(value, name, cap) {
+  if (!Array.isArray(value)) invalid(`${name} must be an array`);
+  if (value.length > cap) invalid(`${name} cannot exceed ${cap} items`);
+  return value;
+}
+
 function unique(rows, keyOf, message) {
   const seen = new Set();
   for (const row of rows) {
@@ -305,6 +362,11 @@ function strictInteger(value, name, min, max = MAX_INT) {
   return value;
 }
 
+function optionalStrictId(value, name) {
+  if (value === undefined || value === null) return null;
+  return strictInteger(value, name, 1, Number.MAX_SAFE_INTEGER);
+}
+
 function integer(value, name, min, max = MAX_INT) {
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) invalid(`${name} must be an integer between ${min} and ${max}`);
@@ -324,9 +386,35 @@ function date(value, name, nullable) {
   return normalized;
 }
 
+function strictDate(value, name, nullable) {
+  if (value === undefined || value === null || value === "") {
+    if (nullable) return "";
+    invalid(`${name} must be an ISO date`);
+  }
+  if (typeof value !== "string" || value !== value.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(value)) invalid(`${name} must be an ISO date`);
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) invalid(`${name} must be an ISO date`);
+  return value;
+}
+
 function requiredText(value, cap, name) {
   const normalized = text(value, cap);
   if (!normalized) invalid(`${name} is required`);
+  return normalized;
+}
+
+function strictRequiredText(value, cap, name) {
+  const normalized = strictText(value, cap, name);
+  if (!normalized) invalid(`${name} is required`);
+  return normalized;
+}
+
+function strictText(value, cap, name) {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") invalid(`${name} must be text`);
+  const normalized = value.trim();
+  if (normalized.length > cap) invalid(`${name} cannot exceed ${cap} characters`);
   return normalized;
 }
 

@@ -1834,7 +1834,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       getConfiguration: async ({ projectId, configurationVersionId = null } = {}) => {
         const normalizedProjectId = Number(projectId);
         const project = await first("projects", {
-          select: "id,project_code,name,status,source_revision,installation_start_date,target_completion_date,updated_at",
+          select: "id,project_code,name,status,source_revision,configuration_catalog_version,installation_start_date,target_completion_date,updated_at",
           id: `eq.${normalizedProjectId}`,
         });
         if (!project) return { project: null, configuration: null, equipmentTypes: [], areas: [], targets: [], siteTargets: [] };
@@ -1899,6 +1899,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
       },
       saveDraft: (payload) => projectConfigurationRpc("save_project_configuration_draft", payload),
+      saveCatalog: (payload) => projectConfigurationRpc("save_project_configuration_catalog", payload),
       proposeDraft: (payload) => projectConfigurationRpc("propose_project_configuration", payload),
       publishVersion: (payload) => projectConfigurationRpc("publish_project_configuration", payload),
       saveChangeRequest: (payload) => projectConfigurationRpc("save_project_change_request_draft", payload),
