@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test from "node:test";
 
-const migrationUrl = new URL("../../supabase/migrations/20260825103000_project_configuration_catalog_command.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20260825102500_project_configuration_catalog_command.sql", import.meta.url);
 
 test("catalog migration exposes one guarded service-role RPC", async () => {
   const sql = await readFile(migrationUrl, "utf8");
@@ -17,6 +17,10 @@ test("catalog migration exposes one guarded service-role RPC", async () => {
   assert.match(sql, /PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT/);
   assert.match(sql, /PROJECT_CONFIGURATION_CATALOG_INCOMPLETE/);
   assert.match(sql, /PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED/);
+  assert.match(sql, /PROJECT_IDEMPOTENCY_KEY_REUSED/);
+  assert.match(sql, /command_fingerprint text/i);
+  assert.match(sql, /p_command_fingerprint text/i);
+  assert.match(sql, /metadata_json[\s\S]+requestId/i);
   assert.match(sql, /insert into public\.audit_logs/i);
   assert.match(sql, /project_command_receipts/i);
   assert.match(sql, /revoke all on function public\.save_project_configuration_catalog[\s\S]+from public, anon, authenticated/i);
@@ -61,7 +65,7 @@ function expectDomainError(callSql, expectedMessage) {
   return `do $$ declare rejected boolean := false; begin begin perform ${callSql}; exception when others then if sqlerrm <> '${expectedMessage}' then raise; end if; rejected := true; end; if not rejected then raise exception 'EXPECTED_${expectedMessage}'; end if; end; $$;`;
 }
 
-function catalogCall({ version = 1, actorId = 1, role = "admin", key = "catalog-save", areas, equipmentTypes } = {}) {
+function catalogCall({ version = 1, actorId = 1, role = "admin", key = "catalog-save", fingerprint = "a".repeat(64), requestId = "req-catalog-10", areas, equipmentTypes } = {}) {
   const defaultAreas = `jsonb_build_array(
     jsonb_build_object('projectAreaId', 20, 'code', 'A-20', 'name', 'Area 20 updated', 'status', 'active', 'teamCount', 3, 'dailyCapacity', 12, 'parallelGroupCode', 'G1', 'sortOrder', 10),
     jsonb_build_object('code', 'A-NEW', 'name', 'Canceled placeholder', 'status', 'canceled', 'teamCount', 0, 'dailyCapacity', 0, 'sortOrder', 20)
@@ -71,7 +75,7 @@ function catalogCall({ version = 1, actorId = 1, role = "admin", key = "catalog-
     jsonb_build_object('equipmentTypeId', (select id from public.project_equipment_types where project_id = 10 and code = 'split'), 'code', 'split', 'nameAr', 'مكيف سبليت', 'nameEn', 'Split AC', 'unitName', 'unit', 'status', 'active', 'sortOrder', 20),
     jsonb_build_object('code', 'package', 'nameAr', 'باكج', 'nameEn', 'Package', 'unitName', 'unit', 'status', 'inactive', 'sortOrder', 30)
   )`;
-  return `public.save_project_configuration_catalog(10, ${version}, ${areas || defaultAreas}, ${equipmentTypes || defaultTypes}, ${actorId}, '${role}', '{}'::jsonb, '${key}')`;
+  return `public.save_project_configuration_catalog(10, ${version}, ${areas || defaultAreas}, ${equipmentTypes || defaultTypes}, ${actorId}, '${role}', jsonb_build_object('requestId','${requestId}'), '${key}', '${fingerprint}')`;
 }
 
 test("catalog command is atomic, admin-only, idempotent, scoped, and non-destructive", async (t) => {
@@ -108,7 +112,7 @@ test("catalog command is atomic, admin-only, idempotent, scoped, and non-destruc
       insert into public.project_sites (id,project_id,project_area_id,site_code,name,status,last_seen_import_id,source_revision,source_presence_status) values (30,10,20,'S-30','School 30','active','00000000-0000-0000-0000-000000000001',4,'present');
       insert into public.project_site_equipment_targets (project_id,project_site_id,equipment_type_code,planned_unit_count,source_import_id) values (10,30,'window',5,'00000000-0000-0000-0000-000000000001'),(10,30,'split',3,'00000000-0000-0000-0000-000000000001');
     `);
-    for (const migration of ["20260825100000_project_configuration_domain.sql", "20260825101500_project_configuration_commands.sql", "20260825103000_project_configuration_catalog_command.sql"]) {
+    for (const migration of ["20260825100000_project_configuration_domain.sql", "20260825101500_project_configuration_commands.sql", "20260825102500_project_configuration_catalog_command.sql"]) {
       await execute(await readFile(new URL(`../../supabase/migrations/${migration}`, import.meta.url), "utf8"));
     }
 
@@ -123,6 +127,18 @@ test("catalog command is atomic, admin-only, idempotent, scoped, and non-destruc
     assert.ok(saved.areas.every((row) => Number(row.projectAreaId) > 0));
     assert.ok(saved.equipmentTypes.every((row) => Number(row.equipmentTypeId) > 0));
     assert.deepEqual(await readJson(catalogCall({ version: 1 })), saved);
+    const differentAreas = `jsonb_build_array(
+      jsonb_build_object('projectAreaId', 20, 'code', 'A-20', 'name', 'Different replay payload', 'status', 'active', 'teamCount', 3, 'dailyCapacity', 12, 'parallelGroupCode', 'G1', 'sortOrder', 10),
+      jsonb_build_object('code', 'A-NEW', 'name', 'Canceled placeholder', 'status', 'canceled', 'teamCount', 0, 'dailyCapacity', 0, 'sortOrder', 20)
+    )`;
+    await executeAsService(expectDomainError(catalogCall({ version: 1, fingerprint: "b".repeat(64), areas: differentAreas }), "PROJECT_IDEMPOTENCY_KEY_REUSED"));
+    const replayState = (await execute(`select configuration_catalog_version || ':' ||
+      (select count(*) from public.audit_logs where target_type='project_configuration_catalog' and target_id='10') || ':' ||
+      (select count(*) from public.project_command_receipts where command_type='save_project_configuration_catalog') || ':' ||
+      (select command_fingerprint from public.project_command_receipts where command_type='save_project_configuration_catalog') || ':' ||
+      (select metadata_json->>'requestId' from public.audit_logs where target_type='project_configuration_catalog' and target_id='10')
+      from public.projects where id=10;`)).stdout.trim();
+    assert.equal(replayState, `2:1:1:${"a".repeat(64)}:req-catalog-10`);
 
     await t.test("referenced equipment labels and units cannot drift", async () => {
       const allAreas = `(select jsonb_agg(jsonb_build_object('projectAreaId',id,'code',code,'name',name,'status',status,'startDate',planned_start_date,'targetCompletionDate',target_completion_date,'teamCount',allocated_team_count,'parallelGroupCode',parallel_group_code,'sortOrder',sort_order) order by id) from public.project_areas where project_id=10)`;

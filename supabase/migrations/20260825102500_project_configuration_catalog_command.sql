@@ -6,6 +6,11 @@ alter table public.projects
   add constraint projects_configuration_catalog_version_positive
     check (configuration_catalog_version > 0);
 
+alter table public.project_command_receipts
+  add column command_fingerprint text,
+  add constraint project_command_receipts_fingerprint_valid
+    check (command_fingerprint is null or command_fingerprint ~ '^[0-9a-f]{64}$');
+
 create or replace function public.save_project_configuration_catalog(
   p_project_id bigint,
   p_expected_catalog_version integer,
@@ -14,7 +19,8 @@ create or replace function public.save_project_configuration_catalog(
   p_actor_user_id bigint,
   p_actor_role text,
   p_actor jsonb,
-  p_idempotency_key text
+  p_idempotency_key text,
+  p_command_fingerprint text
 )
 returns jsonb
 language plpgsql
@@ -30,7 +36,9 @@ declare
   v_after jsonb;
   v_result jsonb;
   v_replayed jsonb;
+  v_receipt_fingerprint text;
   v_key text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
+  v_fingerprint text := lower(btrim(coalesce(p_command_fingerprint, '')));
 begin
   if coalesce(p_project_id, 0) <= 0
      or coalesce(p_actor_user_id, 0) <= 0
@@ -54,7 +62,8 @@ begin
   if jsonb_typeof(coalesce(p_areas, 'null'::jsonb)) <> 'array'
      or jsonb_typeof(coalesce(p_equipment_types, 'null'::jsonb)) <> 'array'
      or jsonb_array_length(p_areas) > 200
-     or jsonb_array_length(p_equipment_types) > 200 then
+     or jsonb_array_length(p_equipment_types) > 200
+     or v_fingerprint !~ '^[0-9a-f]{64}$' then
     raise exception using errcode = '22023', message = 'PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID';
   end if;
 
@@ -67,13 +76,18 @@ begin
   end if;
 
   if v_key is not null then
-    select result into v_replayed
+    select command_fingerprint, result into v_receipt_fingerprint, v_replayed
     from public.project_command_receipts
     where project_id = p_project_id
       and actor_user_id = p_actor_user_id
       and command_type = p_command_type
       and idempotency_key = v_key;
-    if found then return v_replayed; end if;
+    if found then
+      if v_receipt_fingerprint is distinct from v_fingerprint then
+        raise exception using errcode = 'P0001', message = 'PROJECT_IDEMPOTENCY_KEY_REUSED';
+      end if;
+      return v_replayed;
+    end if;
   end if;
 
   if p_expected_catalog_version is null
@@ -304,14 +318,22 @@ begin
     coalesce(p_actor->>'name',''), coalesce(p_actor->>'email',''), 'admin',
     'project_configuration_catalog', p_project_id::text, v_project.name,
     'project_configuration_catalog_saved', v_before, v_after,
-    jsonb_build_object('projectId', p_project_id, 'idempotencyKey', v_key),
+    jsonb_build_object(
+      'projectId', p_project_id,
+      'idempotencyKey', v_key,
+      'requestId', left(coalesce(p_actor->>'requestId',''), 100)
+    ),
     coalesce(p_actor->>'ipAddress',''), coalesce(p_actor->>'userAgent','')
   );
 
   if v_key is not null then
     insert into public.project_command_receipts (
-      project_id, actor_user_id, command_type, idempotency_key, result
-    ) values (p_project_id, p_actor_user_id, p_command_type, v_key, v_result);
+      project_id, actor_user_id, command_type, idempotency_key,
+      command_fingerprint, result
+    ) values (
+      p_project_id, p_actor_user_id, p_command_type, v_key,
+      v_fingerprint, v_result
+    );
   end if;
 
   return v_result;
@@ -319,13 +341,13 @@ end;
 $$;
 
 revoke all on function public.save_project_configuration_catalog(
-  bigint, integer, jsonb, jsonb, bigint, text, jsonb, text
+  bigint, integer, jsonb, jsonb, bigint, text, jsonb, text, text
 ) from public, anon, authenticated;
 grant execute on function public.save_project_configuration_catalog(
-  bigint, integer, jsonb, jsonb, bigint, text, jsonb, text
+  bigint, integer, jsonb, jsonb, bigint, text, jsonb, text, text
 ) to service_role;
 
 comment on column public.projects.configuration_catalog_version is
   'Optimistic version for the project area and equipment catalog.';
-comment on function public.save_project_configuration_catalog(bigint, integer, jsonb, jsonb, bigint, text, jsonb, text) is
+comment on function public.save_project_configuration_catalog(bigint, integer, jsonb, jsonb, bigint, text, jsonb, text, text) is
   'Admin-only full catalog save. Rows are never deleted; explicit canceled/inactive states preserve stable references. Published area attributes remain owned by immutable configuration snapshots.';

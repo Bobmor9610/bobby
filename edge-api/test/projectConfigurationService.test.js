@@ -32,6 +32,31 @@ function request(body = null, { method = "POST", headers = {}, path = "/api/proj
   return new Request(`https://api.example.test${path}`, { method, headers: { ...(body === null ? {} : { "content-type": "application/json" }), "x-request-id": "req-configuration-5", "idempotency-key": "opaque-key-5", ...headers }, body: body === null ? undefined : JSON.stringify(body) });
 }
 
+function streamingRequest(chunks, { method = "PUT", headers = {}, path = "/api/projects/5/configuration/catalog", closeAfterChunks = true } = {}) {
+  let canceled = false;
+  let index = 0;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (index >= chunks.length) {
+        if (closeAfterChunks) controller.close();
+        return closeAfterChunks ? undefined : new Promise(() => {});
+      }
+      const chunk = chunks[index++];
+      controller.enqueue(typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk);
+    },
+    cancel() { canceled = true; },
+  });
+  return {
+    request: new Request(`https://api.example.test${path}`, {
+      method,
+      headers: { "content-type": "application/json", "x-request-id": "req-configuration-5", "idempotency-key": "opaque-key-5", ...headers },
+      body: stream,
+      duplex: "half",
+    }),
+    wasCanceled: () => canceled,
+  };
+}
+
 function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
   const calls = [];
   const store = {
@@ -93,10 +118,71 @@ describe("project configuration service", () => {
       p_equipment_types: [{ equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 }],
       p_actor_user_id: "1",
       p_actor_role: "admin",
-      p_actor: { name: "Admin", email: "", ipAddress: "", userAgent: "" },
+      p_actor: { name: "Admin", email: "", ipAddress: "", userAgent: "", requestId: "req-configuration-5" },
       p_idempotency_key: "opaque-key-5",
-      requestId: "req-configuration-5",
+      p_command_fingerprint: admin.calls.find(([type]) => type === "saveCatalog")[1].p_command_fingerprint,
     });
+    assert.match(admin.calls.find(([type]) => type === "saveCatalog")[1].p_command_fingerprint, /^[0-9a-f]{64}$/);
+  });
+
+  it("fingerprints the normalized catalog command rather than raw JSON ordering or whitespace", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "1", role: "admin", name: "Admin" } });
+    const areas = [
+      { projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetDate: "2026-11-30", teamCount: 4, parallelGroupCode: "A", sortOrder: 10 },
+      { projectAreaId: 13, code: "south", name: "South", status: "active", startDate: null, targetDate: null, teamCount: 2, parallelGroupCode: "B", sortOrder: 20 },
+    ];
+    const equipmentTypes = [
+      { equipmentTypeId: 7, code: "cassette", nameAr: "كاسيت", nameEn: "Cassette", unitName: "unit", status: "active", sortOrder: 30 },
+      { equipmentTypeId: 8, code: "split", nameAr: "سبليت", nameEn: "Split", unitName: "unit", status: "active", sortOrder: 40 },
+    ];
+    const first = catalogBody({ areas, equipmentTypes });
+    const equivalent = catalogBody({
+      areas: [...areas].reverse().map((item) => ({ ...item, code: `  ${item.code}  `, name: ` ${item.name} ` })),
+      equipmentTypes: [...equipmentTypes].reverse().map((item) => ({ ...item, code: ` ${item.code} `, nameEn: ` ${item.nameEn} ` })),
+    });
+    const changed = catalogBody({ areas: [{ ...areas[0], teamCount: 5 }, areas[1]], equipmentTypes });
+
+    assert.equal((await service.saveCatalog(request(first, { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {})).status, 200);
+    assert.equal((await service.saveCatalog(request(equivalent, { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {})).status, 200);
+    assert.equal((await service.saveCatalog(request(changed, { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {})).status, 200);
+    const fingerprints = calls.filter(([type]) => type === "saveCatalog").map(([, payload]) => payload.p_command_fingerprint);
+    assert.equal(fingerprints[0], fingerprints[1]);
+    assert.notEqual(fingerprints[0], fingerprints[2]);
+  });
+
+  it("enforces the actual 5 MiB limit for catalog, draft, and validation streams", async () => {
+    const limit = 5 * 1024 * 1024;
+    const cases = [
+      { serviceMethod: "saveCatalog", method: "PUT", path: "/api/projects/5/configuration/catalog", headers: {} },
+      { serviceMethod: "saveDraft", method: "PUT", path: "/api/projects/5/configuration/draft", headers: { "content-length": "2" } },
+      { serviceMethod: "validateDraft", method: "POST", path: "/api/projects/5/configuration/validate", headers: {} },
+    ];
+    for (const testCase of cases) {
+      const { service } = createHarness({ actor: { sub: "1", role: "admin" } });
+      const streamed = streamingRequest([new Uint8Array(limit + 1)], { ...testCase, closeAfterChunks: false });
+      const response = await service[testCase.serviceMethod](streamed.request, "5", {});
+      assert.equal(response.status, 413);
+      assert.equal(streamed.wasCanceled(), true);
+    }
+  });
+
+  it("accepts an exact-boundary JSON body and an ordinary configuration draft", async () => {
+    const limit = 5 * 1024 * 1024;
+    const jsonText = JSON.stringify(catalogBody());
+    const exact = streamingRequest([jsonText, " ".repeat(limit - Buffer.byteLength(jsonText))]);
+    const admin = createHarness({ actor: { sub: "1", role: "admin" } });
+    assert.equal((await admin.service.saveCatalog(exact.request, "5", {})).status, 200);
+
+    const operations = createHarness();
+    assert.equal((await operations.service.saveDraft(request(draftBody()), "5", {})).status, 200);
+  });
+
+  it("returns stable 400 for malformed bounded JSON", async () => {
+    const malformed = streamingRequest(["{not-json"]);
+    const { service } = createHarness({ actor: { sub: "1", role: "admin" } });
+    const response = await service.saveCatalog(malformed.request, "5", {});
+    assert.equal(response.status, 400);
+    assert.equal(response.data.code, "PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID");
   });
 
   it("rejects an oversized catalog before JSON parsing and maps catalog domain errors", async () => {
@@ -105,7 +191,7 @@ describe("project configuration service", () => {
     assert.equal(response.status, 413);
     assert.equal(oversized.getJsonReads(), 0);
 
-    for (const [code, status] of [["PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID", 400], ["PROJECT_CONFIGURATION_CATALOG_ITEM_NOT_FOUND", 404], ["PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT", 409], ["PROJECT_CONFIGURATION_CATALOG_INCOMPLETE", 409], ["PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED", 409]]) {
+    for (const [code, status] of [["PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID", 400], ["PROJECT_CONFIGURATION_CATALOG_ITEM_NOT_FOUND", 404], ["PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT", 409], ["PROJECT_CONFIGURATION_CATALOG_INCOMPLETE", 409], ["PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED", 409], ["PROJECT_IDEMPOTENCY_KEY_REUSED", 409]]) {
       const error = Object.assign(new Error(`private database text ${code}`), { code });
       const { service } = createHarness({ actor: { sub: "1", role: "admin" }, overrides: { saveCatalog: async () => { throw error; } } });
       const mapped = await service.saveCatalog(request(catalogBody(), { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {});
@@ -141,7 +227,7 @@ describe("project configuration service", () => {
     const saved = calls.find(([type]) => type === "saveDraft")[1];
     assert.equal(saved.p_expected_version, 3);
     assert.equal(saved.p_actor_user_id, "9");
-    assert.equal(saved.requestId, "req-configuration-5");
+    assert.equal(saved.p_actor.requestId, "req-configuration-5");
     assert.equal(saved.p_reason, "Add northern schools");
     assert.equal(saved.p_idempotency_key, "opaque-key-5");
     assert.equal(saved.p_approved_change_request_id, undefined);

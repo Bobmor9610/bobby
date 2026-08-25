@@ -10,6 +10,13 @@ const CONFIGURATION_ROLES = Object.freeze(["admin", "operations_manager"]);
 const ADMIN_ROLES = Object.freeze(["admin"]);
 const MAX_DRAFT_BYTES = 5 * 1024 * 1024;
 
+class ProjectConfigurationPayloadTooLargeError extends Error {
+  constructor(resource) {
+    super(`Project configuration ${resource} exceeds the 5 MiB limit`);
+    this.resource = resource;
+  }
+}
+
 const DOMAIN_STATUS = Object.freeze({
   PROJECT_CONFIGURATION_ACCESS_DENIED: 403,
   PROJECT_NOT_FOUND: 404,
@@ -20,6 +27,7 @@ const DOMAIN_STATUS = Object.freeze({
   PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT: 409,
   PROJECT_CONFIGURATION_CATALOG_INCOMPLETE: 409,
   PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED: 409,
+  PROJECT_IDEMPOTENCY_KEY_REUSED: 409,
   PROJECT_SOURCE_REVISION_CONFLICT: 409,
   PROJECT_CHANGE_REQUEST_VERSION_CONFLICT: 409,
   PROJECT_CONFIGURATION_NOT_DRAFT: 409,
@@ -66,10 +74,8 @@ export function createProjectConfigurationService(deps = {}) {
   async function saveDraft(request, projectId, env) {
     const access = await authorize(request, projectId, env, CONFIGURATION_ROLES);
     if (access.response) return access.response;
-    const oversized = rejectOversizedPayload(request, env, "draft");
-    if (oversized) return oversized;
     try {
-      const body = await readJson(request);
+      const body = await readBoundedJson(request, "draft");
       const draft = parseConfigurationDraft(body);
       const configurationVersionId = body.configurationVersionId == null
         ? null
@@ -95,15 +101,21 @@ export function createProjectConfigurationService(deps = {}) {
   async function saveCatalog(request, projectId, env) {
     const access = await authorize(request, projectId, env, ADMIN_ROLES);
     if (access.response) return access.response;
-    const oversized = rejectOversizedPayload(request, env, "catalog");
-    if (oversized) return oversized;
     try {
-      const catalog = parseConfigurationCatalog(await readJson(request));
+      const catalog = parseConfigurationCatalog(await readBoundedJson(request, "catalog"));
+      const areas = catalog.areas.map(toCatalogArea);
+      const equipmentTypes = catalog.equipmentTypes.map(toCatalogEquipmentType);
       const result = await store(env).saveCatalog({
         p_project_id: access.projectId,
         p_expected_catalog_version: catalog.expectedCatalogVersion,
-        p_areas: catalog.areas.map(toCatalogArea),
-        p_equipment_types: catalog.equipmentTypes.map(toCatalogEquipmentType),
+        p_areas: areas,
+        p_equipment_types: equipmentTypes,
+        p_command_fingerprint: await catalogCommandFingerprint({
+          projectId: access.projectId,
+          expectedCatalogVersion: catalog.expectedCatalogVersion,
+          areas,
+          equipmentTypes,
+        }),
         ...commandContext(access.actor, request),
       });
       return json(result, 200, request, env);
@@ -115,10 +127,8 @@ export function createProjectConfigurationService(deps = {}) {
   async function validateDraft(request, projectId, env) {
     const access = await authorize(request, projectId, env, CONFIGURATION_ROLES);
     if (access.response) return access.response;
-    const oversized = rejectOversizedPayload(request, env, "draft");
-    if (oversized) return oversized;
     try {
-      const draft = parseConfigurationDraft(await readJson(request));
+      const draft = parseConfigurationDraft(await readBoundedJson(request, "draft"));
       const context = await store(env).getValidationContext({ projectId: access.projectId });
       if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
       const issues = validateConfigurationDraftReadiness(draft, context);
@@ -291,11 +301,44 @@ export function createProjectConfigurationService(deps = {}) {
     }
   }
 
-  function rejectOversizedPayload(request, env, resource) {
-    const declared = Number(request.headers.get("content-length"));
-    return Number.isFinite(declared) && declared > MAX_DRAFT_BYTES
-      ? json({ message: `Project configuration ${resource} exceeds the 5 MiB limit` }, 413, request, env)
-      : null;
+  async function readBoundedJson(request, resource) {
+    const declaredHeader = request.headers.get("content-length");
+    const declared = declaredHeader === null ? null : Number(declaredHeader);
+    if (Number.isFinite(declared) && declared > MAX_DRAFT_BYTES) {
+      throw new ProjectConfigurationPayloadTooLargeError(resource);
+    }
+
+    const reader = request.body?.getReader?.();
+    if (!reader) throw contractError(`Project configuration ${resource} body must be valid JSON`, payloadCode(resource));
+    const chunks = [];
+    let byteLength = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+        byteLength += chunk.byteLength;
+        if (byteLength > MAX_DRAFT_BYTES) {
+          try { await reader.cancel(); } catch {}
+          throw new ProjectConfigurationPayloadTooLargeError(resource);
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+
+    const bytes = new Uint8Array(byteLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    try {
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw contractError(`Project configuration ${resource} body must be valid JSON`, payloadCode(resource));
+    }
   }
 
   function store(env) {
@@ -305,6 +348,9 @@ export function createProjectConfigurationService(deps = {}) {
   }
 
   function errorResponse(error, request, env) {
+    if (error instanceof ProjectConfigurationPayloadTooLargeError) {
+      return json({ message: error.message }, 413, request, env);
+    }
     if (error instanceof ProjectConfigurationContractError) {
       return json({ message: "Project configuration request is invalid", code: error.code }, 400, request, env);
     }
@@ -328,10 +374,33 @@ function commandContext(actor, request) {
       email: String(actor?.email || ""),
       ipAddress: String(request.headers.get("cf-connecting-ip") || ""),
       userAgent: boundedText(request.headers.get("user-agent"), 500),
+      requestId: boundedText(request.headers.get("x-request-id"), 100),
     },
     p_idempotency_key: request.headers.get("idempotency-key") || "",
-    requestId: request.headers.get("x-request-id") || "",
   };
+}
+
+async function catalogCommandFingerprint(command) {
+  const canonical = {
+    projectId: command.projectId,
+    expectedCatalogVersion: command.expectedCatalogVersion,
+    areas: canonicalRows(command.areas),
+    equipmentTypes: canonicalRows(command.equipmentTypes),
+  };
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canonical)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function canonicalRows(rows) {
+  return [...rows].sort((left, right) => {
+    const leftValue = JSON.stringify(left);
+    const rightValue = JSON.stringify(right);
+    return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+  });
+}
+
+function payloadCode(resource) {
+  return resource === "catalog" ? "PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID" : "PROJECT_CONFIGURATION_PAYLOAD_INVALID";
 }
 
 function toAreaSnapshot(item) {
