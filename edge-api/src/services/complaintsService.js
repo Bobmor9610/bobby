@@ -11,6 +11,7 @@ export function mapComplaintCase(row = {}) {
   const numericId = positiveId(row.id);
   const reference = text(row.reference, 120) || (numericId ? `CMP-${numericId}` : "");
   const assignedTechnicianId = positiveId(row.assigned_technician_id);
+  const assignedManagerTechnicianId = positiveId(row.assigned_manager_technician_id);
   return {
     id: numericId ? `CMP-${numericId}` : reference,
     numericId,
@@ -33,7 +34,8 @@ export function mapComplaintCase(row = {}) {
     followUpDate: text(row.follow_up_date, 10),
     linkedOrderId: positiveId(row.linked_service_order_id) ? String(row.linked_service_order_id) : "",
     linkedOrderReference: text(row.linked_order_reference, 120),
-    assignedManagerTechnicianId: positiveId(row.assigned_manager_technician_id) ? String(row.assigned_manager_technician_id) : "",
+    assignedManagerTechnicianId: assignedManagerTechnicianId ? String(assignedManagerTechnicianId) : "",
+    assignedManagerTechnicianName: text(row.assigned_manager_technician_name, 160),
     assignedTechnicianId: assignedTechnicianId ? String(assignedTechnicianId) : "",
     assignedTechnicianName: text(row.assigned_technician_name, 160),
     technicianName: text(row.assigned_technician_name, 160),
@@ -48,6 +50,13 @@ export function createComplaintsService({ store } = {}) {
 
   async function list({ phone = "", limit = 250 } = {}) {
     const result = await store.listCases({ phone, limit });
+    return (result?.results || result || []).map(mapComplaintCase);
+  }
+
+  async function listManagerQueue({ managerTechnicianId, limit = 50 } = {}) {
+    const managerId = positiveId(managerTechnicianId);
+    if (!managerId) throw new Error("Regional manager technician id is required");
+    const result = await store.listCases({ managerTechnicianId: managerId, limit });
     return (result?.results || result || []).map(mapComplaintCase);
   }
 
@@ -77,5 +86,26 @@ export function createComplaintsService({ store } = {}) {
     };
   }
 
-  return { list, create, transition };
+
+  async function assignManager({ complaintId, expectedVersion, managerTechnicianId, note = "", actor = {} } = {}) {
+    const id = positiveId(String(complaintId || "").replace(/^CMP-/i, ""));
+    const managerId = positiveId(managerTechnicianId);
+    if (!id) throw new Error("Valid complaint id is required");
+    if (!positiveId(expectedVersion)) throw new Error("Complaint version is required");
+    if (!managerId) throw new Error("Regional manager is required");
+    if (!text(note, 2000)) throw new Error("Assignment note is required");
+    const result = await store.assignManager({
+      complaintId: id,
+      expectedVersion: Number(expectedVersion),
+      managerTechnicianId: managerId,
+      note: text(note, 2000),
+      actor,
+    });
+    return {
+      ...result,
+      complaint: result?.complaint ? mapComplaintCase(result.complaint) : null,
+    };
+  }
+
+  return { list, listManagerQueue, create, transition, assignManager };
 }

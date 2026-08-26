@@ -77,6 +77,11 @@ intake does not manufacture a split-AC service order. `complaint_cases` owns the
 version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
 its event and global audit row commit atomically through service-role-only RPCs. The migration copies legacy
 `source='complaint'` service orders into the new lifecycle while retaining and linking the original rows.
+Operations assigns an open complaint to one active top-level regional technician manager through a dedicated atomic
+command; the database verifies the target hierarchy, observed version, and current state before writing the manager
+pointer, manager-queue state, append-only event, global audit row, and notification together. The regional queue
+derives its manager filter from the authenticated user's technician profile in the Worker, never from a browser
+supplied manager identifier. Ordinary technicians cannot open that queue.
 
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
 
@@ -129,6 +134,12 @@ Supabase services use named adapter operations backed by scoped PostgREST reques
 5. The handler validates input and delegates to a focused service.
 6. The service reads/writes Supabase or enqueues bounded background work.
 7. The response includes security headers and a request ID; failures are classified for monitoring.
+
+Order-intake screens load their city/source/channel catalogs through the Worker. Customer service receives a
+catalog-only response, while the operations reference route may additionally return bounded technicians and
+assignment areas. The frontend submits stable catalog codes; the Worker keeps human-readable legacy fields only as
+a compatibility projection. Source identifies who originated the order, intake channel identifies how it arrived,
+and import method identifies the technical ingestion path; these concepts must not be collapsed into one field.
 
 ## Security Model
 
@@ -189,3 +200,4 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
 7. Keep Production unchanged until a separate, explicit production approval.
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.
+The administration and order-intake workspaces share device types through the Worker-backed central catalog. React does not persist administrative device definitions in local storage; revision-guarded updates and audit history are owned by Supabase.

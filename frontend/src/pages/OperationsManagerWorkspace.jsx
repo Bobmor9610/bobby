@@ -80,7 +80,7 @@ const allOrdersCopy = {
   ar: {
     eyebrow: 'إدارة الطلبات', title: 'جميع الطلبات', hint: 'قائمة خادمية محدودة تشمل كل المصادر والتواريخ، مع فلاتر مركبة ومتعددة الاختيار.',
     filters: 'فلاتر جميع الطلبات', all: 'الكل', allStatuses: 'كل الحالات', allTechnicians: 'كل الفنيين', allCities: 'كل المدن',
-    allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', status: 'الحالة', technician: 'الفني', city: 'المدينة',
+    allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', allSources: 'كل المصادر', status: 'الحالة', technician: 'الفني', city: 'المدينة', source: 'مصدر الطلب',
     assignment: 'الإسناد', acType: 'نوع المكيف', warehouseReceipt: 'استلام المستودع', allWarehouseStates: 'كل حالات الاستلام',
     warehouseReceived: 'تم الاستلام', warehouseNotReceived: 'لم يتم الاستلام', unassigned: 'غير مسند', search: 'بحث الطلبات',
     searchPlaceholder: 'رقم SO أو WO أو الجوال', searchButton: 'ابحث', applyFilters: 'تطبيق الفلاتر', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', sort: 'الترتيب', scheduledDate: 'تاريخ المهمة', updatedAt: 'آخر تحديث', devices: 'عدد المكيفات',
@@ -92,7 +92,7 @@ const allOrdersCopy = {
   en: {
     eyebrow: 'Order management', title: 'All orders', hint: 'A bounded server list across all sources and dates with composable multi-select filters.',
     filters: 'All-order filters', all: 'All', allStatuses: 'All statuses', allTechnicians: 'All technicians', allCities: 'All cities',
-    allAssignments: 'All assignment states', allAcTypes: 'All AC types', status: 'Status', technician: 'Technician', city: 'City',
+    allAssignments: 'All assignment states', allAcTypes: 'All AC types', allSources: 'All sources', status: 'Status', technician: 'Technician', city: 'City', source: 'Order source',
     assignment: 'Assignment', acType: 'AC type', warehouseReceipt: 'Warehouse receipt', allWarehouseStates: 'All receipt states',
     warehouseReceived: 'Received', warehouseNotReceived: 'Not received', unassigned: 'Unassigned', search: 'Search orders',
     searchPlaceholder: 'SO, WO, or phone', searchButton: 'Search', applyFilters: 'Apply filters', dateFrom: 'From date', dateTo: 'To date', sort: 'Sort', scheduledDate: 'Task date', updatedAt: 'Updated', devices: 'Devices',
@@ -277,7 +277,7 @@ function OperationsAllOrdersWorkspace() {
   const labels = allOrdersCopy[lang] || allOrdersCopy.en;
   const [filters, setFilters] = useState(() => ({
     mode: 'all', activeDate: '', dateFrom: '', dateTo: '', cursor: '', search: '', status: 'all',
-    technician: 'all', technicianIds: '', city: 'all', cities: '', acTypes: '', warehouseReceipt: '',
+    technician: 'all', technicianIds: '', city: 'all', cities: '', sources: '', acTypes: '', warehouseReceipt: '',
     slaRisk: false, sortBy: 'scheduledDate', sortDir: 'desc',
   }));
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -348,12 +348,14 @@ function OperationsAllOrdersWorkspace() {
       <section className="panel operations-all-orders-filters">
         <OperationsTaskFilters
           areas={references.areas}
+          cities={references.cities}
           deferred
           labels={labels}
           lang={lang}
           onChange={changeFilter}
           onSubmit={submitFilters}
           technicians={references.technicians}
+          orderSources={references.orderSources}
           value={filters}
         />
       </section>

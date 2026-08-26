@@ -1,4 +1,5 @@
 import React from "react";
+import { FiCheck } from "react-icons/fi";
 
 export default function OrderIntakeForm({
   cityOptions = [],
@@ -8,10 +9,12 @@ export default function OrderIntakeForm({
   draft,
   isOrderReady = false,
   lang = "ar",
+  intakeChannels = [],
   onPhoneChange,
   onRegenerateReferences,
   onSubmit,
   orderDraft,
+  orderSources = [],
   setDeviceSelection,
   setOrderDraft,
   t,
@@ -21,6 +24,23 @@ export default function OrderIntakeForm({
 
   return (
     <form className="cs-action-panel cs-order-panel intake-form" onSubmit={onSubmit}>
+      <ol className="cs-intake-steps cs-order-form-steps" aria-label={t.orderProgressLabel}>
+        <li className="is-complete">
+          <FiCheck aria-hidden="true" />
+          <div>
+            <strong>{t.identifyCustomerStep}</strong>
+            <small>{t.completedStep}</small>
+          </div>
+        </li>
+        <li className="is-active" aria-current="step">
+          <span>2</span>
+          <div>
+            <strong>{t.orderDetailsStep}</strong>
+            <small>{t.currentStep}</small>
+          </div>
+        </li>
+      </ol>
+
       <div className="cs-section-heading">
         <h2>{t.orderFormTitle}</h2>
         <p className="muted">{t.orderHint}</p>
@@ -95,17 +115,34 @@ export default function OrderIntakeForm({
           </select>
         </div>
         <div>
+          <label>{t.orderSource}</label>
+          <select
+            className="input"
+            disabled
+            required
+            value={orderDraft.orderSourceCode}
+            onChange={(event) => updateOrderDraft({ orderSourceCode: event.target.value })}
+          >
+            {(orderSources.length ? orderSources : [{ code: "customer_service", nameAr: t.sourceCustomerService, nameEn: t.sourceCustomerService }])
+              .filter((source) => source.code === "customer_service")
+              .map((source) => <option key={source.code} value={source.code}>{lang === "ar" ? source.nameAr : source.nameEn}</option>)}
+          </select>
+        </div>
+        <div>
           <label>{t.sourceChannel}</label>
           <select
             className="input"
             required
-            value={orderDraft.sourceChannel}
-            onChange={(event) => updateOrderDraft({ sourceChannel: event.target.value })}
+            value={orderDraft.intakeChannelCode}
+            onChange={(event) => updateOrderDraft({ intakeChannelCode: event.target.value })}
           >
-            <option value="customer_service">{t.sourceCustomerService}</option>
-            <option value="phone">{t.sourcePhone}</option>
-            <option value="whatsapp">{t.sourceWhatsapp}</option>
-            <option value="showroom">{t.sourceShowroom}</option>
+            {(intakeChannels.length ? intakeChannels : [
+              { code: "phone", nameAr: t.sourcePhone, nameEn: t.sourcePhone },
+              { code: "whatsapp", nameAr: t.sourceWhatsapp, nameEn: t.sourceWhatsapp },
+              { code: "showroom", nameAr: t.sourceShowroom, nameEn: t.sourceShowroom },
+            ]).filter((channel) => ["phone", "whatsapp", "showroom", "web_form"].includes(channel.code)).map((channel) => (
+              <option key={channel.code} value={channel.code}>{lang === "ar" ? channel.nameAr : channel.nameEn}</option>
+            ))}
           </select>
         </div>
         <div>
@@ -161,12 +198,15 @@ export default function OrderIntakeForm({
           <select
             className="input"
             required
-            value={orderDraft.city}
-            onChange={(event) => updateOrderDraft({ city: event.target.value })}
+            value={orderDraft.cityCode}
+            onChange={(event) => {
+              const selected = cityOptions.find((city) => city.key === event.target.value);
+              updateOrderDraft({ cityCode: selected?.key || "", city: selected?.ar || "" });
+            }}
           >
             <option value="">{t.chooseCity}</option>
             {cityOptions.map((city) => (
-              <option key={city.key} value={city.ar}>
+              <option key={city.key} value={city.key}>
                 {lang === "ar" ? city.ar : city.en}
               </option>
             ))}
@@ -231,16 +271,17 @@ export default function OrderIntakeForm({
             <select
               className="input"
               required
-              value={entry.name}
+              value={entry.deviceTypeCode || ''}
               onChange={(event) => {
                 const next = [...deviceSelection];
-                next[index] = { ...entry, name: event.target.value, quantity: entry.quantity || 1 };
+                const selected = deviceCatalog.find((item) => item.code === event.target.value);
+                next[index] = { ...entry, deviceTypeCode: selected?.code || '', acType: selected?.acType || 'other', name: selected?.name || '', quantity: entry.quantity || 1 };
                 setDeviceSelection(next);
               }}
             >
               <option value="">{t.selectDevice}</option>
               {deviceCatalog.map((item) => (
-                <option key={item.id} value={item.name}>{item.name}</option>
+                <option key={item.id} value={item.code}>{item.name}</option>
               ))}
             </select>
             <div className="grid-two customer-device-controls">

@@ -55,6 +55,7 @@ describe("complaints service", () => {
       linkedOrderId: "91",
       linkedOrderReference: "",
       assignedManagerTechnicianId: "",
+      assignedManagerTechnicianName: "",
       assignedTechnicianId: "",
       assignedTechnicianName: "",
       technicianName: "",
@@ -92,5 +93,72 @@ describe("complaints service", () => {
     );
   });
 
-});
+  it("assigns an open complaint to one regional manager through the atomic store command", async () => {
+    const calls = [];
+    const service = createComplaintsService({
+      store: {
+        assignManager: async (payload) => {
+          calls.push(payload);
+          return {
+            outcome: "updated",
+            complaint: {
+              id: 9,
+              reference: "CMP-9",
+              status: "assigned_to_manager",
+              stage: "technician_manager",
+              assigned_manager_technician_id: 31,
+              assigned_manager_technician_name: "Regional Lead",
+              version: 2,
+            },
+          };
+        },
+      },
+    });
 
+    const result = await service.assignManager({
+      complaintId: "CMP-9",
+      expectedVersion: 1,
+      managerTechnicianId: 31,
+      note: "Escalated for regional field handling.",
+      actor: { id: 4, role: "operations_manager" },
+    });
+
+    assert.equal(result.outcome, "updated");
+    assert.equal(result.complaint.assignedManagerTechnicianId, "31");
+    assert.equal(result.complaint.assignedManagerTechnicianName, "Regional Lead");
+    assert.deepEqual(calls, [{
+      complaintId: 9,
+      expectedVersion: 1,
+      managerTechnicianId: 31,
+      note: "Escalated for regional field handling.",
+      actor: { id: 4, role: "operations_manager" },
+    }]);
+  });
+
+  it("lists only the complaints assigned to the authenticated regional manager", async () => {
+    const calls = [];
+    const service = createComplaintsService({
+      store: {
+        listCases: async (payload) => {
+          calls.push(payload);
+          return { results: [{
+            id: 10,
+            reference: "CMP-10",
+            status: "assigned_to_manager",
+            stage: "technician_manager",
+            assigned_manager_technician_id: 31,
+            assigned_manager_technician_name: "Regional Lead",
+            version: 2,
+          }] };
+        },
+      },
+    });
+
+    const complaints = await service.listManagerQueue({ managerTechnicianId: 31, limit: 50 });
+
+    assert.equal(complaints[0].requestNumber, "CMP-10");
+    assert.equal(complaints[0].assignedManagerTechnicianName, "Regional Lead");
+    assert.deepEqual(calls, [{ managerTechnicianId: 31, limit: 50 }]);
+  });
+
+});

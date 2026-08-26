@@ -25,6 +25,7 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createComplaintsService } from "./complaintsService.js";
 import { createProjectsService } from "./projectsService.js";
@@ -357,6 +358,9 @@ function createRouteHandlerDependencies() {
     listServiceOrders,
     getOperationsAnalytics,
     getOperationsReferenceData,
+    getOrderIntakeReferenceData,
+    getAdminDeviceCatalog,
+    updateAdminDeviceCatalog,
     getOperationsOrderById,
     getOperationsSummary,
     getServiceTimeStandards,
@@ -377,6 +381,8 @@ function createRouteHandlerDependencies() {
     getCustomerServiceComplaints,
     createCustomerServiceComplaint,
     updateCustomerServiceComplaint,
+    assignComplaintManager,
+    getTechnicianComplaints,
     getOrderMessages,
     sendOrderMessage,
     getTechnicianZamilWorkOrder,
@@ -5619,6 +5625,7 @@ const {
 const {
   getOperationsAnalytics,
   getOperationsReferenceData,
+  getOrderIntakeReferenceData,
   getOperationsOrderById,
 } = createOperationsReadService({
   json,
@@ -5634,6 +5641,10 @@ const { getTechnicianTeamSummary } = createTechnicianTeamSummaryService({
   json,
   requireRoles,
   getDatabase,
+});
+
+const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
+  json, requireRoles, readActiveUser, readJson, getDatabase,
 });
 
 const {
@@ -6063,6 +6074,13 @@ async function createServiceOrder(request, env) {
   normalized.closurePolicy = "internal_direct";
 
   const database = getDatabase(env);
+  if (normalized.deviceTypeCodes?.length && database.referenceCatalogs?.listActive) {
+    const catalogs = await database.referenceCatalogs.listActive();
+    const activeCodes = new Set((catalogs.deviceTypes || []).map((item) => item.code));
+    if (normalized.deviceTypeCodes.some((code) => !activeCodes.has(code))) {
+      return json({ message: "One or more selected device types are inactive or unknown" }, 422, request, env);
+    }
+  }
   if (database.provider !== "d1" && typeof database.operations.createOrder === "function") {
     try {
       const created = await database.operations.createOrder(normalized, {
@@ -6527,6 +6545,73 @@ async function updateCustomerServiceComplaint(request, complaintId, env) {
     const message = error?.message || "Unable to update complaint";
     return json({ message }, /required/i.test(message) ? 400 : 500, request, env);
   }
+}
+
+async function assignComplaintManager(request, complaintId, env) {
+  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "Operations manager access required" }, 403, request, env);
+  }
+  const body = await readJson(request);
+  const allowedKeys = new Set(["managerTechnicianId", "version", "note"]);
+  if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
+    return json({ message: "Only manager assignment fields can be updated" }, 400, request, env);
+  }
+  const database = getDatabase(env);
+  if (!database.complaints?.assignManager) {
+    return json({ message: "Complaint manager assignment is unavailable" }, 503, request, env);
+  }
+  try {
+    const result = await createComplaintsService({ store: database.complaints }).assignManager({
+      complaintId,
+      expectedVersion: body.version,
+      managerTechnicianId: body.managerTechnicianId,
+      note: body.note,
+      actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+    });
+    if (result?.outcome === "not_found") return json({ message: "Complaint not found" }, 404, request, env);
+    if (result?.outcome === "manager_not_found" || result?.outcome === "invalid_manager") {
+      return json({ message: "The selected technician is not an active regional manager" }, 422, request, env);
+    }
+    if (result?.outcome === "conflict") {
+      return json({ message: "Complaint changed concurrently; refresh and retry", currentVersion: result.currentVersion }, 409, request, env);
+    }
+    if (result?.outcome === "invalid_state") {
+      return json({ message: "Complaint cannot be assigned from its current workflow state" }, 409, request, env);
+    }
+    if (result?.outcome !== "updated" || !result.complaint) {
+      return json({ message: "Unable to assign complaint" }, 500, request, env);
+    }
+    return json({ complaint: result.complaint }, 200, request, env);
+  } catch (error) {
+    const message = error?.message || "Unable to assign complaint";
+    return json({ message }, /required|valid complaint/i.test(message) ? 400 : 500, request, env);
+  }
+}
+
+async function getTechnicianComplaints(request, env) {
+  const actor = await requireRoles(request, env, ["technician"]);
+  if (!actor) {
+    return json({ message: "Regional technician manager access required" }, 403, request, env);
+  }
+  const manager = await readTechnicianByUserId(env, Number(actor.sub || 0));
+  const isTopLevelManager = Boolean(
+    manager
+      && String(manager.team_role || "manager") === "manager"
+      && !manager.manager_technician_id
+  );
+  if (!isTopLevelManager) {
+    return json({ message: "Regional technician manager access required" }, 403, request, env);
+  }
+  const complaintStore = getDatabase(env).complaints;
+  if (!complaintStore?.listManagerQueue) {
+    return json({ message: "Regional complaint queue is unavailable" }, 503, request, env);
+  }
+  const complaints = await createComplaintsService({ store: complaintStore }).listManagerQueue({
+    managerTechnicianId: Number(manager.id),
+    limit: 100,
+  });
+  return json({ complaints }, 200, request, env);
 }
 
 function resolveImportActorRole(actor = {}) {
@@ -11421,12 +11506,20 @@ function normalizeManualInstallationServiceOrderInput(body) {
   });
 
   const preferredDate = formatManualOrderDate(parsedOrder.deliveryDate || parsedOrder.instDate || parsedOrder.pickDate);
-  const acDetails = buildManualOrderAcDetails(parsedOrder.devList, parsedOrder.devCount);
+  const structuredDevices = (Array.isArray(body.deviceItems) ? body.deviceItems : [])
+    .map((item) => ({ deviceTypeCode: normalizeReferenceCode(item?.code), type: String(item?.acType || "other").trim().toLowerCase(),
+      label: String(item?.name || "").trim(), quantity: Math.max(1, Number(item?.quantity) || 1) }))
+    .filter((item) => item.deviceTypeCode && item.label);
+  const acDetails = structuredDevices.length ? structuredDevices : buildManualOrderAcDetails(parsedOrder.devList, parsedOrder.devCount);
   const explicitDistrict = String(body.district || body.area || "").trim();
   const district = explicitDistrict || extractManualOrderDistrict(parsedOrder.address, parsedOrder.city);
   const preferredTime = String(body.preferredTime || body.scheduledTime || "09:00").trim() || "09:00";
   const secondaryPhone = normalizeSaudiPhoneNumber(body.secondaryPhone || "");
   const whatsappPhone = normalizeSaudiPhoneNumber(body.whatsappPhone || parsedOrder.phone);
+  const cityCode = normalizeReferenceCode(body.cityCode);
+  const orderSourceCode = normalizeReferenceCode(body.orderSourceCode || "customer_service") || "customer_service";
+  const intakeChannelCode = normalizeReferenceCode(body.intakeChannelCode || body.sourceChannel || "phone") || "phone";
+  const importMethodCode = normalizeReferenceCode(body.importMethodCode || "manual") || "manual";
 
   if (!parsedOrder.soId || !parsedOrder.customer || !parsedOrder.phone || !preferredDate || !parsedOrder.city || !parsedOrder.address || !acDetails.length) {
     return {
@@ -11442,11 +11535,15 @@ function normalizeManualInstallationServiceOrderInput(body) {
     secondaryPhone,
     whatsappPhone,
     city: parsedOrder.city,
+    cityCode,
     district: district || parsedOrder.city,
     addressText: parsedOrder.address,
     landmark: String(body.landmark || "").trim(),
     mapLink: String(body.mapLink || "").trim() || buildManualOrderMapsLink(parsedOrder.address),
-    sourceChannel: String(body.sourceChannel || body.source || "manual").trim() || "manual",
+    sourceChannel: orderSourceCode,
+    orderSourceCode,
+    intakeChannelCode,
+    importMethodCode,
     serviceSummary: String(body.devices || "")
       .split(/\r?\n/)
       .map((line) => String(line || "").trim())
@@ -11461,6 +11558,7 @@ function normalizeManualInstallationServiceOrderInput(body) {
     soId: parsedOrder.soId,
     woId: parsedOrder.woId,
     acDetails,
+    deviceTypeCodes: structuredDevices.map((item) => item.deviceTypeCode),
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: Math.max(1, Number(parsedOrder.devCount) || acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)),
     technicianId: Number(body.technicianId || body.technician_id || 0) || null,
@@ -11631,11 +11729,15 @@ function normalizeServiceOrderInput(body) {
   const secondaryPhone = String(body.secondaryPhone || "").trim();
   const whatsappPhone = String(body.whatsappPhone || body.phone || "").trim();
   const city = String(body.city || "").trim();
+  const cityCode = normalizeReferenceCode(body.cityCode);
   const district = String(body.district || "").trim();
   const addressText = String(body.addressText || body.address || "").trim();
   const landmark = String(body.landmark || "").trim();
   const mapLink = String(body.mapLink || "").trim();
   const sourceChannel = String(body.sourceChannel || body.source || "الزامل").trim();
+  const orderSourceCode = normalizeReferenceCode(body.orderSourceCode);
+  const intakeChannelCode = normalizeReferenceCode(body.intakeChannelCode);
+  const importMethodCode = normalizeReferenceCode(body.importMethodCode);
   const importSource = String(body.importSource || sourceChannel).trim();
   const providerId = String(body.providerId || "").trim();
   const serviceSummary = String(body.serviceSummary || body.workType || "").trim();
@@ -11683,11 +11785,15 @@ function normalizeServiceOrderInput(body) {
     secondaryPhone,
     whatsappPhone,
     city,
+    cityCode,
     district,
     addressText,
     landmark,
     mapLink,
     sourceChannel,
+    orderSourceCode,
+    intakeChannelCode,
+    importMethodCode,
     importSource,
     providerId,
     serviceSummary,
@@ -11703,6 +11809,11 @@ function normalizeServiceOrderInput(body) {
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
   };
+}
+
+function normalizeReferenceCode(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_:-]{0,63}$/.test(normalized) ? normalized : "";
 }
 
 function calculateExtrasTotal(copperMeters, baseIncluded) {

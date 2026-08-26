@@ -13,6 +13,15 @@ describe('complaintWorkflow', () => {
     expect(getComplaintStageLabel(state, 'en')).toBe('Technician manager review');
   });
 
+  it('distinguishes a newly assigned regional-manager case from final manager review', () => {
+    const assigned = { complaintStatus: 'assigned_to_manager', complaintStage: 'technician_manager' };
+    const state = getComplaintWorkflowState(assigned);
+
+    expect(state.status).toBe('assigned_to_manager');
+    expect(state.nextAction).toBe('manager_handling');
+    expect(getComplaintWorkflowActions(assigned)).toEqual([]);
+  });
+
   it('offers the right next steps for each complaint stage', () => {
     expect(getComplaintWorkflowActions({ complaintStage: 'customer_service' }).map((action) => action.key)).toEqual(['assign_to_technician']);
     expect(getComplaintWorkflowActions({ complaintStage: 'technician' }).map((action) => action.key)).toEqual(['send_to_manager']);

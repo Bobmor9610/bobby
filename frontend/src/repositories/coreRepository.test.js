@@ -47,7 +47,9 @@ describe('focused operations repository clients', () => {
       total: null,
       totalExact: false,
     });
-    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({ technicians: [], areas: [], updatedAt: null });
+    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({
+      technicians: [], areas: [], cities: [], orderSources: [], intakeChannels: [], importMethods: [], updatedAt: null,
+    });
     await expect(coreRepository.operations.getAnalytics({}, { signal })).resolves.toEqual({
       totals: { orders: 5 },
       byStatus: [],

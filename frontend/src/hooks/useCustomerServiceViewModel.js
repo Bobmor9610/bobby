@@ -4,7 +4,6 @@ import customerServiceRepository from "../repositories/customerServiceRepository
 import { normalizeSaudiPhoneNumber } from "../services/api";
 import {
   buildDevicePayloadText,
-  readStoredDeviceCatalog,
 } from "../utils/deviceCatalog";
 import { resolveComplaintWorkflowTransition } from "../utils/complaintWorkflow";
 import { getCustomerServiceDataNeeds } from "../utils/complaintQueue";
@@ -47,6 +46,7 @@ const createComplaintDraft = () => ({
   preferredResolution: "call_customer",
   followUpDate: todayString(),
   city: "",
+  cityCode: "",
   address: "",
   details: "",
   linkedOrderId: "",
@@ -59,11 +59,14 @@ const createOrderDraft = () => ({
   whatsappPhone: "",
   customerName: "",
   city: "",
+  cityCode: "",
   district: "",
   address: "",
   landmark: "",
   mapLink: "",
-  sourceChannel: "customer_service",
+  orderSourceCode: "customer_service",
+  intakeChannelCode: "phone",
+  importMethodCode: "manual",
   serviceDate: todayString(),
   preferredTime: "09:00",
   priority: "normal",
@@ -81,13 +84,16 @@ const buildComplaintOrderContext = (order) => ({
   address: order?.addressText || order?.address || order?.shippingAddress || "",
 });
 
-export default function useCustomerServiceViewModel({ initialTab = "profile" } = {}) {
+export default function useCustomerServiceViewModel({ initialTab = "profile", includeComplaintManagers = false, lang = "ar" } = {}) {
   const [customerFile, setCustomerFile] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
   const [complaints, setComplaints] = useState([]);
   const [returnOrders, setReturnOrders] = useState([]);
   const [technicians, setTechnicians] = useState([]);
+  const [referenceCatalogs, setReferenceCatalogs] = useState({
+    cities: [], orderSources: [], intakeChannels: [], importMethods: [], deviceTypes: [],
+  });
   const [draft, setDraft] = useState(createComplaintDraft);
   const [orderDraft, setOrderDraft] = useState(createOrderDraft);
   const [deviceSelection, setDeviceSelection] = useState([
@@ -101,9 +107,10 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
   const [error, setError] = useState(null);
 
   const deviceCatalog = useMemo(() => {
-    const stored = readStoredDeviceCatalog();
-    return stored.length ? stored : fallbackDeviceCatalog;
-  }, []);
+    const remote = Array.isArray(referenceCatalogs.deviceTypes) ? referenceCatalogs.deviceTypes : [];
+    if (!remote.length) return fallbackDeviceCatalog;
+    return remote.map((item) => ({ ...item, id: item.code, name: lang === "ar" ? item.nameAr : item.nameEn }));
+  }, [lang, referenceCatalogs.deviceTypes]);
 
   const customerOrders = useMemo(
     () => (Array.isArray(customerFile?.orders) ? customerFile.orders : []),
@@ -130,12 +137,16 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
   }, []);
 
   const loadTechnicians = useCallback(async () => {
-    const data = await coreRepository.operations.getDashboard({
-      includeOrders: false,
-    });
+    const data = await coreRepository.operations.getReferenceData();
     const rows = Array.isArray(data?.technicians) ? data.technicians : [];
     setTechnicians(rows);
     return rows;
+  }, []);
+
+  const loadReferenceCatalogs = useCallback(async () => {
+    const data = await coreRepository.orderIntake.getReferenceData();
+    setReferenceCatalogs(data);
+    return data;
   }, []);
 
   const syncPhoneContext = useCallback((value) => {
@@ -211,9 +222,9 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
       setLoading(true);
       try {
         const needs = getCustomerServiceDataNeeds(initialTab);
-        const loaders = [loadComplaints()];
+        const loaders = [loadComplaints(), loadReferenceCatalogs()];
         if (needs.returns) loaders.push(loadReturns());
-        if (needs.technicians) loaders.push(loadTechnicians());
+        if (needs.technicians || includeComplaintManagers) loaders.push(loadTechnicians());
         await Promise.all(loaders);
       } catch (nextError) {
         if (active) setError(nextError);
@@ -225,7 +236,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
     return () => {
       active = false;
     };
-  }, [initialTab, loadComplaints, loadReturns, loadTechnicians]);
+  }, [includeComplaintManagers, initialTab, loadComplaints, loadReferenceCatalogs, loadReturns, loadTechnicians]);
 
   useEffect(() => {
     if (!customerOrders.length || draft.linkedOrderId) return;
@@ -243,6 +254,16 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
       };
     });
   }, [customerOrders, draft.linkedOrderId]);
+
+  useEffect(() => {
+    if (!orderDraft.city || orderDraft.cityCode || !referenceCatalogs.cities.length) return;
+    const normalizedCity = String(orderDraft.city).trim().toLocaleLowerCase();
+    const match = referenceCatalogs.cities.find((city) =>
+      [city.nameAr, city.nameEn, ...(city.aliases || [])]
+        .some((value) => String(value || "").trim().toLocaleLowerCase() === normalizedCity)
+    );
+    if (match) setOrderDraft((current) => ({ ...current, cityCode: match.code }));
+  }, [orderDraft.city, orderDraft.cityCode, referenceCatalogs.cities]);
 
   const searchCustomerFile = useCallback(
     async (queryValue = searchQuery) => {
@@ -356,9 +377,11 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
       !phone ||
       !customerName ||
       !orderDraft.city ||
+      !orderDraft.cityCode ||
       !orderDraft.district ||
       !orderDraft.address ||
-      !orderDraft.sourceChannel ||
+      !orderDraft.orderSourceCode ||
+      !orderDraft.intakeChannelCode ||
       !orderDraft.serviceDate ||
       !orderDraft.preferredTime ||
       !selectedDevices.length
@@ -369,7 +392,11 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
     setCreatingOrder(true);
     try {
       await customerServiceRepository.createOrder({
-        sourceChannel: orderDraft.sourceChannel || "customer_service",
+        sourceChannel: orderDraft.orderSourceCode || "customer_service",
+        orderSourceCode: orderDraft.orderSourceCode || "customer_service",
+        intakeChannelCode: orderDraft.intakeChannelCode || "phone",
+        importMethodCode: orderDraft.importMethodCode || "manual",
+        cityCode: orderDraft.cityCode,
         soId: orderDraft.soId,
         woId: orderDraft.woId,
         customer: customerName,
@@ -382,6 +409,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
           orderDraft.workMode === "delivery" ? orderDraft.serviceDate : "",
         preferredTime: orderDraft.preferredTime,
         devices: buildDevicePayloadText(selectedDevices),
+        deviceItems: selectedDevices.map((item) => ({ code: item.deviceTypeCode, acType: item.acType, name: item.name, quantity: Number(item.quantity) || 1 })),
         bundledItems: selectedDevices.reduce(
           (sum, item) => sum + (Number(item.quantity) || 1),
           0
@@ -397,7 +425,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
         priority: orderDraft.priority,
         notes: orderDraft.notes,
         chatLog: [
-          `Created from ${orderDraft.sourceChannel || "customer_service"} by customer service as ${orderDraft.workMode}.`,
+          `Created from ${orderDraft.orderSourceCode || "customer_service"} via ${orderDraft.intakeChannelCode || "phone"} by customer service as ${orderDraft.workMode}.`,
           orderDraft.notes ? `Order notes: ${orderDraft.notes}` : "",
         ]
           .filter(Boolean)
@@ -408,11 +436,14 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
         phone,
         customerName,
         city: current.city,
+        cityCode: current.cityCode,
         district: current.district,
         address: current.address,
         landmark: current.landmark,
         mapLink: current.mapLink,
-        sourceChannel: "customer_service",
+        orderSourceCode: "customer_service",
+        intakeChannelCode: current.intakeChannelCode || "phone",
+        importMethodCode: "manual",
       }));
       setDeviceSelection([{ id: "device-0", name: "", quantity: 1 }]);
       await searchCustomerFile(phone);
@@ -422,7 +453,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
   }, [deviceSelection, draft.customerName, draft.phone, orderDraft, searchCustomerFile]);
 
   const updateComplaintWorkflow = useCallback(
-    async (complaint, actionKey) => {
+    async (complaint, actionKey, note = "") => {
       const transition = resolveComplaintWorkflowTransition(
         complaint,
         actionKey
@@ -435,6 +466,26 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
           complaintStatus: transition.complaintStatus,
           complaintStage: transition.complaintStage,
           version: complaint.version,
+          note: String(note || "").trim(),
+        });
+        await loadComplaints();
+        return true;
+      } finally {
+        setUpdatingComplaintId("");
+      }
+    },
+    [loadComplaints]
+  );
+
+  const assignComplaintManager = useCallback(
+    async (complaint, managerTechnicianId, note = "") => {
+      if (!complaint?.id || !managerTechnicianId) return false;
+      setUpdatingComplaintId(String(complaint.id));
+      try {
+        await customerServiceRepository.assignComplaintManager(complaint.id, {
+          managerTechnicianId,
+          version: complaint.version,
+          note: String(note || "").trim(),
         });
         await loadComplaints();
         return true;
@@ -459,6 +510,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
     complaints,
     returnOrders,
     technicians,
+    referenceCatalogs,
     draft,
     orderDraft,
     deviceSelection,
@@ -483,6 +535,7 @@ export default function useCustomerServiceViewModel({ initialTab = "profile" } =
     submitComplaint,
     createCustomerOrder,
     updateComplaintWorkflow,
+    assignComplaintManager,
     regenerateReferences,
     clearError: () => setError(null),
   };

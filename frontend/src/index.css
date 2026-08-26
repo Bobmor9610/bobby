@@ -8316,6 +8316,222 @@ button.dashboard-stat-link {
   gap: 16px;
 }
 
+.cs-home {
+  display: grid;
+  gap: 16px;
+}
+
+.cs-home-hero,
+.cs-home-search,
+.cs-home-pulse,
+.cs-home-actions {
+  border: 1px solid rgba(48, 62, 55, 0.12);
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.cs-home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 20px;
+  align-items: center;
+  padding: clamp(20px, 3vw, 32px);
+  background:
+    linear-gradient(125deg, rgba(17, 120, 100, 0.1), rgba(255, 255, 255, 0) 58%),
+    #ffffff;
+}
+
+.cs-home-hero h1,
+.cs-home-hero p,
+.cs-home-section-heading h2,
+.cs-home-section-heading p,
+.cs-home-actions-heading h2,
+.cs-home-actions-heading p {
+  margin: 0;
+}
+
+.cs-home-hero h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(1.8rem, 3vw, 2.85rem);
+  line-height: 1.15;
+}
+
+.cs-home-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid rgba(17, 120, 100, 0.2);
+  border-radius: 999px;
+  background: rgba(17, 120, 100, 0.08);
+  color: #174b3d;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cs-home-ready > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #117864;
+  box-shadow: 0 0 0 4px rgba(17, 120, 100, 0.12);
+}
+
+.cs-home-primary-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.cs-home-search,
+.cs-home-pulse,
+.cs-home-actions {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.cs-home-section-heading {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.cs-home-section-icon,
+.cs-home-action-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(17, 120, 100, 0.1);
+  color: #31573b;
+}
+
+.cs-home-section-icon {
+  width: 42px;
+  height: 42px;
+}
+
+.cs-home-search > label {
+  font-weight: 800;
+  color: #263a31;
+}
+
+.cs-home-search-control {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) max-content;
+  gap: 9px;
+  align-items: center;
+}
+
+.cs-home-search-control > svg {
+  color: #31573b;
+}
+
+.cs-home-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.cs-home-metrics article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(48, 62, 55, 0.1);
+  border-radius: 10px;
+  background: #f7f9f7;
+}
+
+.cs-home-metrics article.has-risk {
+  border-color: rgba(154, 52, 18, 0.22);
+  background: #fff7ed;
+}
+
+.cs-home-metrics span {
+  color: var(--muted-text);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.cs-home-metrics strong {
+  color: #17251f;
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.cs-home-actions-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: end;
+}
+
+.cs-home-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cs-home-action {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  gap: 11px;
+  align-items: center;
+  min-width: 0;
+  min-height: 108px;
+  padding: 14px;
+  border: 1px solid rgba(48, 62, 55, 0.12);
+  border-radius: 10px;
+  background: #f9faf8;
+  color: #25362f;
+  text-decoration: none;
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
+}
+
+.cs-home-action:hover,
+.cs-home-action:focus-visible {
+  border-color: rgba(17, 120, 100, 0.4);
+  background: rgba(17, 120, 100, 0.07);
+  transform: translateY(-1px);
+}
+
+.cs-home-action.is-primary {
+  border-color: rgba(17, 120, 100, 0.3);
+  background: rgba(17, 120, 100, 0.1);
+}
+
+.cs-home-action-icon {
+  width: 42px;
+  height: 42px;
+}
+
+.cs-home-action > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cs-home-action > div > span {
+  font-weight: 900;
+}
+
+.cs-home-action small {
+  color: var(--muted-text);
+  line-height: 1.4;
+}
+
+.cs-home-action > strong {
+  align-self: start;
+  font-size: 1.4rem;
+}
+
+[dir="rtl"] .cs-home-action-arrow {
+  transform: scaleX(-1);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -8329,45 +8545,150 @@ button.dashboard-stat-link {
 }
 
 .cs-search-only-workspace {
-  min-height: min(720px, calc(100vh - 160px));
-  align-items: center;
+  min-height: min(560px, calc(100vh - 180px));
 }
 
 .cs-search-entry {
   display: grid;
   place-items: center;
-  min-height: min(620px, calc(100vh - 180px));
+  min-height: min(520px, calc(100vh - 200px));
 }
 
 .cs-search-entry-box {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 16px;
-  width: min(100%, 560px);
-  aspect-ratio: 1 / 0.72;
-  min-height: 360px;
-  align-content: center;
-  padding: 28px;
+  gap: 22px;
+  width: min(100%, 880px);
+  padding: clamp(22px, 3vw, 36px);
   border: 1px solid rgba(48, 62, 55, 0.14);
-  border-radius: 8px;
+  border-radius: 14px;
   background: #ffffff;
   box-shadow: 0 18px 45px rgba(23, 37, 31, 0.08);
 }
 
-.cs-search-entry-box > svg {
-  width: 28px;
-  height: 28px;
+.cs-search-entry-heading {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cs-search-entry-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: rgba(17, 120, 100, 0.1);
   color: #31573b;
 }
 
-.cs-search-entry-box h1,
-.cs-search-entry-box p {
+.cs-search-entry-icon svg {
+  width: 25px;
+  height: 25px;
+}
+
+.cs-search-entry-heading h1,
+.cs-search-entry-heading p {
   margin: 0;
 }
 
-.cs-search-entry-box input,
-.cs-search-entry-box button {
-  grid-column: 1 / -1;
+.cs-search-entry-heading h1 {
+  margin-top: 3px;
+  font-size: clamp(1.65rem, 2.6vw, 2.5rem);
+  line-height: 1.16;
+}
+
+.cs-intake-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.cs-intake-steps li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid rgba(48, 62, 55, 0.12);
+  border-radius: 10px;
+  background: #f7f9f7;
+  color: #65736c;
+}
+
+.cs-intake-steps li.is-active {
+  border-color: rgba(17, 120, 100, 0.36);
+  background: rgba(17, 120, 100, 0.08);
+  color: #174b3d;
+}
+
+.cs-intake-steps li.is-complete {
+  border-color: rgba(17, 120, 100, 0.2);
+  background: #f2f8f5;
+  color: #2f6354;
+}
+
+.cs-order-form-steps {
+  margin-bottom: 2px;
+}
+
+.cs-intake-steps li > span,
+.cs-intake-steps li > svg {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  font-weight: 900;
+}
+
+.cs-intake-steps li > svg {
+  padding: 8px;
+}
+
+.cs-intake-steps li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cs-intake-steps strong,
+.cs-intake-steps small {
+  overflow-wrap: anywhere;
+}
+
+.cs-search-entry-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cs-search-entry-form > label {
+  font-weight: 800;
+  color: #263a31;
+}
+
+.cs-search-entry-form > div {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) max-content;
+  gap: 10px;
+  align-items: center;
+}
+
+.cs-search-entry-form > div > svg {
+  color: #31573b;
+}
+
+.cs-search-entry-note {
+  margin: 0;
+  color: var(--muted-text);
+  font-size: 0.86rem;
+  line-height: 1.6;
 }
 
 .cs-hero-panel,
@@ -8820,6 +9141,41 @@ button.dashboard-stat-link {
   line-clamp: 2;
 }
 
+.cs-complaint-workflow {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.7fr) minmax(280px, 1.4fr) max-content;
+  gap: 10px 14px;
+  align-items: end;
+  grid-column: 1 / -1;
+  padding-top: 14px;
+  border-top: 1px solid rgba(48, 62, 55, 0.12);
+}
+
+.cs-complaint-workflow > div:first-child {
+  display: grid;
+  gap: 4px;
+  align-self: center;
+}
+
+.cs-complaint-workflow > label {
+  grid-column: 2;
+  font-weight: 800;
+}
+
+.cs-complaint-workflow > textarea {
+  grid-column: 2;
+  min-height: 74px;
+  resize: vertical;
+}
+
+.cs-complaint-workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 3;
+  grid-row: 2;
+}
+
 .cs-urgency-badge {
   justify-self: start;
   padding: 5px 9px;
@@ -8851,6 +9207,15 @@ button.dashboard-stat-link {
 
   .cs-complaint-row {
     grid-template-columns: minmax(130px, 0.7fr) minmax(180px, 1fr) minmax(220px, 1.3fr);
+  }
+
+  .cs-complaint-workflow {
+    grid-template-columns: minmax(180px, 0.7fr) minmax(260px, 1.3fr);
+  }
+
+  .cs-complaint-workflow-actions {
+    grid-column: 2;
+    grid-row: auto;
   }
 
   .cs-complaint-row-state {
@@ -9195,6 +9560,22 @@ button.dashboard-stat-link {
 }
 
 @media (max-width: 760px) {
+  .cs-home-hero,
+  .cs-home-primary-grid,
+  .cs-home-action-grid,
+  .cs-home-search-control,
+  .cs-home-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .cs-home-ready {
+    justify-self: start;
+  }
+
+  .cs-home-search-control > svg {
+    display: none;
+  }
+
   .cs-hero-panel,
   .cs-command-bar,
   .cs-service-layout {
@@ -9229,9 +9610,16 @@ button.dashboard-stat-link {
   }
 
   .cs-search-entry-box {
-    aspect-ratio: auto;
-    min-height: 340px;
     padding: 22px;
+  }
+
+  .cs-intake-steps,
+  .cs-search-entry-form > div {
+    grid-template-columns: 1fr;
+  }
+
+  .cs-search-entry-form > div > svg {
+    display: none;
   }
 
   .cs-workflow-cards {
@@ -9240,8 +9628,16 @@ button.dashboard-stat-link {
 
   .cs-complaint-queue-header,
   .cs-complaint-filter-panel,
-  .cs-complaint-row {
+  .cs-complaint-row,
+  .cs-complaint-workflow {
     grid-template-columns: 1fr;
+  }
+
+  .cs-complaint-workflow > label,
+  .cs-complaint-workflow > textarea,
+  .cs-complaint-workflow-actions {
+    grid-column: auto;
+    grid-row: auto;
   }
 
   .cs-complaint-queue-header .btn-primary,
@@ -15147,3 +15543,8 @@ button.ops-bi-kpi-card:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+.admin-device-catalog { display: grid; gap: .75rem; }
+.admin-device-catalog-meta { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.admin-device-catalog-row { display: grid; grid-template-columns: minmax(7rem,.8fr) 1.2fr 1.2fr minmax(7rem,.8fr) auto; gap: .5rem; align-items: center; }
+.admin-device-active { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+@media (max-width: 1050px) { .admin-device-catalog-row { grid-template-columns: 1fr 1fr; } }

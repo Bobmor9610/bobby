@@ -32,6 +32,10 @@ export const customerServiceRepository = {
   async updateComplaintWorkflow(complaintId, patch) {
     return coreRepository.complaints.updateWorkflow(complaintId, patch);
   },
+
+  async assignComplaintManager(complaintId, assignment) {
+    return coreRepository.complaints.assignManager(complaintId, assignment);
+  },
 };
 
 export default customerServiceRepository;

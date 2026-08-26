@@ -12,7 +12,16 @@ function createService(overrides = {}) {
     json,
     requireRoles: overrides.requireRoles || (async () => ({ id: 7, role: "operations_manager" })),
     readActiveUser: overrides.readActiveUser || (async () => ({ id: 8, role: "technician" })),
-    getDatabase: () => ({ operations: { getDashboardAnalytics: async (query) => {
+    getDatabase: () => ({
+      referenceCatalogs: {
+        listActive: async () => overrides.referenceCatalogs || {
+          cities: [{ code: "riyadh", regionCode: "central", nameAr: "الرياض", nameEn: "Riyadh", aliases: ["riy"] }],
+          orderSources: [{ code: "customer_service", nameAr: "خدمة العملاء", nameEn: "Customer service" }],
+          intakeChannels: [{ code: "phone", nameAr: "هاتف", nameEn: "Phone" }],
+          importMethods: [{ code: "manual", nameAr: "يدوي", nameEn: "Manual" }],
+        },
+      },
+      operations: { getDashboardAnalytics: async (query) => {
       calls.push(query);
       return overrides.analytics || {
         totals: { orders: 4, devices: 6, completed: 1, canceled: 0, unassigned: 2, slaRisk: 1 },
@@ -23,7 +32,8 @@ function createService(overrides = {}) {
         orders: [{ id: 99 }],
         updatedAt: "2026-08-09T12:00:00.000Z",
       };
-    } } }),
+      } },
+    }),
     readTechnicians: overrides.readTechnicians || (async () => [{
       id: "7", name: "Technician", status: "available", coverageKeys: ["riyadh"],
       teamRole: "manager", managerTechnicianId: null, phone: "private",
@@ -118,6 +128,26 @@ describe("operations read service", () => {
     assert.deepEqual(response.data.areas, [{
       key: "riyadh-central", label: "Riyadh Central", arLabel: "وسط الرياض", city: "Riyadh", district: "Central",
     }]);
+    assert.deepEqual(response.data.cities, [{
+      code: "riyadh", regionCode: "central", nameAr: "الرياض", nameEn: "Riyadh", aliases: ["riy"],
+    }]);
+    assert.deepEqual(response.data.orderSources, [{ code: "customer_service", nameAr: "خدمة العملاء", nameEn: "Customer service" }]);
+    assert.deepEqual(response.data.intakeChannels, [{ code: "phone", nameAr: "هاتف", nameEn: "Phone" }]);
+    assert.deepEqual(response.data.importMethods, [{ code: "manual", nameAr: "يدوي", nameEn: "Manual" }]);
+  });
+
+  it("returns catalog-only intake references to customer service without leaking technicians", async () => {
+    const { service } = createService({ requireRoles: async (_request, _env, roles) => {
+      assert.deepEqual(roles, ["admin", "operations_manager", "customer_service"]);
+      return { id: 11, role: "customer_service" };
+    } });
+    const response = await service.getOrderIntakeReferenceData(
+      new Request("https://example.test/api/order-intake/reference-data"),
+      {}
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(Object.keys(response.data).sort(), ["cities", "deviceTypes", "importMethods", "intakeChannels", "orderSources", "updatedAt"]);
+    assert.equal(response.data.cities[0].code, "riyadh");
   });
 
   it("accepts only safe numeric order identifiers through the canonical reader", async () => {

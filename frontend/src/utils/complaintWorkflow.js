@@ -29,6 +29,17 @@ export function getComplaintWorkflowState(complaint = {}) {
   }
 
   if (
+    complaintStatus === "assigned_to_manager"
+  ) {
+    return {
+      status: "assigned_to_manager",
+      stage: "technician_manager",
+      isAssigned: true,
+      nextAction: "manager_handling",
+    };
+  }
+
+  if (
     complaintStage === "technician_manager" ||
     complaintStatus === "pending_manager_review"
   ) {
@@ -77,11 +88,13 @@ export function getComplaintWorkflowState(complaint = {}) {
 
 export function getComplaintWorkflowActions(complaint = {}, lang = "ar") {
   const state = getComplaintWorkflowState(complaint);
+  if (state.status === "assigned_to_manager") return [];
   const stage = state.stage || "customer_service";
   const labels = {
-    assign_to_technician: lang === "ar" ? "إحالة للفني" : "Assign technician",
+    assign_to_technician:
+      lang === "ar" ? "إحالة للمعالجة الفنية" : "Send to technical handling",
     send_to_manager:
-      lang === "ar" ? "إرسال لمدير الفنيين" : "Send to technician manager",
+      lang === "ar" ? "رفع لمراجعة مدير الفنيين" : "Send for technician manager review",
     close: lang === "ar" ? "إغلاق الشكوى" : "Close complaint",
   };
 

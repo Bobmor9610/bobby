@@ -26,6 +26,7 @@ import TechnicianTaskScopePicker from '../components/TechnicianTaskScopePicker';
 import TechnicianOrderFilters from '../components/technician/TechnicianOrderFilters';
 import TechnicianOrderList from '../components/technician/TechnicianOrderList';
 import TechnicianOrderLoadState from '../components/technician/TechnicianOrderLoadState';
+import ComplaintQueuePanel from '../components/customerService/ComplaintQueuePanel';
 import TechnicianManagerProjects from './TechnicianManagerProjects';
 import TechnicianTeamManagement from './TechnicianTeamManagement';
 import { ActionDialog } from '../components/ui';
@@ -698,6 +699,14 @@ const getSectionHeading = (activeSectionKey, t, operationalDate, tomorrowDate, a
   if (activeSectionKey === 'team') {
     return { title: t.teamsTitle, subtitle: t.teamsHint };
   }
+  if (activeSectionKey === 'complaints') {
+    return {
+      title: lang === 'ar' ? 'الشكاوى المسندة إليك' : 'Complaints assigned to you',
+      subtitle: lang === 'ar'
+        ? 'يعرض هذا التبويب فقط الشكاوى التي أسندها مدير العمليات إلى حسابك الإقليمي.'
+        : 'This queue contains only complaints assigned to your regional manager account by operations.',
+    };
+  }
   if (activeSectionKey === 'projects') {
     return {
       title: lang === 'ar' ? 'طلبات المشاريع' : 'Project orders',
@@ -741,6 +750,8 @@ export default function TechnicianWorkspace() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [closureDialogOrder, setClosureDialogOrder] = useState(null);
   const [assignmentConflictAlert, setAssignmentConflictAlert] = useState('');
+  const [managerComplaintQueue, setManagerComplaintQueue] = useState({ complaints: [], error: null, loading: false });
+  const [managerComplaintReloadToken, setManagerComplaintReloadToken] = useState(0);
   const [detailLoad, setDetailLoad] = useState({ error: null, loading: false });
   const [detailRetryToken, setDetailRetryToken] = useState(0);
   const operationalDate = getOperationalDate();
@@ -755,9 +766,9 @@ export default function TechnicianWorkspace() {
     && !(user?.technician?.managerTechnicianId || user?.technician?.manager_technician_id);
   const isRegionalLead = payload?.isRegionalLead === undefined ? inferredManager : Boolean(payload.isRegionalLead);
   const legacyScope = { today: 'today', tomorrow: 'tomorrow', week: 'week' }[requestedSectionKey];
-  const managerRouteRequested = ['projects', 'team'].includes(requestedSectionKey);
+  const managerRouteRequested = ['complaints', 'projects', 'team'].includes(requestedSectionKey);
   const managerRouteDenied = managerRouteRequested && !isRegionalLead;
-  const ordinaryOrdersEnabled = !isFullOrderPage && !legacyScope && !managerRouteDenied && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey);
+  const ordinaryOrdersEnabled = !isFullOrderPage && !legacyScope && !managerRouteDenied && !['complaints', 'projects', 'team', 'announcements', 'account'].includes(requestedSectionKey);
   const initialRouteQuery = () => ({ ...queryForTechnicianSection(requestedSectionKey, operationalDate), ...parseTechnicianOrderUrlQuery(location.search) });
   const [draftQuery, setDraftQuery] = useState(initialRouteQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialRouteQuery);
@@ -827,6 +838,21 @@ export default function TechnicianWorkspace() {
   }, [requestedSectionKey]);
 
   useEffect(() => {
+    if (requestedSectionKey !== 'complaints' || !isRegionalLead) return undefined;
+    const controller = new AbortController();
+    setManagerComplaintQueue((current) => ({ ...current, error: null, loading: true }));
+    coreRepository.complaints.listAssignedToManager({ signal: controller.signal }).then(
+      (complaints) => setManagerComplaintQueue({ complaints, error: null, loading: false }),
+      (error) => {
+        if (error?.name !== 'AbortError') {
+          setManagerComplaintQueue((current) => ({ ...current, error, loading: false }));
+        }
+      }
+    );
+    return () => controller.abort();
+  }, [isRegionalLead, managerComplaintReloadToken, requestedSectionKey]);
+
+  useEffect(() => {
     if (typeof window === 'undefined') {
       return undefined;
     }
@@ -886,11 +912,11 @@ export default function TechnicianWorkspace() {
     },
     [activeOrders, followUpSortDir, operationalDate]
   );
-  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['projects', 'team'] : [])];
+  const allowedSectionKeys = ['today', 'tomorrow', 'week', 'follow-up', 'returns', 'completed', 'announcements', 'account', ...(isRegionalLead ? ['complaints', 'projects', 'team'] : [])];
   const activeSectionKey = managerRouteDenied ? requestedSectionKey : allowedSectionKeys.includes(requestedSectionKey)
     ? requestedSectionKey
     : 'overview';
-  const isOrderSection = !['account', 'announcements', 'projects', 'team'].includes(activeSectionKey);
+  const isOrderSection = !['account', 'announcements', 'complaints', 'projects', 'team'].includes(activeSectionKey);
   const visibleOrders =
     activeSectionKey === 'today'
       ? todayOrders
@@ -970,6 +996,7 @@ export default function TechnicianWorkspace() {
     { key: 'completed', label: t.completedOrders, count: tabCounts.completed, path: '/technician/completed' },
     { key: 'announcements', label: t.announcements, count: tabCounts.announcements, path: '/technician/announcements' },
     ...(isRegionalLead ? [{ key: 'projects', label: lang === 'ar' ? 'طلبات المشاريع' : 'Project orders', count: null, path: '/technician/projects' }] : []),
+    ...(isRegionalLead ? [{ key: 'complaints', label: lang === 'ar' ? 'الشكاوى المسندة' : 'Assigned complaints', count: managerComplaintQueue.complaints.length, path: '/technician/complaints' }] : []),
     ...(isRegionalLead ? [{ key: 'team', label: t.teamsTitle, count: teamTechnicians.length, path: '/technician/team' }] : []),
     { key: 'account', label: t.myAccount, count: null, path: '/technician/account' },
   ];
@@ -1852,6 +1879,20 @@ export default function TechnicianWorkspace() {
 
               {managerRouteDenied ? (
                 <div className="technician-team-alert" role="alert">{lang === 'ar' ? 'هذا الحساب لا يملك صلاحية إدارة فرق الفنيين.' : 'This account cannot manage technician teams.'}</div>
+              ) : activeSectionKey === 'complaints' && isRegionalLead ? (
+                managerComplaintQueue.error ? (
+                  <div className="technician-team-alert" role="alert">
+                    <p>{lang === 'ar' ? 'تعذر تحميل الشكاوى المسندة.' : 'Could not load assigned complaints.'}</p>
+                    <button className="btn-light" onClick={() => setManagerComplaintReloadToken((value) => value + 1)} type="button">{t.retry}</button>
+                  </div>
+                ) : (
+                  <ComplaintQueuePanel
+                    complaints={managerComplaintQueue.complaints}
+                    lang={lang}
+                    loading={managerComplaintQueue.loading}
+                    today={operationalDate}
+                  />
+                )
               ) : activeSectionKey === 'projects' && isRegionalLead ? (
                 <TechnicianManagerProjects lang={lang} search={location.search} />
               ) : activeSectionKey === 'team' && isRegionalLead ? (

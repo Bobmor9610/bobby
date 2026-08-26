@@ -48,7 +48,10 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 Legacy `service_orders` whose source is `complaint` are copied without deletion and linked through
 `legacy_service_order_id`; new complaint intake never creates a service order. The active sequence is
-`open/customer_service -> assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed`.
+`open/customer_service -> assigned_to_manager/technician_manager`, followed by the existing field-handling sequence
+`assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed` as applicable.
+Manager assignment is not represented by a stage-only frontend update: it persists the exact top-level manager
+technician foreign key with optimistic concurrency and appends its event, audit row, and notification atomically.
 
 ### Project planning
 
@@ -115,6 +118,9 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   service-role-only transaction.
 - `transition_complaint_case(...)`: locks one complaint, checks the observed version and the exact next workflow
   state, then updates it and appends the event and audit row atomically.
+- `assign_complaint_case_manager(...)`: locks one open complaint, checks the observed version, proves the target is
+  an active top-level regional technician manager, sets the manager-owned queue state, clears any stale field
+  technician pointer, and appends the event, global audit row, and manager notification in the same transaction.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
 - `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
@@ -139,6 +145,13 @@ Privileged functions must revoke default `PUBLIC` execution and grant only the i
 
 Archive rows include the provider identifiers and return-workflow fields present on active orders. Legacy references are backfilled from structured `SO ID`/`WO ID` note lines where available; bounded lookup and restore preserve the original operational identity.
 
+Order intake uses backend-owned reference catalogs: `operational_regions`, `operational_cities`, `order_sources`,
+`order_intake_channels`, and `order_import_methods`. `service_orders` stores the stable catalog codes separately as
+`city_code`, `order_source_code`, `intake_channel_code`, and `import_method_code`; the legacy `city`, `source`, and
+`import_source` fields remain temporarily for display and old-client compatibility. Catalog tables are RLS-enabled,
+backend-only, and changes are recorded in append-only `reference_catalog_audit_events`. Archive triggers preserve
+the four codes across archive and restore. Catalog rows are disabled instead of deleted once referenced.
+
 Managed account, technician, legacy identity-read, and Excel import lifecycle routes are not consumers of `execute_compat`. The `identity` adapter reads application users, workspace roles, and technician linkage for login/session/admin flows. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 
 ## Access Model
@@ -149,8 +162,8 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 - The three planning tables have RLS enabled and no direct `anon` or `authenticated` privileges. Planning table access and both planning RPCs are backend-only; the Worker authorizes `admin` and `operations_manager` before using its Supabase secret role.
 - Direct browser table access is not part of the current application flow.
 - Complaint tables have RLS enabled with no `anon` or `authenticated` privileges. The Worker backend role has only
-  the table/sequence privileges needed for bounded reads and the two atomic RPCs; it receives no complaint delete
-  privilege, and both RPCs revoke default `PUBLIC` execution.
+  the table/sequence privileges needed for bounded reads and the three atomic RPCs; it receives no complaint delete
+  privilege, and all three RPCs revoke default `PUBLIC` execution.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
 - Storage buckets have their own policies and are separate from table RLS.
@@ -205,3 +218,6 @@ npx supabase db advisors --linked --type performance --level warn
 ```
 
 The repository contains production database credentials in local ignored files. Never print these files. Rotate any credential that has appeared in logs or chat.
+## Central service-device catalog
+
+`service_device_types` is the shared source of truth for order-intake device choices. `service_device_catalog_state` supplies optimistic revision control, while changes are recorded in `reference_catalog_audit_events`. Browser roles have no direct table or function privileges; the Worker uses the backend service credential and the guarded `replace_service_device_catalog` RPC.

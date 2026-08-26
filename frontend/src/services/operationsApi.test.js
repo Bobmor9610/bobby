@@ -14,6 +14,7 @@ describe('focused operations API client', () => {
     await api.getAnalytics({ dateFrom: '2026-08-10', dateTo: '2026-08-10' }, { signal: controller.signal });
     await api.getDailyReport({ date: '2026-08-10', mode: 'end_of_day' }, { signal: controller.signal });
     await api.getReferenceData({ signal: controller.signal });
+    await api.getOrderIntakeReferenceData({ signal: controller.signal });
     await api.getOrderById('ORD-17', { signal: controller.signal });
     await api.listTaskPage({ pageSize: 50, includeTotal: false }, { signal: controller.signal });
     await api.getTechnicianOrders({ pageSize: 50, search: '050' }, { signal: controller.signal });
@@ -24,6 +25,7 @@ describe('focused operations API client', () => {
       ['/operations/analytics', { signal: controller.signal, params: { dateFrom: '2026-08-10', dateTo: '2026-08-10' } }],
       ['/operations/daily-report', { signal: controller.signal, params: { date: '2026-08-10', mode: 'end_of_day' } }],
       ['/operations/reference-data', { signal: controller.signal }],
+      ['/order-intake/reference-data', { signal: controller.signal }],
       ['/operations/orders/17', { signal: controller.signal }],
       ['/operations/orders', { signal: controller.signal, params: { pageSize: 50, includeTotal: false } }],
       ['/technician/orders', { signal: controller.signal, params: { pageSize: 50, search: '050' } }],
@@ -51,6 +53,22 @@ describe('focused operations API client', () => {
       '/customer-service/complaints/CMP-42',
       { complaintStatus: 'assigned_to_technician', complaintStage: 'technician', version: 3 },
     ]]);
+  });
+
+  test('uses separate contracts for manager assignment and the regional complaint queue', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      get: async (...args) => { calls.push(['get', ...args]); return { data: {} }; },
+      put: async (...args) => { calls.push(['put', ...args]); return { data: {} }; },
+    });
+
+    await api.assignComplaintManager('CMP-42', { managerTechnicianId: 31, version: 3, note: 'Regional escalation.' });
+    await api.getTechnicianComplaints({ signal: 'signal' });
+
+    expect(calls).toEqual([
+      ['put', '/operations/complaints/42/manager-assignment', { managerTechnicianId: 31, version: 3, note: 'Regional escalation.' }],
+      ['get', '/technician/complaints', { signal: 'signal' }],
+    ]);
   });
 
   test('uses the dedicated internal-completion command without an OTP payload', async () => {

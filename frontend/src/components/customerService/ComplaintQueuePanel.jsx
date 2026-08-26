@@ -14,7 +14,11 @@ import {
   filterComplaintQueue,
   summarizeComplaintQueue,
 } from '../../utils/complaintQueue';
-import { getComplaintStageLabel, getComplaintWorkflowState } from '../../utils/complaintWorkflow';
+import {
+  getComplaintStageLabel,
+  getComplaintWorkflowActions,
+  getComplaintWorkflowState,
+} from '../../utils/complaintWorkflow';
 
 const copy = {
   ar: {
@@ -50,6 +54,14 @@ const copy = {
     assignedTo: 'المسؤول الحالي',
     followUp: 'المتابعة',
     unassigned: 'غير معين',
+    workflowAction: 'إدارة مسار الشكوى',
+    workflowNote: 'ملاحظة الإجراء',
+    workflowNotePlaceholder: 'اكتب سبب الإحالة أو نتيجة المراجعة قبل تنفيذ الإجراء',
+    workflowNoteRequired: 'الملاحظة مطلوبة لحفظ سبب التغيير في سجل التدقيق.',
+    workflowComplete: 'لا توجد إجراءات أخرى لهذه الشكوى.',
+    regionalManager: 'المدير الإقليمي المسؤول',
+    chooseRegionalManager: 'اختر مدير الفنيين الإقليمي',
+    assignManager: 'إسناد الشكوى للمدير',
   },
   en: {
     title: 'Complaint queue',
@@ -84,6 +96,14 @@ const copy = {
     assignedTo: 'Current owner',
     followUp: 'Follow-up',
     unassigned: 'Unassigned',
+    workflowAction: 'Manage complaint workflow',
+    workflowNote: 'Action note',
+    workflowNotePlaceholder: 'Record the reason for routing or the review outcome before continuing',
+    workflowNoteRequired: 'A note is required so the reason is preserved in the audit trail.',
+    workflowComplete: 'No further workflow actions are available for this complaint.',
+    regionalManager: 'Responsible regional manager',
+    chooseRegionalManager: 'Choose regional technician manager',
+    assignManager: 'Assign complaint to manager',
   },
 };
 
@@ -103,15 +123,23 @@ const dueLabel = (complaint, t) => {
 
 export default function ComplaintQueuePanel({
   canCreate = false,
+  canAssignManager = false,
+  canManageWorkflow = false,
   complaints = [],
   lang = 'ar',
   loading = false,
+  managerOptions = [],
+  onAction,
+  onAssignManager,
   onCreateNew,
   onOpenCustomer,
   today,
+  updatingComplaintId = '',
 }) {
   const t = copy[lang] || copy.en;
   const [filters, setFilters] = React.useState({ query: '', stage: 'all', urgency: 'all', due: 'all' });
+  const [workflowNotes, setWorkflowNotes] = React.useState({});
+  const [selectedManagers, setSelectedManagers] = React.useState({});
   const queue = React.useMemo(() => buildComplaintQueue(complaints, { today }), [complaints, today]);
   const summary = React.useMemo(() => summarizeComplaintQueue(queue), [queue]);
   const visibleComplaints = React.useMemo(() => filterComplaintQueue(queue, filters), [filters, queue]);
@@ -208,6 +236,15 @@ export default function ComplaintQueuePanel({
         <div className="cs-complaint-list">
           {visibleComplaints.map((complaint) => {
             const workflow = getComplaintWorkflowState(complaint);
+            const canAssignThisComplaint = canAssignManager && workflow.stage === 'customer_service';
+            const workflowActions = canManageWorkflow && !canAssignThisComplaint
+              ? getComplaintWorkflowActions(complaint, lang)
+              : [];
+            const complaintKey = String(complaint.id || complaint.reference || '');
+            const workflowNote = workflowNotes[complaintKey] || '';
+            const selectedManagerId = selectedManagers[complaintKey] || '';
+            const isUpdating = String(updatingComplaintId) === complaintKey;
+            const hasWorkflowAction = canAssignThisComplaint || workflowActions.length > 0;
             return (
               <article className={`cs-complaint-row is-${complaint.dueState}`} data-complaint-row key={complaint.id || complaint.reference}>
                 <div className="cs-complaint-row-reference">
@@ -227,12 +264,78 @@ export default function ComplaintQueuePanel({
                 <div className="cs-complaint-row-state">
                   <span className={`cs-urgency-badge is-${complaint.urgency}`}>{urgencyLabel(complaint.urgency, t)}</span>
                   <strong>{dueLabel(complaint, t)}</strong>
-                  <small>{t.assignedTo}: {complaint.assignedTechnicianName || t.unassigned}</small>
+                  <small>{t.assignedTo}: {complaint.assignedManagerTechnicianName || complaint.assignedTechnicianName || t.unassigned}</small>
                 </div>
                 {onOpenCustomer ? (
                   <button className="btn-light" onClick={() => onOpenCustomer(complaint)} type="button">
                     <FiUser aria-hidden="true" /> {t.customer}
                   </button>
+                ) : null}
+                {canManageWorkflow ? (
+                  <section className="cs-complaint-workflow" aria-label={`${t.workflowAction} ${complaint.reference || ''}`}>
+                    <div>
+                      <strong>{t.workflowAction}</strong>
+                      <small>{hasWorkflowAction ? t.workflowNoteRequired : t.workflowComplete}</small>
+                    </div>
+                    {hasWorkflowAction ? (
+                      <>
+                        {canAssignThisComplaint ? (
+                          <>
+                            <label htmlFor={`complaint-manager-${complaintKey}`}>{t.regionalManager}</label>
+                            <select
+                              className="input"
+                              data-complaint-manager={complaintKey}
+                              disabled={isUpdating}
+                              id={`complaint-manager-${complaintKey}`}
+                              onChange={(event) => setSelectedManagers((current) => ({ ...current, [complaintKey]: event.target.value }))}
+                              value={selectedManagerId}
+                            >
+                              <option value="">{t.chooseRegionalManager}</option>
+                              {managerOptions.filter((manager) => manager.assignmentEligible !== false).map((manager) => (
+                                <option key={manager.id} value={manager.id}>{manager.name}</option>
+                              ))}
+                            </select>
+                          </>
+                        ) : null}
+                        <label htmlFor={`complaint-workflow-note-${complaintKey}`}>{t.workflowNote}</label>
+                        <textarea
+                          className="input textarea"
+                          data-complaint-note={complaintKey}
+                          disabled={isUpdating}
+                          id={`complaint-workflow-note-${complaintKey}`}
+                          onChange={(event) => setWorkflowNotes((current) => ({ ...current, [complaintKey]: event.target.value }))}
+                          placeholder={t.workflowNotePlaceholder}
+                          rows={2}
+                          value={workflowNote}
+                        />
+                        <div className="cs-complaint-workflow-actions">
+                          {canAssignThisComplaint ? (
+                            <button
+                              className="btn-primary"
+                              data-complaint-action="assign_manager"
+                              disabled={isUpdating || !selectedManagerId || !workflowNote.trim()}
+                              onClick={() => onAssignManager?.(complaint, selectedManagerId, workflowNote.trim())}
+                              type="button"
+                            >
+                              {isUpdating ? '...' : t.assignManager}
+                            </button>
+                          ) : null}
+                          {workflowActions.map((action) => (
+                            <button
+                              className={action.key === 'close' ? 'btn-primary' : 'btn-secondary'}
+                              data-complaint-action={action.key}
+                              disabled={isUpdating || !workflowNote.trim()}
+                              key={action.key}
+                              onClick={() => onAction?.(complaint, action.key, workflowNote.trim())}
+                              type="button"
+                            >
+                              {isUpdating ? '...' : action.label}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                  </section>
                 ) : null}
               </article>
             );
@@ -247,4 +350,3 @@ export default function ComplaintQueuePanel({
     </section>
   );
 }
-

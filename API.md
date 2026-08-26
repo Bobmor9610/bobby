@@ -208,10 +208,24 @@ state and appending its order audit entry. Unassigned, cross-team, completed, an
   successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
   and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
 - Complaints: `GET|POST /api/customer-service/complaints`
+- Order-intake references: `GET /api/order-intake/reference-data` is available to `admin`,
+  `operations_manager`, and `customer_service`. It returns only active cities, order sources, intake channels,
+  and import methods; it never exposes technician or assignment data. Manual customer-service orders send the
+  stable `cityCode`, fixed `orderSourceCode=customer_service`, selected `intakeChannelCode`, and
+  `importMethodCode=manual` alongside the legacy display fields during the compatibility window.
 - Complaint workflow: `PATCH /api/customer-service/complaints/:id`. The body contains
   `complaintStatus`, `complaintStage`, and the last observed integer `version`; stale versions return `409`.
   New complaints are persisted independently from service orders. The response retains the existing complaint DTO
   shape during the frontend compatibility window.
+- Regional complaint assignment: `PUT /api/operations/complaints/:id/manager-assignment` requires `admin` or
+  `operations_manager` and accepts `{ managerTechnicianId, version, note }`. The selected technician must be an
+  active top-level regional manager. The non-blank note and last observed version are mandatory; stale writes return
+  `409`, an ineligible manager returns `422`, and the database commits the assignment, event, audit row, and manager
+  notification atomically.
+- Regional complaint queue: `GET /api/technician/complaints` is available only to an authenticated top-level
+  technician manager. It returns at most 100 complaints whose persisted `assigned_manager_technician_id` matches the
+  manager profile resolved from the session. The endpoint accepts no manager-id override; ordinary technicians and
+  linked team members receive `403`.
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`
 - Checkout: `POST /api/cart/checkout`
@@ -278,3 +292,8 @@ Clients should depend on HTTP status and a bounded JSON error message, not provi
 - `503`: application disabled or required runtime configuration unavailable.
 
 When adding a route, update `routeMatcher.js`, its tests, and this document in the same change.
+### Central device catalog
+
+- `GET /api/order-intake/reference-data` returns the active city, source, intake-channel, import-method, and device-type catalogs to authorized order-intake workspaces.
+- `GET /api/admin/order-intake/device-types` returns every device type, the current catalog revision, and recent audit events to administrators.
+- `PUT /api/admin/order-intake/device-types` atomically replaces the administrative view using `expectedRevision`; stale writes return `409` and omitted entries are deactivated rather than deleted.

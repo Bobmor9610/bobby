@@ -51,10 +51,14 @@ export default function useOperationsReferenceData(options = {}) {
   const invalidate = useCallback(() => controllerRef.current?.invalidate(REFERENCE_KEY), []);
   return {
     areas: queryState.data?.areas || [],
+    cities: queryState.data?.cities || [],
     error: queryState.error,
     invalidate,
     loading: enabled ? queryState.loading : false,
     retry,
+    orderSources: queryState.data?.orderSources || [],
+    intakeChannels: queryState.data?.intakeChannels || [],
+    importMethods: queryState.data?.importMethods || [],
     technicians: queryState.data?.technicians || [],
   };
 }

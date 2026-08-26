@@ -5,11 +5,13 @@ describe('technician workspace integration guardrails', () => {
   const source = fs.readFileSync(path.join(__dirname, 'TechnicianWorkspace.jsx'), 'utf8');
 
   test('keeps order reads lazy outside ordinary order routes', () => {
-    expect(source).toContain("!legacyScope && !managerRouteDenied && !['projects', 'team', 'announcements', 'account'].includes(requestedSectionKey)");
+    expect(source).toContain("!legacyScope && !managerRouteDenied && !['complaints', 'projects', 'team', 'announcements', 'account'].includes(requestedSectionKey)");
     expect(source).toContain('useTechnicianOrderList(submittedQuery, { enabled: ordinaryOrdersEnabled })');
     expect(source).toContain("const managerRouteDenied = managerRouteRequested && !isRegionalLead");
     expect(source).toContain('<TechnicianTeamManagement lang={lang} navigate={navigate} />');
     expect(source).toContain('<TechnicianManagerProjects lang={lang} search={location.search} />');
+    expect(source).toContain('<ComplaintQueuePanel');
+    expect(source).toContain('coreRepository.complaints.listAssignedToManager');
   });
 
   test('normalizes legacy date paths and never renders them as internal navigation', () => {

@@ -11,6 +11,7 @@ const SERVICE_ORDER_COLUMNS = [
   "whatsapp_phone",
   "district",
   "city",
+  "city_code",
   "address",
   "address_text",
   "landmark",
@@ -33,6 +34,9 @@ const SERVICE_ORDER_COLUMNS = [
   "scheduled_time",
   "coordination_note",
   "source",
+  "order_source_code",
+  "intake_channel_code",
+  "import_method_code",
   "closure_policy",
   "provider_id",
   "import_source",
@@ -508,7 +512,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       created_by_role: actor.role || "customer_service",
       closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
     };
-    const source = String(input.sourceChannel || input.source || "manual").trim() || "manual";
+    const orderSourceCode = String(input.orderSourceCode || "").trim();
+    const source = String(input.legacySource || orderSourceCode || input.sourceChannel || input.source || "manual").trim() || "manual";
     const { body } = await request("orders", {
       method: "POST",
       headers: { Prefer: "return=representation" },
@@ -560,7 +565,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const now = new Date().toISOString();
     const status = normalizeServiceOrderStatus(input.importStatus || input.status || "pending");
     const returnPhase = status === "return_request" ? "open" : "none";
-    const source = String(input.sourceChannel || input.source || "manual").trim() || "manual";
+    const orderSourceCode = String(input.orderSourceCode || "").trim();
+    const source = String(input.legacySource || orderSourceCode || input.sourceChannel || input.source || "manual").trim() || "manual";
     const providerId = String(input.providerId || "").trim();
     const importSource = String(input.importSource || source).trim() || source;
     const serviceItems = Array.isArray(input.acDetails) ? input.acDetails : [];
@@ -604,6 +610,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         whatsapp_phone: normalizeSaudiPhoneNumber(input.whatsappPhone || input.phone),
         district: String(input.district || input.city || "").trim(),
         city: String(input.city || "").trim(),
+        city_code: String(input.cityCode || "").trim() || null,
         address: String(input.mapLink || input.addressText || "").trim(),
         address_text: String(input.addressText || "").trim(),
         landmark: String(input.landmark || "").trim(),
@@ -622,6 +629,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         scheduled_time: ["scheduled", "completed"].includes(status) ? String(input.preferredTime || "").trim() : "",
         coordination_note: "",
         source,
+        order_source_code: orderSourceCode || null,
+        intake_channel_code: String(input.intakeChannelCode || "").trim() || null,
+        import_method_code: String(input.importMethodCode || "").trim() || null,
         closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
         provider_id: providerId,
         import_source: importSource,
@@ -925,12 +935,20 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         ? uniqueStringValues(filters.cityValues)
         : getSupabaseCityFilterValues(filters.city);
       if (cityValues.length) {
-        booleanExpressions.push(`or(${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
+        const cityCodes = cityValues.map(formatPostgrestInValue).join(",");
+        booleanExpressions.push(`or(city_code.in.(${cityCodes}),${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
       }
     }
     if (Array.isArray(filters.acTypes) && filters.acTypes.length) {
       const acTypes = uniqueStringValues(filters.acTypes);
       if (acTypes.length) params.ac_type = `in.(${acTypes.map(formatPostgrestFilterValue).join(",")})`;
+    }
+    if (Array.isArray(filters.sources) && filters.sources.length) {
+      const sources = uniqueStringValues(filters.sources).slice(0, 12);
+      if (sources.length) {
+        const values = sources.map(formatPostgrestFilterValue).join(",");
+        booleanExpressions.push(`or(order_source_code.in.(${values}),source.in.(${values}))`);
+      }
     }
     if (filters.warehouseReceipt === "received") params.warehouse_received_at = "not.is.null";
     if (filters.warehouseReceipt === "not_received") params.warehouse_received_at = "is.null";
@@ -2368,19 +2386,79 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    referenceCatalogs: {
+      listActive: async () => {
+        const readCatalog = async (table, select) => {
+          const result = await all(table, {
+            select,
+            is_active: "eq.true",
+            order: "sort_order.asc,code.asc",
+            limit: "500",
+          }, 500);
+          return result.results;
+        };
+        const [cities, orderSources, intakeChannels, importMethods, deviceTypes] = await Promise.all([
+          readCatalog("operational_cities", "code,region_code,name_ar,name_en,aliases"),
+          readCatalog("order_sources", "code,name_ar,name_en"),
+          readCatalog("order_intake_channels", "code,name_ar,name_en"),
+          readCatalog("order_import_methods", "code,name_ar,name_en"),
+          readCatalog("service_device_types", "code,name_ar,name_en,ac_type,aliases,sort_order,version"),
+        ]);
+        const mapItem = (row) => ({ code: row.code, nameAr: row.name_ar, nameEn: row.name_en });
+        return {
+          cities: cities.map((row) => ({ ...mapItem(row), regionCode: row.region_code || "", aliases: Array.isArray(row.aliases) ? row.aliases : [] })),
+          orderSources: orderSources.map(mapItem),
+          intakeChannels: intakeChannels.map(mapItem),
+          importMethods: importMethods.map(mapItem),
+          deviceTypes: deviceTypes.map((row) => ({
+            ...mapItem(row), acType: row.ac_type, aliases: Array.isArray(row.aliases) ? row.aliases : [],
+            sortOrder: Number(row.sort_order) || 0, version: Number(row.version) || 1, isActive: true,
+          })),
+        };
+      },
+      getDeviceCatalog: async () => {
+        const [state, devices, audit] = await Promise.all([
+          first("service_device_catalog_state", { select: "revision,updated_at,updated_by_user_id,updated_by_role", id: "eq.1" }),
+          all("service_device_types", { select: "code,name_ar,name_en,ac_type,aliases,is_active,sort_order,version,updated_at", order: "sort_order.asc,code.asc", limit: "100" }, 100),
+          all("reference_catalog_audit_events", { select: "id,record_code,action,actor_user_id,actor_role,occurred_at", catalog_name: "eq.service_device_types", order: "occurred_at.desc,id.desc", limit: "20" }, 20),
+        ]);
+        const mapDevice = (row) => ({ code: row.code, nameAr: row.name_ar, nameEn: row.name_en, acType: row.ac_type,
+          aliases: Array.isArray(row.aliases) ? row.aliases : [], isActive: Boolean(row.is_active), sortOrder: Number(row.sort_order) || 0,
+          version: Number(row.version) || 1, updatedAt: row.updated_at || null });
+        return {
+          revision: Number(state?.revision) || 1, updatedAt: state?.updated_at || null,
+          updatedByUserId: state?.updated_by_user_id || null, updatedByRole: state?.updated_by_role || null,
+          deviceTypes: devices.results.map(mapDevice),
+          auditEvents: audit.results.map((row) => ({ id: row.id, code: row.record_code, action: row.action,
+            actorUserId: row.actor_user_id || null, actorRole: row.actor_role || null, occurredAt: row.occurred_at })),
+        };
+      },
+      replaceDeviceCatalog: async ({ expectedRevision, items, actor }) => {
+        const { body } = await request("rpc/replace_service_device_catalog", {
+          method: "POST",
+          body: { p_expected_revision: expectedRevision, p_items: items,
+            p_actor_user_id: String(actor?.id || actor?.sub || ""), p_actor_role: String(actor?.role || "admin") },
+        });
+        return body || null;
+      },
+    },
     complaints: {
-      listCases: async ({ phone = "", limit = 250 } = {}) => {
+      listCases: async ({ phone = "", managerTechnicianId = null, limit = 250 } = {}) => {
         const params = {
-          select: "id,reference,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
+          select: "id,reference,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_manager_technician:technicians!complaint_cases_assigned_manager_technician_id_fkey(name),assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
           order: "updated_at.desc,id.desc",
           limit: String(Math.max(1, Math.min(250, Number(limit) || 250))),
         };
         if (phone) params.customer_phone = `eq.${String(phone)}`;
+        if (Number(managerTechnicianId) > 0) {
+          params.assigned_manager_technician_id = `eq.${Number(managerTechnicianId)}`;
+        }
         const result = await all("complaint_cases", params, 250);
         return {
           ...result,
           results: result.results.map((row) => ({
             ...row,
+            assigned_manager_technician_name: row.assigned_manager_technician?.name || "",
             assigned_technician_name: row.assigned_technician?.name || "",
           })),
         };
@@ -2407,6 +2485,20 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_note: String(note || ""),
             p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
             p_actor_role: String(actor.role || "customer_service"),
+          },
+        });
+        return body || null;
+      },
+      assignManager: async ({ complaintId, expectedVersion, managerTechnicianId, note = "", actor = {} } = {}) => {
+        const { body } = await request("rpc/assign_complaint_case_manager", {
+          method: "POST",
+          body: {
+            p_complaint_id: Number(complaintId || 0),
+            p_expected_version: Number(expectedVersion || 0),
+            p_manager_technician_id: Number(managerTechnicianId || 0),
+            p_note: String(note || ""),
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "operations_manager"),
           },
         });
         return body || null;

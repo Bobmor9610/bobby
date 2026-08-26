@@ -25,6 +25,7 @@ const order = (id) => ({
 
 const labels = {
   city: 'City',
+  source: 'Order source',
   close: 'Close',
   customer: 'Customer',
   date: 'Date',
@@ -88,6 +89,7 @@ describe('Operations task surface interactions', () => {
       <>
         <OperationsTaskFilters
           areas={['Riyadh']}
+          orderSources={[{ code: 'customer_service', nameAr: 'خدمة العملاء', nameEn: 'Customer service' }]}
           labels={labels}
           lang="en"
           onChange={(name, value) => changes.push([name, value])}
@@ -116,6 +118,10 @@ describe('Operations task surface interactions', () => {
       .find((label) => label.textContent === 'Buraidah');
     click(cityOption.querySelector('input'));
     expect(changes).toContainEqual(['cities', 'buraidah']);
+    const sourceOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
+      .find((label) => label.textContent === 'Customer service');
+    click(sourceOption.querySelector('input'));
+    expect(changes).toContainEqual(['sources', 'customer_service']);
     expect(changes).not.toContainEqual(['technician', 'buraidah']);
     expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
   });
