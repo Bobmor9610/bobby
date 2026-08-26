@@ -6,6 +6,7 @@ import ProjectWorkspace from './ProjectWorkspace';
 let mockProjectId = '7';
 let mockLocationHash = '';
 let mockLocationSearch = '';
+let mockRole = 'admin';
 
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
@@ -15,7 +16,7 @@ jest.mock('react-router-dom', () => ({
 }));
 
 jest.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { role: 'admin' } }),
+  useAuth: () => ({ user: { role: mockRole } }),
 }));
 
 jest.mock('../context/LangContext', () => ({
@@ -45,6 +46,9 @@ jest.mock('../repositories/coreRepository', () => ({
       transitionExecutionSite: jest.fn(),
       listCustomerAccess: jest.fn(),
       setCustomerAccess: jest.fn(),
+      getConfiguration: jest.fn(),
+      listVersions: jest.fn(),
+      listChangeRequests: jest.fn(),
     },
   },
 }));
@@ -76,6 +80,7 @@ describe('ProjectWorkspace', () => {
     mockProjectId = '7';
     mockLocationHash = '';
     mockLocationSearch = '';
+    mockRole = 'admin';
     jest.clearAllMocks();
     HTMLElement.prototype.scrollIntoView = jest.fn();
     coreRepository.projects.getPlanningProfile.mockResolvedValue({
@@ -110,6 +115,12 @@ describe('ProjectWorkspace', () => {
       areas: [], teams: [], sites: [], events: [], total: 0,
     });
     coreRepository.projects.listCustomerAccess.mockResolvedValue({ access: [], customers: [] });
+    coreRepository.projects.getConfiguration.mockResolvedValue({
+      project: { id: 7, source_revision: 2, catalogVersion: 1 }, configuration: null,
+      equipmentTypes: [], areas: [], targets: [], siteTargets: [],
+    });
+    coreRepository.projects.listVersions.mockResolvedValue({ versions: [], pagination: { page: 1, totalPages: 0 } });
+    coreRepository.projects.listChangeRequests.mockResolvedValue({ changeRequests: [], pagination: { page: 1, totalPages: 0 } });
   });
 
   it('keeps planned school allocations separate from registered school records', async () => {
@@ -221,5 +232,24 @@ describe('ProjectWorkspace', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('exposes configuration and change sections to admin and operations manager', async () => {
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Configuration and versions');
+    expect(container.textContent).toContain('Change requests');
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('does not expose project configuration sections to unrelated roles', async () => {
+    mockRole = 'technician';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).not.toContain('Configuration and versions');
+    expect(container.textContent).not.toContain('Change requests');
+    await act(async () => root.unmount()); container.remove();
   });
 });

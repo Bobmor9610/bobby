@@ -523,6 +523,79 @@
 .project-registry-pagination { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 18px 24px; border-top: 1px solid #e4ecea; }
 .project-registry-pagination span { min-width: 120px; color: #546e69; text-align: center; }
 
+.project-configuration-panel,
+.project-change-requests { display: grid; gap: 18px; margin-top: 18px; }
+.project-configuration-header,
+.project-change-header { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+.project-configuration-header h2,
+.project-change-header h2 { margin: 0 0 8px; }
+.project-configuration-header p,
+.project-change-header p { margin: 0; color: #627873; line-height: 1.7; }
+.project-configuration-header > span { max-width: 390px; color: #805800; }
+.project-configuration-alert,
+.project-configuration-message { margin: 0; padding: 13px 16px; border-radius: 12px; font-weight: 800; }
+.project-configuration-alert { border: 1px solid #efb5b5; background: #fff0f0; color: #912d2d; }
+.project-configuration-message { border: 1px solid #b9dfd4; background: #effaf6; color: #14643d; }
+.project-catalog-editor,
+.project-configuration-editor,
+.project-change-form { display: grid; gap: 18px; }
+.project-catalog-editor h3,
+.project-catalog-editor h4,
+.project-configuration-editor h3,
+.project-change-form h3 { margin: 0; }
+.project-configuration-editor > label,
+.project-change-form-grid label,
+.project-configuration-row label { display: grid; gap: 6px; color: #46625d; font-size: 0.88rem; font-weight: 700; }
+.project-configuration-editor input,
+.project-configuration-editor select,
+.project-catalog-editor input,
+.project-catalog-editor select,
+.project-change-form input,
+.project-change-form select,
+.project-change-form textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-configuration-editor input:focus,
+.project-configuration-editor select:focus,
+.project-catalog-editor input:focus,
+.project-catalog-editor select:focus,
+.project-change-form input:focus,
+.project-change-form select:focus,
+.project-change-form textarea:focus { outline: 3px solid rgba(28, 138, 120, 0.16); border-color: #1c8a78; }
+.project-configuration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.project-configuration-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; padding: 15px; border: 1px solid #dce9e6; border-radius: 14px; background: #f8fbfa; }
+.project-configuration-row > strong,
+.project-configuration-row > small { grid-column: 1 / -1; }
+.project-configuration-row > small { color: #687d79; }
+.project-long-row { content-visibility: auto; contain-intrinsic-size: 210px; }
+.project-configuration-toolbar,
+.project-configuration-actions,
+.project-configuration-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
+.project-configuration-toolbar button,
+.project-configuration-actions button,
+.project-configuration-pagination button,
+.project-change-requests > section button { min-height: 44px; border: 0; border-radius: 10px; padding: 10px 15px; background: #136f63; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.project-configuration-actions button:disabled,
+.project-configuration-pagination button:disabled { cursor: not-allowed; opacity: 0.48; }
+.project-configuration-pagination { justify-content: center; }
+.project-configuration-pagination span { min-width: 130px; text-align: center; }
+.project-configuration-comparison,
+.project-change-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.project-configuration-comparison h3,
+.project-change-comparison h4 { margin-top: 0; }
+.project-configuration-comparison pre,
+.project-change-comparison pre { max-width: 100%; overflow: auto; white-space: pre-wrap; color: #315b54; }
+.project-comparison-delta { grid-column: 1 / -1; }
+.project-validation-result a { color: #116f61; font-weight: 700; }
+.project-version-history { padding: 0; overflow: hidden; }
+.project-version-history > h3,
+.project-version-history > p { margin: 0; padding: 22px 24px; }
+.project-change-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.project-change-wide { grid-column: 1 / -1; }
+.project-change-list { display: grid; gap: 14px; }
+.project-change-card { display: grid; gap: 12px; }
+.project-change-card header div { display: grid; gap: 5px; }
+.project-change-card header span,
+.project-change-card > small { color: #687d79; }
+
 @media (max-width: 1180px) {
   .project-metrics { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
   .project-execution-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -557,6 +630,12 @@
   .project-registry-toolbar > * { width: 100%; }
   .project-registry-toolbar button { flex-basis: 100%; }
   .project-school-table-wrap { overflow-x: auto; }
+  .project-configuration-header { flex-direction: column; }
+  .project-configuration-grid,
+  .project-configuration-comparison,
+  .project-change-comparison,
+  .project-change-form-grid { grid-template-columns: 1fr; }
+  .project-change-wide { grid-column: auto; }
 }
 
 @media (max-width: 430px) {

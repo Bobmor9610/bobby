@@ -13,8 +13,8 @@ export const coreRepository = {
       return getPayloadData(await projectsService.create(payload));
     },
 
-    async getWorkspace(projectId) {
-      return getPayloadData(await projectsService.getWorkspace(projectId));
+    async getWorkspace(projectId, config = {}) {
+      return getPayloadData(await projectsService.getWorkspace(projectId, config));
     },
 
     async previewSiteImport(projectId, file) {
@@ -59,6 +59,58 @@ export const coreRepository = {
 
     async getCommandCenter(projectId) {
       return getPayloadData(await projectsService.getCommandCenter(projectId));
+    },
+
+    async getConfiguration(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getConfiguration(projectId, params, config));
+    },
+
+    async saveCatalog(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.saveCatalog(projectId, payload, idempotencyKey));
+    },
+
+    async saveDraft(projectId, payload) {
+      return getPayloadData(await projectsService.saveDraft(projectId, payload));
+    },
+
+    async validateDraft(projectId, payload) {
+      return getPayloadData(await projectsService.validateDraft(projectId, payload));
+    },
+
+    async proposeDraft(projectId, payload) {
+      return getPayloadData(await projectsService.proposeDraft(projectId, payload));
+    },
+
+    async publishVersion(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.publishVersion(projectId, payload, idempotencyKey));
+    },
+
+    async listVersions(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listVersions(projectId, params, config));
+    },
+
+    async compareVersions(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.compareVersions(projectId, params, config));
+    },
+
+    async listChangeRequests(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listChangeRequests(projectId, params, config));
+    },
+
+    async saveChangeRequest(projectId, payload) {
+      return getPayloadData(await projectsService.saveChangeRequest(projectId, payload));
+    },
+
+    async proposeChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.proposeChangeRequest(projectId, requestId, payload, idempotencyKey));
+    },
+
+    async decideChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.decideChangeRequest(projectId, requestId, payload, idempotencyKey));
+    },
+
+    async applyChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.applyChangeRequest(projectId, requestId, payload, idempotencyKey));
     },
 
     async getExecution(projectId, params = {}, config = {}) {

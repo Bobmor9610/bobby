@@ -22,6 +22,8 @@ import ProjectPlanningPanel from './ProjectPlanningPanel';
 import ProjectCommandCenter from './ProjectCommandCenter';
 import ProjectExecutionPanel from './ProjectExecutionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
+import ProjectConfigurationPanel from './ProjectConfigurationPanel';
+import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -33,6 +35,8 @@ const copy = {
     commandCenter: 'مركز قيادة المشروع',
     commandCenterHint: 'ملخص تنفيذي للبيانات المحفوظة حاليًا، دون احتساب تقدم تنفيذي غير مسجل.',
     planningTab: 'التخطيط والإصدارات',
+    configurationTab: 'الإعدادات والإصدارات',
+    changesTab: 'طلبات التغيير',
     schoolsTab: 'سجل المدارس',
     executionTab: 'التنفيذ والإغلاق',
     sourceRevision: 'نسخة مصدر المدارس',
@@ -105,6 +109,8 @@ const copy = {
     commandCenter: 'Project command center',
     commandCenterHint: 'An executive summary of currently persisted data, without calculating unrecorded execution progress.',
     planningTab: 'Planning and versions',
+    configurationTab: 'Configuration and versions',
+    changesTab: 'Change requests',
     schoolsTab: 'School registry',
     executionTab: 'Execution and closure',
     sourceRevision: 'School source revision',
@@ -306,6 +312,7 @@ export default function ProjectWorkspace() {
       basePath={basePath}
       lang={lang}
       project={project}
+      role={user?.role}
       section={new URLSearchParams(location.search).get('section')}
       onWorkspaceRefresh={refreshDetail}
       summary={summary}
@@ -464,7 +471,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
   const equipmentTypes = useMemo(() => {
     const result = new Map();
     for (const area of areas) {
@@ -477,7 +484,9 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
     return Array.from(result, ([code, name]) => ({ code, name }));
   }, [areas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
-  const section = ['command', 'planning', 'schools', 'execution'].includes(requestedSection)
+  const canConfigure = ['admin', 'operations_manager'].includes(role);
+  const availableSections = ['command', 'planning', 'schools', 'execution', ...(canConfigure ? ['configuration', 'changes'] : [])];
+  const section = availableSections.includes(requestedSection)
     ? requestedSection
     : 'command';
   const projectPath = `${basePath}/projects/${project.id}`;
@@ -552,6 +561,7 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
           ['planning', ui.planningTab],
           ['schools', ui.schoolsTab],
           ['execution', ui.executionTab],
+          ...(canConfigure ? [['configuration', ui.configurationTab], ['changes', ui.changesTab]] : []),
         ].map(([key, label]) => (
           <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{label}</Link>
         ))}
@@ -615,6 +625,9 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
           <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
         </>
       ) : null}
+
+      {section === 'configuration' ? <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} /> : null}
+      {section === 'changes' ? <ProjectChangeRequestsPanel lang={lang} projectId={project.id} role={role} /> : null}
     </main>
   );
 }

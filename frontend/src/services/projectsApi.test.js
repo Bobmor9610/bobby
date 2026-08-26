@@ -2,6 +2,53 @@ import { createRemoteProjectsApi } from './projectsApi';
 import { createApiClients } from './apiClient';
 
 describe('remote projects API school registry contract', () => {
+  test('passes an abort signal through the project workspace read', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.getWorkspace(5, { signal });
+    expect(client.get).toHaveBeenCalledWith('/projects/5', { signal });
+  });
+
+  test('uses every project configuration and change-request route with exact bodies and headers', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      post: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    const draft = { configurationVersionId: 3, expectedVersion: 2, areas: [] };
+
+    await api.getConfiguration('north/7', { configurationVersionId: 3 }, { signal });
+    await api.saveCatalog('north/7', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, 'catalog-key');
+    await api.saveDraft('north/7', draft);
+    await api.validateDraft('north/7', draft);
+    await api.proposeDraft('north/7', { configurationVersionId: 3, expectedVersion: 2 });
+    await api.publishVersion('north/7', { configurationVersionId: 3, expectedVersion: 3 }, 'publish-key');
+    await api.listVersions('north/7', { page: 2, pageSize: 25 }, { signal });
+    await api.compareVersions('north/7', { baseVersionId: 2, targetVersionId: 3 }, { signal });
+    await api.listChangeRequests('north/7', { status: 'proposed' }, { signal });
+    await api.saveChangeRequest('north/7', { expectedVersion: 0, requestType: 'quantity' });
+    await api.proposeChangeRequest('north/7', 9, { expectedVersion: 1 }, 'request-key');
+    await api.decideChangeRequest('north/7', 9, { expectedVersion: 2, decision: 'approved' }, 'decision-key');
+    await api.applyChangeRequest('north/7', 9, { expectedVersion: 3, expectedConfigurationVersion: 4 }, 'apply-key');
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration', { signal, params: { configurationVersionId: 3 } });
+    expect(client.put).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/catalog', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, { headers: { 'Idempotency-Key': 'catalog-key' } });
+    expect(client.put).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/draft', draft);
+    expect(client.post).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/validate', draft);
+    expect(client.post).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/propose', { configurationVersionId: 3, expectedVersion: 2 });
+    expect(client.post).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/publish', { configurationVersionId: 3, expectedVersion: 3 }, { headers: { 'Idempotency-Key': 'publish-key' } });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/versions', { signal, params: { page: 2, pageSize: 25 } });
+    expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/compare', { signal, params: { baseVersionId: 2, targetVersionId: 3 } });
+    expect(client.get).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { signal, params: { status: 'proposed' } });
+    expect(client.post).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { expectedVersion: 0, requestType: 'quantity' });
+    expect(client.post).toHaveBeenNthCalledWith(5, '/projects/north%2F7/change-requests/9/propose', { expectedVersion: 1 }, { headers: { 'Idempotency-Key': 'request-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(6, '/projects/north%2F7/change-requests/9/decision', { expectedVersion: 2, decision: 'approved' }, { headers: { 'Idempotency-Key': 'decision-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(7, '/projects/north%2F7/change-requests/9/apply', { expectedVersion: 3, expectedConfigurationVersion: 4 }, { headers: { 'Idempotency-Key': 'apply-key' } });
+  });
+
   test('sends school preview as multipart and keeps commit JSON explicit', async () => {
     const client = {
       get: jest.fn().mockResolvedValue({ data: {} }),
