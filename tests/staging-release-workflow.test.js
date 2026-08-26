@@ -34,15 +34,17 @@ test('final five locked checks run unconditionally without another deploy', () =
   assert.doesNotMatch(workflow.slice(finalCheck), /npx wrangler deploy --env staging --config wrangler\.toml/);
 });
 
-test('workflow requires distinct credentials for every authenticated role', () => {
+test('workflow accepts optional role credentials with a required shared Staging fallback', () => {
   for (const name of [
-    'E2E_STAGING_EMAIL', 'E2E_STAGING_PASSWORD',
     'E2E_ADMIN_EMAIL', 'E2E_ADMIN_PASSWORD',
     'E2E_OPERATIONS_MANAGER_EMAIL', 'E2E_OPERATIONS_MANAGER_PASSWORD',
     'E2E_TECHNICIAN_MANAGER_EMAIL', 'E2E_TECHNICIAN_MANAGER_PASSWORD',
     'E2E_TECHNICIAN_EMAIL', 'E2E_TECHNICIAN_PASSWORD',
     'E2E_CUSTOMER_EMAIL', 'E2E_CUSTOMER_PASSWORD',
   ]) {
+    assert.match(workflow, new RegExp(`\\b${name}:`));
+  }
+  for (const name of ['E2E_STAGING_EMAIL', 'E2E_STAGING_PASSWORD']) {
     assert.match(workflow, new RegExp(`\\b${name}:`));
     assert.match(workflow, new RegExp(`\\b${name}\\n`));
   }
