@@ -184,6 +184,18 @@ export function buildSeedAccounts(env = process.env) {
       workspaceRoles: ['operations_manager'],
     },
     {
+      key: 'customerService',
+      name: '[E2E] Staging Customer Service',
+      email: normalizeEmail(
+        env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.kumeelalnahab.com',
+      ),
+      password: env.E2E_CUSTOMER_SERVICE_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_CUSTOMER_SERVICE_PASSWORD)
+        : sharedPassword,
+      role: 'customer_service',
+      workspaceRoles: ['customer_service'],
+    },
+    {
       key: 'technicianManager',
       name: '[E2E] Staging Technician Manager',
       email: normalizeEmail(

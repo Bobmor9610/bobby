@@ -13,6 +13,7 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import CustomerFile from "../components/customer/CustomerFile";
 import ComplaintIntakeForm from "../components/customerService/ComplaintIntakeForm";
+import ComplaintQueuePanel from "../components/customerService/ComplaintQueuePanel";
 import CustomerSearchEntry from "../components/customerService/CustomerSearchEntry";
 import OrderIntakeForm from "../components/customerService/OrderIntakeForm";
 import { useAuth } from "../context/AuthContext";
@@ -21,6 +22,7 @@ import { normalizeSaudiPhoneNumber } from "../services/api";
 import {
   getOrderPrimaryReference,
   isOrderOpenReturn,
+  todayString,
 } from "../utils/internalOrders";
 import { getWorkspaceBasePath } from "../utils/workspaceRoles";
 import {
@@ -28,6 +30,10 @@ import {
   getComplaintWorkflowActions,
   getComplaintWorkflowState,
 } from "../utils/complaintWorkflow";
+import {
+  doesCustomerServiceTabRequireContext,
+  resolveCustomerServiceWorkspaceTab,
+} from "../utils/complaintQueue";
 import useCustomerServiceViewModel from "../hooks/useCustomerServiceViewModel";
 import { technicianCoverageOptions } from "../utils/technicianCoverage";
 
@@ -277,15 +283,15 @@ export default function CustomerComplaints() {
     user?.role
   );
   const canCreateCustomerServiceOrders = canManageCustomerServiceIntake;
-  const [activeTab, setActiveTab] = React.useState("profile");
+  const [activeTab, setActiveTab] = React.useState(() =>
+    resolveCustomerServiceWorkspaceTab(location.pathname)
+  );
   const {
     customerFile,
     searchQuery,
     hasSearched,
     complaints,
     returnOrders,
-    technicians,
-    assignableTechnicians,
     draft,
     orderDraft,
     deviceSelection,
@@ -310,7 +316,7 @@ export default function CustomerComplaints() {
     refreshCustomerFile,
     searchCustomerFile,
     clearError,
-  } = useCustomerServiceViewModel();
+  } = useCustomerServiceViewModel({ initialTab: activeTab });
   const customerFilePhone = normalizeSaudiPhoneNumber(draft.phone);
   const customerFilePath = customerFilePhone
     ? `${getWorkspaceBasePath(user?.role)}/customer-file/${encodeURIComponent(
@@ -318,6 +324,8 @@ export default function CustomerComplaints() {
       )}`
     : "";
   const isCustomerServiceRoute = location.pathname.startsWith("/customer-service");
+  const workspaceBasePath = getWorkspaceBasePath(user?.role);
+  const newComplaintPath = `${workspaceBasePath}/complaints/new`;
   const operationsReturnsPath =
     ["admin", "operations_manager"].includes(user?.role)
       ? `${user?.role === "admin" ? "/admin/operations" : getWorkspaceBasePath(user?.role)}/returns`
@@ -368,7 +376,6 @@ export default function CustomerComplaints() {
       orderDraft.city &&
       orderDraft.district &&
       orderDraft.address &&
-      orderDraft.technicianId &&
       orderDraft.sourceChannel &&
       orderDraft.serviceDate &&
       orderDraft.preferredTime &&
@@ -383,8 +390,9 @@ export default function CustomerComplaints() {
   const tabs = React.useMemo(
     () => [
       { id: "profile", label: t.tabProfile },
+      { id: "complaints", label: lang === "ar" ? "صندوق الشكاوى" : "Complaint queue" },
       ...(canManageCustomerServiceIntake
-        ? [{ id: "complaint", label: t.tabComplaint }]
+        ? [{ id: "new_complaint", label: t.tabComplaint }]
         : []),
       ...(canCreateCustomerServiceOrders
         ? [{ id: "order", label: t.tabOrder }]
@@ -395,6 +403,7 @@ export default function CustomerComplaints() {
     [
       canCreateCustomerServiceOrders,
       canManageCustomerServiceIntake,
+      lang,
       t.tabComplaint,
       t.tabFollowUp,
       t.tabOrder,
@@ -404,17 +413,7 @@ export default function CustomerComplaints() {
   );
 
   React.useEffect(() => {
-    const path = String(location.pathname || "");
-    const routeTab = path.endsWith("/complaints")
-      ? "complaint"
-      : path.endsWith("/new-order")
-      ? "order"
-      : path.endsWith("/returns")
-      ? "returns"
-      : path.endsWith("/follow-up")
-      ? "followup"
-      : "profile";
-    setActiveTab(routeTab);
+    setActiveTab(resolveCustomerServiceWorkspaceTab(location.pathname));
   }, [location.pathname]);
 
   React.useEffect(() => {
@@ -542,13 +541,21 @@ export default function CustomerComplaints() {
       to: "/customer-service",
     },
     {
-      id: "complaint",
-      label: t.complaintDesk,
+      id: "complaints",
+      label: lang === "ar" ? "صندوق الشكاوى" : "Complaint queue",
       detail: t.activeComplaints,
-      value: activeCustomerComplaints.length,
+      value: complaints.filter((complaint) => getComplaintWorkflowState(complaint).stage !== "closed").length,
       icon: FiMessageSquare,
+      to: `${workspaceBasePath}/complaints`,
+    },
+    {
+      id: "new_complaint",
+      label: t.complaintDesk,
+      detail: t.tabComplaint,
+      value: activeCustomerComplaints.length,
+      icon: FiPlusCircle,
       disabled: !canManageCustomerServiceIntake,
-      to: "/customer-service/complaints",
+      to: newComplaintPath,
     },
     {
       id: "order",
@@ -581,7 +588,9 @@ export default function CustomerComplaints() {
     (order) => String(order.id) === String(draft.linkedOrderId)
   );
 
-  if (!hasSearched) {
+  const requiresCustomerContext = doesCustomerServiceTabRequireContext(activeTab);
+
+  if (!hasSearched && requiresCustomerContext) {
     return (
       <section className="workspace-page customer-service-workspace cs-search-only-workspace">
         <CustomerSearchEntry
@@ -591,6 +600,27 @@ export default function CustomerComplaints() {
           t={t}
           onChange={setSearchQuery}
           onSubmit={onSearchCustomerFile}
+        />
+      </section>
+    );
+  }
+
+  if (activeTab === "complaints") {
+    return (
+      <section className="workspace-page customer-service-workspace">
+        <ComplaintQueuePanel
+          canCreate={canManageCustomerServiceIntake}
+          complaints={complaints}
+          lang={lang}
+          loading={loading}
+          onCreateNew={() => navigate(newComplaintPath)}
+          onOpenCustomer={(complaint) => {
+            const phone = normalizeSaudiPhoneNumber(
+              complaint.phone || complaint.customerPhone || complaint.order?.phone
+            );
+            if (phone) navigate(`${workspaceBasePath}/customer-file/${encodeURIComponent(phone)}`);
+          }}
+          today={todayString()}
         />
       </section>
     );
@@ -716,7 +746,7 @@ export default function CustomerComplaints() {
             </div>
           ) : null}
 
-          {activeTab === "complaint" && canManageCustomerServiceIntake ? (
+          {activeTab === "new_complaint" && canManageCustomerServiceIntake ? (
             <ComplaintIntakeForm
               cityOptions={cityOptions}
               customerOrders={customerOrders}
@@ -735,7 +765,6 @@ export default function CustomerComplaints() {
 
           {activeTab === "order" && canCreateCustomerServiceOrders ? (
             <OrderIntakeForm
-              assignableTechnicians={assignableTechnicians}
               cityOptions={cityOptions}
               creatingOrder={creatingOrder}
               deviceCatalog={deviceCatalog}
@@ -744,7 +773,6 @@ export default function CustomerComplaints() {
               isOrderReady={isOrderReady}
               lang={lang}
               orderDraft={orderDraft}
-              technicians={technicians}
               t={{ ...t, orderHint: hasPhoneContext ? t.orderHint : t.customerContextRequired }}
               onPhoneChange={onPhoneChange}
               onRegenerateReferences={regenerateReferences}

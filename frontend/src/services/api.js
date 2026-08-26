@@ -1472,6 +1472,17 @@ export const operationsService = {
         throw new Error('OTP submission is unavailable in local mode');
       }
     ),
+  completeInternal: (orderId) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.completeInternal(orderId);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      async () => {
+        throw new Error('Direct internal completion is unavailable in local mode');
+      }
+    ),
   approveClosure: (orderId) =>
     withFallback(
       async () => {

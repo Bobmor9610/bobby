@@ -420,6 +420,7 @@ describe("route handlers", () => {
     const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");
     const complaintsListRequest = new Request("https://api.example.test/api/customer-service/complaints");
     const complaintRequest = new Request("https://api.example.test/api/customer-service/complaints", { method: "POST" });
+    const complaintUpdateRequest = new Request("https://api.example.test/api/customer-service/complaints/42", { method: "PATCH" });
     const url = new URL(fileRequest.url);
     const env = { name: "env" };
     const handlers = createRouteHandlers({
@@ -435,15 +436,21 @@ describe("route handlers", () => {
         calls.push(["complaint", nextRequest, nextEnv]);
         return "complaint-response";
       },
+      updateCustomerServiceComplaint: async (nextRequest, nextId, nextEnv) => {
+        calls.push(["complaint-update", nextRequest, nextId, nextEnv]);
+        return "complaint-update-response";
+      },
     });
 
     assert.equal(await handlers.customerServiceCustomerFile({ request: fileRequest, url, env }), "customer-file-response");
     assert.equal(await handlers.customerServiceComplaintsList({ request: complaintsListRequest, env }), "complaints-list-response");
     assert.equal(await handlers.customerServiceComplaintCreate({ request: complaintRequest, env }), "complaint-response");
+    assert.equal(await handlers.customerServiceComplaintUpdate({ request: complaintUpdateRequest, id: "42", env }), "complaint-update-response");
     assert.deepEqual(calls, [
       ["file", fileRequest, url, env],
       ["complaints-list", complaintsListRequest, env],
       ["complaint", complaintRequest, env],
+      ["complaint-update", complaintUpdateRequest, "42", env],
     ]);
   });
 

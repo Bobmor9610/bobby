@@ -161,7 +161,7 @@ export const coreRepository = {
     },
 
     async updateWorkflow(complaintId, patch) {
-      return coreRepository.orders.update(complaintId, patch);
+      return getPayloadData(await operationsService.updateComplaint(complaintId, patch));
     },
   },
 
@@ -217,6 +217,10 @@ export const coreRepository = {
 
     async submitClosureOtp(orderId, otpCode) {
       return getPayloadData(await operationsService.submitClosureOtp(orderId, otpCode));
+    },
+
+    async completeInternal(orderId) {
+      return getPayloadData(await operationsService.completeInternal(orderId));
     },
   },
 

@@ -72,6 +72,12 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 
 New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
 
+Customer complaints use the focused `complaintsService` and named `db.complaints` adapter operations. New complaint
+intake does not manufacture a split-AC service order. `complaint_cases` owns the current workflow and optimistic
+version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
+its event and global audit row commit atomically through service-role-only RPCs. The migration copies legacy
+`source='complaint'` service orders into the new lifecycle while retaining and linking the original rows.
+
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
 
 The school-registry flow uses `projectSiteImportService`, a Worker-only XLSX parser, named `db.projectImports` PostgREST operations, and two service-role-only transactional RPCs. React uploads the original `.xlsx` and renders only the bounded preview DTO; it does not parse the workbook, supply authoritative counts, or receive normalized preview rows. The Worker uses the ZIP central directory only for a fast entry-count and declared-size rejection, then performs a bounded streaming decompression pass that counts actual output without retaining entries, enforces per-entry and total-expanded-size ceilings, and rejects metadata mismatches before workbook parsing. It also enforces file/sheet/row and PostgreSQL-integer limits. It then resolves bilingual columns and project areas, normalizes values, calculates whole-file and row fingerprints, and sends rows/issues to the preview RPC. The database derives the authoritative added/updated/unchanged/missing classifications and area reconciliation against the complete project registry, avoiding a capped client or Worker snapshot.
@@ -105,8 +111,10 @@ The operations all-orders route and regional technician-manager list push multi-
 AC-type filters plus warehouse-receipt state into the bounded Worker query before pagination. Regional search is a
 separate submitted query across only that manager's direct-team scope; it does not inherit the visible list filters.
 Warehouse receipt is a persisted, audited service-order field and can be changed only by the owning top-level
-technician manager. Technician completion remains provider-authoritative: the generic status route rejects direct
-`completed` writes and the Zamil OTP verification flow performs closure. Technician dispatch Excel/PDF and manager
+technician manager. Every service order has a server-owned `closure_policy`: provider/Zamil orders use
+`provider_otp`, while manual customer-service orders use `internal_direct`. The generic status route rejects direct
+`completed` writes; the dedicated OTP and internal-completion commands reject the opposite policy. Internal closure
+is an assigned-technician-only atomic database command with order and global audit entries. Technician dispatch Excel/PDF and manager
 warehouse Excel exports page through the same authorized list contract with a hard 1,000-order ceiling instead of
 loading global order history.
 

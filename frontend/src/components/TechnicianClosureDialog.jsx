@@ -32,6 +32,11 @@ const copyByLanguage = {
     retry: 'Try again',
     requestFailed: 'Unable to request the OTP.',
     verifyFailed: 'Unable to verify the OTP.',
+    directTitle: 'Close this internal task?',
+    directDescription: 'This order was created internally and can be closed in RentIT without a provider OTP.',
+    directAction: 'Confirm and close task',
+    completingAction: 'Closing task...',
+    directFailed: 'Unable to close the internal task.',
   },
   ar: {
     title: 'إغلاق المهمة برمز الزامل',
@@ -57,17 +62,27 @@ const copyByLanguage = {
     retry: 'إعادة المحاولة',
     requestFailed: 'تعذر طلب رمز OTP.',
     verifyFailed: 'تعذر التحقق من رمز OTP.',
+    directTitle: 'هل تريد إغلاق هذا الطلب الداخلي؟',
+    directDescription: 'أُنشئ هذا الطلب داخليًا ويمكن إغلاقه في RentIT دون رمز OTP من مزود خارجي.',
+    directAction: 'تأكيد وإغلاق الطلب',
+    completingAction: 'جارٍ إغلاق الطلب...',
+    directFailed: 'تعذر إغلاق الطلب الداخلي.',
   },
 };
 
 export const getClosureDialogCopy = (lang = 'ar') => copyByLanguage[lang] || copyByLanguage.en;
 
 export const getClosureDialogInitialPhase = (order) =>
-  getTechnicianClosureAction(order) === 'otp' ? 'otp' : 'confirm';
+  getTechnicianClosureAction(order) === 'direct'
+    ? 'direct_confirm'
+    : getTechnicianClosureAction(order) === 'otp'
+      ? 'otp'
+      : 'confirm';
 
 export default function TechnicianClosureDialog({
   lang = 'ar',
   onClose,
+  onComplete,
   onOrderUpdated,
   onRefresh,
   onRequest,
@@ -82,7 +97,7 @@ export default function TechnicianClosureDialog({
   const [otp, setOtp] = useState('');
   const [feedback, setFeedback] = useState(null);
   const headingRef = useRef(null);
-  const busy = ['requesting', 'verifying'].includes(phase);
+  const busy = ['requesting', 'verifying', 'completing'].includes(phase);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -162,10 +177,26 @@ export default function TechnicianClosureDialog({
     }
   };
 
+  const completeDirect = async () => {
+    setPhase('completing');
+    setFeedback(null);
+    try {
+      const updatedOrder = await onComplete(order);
+      if (updatedOrder) onOrderUpdated(updatedOrder);
+      setPhase('success');
+    } catch (error) {
+      const classified = classifyTechnicianClosureError(error, copy.directFailed);
+      setFeedback({ kind: 'error', message: classified.message || copy.directFailed });
+      setPhase('direct_confirm');
+    }
+  };
+
   const title = phase === 'success'
     ? copy.successTitle
     : phase === 'outcome_unknown'
       ? copy.unknownTitle
+      : phase === 'direct_confirm' || phase === 'completing'
+        ? copy.directTitle
       : phase === 'otp' || phase === 'verifying'
         ? copy.otpTitle
         : copy.confirmTitle;
@@ -173,6 +204,8 @@ export default function TechnicianClosureDialog({
     ? copy.successDescription
     : phase === 'outcome_unknown'
       ? copy.unknownDescription
+      : phase === 'direct_confirm' || phase === 'completing'
+        ? copy.directDescription
       : phase === 'otp' || phase === 'verifying'
         ? copy.otpDescription
         : copy.confirmDescription;
@@ -243,7 +276,11 @@ export default function TechnicianClosureDialog({
           ) : (
             <>
               <button className="btn-light" disabled={busy} onClick={closeDialog} type="button">{copy.cancel}</button>
-              {phase === 'confirm' || phase === 'requesting' ? (
+              {phase === 'direct_confirm' || phase === 'completing' ? (
+                <button className="btn-primary" disabled={busy} onClick={completeDirect} type="button">
+                  {phase === 'completing' ? copy.completingAction : feedback ? copy.retry : copy.directAction}
+                </button>
+              ) : phase === 'confirm' || phase === 'requesting' ? (
                 <button className="btn-primary" disabled={busy} onClick={requestOtp} type="button">
                   {phase === 'requesting' ? copy.requestingAction : feedback ? copy.retry : copy.requestAction}
                 </button>

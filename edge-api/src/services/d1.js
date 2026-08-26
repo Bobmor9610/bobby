@@ -11,7 +11,7 @@ export function createD1DatabaseAdapter(env = {}) {
     "address", "address_text", "landmark", "map_link", "ac_type", "service_category",
     "standard_duration_minutes", "work_started_at", "completion_note", "delay_reason", "delay_note",
     "work_type", "ac_count", "status", "priority", "delivery_type", "preferred_date", "preferred_time",
-    "scheduled_date", "scheduled_time", "coordination_note", "source", "notes", "customer_action",
+    "scheduled_date", "scheduled_time", "coordination_note", "source", "closure_policy", "notes", "customer_action",
     "reschedule_reason", "cancellation_reason", "canceled_at", "completed_at", "approval_status",
     "proof_status", "approved_at", "approved_by", "client_signature", "zamil_closure_status",
     "zamil_close_requested_at", "zamil_otp_code", "zamil_otp_submitted_at", "zamil_closed_at",
@@ -29,7 +29,7 @@ export function createD1DatabaseAdapter(env = {}) {
     "address", "address_text", "landmark", "map_link", "ac_type", "service_category",
     "standard_duration_minutes", "work_started_at", "completion_note", "delay_reason", "delay_note",
     "work_type", "ac_count", "status", "priority", "delivery_type", "preferred_date", "preferred_time",
-    "scheduled_date", "scheduled_time", "coordination_note", "source", "notes", "customer_action",
+    "scheduled_date", "scheduled_time", "coordination_note", "source", "closure_policy", "notes", "customer_action",
     "reschedule_reason", "cancellation_reason", "canceled_at", "completed_at", "approval_status", "proof_status",
     "approved_at", "approved_by", "client_signature", "zamil_closure_status", "zamil_close_requested_at",
     "zamil_otp_code", "zamil_otp_submitted_at", "zamil_closed_at", "suspension_reason", "suspension_note",
@@ -966,6 +966,83 @@ export function createD1DatabaseAdapter(env = {}) {
          WHERE t.user_id = ? LIMIT 1`,
         [Number(userId)]
       ),
+      completeInternalOrder: async ({ orderId, actorUserId, actorTechnicianId, requestId } = {}) => {
+        const normalizedOrderId = Number(orderId || 0);
+        const normalizedUserId = Number(actorUserId || 0);
+        const normalizedTechnicianId = Number(actorTechnicianId || 0);
+        const current = await first(
+          "SELECT id, request_number, status, closure_policy, technician_id FROM service_orders WHERE id = ?",
+          [normalizedOrderId]
+        );
+        if (!current) return { outcome: "not_found" };
+        if (String(current.closure_policy || "provider_otp") !== "internal_direct") return { outcome: "wrong_policy" };
+        if (["completed", "canceled", "cancelled", "suspended"].includes(String(current.status || ""))) {
+          return { outcome: "inactive" };
+        }
+        if (Number(current.technician_id || 0) !== normalizedTechnicianId) return { outcome: "not_assigned" };
+
+        const now = new Date().toISOString();
+        const safeRequestId = String(requestId || "").slice(0, 100);
+        const auditEntry = JSON.stringify({
+          type: "internal_direct_completion",
+          actor: "technician",
+          message: "تم إغلاق الطلب الداخلي مباشرة دون رمز مزود.",
+          requestId: safeRequestId,
+          createdAt: now,
+        });
+        const batchResults = await db.batch([
+          db.prepare(
+            `UPDATE service_orders
+             SET status = 'completed', completed_at = ?, approval_status = 'approved',
+                 proof_status = 'approved', approved_at = ?, exception_status = 'none',
+                 zamil_closure_status = 'idle', zamil_otp_code = '',
+                 audit_log_json = json_insert(COALESCE(NULLIF(audit_log_json, ''), '[]'), '$[#]', json(?)),
+                 updated_at = ?
+             WHERE id = ? AND closure_policy = 'internal_direct' AND technician_id = ?
+               AND status = ?
+               AND EXISTS (
+                 SELECT 1 FROM technicians
+                 WHERE id = ? AND user_id = ? AND status IN ('available', 'busy')
+               )`
+          ).bind(
+            now, now, auditEntry, now, normalizedOrderId, normalizedTechnicianId,
+            String(current.status || ""), normalizedTechnicianId, normalizedUserId
+          ),
+          db.prepare(
+            `INSERT INTO audit_logs (
+               event_type, actor_user_id, actor_name, actor_email, actor_role,
+               target_type, target_id, target_label, action, before_json, after_json,
+               metadata_json, ip_address, user_agent
+             )
+             SELECT 'service_order_completion', u.id, u.name, u.email, 'technician',
+                    'service_order', o.id, COALESCE(NULLIF(o.request_number, ''), CAST(o.id AS TEXT)),
+                    'completed_internal_order', ?, ?, ?, '', ''
+             FROM service_orders o JOIN users u ON u.id = ?
+             WHERE o.id = ? AND o.updated_at = ? AND o.status = 'completed'`
+          ).bind(
+            JSON.stringify({ status: current.status, closurePolicy: current.closure_policy }),
+            JSON.stringify({ status: "completed", closurePolicy: "internal_direct" }),
+            JSON.stringify({ requestId: safeRequestId }),
+            normalizedUserId, normalizedOrderId, now
+          ),
+        ]);
+        const changes = Number(batchResults?.[0]?.meta?.changes || batchResults?.[0]?.changes || 0);
+        if (changes < 1) {
+          const latest = await first(
+            "SELECT status, closure_policy, technician_id FROM service_orders WHERE id = ?",
+            [normalizedOrderId]
+          );
+          if (!latest) return { outcome: "not_found" };
+          if (String(latest.closure_policy || "") !== "internal_direct") return { outcome: "wrong_policy" };
+          if (["completed", "canceled", "cancelled", "suspended"].includes(String(latest.status || ""))) return { outcome: "inactive" };
+          if (Number(latest.technician_id || 0) !== normalizedTechnicianId) return { outcome: "not_assigned" };
+          return { outcome: "state_changed" };
+        }
+        return {
+          outcome: "completed",
+          order: await first(`${serviceOrderSelect} WHERE o.id = ?`, [normalizedOrderId]),
+        };
+      },
       listTeamTechnicianRows: (managerTechnicianId) => all(
         `SELECT id, user_id, name, phone, zone, coverage_json, status,
                 COALESCE(notes, '') AS notes,

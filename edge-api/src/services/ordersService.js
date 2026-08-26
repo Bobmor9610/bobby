@@ -3289,6 +3289,10 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
+    }
+
     if (["completed", "canceled", "suspended"].includes(String(order.status || ""))) {
       return json({ message: "This order cannot enter the closure flow" }, 409, request, env);
     }
@@ -3364,6 +3368,10 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
+    }
+
     if (!["requested", "otp_submitted"].includes(String(order.zamil_closure_status || "idle"))) {
       return json({ message: "Request the Zamil OTP first" }, 409, request, env);
     }
@@ -3419,6 +3427,49 @@ export function createServiceOrdersService(deps = {}) {
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
+  }
+
+  async function completeInternalServiceOrder(request, id, env) {
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) {
+      return json({ message: "Technician access required" }, 403, request, env);
+    }
+
+    const orderId = Number(String(id || "").replace(/^ORD-/i, ""));
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return json({ message: "Invalid order id" }, 400, request, env);
+    }
+
+    const database = getDatabase(env);
+    const technician = await database.operations?.getTechnicianRowForUser?.(user.sub);
+    if (!technician?.id || String(technician.status || "available") !== "available") {
+      return json({ message: "An active technician profile is required" }, 403, request, env);
+    }
+    if (typeof database.operations?.completeInternalOrder !== "function") {
+      return json({ message: "Direct internal completion is unavailable" }, 503, request, env);
+    }
+
+    const result = await database.operations.completeInternalOrder({
+      orderId,
+      actorUserId: Number(user.sub),
+      actorTechnicianId: Number(technician.id),
+      requestId: String(request.headers.get("x-request-id") || "").slice(0, 100),
+    });
+
+    if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
+    if (result?.outcome === "wrong_policy") {
+      return json({ message: "Provider orders must be closed with OTP" }, 409, request, env);
+    }
+    if (result?.outcome === "not_assigned") {
+      return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+    if (result?.outcome === "inactive") {
+      return json({ message: "This order cannot be completed" }, 409, request, env);
+    }
+    if (result?.outcome !== "completed" || !result.order) {
+      return json({ message: "Unable to complete the internal order" }, 409, request, env);
+    }
+    return json({ order: result.order }, 200, request, env);
   }
 
   async function approveServiceOrderClosure(request, id, env) {
@@ -3816,6 +3867,7 @@ export function createServiceOrdersService(deps = {}) {
       approvedBy: row.approved_by || "",
       clientSignature: row.client_signature || "",
       zamilClosureStatus: row.zamil_closure_status || "idle",
+      closurePolicy: row.closure_policy || "provider_otp",
       zamilCloseRequestedAt: row.zamil_close_requested_at,
       zamilOtpCode: row.zamil_otp_code || "",
       zamilOtpSubmittedAt: row.zamil_otp_submitted_at,
@@ -4339,6 +4391,7 @@ export function createServiceOrdersService(deps = {}) {
     quickUpdateCompactOrderStatus,
     requestServiceOrderClosure,
     submitServiceOrderClosureOtp,
+    completeInternalServiceOrder,
     approveServiceOrderClosure,
     updateServiceOrderExtras,
     uploadServiceOrderPhoto,

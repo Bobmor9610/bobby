@@ -179,6 +179,7 @@ const regionalCopy = {
     uploadingProof: 'Uploading proof...',
     requestClosure: 'Request Zamil OTP',
     enterClosureOtp: 'Enter OTP',
+    completeDirect: 'Close internal task',
     proofUploaded: 'Proof photo uploaded.',
     proofEmpty: 'No proof photos uploaded yet.',
     photoHint: 'Use the phone camera or a saved image. The photo will be optimized before upload.',
@@ -319,6 +320,7 @@ const regionalCopy = {
     uploadingProof: 'جارٍ رفع الإثبات...',
     requestClosure: 'طلب OTP من الزامل',
     enterClosureOtp: 'إدخال OTP',
+    completeDirect: 'إغلاق الطلب الداخلي',
     proofUploaded: 'تم رفع صورة الإثبات.',
     proofEmpty: 'لا توجد صور إثبات مرفوعة حتى الآن.',
     photoHint: 'استخدم كاميرا الجوال أو صورة محفوظة، وسيتم تحسينها قبل الرفع.',
@@ -1072,6 +1074,11 @@ export default function TechnicianWorkspace() {
     return data?.order || null;
   };
 
+  const completeInternalOrder = async (order) => {
+    const data = await coreRepository.technicians.completeInternal(order.id);
+    return data?.order || null;
+  };
+
   const handleCloseDetails = () => {
     setIsDetailDismissed(true);
     setIsDetailOpen(false);
@@ -1464,14 +1471,18 @@ export default function TechnicianWorkspace() {
             </div>
           </div>
 
-          {['request', 'otp'].includes(getTechnicianClosureAction(selectedOrder)) ? (
+          {['request', 'otp', 'direct'].includes(getTechnicianClosureAction(selectedOrder)) ? (
             <button
               className="btn-primary technician-detail-otp-action"
               onClick={(event) => openClosureDialog(selectedOrder, event.currentTarget)}
               type="button"
             >
               <FiKey aria-hidden="true" />
-              {getTechnicianClosureAction(selectedOrder) === 'otp' ? t.enterClosureOtp : t.requestClosure}
+              {getTechnicianClosureAction(selectedOrder) === 'otp'
+                ? t.enterClosureOtp
+                : getTechnicianClosureAction(selectedOrder) === 'direct'
+                  ? t.completeDirect
+                  : t.requestClosure}
             </button>
           ) : null}
 
@@ -1634,6 +1645,7 @@ export default function TechnicianWorkspace() {
         <TechnicianClosureDialog
           lang={lang}
           onClose={closeClosureDialog}
+          onComplete={completeInternalOrder}
           onOrderUpdated={replaceOrder}
           onRefresh={() => refreshWorkspace({ silent: true })}
           onRequest={requestClosureOtp}
@@ -2117,6 +2129,7 @@ export default function TechnicianWorkspace() {
                               labels={{
                                 call: t.call,
                                 closed: t.zamilClosed,
+                                completeDirect: t.completeDirect,
                                 enterOtp: t.enterClosureOtp,
                                 exportOrder: t.exportOrder,
                                 exporting: t.exportingOrder,
@@ -2209,6 +2222,7 @@ export default function TechnicianWorkspace() {
       <TechnicianClosureDialog
         lang={lang}
         onClose={closeClosureDialog}
+        onComplete={completeInternalOrder}
         onOrderUpdated={replaceOrder}
         onRefresh={() => refreshWorkspace({ silent: true })}
         onRequest={requestClosureOtp}

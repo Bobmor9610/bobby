@@ -25,6 +25,10 @@ describe('TechnicianClosureDialog view rules', () => {
     expect(getClosureDialogInitialPhase({ status: 'in_transit', zamilClosureStatus: 'requested' })).toBe('otp');
   });
 
+  it('starts internal orders in direct-confirmation mode', () => {
+    expect(getClosureDialogInitialPhase({ status: 'scheduled', closurePolicy: 'internal_direct' })).toBe('direct_confirm');
+  });
+
   it('provides distinct Arabic feedback for success, failure, and unknown outcomes', () => {
     const copy = getClosureDialogCopy('ar');
     expect(copy.successTitle).toContain('نجاح');
@@ -65,6 +69,41 @@ describe('TechnicianClosureDialog view rules', () => {
     expect(onRequest).toHaveBeenCalledTimes(1);
     expect(onOrderUpdated).toHaveBeenCalledWith(expect.objectContaining({ zamilClosureStatus: 'requested' }));
     expect(container.querySelector('input[inputmode="numeric"]')).toBeTruthy();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('completes an internal order without requesting or rendering an OTP', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const onComplete = jest.fn().mockResolvedValue({
+      id: 'ORD-14', status: 'completed', closurePolicy: 'internal_direct',
+    });
+    const onRequest = jest.fn();
+    const onVerify = jest.fn();
+
+    await act(async () => root.render(
+      <TechnicianClosureDialog
+        lang="en"
+        onClose={jest.fn()}
+        onComplete={onComplete}
+        onOrderUpdated={jest.fn()}
+        onRefresh={jest.fn()}
+        onRequest={onRequest}
+        onVerify={onVerify}
+        open
+        order={{ id: 'ORD-14', status: 'scheduled', closurePolicy: 'internal_direct' }}
+      />
+    ));
+
+    expect(container.querySelector('input[inputmode="numeric"]')).toBeNull();
+    await clickButton(container, 'Confirm and close task');
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onRequest).not.toHaveBeenCalled();
+    expect(onVerify).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="status"]').textContent).toContain('closed successfully');
 
     await act(async () => root.unmount());
     container.remove();

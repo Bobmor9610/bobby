@@ -7,8 +7,8 @@ import {
   readStoredDeviceCatalog,
 } from "../utils/deviceCatalog";
 import { resolveComplaintWorkflowTransition } from "../utils/complaintWorkflow";
+import { getCustomerServiceDataNeeds } from "../utils/complaintQueue";
 import { getOrderPrimaryReference, todayString } from "../utils/internalOrders";
-import { doesTechnicianCoverCity } from "../utils/technicianCoverage";
 
 const fallbackDeviceCatalog = [
   { id: "split", name: "مكيف سبليت" },
@@ -63,7 +63,6 @@ const createOrderDraft = () => ({
   address: "",
   landmark: "",
   mapLink: "",
-  technicianId: "",
   sourceChannel: "customer_service",
   serviceDate: todayString(),
   preferredTime: "09:00",
@@ -82,7 +81,7 @@ const buildComplaintOrderContext = (order) => ({
   address: order?.addressText || order?.address || order?.shippingAddress || "",
 });
 
-export default function useCustomerServiceViewModel() {
+export default function useCustomerServiceViewModel({ initialTab = "profile" } = {}) {
   const [customerFile, setCustomerFile] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
@@ -109,17 +108,6 @@ export default function useCustomerServiceViewModel() {
   const customerOrders = useMemo(
     () => (Array.isArray(customerFile?.orders) ? customerFile.orders : []),
     [customerFile]
-  );
-  const assignableTechnicians = useMemo(
-    () =>
-      (technicians || []).filter((technician) => {
-        if (!orderDraft.city) return true;
-        return doesTechnicianCoverCity(
-          technician.coverageKeys || technician.zone,
-          orderDraft.city
-        );
-      }),
-    [orderDraft.city, technicians]
   );
   const selectedLinkedOrder = useMemo(
     () =>
@@ -222,7 +210,11 @@ export default function useCustomerServiceViewModel() {
     const loadData = async () => {
       setLoading(true);
       try {
-        await Promise.all([loadComplaints(), loadReturns(), loadTechnicians()]);
+        const needs = getCustomerServiceDataNeeds(initialTab);
+        const loaders = [loadComplaints()];
+        if (needs.returns) loaders.push(loadReturns());
+        if (needs.technicians) loaders.push(loadTechnicians());
+        await Promise.all(loaders);
       } catch (nextError) {
         if (active) setError(nextError);
       } finally {
@@ -233,20 +225,7 @@ export default function useCustomerServiceViewModel() {
     return () => {
       active = false;
     };
-  }, [loadComplaints, loadReturns, loadTechnicians]);
-
-  useEffect(() => {
-    if (!orderDraft.technicianId || !orderDraft.city) return;
-    const selected = technicians.find(
-      (technician) => String(technician.id) === String(orderDraft.technicianId)
-    );
-    if (
-      selected &&
-      !doesTechnicianCoverCity(selected.coverageKeys || selected.zone, orderDraft.city)
-    ) {
-      setOrderDraft((current) => ({ ...current, technicianId: "" }));
-    }
-  }, [orderDraft.city, orderDraft.technicianId, technicians]);
+  }, [initialTab, loadComplaints, loadReturns, loadTechnicians]);
 
   useEffect(() => {
     if (!customerOrders.length || draft.linkedOrderId) return;
@@ -379,7 +358,6 @@ export default function useCustomerServiceViewModel() {
       !orderDraft.city ||
       !orderDraft.district ||
       !orderDraft.address ||
-      !orderDraft.technicianId ||
       !orderDraft.sourceChannel ||
       !orderDraft.serviceDate ||
       !orderDraft.preferredTime ||
@@ -415,7 +393,6 @@ export default function useCustomerServiceViewModel() {
         addressText: orderDraft.address,
         landmark: orderDraft.landmark,
         mapLink: orderDraft.mapLink,
-        technicianId: orderDraft.technicianId,
         deliveryType: orderDraft.workMode === "delivery" ? orderDraft.deliveryType || "standard" : "none",
         priority: orderDraft.priority,
         notes: orderDraft.notes,
@@ -435,7 +412,6 @@ export default function useCustomerServiceViewModel() {
         address: current.address,
         landmark: current.landmark,
         mapLink: current.mapLink,
-        technicianId: "",
         sourceChannel: "customer_service",
       }));
       setDeviceSelection([{ id: "device-0", name: "", quantity: 1 }]);
@@ -458,6 +434,7 @@ export default function useCustomerServiceViewModel() {
         await customerServiceRepository.updateComplaintWorkflow(complaint.id, {
           complaintStatus: transition.complaintStatus,
           complaintStage: transition.complaintStage,
+          version: complaint.version,
         });
         await loadComplaints();
         return true;
@@ -482,7 +459,6 @@ export default function useCustomerServiceViewModel() {
     complaints,
     returnOrders,
     technicians,
-    assignableTechnicians,
     draft,
     orderDraft,
     deviceSelection,

@@ -33,6 +33,7 @@ const SERVICE_ORDER_COLUMNS = [
   "scheduled_time",
   "coordination_note",
   "source",
+  "closure_policy",
   "provider_id",
   "import_source",
   "external_order_id",
@@ -505,6 +506,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       complaint_details: input.complaintDetails || "",
       created_by: actor.id || null,
       created_by_role: actor.role || "customer_service",
+      closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
     };
     const source = String(input.sourceChannel || input.source || "manual").trim() || "manual";
     const { body } = await request("orders", {
@@ -620,6 +622,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         scheduled_time: ["scheduled", "completed"].includes(status) ? String(input.preferredTime || "").trim() : "",
         coordination_note: "",
         source,
+        closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
         provider_id: providerId,
         import_source: importSource,
         external_order_id: String(input.soId || requestNumber).trim(),
@@ -2365,6 +2368,50 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    complaints: {
+      listCases: async ({ phone = "", limit = 250 } = {}) => {
+        const params = {
+          select: "id,reference,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
+          order: "updated_at.desc,id.desc",
+          limit: String(Math.max(1, Math.min(250, Number(limit) || 250))),
+        };
+        if (phone) params.customer_phone = `eq.${String(phone)}`;
+        const result = await all("complaint_cases", params, 250);
+        return {
+          ...result,
+          results: result.results.map((row) => ({
+            ...row,
+            assigned_technician_name: row.assigned_technician?.name || "",
+          })),
+        };
+      },
+      createCase: async ({ caseData = {}, actor = {} } = {}) => {
+        const { body } = await request("rpc/create_complaint_case", {
+          method: "POST",
+          body: {
+            p_case: caseData,
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "customer_service"),
+          },
+        });
+        return body || null;
+      },
+      transitionCase: async ({ complaintId, expectedVersion, status, stage, note = "", actor = {} } = {}) => {
+        const { body } = await request("rpc/transition_complaint_case", {
+          method: "POST",
+          body: {
+            p_complaint_id: Number(complaintId || 0),
+            p_expected_version: Number(expectedVersion || 0),
+            p_status: String(status || ""),
+            p_stage: String(stage || ""),
+            p_note: String(note || ""),
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "customer_service"),
+          },
+        });
+        return body || null;
+      },
+    },
     operations: {
       getDashboardAnalytics: async ({
         dateFrom,
@@ -2525,6 +2572,22 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       listServiceOrderRowsForApi,
       updateOrderStatus: updateOpsioOrderStatus,
       getOrderStatusContext: getOpsioOrderStatusContext,
+      completeInternalOrder: async ({ orderId, actorUserId, actorTechnicianId, requestId } = {}) => {
+        const { body } = await request("rpc/complete_internal_service_order", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId || 0),
+            p_actor_user_id: Number(actorUserId || 0),
+            p_actor_technician_id: Number(actorTechnicianId || 0),
+            p_request_id: String(requestId || "").slice(0, 100),
+          },
+        });
+        const result = body || { outcome: "not_found" };
+        if (result.outcome === "completed") {
+          result.order = await getServiceOrderRowById(orderId);
+        }
+        return result;
+      },
       createOrder: createCompatibleServiceOrder,
       assignOrder: assignOpsioOrder,
       getTechnicianRowForUser: fetchTechnicianForUser,
@@ -3148,6 +3211,7 @@ function mapOpsioOrderToServiceOrder(row = {}) {
     scheduled_time: appointment.includes("T") ? appointment.slice(11, 16) : "",
     coordination_note: String(metadata.coordination_note || ""),
     source: row.source || "opsio",
+    closure_policy: String(metadata.closure_policy || "provider_otp"),
     provider_id: String(metadata.provider_id || ""),
     import_source: String(metadata.import_source || row.source || "opsio"),
     external_order_id: String(metadata.external_order_id || metadata.so_id || row.order_number || ""),

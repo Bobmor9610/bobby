@@ -31,4 +31,39 @@ describe('focused operations API client', () => {
       ['/technician/team-summary', { signal: controller.signal }],
     ]);
   });
+
+  test('updates complaint workflow through the complaint resource', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      patch: async (...args) => {
+        calls.push(args);
+        return { data: {} };
+      },
+    });
+
+    await api.updateComplaint('CMP-42', {
+      complaintStatus: 'assigned_to_technician',
+      complaintStage: 'technician',
+      version: 3,
+    });
+
+    expect(calls).toEqual([[
+      '/customer-service/complaints/CMP-42',
+      { complaintStatus: 'assigned_to_technician', complaintStage: 'technician', version: 3 },
+    ]]);
+  });
+
+  test('uses the dedicated internal-completion command without an OTP payload', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      post: async (...args) => {
+        calls.push(args);
+        return { data: {} };
+      },
+    });
+
+    await api.completeInternal('ORD-42');
+
+    expect(calls).toEqual([['/operations/orders/42/complete-internal']]);
+  });
 });

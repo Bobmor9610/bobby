@@ -22,10 +22,10 @@ export default function TechnicianOrderCardActions({
 }) {
   return (
     <div className="tech-job-inline-actions">
-      {closureAction === 'request' || closureAction === 'otp' ? (
+      {['request', 'otp', 'direct'].includes(closureAction) ? (
         <button className="btn-primary technician-card-otp-action" onClick={stopAndRun(onOpenClosure)} type="button">
           <FiKey aria-hidden="true" />
-          {closureAction === 'otp' ? labels.enterOtp : labels.requestOtp}
+          {closureAction === 'otp' ? labels.enterOtp : closureAction === 'direct' ? labels.completeDirect : labels.requestOtp}
         </button>
       ) : closureAction === 'closed' ? (
         <span className="technician-card-closure-complete" role="status"><FiCheckCircle aria-hidden="true" />{labels.closed}</span>

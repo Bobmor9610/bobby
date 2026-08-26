@@ -180,6 +180,7 @@ When an incoming business reference matches an archived order, restoration is in
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
+- Internal-order completion: `POST /api/operations/orders/:id/complete-internal`
 - Operations management: `POST /api/operations/technicians`, `PUT|DELETE /api/operations/technicians/:id`
 - Availability: `PUT /api/operations/technicians/:id/status`
 
@@ -193,17 +194,24 @@ self scope. A top-level technician manager may request only itself or a directly
 manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
 team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
 `/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
-Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
-changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
-response closes the order in RentIT immediately. Direct technician status updates to `completed` return `409`; the
-OTP closure route is the only technician completion path. Only a top-level technician manager may update warehouse
+Installation photos are optional for the closure flow. A server-owned `closurePolicy` selects exactly one path.
+`provider_otp` orders change the provider work order to `installed`, then verify `/close-otp`; `internal_direct`
+orders use `/complete-internal` and never call the provider or accept an OTP. Both routes require the active assigned
+technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
 
 ## Customer Service, Products, and Bookings
 
 - Customer file: `GET /api/customer-service/customer-file`
+- Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
+  successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
+  and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
 - Complaints: `GET|POST /api/customer-service/complaints`
+- Complaint workflow: `PATCH /api/customer-service/complaints/:id`. The body contains
+  `complaintStatus`, `complaintStage`, and the last observed integer `version`; stale versions return `409`.
+  New complaints are persisted independently from service orders. The response retains the existing complaint DTO
+  shape during the frontend compatibility window.
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`
 - Checkout: `POST /api/cart/checkout`

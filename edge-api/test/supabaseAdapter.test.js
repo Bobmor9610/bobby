@@ -95,6 +95,63 @@ describe("Supabase adapter", () => {
     assert.deepEqual(captured.payload, { p_date: "2026-08-20", p_retained_request_numbers: ["SO-1", "SO-2"] });
   });
 
+  it("reads complaint cases from the independent bounded complaint table", async () => {
+    let captured;
+    globalThis.fetch = async (input) => {
+      captured = new URL(String(input));
+      return new Response(JSON.stringify([{ id: 4, reference: "CMP-4", status: "open", stage: "customer_service", version: 1, assigned_technician: { name: "Field Tech" } }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.complaints.listCases({ phone: "966500000001", limit: 25 });
+
+    assert.equal(result.results[0].reference, "CMP-4");
+    assert.equal(result.results[0].assigned_technician_name, "Field Tech");
+    assert.equal(captured.pathname, "/rest/v1/complaint_cases");
+    assert.equal(captured.searchParams.get("customer_phone"), "eq.966500000001");
+    assert.equal(captured.searchParams.get("limit"), "25");
+    assert.match(captured.searchParams.get("select"), /version/);
+    assert.match(captured.searchParams.get("select"), /assigned_technician:technicians/);
+  });
+
+  it("creates and transitions complaints only through atomic RPCs", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: JSON.parse(init.body || "{}") });
+      const body = url.pathname.endsWith("/create_complaint_case")
+        ? { outcome: "created", complaint: { id: 4, reference: "CMP-4", version: 1 } }
+        : { outcome: "updated", complaint: { id: 4, reference: "CMP-4", version: 2 } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.complaints.createCase({ caseData: { reference: "CMP-4" }, actor: { id: 8, role: "customer_service" } });
+    await adapter.complaints.transitionCase({ complaintId: 4, expectedVersion: 1, status: "assigned_to_technician", stage: "technician", note: "Assigned", actor: { id: 8, role: "customer_service" } });
+
+    assert.deepEqual(requests.map(({ url }) => url.pathname), [
+      "/rest/v1/rpc/create_complaint_case",
+      "/rest/v1/rpc/transition_complaint_case",
+    ]);
+    assert.deepEqual(requests[0].payload, {
+      p_case: { reference: "CMP-4" },
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+    });
+    assert.deepEqual(requests[1].payload, {
+      p_complaint_id: 4,
+      p_expected_version: 1,
+      p_status: "assigned_to_technician",
+      p_stage: "technician",
+      p_note: "Assigned",
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+    });
+  });
+
   it("reads project planning through bounded named PostgREST operations", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

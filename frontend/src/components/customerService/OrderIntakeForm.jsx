@@ -1,8 +1,6 @@
 import React from "react";
-import { getTechnicianCoverageLabels } from "../../utils/technicianCoverage";
 
 export default function OrderIntakeForm({
-  assignableTechnicians = [],
   cityOptions = [],
   creatingOrder = false,
   deviceCatalog = [],
@@ -17,7 +15,6 @@ export default function OrderIntakeForm({
   setDeviceSelection,
   setOrderDraft,
   t,
-  technicians = [],
 }) {
   const updateOrderDraft = (patch) =>
     setOrderDraft((current) => ({ ...current, ...patch }));
@@ -165,7 +162,7 @@ export default function OrderIntakeForm({
             className="input"
             required
             value={orderDraft.city}
-            onChange={(event) => updateOrderDraft({ city: event.target.value, technicianId: "" })}
+            onChange={(event) => updateOrderDraft({ city: event.target.value })}
           >
             <option value="">{t.chooseCity}</option>
             {cityOptions.map((city) => (
@@ -184,29 +181,6 @@ export default function OrderIntakeForm({
             onChange={(event) => updateOrderDraft({ district: event.target.value })}
           />
         </div>
-      </div>
-
-      <div>
-        <label>{t.technician}</label>
-        <select
-          className="input"
-          disabled={!orderDraft.city || !assignableTechnicians.length}
-          required
-          value={orderDraft.technicianId}
-          onChange={(event) => updateOrderDraft({ technicianId: event.target.value })}
-        >
-          <option value="">{t.chooseTechnician}</option>
-          {assignableTechnicians.map((technician) => (
-            <option key={`order-technician-${technician.id}`} value={technician.id}>
-              {technician.name || technician.email || technician.id}
-              {" - "}
-              {getTechnicianCoverageLabels(technician.coverageKeys || technician.zone, lang).join("، ")}
-            </option>
-          ))}
-        </select>
-        {orderDraft.city && technicians.length && !assignableTechnicians.length ? (
-          <p className="field-warning">{t.noTechniciansForCity}</p>
-        ) : null}
       </div>
 
       <div>

@@ -130,7 +130,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
           item(`${workspaceBasePath}/operations/orders`, labels.allOrders, 'list', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
@@ -155,7 +155,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
           item(`${workspaceBasePath}/orders`, labels.allOrders, 'list', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
@@ -183,7 +183,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.newComplaint || labels.complaints, 'message'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
+          item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
           item(`${workspaceBasePath}/new-order`, labels.newOrder || labels.customerServiceOverview || labels.overview, 'plus'),
           item(`${workspaceBasePath}/returns`, labels.customerReturns || labels.returns, 'rotate'),
           item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),

@@ -21,6 +21,7 @@ export function createRemoteOperationsApi(apiClient) {
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),
     getComplaints: (params = {}) => apiClient.get('/customer-service/complaints', { params }),
     createComplaint: (data) => apiClient.post('/customer-service/complaints', data),
+    updateComplaint: (complaintId, data) => apiClient.patch(`/customer-service/complaints/${String(complaintId)}`, data),
     importOrders: (data) => apiClient.post('/operations/orders/import', data),
     autoAssignOrders: (data) => apiClient.post('/operations/orders/auto-assign', data),
     rematchExcelCodes: (data) => apiClient.post('/operations/orders/rematch-excel-codes', data),
@@ -51,6 +52,7 @@ export function createRemoteOperationsApi(apiClient) {
     uploadPhoto: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/photos`, data),
     requestClosure: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-request`, data),
     submitClosureOtp: (orderId, otpCode) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-otp`, { otpCode }),
+    completeInternal: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/complete-internal`),
     approveClosure: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-approve`),
     getSummary: () => apiClient.get('/operations/summary'),
   };

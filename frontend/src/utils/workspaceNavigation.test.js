@@ -80,6 +80,33 @@ describe('compact operations navigation', () => {
       '/operations-manager', '/operations-manager/orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
     ]);
   });
+
+  it('separates the customer-service complaint queue from new complaint intake', () => {
+    const customerServiceItems = flattenItems(
+      getWorkspaceNavSections('customer_service', {
+        ...labels,
+        workspace: 'Workspace',
+        customerFile: 'Customer file',
+        complaints: 'Complaints',
+        newComplaint: 'New complaint',
+        newOrder: 'New order',
+        customerReturns: 'Customer returns',
+        followUpLog: 'Follow-up log',
+        myAccount: 'My account',
+      }, '/customer-service', {})
+    );
+
+    expect(customerServiceItems.map((entry) => entry.to)).toEqual([
+      '/customer-service',
+      '/customer-service/complaints',
+      '/customer-service/complaints/new',
+      '/customer-service/new-order',
+      '/customer-service/returns',
+      '/customer-service/follow-up',
+    ]);
+    expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints').label).toBe('Complaints');
+    expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints/new').label).toBe('New complaint');
+  });
 });
 
 describe('workspace Android application controls', () => {

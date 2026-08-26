@@ -26,6 +26,7 @@ import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
+import { createComplaintsService } from "./complaintsService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
@@ -375,6 +376,7 @@ function createRouteHandlerDependencies() {
     getCustomerServiceCustomerFile,
     getCustomerServiceComplaints,
     createCustomerServiceComplaint,
+    updateCustomerServiceComplaint,
     getOrderMessages,
     sendOrderMessage,
     getTechnicianZamilWorkOrder,
@@ -410,6 +412,7 @@ function createRouteHandlerDependencies() {
     providerSyncOrders,
     requestServiceOrderClosure,
     submitServiceOrderClosureOtp,
+    completeInternalServiceOrder,
     approveServiceOrderClosure,
     cancelServiceOrder,
     updateTechnicianAvailability,
@@ -5560,6 +5563,7 @@ const {
   quickUpdateCompactOrderStatus,
   requestServiceOrderClosure,
   submitServiceOrderClosureOtp,
+  completeInternalServiceOrder,
   approveServiceOrderClosure,
   updateServiceOrderExtras,
   uploadServiceOrderPhoto,
@@ -6043,11 +6047,20 @@ async function createServiceOrder(request, env) {
   }
 
   const body = await readJson(request);
+  const normalizedActorRole = normalizeServerRole(actor.role);
+  if (
+    normalizedActorRole === "customer_service" &&
+    [body?.technicianId, body?.technician_id].some((value) => value !== undefined && value !== null && String(value).trim() !== "")
+  ) {
+    return json({ message: "Customer service orders must be assigned by operations" }, 422, request, env);
+  }
   const normalized = normalizeManualInstallationServiceOrderInput(body || {});
 
   if (normalized.error) {
     return json({ message: normalized.error }, 400, request, env);
   }
+  if (normalizedActorRole === "customer_service") normalized.technicianId = null;
+  normalized.closurePolicy = "internal_direct";
 
   const database = getDatabase(env);
   if (database.provider !== "d1" && typeof database.operations.createOrder === "function") {
@@ -6062,11 +6075,20 @@ async function createServiceOrder(request, env) {
       if (!created.order) {
         return json({ message: "Failed to create manual order" }, 500, request, env);
       }
+      try {
+        await notifyOperationsManagersAboutNewOrder(env, normalized, created.order.id);
+      } catch (notificationError) {
+        console.warn("Operations notification failed after manual order creation", {
+          orderId: Number(created.order.id || 0),
+          message: notificationError?.message || String(notificationError),
+        });
+      }
       const areaClusters = await readInternalAreaClusters(env);
       return json(
         {
           message: "Manual order created successfully",
           order: mapServiceOrderRow(created.order, areaClusters, []),
+          assignmentStatus: normalized.technicianId ? "assigned" : "awaiting_operations_assignment",
         },
         201,
         request,
@@ -6086,7 +6108,6 @@ async function createServiceOrder(request, env) {
     return json({ message: buildDuplicateOrderMessage(conflict) }, 409, request, env);
   }
 
-  const normalizedActorRole = normalizeServerRole(actor.role);
   const actorRole = normalizedActorRole === "admin" ? "admin" : "customer_service";
   const orderId = await insertServiceOrderRecord(env, normalized, Number(actor.sub), {
     actor: actorRole,
@@ -6107,6 +6128,7 @@ async function createServiceOrder(request, env) {
     {
       message: "Manual order created successfully",
       order,
+      assignmentStatus: normalized.technicianId ? "assigned" : "awaiting_operations_assignment",
     },
     201,
     request,
@@ -6130,9 +6152,12 @@ async function getCustomerServiceCustomerFile(request, url, env) {
     const linkedOrders = await readCustomerServiceOrdersByQueryFromSupabase(env, rawQuery);
     const seed = linkedOrders[0] || null;
     const resolvedPhone = normalizeSaudiPhoneNumber(seed?.phone || seed?.whatsappPhone || seed?.secondaryPhone || phone);
-    const linkedComplaints = resolvedPhone
-      ? await readCustomerServiceComplaintsFromSupabase(env, { phone: resolvedPhone, limit: 25 })
-      : [];
+    const database = getDatabase(env);
+    const linkedComplaints = resolvedPhone && database.complaints
+      ? await createComplaintsService({ store: database.complaints }).list({ phone: resolvedPhone, limit: 25 })
+      : resolvedPhone
+        ? await readCustomerServiceComplaintsFromSupabase(env, { phone: resolvedPhone, limit: 25 })
+        : [];
 
     return json(
       {
@@ -6203,7 +6228,10 @@ async function getCustomerServiceComplaints(request, env) {
   }
 
   if (shouldUseSupabaseRest(env)) {
-    const complaints = await readCustomerServiceComplaintsFromSupabase(env, { limit: 250 });
+    const database = getDatabase(env);
+    const complaints = database.complaints
+      ? await createComplaintsService({ store: database.complaints }).list({ limit: 250 })
+      : await readCustomerServiceComplaintsFromSupabase(env, { limit: 250 });
     return json({ data: complaints, complaints }, 200, request, env);
   }
 
@@ -6387,6 +6415,28 @@ async function createCustomerServiceComplaint(request, env) {
   }
 
   const database = getDatabase(env);
+  if (database.complaints) {
+    try {
+      const service = createComplaintsService({ store: database.complaints });
+      const result = await service.create({
+        caseData: normalized.complaintCase,
+        actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+      });
+      if (result?.outcome === "conflict") {
+        return json({ message: "A complaint with this reference already exists" }, 409, request, env);
+      }
+      if (result?.outcome !== "created" || !result.complaint) {
+        return json({ message: "Failed to create complaint" }, 500, request, env);
+      }
+      return json({
+        message: "Complaint created successfully",
+        complaint: result.complaint,
+        order: result.complaint,
+      }, 201, request, env);
+    } catch (error) {
+      return json({ message: "Unable to create complaint", error: error?.message || "Unknown error" }, 500, request, env);
+    }
+  }
   if (database.provider !== "d1" && typeof database.operations.createOrder === "function") {
     try {
       const created = await database.operations.createOrder(normalized, {
@@ -6436,6 +6486,47 @@ async function createCustomerServiceComplaint(request, env) {
     request,
     env
   );
+}
+
+async function updateCustomerServiceComplaint(request, complaintId, env) {
+  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "Customer service access required" }, 403, request, env);
+  }
+  const legacyRequest = request.clone();
+  const body = await readJson(request);
+  const allowedKeys = new Set(["complaintStatus", "complaintStage", "version", "note"]);
+  if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
+    return json({ message: "Only complaint workflow fields can be updated" }, 400, request, env);
+  }
+  const database = getDatabase(env);
+  if (!database.complaints) {
+    return updateServiceOrder(legacyRequest, complaintId, env);
+  }
+  try {
+    const result = await createComplaintsService({ store: database.complaints }).transition({
+      complaintId,
+      expectedVersion: body.version,
+      status: normalizeComplaintStatus(body.complaintStatus),
+      stage: normalizeComplaintStage(body.complaintStage),
+      note: body.note,
+      actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+    });
+    if (result?.outcome === "not_found") return json({ message: "Complaint not found" }, 404, request, env);
+    if (result?.outcome === "conflict") {
+      return json({ message: "Complaint changed concurrently; refresh and retry", currentVersion: result.currentVersion }, 409, request, env);
+    }
+    if (result?.outcome === "invalid_transition") {
+      return json({ message: "Complaint workflow transition is not allowed" }, 409, request, env);
+    }
+    if (result?.outcome !== "updated" || !result.complaint) {
+      return json({ message: "Unable to update complaint" }, 500, request, env);
+    }
+    return json({ complaint: result.complaint, order: result.complaint }, 200, request, env);
+  } catch (error) {
+    const message = error?.message || "Unable to update complaint";
+    return json({ message }, /required/i.test(message) ? 400 : 500, request, env);
+  }
 }
 
 function resolveImportActorRole(actor = {}) {
@@ -8473,7 +8564,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     `INSERT INTO service_orders (
       customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
       landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority, delivery_type,
-      preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes, customer_action,
+      preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, closure_policy, notes, customer_action,
       reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters, base_included,
       extras_total, service_items_json, audit_log_json, created_by_user_id, import_source, external_order_id,
       external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source, updated_at
@@ -8505,6 +8596,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       scheduledTime,
       "",
       normalized.sourceChannel,
+      String(normalized.closurePolicy || "provider_otp"),
       normalized.notes,
       "none",
       "",
@@ -11404,6 +11496,7 @@ function normalizeCustomerServiceComplaintInput(body) {
   const preferredDate = followUpDate;
   const requestNumber = String(body.requestNumber || body.soId || `CMP-${Date.now()}`).trim();
   const linkedOrderId = String(body.linkedOrderId || body.relatedOrderId || "").trim();
+  const linkedOrderNumericId = Number(linkedOrderId.replace(/^ORD-/i, ""));
   const linkedOrderReference = String(body.linkedOrderReference || body.relatedOrderReference || "").trim();
   const complaintStatus = normalizeComplaintStatus(body.complaintStatus || "open");
   const complaintStage = normalizeComplaintStage(body.complaintStage || "customer_service");
@@ -11440,6 +11533,22 @@ function normalizeCustomerServiceComplaintInput(body) {
   );
 
   return {
+    complaintCase: {
+      reference: requestNumber,
+      linked_service_order_id: Number.isSafeInteger(linkedOrderNumericId) && linkedOrderNumericId > 0 ? linkedOrderNumericId : null,
+      linked_order_reference: linkedOrderReference,
+      customer_name: customerName,
+      customer_phone: phone,
+      city,
+      address_text: addressText,
+      category,
+      channel: complaintChannel,
+      urgency,
+      contact_preference: contactPreference,
+      preferred_resolution: preferredResolution,
+      details,
+      follow_up_date: preferredDate,
+    },
     requestNumber,
     idRef: requestNumber,
     customerName,

@@ -9,6 +9,9 @@ export function getTechnicianClosureAction(order = {}) {
   if (['canceled', 'suspended'].includes(status)) {
     return 'unavailable';
   }
+  if (String(safeOrder.closurePolicy || '').trim() === 'internal_direct') {
+    return 'direct';
+  }
   if (['requested', 'otp_submitted'].includes(closureStatus)) {
     return 'otp';
   }
