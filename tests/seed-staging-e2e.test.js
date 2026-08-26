@@ -373,3 +373,21 @@ test('dry run does not require or expose a service key', async () => {
     phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
   });
 });
+
+test('account-only dry run selects customer service without project fixtures', async () => {
+  const result = await seedStagingE2E({
+    env: seedEnv,
+    dryRun: true,
+    accountKeys: ['customerService'],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.accountOnly, true);
+  assert.deepEqual(result.accounts, [{ key: 'customerService', role: 'customer_service' }]);
+  assert.equal('project' in result, false);
+  assert.equal('commandCenterProject' in result, false);
+  assert.equal('operationsOrder' in result, false);
+  await assert.rejects(
+    () => seedStagingE2E({ env: seedEnv, dryRun: true, accountKeys: ['unknown'] }),
+    /not supported/,
+  );
+});

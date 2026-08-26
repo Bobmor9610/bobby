@@ -824,22 +824,43 @@ function stagingCommandCenterProjectSummary() {
   };
 }
 
-export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
+export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [] } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
-  const accounts = buildSeedAccounts(env);
+  const allAccounts = buildSeedAccounts(env);
+  const requestedKeys = [...new Set((accountKeys || []).map((key) => String(key || '').trim()).filter(Boolean))];
+  const accounts = requestedKeys.length
+    ? allAccounts.filter((account) => requestedKeys.includes(account.key))
+    : allAccounts;
+  if (requestedKeys.length && accounts.length !== requestedKeys.length) {
+    throw new Error('Requested E2E account key is not supported.');
+  }
   if (dryRun) {
     return {
       ok: true,
       dryRun: true,
       projectRef: STAGING_SUPABASE_REF,
       accounts: accounts.map(({ key, role }) => ({ key, role })),
-      project: stagingSchoolImportProjectSummary(),
-      commandCenterProject: stagingCommandCenterProjectSummary(),
-      operationsOrder: stagingOperationsOrderSummary(),
+      ...(requestedKeys.length ? { accountOnly: true } : {
+        project: stagingSchoolImportProjectSummary(),
+        commandCenterProject: stagingCommandCenterProjectSummary(),
+        operationsOrder: stagingOperationsOrderSummary(),
+      }),
     };
   }
 
   const client = createStagingServiceClient(env);
+
+  if (requestedKeys.length) {
+    const seededAccounts = [];
+    for (const account of accounts) seededAccounts.push(await upsertAccount(client, account));
+    return {
+      ok: true,
+      dryRun: false,
+      accountOnly: true,
+      projectRef: STAGING_SUPABASE_REF,
+      accounts: seededAccounts,
+    };
+  }
 
   await cleanupLifecycleAccounts(client);
   const seeded = [];
@@ -882,10 +903,13 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
 async function main() {
   loadLocalEnvFiles();
   const dryRun = process.argv.includes('--dry-run');
+  const accountKeys = process.argv
+    .filter((argument) => argument.startsWith('--account='))
+    .map((argument) => argument.slice('--account='.length));
   if (!process.argv.includes(confirmationFlag)) {
     throw new Error(`Refusing to seed without ${confirmationFlag}.`);
   }
-  const result = await seedStagingE2E({ dryRun });
+  const result = await seedStagingE2E({ dryRun, accountKeys });
   console.log(JSON.stringify(result, null, 2));
 }
 
