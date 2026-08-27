@@ -184,8 +184,11 @@ WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
 WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
 WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work staging"
-RATE_LIMIT_AUTH = "10"
-RATE_LIMIT_API = "100"
+# The guarded release runs the complete authenticated suite through one CI egress
+# address. These Staging-only limits prevent the verification window itself from
+# being mistaken for abusive Production traffic.
+RATE_LIMIT_AUTH = "100"
+RATE_LIMIT_API = "500"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_TECHNICIAN = "90"
 STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains; preload"
@@ -215,7 +218,7 @@ name = "AUTH_RATE_LIMITER"
 namespace_id = "2026080301"
 
   [env.staging.ratelimits.simple]
-  limit = 10
+  limit = 100
   period = 60
 
 [[env.staging.ratelimits]]
@@ -223,7 +226,7 @@ name = "API_RATE_LIMITER"
 namespace_id = "2026080302"
 
   [env.staging.ratelimits.simple]
-  limit = 100
+  limit = 500
   period = 60
 
 [[env.staging.ratelimits]]

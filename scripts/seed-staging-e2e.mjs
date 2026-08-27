@@ -24,6 +24,7 @@ export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-life
 export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
 export const STAGING_OPERATIONS_ORDER_REFERENCE = 'E2E-OPS-SEARCH-STAGING';
 export const STAGING_OPERATIONS_ORDER_PHONE = '0500000098';
+export const STAGING_CUSTOMER_SERVICE_ORDER_PREFIX = 'CS-E2E-';
 
 const stagingSchoolImportProject = Object.freeze({
   project: {
@@ -211,7 +212,7 @@ export function buildSeedAccounts(env = process.env) {
         name: '[E2E] Staging Technician Manager',
         phone: '0500000000',
         zone: 'E2E-STAGING',
-        coverage_json: [],
+        coverage_json: ['Riyadh'],
         status: 'available',
         notes: 'Managed by scripts/seed-staging-e2e.mjs',
         excel_technician_code: 'E2E-TECH-MANAGER',
@@ -370,6 +371,15 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
     throw new Error('Operations search fixture did not return a valid order id.');
   }
   return { orderId, ...stagingOperationsOrderSummary() };
+}
+
+export async function cleanupStagingCustomerServiceOrders(client) {
+  assertStagingTarget(client?.supabaseUrl);
+  const { error } = await client
+    .from('service_orders')
+    .delete()
+    .like('request_number', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
+  failOn(error, 'clean isolated customer service E2E orders');
 }
 
 async function findAuthIdentity(client, account) {
@@ -864,6 +874,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   }
 
   await cleanupLifecycleAccounts(client);
+  await cleanupStagingCustomerServiceOrders(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   const managerAccount = seeded.find((account) => account.key === 'technicianManager');

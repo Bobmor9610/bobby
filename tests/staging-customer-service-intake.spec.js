@@ -33,8 +33,9 @@ test('customer service creates a catalog-backed order visible through city and s
 
   const unique = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
   const soId = `CS-E2E-${unique}`;
+  const phone = `05${unique.slice(-8).padStart(8, '7')}`;
   const createResponse = await request.post('/api/operations/orders', { data: {
-    soId, woId: `WO-E2E-${unique}`, customer: '[E2E] Customer Service Intake', phone: '0500000098',
+    soId, woId: `WO-E2E-${unique}`, customer: '[E2E] Customer Service Intake', phone,
     installationDate: new Date().toISOString().slice(0, 10), preferredTime: '09:00',
     shippingCity: city.nameEn, cityCode: city.code, district: 'E2E District', shippingAddress: 'E2E District - Staging only',
     orderSourceCode: 'customer_service', intakeChannelCode: 'phone', importMethodCode: 'manual',
