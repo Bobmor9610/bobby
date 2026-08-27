@@ -133,12 +133,17 @@ jobs:
       - name: Recreate isolated E2E identities
         run: npm run seed:e2e:staging
 
-      - name: Capture exact active Staging rollback versions
+      - name: Deploy Edge API locked
+        id: api_deploy
+        working-directory: edge-api
+        run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
+
+      - name: Capture exact locked API and prior frontend rollback versions
         id: rollback
         shell: bash
         run: |
           set -euo pipefail
-          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-before.json"
+          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-locked.json"
           FRONTEND_STATUS_FILE="$RUNNER_TEMP/staging-frontend-deployment-before.json"
           (cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$API_STATUS_FILE"
           (cd frontend && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$FRONTEND_STATUS_FILE"
@@ -152,19 +157,9 @@ jobs:
 
       - name: Prove captured API rollback version is locked
         run: |
+          set -o pipefail
           npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "captured_api_state=locked" >> staging-release-gate.log
-
-      - name: Synchronize Supabase credentials to Staging Worker
-        working-directory: edge-api
-        run: |
-          printf '%s' "$SUPABASE_STAGING_PUBLISHABLE_KEY" | npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env staging --config wrangler.toml
-          printf '%s' "$SUPABASE_STAGING_SECRET_KEY" | npx wrangler secret put SUPABASE_SECRET_KEY --env staging --config wrangler.toml
-
-      - name: Deploy Edge API locked
-        id: api_deploy
-        working-directory: edge-api
-        run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
 
       - name: Build and deploy Staging frontend
         id: frontend_deploy
@@ -182,7 +177,9 @@ jobs:
           npx wrangler deploy --env staging --config wrangler.toml --message "Staging frontend release ${GITHUB_SHA}"
 
       - name: Wait for locked Staging
-        run: npm run staging:wait:locked | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:locked | tee -a staging-release-gate.log
 
       - name: Install Chromium and host dependencies
         run: |
@@ -201,7 +198,9 @@ jobs:
         run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
 
       - name: Wait for stable enabled Staging
-        run: npm run staging:wait:enabled | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:enabled | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
         id: authenticated_e2e
@@ -233,6 +232,7 @@ jobs:
       - name: Always verify five locked 503 checks
         if: ${{ always() }}
         run: |
+          set -o pipefail
           npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "final_state=locked" >> staging-release-gate.log
 

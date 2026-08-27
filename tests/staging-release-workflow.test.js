@@ -57,12 +57,12 @@ test('authenticated release step runs the complete Playwright suite', () => {
   );
 });
 
-test('captures one 100-percent version for both Staging Workers before candidate deploys', () => {
-  const capture = workflow.indexOf('name: Capture exact active Staging rollback versions');
+test('captures the locked candidate API and prior frontend before frontend deployment', () => {
+  const capture = workflow.indexOf('name: Capture exact locked API and prior frontend rollback versions');
   const proveLocked = workflow.indexOf('name: Prove captured API rollback version is locked');
   const apiDeploy = workflow.indexOf('name: Deploy Edge API locked');
   const frontendDeploy = workflow.indexOf('name: Build and deploy Staging frontend');
-  assert.ok(capture > 0 && capture < proveLocked && proveLocked < apiDeploy && proveLocked < frontendDeploy);
+  assert.ok(apiDeploy > 0 && apiDeploy < capture && capture < proveLocked && proveLocked < frontendDeploy);
   assert.match(workflow, /\(cd edge-api && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /\(cd frontend && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-edge-api-staging/);
