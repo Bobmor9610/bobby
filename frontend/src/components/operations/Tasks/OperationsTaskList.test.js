@@ -201,4 +201,19 @@ describe('Operations task surface interactions', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.style.overflow).toBe('');
   });
+
+  it('identifies internal orders without presenting their site state as a Zamil state', async () => {
+    await act(async () => {
+      root.render(<OperationsOrderDrawer
+        lang="en"
+        onClose={() => {}}
+        open
+        order={{ ...order(10), closurePolicy: 'internal_direct', externalStatus: 'Scheduled', zamilStatus: 'Scheduled' }}
+      />);
+      await Promise.resolve();
+    });
+
+    const zamilValue = document.querySelector('.ops-intel-reference-grid > div:nth-child(4) strong');
+    expect(zamilValue.textContent).toBe('Internal order — no Zamil OTP');
+  });
 });

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import coreRepository from '../../repositories/coreRepository';
 import {
+  getOrderDeviceCount,
+  getOrderDeviceSummary,
   getOrderDisplayStatus,
   getOrderMapsLink,
   getOrderPrimaryReference,
@@ -45,6 +47,7 @@ export default function TechnicianOrderList({ isManager, labels, lang, onConflic
         <span>{order.customerName || '—'} · {order.phone || '—'}</span>
         <span>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</span>
         <span>{getOrderServiceTypeLabel(order, lang)} · {labels.installationDate}: {getOrderTaskDate(order) || '—'}</span>
+        {isManager ? <span className="technician-order-devices">{labels.devices}: {getOrderDeviceCount(order)} · {getOrderDeviceSummary(order, lang) || '—'}</span> : null}
         <span>{order.technicianName || labels.pendingDistribution}</span><span>{getOrderDisplayStatus(order, lang)}</span>
         {isManager ? <span className={order.warehouseReceivedAt ? 'warehouse-receipt received' : 'warehouse-receipt pending'}>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</span> : null}
       </button>

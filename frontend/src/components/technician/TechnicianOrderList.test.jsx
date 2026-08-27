@@ -31,3 +31,27 @@ test('renders a retryable inline error for non-conflict assignment failures', as
   expect(retry).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
 });
+
+test('shows the device total and type breakdown in the manager order list', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  act(() => root.render(<TechnicianOrderList
+    isManager
+    labels={{ ...labels, devices: 'Devices' }}
+    lang="en"
+    onConflictRefresh={() => {}}
+    onOpenOrder={() => {}}
+    onReplaceOrder={() => {}}
+    orders={[{
+      id: 'ORD-9',
+      requestNumber: 'SO-9',
+      status: 'scheduled',
+      acDetails: [
+        { type: 'split', quantity: 2 },
+        { type: 'window', quantity: 1 },
+      ],
+    }]}
+  />));
+
+  expect(host.querySelector('.technician-order-devices').textContent).toBe('Devices: 3 · Split × 2 • Window × 1');
+  act(() => root.unmount());
+});

@@ -22,27 +22,19 @@ export default function TeamForm({
     <form className="ops-team-form" onSubmit={onSubmit}>
       <div className="panel-header">
         <h3>{editingId ? t.editingTeam : t.createTeam}</h3>
-        {editingId ? (
-          <button className="btn-light" type="button" onClick={onCancel}>
-            {t.cancelEdit}
-          </button>
-        ) : null}
+        {editingId ? <button className="btn-light" type="button" onClick={onCancel}>{t.cancelEdit}</button> : null}
       </div>
+
       <div className="ops-team-form-grid">
-        <input className="input" placeholder={t.firstName} value={form.firstName} onChange={(e) => field('firstName', e.target.value)} />
-        <input className="input" placeholder={t.lastName} value={form.lastName} onChange={(e) => field('lastName', e.target.value)} />
-        <input className="input" placeholder={t.email} value={form.email} onChange={(e) => field('email', e.target.value)} />
-        <input className="input" placeholder={t.phone} value={form.phone} onChange={(e) => field('phone', e.target.value)} />
-        <input autoComplete="new-password" className="input" name="technician-password" placeholder={t.password} type="password" value={form.password} onChange={(e) => field('password', e.target.value)} />
-        <input className="input" placeholder="KH-G or I-R,J-R,H-R" value={form.excelTechnicianCode} onChange={(e) => field('excelTechnicianCode', e.target.value.toUpperCase())} />
-        <select className="input" value={form.status} onChange={(e) => field('status', e.target.value)}>
-          {technicianStatusOptions.map((item) => (
-            <option key={item.value} value={item.value}>
-              {lang === 'ar' ? item.ar : item.en}
-            </option>
-          ))}
-        </select>
+        <label className="field"><span className="field-label">{t.firstName}</span><input className="input" value={form.firstName} onChange={(event) => field('firstName', event.target.value)} /></label>
+        <label className="field"><span className="field-label">{t.lastName}</span><input className="input" value={form.lastName} onChange={(event) => field('lastName', event.target.value)} /></label>
+        <label className="field"><span className="field-label">{t.email}</span><input autoComplete="email" className="input" type="email" value={form.email} onChange={(event) => field('email', event.target.value)} /></label>
+        <label className="field"><span className="field-label">{t.phone}</span><input autoComplete="tel" className="input" inputMode="tel" value={form.phone} onChange={(event) => field('phone', event.target.value)} /></label>
+        <label className="field"><span className="field-label">{t.password}</span><input autoComplete="new-password" className="input" name="technician-password" type="password" value={form.password} onChange={(event) => field('password', event.target.value)} /></label>
+        <label className="field"><span className="field-label">{t.excelTechnicianCode}</span><input className="input" placeholder="KH-G or I-R,J-R,H-R" value={form.excelTechnicianCode} onChange={(event) => field('excelTechnicianCode', event.target.value.toUpperCase())} /></label>
+        <label className="field"><span className="field-label">{t.technicianStatus}</span><select className="input" value={form.status} onChange={(event) => field('status', event.target.value)}>{technicianStatusOptions.map((item) => <option key={item.value} value={item.value}>{lang === 'ar' ? item.ar : item.en}</option>)}</select></label>
       </div>
+
       <p className="muted">{t.excelTechnicianCodeHint}</p>
       <p className="muted">{editingId ? t.passwordEditHint : t.coverageHelp}</p>
       <div className="ops-coverage-grid">
@@ -56,6 +48,7 @@ export default function TeamForm({
           );
         })}
       </div>
+
       <p className="muted">{t.teamCapacityHint}</p>
       {coverageKeys.length ? (
         <div className="ops-team-capacity-grid">
@@ -68,35 +61,16 @@ export default function TeamForm({
             return (
               <section className="ops-team-capacity-row" key={coverageKey}>
                 <strong>{lang === 'ar' ? option?.ar || coverageKey : option?.en || coverageKey}</strong>
-                <label>
-                  <input
-                    checked={Boolean(entry.isAvailable)}
-                    onChange={(event) => onUpdateCapacity(coverageKey, { isAvailable: event.target.checked })}
-                    type="checkbox"
-                  />
-                  <span>{t.areaAvailable}</span>
-                </label>
-                <label>
-                  <span>{t.dailyAcCapacity}</span>
-                  <input
-                    className="input compact-input"
-                    inputMode="numeric"
-                    max="99"
-                    min="0"
-                    onChange={(event) => onUpdateCapacity(coverageKey, { dailyAcCapacity: normalizeTeamCapacityValue(event.target.value) })}
-                    type="number"
-                    value={entry.dailyAcCapacity}
-                  />
-                </label>
+                <label><input checked={Boolean(entry.isAvailable)} onChange={(event) => onUpdateCapacity(coverageKey, { isAvailable: event.target.checked })} type="checkbox" /><span>{t.areaAvailable}</span></label>
+                <label><span>{t.dailyAcCapacity}</span><input className="input compact-input" inputMode="numeric" max="99" min="0" onChange={(event) => onUpdateCapacity(coverageKey, { dailyAcCapacity: normalizeTeamCapacityValue(event.target.value) })} type="number" value={entry.dailyAcCapacity} /></label>
               </section>
             );
           })}
         </div>
       ) : null}
-      <textarea className="input" placeholder={t.notes} rows="3" value={form.notes} onChange={(e) => field('notes', e.target.value)} />
-      <button className="btn-primary" disabled={creating} type="submit">
-        {creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}
-      </button>
+
+      <label className="field"><span className="field-label">{t.notes}</span><textarea className="input" rows="3" value={form.notes} onChange={(event) => field('notes', event.target.value)} /></label>
+      <button className="btn-primary" disabled={creating} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
     </form>
   );
 }

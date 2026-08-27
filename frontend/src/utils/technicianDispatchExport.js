@@ -1,4 +1,6 @@
 import {
+  getOrderDeviceCount,
+  getOrderDeviceSummary,
   getOrderDisplayStatus,
   getOrderInstallationDate,
   getOrderMapsLink,
@@ -42,6 +44,8 @@ export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
       sequence: index + 1,
       orderNumber: getOrderPrimaryReference(order) || text(order.id) || '—',
       serviceType: getOrderServiceTypeLabel(order, lang) || '—',
+      deviceCount: getOrderDeviceCount(order),
+      deviceTypes: getOrderDeviceSummary(order, lang) || '—',
       phone: text(order.phone || order.customerPhone) || '—',
       mapLink: getOrderMapsLink(order) || '—',
       installationDay: formatDay(installationDate, lang),
@@ -57,6 +61,8 @@ export function buildWarehouseRows(orders = [], lang = 'ar') {
   return sortDispatchOrders(orders).map((order, index) => ({
     sequence: index + 1,
     orderNumber: getOrderPrimaryReference(order) || text(order.id) || '—',
+    deviceCount: getOrderDeviceCount(order),
+    deviceTypes: getOrderDeviceSummary(order, lang) || '—',
     status: getOrderDisplayStatus(order, lang) || '—',
     received: order.warehouseReceivedAt ? (lang === 'ar' ? 'نعم' : 'Yes') : (lang === 'ar' ? 'لا' : 'No'),
     receivedAt: text(order.warehouseReceivedAt).slice(0, 16).replace('T', ' ') || '—',
@@ -76,9 +82,9 @@ export async function exportTechnicianDispatchExcel({ orders, lang = 'ar', fileD
   const writeExcelFile = writeModule.default || writeModule;
   const rows = buildTechnicianDispatchRows(orders, lang);
   const headers = lang === 'ar'
-    ? ['م', 'رقم الطلب', 'نوع الخدمة', 'رقم الجوال', 'رابط الخريطة', 'يوم التركيب', 'تاريخ التركيب', 'الموقع', 'الفني', 'الحالة']
-    : ['#', 'Order number', 'Service type', 'Mobile', 'Map link', 'Installation day', 'Installation date', 'Location', 'Technician', 'Status'];
-  await writeExcelFile([sheet(sheetName || (lang === 'ar' ? 'توجيه الفنيين' : 'Technician dispatch'), [headers, ...rows.map((row) => Object.values(row))], [8, 22, 22, 18, 42, 18, 18, 28, 22, 18])])
+    ? ['م', 'رقم الطلب', 'نوع الخدمة', 'عدد الأجهزة', 'أنواع الأجهزة والكميات', 'رقم الجوال', 'رابط الخريطة', 'يوم التركيب', 'تاريخ التركيب', 'الموقع', 'الفني', 'الحالة']
+    : ['#', 'Order number', 'Service type', 'Device count', 'Device types and quantities', 'Mobile', 'Map link', 'Installation day', 'Installation date', 'Location', 'Technician', 'Status'];
+  await writeExcelFile([sheet(sheetName || (lang === 'ar' ? 'توجيه الفنيين' : 'Technician dispatch'), [headers, ...rows.map((row) => Object.values(row))], [8, 22, 22, 14, 32, 18, 42, 18, 18, 28, 22, 18])])
     .toFile(`${filePrefix}-${fileDate}.xlsx`);
 }
 
@@ -87,9 +93,9 @@ export async function exportWarehouseExcel({ orders, lang = 'ar', fileDate }) {
   const writeExcelFile = writeModule.default || writeModule;
   const rows = buildWarehouseRows(orders, lang);
   const headers = lang === 'ar'
-    ? ['م', 'رقم الطلب', 'حالة الطلب', 'تم الاستلام؟', 'وقت تأكيد الاستلام', 'الفني', 'موعد التركيب']
-    : ['#', 'Order number', 'Order status', 'Received?', 'Receipt confirmed at', 'Technician', 'Installation date'];
-  await writeExcelFile([sheet(lang === 'ar' ? 'طلبات المستودع' : 'Warehouse orders', [headers, ...rows.map((row) => Object.values(row))], [8, 22, 20, 16, 24, 22, 18])])
+    ? ['م', 'رقم الطلب', 'عدد الأجهزة', 'أنواع الأجهزة والكميات', 'حالة الطلب', 'تم الاستلام؟', 'وقت تأكيد الاستلام', 'الفني', 'موعد التركيب']
+    : ['#', 'Order number', 'Device count', 'Device types and quantities', 'Order status', 'Received?', 'Receipt confirmed at', 'Technician', 'Installation date'];
+  await writeExcelFile([sheet(lang === 'ar' ? 'طلبات المستودع' : 'Warehouse orders', [headers, ...rows.map((row) => Object.values(row))], [8, 22, 14, 32, 20, 16, 24, 22, 18])])
     .toFile(`warehouse-orders-${fileDate}.xlsx`);
 }
 

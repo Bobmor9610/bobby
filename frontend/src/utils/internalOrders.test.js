@@ -147,4 +147,25 @@ describe('order service type semantics', () => {
     expect(payload.excelRows[0][deliveryTypeIndex]).toBe('توصيل عادي');
     expect(payload.excelRows[0][summaryIndex]).toBe('2x Split AC');
   });
+
+  it('exports device details as an aggregated type and quantity breakdown', () => {
+    const payload = buildOrdersReportPayload(
+      [{
+        id: 'ord-devices',
+        status: 'scheduled',
+        acDetails: [
+          { type: 'split', quantity: 2 },
+          { type: 'window', quantity: 1 },
+        ],
+      }],
+      'en',
+      'all-orders',
+      '2026-08-28'
+    );
+    const countIndex = payload.excelHeader.indexOf('Device Count');
+    const detailsIndex = payload.excelHeader.indexOf('Device Details');
+
+    expect(payload.excelRows[0][countIndex]).toBe(3);
+    expect(payload.excelRows[0][detailsIndex]).toBe('Split × 2 • Window × 1');
+  });
 });

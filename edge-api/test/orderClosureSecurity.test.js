@@ -121,7 +121,7 @@ describe("technician order closure security", () => {
     assert.equal(providerCalled, false);
   });
 
-  it("completes an assigned internal order through the atomic adapter operation", async () => {
+  it("completes an assigned internal order for an active busy technician through the atomic adapter operation", async () => {
     let input = null;
     const service = createServiceOrdersService({
       requireRoles: async () => ({ role: "technician", sub: "42" }),
@@ -129,7 +129,7 @@ describe("technician order closure security", () => {
       getDatabase: () => ({
         provider: "supabase",
         operations: {
-          getTechnicianRowForUser: async () => ({ id: 7, user_id: 42, status: "available" }),
+          getTechnicianRowForUser: async () => ({ id: 7, user_id: 42, status: "busy" }),
           completeInternalOrder: async (value) => {
             input = value;
             return { outcome: "completed", order: { id: 12, status: "completed", closure_policy: "internal_direct" } };

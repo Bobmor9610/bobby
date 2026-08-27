@@ -1007,6 +1007,19 @@ export const getOrderDeviceLines = (order = {}, lang = 'ar') =>
     })
     .filter(Boolean);
 
+export const getOrderDeviceSummary = (order = {}, lang = 'ar') => {
+  const quantitiesByType = new Map();
+  resolveOrderAcDetails(order).forEach((item) => {
+    const type = String(item?.type || '').trim().toLowerCase() || 'other';
+    const quantity = Math.max(1, Number(item?.quantity) || 1);
+    quantitiesByType.set(type, (quantitiesByType.get(type) || 0) + quantity);
+  });
+
+  return [...quantitiesByType.entries()]
+    .map(([type, quantity]) => `${getAcTypeLabel(type, lang)} × ${quantity}`)
+    .join(' • ');
+};
+
 export const getOrderSearchMetaLines = (order = {}, lang = 'ar') => {
   const phone = normalizeSaudiPhoneNumber(order?.phone);
   const soId = getOrderSoId(order);
@@ -1340,7 +1353,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     getOrderMapsLink(order) || '—',
     getOrderDisplayStatus(order, lang),
     getOrderDeviceCount(order),
-    getOrderDeviceLines(order, lang).join(' • ') || '—',
+    getOrderDeviceSummary(order, lang) || '—',
     getPriorityLabel(order.priority, lang),
     getOrderServiceTypeLabel(order, lang),
     getDeliveryTypeLabel(order.deliveryType, lang),

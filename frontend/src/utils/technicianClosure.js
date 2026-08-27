@@ -18,6 +18,8 @@ export function getTechnicianClosureAction(order = {}) {
   return 'request';
 }
 
+export const isProviderOtpOrder = (order = {}) => String(order?.closurePolicy || '').trim() !== 'internal_direct';
+
 export const normalizeTechnicianOtp = (value) => String(value || '').replace(/\s+/g, '').trim();
 
 export const isTechnicianOtpValid = (value) => /^\d{4,8}$/.test(normalizeTechnicianOtp(value));

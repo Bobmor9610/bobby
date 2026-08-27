@@ -167,6 +167,8 @@ const regionalCopy = {
     routeCount: 'Stops',
     proofStatus: 'Proof status',
     zamilStatus: 'Zamil close',
+    closureMode: 'Closure mode',
+    internalDirectClosure: 'Direct RentIT closure',
     taskType: 'Task type',
     taskDate: 'Task date',
     pickupDate: 'Pickup date',
@@ -175,6 +177,7 @@ const regionalCopy = {
     quickStatusTitle: 'Fast update',
     closureTitle: 'Task closure',
     closureHint: 'Request the Zamil OTP, then enter it to close the task on site. Proof photos are optional.',
+    directClosureHint: 'This internal order closes directly in RentIT without a Zamil OTP. Proof photos remain optional.',
     proofPhotos: 'Proof photos',
     uploadProof: 'Upload proof photo',
     uploadingProof: 'Uploading proof...',
@@ -308,6 +311,8 @@ const regionalCopy = {
     routeCount: 'المشوار',
     proofStatus: 'حالة الإثبات',
     zamilStatus: 'إغلاق الزامل',
+    closureMode: 'طريقة الإغلاق',
+    internalDirectClosure: 'إغلاق مباشر في RentIT',
     taskType: 'نوع المهمة',
     taskDate: 'تاريخ المهمة',
     pickupDate: 'تاريخ Pick up',
@@ -316,6 +321,7 @@ const regionalCopy = {
     quickStatusTitle: 'تحديث سريع',
     closureTitle: 'إغلاق المهمة',
     closureHint: 'اطلب رمز OTP من الزامل، ثم أدخل الرمز لإغلاق المهمة في الموقع. صور الإثبات اختيارية.',
+    directClosureHint: 'هذا طلب داخلي ويُغلق مباشرة في RentIT دون رمز OTP من زامل. صور الإثبات اختيارية.',
     proofPhotos: 'صور الإثبات',
     uploadProof: 'رفع صورة إثبات',
     uploadingProof: 'جارٍ رفع الإثبات...',
@@ -1479,7 +1485,7 @@ export default function TechnicianWorkspace() {
           <div className="task-detail-head compact">
             <div>
               <h4>{t.closureTitle}</h4>
-              <p className="muted">{t.closureHint}</p>
+              <p className="muted">{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.directClosureHint : t.closureHint}</p>
             </div>
           </div>
 
@@ -1493,8 +1499,8 @@ export default function TechnicianWorkspace() {
               <strong>{formatStatusChipLabel(selectedOrder.proofStatus)}</strong>
             </div>
             <div className="task-status-chip">
-              <span>{t.zamilStatus}</span>
-              <strong>{getClosureStateLabel(selectedOrder.zamilClosureStatus, t)}</strong>
+              <span>{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.closureMode : t.zamilStatus}</span>
+              <strong>{getTechnicianClosureAction(selectedOrder) === 'direct' ? t.internalDirectClosure : getClosureStateLabel(selectedOrder.zamilClosureStatus, t)}</strong>
             </div>
           </div>
 
@@ -2047,7 +2053,7 @@ export default function TechnicianWorkspace() {
                   {displayedOrders.length ? (isRegionalLead ? (
                     <TechnicianOrderList
                       isManager
-                      labels={{ assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', assignmentError: lang === 'ar' ? 'تعذر تحديث الإسناد.' : 'Could not update assignment.', retry: t.retry, pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', staleAssignment: lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.', warehouseReceived: lang === 'ar' ? 'تم الاستلام' : 'Received', warehouseNotReceived: lang === 'ar' ? 'لم يتم الاستلام' : 'Not received', confirmWarehouseReceipt: lang === 'ar' ? 'تأكيد الاستلام' : 'Confirm receipt', undoWarehouseReceipt: lang === 'ar' ? 'إلغاء الاستلام' : 'Undo receipt', warehouseUpdateError: lang === 'ar' ? 'تعذر تحديث حالة الاستلام.' : 'Could not update receipt state.', updating: t.updating, openMap: t.openMap, installationDate: lang === 'ar' ? 'موعد التركيب' : 'Installation date', serviceType: lang === 'ar' ? 'نوع الخدمة' : 'Service type' }}
+                      labels={{ assignment: lang === 'ar' ? 'الإسناد' : 'Assignment', assignmentError: lang === 'ar' ? 'تعذر تحديث الإسناد.' : 'Could not update assignment.', retry: t.retry, pendingDistribution: lang === 'ar' ? 'بانتظار التوزيع' : 'Pending distribution', staleAssignment: lang === 'ar' ? 'تم تغيير إسناد الطلب؛ حُدثت الصفحة الحالية.' : 'The assignment changed; the current page was refreshed.', warehouseReceived: lang === 'ar' ? 'تم الاستلام' : 'Received', warehouseNotReceived: lang === 'ar' ? 'لم يتم الاستلام' : 'Not received', confirmWarehouseReceipt: lang === 'ar' ? 'تأكيد الاستلام' : 'Confirm receipt', undoWarehouseReceipt: lang === 'ar' ? 'إلغاء الاستلام' : 'Undo receipt', warehouseUpdateError: lang === 'ar' ? 'تعذر تحديث حالة الاستلام.' : 'Could not update receipt state.', updating: t.updating, openMap: t.openMap, installationDate: lang === 'ar' ? 'موعد التركيب' : 'Installation date', serviceType: lang === 'ar' ? 'نوع الخدمة' : 'Service type', devices: t.devices }}
                       lang={lang}
                       onConflictRefresh={orderList.retry}
                       onOpenOrder={(order) => handleSelectOrder(order.id)}

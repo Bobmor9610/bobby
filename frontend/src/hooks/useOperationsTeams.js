@@ -5,6 +5,38 @@ import { doesTechnicianCoverCity } from '../utils/technicianCoverage';
 import { buildAvailabilityDraftForCoverage, createTeamForm } from '../utils/operations/workspace';
 import { getOrderDeviceCount, isOrderClosedStatus } from '../utils/internalOrders';
 
+const normalizeTeamSearch = (value) => String(value || '').trim().toLocaleLowerCase();
+
+export const filterTeamWorkloads = (technicians = [], filters = {}) => {
+  const search = normalizeTeamSearch(filters.search);
+  const status = String(filters.status || 'all');
+  const coverage = String(filters.coverage || 'all');
+  return technicians.filter((technician) => {
+    if (status !== 'all' && String(technician.status || 'available') !== status) return false;
+    if (coverage !== 'all' && !doesTechnicianCoverCity(technician.coverageKeys || technician.zone, coverage)) return false;
+    if (!search) return true;
+    const searchable = [
+      technician.name,
+      technician.phone,
+      technician.email,
+      technician.excelTechnicianCode,
+      ...(Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone]),
+    ].map(normalizeTeamSearch).filter(Boolean).join(' ');
+    return searchable.includes(search);
+  });
+};
+
+export const summarizeTeamWorkloads = (technicians = []) => technicians.reduce((summary, technician) => ({
+  total: summary.total + 1,
+  available: summary.available + (String(technician.status || 'available') === 'available' ? 1 : 0),
+  busy: summary.busy + (String(technician.status || 'available') === 'busy' ? 1 : 0),
+  todayOrders: summary.todayOrders + Number(technician.todayOrdersCount || 0),
+  todayDevices: summary.todayDevices + Number(technician.todayDevicesCount || 0),
+  tomorrowOrders: summary.tomorrowOrders + Number(technician.tomorrowOrdersCount || 0),
+  tomorrowDevices: summary.tomorrowDevices + Number(technician.tomorrowDevicesCount || 0),
+  activeOrders: summary.activeOrders + Number(technician.activeOrdersCount || 0),
+}), { total: 0, available: 0, busy: 0, todayOrders: 0, todayDevices: 0, tomorrowOrders: 0, tomorrowDevices: 0, activeOrders: 0 });
+
 export default function useOperationsTeams({ enabled = true, lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders }) {
   const [teamForm, setTeamForm] = useState(() => createTeamForm());
   const [editingTechnicianId, setEditingTechnicianId] = useState('');
@@ -12,13 +44,16 @@ export default function useOperationsTeams({ enabled = true, lang, orders, setDa
   const [deletingTechnicianId, setDeletingTechnicianId] = useState('');
   const [updatingTechnicianId, setUpdatingTechnicianId] = useState('');
   const [teamCoverageFilter, setTeamCoverageFilter] = useState('all');
+  const [teamStatusFilter, setTeamStatusFilter] = useState('all');
+  const [teamSearch, setTeamSearch] = useState('');
   const technicianWorkloads = useMemo(() => (enabled ? technicians : []).map((technician) => {
     const today = todayOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const tomorrow = tomorrowOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const active = orders.filter((order) => String(order.technicianId || '') === String(technician.id) && !isOrderClosedStatus(order.status));
     return { ...technician, todayOrdersCount: today.length, tomorrowOrdersCount: tomorrow.length, activeOrdersCount: active.length, todayDevicesCount: today.reduce((sum, order) => sum + getOrderDeviceCount(order), 0), tomorrowDevicesCount: tomorrow.reduce((sum, order) => sum + getOrderDeviceCount(order), 0) };
   }).sort((a, b) => b.todayOrdersCount - a.todayOrdersCount || b.tomorrowOrdersCount - a.tomorrowOrdersCount || b.activeOrdersCount - a.activeOrdersCount || String(a.name || '').localeCompare(String(b.name || ''), 'ar')), [enabled, orders, technicians, todayOrders, tomorrowOrders]);
-  const filteredTechnicianWorkloads = useMemo(() => teamCoverageFilter === 'all' ? technicianWorkloads : technicianWorkloads.filter((technician) => doesTechnicianCoverCity(technician.coverageKeys || technician.zone, teamCoverageFilter)), [teamCoverageFilter, technicianWorkloads]);
+  const filteredTechnicianWorkloads = useMemo(() => filterTeamWorkloads(technicianWorkloads, { coverage: teamCoverageFilter, search: teamSearch, status: teamStatusFilter }), [teamCoverageFilter, teamSearch, teamStatusFilter, technicianWorkloads]);
+  const teamSummary = useMemo(() => summarizeTeamWorkloads(technicianWorkloads), [technicianWorkloads]);
   const replaceTechnician = (technician) => setDashboard((current) => {
     if (!current || !technician) return current;
     const exists = (current.technicians || []).some((item) => String(item.id) === String(technician.id));
@@ -38,5 +73,5 @@ export default function useOperationsTeams({ enabled = true, lang, orders, setDa
   const cancelEditing = () => { setEditingTechnicianId(''); setTeamForm(createTeamForm()); };
   const toggleCoverage = (key) => setTeamForm((current) => { const keys = Array.isArray(current.coverageKeys) ? current.coverageKeys : []; const nextCoverageKeys = keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key]; const coverageKeys = nextCoverageKeys.length ? nextCoverageKeys : [key]; return { ...current, coverageKeys, availabilityByCoverage: buildAvailabilityDraftForCoverage({ status: current.status, coverageAvailability: current.availabilityByCoverage }, coverageKeys) }; });
   const updateTeamCapacity = (coverageKey, patch) => setTeamForm((current) => ({ ...current, availabilityByCoverage: { ...(current.availabilityByCoverage || {}), [coverageKey]: { ...((current.availabilityByCoverage || {})[coverageKey] || { isAvailable: String(current.status || 'available') === 'available', dailyAcCapacity: 0 }), ...patch } } }));
-  return { cancelEditing, creatingTeam, deletingTechnicianId, editingTechnicianId, filteredTechnicianWorkloads, handleAvailability, handleCreateTeam, handleDeleteTechnician, setTeamCoverageFilter, setTeamForm, startEditingTechnician, teamCoverageFilter, teamForm, technicianWorkloads, toggleCoverage, updateTeamCapacity, updatingTechnicianId };
+  return { cancelEditing, creatingTeam, deletingTechnicianId, editingTechnicianId, filteredTechnicianWorkloads, handleAvailability, handleCreateTeam, handleDeleteTechnician, setTeamCoverageFilter, setTeamForm, setTeamSearch, setTeamStatusFilter, startEditingTechnician, teamCoverageFilter, teamForm, teamSearch, teamStatusFilter, teamSummary, technicianWorkloads, toggleCoverage, updateTeamCapacity, updatingTechnicianId };
 }

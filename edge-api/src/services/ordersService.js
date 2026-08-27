@@ -3510,7 +3510,7 @@ export function createServiceOrdersService(deps = {}) {
 
     const database = getDatabase(env);
     const technician = await database.operations?.getTechnicianRowForUser?.(user.sub);
-    if (!technician?.id || String(technician.status || "available") !== "available") {
+    if (!technician?.id || !["available", "busy"].includes(String(technician.status || "available"))) {
       return json({ message: "An active technician profile is required" }, 403, request, env);
     }
     if (typeof database.operations?.completeInternalOrder !== "function") {
