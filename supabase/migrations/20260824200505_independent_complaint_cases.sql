@@ -164,7 +164,9 @@ select
   n.technician_id,
   n.created_by_user_id,
   'legacy_import',
-  case when n.migrated_status = 'closed' then coalesce(n.completed_at, n.updated_at, now()) else null end,
+  case when n.migrated_status = 'closed' then
+    coalesce(nullif(btrim(n.completed_at::text), '')::timestamptz, n.updated_at, now())
+  else null end,
   1,
   n.created_at,
   n.updated_at
