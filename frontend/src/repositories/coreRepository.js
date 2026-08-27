@@ -275,6 +275,7 @@ export const coreRepository = {
         orderSources: Array.isArray(data.orderSources) ? data.orderSources : [],
         intakeChannels: Array.isArray(data.intakeChannels) ? data.intakeChannels : [],
         importMethods: Array.isArray(data.importMethods) ? data.importMethods : [],
+        deviceTypes: Array.isArray(data.deviceTypes) ? data.deviceTypes : [],
       };
     },
 

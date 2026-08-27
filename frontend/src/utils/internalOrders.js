@@ -23,6 +23,8 @@ const acTypeLabels = {
   duct: { ar: 'دكت', en: 'Duct' },
   cassette: { ar: 'كاسيت', en: 'Cassette' },
   concealed: { ar: 'مخفي', en: 'Concealed' },
+  package: { ar: 'دولابي / باكيج', en: 'Package' },
+  other: { ar: 'أخرى', en: 'Other' },
 };
 
 const inferAcTypeFromDeviceName = (value) => {

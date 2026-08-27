@@ -33,6 +33,7 @@ const settingsSectionByHash = {
   '#admin-settings-connections': 'connections',
   '#admin-settings-system': 'system',
   '#admin-settings-content': 'content',
+  '#admin-settings-catalog': 'catalog',
   '#admin-settings-tools': 'tools',
   '#admin-settings-infra': 'infra',
 };
@@ -72,12 +73,14 @@ const copyMap = {
     manageRoleAccounts: 'إدارة الحسابات والربط',
     systemSection: 'صحة النظام',
     contentSection: 'محتوى الموقع',
+    catalogSection: 'كتالوج المكيفات',
     toolsSection: 'أدوات الإدارة',
     connectionsSection: 'الاتصالات',
     assignmentSection: 'التعيين الذكي',
     infraSection: 'البنية الحالية',
     systemHint: 'قراءة سريعة لأهم الخدمات قبل تعديل الإعدادات.',
     contentHint: 'الإعدادات العامة التي تظهر للزوار في الموقع.',
+    catalogHint: 'إدارة أنواع المكيفات المركزية المستخدمة في الطلبات والفلاتر.',
     toolsHint: 'اختصارات لأكثر مسارات الإدارة استخدامًا.',
     connectionsHint: 'مصادر الطلبات الخارجية التي تغذي لوحة العمليات وتطبيق الفنيين.',
     assignmentHint: 'تحكم مركزي في قرار التعيين التلقائي قبل تشغيل زر التعيين الذكي.',
@@ -265,12 +268,14 @@ const copyMap = {
     manageRoleAccounts: 'Manage accounts and links',
     systemSection: 'System health',
     contentSection: 'Site content',
+    catalogSection: 'AC catalog',
     toolsSection: 'Admin tools',
     connectionsSection: 'Connections',
     assignmentSection: 'Smart assignment',
     infraSection: 'Current infrastructure',
     systemHint: 'Quick service checks before changing settings.',
     contentHint: 'Public settings shown to visitors across the site.',
+    catalogHint: 'Manage the centralized AC types used by order forms and filters.',
     toolsHint: 'Shortcuts to the most used admin workflows.',
     connectionsHint: 'External order sources feeding operations and the technician app.',
     assignmentHint: 'Central control for automatic assignment before running smart assignment.',
@@ -656,6 +661,7 @@ export default function AdminSettings() {
     { key: 'connections', label: ui.connectionsSection, hint: ui.connectionsHint },
     { key: 'system', label: ui.systemSection, hint: ui.systemHint },
     { key: 'content', label: ui.contentSection, hint: ui.contentHint },
+    { key: 'catalog', label: ui.catalogSection, hint: ui.catalogHint },
     { key: 'tools', label: ui.toolsSection, hint: ui.toolsHint },
     { key: 'infra', label: ui.infraSection, hint: ui.infraHint },
   ];
@@ -1209,7 +1215,7 @@ export default function AdminSettings() {
       ) : null}
 
       {activeSettingsSection === 'content' ? (
-      <div className="admin-settings-layout">
+      <div>
         <form className="panel form-panel admin-settings-footer-form" id="admin-settings-content" onSubmit={saveFooter}>
           <div className="panel-header">
             <div>
@@ -1249,40 +1255,41 @@ export default function AdminSettings() {
           </button>
         </form>
 
-        <aside className="admin-settings-side-stack">
-          <form className="panel form-panel" onSubmit={saveDeviceCatalog}>
-            <div className="panel-header">
-              <div>
-                <p className="eyebrow">{ui.operations}</p>
-                <h2>{ui.deviceCatalogTitle}</h2>
-                <p>{ui.deviceCatalogHint}</p>
-              </div>
-            </div>
-            <div className="admin-device-catalog" id="settings-device-catalog">
-              <div className="admin-device-catalog-meta">
-                <strong>{lang === 'ar' ? `الإصدار ${deviceCatalog.revision}` : `Revision ${deviceCatalog.revision}`}</strong>
-                <button className="btn-light" type="button" onClick={addDeviceType}>{lang === 'ar' ? 'إضافة نوع' : 'Add type'}</button>
-              </div>
-              {deviceCatalog.deviceTypes.map((item, index) => (
-                <div className="admin-device-catalog-row" key={`${item.code}-${index}`}>
-                  <input className="input" aria-label="Device code" value={item.code} disabled={Boolean(item.version)} onChange={(event) => updateDeviceType(index, { code: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} />
-                  <input className="input" aria-label="Arabic device name" placeholder="الاسم العربي" value={item.nameAr} onChange={(event) => updateDeviceType(index, { nameAr: event.target.value })} />
-                  <input className="input" aria-label="English device name" placeholder="English name" value={item.nameEn} onChange={(event) => updateDeviceType(index, { nameEn: event.target.value })} />
-                  <select className="input" aria-label="AC type" value={item.acType} onChange={(event) => updateDeviceType(index, { acType: event.target.value })}>
-                    {['split','window','concealed','package','duct','cassette','other'].map((type) => <option key={type} value={type}>{type}</option>)}
-                  </select>
-                  <label className="admin-device-active"><input type="checkbox" checked={item.isActive !== false} onChange={(event) => updateDeviceType(index, { isActive: event.target.checked })} />{lang === 'ar' ? 'نشط' : 'Active'}</label>
-                </div>
-              ))}
-              {deviceCatalog.auditEvents?.length ? <small className="muted">{lang === 'ar' ? `آخر تعديل: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('ar-SA')}` : `Last change: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('en')}`}</small> : null}
-            </div>
-            <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
-              <FiSave aria-hidden="true" />
-              {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
-            </button>
-          </form>
-        </aside>
       </div>
+      ) : null}
+
+      {activeSettingsSection === 'catalog' ? (
+      <form className="panel form-panel admin-settings-section" id="admin-settings-catalog" onSubmit={saveDeviceCatalog}>
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">{ui.catalogSection}</p>
+            <h2>{ui.deviceCatalogTitle}</h2>
+            <p>{ui.deviceCatalogHint}</p>
+          </div>
+        </div>
+        <div className="admin-device-catalog" id="settings-device-catalog">
+          <div className="admin-device-catalog-meta">
+            <strong>{lang === 'ar' ? `الإصدار ${deviceCatalog.revision}` : `Revision ${deviceCatalog.revision}`}</strong>
+            <button className="btn-light" type="button" onClick={addDeviceType}>{lang === 'ar' ? 'إضافة نوع' : 'Add type'}</button>
+          </div>
+          {deviceCatalog.deviceTypes.map((item, index) => (
+            <div className="admin-device-catalog-row" key={`${item.code}-${index}`}>
+              <input className="input" aria-label="Device code" value={item.code} disabled={Boolean(item.version)} onChange={(event) => updateDeviceType(index, { code: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} />
+              <input className="input" aria-label="Arabic device name" placeholder="الاسم العربي" value={item.nameAr} onChange={(event) => updateDeviceType(index, { nameAr: event.target.value })} />
+              <input className="input" aria-label="English device name" placeholder="English name" value={item.nameEn} onChange={(event) => updateDeviceType(index, { nameEn: event.target.value })} />
+              <select className="input" aria-label="AC type" value={item.acType} onChange={(event) => updateDeviceType(index, { acType: event.target.value })}>
+                {['split','window','concealed','package','duct','cassette','other'].map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+              <label className="admin-device-active"><input type="checkbox" checked={item.isActive !== false} onChange={(event) => updateDeviceType(index, { isActive: event.target.checked })} />{lang === 'ar' ? 'نشط' : 'Active'}</label>
+            </div>
+          ))}
+          {deviceCatalog.auditEvents?.length ? <small className="muted">{lang === 'ar' ? `آخر تعديل: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('ar-SA')}` : `Last change: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('en')}`}</small> : null}
+        </div>
+        <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
+          <FiSave aria-hidden="true" />
+          {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
+        </button>
+      </form>
       ) : null}
 
       {activeSettingsSection === 'tools' ? (

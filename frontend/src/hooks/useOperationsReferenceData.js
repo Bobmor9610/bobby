@@ -59,6 +59,7 @@ export default function useOperationsReferenceData(options = {}) {
     orderSources: queryState.data?.orderSources || [],
     intakeChannels: queryState.data?.intakeChannels || [],
     importMethods: queryState.data?.importMethods || [],
+    deviceTypes: queryState.data?.deviceTypes || [],
     technicians: queryState.data?.technicians || [],
   };
 }

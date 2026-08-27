@@ -350,6 +350,7 @@ function OperationsAllOrdersWorkspace() {
           areas={references.areas}
           cities={references.cities}
           deferred
+          deviceTypes={references.deviceTypes}
           labels={labels}
           lang={lang}
           onChange={changeFilter}

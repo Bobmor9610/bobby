@@ -44,14 +44,25 @@ export const buildTaskCityOptions = (areas = [], lang = 'ar', catalogCities = []
   );
 };
 
-export default function OperationsTaskFilters({ areas = [], cities = [], deferred = false, labels, lang = 'ar', onChange, onSubmit, orderSources = [], technicians = [], value }) {
+export const buildTaskAcTypeOptions = (deviceTypes = [], lang = 'ar') => {
+  const catalogTypes = Array.from(new Set(
+    (Array.isArray(deviceTypes) ? deviceTypes : [])
+      .map((item) => String(item?.acType || '').trim().toLowerCase())
+      .filter(Boolean)
+  ));
+  const values = catalogTypes.length
+    ? catalogTypes
+    : ['split', 'window', 'duct', 'cassette', 'concealed', 'package', 'other'];
+  return values.map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
+};
+
+export default function OperationsTaskFilters({ areas = [], cities = [], deferred = false, deviceTypes = [], labels, lang = 'ar', onChange, onSubmit, orderSources = [], technicians = [], value }) {
   const externalSearch = value.search;
   const [searchDraft, setSearchDraft] = useState(externalSearch);
   const [filterDraft, setFilterDraft] = useState(value);
   const displayedValue = deferred ? filterDraft : value;
   const cityOptions = buildTaskCityOptions(areas, lang, cities);
-  const acTypeOptions = ['split', 'window', 'duct', 'cassette', 'concealed']
-    .map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
+  const acTypeOptions = buildTaskAcTypeOptions(deviceTypes, lang);
   const technicianOptions = technicians.map((technician) => ({
     value: String(technician.id),
     label: technician.name || technician.email || technician.id,
