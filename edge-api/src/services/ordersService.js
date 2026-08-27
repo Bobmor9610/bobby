@@ -3826,7 +3826,9 @@ export function createServiceOrdersService(deps = {}) {
       mapLink: row.map_link || row.address,
       address: row.address,
       acType: row.ac_type,
-      warehouseReceivedAt: String(row.warehouse_received_at || "").trim(),
+      warehouseReceivedAt: row.warehouse_received_at
+        ? String(row.warehouse_received_at).trim()
+        : null,
       warehouseReceivedByUserId: row.warehouse_received_by_user_id ? String(row.warehouse_received_by_user_id) : "",
       serviceCategory: row.service_category || "split_installation",
       standardDurationMinutes: Math.max(1, Number(row.standard_duration_minutes) || 120),
