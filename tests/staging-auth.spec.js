@@ -239,6 +239,7 @@ test.describe('Staging authenticated journey', () => {
           email: rotationEmail,
           phone: '0500000087',
           password: temporaryPassword,
+          coverageKeys: ['Riyadh'],
           status: 'available',
           notes: 'Password persistence and team lifecycle verification',
         },

@@ -169,7 +169,6 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'admin',
       workspaceRoles: ['admin'],
-      authMode: 'rolling_migration',
     },
     {
       key: 'operationsManager',
@@ -432,6 +431,8 @@ async function upsertAccount(client, account) {
         role: account.role,
         status: 'active',
         auth_user_id: authUser?.id || null,
+        must_change_password: false,
+        password_changed_at: new Date().toISOString(),
       },
       { onConflict: 'email' },
     )

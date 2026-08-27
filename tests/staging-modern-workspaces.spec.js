@@ -101,7 +101,7 @@ test.describe('Modern bounded Staging workspaces', () => {
     expect((await allOrdersResponse).ok()).toBe(true);
     await expect(page).toHaveURL(/\/operations-manager\/orders/);
     await expect(page.locator('.operations-all-orders-filters')).toBeVisible();
-    await expect(page.locator('.multi-select-filter')).toHaveCount(4);
+    await expect(page.locator('.multi-select-filter')).toHaveCount(5);
     await expect(page.getByText(/استلام المستودع|Warehouse receipt/i).first()).toBeVisible();
     await expect(page.locator('input[name="dateFrom"]')).toBeVisible();
     await expect(page.locator('input[name="dateTo"]')).toBeVisible();
