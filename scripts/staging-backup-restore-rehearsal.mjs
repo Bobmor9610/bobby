@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -68,6 +68,61 @@ export function manifestDigest(entries) {
   return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function buildAuthPlaceholderSql(authUserIds) {
+  const ids = [...new Set(authUserIds.map((value) => text(value).toLowerCase()))].sort();
+  if (ids.some((value) => !UUID_PATTERN.test(value))) {
+    throw new Error("Refusing an invalid Supabase Auth user id in the restore manifest");
+  }
+
+  const values = ids.length
+    ? ids.map((id) => `('${id}'::uuid)`).join(",\n    ")
+    : "(null::uuid)";
+  const filter = ids.length ? "where id is not null" : "where false";
+
+  return `\
+begin;
+delete from auth.users
+where coalesce(raw_app_meta_data ->> 'restore_rehearsal_placeholder', 'false') = 'true';
+
+with restore_ids(id) as (
+  values
+    ${values}
+), sanitized_identities as (
+  select id
+  from restore_ids
+  ${filter}
+)
+insert into auth.users (
+  instance_id,
+  id,
+  aud,
+  role,
+  encrypted_password,
+  email,
+  raw_app_meta_data,
+  raw_user_meta_data,
+  created_at,
+  updated_at
+)
+select
+  '00000000-0000-0000-0000-000000000000'::uuid,
+  id,
+  'authenticated',
+  'authenticated',
+  '',
+  null,
+  '{"provider":"restore_rehearsal","providers":[],"restore_rehearsal_placeholder":true}'::jsonb,
+  '{}'::jsonb,
+  now(),
+  now()
+from sanitized_identities
+on conflict (id) do nothing;
+commit;
+`;
+}
+
 function runDocker(args, password, { capture = false } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn("docker", ["run", "--rm", "--env", "PGPASSWORD", ...args], {
@@ -134,6 +189,33 @@ async function databaseManifest(target, password) {
   return { tableCount: entries.length, withoutRls, digest: manifestDigest(entries) };
 }
 
+async function authLinkManifest(target, password) {
+  const authUserIdsRaw = await query(
+    target,
+    password,
+    "select distinct auth_user_id::text from public.users where auth_user_id is not null order by 1"
+  );
+  const authUserIds = authUserIdsRaw ? authUserIdsRaw.split(/\r?\n/).filter(Boolean) : [];
+  if (authUserIds.some((value) => !UUID_PATTERN.test(value))) {
+    throw new Error("Could not verify Supabase Auth links in public.users");
+  }
+
+  const linkedUsers = Number(await query(
+    target,
+    password,
+    "select count(*) from public.users where auth_user_id is not null"
+  ));
+  const orphanedLinks = Number(await query(
+    target,
+    password,
+    "select count(*) from public.users u left join auth.users a on a.id = u.auth_user_id where u.auth_user_id is not null and a.id is null"
+  ));
+  if (!Number.isInteger(linkedUsers) || !Number.isInteger(orphanedLinks)) {
+    throw new Error("Could not count Supabase Auth links in public.users");
+  }
+  return { authUserIds, linkedUsers, orphanedLinks };
+}
+
 async function sha256(file) {
   return createHash("sha256").update(await readFile(file)).digest("hex");
 }
@@ -144,12 +226,22 @@ async function main() {
   const targetPassword = required(process.env, "RESTORE_REHEARSAL_TARGET_PASSWORD");
   const workDir = await mkdtemp(path.join(tmpdir(), "rentit-restore-rehearsal-"));
   const dumpPath = path.join(workDir, "staging-public.dump");
+  const authPlaceholderPath = path.join(workDir, "restore-auth-placeholders.sql");
   const startedAt = new Date().toISOString();
 
   try {
     const source = { host: target.sourceHost, user: target.sourceUser };
     const restoreLab = { host: target.targetHost, user: target.targetUser };
     const sourceManifest = await databaseManifest(source, sourcePassword);
+    const sourceAuthLinks = await authLinkManifest(source, sourcePassword);
+    if (sourceAuthLinks.orphanedLinks !== 0) {
+      throw new Error(`Staging contains orphaned Supabase Auth links: ${sourceAuthLinks.orphanedLinks}`);
+    }
+    await writeFile(
+      authPlaceholderPath,
+      buildAuthPlaceholderSql(sourceAuthLinks.authUserIds),
+      { mode: 0o600 }
+    );
 
     await runDocker([
       "--volume", `${workDir}:/backup`,
@@ -190,15 +282,68 @@ async function main() {
       "--exit-on-error",
       "--no-owner",
       "--no-privileges",
+      "--section", "pre-data",
+      "/backup/staging-public.dump",
+    ], targetPassword);
+
+    await runDocker([
+      "--volume", `${workDir}:/backup:ro`,
+      POSTGRES_IMAGE,
+      "pg_restore",
+      "--host", target.targetHost,
+      "--port", "5432",
+      "--username", target.targetUser,
+      "--dbname", "postgres",
+      "--exit-on-error",
+      "--no-owner",
+      "--no-privileges",
+      "--section", "data",
+      "/backup/staging-public.dump",
+    ], targetPassword);
+
+    await runDocker([
+      "--volume", `${workDir}:/backup:ro`,
+      ...connectionArgs(target.targetHost, target.targetUser),
+      "--file", "/backup/restore-auth-placeholders.sql",
+    ], targetPassword, { capture: true });
+
+    await runDocker([
+      "--volume", `${workDir}:/backup:ro`,
+      POSTGRES_IMAGE,
+      "pg_restore",
+      "--host", target.targetHost,
+      "--port", "5432",
+      "--username", target.targetUser,
+      "--dbname", "postgres",
+      "--exit-on-error",
+      "--no-owner",
+      "--no-privileges",
+      "--section", "post-data",
       "/backup/staging-public.dump",
     ], targetPassword);
 
     const restoredManifest = await databaseManifest(restoreLab, targetPassword);
+    const restoredAuthLinks = await authLinkManifest(restoreLab, targetPassword);
     if (sourceManifest.digest !== restoredManifest.digest) {
       throw new Error("Restored table/row manifest does not match the Staging backup");
     }
     if (restoredManifest.withoutRls !== 0) {
       throw new Error(`Restored public tables without RLS: ${restoredManifest.withoutRls}`);
+    }
+    if (restoredAuthLinks.linkedUsers !== sourceAuthLinks.linkedUsers) {
+      throw new Error("Restored Supabase Auth link count does not match Staging");
+    }
+    if (restoredAuthLinks.orphanedLinks !== 0) {
+      throw new Error(`Restored users contain orphaned Supabase Auth links: ${restoredAuthLinks.orphanedLinks}`);
+    }
+
+    const placeholderUsers = Number(await query(
+      restoreLab,
+      targetPassword,
+      "select count(*) from auth.users where coalesce(raw_app_meta_data ->> 'restore_rehearsal_placeholder', 'false') = 'true'"
+    ));
+    if (!Number.isInteger(placeholderUsers) || placeholderUsers > sourceAuthLinks.authUserIds.length) {
+      throw new Error("Could not verify sanitized Supabase Auth placeholders");
     }
 
     const archive = await stat(dumpPath);
@@ -216,7 +361,12 @@ async function main() {
         restoredTableCount: restoredManifest.tableCount,
         manifestSha256: restoredManifest.digest,
         restoredTablesWithoutRls: restoredManifest.withoutRls,
+        sourceLinkedAuthUsers: sourceAuthLinks.linkedUsers,
+        restoredLinkedAuthUsers: restoredAuthLinks.linkedUsers,
+        restoredOrphanedAuthLinks: restoredAuthLinks.orphanedLinks,
+        sanitizedAuthPlaceholders: placeholderUsers,
       },
+      authCredentialsIncluded: false,
       storageObjectsIncluded: false,
     };
     process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
