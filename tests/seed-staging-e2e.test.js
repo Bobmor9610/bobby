@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import * as stagingSeed from '../scripts/seed-staging-e2e.mjs';
 import {
   STAGING_SUPABASE_URL,
+  STAGING_LIFECYCLE_EMAIL,
+  STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
   assertStagingTarget,
   buildSeedAccounts,
+  buildStagingAuthPassword,
   seedStagingE2E,
 } from '../scripts/seed-staging-e2e.mjs';
 
@@ -12,23 +17,370 @@ const seedEnv = {
   E2E_PASSWORD: 'staging-only-password',
 };
 
+test('uses an isolated project code for school import E2E', () => {
+  assert.match(stagingSeed.STAGING_PROJECT_CODE, /^E2E-SCHOOL-IMPORT-/);
+  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
+});
+
+test('uses an exact isolated operations order fixture for submitted-search E2E', () => {
+  assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE, /^E2E-OPS-SEARCH-/);
+  assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_PHONE, /^05\d{8}$/);
+  assert.deepEqual(stagingSeed.stagingOperationsOrderSummary(), {
+    requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,
+    phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
+  });
+});
+
+test('operations search fixture replaces only its exact Staging reference', async () => {
+  const calls = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'service_orders');
+      return {
+        delete() { calls.push(['delete']); return this; },
+        eq(column, value) { calls.push(['eq', column, value]); return Promise.resolve({ error: null }); },
+        insert(row) { calls.push(['insert', row]); return this; },
+        select(columns) { calls.push(['select', columns]); return this; },
+        single() { return Promise.resolve({ data: { id: 77 }, error: null }); },
+      };
+    },
+  };
+
+  const result = await stagingSeed.seedStagingOperationsOrder(client, 10, 21);
+  assert.equal(result.orderId, 77);
+  assert.deepEqual(calls[1], ['eq', 'request_number', stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE]);
+  assert.equal(calls[2][1].request_number, stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE);
+  assert.equal(calls[2][1].phone, stagingSeed.STAGING_OPERATIONS_ORDER_PHONE);
+  assert.equal(calls[2][1].created_by_user_id, 10);
+  assert.equal(calls[2][1].technician_id, 21);
+});
+
+test('customer service intake cleanup is restricted to its isolated Staging prefix', async () => {
+  const calls = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'service_orders');
+      return {
+        delete() { calls.push(['delete']); return this; },
+        like(column, value) { calls.push(['like', column, value]); return Promise.resolve({ error: null }); },
+      };
+    },
+  };
+
+  await stagingSeed.cleanupStagingCustomerServiceOrders(client);
+  assert.deepEqual(calls, [
+    ['delete'],
+    ['like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
+  ]);
+});
+
+test('customer service intake cleanup rejects a Production client before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingCustomerServiceOrders({
+      supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+      from() { fromCalls += 1; },
+    }),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('operations search fixture requires a scoped technician manager before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.seedStagingOperationsOrder({
+      supabaseUrl: STAGING_SUPABASE_URL,
+      from() { fromCalls += 1; },
+    }, 10, 0),
+    /technician manager id/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('operations search fixture rejects a Production client before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.seedStagingOperationsOrder({
+      supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+      from() { fromCalls += 1; },
+    }, 10),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('guards command-center fixtures with exact Staging identifiers', () => {
+  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
+  assert.match(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE, /^E2E-COMMAND-CENTER-/);
+  assert.equal(
+    stagingSeed.assertStagingCommandCenterProjectCode(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE),
+    stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE,
+  );
+  assert.throws(
+    () => stagingSeed.assertStagingCommandCenterProjectCode('SCHOOL-COMMAND-CENTER-STAGING'),
+    /isolated command-center prefix/,
+  );
+});
+
+test('command-center cleanup rejects a Production client before its first query', async () => {
+  let fromCalls = 0;
+  const productionClient = {
+    supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+    from() {
+      fromCalls += 1;
+      throw new Error('Production-like client was queried.');
+    },
+  };
+
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingCommandCenterProjects(productionClient),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('command-center cleanup delegates only an exact prefixed project graph', async () => {
+  const project = {
+    id: 51,
+    project_code: 'E2E-COMMAND-CENTER-ORDERING',
+    name: '[E2E] Command Center Ordering',
+  };
+  let fromCalls = 0;
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      fromCalls += 1;
+      assert.equal(table, 'projects');
+      return {
+        select() { return this; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
+      };
+    },
+  };
+
+  const result = await stagingSeed.cleanupStagingCommandCenterProjects(client, {
+    deleteProjectGraph: async (_client, verifiedProject) => {
+      assert.deepEqual(verifiedProject, project);
+      return { removedAuditLogCount: 4 };
+    },
+  });
+
+  assert.equal(fromCalls, 1);
+  assert.deepEqual(result, { removedProjectIds: [51], removedAuditLogCount: 4 });
+});
+
+test('school import cleanup rejects every project outside the isolated prefix', () => {
+  assert.equal(typeof stagingSeed.assertStagingSchoolImportProjectCode, 'function');
+  assert.equal(
+    stagingSeed.assertStagingSchoolImportProjectCode(stagingSeed.STAGING_PROJECT_CODE),
+    stagingSeed.STAGING_PROJECT_CODE,
+  );
+  assert.throws(
+    () => stagingSeed.assertStagingSchoolImportProjectCode('SCHOOL-IMPORT-STAGING'),
+    /isolated school-import prefix/,
+  );
+});
+
+test('school import cleanup rejects a Production client before its first query', async () => {
+  let fromCalls = 0;
+  const productionClient = {
+    supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+    from() {
+      fromCalls += 1;
+      throw new Error('Production-like client was queried.');
+    },
+  };
+
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingSchoolImportProjects(productionClient),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
+test('the Supabase client exposes its configured URL for the runtime cleanup guard', () => {
+  const client = stagingSeed.createStagingServiceClient({
+    SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,
+    SUPABASE_STAGING_SECRET_KEY: 'staging-test-secret',
+  });
+  assert.equal(client.supabaseUrl, STAGING_SUPABASE_URL);
+});
+
+test('modern Staging secret keys use apikey only for PostgREST and Auth Admin', async () => {
+  const requests = [];
+  const client = stagingSeed.createStagingServiceClient({
+    SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,
+    SUPABASE_STAGING_SECRET_KEY: 'sb_secret_staging_test',
+  }, {
+    fetchImpl: async (input, init = {}) => {
+      requests.push({ url: String(input), headers: new Headers(init.headers) });
+      if (String(input).includes('/auth/v1/admin/users')) {
+        return Response.json({ users: [], aud: 'authenticated' });
+      }
+      return Response.json([]);
+    },
+  });
+
+  await client.from('users').select('id').limit(1);
+  await client.auth.admin.listUsers({ page: 1, perPage: 1 });
+
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.headers.get('apikey'), 'sb_secret_staging_test');
+    assert.equal(request.headers.get('authorization'), null);
+  }
+});
+
+test('legacy Staging service-role JWT keeps compatibility without widening modern secret transport', async () => {
+  const legacyKey = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature';
+  let headers;
+  const client = stagingSeed.createStagingServiceClient({
+    SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,
+    SUPABASE_STAGING_SECRET_KEY: legacyKey,
+  }, {
+    fetchImpl: async (_input, init = {}) => {
+      headers = new Headers(init.headers);
+      return Response.json([]);
+    },
+  });
+
+  await client.from('users').select('id').limit(1);
+
+  assert.equal(headers.get('apikey'), legacyKey);
+  assert.equal(headers.get('authorization'), `Bearer ${legacyKey}`);
+});
+
+test('operational Supabase scripts do not manually place service keys in Bearer headers', async () => {
+  const sources = await Promise.all([
+    '../scripts/seed-staging-e2e.mjs',
+    '../scripts/cleanup-completed-zamil-orders.mjs',
+  ].map((relativePath) => readFile(new URL(relativePath, import.meta.url), 'utf8')));
+
+  for (const source of sources) {
+    assert.doesNotMatch(
+      source,
+      /(?:Authorization|authorization)\s*:\s*`Bearer \$\{(?:secretKey|serviceKey)\}`/,
+    );
+  }
+});
+
+test('school import cleanup delegates the exact audit rows and complete project graph to one transaction', async () => {
+  const project = {
+    id: 41,
+    project_code: 'E2E-SCHOOL-IMPORT-ORDERING',
+    name: '[E2E] School Import Ordering',
+  };
+  let fromCalls = 0;
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      fromCalls += 1;
+      assert.equal(table, 'projects');
+      return {
+        select() { return this; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
+      };
+    },
+  };
+
+  const result = await stagingSeed.cleanupStagingSchoolImportProjects(client, {
+    deleteProjectGraph: async (_client, verifiedProject) => {
+      assert.deepEqual(verifiedProject, project);
+      return { removedAuditLogCount: 2 };
+    },
+  });
+
+  assert.equal(fromCalls, 1, 'service client must only read the isolated project list');
+  assert.deepEqual(result, { removedProjectIds: [41], removedAuditLogCount: 2 });
+});
+
+test('school import cleanup can retry safely after an atomic transaction failure', async () => {
+  const project = {
+    id: 42,
+    project_code: 'E2E-SCHOOL-IMPORT-RETRY',
+    name: '[E2E] School Import Retry',
+  };
+  let failedOnce = false;
+  let cleanupCalls = 0;
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'projects');
+      return {
+        select() { return this; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
+      };
+    },
+  };
+  const deleteProjectGraph = async () => {
+    cleanupCalls += 1;
+    if (!failedOnce) {
+      failedOnce = true;
+      throw new Error('synthetic transaction failure');
+    }
+    return { removedAuditLogCount: 2 };
+  };
+
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingSchoolImportProjects(client, { deleteProjectGraph }),
+    /synthetic transaction failure/,
+  );
+  const retried = await stagingSeed.cleanupStagingSchoolImportProjects(client, {
+    deleteProjectGraph,
+  });
+
+  assert.equal(cleanupCalls, 2);
+  assert.deepEqual(retried, { removedProjectIds: [42], removedAuditLogCount: 2 });
+});
+
+test('an explicit E2E env file replaces repository-local env candidates', () => {
+  assert.equal(typeof stagingSeed.resolveStagingE2EEnvFiles, 'function');
+  assert.deepEqual(
+    stagingSeed.resolveStagingE2EEnvFiles(
+      { E2E_ENV_FILE: '/home/bob/rentit/.env.e2e' },
+      '/tmp/staging-worktree',
+    ),
+    ['/home/bob/rentit/.env.e2e'],
+  );
+});
+
 test('seed safety gate accepts only the exact Staging Supabase origin', () => {
   assert.equal(assertStagingTarget(STAGING_SUPABASE_URL), STAGING_SUPABASE_URL);
   assert.throws(() => assertStagingTarget('https://ebpdlfweiojtqwrragzc.supabase.co'), /safety gate rejected/);
   assert.throws(() => assertStagingTarget('https://dfxmvsydcjabmlkzmsru.supabase.co.evil.example'), /safety gate rejected/);
 });
 
-test('seed plan contains distinct admin, technician, and customer accounts', () => {
+test('seed plan uses the exact configured password for every account', () => {
+  assert.equal(STAGING_LIFECYCLE_EMAIL, 'e2e.lifecycle@staging.kumeelalnahab.com');
+  assert.equal(
+    STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
+    'e2e.technician-lifecycle@staging.kumeelalnahab.com',
+  );
   const accounts = buildSeedAccounts(seedEnv);
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
     { key: 'admin', role: 'admin' },
+    { key: 'operationsManager', role: 'operations_manager' },
+    { key: 'customerService', role: 'customer_service' },
+    { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 3);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 6);
+  assert.equal(accounts.find((account) => account.key === 'admin').authMode, undefined);
+  assert.deepEqual(accounts.find((account) => account.key === 'operationsManager').workspaceRoles, ['operations_manager']);
+  assert.deepEqual(accounts.find((account) => account.key === 'customerService').workspaceRoles, ['customer_service']);
   const technician = accounts.find((account) => account.key === 'technician');
+  const technicianManager = accounts.find((account) => account.key === 'technicianManager');
+  assert.equal(technicianManager.technician.team_role, 'manager');
+  assert.equal(technicianManager.technician.manager_technician_id, null);
+  assert.deepEqual(technicianManager.technician.coverage_json, ['Riyadh']);
   assert.equal(technician.technician.excel_technician_code, 'E2E-TECH');
   assert.equal(technician.technician.team_role, 'member');
+  assert.equal(accounts.every((account) => account.password === seedEnv.E2E_PASSWORD), true);
+  assert.equal(buildStagingAuthPassword('test-value'), 'test-value');
 });
 
 test('dry run does not require or expose a service key', async () => {
@@ -37,4 +389,38 @@ test('dry run does not require or expose a service key', async () => {
   assert.equal(result.dryRun, true);
   assert.equal(JSON.stringify(result).includes('password'), false);
   assert.equal(JSON.stringify(result).includes('email'), false);
+  assert.deepEqual(result.project, {
+    projectCode: 'E2E-SCHOOL-IMPORT-STAGING',
+    areaCode: 'E2E-RYD',
+    windowUnitCount: 2,
+    splitUnitCount: 1,
+  });
+  assert.deepEqual(result.commandCenterProject, {
+    projectCode: 'E2E-COMMAND-CENTER-STAGING',
+    areaCodes: ['E2E-CMD-RYD', 'E2E-CMD-JED'],
+    windowUnitCount: 21,
+    splitUnitCount: 12,
+  });
+  assert.deepEqual(result.operationsOrder, {
+    requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,
+    phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
+  });
+});
+
+test('account-only dry run selects customer service without project fixtures', async () => {
+  const result = await seedStagingE2E({
+    env: seedEnv,
+    dryRun: true,
+    accountKeys: ['customerService'],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.accountOnly, true);
+  assert.deepEqual(result.accounts, [{ key: 'customerService', role: 'customer_service' }]);
+  assert.equal('project' in result, false);
+  assert.equal('commandCenterProject' in result, false);
+  assert.equal('operationsOrder' in result, false);
+  await assert.rejects(
+    () => seedStagingE2E({ env: seedEnv, dryRun: true, accountKeys: ['unknown'] }),
+    /not supported/,
+  );
 });

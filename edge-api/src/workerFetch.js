@@ -38,7 +38,10 @@ export function createWorkerFetchHandler(options = {}) {
     const observation = createRequestObservation(request);
     request = observation.request;
     let runtimeEnv = env;
-    if (String(env.DB_PROVIDER || "supabase").toLowerCase() === "supabase") {
+    if (
+      String(env.DB_PROVIDER || "supabase").toLowerCase() === "supabase" &&
+      String(env.SUPABASE_SQL_COMPAT_ENABLED || "").trim().toLowerCase() === "true"
+    ) {
       runtimeEnv = Object.create(env);
       Object.defineProperty(runtimeEnv, "DB", {
         value: createSupabaseSqlCompatBinding(env),
@@ -153,21 +156,31 @@ export function createWorkerFetchHandler(options = {}) {
       });
       return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
-      const responseStatus = Number(error?.status) === 400 ? 400 : 500;
+      const clientError = Number(error?.status) === 400;
+      const publicMessage = clientError ? readPublicBadRequestMessage(error) : "Internal error";
       const response = jsonResponse(
-        responseStatus === 400
-          ? { message: String(error?.message || "Invalid request").slice(0, 120) }
+        clientError
+          ? { message: publicMessage }
           : {
               message: "Internal error",
               error: isProduction(runtimeEnv) ? "Request failed" : error?.message || "Unknown error",
             },
-        responseStatus,
+        clientError ? 400 : 500,
         request,
         runtimeEnv
       );
-      return observeResponse(response, request, runtimeEnv, executionContext, error, observation);
+      return observeResponse(response, request, runtimeEnv, executionContext, clientError ? null : error, observation);
     }
   };
+}
+
+function readPublicBadRequestMessage(error) {
+  const message = String(error?.message || "")
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return /^(Invalid\b|Cursor required\b)/.test(message) ? message : "Invalid request";
 }
 
 async function observeResponse(response, request, env, executionContext, error = null, observation = {}) {

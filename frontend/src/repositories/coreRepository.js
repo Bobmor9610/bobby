@@ -1,8 +1,109 @@
-import { operationsService } from '../services/api';
+import { operationsService, projectsService } from '../services/api';
 
 const getPayloadData = (response) => response?.data || {};
 
 export const coreRepository = {
+  projects: {
+    async list() {
+      const data = getPayloadData(await projectsService.list());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async create(payload) {
+      return getPayloadData(await projectsService.create(payload));
+    },
+
+    async getWorkspace(projectId) {
+      return getPayloadData(await projectsService.getWorkspace(projectId));
+    },
+
+    async previewSiteImport(projectId, file) {
+      return getPayloadData(await projectsService.previewSiteImport(projectId, file));
+    },
+
+    async commitSiteImport(projectId, payload) {
+      return getPayloadData(await projectsService.commitSiteImport(projectId, payload));
+    },
+
+    async listSites(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSites(projectId, params));
+    },
+
+    async listSiteImports(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImports(projectId, params));
+    },
+
+    async listSiteImportIssues(projectId, params = {}) {
+      return getPayloadData(await projectsService.listSiteImportIssues(projectId, params));
+    },
+
+    async getPlanningProfile(projectId) {
+      return getPayloadData(await projectsService.getPlanningProfile(projectId));
+    },
+
+    async updatePlanningProfile(projectId, payload) {
+      return getPayloadData(await projectsService.updatePlanningProfile(projectId, payload));
+    },
+
+    async proposePlan(projectId) {
+      return getPayloadData(await projectsService.proposePlan(projectId));
+    },
+
+    async listPlans(projectId, params = {}) {
+      return getPayloadData(await projectsService.listPlans(projectId, params));
+    },
+
+    async approvePlan(projectId, payload) {
+      return getPayloadData(await projectsService.approvePlan(projectId, payload));
+    },
+
+    async getCommandCenter(projectId) {
+      return getPayloadData(await projectsService.getCommandCenter(projectId));
+    },
+
+    async getExecution(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getExecution(projectId, params, config));
+    },
+
+    async listTechnicianManaged(config = {}) {
+      const data = getPayloadData(await projectsService.listTechnicianManaged(config));
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async upsertExecutionTeam(projectId, payload) {
+      return getPayloadData(await projectsService.upsertExecutionTeam(projectId, payload));
+    },
+
+    async assignExecutionSites(projectId, payload) {
+      return getPayloadData(await projectsService.assignExecutionSites(projectId, payload));
+    },
+
+    async assignExecutionTechnician(projectId, payload) {
+      return getPayloadData(await projectsService.assignExecutionTechnician(projectId, payload));
+    },
+
+    async transitionExecutionSite(projectId, payload) {
+      return getPayloadData(await projectsService.transitionExecutionSite(projectId, payload));
+    },
+
+    async listCustomerAccess(projectId) {
+      return getPayloadData(await projectsService.listCustomerAccess(projectId));
+    },
+
+    async setCustomerAccess(projectId, payload) {
+      return getPayloadData(await projectsService.setCustomerAccess(projectId, payload));
+    },
+
+    async listCustomerProjects() {
+      const data = getPayloadData(await projectsService.listCustomerProjects());
+      return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async getCustomerProject(projectId) {
+      return getPayloadData(await projectsService.getCustomerProject(projectId));
+    },
+  },
+
   customers: {
     async getFileByPhone(phone) {
       return getPayloadData(await operationsService.getCustomerFile({ phone }));
@@ -10,6 +111,26 @@ export const coreRepository = {
 
     async getFileByQuery(query) {
       return getPayloadData(await operationsService.getCustomerFile({ q: query, phone: query }));
+    },
+  },
+
+  orderIntake: {
+    async getReferenceData(config = {}) {
+      const data = getPayloadData(await operationsService.getOrderIntakeReferenceData(config));
+      return {
+        ...data,
+        cities: Array.isArray(data.cities) ? data.cities : [],
+        orderSources: Array.isArray(data.orderSources) ? data.orderSources : [],
+        intakeChannels: Array.isArray(data.intakeChannels) ? data.intakeChannels : [],
+        importMethods: Array.isArray(data.importMethods) ? data.importMethods : [],
+        deviceTypes: Array.isArray(data.deviceTypes) ? data.deviceTypes : [],
+      };
+    },
+    async getAdminDeviceCatalog(config = {}) {
+      return getPayloadData(await operationsService.getAdminDeviceCatalog(config));
+    },
+    async updateAdminDeviceCatalog(payload, config = {}) {
+      return getPayloadData(await operationsService.updateAdminDeviceCatalog(payload, config));
     },
   },
 
@@ -28,8 +149,8 @@ export const coreRepository = {
       return getPayloadData(await operationsService.createOrder(payload));
     },
 
-    async update(orderId, patch) {
-      return getPayloadData(await operationsService.updateOrder(orderId, patch));
+    async update(orderId, patch, options = {}) {
+      return getPayloadData(await operationsService.updateOrder(orderId, patch, options));
     },
 
     async updateStatus(orderId, status) {
@@ -60,13 +181,39 @@ export const coreRepository = {
     },
 
     async updateWorkflow(complaintId, patch) {
-      return coreRepository.orders.update(complaintId, patch);
+      return getPayloadData(await operationsService.updateComplaint(complaintId, patch));
+    },
+
+    async assignManager(complaintId, assignment) {
+      return getPayloadData(await operationsService.assignComplaintManager(complaintId, assignment));
+    },
+
+    async listAssignedToManager(config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianComplaints(config));
+      return Array.isArray(data.complaints) ? data.complaints : [];
     },
   },
 
   technicians: {
+    async getTeamSummary(config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianTeamSummary(config));
+      return { ...data, members: Array.isArray(data.members) ? data.members : [] };
+    },
     async getWorkspace(technicianId) {
-      return getPayloadData(await operationsService.getTechnicianOrders(technicianId));
+      return getPayloadData(await operationsService.getTechnicianOrders({ technicianId }));
+    },
+
+    async listOrders(params = {}, config = {}) {
+      return getPayloadData(await operationsService.getTechnicianOrders(params, config));
+    },
+
+    async getOrderById(orderId, config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianOrderById(orderId, config));
+      return data.order || null;
+    },
+
+    async updateWarehouseReceipt(orderId, received) {
+      return getPayloadData(await operationsService.updateTechnicianWarehouseReceipt(orderId, received));
     },
 
     async create(payload) {
@@ -89,10 +236,6 @@ export const coreRepository = {
       return getPayloadData(await operationsService.updateTechnicianStatus(orderId, status, extra));
     },
 
-    async recordOrderExport(orderId, payload) {
-      return getPayloadData(await operationsService.recordOrderExport(orderId, payload));
-    },
-
     async uploadProof(orderId, payload) {
       return getPayloadData(await operationsService.uploadPhoto(orderId, payload));
     },
@@ -103,6 +246,10 @@ export const coreRepository = {
 
     async submitClosureOtp(orderId, otpCode) {
       return getPayloadData(await operationsService.submitClosureOtp(orderId, otpCode));
+    },
+
+    async completeInternal(orderId) {
+      return getPayloadData(await operationsService.completeInternal(orderId));
     },
   },
 
@@ -124,6 +271,11 @@ export const coreRepository = {
         ...data,
         technicians: Array.isArray(data.technicians) ? data.technicians : [],
         areas: Array.isArray(data.areas) ? data.areas : [],
+        cities: Array.isArray(data.cities) ? data.cities : [],
+        orderSources: Array.isArray(data.orderSources) ? data.orderSources : [],
+        intakeChannels: Array.isArray(data.intakeChannels) ? data.intakeChannels : [],
+        importMethods: Array.isArray(data.importMethods) ? data.importMethods : [],
+        deviceTypes: Array.isArray(data.deviceTypes) ? data.deviceTypes : [],
       };
     },
 
@@ -142,13 +294,13 @@ export const coreRepository = {
       return getPayloadData(await operationsService.getDashboard(params));
     },
 
+    async getSummary() {
+      return getPayloadData(await operationsService.getSummary());
+    },
+
     async getDailyReport(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getDailyReport(params, config));
       return data.report || null;
-    },
-
-    async getSummary() {
-      return getPayloadData(await operationsService.getSummary());
     },
 
     async getAssignmentSettings() {
@@ -190,8 +342,8 @@ export const coreRepository = {
       return getPayloadData(await operationsService.sendAnnouncement(payload));
     },
 
-    async listOrdersForDate(date, { pageSize = 40, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
-      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
+    async listOrdersForDate(date, { pageSize = 50, status = '', sortBy = 'scheduledDate', sortDir = 'asc', maxPages = 10 } = {}) {
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
       const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 10));
       const seenCursors = new Set();
       const orders = [];
@@ -243,14 +395,16 @@ export const coreRepository = {
       search,
       sortBy = 'scheduledDate',
       sortDir = 'asc',
-      pageSize = 40,
+      pageSize = 50,
       maxPages = 12,
     } = {}) {
       const items = [];
       let cursor = '';
-      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
+      const seenCursors = new Set();
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 12));
 
-      for (let page = 1; page <= maxPages; page += 1) {
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
           pageSize: boundedPageSize,
@@ -268,10 +422,11 @@ export const coreRepository = {
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore) {
-          break;
-        }
+        if (!data.hasMore) break;
+        const nextCursor = data.nextCursor || '';
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
 
       return Array.from(
@@ -287,12 +442,14 @@ export const coreRepository = {
       );
     },
 
-    async listOpenReturns({ pageSize = 40, maxPages = 8 } = {}) {
+    async listOpenReturns({ pageSize = 50, maxPages = 8 } = {}) {
       const items = [];
       let cursor = '';
-      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
+      const seenCursors = new Set();
+      const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 50));
+      const boundedMaxPages = Math.min(50, Math.max(1, Number(maxPages) || 8));
 
-      for (let page = 1; page <= maxPages; page += 1) {
+      for (let page = 1; page <= boundedMaxPages; page += 1) {
         const data = await coreRepository.orders.list({
           page,
           pageSize: boundedPageSize,
@@ -304,10 +461,11 @@ export const coreRepository = {
         });
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
-        cursor = data.nextCursor || '';
-        if (!data.hasMore) {
-          break;
-        }
+        if (!data.hasMore) break;
+        const nextCursor = data.nextCursor || '';
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
       }
 
       return Array.from(

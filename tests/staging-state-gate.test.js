@@ -20,8 +20,9 @@ test("state parser accepts only enabled and disabled", () => {
   );
 });
 
-test("enabled state requires consecutive API and frontend health checks", async () => {
+test("enabled state requires consecutive direct and proxied API health checks", async () => {
   let apiCalls = 0;
+  let frontendApiCalls = 0;
   const logs = [];
   const result = await waitForStagingState({
     state: "enabled",
@@ -36,6 +37,10 @@ test("enabled state requires consecutive API and frontend health checks", async 
         return statusResponse(apiCalls === 1 ? 503 : 200);
       }
       assert.equal(String(url).startsWith(STAGING_FRONTEND_URL), true);
+      if (String(url).includes("/api/footer")) {
+        frontendApiCalls += 1;
+        return statusResponse(frontendApiCalls < 2 ? 503 : 200);
+      }
       return statusResponse(200);
     },
   });
@@ -54,9 +59,33 @@ test("disabled state fails closed unless the API repeatedly returns 503", async 
       intervalMs: 0,
       sleep: async () => {},
       log: () => {},
-      fetchImpl: async (url) =>
-        statusResponse(String(url).startsWith(STAGING_API_URL) ? 200 : 200),
+      fetchImpl: async () => statusResponse(200),
     }),
     /did not reach disabled state/,
   );
+});
+
+test("disabled state waits for the frontend API proxy to return 503", async () => {
+  let frontendApiCalls = 0;
+  const result = await waitForStagingState({
+    state: "disabled",
+    attempts: 4,
+    consecutiveRequired: 2,
+    intervalMs: 0,
+    sleep: async () => {},
+    log: () => {},
+    fetchImpl: async (url) => {
+      const value = String(url);
+      if (value.startsWith(STAGING_API_URL)) return statusResponse(503);
+      if (value.includes("/api/footer")) {
+        frontendApiCalls += 1;
+        return statusResponse(frontendApiCalls === 1 ? 200 : 503);
+      }
+      return statusResponse(200);
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.frontendApiStatus, 503);
+  assert.equal(result.attemptsUsed, 3);
 });

@@ -4,7 +4,11 @@
 
 ## المسار المدعوم
 
-- `POST /api/auth/login`
+- `POST /api/auth/browser/login` للمتصفح باستخدام HttpOnly cookies فقط
+- `POST /api/mobile/auth/login` لتطبيق Android ويعيد جلسة Supabase دون cookies
+- `POST /api/mobile/auth/refresh` لتدوير access/refresh tokens
+- `POST /api/mobile/auth/logout` لإلغاء جلسة Supabase وتسجيل الخروج محليًا
+- `POST /api/auth/login` عقد توافق قديم لا يستخدمه تطبيق Android الحالي
 - `GET /api/operations/dashboard`
 - `GET /api/operations/summary`
 - `POST /api/operations/orders`

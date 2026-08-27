@@ -1,4 +1,4 @@
-export const TASK_EXPORT_PAGE_SIZE = 40;
+export const TASK_EXPORT_PAGE_SIZE = 50;
 export const TASK_EXPORT_MAX_PAGES = 10;
 
 export const fetchBoundedTaskExport = (repository, state) => repository.operations.listOrdersForDateRange({

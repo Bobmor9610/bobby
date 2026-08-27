@@ -69,13 +69,40 @@ const canManageTechnicianTeam = (user = {}) => {
   );
 };
 
-export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}) {
+function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
+  const pathname = String(navigation.pathname || '');
+  const projectMatch = pathname.match(new RegExp(`^${workspaceBasePath}/projects/([^/]+?)/?$`));
+  const projectId = projectMatch?.[1] && projectMatch[1] !== 'new' ? projectMatch[1] : '';
+  const projectPath = projectId ? `${workspaceBasePath}/projects/${projectId}` : '';
+  const items = [
+    item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard', { end: true }),
+    item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'),
+  ];
+
+  if (projectPath) {
+    items.push(
+      item(`${projectPath}?section=command`, labels.projectCommandCenter, 'grid', { activeSearch: '?section=command' }),
+      item(`${projectPath}?section=planning`, labels.projectPlanning, 'barChart', { activeSearch: '?section=planning' }),
+      item(`${projectPath}?section=schools`, labels.schoolRegistry, 'search', { activeSearch: '?section=schools' }),
+      item(`${projectPath}?section=execution`, labels.projectExecution, 'activity', { activeSearch: '?section=execution' }),
+    );
+  }
+
+  return {
+    id: 'school-project',
+    title: labels.schoolProject,
+    grouped: true,
+    items,
+  };
+}
+
+export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
     const ownerEmail = String(user?.email || '').trim().toLowerCase();
     const systemItems = [
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
-      item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
+      item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
@@ -95,15 +122,15 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
       },
+      getSchoolProjectSection(labels, workspaceBasePath, navigation),
       {
         id: 'operations',
         title: labels.operations,
         grouped: true,
         items: [
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
-          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
-          item(`${workspaceBasePath}/weekly`, labels.allOrders || labels.weekly, 'clipboard'),
+          item(`${workspaceBasePath}/operations/orders`, labels.allOrders, 'list', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
@@ -127,21 +154,21 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
-          item(`${workspaceBasePath}/daily`, labels.daily, 'calendar'),
+          item(`${workspaceBasePath}/orders`, labels.allOrders, 'list', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
-          item(`${workspaceBasePath}/weekly`, labels.allOrders || labels.weekly, 'clipboard'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
+      getSchoolProjectSection(labels, workspaceBasePath, navigation),
       {
         id: 'reports',
         title: labels.reports,
         grouped: true,
         items: [
-          item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
+          item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
       },
@@ -156,7 +183,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.newComplaint || labels.complaints, 'message'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
+          item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
           item(`${workspaceBasePath}/new-order`, labels.newOrder || labels.customerServiceOverview || labels.overview, 'plus'),
           item(`${workspaceBasePath}/returns`, labels.customerReturns || labels.returns, 'rotate'),
           item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
@@ -174,6 +202,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
     if (canManageTechnicianTeam(user)) {
+      taskItems.push(item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'));
+      taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectOrders, 'clipboard'));
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
     }
 

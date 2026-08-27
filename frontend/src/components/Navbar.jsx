@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { FiBell, FiChevronDown, FiGrid, FiLogOut, FiRepeat, FiUser } from 'react-icons/fi';
@@ -33,7 +33,7 @@ function NotificationMenu() {
   const rateLimitedUntilRef = useRef(0);
 
   useEffect(() => {
-    if (token) {
+    if (token && !user?.mustChangePassword) {
       return;
     }
 
@@ -41,9 +41,12 @@ function NotificationMenu() {
     setUnreadCount(0);
     initializedRef.current = false;
     seenIdsRef.current = new Set();
-  }, [token]);
+  }, [token, user?.mustChangePassword]);
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
+    if (!token || user?.mustChangePassword) {
+      return null;
+    }
     if (Date.now() < rateLimitedUntilRef.current) {
       return null;
     }
@@ -89,14 +92,14 @@ function NotificationMenu() {
     } finally {
       loadingRef.current = false;
     }
-  };
+  }, [token, user?.mustChangePassword]);
 
   useEffect(() => {
     setOpen(false);
   }, [location.pathname, location.hash]);
 
   useEffect(() => {
-    if (!token) {
+    if (!token || user?.mustChangePassword) {
       return undefined;
     }
 
@@ -120,7 +123,7 @@ function NotificationMenu() {
         window.clearTimeout(refreshDebounceTimerRef.current);
       }
     };
-  }, [token]);
+  }, [loadNotifications, token, user?.mustChangePassword]);
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') {
@@ -185,7 +188,7 @@ function NotificationMenu() {
     }
   };
 
-  if (!token) {
+  if (!token || user?.mustChangePassword) {
     return null;
   }
 

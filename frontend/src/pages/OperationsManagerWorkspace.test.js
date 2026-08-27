@@ -94,7 +94,7 @@ test('dashboard reads aggregate analytics and one bounded task page only', async
   expect(coreRepository.operations.listTaskPage).toHaveBeenCalledTimes(1);
   expect(coreRepository.operations.listTaskPage.mock.calls[0][0]).toMatchObject({
     includeTotal: false,
-    pageSize: 40,
+    pageSize: 50,
   });
   expect(coreRepository.operations.getDashboard).not.toHaveBeenCalled();
   expect(coreRepository.operations.getAssignmentReview).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ test('aggregate dashboard omits duplicate summaries and applies critical metric 
     await flush();
   });
   expect(coreRepository.operations.listTaskPage).toHaveBeenCalledTimes(callsBeforeCritical + 1);
-  expect(coreRepository.operations.listTaskPage.mock.calls.at(-1)[0]).toMatchObject({ slaRisk: true, pageSize: 40 });
+  expect(coreRepository.operations.listTaskPage.mock.calls.at(-1)[0]).toMatchObject({ slaRisk: true, pageSize: 50 });
 });
 
 test.each(['replace', 'refetch'])('settles a %s mutation locally and invalidates analytics once', async (classification) => {

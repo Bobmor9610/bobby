@@ -234,7 +234,7 @@ describe('operations data query controllers', () => {
     });
   });
 
-  test('uses the configured 5 and 10 minute freshness windows while visible', async () => {
+  test('does not schedule interval or visibility polling', async () => {
     jest.useFakeTimers();
     let now = Date.parse('2026-08-09T08:00:00.000Z');
     jest.setSystemTime(now);
@@ -246,7 +246,7 @@ describe('operations data query controllers', () => {
       now: () => now,
     });
     await controller.load('tasks:a', {});
-    const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const intervalSpy = jest.spyOn(window, 'setInterval');
     const cleanup = attachOperationsQueryLifecycle({
       controller,
       documentObject: document,
@@ -255,33 +255,16 @@ describe('operations data query controllers', () => {
       windowObject: window,
     });
 
-    now += TASK_STALE_MS - 1;
+    now += TASK_STALE_MS * 3;
     jest.setSystemTime(now);
+    jest.advanceTimersByTime(TASK_STALE_MS * 3);
     document.dispatchEvent(new Event('visibilitychange'));
     await flushMicrotasks();
     expect(fetcher).toHaveBeenCalledTimes(1);
-
-    now += 1;
-    jest.setSystemTime(now);
-    document.dispatchEvent(new Event('visibilitychange'));
-    await flushMicrotasks();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(intervalSpy).not.toHaveBeenCalled();
     expect(TASK_STALE_MS).toBe(5 * 60 * 1000);
     expect(ANALYTICS_STALE_MS).toBe(10 * 60 * 1000);
     expect(REFERENCE_STALE_MS).toBe(10 * 60 * 1000);
-
-    visibility.mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
-    now += TASK_STALE_MS;
-    jest.setSystemTime(now);
-    jest.advanceTimersByTime(TASK_STALE_MS * 2);
-    await flushMicrotasks();
-    expect(fetcher).toHaveBeenCalledTimes(2);
-
-    visibility.mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
-    await flushMicrotasks();
-    expect(fetcher).toHaveBeenCalledTimes(3);
 
     cleanup();
     now += TASK_STALE_MS;
@@ -289,7 +272,7 @@ describe('operations data query controllers', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     jest.advanceTimersByTime(TASK_STALE_MS);
     await flushMicrotasks();
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   test('invalidates hidden updates without fetching and refreshes immediately when visible', () => {
@@ -316,8 +299,7 @@ describe('operations data query controllers', () => {
 
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(controller.refreshIfStale).toHaveBeenCalledTimes(1);
-    expect(controller.refreshIfStale).toHaveBeenCalledWith('tasks:a', { page: 1 });
+    expect(controller.refreshIfStale).not.toHaveBeenCalled();
 
     window.dispatchEvent(new Event('operations-updated'));
     window.dispatchEvent(new Event('operations-updated'));
@@ -339,7 +321,7 @@ describe('operations data query controllers', () => {
       fetcher,
       staleMs: TASK_STALE_MS,
     });
-    const query = { input: { pageSize: 40 }, key: 'tasks:dashboard' };
+    const query = { input: { pageSize: 50 }, key: 'tasks:dashboard' };
     await controller.load(query.key, query.input);
     const originGuard = createOperationsEventOriginGuard();
     const originToken = createOperationsEventOrigin();
@@ -375,7 +357,7 @@ describe('operations data query controllers', () => {
     cleanup();
   });
 
-  test('keeps a hidden invalidation stale when the pre-invalidation request completes', async () => {
+  test('keeps a hidden invalidation stale until a visible update event arrives', async () => {
     jest.useFakeTimers();
     const requests = [];
     const fetcher = jest.fn((input, { signal }) => {
@@ -409,7 +391,8 @@ describe('operations data query controllers', () => {
     expect(controller.getState()).toMatchObject({ data: null, updatedAt: 0 });
 
     visibility.mockReturnValue('visible');
-    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('operations-updated'));
+    jest.advanceTimersByTime(600);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(requests[1].input).toEqual({ version: 'current' });
     requests[1].resolve({ orders: [{ id: 'fresh' }] });

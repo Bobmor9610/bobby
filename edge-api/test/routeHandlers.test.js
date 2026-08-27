@@ -10,6 +10,145 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards scoped technician order detail reads", async () => {
+    const request = new Request("https://api.example.test/api/technician/orders/42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianOrderById: async (...args) => (assert.deepEqual(args, [request, "42", env]), "technician-order-response"),
+    });
+    assert.equal(await handlers.technicianOrderGet({ request, id: "42", env }), "technician-order-response");
+  });
+
+  it("forwards the technician manager team summary route", async () => {
+    const request = new Request("https://api.example.test/api/technician/team-summary");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianTeamSummary: async (...args) => (assert.deepEqual(args, [request, env]), "team-summary-response"),
+    });
+    assert.equal(await handlers.technicianTeamSummary({ request, env }), "team-summary-response");
+  });
+
+  it("forwards focused operations reads without changing their arguments", async () => {
+    const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
+    const analyticsUrl = new URL(analyticsRequest.url);
+    const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
+    const intakeReferenceRequest = new Request("https://api.example.test/api/order-intake/reference-data");
+    const orderRequest = new Request("https://api.example.test/api/operations/orders/ORD-42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getOperationsAnalytics: async (...args) => (assert.deepEqual(args, [analyticsRequest, analyticsUrl, env]), "analytics-response"),
+      getOperationsReferenceData: async (...args) => (assert.deepEqual(args, [referenceRequest, env]), "reference-response"),
+      getOrderIntakeReferenceData: async (...args) => (assert.deepEqual(args, [intakeReferenceRequest, env]), "intake-reference-response"),
+      getOperationsOrderById: async (...args) => (assert.deepEqual(args, [orderRequest, "ORD-42", env]), "order-response"),
+    });
+
+    assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
+    assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
+    assert.equal(await handlers.orderIntakeReferenceData({ request: intakeReferenceRequest, env }), "intake-reference-response");
+    assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "ORD-42", env }), "order-response");
+  });
+
+  it("forwards project creation, list, and workspace reads", async () => {
+    const request = new Request("https://api.example.test/api/projects/42");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      listProjects: async () => "projects-list",
+      createProjectWorkspace: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "project-created";
+      },
+      getProjectWorkspace: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "project-workspace";
+      },
+    });
+
+    assert.equal(await handlers.projectsList({ request, env }), "projects-list");
+    assert.equal(await handlers.projectCreate({ request, env }), "project-created");
+    assert.equal(await handlers.projectWorkspace({ request, id: "42", env }), "project-workspace");
+  });
+
+  it("forwards project site import routes with project and query context", async () => {
+    const previewRequest = new Request("https://api.example.test/api/projects/42/site-imports/preview", { method: "POST" });
+    const commitRequest = new Request("https://api.example.test/api/projects/42/site-imports/commit", { method: "POST" });
+    const importsRequest = new Request("https://api.example.test/api/projects/42/site-imports?page=2");
+    const issuesRequest = new Request("https://api.example.test/api/projects/42/site-import-issues?importId=import-uuid");
+    const sitesRequest = new Request("https://api.example.test/api/projects/42/sites?presence=present");
+    const importsUrl = new URL(importsRequest.url);
+    const issuesUrl = new URL(issuesRequest.url);
+    const sitesUrl = new URL(sitesRequest.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      previewProjectSiteImport: async (request, id, nextEnv) => {
+        calls.push(["preview", request, id, nextEnv]);
+        return "preview-response";
+      },
+      commitProjectSiteImport: async (request, id, nextEnv) => {
+        calls.push(["commit", request, id, nextEnv]);
+        return "commit-response";
+      },
+      listProjectSiteImports: async (request, id, url, nextEnv) => {
+        calls.push(["imports", request, id, url, nextEnv]);
+        return "imports-response";
+      },
+      listProjectSiteImportIssues: async (request, id, url, nextEnv) => {
+        calls.push(["issues", request, id, url, nextEnv]);
+        return "issues-response";
+      },
+      listProjectSites: async (request, id, url, nextEnv) => {
+        calls.push(["sites", request, id, url, nextEnv]);
+        return "sites-response";
+      },
+    });
+
+    assert.equal(await handlers.projectSiteImportPreview({ request: previewRequest, id: "42", env }), "preview-response");
+    assert.equal(await handlers.projectSiteImportCommit({ request: commitRequest, id: "42", env }), "commit-response");
+    assert.equal(await handlers.projectSiteImportsList({ request: importsRequest, id: "42", url: importsUrl, env }), "imports-response");
+    assert.equal(await handlers.projectSiteImportIssuesList({ request: issuesRequest, id: "42", url: issuesUrl, env }), "issues-response");
+    assert.equal(await handlers.projectSitesList({ request: sitesRequest, id: "42", url: sitesUrl, env }), "sites-response");
+    assert.deepEqual(calls, [
+      ["preview", previewRequest, "42", env],
+      ["commit", commitRequest, "42", env],
+      ["imports", importsRequest, "42", importsUrl, env],
+      ["issues", issuesRequest, "42", issuesUrl, env],
+      ["sites", sitesRequest, "42", sitesUrl, env],
+    ]);
+  });
+
+  it("forwards project planning reads and mutations with project and query context", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/plans?page=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      getProjectPlanningProfile: async (...args) => (calls.push(["profile-get", ...args]), "profile-get"),
+      updateProjectPlanningProfile: async (...args) => (calls.push(["profile-put", ...args]), "profile-put"),
+      createProjectPlanProposal: async (...args) => (calls.push(["propose", ...args]), "propose"),
+      listProjectPlanVersions: async (...args) => (calls.push(["plans", ...args]), "plans"),
+      approveProjectPlanVersion: async (...args) => (calls.push(["approve", ...args]), "approve"),
+      getProjectCommandCenter: async (...args) => (calls.push(["command", ...args]), "command"),
+    });
+
+    assert.equal(await handlers.projectPlanningProfileGet({ request, id: "42", env }), "profile-get");
+    assert.equal(await handlers.projectPlanningProfileUpdate({ request, id: "42", env }), "profile-put");
+    assert.equal(await handlers.projectPlanPropose({ request, id: "42", env }), "propose");
+    assert.equal(await handlers.projectPlansList({ request, id: "42", url, env }), "plans");
+    assert.equal(await handlers.projectPlanApprove({ request, id: "42", env }), "approve");
+    assert.equal(await handlers.projectCommandCenter({ request, id: "42", url, env }), "command");
+    assert.deepEqual(calls, [
+      ["profile-get", request, "42", env],
+      ["profile-put", request, "42", env],
+      ["propose", request, "42", env],
+      ["plans", request, "42", url, env],
+      ["approve", request, "42", env],
+      ["command", request, "42", url, env],
+    ]);
+  });
+
   it("builds the health response through the shared json helper", () => {
     const calls = [];
     const request = new Request("https://api.example.test/api/health");
@@ -51,6 +190,103 @@ describe("route handlers", () => {
     assert.equal(await handlers.accountingLicenseCheck({ request, env }), "license-response");
   });
 
+  it("forwards auth session reads to the auth session dependency", async () => {
+    const request = new Request("https://api.example.test/api/auth/session");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getAuthSession: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "auth-session-response";
+      },
+    });
+
+    assert.equal(await handlers.authSession({ request, env }), "auth-session-response");
+  });
+
+  it("forwards auth refresh requests to the auth refresh dependency", async () => {
+    const request = new Request("https://api.example.test/api/auth/refresh", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      refreshAuthSession: async (nextRequest, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        return "auth-refresh-response";
+      },
+    });
+
+    assert.equal(await handlers.authRefresh({ request, env }), "auth-refresh-response");
+  });
+
+  it("marks browser login responses as cookie-only", async () => {
+    const request = new Request("https://api.example.test/api/auth/browser/login", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      login: async (nextRequest, nextEnv, options) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        assert.deepEqual(options, { browserSessionOnly: true });
+        return "browser-login-response";
+      },
+    });
+
+    assert.equal(await handlers.browserLogin({ request, env }), "browser-login-response");
+  });
+
+  it("isolates the explicitly retained legacy bearer login contract", async () => {
+    let receivedOptions;
+    const handlers = createRouteHandlers({
+      login: async (_request, _env, options) => {
+        receivedOptions = options;
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const response = await handlers.login({
+      request: new Request("https://api.example.test/api/auth/login", { method: "POST" }),
+      env: {},
+    });
+
+    assert.equal(response.status, 204);
+    assert.deepEqual(receivedOptions, { legacyCompatibility: true });
+  });
+
+  it("uses the native mobile login contract", async () => {
+    const request = new Request("https://api.example.test/api/mobile/auth/login", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      login: async (nextRequest, nextEnv, options) => {
+        assert.equal(nextRequest, request);
+        assert.equal(nextEnv, env);
+        assert.deepEqual(options, { nativeMobileSession: true });
+        return "mobile-login-response";
+      },
+    });
+
+    assert.equal(await handlers.mobileLogin({ request, env }), "mobile-login-response");
+  });
+
+  it("forwards native mobile refresh and logout requests", async () => {
+    const refreshRequest = new Request("https://api.example.test/api/mobile/auth/refresh", { method: "POST" });
+    const logoutRequest = new Request("https://api.example.test/api/mobile/auth/logout", { method: "POST" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      refreshMobileSession: async (request, nextEnv) => {
+        assert.equal(request, refreshRequest);
+        assert.equal(nextEnv, env);
+        return "mobile-refresh-response";
+      },
+      logout: async (request, nextEnv) => {
+        assert.equal(request, logoutRequest);
+        assert.equal(nextEnv, env);
+        return "mobile-logout-response";
+      },
+    });
+
+    assert.equal(await handlers.mobileAuthRefresh({ request: refreshRequest, env }), "mobile-refresh-response");
+    assert.equal(await handlers.mobileLogout({ request: logoutRequest, env }), "mobile-logout-response");
+  });
+
   it("keeps Tarkib Pro control routes separate from Kumeeltech", async () => {
     const request = new Request("https://api.example.test/api/tarkib-pro/app-status", { method: "POST" });
     const url = new URL(`${request.url}?deviceId=tarkib-device`);
@@ -83,37 +319,6 @@ describe("route handlers", () => {
     assert.equal(await handlers.providerSyncOrders({ request, env }), "provider-sync-response");
   });
 
-  it("forwards focused operations read routes to their dependencies", async () => {
-    const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
-    const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
-    const orderRequest = new Request("https://api.example.test/api/operations/orders/42");
-    const analyticsUrl = new URL(analyticsRequest.url);
-    const env = { name: "env" };
-    const handlers = createRouteHandlers({
-      getOperationsAnalytics: async (request, url, nextEnv) => {
-        assert.equal(request, analyticsRequest);
-        assert.equal(url, analyticsUrl);
-        assert.equal(nextEnv, env);
-        return "analytics-response";
-      },
-      getOperationsReferenceData: async (request, nextEnv) => {
-        assert.equal(request, referenceRequest);
-        assert.equal(nextEnv, env);
-        return "reference-response";
-      },
-      getOperationsOrderById: async (request, id, nextEnv) => {
-        assert.equal(request, orderRequest);
-        assert.equal(id, "42");
-        assert.equal(nextEnv, env);
-        return "order-response";
-      },
-    });
-
-    assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
-    assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
-    assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "42", env }), "order-response");
-  });
-
   it("forwards service order photo view requests to the photo dependency", async () => {
     const request = new Request("https://api.example.test/api/operations/order-photos/photo-12/view");
     const env = { name: "env" };
@@ -127,21 +332,6 @@ describe("route handlers", () => {
     });
 
     assert.equal(await handlers.orderPhotoView({ request, id: "photo-12", env }), "photo-view-response");
-  });
-
-  it("forwards order export audit events to the export service", async () => {
-    const request = new Request("https://api.example.test/api/operations/orders/123/exports", { method: "POST" });
-    const env = { name: "env" };
-    const handlers = createRouteHandlers({
-      recordServiceOrderExport: async (nextRequest, id, nextEnv) => {
-        assert.equal(nextRequest, request);
-        assert.equal(id, "123");
-        assert.equal(nextEnv, env);
-        return "order-export-response";
-      },
-    });
-
-    assert.equal(await handlers.orderExportRecord({ request, id: "123", env }), "order-export-response");
   });
 
   it("forwards technician Zamil middleware routes to their dependencies", async () => {
@@ -228,26 +418,12 @@ describe("route handlers", () => {
     assert.equal(await handlers.endOfDaySnapshotCreate({ request: createRequest, env }), "snapshot-create");
   });
 
-  it("forwards the canonical daily report route with its parsed URL", async () => {
-    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10&mode=monitoring");
-    const url = new URL(request.url);
-    const env = { name: "env" };
-    const handlers = createRouteHandlers({
-      getDailyOperationsReport: async (nextRequest, nextUrl, nextEnv) => {
-        assert.equal(nextRequest, request);
-        assert.equal(nextUrl, url);
-        assert.equal(nextEnv, env);
-        return "daily-report";
-      },
-    });
-    assert.equal(await handlers.operationsDailyReport({ request, url, env }), "daily-report");
-  });
-
   it("forwards customer service routes to their dependencies", async () => {
     const calls = [];
     const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");
     const complaintsListRequest = new Request("https://api.example.test/api/customer-service/complaints");
     const complaintRequest = new Request("https://api.example.test/api/customer-service/complaints", { method: "POST" });
+    const complaintUpdateRequest = new Request("https://api.example.test/api/customer-service/complaints/42", { method: "PATCH" });
     const url = new URL(fileRequest.url);
     const env = { name: "env" };
     const handlers = createRouteHandlers({
@@ -263,15 +439,45 @@ describe("route handlers", () => {
         calls.push(["complaint", nextRequest, nextEnv]);
         return "complaint-response";
       },
+      updateCustomerServiceComplaint: async (nextRequest, nextId, nextEnv) => {
+        calls.push(["complaint-update", nextRequest, nextId, nextEnv]);
+        return "complaint-update-response";
+      },
     });
 
     assert.equal(await handlers.customerServiceCustomerFile({ request: fileRequest, url, env }), "customer-file-response");
     assert.equal(await handlers.customerServiceComplaintsList({ request: complaintsListRequest, env }), "complaints-list-response");
     assert.equal(await handlers.customerServiceComplaintCreate({ request: complaintRequest, env }), "complaint-response");
+    assert.equal(await handlers.customerServiceComplaintUpdate({ request: complaintUpdateRequest, id: "42", env }), "complaint-update-response");
     assert.deepEqual(calls, [
       ["file", fileRequest, url, env],
       ["complaints-list", complaintsListRequest, env],
       ["complaint", complaintRequest, env],
+      ["complaint-update", complaintUpdateRequest, "42", env],
+    ]);
+  });
+
+  it("forwards complaint manager assignment and regional queue routes", async () => {
+    const calls = [];
+    const assignmentRequest = new Request("https://api.example.test/api/operations/complaints/42/manager-assignment", { method: "PUT" });
+    const queueRequest = new Request("https://api.example.test/api/technician/complaints");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      assignComplaintManager: async (request, id, nextEnv) => {
+        calls.push(["assign", request, id, nextEnv]);
+        return "assigned";
+      },
+      getTechnicianComplaints: async (request, nextEnv) => {
+        calls.push(["queue", request, nextEnv]);
+        return "queue";
+      },
+    });
+
+    assert.equal(await handlers.operationsComplaintManagerAssign({ request: assignmentRequest, id: "42", env }), "assigned");
+    assert.equal(await handlers.technicianComplaints({ request: queueRequest, env }), "queue");
+    assert.deepEqual(calls, [
+      ["assign", assignmentRequest, "42", env],
+      ["queue", queueRequest, env],
     ]);
   });
 
@@ -369,6 +575,21 @@ describe("route handlers", () => {
     });
 
     assert.equal(await handlers.adminMonitoringSummary({ request, env }), "monitoring-summary");
+  });
+
+  it("forwards managed account deletion with the exact user id", async () => {
+    const request = new Request("https://api.example.test/api/admin/users/42", { method: "DELETE" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      deleteAdminUser: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "42");
+        assert.equal(nextEnv, env);
+        return "account-deleted";
+      },
+    });
+
+    assert.equal(await handlers.adminUserDelete({ request, id: "42", env }), "account-deleted");
   });
 
   it("forwards VPS automatic assignment to the protected service dependency", async () => {

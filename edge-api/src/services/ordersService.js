@@ -5,14 +5,13 @@ import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFields
 import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
+import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
-const MAX_TECHNICIAN_ORDER_MERGE_WINDOW = 1000;
 
-function normalizeTechnicianOrderDate(value = "") {
-  const match = String(value || "").match(/\d{4}-\d{2}-\d{2}/);
-  return match?.[0] || "";
+function normalizeTechnicianOrderDate(value) {
+  return String(value || "").trim().match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "";
 }
 
 function readTechnicianOrderNoteValue(row = {}, label = "") {
@@ -43,12 +42,7 @@ function isOpenTechnicianReturn(row = {}) {
 }
 
 export function filterTechnicianOrderRows(rows = [], filters = {}) {
-  const statuses = String(filters.status || "")
-    .split(",")
-    .map((status) => status.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 12);
-  const allowedStatuses = new Set(statuses);
+  const allowedStatuses = new Set(String(filters.status || "").split(",").map((status) => status.trim().toLowerCase()).filter(Boolean).slice(0, 12));
   const dateFrom = normalizeTechnicianOrderDate(filters.dateFrom);
   const dateTo = normalizeTechnicianOrderDate(filters.dateTo);
   const operationalDate = normalizeTechnicianOrderDate(filters.operationalDate);
@@ -64,12 +58,9 @@ export function filterTechnicianOrderRows(rows = [], filters = {}) {
     if (workQueue === "returns") return openReturn;
     if (workQueue === "follow-up") {
       const closureStatus = String(row?.zamil_closure_status || "").trim().toLowerCase();
-      return (
-        openReturn ||
-        ["suspended", "rescheduled", "in_transit"].includes(status) ||
+      return openReturn || ["suspended", "rescheduled", "in_transit"].includes(status) ||
         ["requested", "otp_submitted"].includes(closureStatus) ||
-        Boolean(operationalDate && taskDate && taskDate < operationalDate)
-      );
+        Boolean(operationalDate && taskDate && taskDate < operationalDate);
     }
     return true;
   });
@@ -84,10 +75,7 @@ export function paginateTechnicianOrderRows(primaryRows = [], exceptionRows = []
   const merged = Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
   const offset = Math.max(0, Number(pagination.offset || 0));
   const pageSize = Math.max(1, Number(pagination.pageSize || 100));
-  return {
-    results: merged.slice(offset, offset + pageSize),
-    hasMore: offset + pageSize < merged.length,
-  };
+  return { results: merged.slice(offset, offset + pageSize), hasMore: offset + pageSize < merged.length };
 }
 
 function returnDeadlineValue(value, startedAt = "") {
@@ -101,6 +89,7 @@ function returnDeadlineValue(value, startedAt = "") {
 export function createServiceOrdersService(deps = {}) {
   const {
     json,
+    readActiveUser,
     requireRoles,
     requireAdmin,
     readJson,
@@ -141,6 +130,29 @@ export function createServiceOrdersService(deps = {}) {
     requestProvider = requestZamilWithEnv,
   } = deps;
 
+  function serviceOrderStore(env) {
+    const store = getDatabase(env).serviceOrders;
+    if (!store) throw new Error("Service-order database operations are unavailable.");
+    return store;
+  }
+
+  async function listServiceOrderRowsWithAdapter(env, options = {}) {
+    const db = getDatabase(env);
+    if (typeof db.operations.listServiceOrderRowsForApi === "function") {
+      return db.operations.listServiceOrderRowsForApi(options);
+    }
+    if (db.provider !== "d1" || typeof db.operations.listServiceOrderRowsForD1 !== "function") {
+      throw new Error("Service-order list operation is unavailable.");
+    }
+    const where = await buildServiceOrdersWhereClause(env, options.user || {}, options.filters || {});
+    const cursorWhere = buildOrdersCursorWhereClause(options.cursor || null, options.sort || {});
+    return db.operations.listServiceOrderRowsForD1({
+      ...options,
+      where,
+      queryWhere: combineWhereClauses(where, cursorWhere),
+    });
+  }
+
   async function listServiceOrders(request, url, env) {
     const user = await requireRoles(request, env, [
       "admin",
@@ -153,23 +165,35 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Internal access required" }, 403, request, env);
     }
 
-    const query = readOperationsListQuery(url);
-    const { pagination, filters, cursor, includeTotal } = query;
-    const sort = buildOrdersSort(query.sort);
+    const focusedOperationsRead = url.pathname === "/api/operations/orders";
+    const query = focusedOperationsRead ? readOperationsListQuery(new URL(request.url)) : null;
+    const pagination = query?.pagination || readOrdersPagination(url);
+    const filters = query?.filters || readOrdersFilters(url);
+    const sort = readOrdersSort(url);
+    const cursor = query?.cursor || readOrdersCursor(url);
+    const includeTotal = query?.includeTotal
+      ?? String(url.searchParams.get("includeTotal") || "true").toLowerCase() !== "false";
 
     const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.listServiceOrderRowsForApi === "function") {
-      const persistenceFilters = filters.city
-        ? { ...filters, cityValues: resolveServiceOrderCityFilter(filters.city).cities }
+    if (typeof db.operations.listServiceOrderRowsForApi === "function") {
+      const requestedCities = Array.isArray(filters.cityValues) ? filters.cityValues : [];
+      const persistenceFilters = focusedOperationsRead && (filters.city || requestedCities.length)
+        ? {
+            ...filters,
+            cityValues: Array.from(new Set(
+              [filters.city, ...requestedCities].filter(Boolean)
+                .flatMap((city) => resolveServiceOrderCityFilter(city).cities)
+            )),
+          }
         : filters;
-      const { results, total, hasMore } = await db.operations.listServiceOrderRowsForApi({
+      const { results, total, hasMore } = await listServiceOrderRowsWithAdapter(env, {
         filters: persistenceFilters,
         sort,
-        cursor,
         pagination,
         includeTotal,
         user,
-        useEffectiveTaskDatePagination: sort.by === "scheduledDate",
+        cursor,
+        useEffectiveTaskDatePagination: focusedOperationsRead && sort.by === "scheduledDate",
       });
       const rawRows = includeTotal ? results || [] : (results || []).slice(0, pagination.pageSize);
       const areaClusters = await readInternalAreaClusters(env);
@@ -180,9 +204,18 @@ export function createServiceOrdersService(deps = {}) {
       const items = rawRows.map((row) =>
         mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
       );
-      const reportedTotal = includeTotal ? Number(total || 0) : null;
+      const reportedTotal = includeTotal
+        ? Number(total || 0)
+        : focusedOperationsRead ? null : pagination.offset + items.length + (hasMore ? 1 : 0);
       const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(reportedTotal / pagination.pageSize) : null;
-      const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
+      const operationsCursorTuple = focusedOperationsRead && rawRows.length
+        ? getOrderCursorTuple(rawRows[rawRows.length - 1], sort)
+        : null;
+      const nextCursor = hasMore && rawRows.length
+        ? focusedOperationsRead
+          ? operationsCursorTuple ? encodeOperationsCursor(operationsCursorTuple) : null
+          : !cursor ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null
+        : null;
 
       return json(
         {
@@ -212,43 +245,15 @@ export function createServiceOrdersService(deps = {}) {
     const cursorWhere = buildOrdersCursorWhereClause(cursor, sort);
     const queryWhere = combineWhereClauses(where, cursorWhere);
 
-    const countRow = includeTotal
-      ? await env.DB.prepare(`SELECT COUNT(*) AS total FROM service_orders o ${where.sql}`)
-          .bind(...where.bindings)
-          .first()
-      : null;
-    const total = includeTotal ? Number(countRow?.total || 0) : null;
-    const rowsLimit = includeTotal && !cursor ? pagination.pageSize : pagination.pageSize + 1;
-
-    const rowsStatement = env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category,
-        o.standard_duration_minutes, o.work_started_at, o.completion_note, o.delay_reason, o.delay_note,
-        o.work_type, o.ac_count, o.status, o.priority, o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time,
-        o.coordination_note, o.source, o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at,
-        o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note,
-        o.suspended_at, o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total,
-        o.service_items_json, o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at,
-        t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       ${queryWhere.sql}
-       ${sort.sql}
-       LIMIT ? OFFSET ?`
-    ).bind(...queryWhere.bindings, rowsLimit, cursor ? 0 : pagination.offset);
-
-    const { results } = await rowsStatement.all();
-    const rawRows = includeTotal && !cursor ? results || [] : (results || []).slice(0, pagination.pageSize);
-    const hasMore = cursor
-      ? (results || []).length > pagination.pageSize
-      : includeTotal
-        ? pagination.offset + (results || []).length < total
-        : (results || []).length > pagination.pageSize;
+    const { results, total, hasMore } = await db.operations.listServiceOrderRowsForD1({
+      where,
+      queryWhere,
+      sort,
+      pagination,
+      includeTotal,
+      cursor,
+    });
+    const rawRows = results || [];
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
       env,
@@ -257,7 +262,7 @@ export function createServiceOrdersService(deps = {}) {
     const items = rawRows.map((row) =>
       mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || [])
     );
-    const reportedTotal = includeTotal ? total : null;
+    const reportedTotal = includeTotal ? total : pagination.offset + items.length + (hasMore ? 1 : 0);
     const totalPages = includeTotal && pagination.pageSize > 0 ? Math.ceil(total / pagination.pageSize) : null;
     const nextCursor = hasMore && rawRows.length ? createOrdersCursor(rawRows[rawRows.length - 1], sort) : null;
 
@@ -287,27 +292,7 @@ export function createServiceOrdersService(deps = {}) {
 
   async function readServiceOrderById(env, orderId) {
     const areaClusters = await readInternalAreaClusters(env);
-    const row = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category,
-        o.standard_duration_minutes, o.work_started_at, o.completion_note, o.delay_reason, o.delay_note,
-        o.work_type, o.ac_count, o.status, o.priority, o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time,
-        o.coordination_note, o.source, o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at,
-        o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note,
-        o.suspended_at, o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total,
-        o.service_items_json, o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at,
-        t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(Number(orderId))
-      .first();
+    const row = await serviceOrderStore(env).getById(Number(orderId));
 
     if (!row) {
       return null;
@@ -338,6 +323,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const url = new URL(request.url);
+    const db = getDatabase(env);
     const pagination = readOrdersPagination(url);
     const requestFilters = readOrdersFilters(url);
     const includeCompleted = String(url.searchParams.get("includeCompleted") || "").toLowerCase() === "true";
@@ -347,20 +333,6 @@ export function createServiceOrdersService(deps = {}) {
       pageSize: Math.max(1, Math.min(100, Number.isFinite(requestedCompletedLimit) ? requestedCompletedLimit : 50)),
       offset: 0,
     };
-    if (pagination.offset + pagination.pageSize > MAX_TECHNICIAN_ORDER_MERGE_WINDOW) {
-      return json(
-        { message: "Requested technician order page is too deep; narrow the date or queue filter" },
-        400,
-        request,
-        env
-      );
-    }
-    const expandedPagination = {
-      page: 1,
-      pageSize: pagination.offset + pagination.pageSize,
-      offset: 0,
-    };
-    const db = getDatabase(env);
     if (
       db.provider !== "d1" &&
       typeof db.operations.listServiceOrderRowsForApi === "function" &&
@@ -374,11 +346,11 @@ export function createServiceOrdersService(deps = {}) {
       if (!technician) {
         return json({ message: "Profile not found" }, 404, request, env);
       }
-      const teamRows = typeof db.operations.listTeamTechnicianRows === "function"
+      const isRegionalLead = isTechnicianTeamManager(technician);
+      const teamRows = isRegionalLead && typeof db.operations.listTeamTechnicianRows === "function"
         ? (await db.operations.listTeamTechnicianRows(technician.id)).results || []
         : [];
       const teamTechnicians = (teamRows || []).map((row) => mapTechnician(row));
-      const isRegionalLead = isTechnicianTeamManager(technician);
       const scopedTechnicianIds = Array.from(
         new Set(
           isRegionalLead
@@ -386,42 +358,86 @@ export function createServiceOrdersService(deps = {}) {
             : [Number(technician.id)]
         )
       ).filter(Boolean);
-      const scopedUser = { ...user, role: "technician", technicianIds: scopedTechnicianIds };
-      const [orderPage, completedOrderPage] = await Promise.all([
+      let query;
+      try {
+        query = readTechnicianOrdersQuery(url, {
+          isRegionalLead,
+          managerTechnicianId: Number(technician.id),
+          scopedTechnicianIds,
+        });
+      } catch (error) {
+        if ([400, 403].includes(Number(error?.status))) {
+          return json({ message: error.message }, Number(error.status), request, env);
+        }
+        throw error;
+      }
+
+      if (!query.technicianIds.length) {
+        return json(
+          {
+            technician: mapTechnician(technician),
+            isRegionalLead,
+            teamTechnicians: isRegionalLead ? teamTechnicians : [],
+            pricing: operationsPricing,
+            timeStandards,
+            areaClusters,
+            orders: [],
+            completedOrders: [],
+            pagination: { page: query.pagination.page, pageSize: query.pagination.pageSize, hasMore: false },
+            completedPagination: query.includeCompleted
+              ? { page: 1, pageSize: query.completedPagination.pageSize, hasMore: false }
+              : null,
+          },
+          200,
+          request,
+          env
+        );
+      }
+
+      const scopedUser = { ...user, role: "technician", technicianIds: query.technicianIds };
+      const mergePagination = { page: 1, pageSize: query.mergeWindow, offset: 0 };
+      const exceptionTechnicians = isRegionalLead
+        ? [technician, ...teamRows].filter((row) => query.technicianIds.includes(Number(row.id)))
+        : [technician];
+      const technicianMatches = buildTechnicianImportMatchList(exceptionTechnicians);
+      const [orderWindow, completedOrderWindow, exceptionWindow, completedExceptionWindow] = await Promise.all([
         db.operations.listServiceOrderRowsForApi({
-          filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
+          filters: { ...query.filters, technicianIds: query.technicianIds },
           sort: { by: "id", direction: "desc" },
-          pagination: expandedPagination,
+          pagination: mergePagination,
           includeTotal: false,
           user: scopedUser,
         }),
-        includeCompleted
+        query.includeCompleted
           ? db.operations.listServiceOrderRowsForApi({
-              filters: { ...requestFilters, status: "completed", workQueue: "", technicianIds: scopedTechnicianIds },
+              filters: { ...query.filters, status: "completed", technicianIds: query.technicianIds },
               sort: { by: "id", direction: "desc" },
-              pagination: completedPagination,
+              pagination: { page: 1, pageSize: query.completedPagination.pageSize + 1, offset: 0 },
               includeTotal: false,
               user: scopedUser,
             })
           : Promise.resolve({ results: [], hasMore: false }),
+        readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians, {
+          filters: query.filters,
+          matchTokens: technicianMatches,
+          limit: query.mergeWindow,
+        }),
+        query.includeCompleted
+          ? readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians, {
+              filters: { ...query.filters, status: "completed" },
+              matchTokens: technicianMatches,
+              limit: query.completedPagination.pageSize + 1,
+            })
+          : Promise.resolve([]),
       ]);
-      const exceptionTechnicians = isRegionalLead
-        ? [technician, ...teamRows]
-        : [technician];
-      const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, exceptionTechnicians);
-      const filteredExceptions = filterTechnicianOrderRows(exceptionRows, requestFilters);
-      const filteredPrimaryRows = filterTechnicianOrderRows(orderPage.results || [], requestFilters);
-      const scopedPage = paginateTechnicianOrderRows(filteredPrimaryRows, filteredExceptions, pagination);
-      const completedFilters = { ...requestFilters, status: "completed", workQueue: "" };
-      const completedExceptions = filterTechnicianOrderRows(exceptionRows, completedFilters);
-      const completedPrimaryRows = filterTechnicianOrderRows(completedOrderPage.results || [], completedFilters);
-      const completedPage = paginateTechnicianOrderRows(
-        completedPrimaryRows,
-        completedExceptions,
-        completedPagination
+      const mergedScopedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(orderWindow.results || [], exceptionWindow), query.filters.status
       );
-      const scopedResults = scopedPage.results;
-      const completedResults = completedPage.results;
+      const scopedResults = mergedScopedResults.slice(query.pagination.offset, query.pagination.offset + query.pagination.pageSize);
+      const mergedCompletedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(completedOrderWindow.results || [], completedExceptionWindow), "completed"
+      );
+      const completedResults = mergedCompletedResults.slice(0, query.completedPagination.pageSize);
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
         mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
@@ -443,12 +459,16 @@ export function createServiceOrdersService(deps = {}) {
           orders,
           completedOrders,
           pagination: {
-            page: pagination.page,
-            pageSize: pagination.pageSize,
-            hasMore: Boolean(orderPage.hasMore || scopedPage.hasMore),
+            page: query.pagination.page,
+            pageSize: query.pagination.pageSize,
+            hasMore: mergedScopedResults.length > query.pagination.offset + query.pagination.pageSize || Boolean(orderWindow.hasMore),
           },
-          completedPagination: includeCompleted
-            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore || completedPage.hasMore) }
+          completedPagination: query.includeCompleted
+            ? {
+                page: 1,
+                pageSize: query.completedPagination.pageSize,
+                hasMore: mergedCompletedResults.length > query.completedPagination.pageSize || Boolean(completedOrderWindow.hasMore),
+              }
             : null,
         },
         200,
@@ -463,12 +483,12 @@ export function createServiceOrdersService(deps = {}) {
         db.operations.listServiceOrderRowsForApi({
           filters: requestFilters,
           user: { ...user, role: "technician" },
-          pagination: expandedPagination,
+          pagination,
           includeTotal: false,
         }),
         includeCompleted
           ? db.operations.listServiceOrderRowsForApi({
-              filters: { ...requestFilters, status: "completed", workQueue: "" },
+              filters: { status: "completed" },
               user: { ...user, role: "technician" },
               pagination: completedPagination,
               includeTotal: false,
@@ -488,19 +508,14 @@ export function createServiceOrdersService(deps = {}) {
         return json({ message: "Profile not found" }, 404, request, env);
       }
       const exceptionRows = await readTechnicianImportedExceptionOrderRows(env, [technician]);
-      const filteredExceptions = filterTechnicianOrderRows(exceptionRows, requestFilters);
-      const filteredPrimaryRows = filterTechnicianOrderRows(orderPage.results || [], requestFilters);
-      const scopedPage = paginateTechnicianOrderRows(filteredPrimaryRows, filteredExceptions, pagination);
-      const completedFilters = { ...requestFilters, status: "completed", workQueue: "" };
-      const completedExceptions = filterTechnicianOrderRows(exceptionRows, completedFilters);
-      const completedPrimaryRows = filterTechnicianOrderRows(completedOrderPage.results || [], completedFilters);
-      const completedPage = paginateTechnicianOrderRows(
-        completedPrimaryRows,
-        completedExceptions,
-        completedPagination
+      const scopedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(orderPage.results || [], exceptionRows),
+        requestFilters.status
       );
-      const scopedResults = scopedPage.results;
-      const completedResults = completedPage.results;
+      const completedResults = filterOrderRowsByRequestedStatus(
+        mergeOrderRowsById(completedOrderPage.results || [], exceptionRows),
+        "completed"
+      );
       const photosByOrderId = await readServiceOrderPhotosByOrderIds(
         env,
         mergeOrderRowsById(scopedResults, completedResults).map((row) => row.id)
@@ -524,10 +539,10 @@ export function createServiceOrdersService(deps = {}) {
           pagination: {
             page: pagination.page,
             pageSize: pagination.pageSize,
-            hasMore: Boolean(orderPage.hasMore || scopedPage.hasMore),
+            hasMore: Boolean(orderPage.hasMore),
           },
           completedPagination: includeCompleted
-            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore || completedPage.hasMore) }
+            ? { page: 1, pageSize: completedPagination.pageSize, hasMore: Boolean(completedOrderPage.hasMore) }
             : null,
         },
         200,
@@ -536,50 +551,13 @@ export function createServiceOrdersService(deps = {}) {
       );
     }
 
-    const technician = await env.DB.prepare(
-      `SELECT
-        t.id,
-        t.user_id,
-        t.name,
-        t.phone,
-        t.zone,
-        t.coverage_json,
-        t.status,
-        COALESCE(t.notes, '') AS notes,
-        COALESCE(t.excel_technician_code, '') AS excel_technician_code,
-        t.manager_technician_id,
-        t.team_role,
-        u.email
-       FROM technicians t
-       LEFT JOIN users u ON u.id = t.user_id
-       WHERE t.user_id = ?`
-    )
-      .bind(Number(user.sub))
-      .first();
+    const technician = await db.operations.getTechnicianRowForUser(Number(user.sub));
 
     if (!technician) {
       return json({ message: "Profile not found" }, 404, request, env);
     }
 
-    const { results: teamRows } = await env.DB.prepare(
-      `SELECT
-        id,
-        user_id,
-        name,
-        phone,
-        zone,
-        coverage_json,
-        status,
-        COALESCE(notes, '') AS notes,
-        COALESCE(excel_technician_code, '') AS excel_technician_code,
-        manager_technician_id,
-        team_role
-       FROM technicians
-       WHERE manager_technician_id = ? AND team_role = 'member'
-       ORDER BY name ASC`
-    )
-      .bind(Number(technician.id))
-      .all();
+    const { results: teamRows } = await db.operations.listTeamTechnicianRows(Number(technician.id));
 
     const teamTechnicians = (teamRows || []).map((row) => mapTechnician(row));
     const isRegionalLead = isTechnicianTeamManager(technician);
@@ -590,40 +568,24 @@ export function createServiceOrdersService(deps = {}) {
           : [Number(technician.id)]
       )
     );
-    const technicianPlaceholders = scopedTechnicianIds.map(() => "?").join(", ");
-
-    const statement = env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.work_type, o.ac_count, o.status, o.priority,
-        o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time, o.coordination_note, o.source,
-        o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at, o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note, o.suspended_at,
-        o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total, o.service_items_json,
-        o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at, t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.technician_id IN (${technicianPlaceholders})
-       ORDER BY o.id DESC`
-    ).bind(...scopedTechnicianIds);
-
-    const { results } = await statement.all();
+    const { results } = await listServiceOrderRowsWithAdapter(env, {
+      filters: { ...requestFilters, technicianIds: scopedTechnicianIds },
+      sort: { by: "id", direction: "desc", sql: "ORDER BY o.id DESC" },
+      pagination,
+      includeTotal: false,
+      user: { ...user, role: "technician", technicianIds: scopedTechnicianIds },
+    });
     const mergedScopedResults = mergeOrderRowsById(
       results || [],
       await readTechnicianImportedExceptionOrderRows(env, [technician, ...teamTechnicians])
     );
-    const filteredScopedResults = filterTechnicianOrderRows(mergedScopedResults, requestFilters);
-    const scopedPage = paginateTechnicianOrderRows(filteredScopedResults, [], pagination);
-    const scopedResults = scopedPage.results;
-    const completedFilteredResults = includeCompleted
-      ? filterTechnicianOrderRows(mergedScopedResults, { ...requestFilters, status: "completed", workQueue: "" })
+    const scopedResults = filterOrderRowsByRequestedStatus(
+      mergedScopedResults,
+      requestFilters.status
+    );
+    const completedResults = includeCompleted
+      ? filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").slice(0, completedPagination.pageSize)
       : [];
-    const completedPage = paginateTechnicianOrderRows(completedFilteredResults, [], completedPagination);
-    const completedResults = completedPage.results;
 
     const areaClusters = await readInternalAreaClusters(env);
     const photosByOrderId = await readServiceOrderPhotosByOrderIds(
@@ -649,18 +611,122 @@ export function createServiceOrdersService(deps = {}) {
         orders,
         completedOrders,
         completedPagination: includeCompleted
-          ? { page: 1, pageSize: completedPagination.pageSize, hasMore: completedPage.hasMore }
+          ? { page: 1, pageSize: completedPagination.pageSize, hasMore: completedResults.length < filterOrderRowsByRequestedStatus(mergedScopedResults, "completed").length }
           : null,
-        pagination: {
-          page: pagination.page,
-          pageSize: pagination.pageSize,
-          hasMore: scopedPage.hasMore,
-        },
       },
       200,
       request,
       env
     );
+  }
+
+  async function getTechnicianOrderById(request, orderId, env) {
+    const numericOrderId = Number(String(orderId || "").trim());
+    if (!Number.isSafeInteger(numericOrderId) || numericOrderId <= 0) {
+      return json({ message: "Invalid order identifier" }, 400, request, env);
+    }
+
+    let user;
+    if (typeof readActiveUser === "function") {
+      user = await readActiveUser(request, env);
+      if (!user) return json({ message: "Authentication required" }, 401, request, env);
+      if (String(user.role || "") !== "technician") return json({ message: "Field access required" }, 403, request, env);
+    } else {
+      user = await requireRoles(request, env, ["technician"]);
+      if (!user) return json({ message: "Field access required" }, 403, request, env);
+    }
+
+    const db = getDatabase(env);
+    if (typeof db.operations?.getTechnicianRowForUser !== "function") {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+    const technician = await db.operations.getTechnicianRowForUser(user.sub || user.id);
+    if (!technician) {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+
+    const teamRows = isTechnicianTeamManager(technician) && typeof db.operations.listTeamTechnicianRows === "function"
+      ? (await db.operations.listTeamTechnicianRows(technician.id)).results || []
+      : [];
+    const scopedTechnicians = isTechnicianTeamManager(technician) ? [technician, ...teamRows] : [technician];
+    const scopedIds = new Set(scopedTechnicians.map((item) => Number(item.id)).filter(Boolean));
+    const row = await serviceOrderStore(env).getById(numericOrderId);
+    if (!row) {
+      return json({ message: "Order not found" }, 404, request, env);
+    }
+
+    const directlyOwned = scopedIds.has(Number(row.technician_id));
+    const importedOwned = !row.technician_id
+      && isImportedTechnicianException(row)
+      && doesImportedOrderBelongToTechnicians(row, buildTechnicianImportMatchList(scopedTechnicians));
+    if (!directlyOwned && !importedOwned) {
+      return json({ message: "Order access denied" }, 403, request, env);
+    }
+
+    const areaClusters = await readInternalAreaClusters(env);
+    const photosByOrderId = await readServiceOrderPhotosByOrderIds(env, [row.id]);
+    const order = mapServiceOrderRow(
+      row,
+      areaClusters,
+      photosByOrderId.get(String(row.id)) || photosByOrderId.get(Number(row.id)) || []
+    );
+    return json({ order }, 200, request, env);
+  }
+
+  async function updateTechnicianWarehouseReceipt(request, orderId, env) {
+    const numericOrderId = Number(String(orderId || "").trim());
+    if (!Number.isSafeInteger(numericOrderId) || numericOrderId <= 0) {
+      return json({ message: "Invalid order identifier" }, 400, request, env);
+    }
+
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) return json({ message: "Technician access required" }, 403, request, env);
+
+    const db = getDatabase(env);
+    if (typeof db.operations?.getTechnicianRowForUser !== "function") {
+      return json({ message: "Profile not found" }, 404, request, env);
+    }
+    const manager = await db.operations.getTechnicianRowForUser(user.sub || user.id);
+    if (!manager) return json({ message: "Profile not found" }, 404, request, env);
+    if (!isTechnicianTeamManager(manager)) {
+      return json({ message: "Regional technician manager access required" }, 403, request, env);
+    }
+
+    const body = await readJson(request);
+    if (typeof body.received !== "boolean") {
+      return json({ message: "received must be a boolean" }, 422, request, env);
+    }
+
+    let result;
+    try {
+      result = await db.operations.setTechnicianWarehouseReceipt({
+        orderId: numericOrderId,
+        managerUserId: Number(user.sub || user.id),
+        received: body.received,
+      });
+    } catch (error) {
+      const message = String(error?.message || error || "");
+      if (/not found/i.test(message)) return json({ message: "Order not found" }, 404, request, env);
+      if (/access denied|manager access|required|permission/i.test(message)) return json({ message: "Order access denied" }, 403, request, env);
+      if (/closed orders/i.test(message)) return json({ message: "Closed orders cannot change warehouse receipt" }, 409, request, env);
+      throw error;
+    }
+
+    if (result?.changed && typeof writeAuditLog === "function") {
+      const order = await serviceOrderStore(env).getById(numericOrderId);
+      await writeAuditLog(env, request, {
+        eventType: AUDIT_EVENT_TYPES.ORDER_UPDATE,
+        actor: user,
+        action: AUDIT_ACTIONS.UPDATED_ORDER,
+        targetType: "service_order",
+        targetId: String(numericOrderId),
+        targetLabel: order.request_number || order.customer_name || String(numericOrderId),
+        before: { warehouseReceived: Boolean(result.previousReceived) },
+        after: { warehouseReceived: body.received },
+      });
+    }
+
+    return json({ order: await readServiceOrderById(env, numericOrderId) }, 200, request, env);
   }
 
   async function updateServiceOrderExtras(request, id, env) {
@@ -677,14 +743,7 @@ export function createServiceOrdersService(deps = {}) {
     const body = await readJson(request);
     const copperMeters = Math.max(0, Number(body.copperMeters) || 0);
     const baseIncluded = body.baseIncluded ? 1 : 0;
-    const existing = await env.DB.prepare(
-      `SELECT o.id, o.service_items_json, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const existing = await serviceOrderStore(env).getById(orderId);
 
     if (!existing) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -698,67 +757,36 @@ export function createServiceOrdersService(deps = {}) {
       calculateExtrasTotal(copperMeters, Boolean(baseIncluded)) +
       calculateServiceItemsTotal(parseStoredServiceItems(existing.service_items_json));
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET copper_meters = ?, base_included = ?, extras_total = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(copperMeters, baseIncluded, extrasTotal, orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      copper_meters: copperMeters,
+      base_included: baseIncluded,
+      extras_total: extrasTotal,
+    });
 
     const order = await readServiceOrderById(env, orderId);
     return json({ order }, 200, request, env);
   }
 
-  async function readTechnicianImportedExceptionOrderRows(env, technicians = []) {
-    const technicianMatches = buildTechnicianImportMatchList(technicians);
+  async function readTechnicianImportedExceptionOrderRows(env, technicians = [], options = {}) {
+    const technicianMatches = options.matchTokens || buildTechnicianImportMatchList(technicians);
     if (!technicianMatches.length) {
       return [];
     }
 
     const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
-      const requestedCodes = technicianMatches.flatMap((technician) => [
-        technician.excelCode,
-        technician.techId,
-        technician.techCode,
-      ]).filter(Boolean);
-      const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows(requestedCodes);
+    if (typeof db.operations.listTechnicianImportedExceptionRows === "function") {
+      const { results } = await db.operations.listTechnicianImportedExceptionRows({
+        matchTokens: technicianMatches,
+        filters: options.filters || {},
+        limit: Math.max(1, Math.min(1000, Number(options.limit) || 100)),
+      });
       return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
     }
-
-    const { results } = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.phone, o.secondary_phone, o.whatsapp_phone, o.district, o.city, o.address,
-        o.address_text, o.landmark, o.map_link, o.ac_type, o.service_category, o.standard_duration_minutes,
-        o.work_started_at, o.completion_note, o.delay_reason, o.delay_note, o.work_type, o.ac_count, o.status, o.priority,
-        o.delivery_type, o.preferred_date, o.preferred_time, o.scheduled_date, o.scheduled_time, o.coordination_note, o.source,
-        o.notes, o.customer_action, o.reschedule_reason, o.cancellation_reason, o.canceled_at, o.completed_at, o.approval_status,
-        o.proof_status, o.approved_at, o.approved_by, o.client_signature, o.zamil_closure_status, o.zamil_close_requested_at,
-        o.zamil_otp_code, o.zamil_otp_submitted_at, o.zamil_closed_at, o.suspension_reason, o.suspension_note, o.suspended_at,
-        o.exception_status, o.audit_log_json, o.copper_meters, o.base_included, o.extras_total, o.service_items_json,
-        o.provider_id, o.import_source, o.external_order_id, o.external_work_order_id,
-        o.zamil_status, o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.created_at, o.updated_at, t.id AS technician_id, t.name AS technician_name, t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE (o.technician_id IS NULL OR o.technician_id = 0)
-         AND (
-           o.status IN ('canceled', 'return_request')
-           OR COALESCE(o.return_phase, '') IN ('open', 'resolved', 'canceled')
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return request%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return requested%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%return in progress%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%partially completed%'
-           OR lower(COALESCE(o.zamil_status, '')) LIKE '%partial%'
-           OR lower(COALESCE(o.notes, '')) LIKE '%excel status: return request%'
-           OR lower(COALESCE(o.notes, '')) LIKE '%excel status: partially completed%'
-         )
-       ORDER BY o.id DESC
-       LIMIT 500`
-    ).all();
-
-    return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
+    if (typeof db.operations.listTechnicianImportedExceptionCandidateRows === "function") {
+      const { results } = await db.operations.listTechnicianImportedExceptionCandidateRows();
+      return (results || []).filter((row) => doesImportedOrderBelongToTechnicians(row, technicianMatches));
+    }
+    return [];
   }
 
   function buildTechnicianImportMatchList(technicians = []) {
@@ -793,6 +821,21 @@ export function createServiceOrdersService(deps = {}) {
     );
   }
 
+  function isImportedTechnicianException(row = {}) {
+    const status = String(row.status || "").trim().toLowerCase();
+    const returnPhase = String(row.return_phase || "").trim().toLowerCase();
+    const zamilStatus = String(row.zamil_status || "").trim();
+    const notes = String(row.notes || "").toLowerCase();
+    return (
+      ["canceled", "return_request"].includes(status)
+      || ["open", "resolved", "canceled"].includes(returnPhase)
+      || isZamilOpenReturnStatus(zamilStatus)
+      || isZamilClosedReturnStatus(zamilStatus)
+      || notes.includes("excel status: return request")
+      || notes.includes("excel status: partially completed")
+    );
+  }
+
   function mergeOrderRowsById(primaryRows = [], extraRows = []) {
     const rowsById = new Map();
     for (const row of [...primaryRows, ...extraRows]) {
@@ -802,6 +845,19 @@ export function createServiceOrdersService(deps = {}) {
       }
     }
     return Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+  }
+
+  function filterOrderRowsByRequestedStatus(rows = [], requestedStatus = "") {
+    const statuses = String(requestedStatus || "")
+      .split(",")
+      .map((status) => status.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 12);
+    if (!statuses.length) {
+      return rows;
+    }
+    const allowedStatuses = new Set(statuses);
+    return rows.filter((row) => allowedStatuses.has(String(row?.status || "").trim().toLowerCase()));
   }
 
   function normalizeTechnicianImportCode(value) {
@@ -823,19 +879,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const existing = await env.DB.prepare(
-      `SELECT
-        o.id,
-        o.customer_name,
-        o.notes,
-        o.technician_id,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const existing = await serviceOrderStore(env).getById(orderId);
 
     if (!existing) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -849,11 +893,7 @@ export function createServiceOrdersService(deps = {}) {
     const reason = String(body.reason || "").trim();
     const nextNotes = [existing.notes, reason].filter(Boolean).join(" | ");
 
-    await env.DB.prepare(
-      "UPDATE service_orders SET status = 'canceled', notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-    )
-      .bind(nextNotes, orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, { status: "canceled", notes: nextNotes });
 
     if (user.role !== "operations_manager") {
       await notifyOperationsManagersAboutStatusChange(
@@ -891,6 +931,9 @@ export function createServiceOrdersService(deps = {}) {
       }
       if (isTechnician && ["canceled", "return_request"].includes(requestedStatus)) {
         return json({ message: "Technicians cannot apply this status" }, 403, request, env);
+      }
+      if (isTechnician && requestedStatus === "completed") {
+        return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
       }
       if (requestedStatus === "rescheduled" && !isTechnician) {
         return json({ message: "This reschedule flow is reserved for technicians" }, 403, request, env);
@@ -990,18 +1033,7 @@ export function createServiceOrdersService(deps = {}) {
     const requestedReturnPhase = String(body.returnPhase ?? body.return_phase ?? "").trim().toLowerCase();
     const requestedStatus = String(body.status || "").trim();
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.status, o.audit_log_json,
-        o.return_phase, o.return_started_at, o.return_deadline, o.return_source,
-        o.suspension_reason, o.suspension_note, o.suspended_at, o.exception_status,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -1101,21 +1133,13 @@ export function createServiceOrdersService(deps = {}) {
         },
       ]);
 
-      await env.DB.prepare(
-        `UPDATE service_orders
-         SET status = ?, return_phase = ?, return_started_at = ?, return_source = ?,
-             audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`
-      )
-        .bind(
-          nextStatus,
-          requestedReturnPhase,
-          nextReturnStartedAt,
-          nextReturnSource,
-          JSON.stringify(nextAuditLog),
-          orderId
-        )
-        .run();
+      await serviceOrderStore(env).updateById(orderId, {
+        status: nextStatus,
+        return_phase: requestedReturnPhase,
+        return_started_at: nextReturnStartedAt,
+        return_source: nextReturnSource,
+        audit_log_json: nextAuditLog,
+      });
 
       if (typeof writeAuditLog === "function") {
         await writeAuditLog(env, request, {
@@ -1139,9 +1163,13 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Customer service can only update return phase from this endpoint" }, 403, request, env);
     }
 
+    if (isTechnician && requestedStatus === "completed") {
+      return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
+    }
+
     const status = isTechnician && requestedStatus === "rescheduled" ? "suspended" : requestedStatus;
     const allowedStatuses = isTechnician
-      ? ["pending", "scheduled", "in_transit", "completed", "rescheduled", "suspended"]
+      ? ["pending", "scheduled", "in_transit", "rescheduled", "suspended"]
       : [
           "pending",
           "scheduled",
@@ -1197,14 +1225,15 @@ export function createServiceOrdersService(deps = {}) {
         : "none";
     const completedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, suspension_reason = ?, suspension_note = ?, suspended_at = ?, exception_status = ?,
-           completed_at = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(status, suspensionReason, suspensionNote, suspendedAt, exceptionStatus, completedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status,
+      suspension_reason: suspensionReason,
+      suspension_note: suspensionNote,
+      suspended_at: suspendedAt,
+      exception_status: exceptionStatus,
+      completed_at: completedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (typeof writeAuditLog === "function" && status !== String(order.status || "").trim()) {
       await writeAuditLog(env, request, {
@@ -1324,7 +1353,7 @@ export function createServiceOrdersService(deps = {}) {
     return String(source || "").trim() === INPUT_METHODS.DESKTOP_SYNC;
   }
 
-  function inferAcTypeFromDeviceName(value) {
+  function detectAcTypeFromDeviceName(value) {
     const text = String(value || "").trim().toLowerCase();
     if (text.includes("window") || text.includes("شباك")) {
       return "window";
@@ -1338,7 +1367,14 @@ export function createServiceOrdersService(deps = {}) {
     if (text.includes("concealed") || text.includes("مخفي")) {
       return "concealed";
     }
-    return "split";
+    if (text.includes("split") || text.includes("سبلت") || text.includes("سبليت")) {
+      return "split";
+    }
+    return "";
+  }
+
+  function inferAcTypeFromDeviceName(value) {
+    return detectAcTypeFromDeviceName(value) || "split";
   }
 
   function resolveAcDetailType(item = {}) {
@@ -1408,19 +1444,37 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
       const type = inferAcTypeFromDeviceName(name);
-      counts.set(type, (counts.get(type) || 0) + Math.max(1, Number(entry?.quantity) || 1));
+      const current = counts.get(type) || { quantity: 0, names: [] };
+      current.quantity += Math.max(1, Number(entry?.quantity) || 1);
+      if (name && !current.names.includes(name)) current.names.push(name);
+      counts.set(type, current);
     }
 
     const fallbackCount = Math.max(0, Number(item?.deviceCount || item?.acCount) || 0);
     if (!counts.size && fallbackCount > 0) {
-      counts.set("split", fallbackCount);
+      counts.set("split", { quantity: fallbackCount, names: [] });
     }
 
-    return Array.from(counts.entries()).map(([type, quantity], index) => ({
+    return Array.from(counts.entries()).map(([type, detail], index) => ({
       id: `device-${index}-${type}`,
       type,
-      quantity: Math.max(1, Number(quantity) || 1),
+      name: detail.names.join(" | "),
+      quantity: Math.max(1, Number(detail.quantity) || 1),
     }));
+  }
+
+  function resolvePrimaryAcType(item = {}, serviceItems = [], fallback = "split") {
+    const deviceText = serviceItems
+      .map((entry) => [entry?.name, entry?.description, entry?.type].filter(Boolean).join(" "))
+      .join(" ");
+    const rawText = [
+      item?.devRaw,
+      item?.devicesText,
+      item?.acType,
+      item?.ac_type,
+      item?.orderType,
+    ].filter(Boolean).join(" ");
+    return detectAcTypeFromDeviceName(`${deviceText} ${rawText}`) || fallback;
   }
 
   function upsertDesktopSyncNoteLine(notes = "", label = "", value = "") {
@@ -1509,11 +1563,7 @@ export function createServiceOrdersService(deps = {}) {
     if (!Number.isInteger(numericId) || numericId <= 0) {
       return null;
     }
-    const row = await env.DB.prepare(
-      "SELECT id, user_id, name FROM technicians WHERE id = ?"
-    )
-      .bind(numericId)
-      .first();
+    const row = await serviceOrderStore(env).getTechnicianById(numericId);
     if (!row) {
       return null;
     }
@@ -1646,11 +1696,17 @@ export function createServiceOrdersService(deps = {}) {
       ...(assignment.assignmentAuditEntry ? [assignment.assignmentAuditEntry] : []),
     ]);
 
-    await env.DB.prepare(
-      "UPDATE service_orders SET technician_id = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND technician_id IS NULL"
-    )
-      .bind(Number(assignment.technician.id), JSON.stringify(nextAuditLog), Number(order.id))
-      .run();
+    const assigned = await serviceOrderStore(env).updateById(
+      Number(order.id),
+      {
+        technician_id: Number(assignment.technician.id),
+        audit_log_json: nextAuditLog,
+      },
+      { onlyIfUnassigned: true }
+    );
+    if (!assigned) {
+      return { assigned: false, reason: "already_assigned" };
+    }
 
     if (typeof registerAutoAssignedOrderLoad === "function" && assignment.autoAssignmentContext) {
       registerAutoAssignedOrderLoad(assignment.autoAssignmentContext, {
@@ -1690,7 +1746,9 @@ export function createServiceOrdersService(deps = {}) {
     const scheduledDate = installationDate || pickupDate || "";
     const preferredDate = installationDate || pickupDate || "";
     const nextServiceItems = normalizeDesktopDevices(item);
-    const deviceCount = Math.max(0, Number(item?.deviceCount ?? item?.acCount ?? nextServiceItems.length ?? 0) || 0);
+    const nextAcType = resolvePrimaryAcType(item, nextServiceItems);
+    const inferredDeviceCount = nextServiceItems.reduce((sum, entry) => sum + (Number(entry?.quantity) || 1), 0);
+    const deviceCount = Math.max(0, Number(item?.deviceCount ?? item?.acCount ?? inferredDeviceCount) || inferredDeviceCount);
     const customerName = String(item?.customer || item?.customerName || "").trim() || "عميل غير محدد";
     const phone = String(item?.phone || "").trim();
     const address = String(item?.address || "").trim();
@@ -1735,69 +1793,55 @@ export function createServiceOrdersService(deps = {}) {
       ...(assignment.assignmentAuditEntry ? [assignment.assignmentAuditEntry] : []),
     ]);
 
-    const result = await env.DB.prepare(
-      `INSERT INTO service_orders (
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
-        landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority,
-        delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes,
-        customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, audit_log_json, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        created_by_user_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-    )
-      .bind(
-        customerName,
-        soId,
-        phone,
-        "",
-        phone,
-        district,
-        city,
-        address,
-        address,
-        "",
-        "",
-        "split",
-        "internal_request",
-        120,
-        "Installation",
-        deviceCount,
-        status,
-        "normal",
-        "scheduled",
-        preferredDate,
-        "",
-        scheduledDate,
-        "",
-        "",
-        options.batchSource || "desktop-zamil-sync",
-        notes,
-        "none",
-        "",
-        "",
-        status === "canceled" ? now : null,
-        status === "completed" ? now : null,
-        linkedTechnicianId,
-        0,
-        false,
-        0,
-        JSON.stringify(nextServiceItems),
-        JSON.stringify(auditLog),
-        providerId,
-        importSource,
-        externalOrderId,
-        externalWorkOrderId,
-        zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(user?.sub || 0) || null
-      )
-      .run();
-
-    const createdId = Number(result?.meta?.last_row_id || 0);
+    const { id: createdId } = await serviceOrderStore(env).create({
+      customer_name: customerName,
+      request_number: soId,
+      phone,
+      secondary_phone: "",
+      whatsapp_phone: phone,
+      district,
+      city,
+      address,
+      address_text: address,
+      landmark: "",
+      map_link: "",
+      ac_type: nextAcType,
+      service_category: "internal_request",
+      standard_duration_minutes: 120,
+      work_type: "Installation",
+      ac_count: deviceCount,
+      status,
+      priority: "normal",
+      delivery_type: "scheduled",
+      preferred_date: preferredDate,
+      preferred_time: "",
+      scheduled_date: scheduledDate,
+      scheduled_time: "",
+      coordination_note: "",
+      source: options.batchSource || "desktop-zamil-sync",
+      notes,
+      customer_action: "none",
+      reschedule_reason: "",
+      cancellation_reason: "",
+      canceled_at: status === "canceled" ? now : null,
+      completed_at: status === "completed" ? now : null,
+      technician_id: linkedTechnicianId,
+      copper_meters: 0,
+      base_included: false,
+      extras_total: 0,
+      service_items_json: nextServiceItems,
+      audit_log_json: auditLog,
+      provider_id: providerId,
+      import_source: importSource,
+      external_order_id: externalOrderId,
+      external_work_order_id: externalWorkOrderId,
+      zamil_status: zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+      created_by_user_id: Number(user?.sub || 0) || null,
+    });
     if (createdId && typeof notifyOperationsManagersAboutNewOrder === "function") {
       await notifyOperationsManagersAboutNewOrder(
         env,
@@ -1883,13 +1927,7 @@ export function createServiceOrdersService(deps = {}) {
       if (!desktopBatch || !orderId) {
         return null;
       }
-      const refreshed = await env.DB.prepare(
-        `SELECT id, request_number, city, district, notes, technician_id, audit_log_json
-         FROM service_orders
-         WHERE id = ?`
-      )
-        .bind(Number(orderId))
-        .first();
+      const refreshed = await serviceOrderStore(env).getById(Number(orderId));
       if (!refreshed) {
         return null;
       }
@@ -2347,7 +2385,10 @@ export function createServiceOrdersService(deps = {}) {
     const rawStatus = String(rawItem?.status || "").trim();
     const zamilStatus = String(rawItem?.zamilStatus || rawItem?.zamil_status || rawStatus || "").trim();
     const status = normalizeSiteOperationalStatus(rawStatus) || normalizeZamilStatusForSite(rawStatus) || "pending";
-    const deviceCount = Math.max(0, Number(rawItem?.deviceCount ?? rawItem?.acCount ?? 0) || 0);
+    const inferredDeviceCount = Array.isArray(rawItem?.devices)
+      ? rawItem.devices.reduce((sum, entry) => sum + Math.max(1, Number(entry?.quantity) || 1), 0)
+      : 0;
+    const deviceCount = Math.max(0, Number(rawItem?.deviceCount ?? rawItem?.acCount ?? inferredDeviceCount) || inferredDeviceCount);
     const installationDate = normalizeImportedDateValue(rawItem?.installationDate || rawItem?.installation_date || rawItem?.taskDate || "");
     const pickupDate = normalizeImportedDateValue(rawItem?.pickupDate || rawItem?.pickup_date || "");
     const orderDate = normalizeImportedDateValue(rawItem?.orderDate || rawItem?.order_date || rawItem?.date || "");
@@ -2449,19 +2490,11 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
 
-      const placeholders = chunk.map(() => "?").join(",");
-      const { results } = await env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text,
-          ac_count, status, preferred_date, scheduled_date, source, notes, service_items_json, audit_log_json,
-          provider_id, import_source, external_order_id, external_work_order_id, zamil_status,
-          return_phase, return_started_at, return_deadline, return_source, canceled_at, completed_at
-         FROM service_orders
-         WHERE provider_id = ? AND ${safeColumn} IN (${placeholders})
-         ORDER BY id DESC`
-      )
-        .bind(providerId, ...chunk)
-        .all();
+      const { results } = await serviceOrderStore(env).listByFieldValues({
+        field: safeColumn,
+        values: chunk,
+        providerId,
+      });
 
       rows.push(...(results || []));
     }
@@ -2477,19 +2510,10 @@ export function createServiceOrdersService(deps = {}) {
         continue;
       }
 
-      const placeholders = chunk.map(() => "?").join(",");
-      const { results } = await env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text,
-          ac_count, status, preferred_date, scheduled_date, source, notes, service_items_json, audit_log_json,
-          provider_id, import_source, external_order_id, external_work_order_id, zamil_status,
-          return_phase, return_started_at, return_deadline, return_source, canceled_at, completed_at
-         FROM service_orders
-         WHERE request_number IN (${placeholders})
-         ORDER BY id DESC`
-      )
-        .bind(...chunk)
-        .all();
+      const { results } = await serviceOrderStore(env).listByFieldValues({
+        field: "request_number",
+        values: chunk,
+      });
 
       rows.push(...(results || []));
     }
@@ -2548,6 +2572,7 @@ export function createServiceOrdersService(deps = {}) {
     const status = item.siteStatus || "pending";
     const returnFields = resolveReturnFieldsFromSyncItem(item, status);
     const serviceItems = normalizeDesktopDevices(item);
+    const nextAcType = resolvePrimaryAcType(item, serviceItems, String(existing.ac_type || "split"));
     const nextServiceItemsJson = serviceItems.length ? JSON.stringify(serviceItems) : String(existing.service_items_json || "[]");
     const now = new Date().toISOString();
     const completedAt = status === "completed" ? existing.completed_at || now : null;
@@ -2565,6 +2590,7 @@ export function createServiceOrdersService(deps = {}) {
       String(existing.district || "") !== item.district ||
       String(existing.address_text || "") !== item.address ||
       Number(existing.ac_count || 0) !== nextDeviceCount ||
+      String(existing.ac_type || "") !== nextAcType ||
       String(existing.status || "") !== status ||
       String(existing.scheduled_date || "") !== nextScheduledDate ||
       String(existing.preferred_date || "") !== nextPreferredDate ||
@@ -2602,67 +2628,35 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           city = ?,
-           district = ?,
-           address = ?,
-           address_text = ?,
-           ac_count = ?,
-           status = ?,
-           preferred_date = ?,
-           scheduled_date = ?,
-           source = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           notes = ?,
-           service_items_json = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           completed_at = ?,
-           canceled_at = ?,
-           audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        item.customerName,
-        item.phone,
-        item.phone,
-        item.city,
-        item.district,
-        item.address,
-        item.address,
-        nextDeviceCount,
-        status,
-        nextPreferredDate,
-        nextScheduledDate,
-        item.source,
-        item.providerId,
-        item.importSource,
-        item.externalOrderId,
-        item.externalWorkOrderId,
-        nextNotes,
-        nextServiceItemsJson,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || new Date().toISOString()),
-        returnFields.returnSource,
-        completedAt,
-        canceledAt,
-        JSON.stringify(auditLog),
-        Number(existing.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(existing.id), {
+      customer_name: item.customerName,
+      phone: item.phone,
+      whatsapp_phone: item.phone,
+      city: item.city,
+      district: item.district,
+      address: item.address,
+      address_text: item.address,
+      ac_count: nextDeviceCount,
+      ac_type: nextAcType,
+      status,
+      preferred_date: nextPreferredDate,
+      scheduled_date: nextScheduledDate,
+      source: item.source,
+      provider_id: item.providerId,
+      import_source: item.importSource,
+      external_order_id: item.externalOrderId,
+      external_work_order_id: item.externalWorkOrderId,
+      notes: nextNotes,
+      service_items_json: nextServiceItemsJson,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || new Date().toISOString()),
+      return_source: returnFields.returnSource,
+      completed_at: completedAt,
+      canceled_at: canceledAt,
+      audit_log_json: auditLog,
+    });
 
     return true;
   }
@@ -2674,43 +2668,10 @@ export function createServiceOrdersService(deps = {}) {
     }
     const key = String(matchBy || "soId").trim().toLowerCase();
     if (key === "woid" || key === "wo_id") {
-      return env.DB.prepare(
-        `SELECT
-          id, customer_name, request_number, phone, city, address, address_text, status,
-          scheduled_date, preferred_date, ac_count, service_items_json, notes,
-          provider_id, import_source, external_order_id, external_work_order_id,
-          zamil_status, return_phase, return_started_at, return_deadline, return_source,
-          canceled_at, completed_at, audit_log_json
-         FROM service_orders
-         WHERE external_work_order_id = ?
-            OR request_number = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-            OR notes LIKE ?
-         ORDER BY id DESC
-         LIMIT 1`
-      )
-        .bind(normalized, normalized, normalized, `%${normalized}%`)
-        .first();
+      return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "woId" });
     }
 
-    return env.DB.prepare(
-      `SELECT
-        id, customer_name, request_number, phone, city, address, address_text, status,
-        scheduled_date, preferred_date, ac_count, service_items_json, notes,
-        provider_id, import_source, external_order_id, external_work_order_id,
-        zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        canceled_at, completed_at, audit_log_json
-       FROM service_orders
-       WHERE request_number = ?
-          OR external_order_id = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-          OR REPLACE(REPLACE(TRIM(external_order_id), ' ', ''), '.0', '') = ?
-          OR notes LIKE ?
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(normalized, normalized, normalized, normalized, `%${normalized}%`)
-      .first();
+    return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "soId" });
   }
 
   async function findServiceOrderByAndroidWorkOrderId(env, woId) {
@@ -2719,22 +2680,7 @@ export function createServiceOrdersService(deps = {}) {
       return null;
     }
 
-    return env.DB.prepare(
-      `SELECT
-        id, customer_name, request_number, phone, whatsapp_phone, district, city, address, address_text, map_link,
-        ac_type, work_type, ac_count, status, preferred_date, scheduled_date, notes, completed_at, canceled_at,
-        service_items_json, audit_log_json, technician_id, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source
-       FROM service_orders
-       WHERE external_work_order_id = ?
-          OR request_number = ?
-          OR REPLACE(REPLACE(TRIM(external_work_order_id), ' ', ''), '.0', '') = ?
-          OR REPLACE(REPLACE(TRIM(request_number), ' ', ''), '.0', '') = ?
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(normalized, normalized, normalizeExternalSoId(normalized), normalizeExternalSoId(normalized))
-      .first();
+    return serviceOrderStore(env).findByReference({ reference: normalized, matchBy: "woId" });
   }
 
   function normalizeMobileStatus(item) {
@@ -2803,6 +2749,7 @@ export function createServiceOrdersService(deps = {}) {
     const nextAddress = String(sourceItem?.address || "").trim();
     const nextAcCount = Number(sourceItem?.deviceCount || sourceItem?.acCount || 0) || null;
     const nextServiceItems = normalizeDesktopDevices(sourceItem);
+    const nextAcType = resolvePrimaryAcType(sourceItem, nextServiceItems, String(order.ac_type || "split"));
     const nextScheduledDate = installationDate || String(order.scheduled_date || "").trim();
     const nextProviderId = providerFields.providerId || String(order.provider_id || "").trim();
     const nextImportSource = providerFields.importSource || String(order.import_source || "").trim();
@@ -2833,6 +2780,7 @@ export function createServiceOrdersService(deps = {}) {
       String(order.address_text || "") !== (nextAddress || order.address_text || "") ||
       String(order.scheduled_date || "") !== nextScheduledDate ||
       Number(order.ac_count || 1) !== nextAcCountValue ||
+      String(order.ac_type || "") !== nextAcType ||
       String(order.provider_id || "") !== nextProviderId ||
       String(order.import_source || "") !== nextImportSource ||
       String(order.external_order_id || "") !== nextExternalOrderId ||
@@ -2881,67 +2829,35 @@ export function createServiceOrdersService(deps = {}) {
     const completedAt = status === "completed" ? statusChangedAt : null;
     const canceledAt = status === "canceled" ? statusChangedAt : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?,
-           customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           city = ?,
-           district = ?,
-           notes = ?,
-           address = ?,
-           address_text = ?,
-           scheduled_date = ?,
-           preferred_date = ?,
-           ac_count = ?,
-           service_items_json = ?,
-           source = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           completed_at = ?,
-           canceled_at = ?,
-           audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        status,
-        nextCustomerName || order.customer_name || "عميل غير محدد",
-        nextPhone || order.phone || "",
-        nextPhone || order.phone || "",
-        nextCity || order.city || "",
-        nextDistrict || order.district || "",
-        nextNotes,
-        nextAddress || order.address || order.address_text || "",
-        nextAddress || order.address_text || order.address || "",
-        nextScheduledDate,
-        nextScheduledDate || order.preferred_date || "",
-        nextAcCountValue,
-        nextServiceItemsJson,
-        nextSource,
-        nextProviderId,
-        nextImportSource,
-        nextExternalOrderId,
-        nextExternalWorkOrderId,
-        nextZamilStatus,
-        nextReturnPhase,
-        nextReturnStartedAt,
-        returnDeadlineValue(nextReturnDeadline, nextReturnStartedAt || statusChangedAt),
-        nextReturnSource,
-        completedAt,
-        canceledAt,
-        JSON.stringify(nextAuditLog),
-        Number(order.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(order.id), {
+      status,
+      customer_name: nextCustomerName || order.customer_name || "عميل غير محدد",
+      phone: nextPhone || order.phone || "",
+      whatsapp_phone: nextPhone || order.phone || "",
+      city: nextCity || order.city || "",
+      district: nextDistrict || order.district || "",
+      notes: nextNotes,
+      address: nextAddress || order.address || order.address_text || "",
+      address_text: nextAddress || order.address_text || order.address || "",
+      scheduled_date: nextScheduledDate,
+      preferred_date: nextScheduledDate || order.preferred_date || "",
+      ac_count: nextAcCountValue,
+      ac_type: nextAcType,
+      service_items_json: nextServiceItemsJson,
+      source: nextSource,
+      provider_id: nextProviderId,
+      import_source: nextImportSource,
+      external_order_id: nextExternalOrderId,
+      external_work_order_id: nextExternalWorkOrderId,
+      zamil_status: nextZamilStatus,
+      return_phase: nextReturnPhase,
+      return_started_at: nextReturnStartedAt,
+      return_deadline: returnDeadlineValue(nextReturnDeadline, nextReturnStartedAt || statusChangedAt),
+      return_source: nextReturnSource,
+      completed_at: completedAt,
+      canceled_at: canceledAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (status !== String(order.status || "").trim()) {
       await notifyOperationsManagersAboutStatusChange(
@@ -2978,69 +2894,57 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    const result = await env.DB.prepare(
-      `INSERT INTO service_orders (
-        customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
-        landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority,
-        delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes,
-        customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters,
-        base_included, extras_total, service_items_json, audit_log_json, provider_id, import_source, external_order_id,
-        external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source,
-        created_by_user_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
-    )
-      .bind(
-        item.customerName,
-        item.woId,
-        item.phone,
-        "",
-        item.phone,
-        item.district,
-        item.city,
-        item.mapLink || item.address,
-        item.address,
-        "",
-        item.mapLink,
-        item.acType,
-        "internal_request",
-        120,
-        item.workType,
-        item.acCount,
-        item.status,
-        "normal",
-        item.deliveryType,
-        item.taskDate,
-        "",
-        item.taskDate,
-        "",
-        "",
-        "work-orders-android",
-        buildAndroidOrderNotes(item),
-        "none",
-        "",
-        "",
-        item.status === "canceled" ? now : null,
-        item.status === "completed" ? now : null,
-        technicianId,
-        0,
-        false,
-        0,
-        JSON.stringify(item.serviceItems),
-        JSON.stringify(auditLog),
-        item.providerId || "zamil",
-        item.importSource || "work-orders-android",
-        item.soId,
-        item.woId,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(user?.sub || 0) || null
-      )
-      .run();
+    const { id } = await serviceOrderStore(env).create({
+      customer_name: item.customerName,
+      request_number: item.woId,
+      phone: item.phone,
+      secondary_phone: "",
+      whatsapp_phone: item.phone,
+      district: item.district,
+      city: item.city,
+      address: item.mapLink || item.address,
+      address_text: item.address,
+      landmark: "",
+      map_link: item.mapLink,
+      ac_type: item.acType,
+      service_category: "internal_request",
+      standard_duration_minutes: 120,
+      work_type: item.workType,
+      ac_count: item.acCount,
+      status: item.status,
+      priority: "normal",
+      delivery_type: item.deliveryType,
+      preferred_date: item.taskDate,
+      preferred_time: "",
+      scheduled_date: item.taskDate,
+      scheduled_time: "",
+      coordination_note: "",
+      source: "work-orders-android",
+      notes: buildAndroidOrderNotes(item),
+      customer_action: "none",
+      reschedule_reason: "",
+      cancellation_reason: "",
+      canceled_at: item.status === "canceled" ? now : null,
+      completed_at: item.status === "completed" ? now : null,
+      technician_id: technicianId,
+      copper_meters: 0,
+      base_included: false,
+      extras_total: 0,
+      service_items_json: item.serviceItems,
+      audit_log_json: auditLog,
+      provider_id: item.providerId || "zamil",
+      import_source: item.importSource || "work-orders-android",
+      external_order_id: item.soId,
+      external_work_order_id: item.woId,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+      created_by_user_id: Number(user?.sub || 0) || null,
+    });
 
-    return Number(result?.meta?.last_row_id || 0);
+    return Number(id || 0);
   }
 
   async function updateServiceOrderFromAndroid(env, existing, item, user) {
@@ -3113,74 +3017,38 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET customer_name = ?,
-           phone = ?,
-           whatsapp_phone = ?,
-           district = ?,
-           city = ?,
-           address = ?,
-           address_text = ?,
-           map_link = ?,
-           ac_type = ?,
-           work_type = ?,
-           ac_count = ?,
-           status = ?,
-           preferred_date = ?,
-           scheduled_date = ?,
-           source = 'work-orders-android',
-           notes = ?,
-           canceled_at = ?,
-           completed_at = ?,
-           technician_id = ?,
-           service_items_json = ?,
-           audit_log_json = ?,
-           provider_id = ?,
-           import_source = ?,
-           external_order_id = ?,
-           external_work_order_id = ?,
-           zamil_status = ?,
-           return_phase = ?,
-           return_started_at = ?,
-           return_deadline = ?,
-           return_source = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        next.customerName,
-        next.phone,
-        next.phone,
-        next.district,
-        next.city,
-        next.mapLink || next.address,
-        next.address,
-        next.mapLink,
-        next.acType,
-        next.workType,
-        next.acCount,
-        next.status,
-        next.taskDate,
-        next.taskDate,
-        next.notes,
-        next.status === "canceled" ? now : null,
-        next.status === "completed" ? now : null,
-        next.technicianId,
-        JSON.stringify(next.serviceItems),
-        JSON.stringify(auditLog),
-        next.providerId,
-        next.importSource,
-        next.externalOrderId,
-        next.externalWorkOrderId,
-        returnFields.zamilStatus,
-        returnFields.returnPhase,
-        returnFields.returnStartedAt,
-        returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
-        returnFields.returnSource,
-        Number(existing.id)
-      )
-      .run();
+    await serviceOrderStore(env).updateById(Number(existing.id), {
+      customer_name: next.customerName,
+      phone: next.phone,
+      whatsapp_phone: next.phone,
+      district: next.district,
+      city: next.city,
+      address: next.mapLink || next.address,
+      address_text: next.address,
+      map_link: next.mapLink,
+      ac_type: next.acType,
+      work_type: next.workType,
+      ac_count: next.acCount,
+      status: next.status,
+      preferred_date: next.taskDate,
+      scheduled_date: next.taskDate,
+      source: "work-orders-android",
+      notes: next.notes,
+      canceled_at: next.status === "canceled" ? now : null,
+      completed_at: next.status === "completed" ? now : null,
+      technician_id: next.technicianId,
+      service_items_json: next.serviceItems,
+      audit_log_json: auditLog,
+      provider_id: next.providerId,
+      import_source: next.importSource,
+      external_order_id: next.externalOrderId,
+      external_work_order_id: next.externalWorkOrderId,
+      zamil_status: returnFields.zamilStatus,
+      return_phase: returnFields.returnPhase,
+      return_started_at: returnFields.returnStartedAt,
+      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_source: returnFields.returnSource,
+    });
 
     return true;
   }
@@ -3212,7 +3080,7 @@ export function createServiceOrdersService(deps = {}) {
       district: firstNonEmptyString(rawItem?.district),
       address,
       mapLink,
-      acType: firstNonEmptyString(rawItem?.acType, workType, serviceItems[0]?.type, "غير محدد"),
+      acType: resolvePrimaryAcType(rawItem, serviceItems, "split"),
       workType,
       acCount,
       status: requestedStatus,
@@ -3251,13 +3119,15 @@ export function createServiceOrdersService(deps = {}) {
     const items = [];
     rawItems.forEach((entry, index) => {
       if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-        const description = firstNonEmptyString(entry.description, entry.type, entry.name, entry.model, entry.label);
+        const description = firstNonEmptyString(entry.name, entry.description, entry.model, entry.label, entry.type);
         if (!description) {
           return;
         }
         items.push({
           id: firstNonEmptyString(entry.id, `android-${index + 1}`),
-          type: description,
+          type: detectAcTypeFromDeviceName(
+            [entry.name, entry.description, entry.model, entry.label, entry.type].filter(Boolean).join(" ")
+          ) || "split",
           description,
           price: Number(entry.price || 0) || 0,
           unit: firstNonEmptyString(entry.unit, "unit"),
@@ -3271,7 +3141,7 @@ export function createServiceOrdersService(deps = {}) {
       if (description) {
         items.push({
           id: `android-${index + 1}`,
-          type: description,
+          type: detectAcTypeFromDeviceName(description) || "split",
           description,
           price: 0,
           unit: "unit",
@@ -3285,7 +3155,7 @@ export function createServiceOrdersService(deps = {}) {
       const fallbackDescription = firstNonEmptyString(rawItem?.devRaw, rawItem?.orderType, "AC service");
       items.push({
         id: "android-1",
-        type: fallbackDescription,
+        type: detectAcTypeFromDeviceName(fallbackDescription) || "split",
         description: fallbackDescription,
         price: 0,
         unit: "unit",
@@ -3324,17 +3194,7 @@ export function createServiceOrdersService(deps = {}) {
     if (!text) {
       return null;
     }
-    const row = await env.DB.prepare(
-      `SELECT id
-       FROM technicians
-       WHERE excel_technician_code = ?
-          OR name = ?
-          OR lower(name) = lower(?)
-       ORDER BY id DESC
-       LIMIT 1`
-    )
-      .bind(text, text, text)
-      .first();
+    const row = await serviceOrderStore(env).findTechnician({ code: text, name: text });
     return row?.id ? Number(row.id) : null;
   }
 
@@ -3422,14 +3282,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid compact order status" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.request_number, o.status, o.city, o.completed_at, o.audit_log_json
-       FROM service_orders o
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3453,13 +3306,11 @@ export function createServiceOrdersService(deps = {}) {
     ]);
     const nextCompletedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, completed_at = ?, audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(status, nextCompletedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status,
+      completed_at: nextCompletedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (requestedStatus === "rescheduled") {
       await notifyUsersByRoles(
@@ -3496,18 +3347,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.status, o.audit_log_json, o.zamil_closure_status,
-        o.work_started_at, o.delay_note, o.external_work_order_id,
-        o.external_order_id, o.request_number, o.notes,
-        t.user_id AS technician_user_id, t.name AS technician_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3515,6 +3355,10 @@ export function createServiceOrdersService(deps = {}) {
 
     if (Number(order.technician_user_id) !== Number(user.sub)) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
     }
 
     if (["completed", "canceled", "suspended"].includes(String(order.status || ""))) {
@@ -3551,22 +3395,21 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = ?, work_started_at = ?, delay_note = ?, zamil_closure_status = 'requested',
-           zamil_close_requested_at = ?, zamil_otp_code = '', zamil_otp_submitted_at = NULL, zamil_closed_at = NULL,
-           approval_status = 'pending', proof_status = 'pending_review', audit_log_json = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(
-        ["pending", "scheduled"].includes(String(order.status || "")) ? "in_transit" : String(order.status || "in_transit"),
-        workStartedAt,
-        delayNote,
-        requestedAt,
-        JSON.stringify(nextAuditLog),
-        orderId
-      )
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: ["pending", "scheduled"].includes(String(order.status || ""))
+        ? "in_transit"
+        : String(order.status || "in_transit"),
+      work_started_at: workStartedAt,
+      delay_note: delayNote,
+      zamil_closure_status: "requested",
+      zamil_close_requested_at: requestedAt,
+      zamil_otp_code: "",
+      zamil_otp_submitted_at: null,
+      zamil_closed_at: null,
+      approval_status: "pending",
+      proof_status: "pending_review",
+      audit_log_json: nextAuditLog,
+    });
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
@@ -3583,17 +3426,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.audit_log_json, o.zamil_closure_status, o.external_work_order_id,
-        o.external_order_id, o.request_number, o.notes,
-        t.user_id AS technician_user_id, t.name AS technician_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3601,6 +3434,10 @@ export function createServiceOrdersService(deps = {}) {
 
     if (Number(order.technician_user_id) !== Number(user.sub)) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
     }
 
     if (!["requested", "otp_submitted"].includes(String(order.zamil_closure_status || "idle"))) {
@@ -3642,19 +3479,65 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = 'completed', approval_status = 'approved', proof_status = 'approved', approved_at = ?,
-           exception_status = 'none', zamil_closure_status = 'closed', zamil_otp_code = '',
-           zamil_otp_submitted_at = ?, zamil_closed_at = ?, completed_at = ?, audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(submittedAt, submittedAt, submittedAt, submittedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "completed",
+      approval_status: "approved",
+      proof_status: "approved",
+      approved_at: submittedAt,
+      exception_status: "none",
+      zamil_closure_status: "closed",
+      zamil_otp_code: "",
+      zamil_otp_submitted_at: submittedAt,
+      zamil_closed_at: submittedAt,
+      completed_at: submittedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
+  }
+
+  async function completeInternalServiceOrder(request, id, env) {
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) {
+      return json({ message: "Technician access required" }, 403, request, env);
+    }
+
+    const orderId = Number(String(id || "").replace(/^ORD-/i, ""));
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return json({ message: "Invalid order id" }, 400, request, env);
+    }
+
+    const database = getDatabase(env);
+    const technician = await database.operations?.getTechnicianRowForUser?.(user.sub);
+    if (!technician?.id || String(technician.status || "available") !== "available") {
+      return json({ message: "An active technician profile is required" }, 403, request, env);
+    }
+    if (typeof database.operations?.completeInternalOrder !== "function") {
+      return json({ message: "Direct internal completion is unavailable" }, 503, request, env);
+    }
+
+    const result = await database.operations.completeInternalOrder({
+      orderId,
+      actorUserId: Number(user.sub),
+      actorTechnicianId: Number(technician.id),
+      requestId: String(request.headers.get("x-request-id") || "").slice(0, 100),
+    });
+
+    if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
+    if (result?.outcome === "wrong_policy") {
+      return json({ message: "Provider orders must be closed with OTP" }, 409, request, env);
+    }
+    if (result?.outcome === "not_assigned") {
+      return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+    if (result?.outcome === "inactive") {
+      return json({ message: "This order cannot be completed" }, 409, request, env);
+    }
+    if (result?.outcome !== "completed" || !result.order) {
+      return json({ message: "Unable to complete the internal order" }, 409, request, env);
+    }
+    return json({ order: result.order }, 200, request, env);
   }
 
   async function approveServiceOrderClosure(request, id, env) {
@@ -3668,18 +3551,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await env.DB.prepare(
-      `SELECT
-        o.id, o.customer_name, o.audit_log_json, o.zamil_closure_status, o.technician_id,
-        t.user_id AS technician_user_id, t.name AS technician_name,
-        u.name AS technician_user_name
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       LEFT JOIN users u ON u.id = t.user_id
-       WHERE o.id = ?`
-    )
-      .bind(orderId)
-      .first();
+    const order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3701,15 +3573,17 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await env.DB.prepare(
-      `UPDATE service_orders
-       SET status = 'completed', approval_status = 'approved', proof_status = 'approved', approved_at = ?, approved_by = ?,
-           exception_status = 'none', zamil_closure_status = 'closed', zamil_closed_at = ?, audit_log_json = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`
-    )
-      .bind(approvedAt, adminName, approvedAt, JSON.stringify(nextAuditLog), orderId)
-      .run();
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "completed",
+      approval_status: "approved",
+      proof_status: "approved",
+      approved_at: approvedAt,
+      approved_by: adminName,
+      exception_status: "none",
+      zamil_closure_status: "closed",
+      zamil_closed_at: approvedAt,
+      audit_log_json: nextAuditLog,
+    });
 
     if (order.technician_user_id) {
       await createNotification(
@@ -3766,11 +3640,12 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Photo URL or file data is required" }, 400, request, env);
     }
 
-    await env.DB.prepare(
-      "INSERT INTO service_order_photos (order_id, image_name, image_url, uploaded_by_user_id) VALUES (?, ?, ?, ?)"
-    )
-      .bind(orderId, name, url, Number(user.sub))
-      .run();
+    await serviceOrderStore(env).createPhoto({
+      orderId,
+      imageName: name,
+      imageUrl: url,
+      uploadedByUserId: Number(user.sub),
+    });
 
     const order = await readServiceOrderById(env, orderId);
     return json({ order }, 201, request, env);
@@ -3849,11 +3724,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (completionNote) {
-      await env.DB.prepare(
-        "UPDATE service_orders SET completion_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-      )
-        .bind(completionNote, Number(orderRow.id))
-        .run();
+      await serviceOrderStore(env).updateById(Number(orderRow.id), { completion_note: completionNote });
     }
 
     const order = await readServiceOrderById(env, Number(orderRow.id));
@@ -3914,72 +3785,21 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function insertServiceOrderPhoto(env, photo) {
-    await env.DB.prepare(
-      "INSERT INTO service_order_photos (order_id, image_name, image_url, uploaded_by_user_id) VALUES (?, ?, ?, ?)"
-    )
-      .bind(photo.orderId, photo.imageName, photo.imageUrl, photo.uploadedByUserId)
-      .run();
+    await serviceOrderStore(env).createPhoto(photo);
   }
 
   async function readServiceOrderPhotoById(env, photoId) {
-    const db = getDatabase(env);
-    if (db.provider !== "d1" && typeof db.operations.getServiceOrderPhotoRow === "function") {
-      return db.operations.getServiceOrderPhotoRow(photoId);
-    }
-
-    return env.DB.prepare(
-      `SELECT
-        p.id, p.order_id, p.image_name, p.image_url, p.created_at,
-        t.user_id AS technician_user_id
-       FROM service_order_photos p
-       LEFT JOIN service_orders o ON o.id = p.order_id
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE p.id = ?
-       LIMIT 1`
-    )
-      .bind(photoId)
-      .first();
+    return serviceOrderStore(env).getPhoto(photoId);
   }
 
   async function resolveServiceOrderForTechnicianPhotoUpload(env, reference) {
     const numericId = Number(reference);
     const internalId = Number.isSafeInteger(numericId) && numericId > 0 ? numericId : null;
-    return env.DB.prepare(
-      `SELECT
-        o.id,
-        o.request_number,
-        o.external_order_id,
-        o.external_work_order_id,
-        t.user_id AS technician_user_id
-       FROM service_orders o
-       LEFT JOIN technicians t ON t.id = o.technician_id
-       WHERE o.id = ?
-          OR o.request_number = ?
-          OR o.external_order_id = ?
-          OR o.external_work_order_id = ?
-          OR o.notes LIKE ?
-       ORDER BY
-        CASE
-          WHEN o.external_work_order_id = ? THEN 1
-          WHEN o.external_order_id = ? THEN 2
-          WHEN o.request_number = ? THEN 3
-          WHEN o.id = ? THEN 4
-          ELSE 5
-        END
-       LIMIT 1`
-    )
-      .bind(
-        internalId,
-        reference,
-        reference,
-        reference,
-        `%${reference}%`,
-        reference,
-        reference,
-        reference,
-        internalId
-      )
-      .first();
+    if (internalId) {
+      const byId = await serviceOrderStore(env).getById(internalId);
+      if (byId) return byId;
+    }
+    return serviceOrderStore(env).findByReference({ reference, matchBy: "woId" });
   }
 
   async function readServiceOrderPhotosByOrderIds(env, orderIds = []) {
@@ -3997,31 +3817,9 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const db = getDatabase(env);
-    if (db.provider !== "d1") {
-      for (let index = 0; index < normalizedOrderIds.length; index += 50) {
-        const chunk = normalizedOrderIds.slice(index, index + 50);
-        const { results } = await db.operations.listServiceOrderPhotoRows(chunk);
-        for (const photo of results || []) {
-          const orderId = Number(photo.order_id);
-          if (!photosByOrderId.has(orderId)) {
-            photosByOrderId.set(orderId, []);
-          }
-          photosByOrderId.get(orderId).push(photo);
-        }
-      }
-      return photosByOrderId;
-    }
-
     for (let index = 0; index < normalizedOrderIds.length; index += 50) {
       const chunk = normalizedOrderIds.slice(index, index + 50);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const statement = env.DB.prepare(
-        `SELECT id, order_id, image_name, image_url, created_at
-         FROM service_order_photos
-         WHERE order_id IN (${placeholders})
-         ORDER BY id DESC`
-      ).bind(...chunk);
-      const { results } = await statement.all();
+      const { results } = await db.operations.listServiceOrderPhotoRows(chunk);
 
       for (const photo of results || []) {
         const orderId = Number(photo.order_id);
@@ -4044,7 +3842,6 @@ export function createServiceOrdersService(deps = {}) {
       deliveryDate: extractImportReferenceValue(row, "Delivery date"),
       pickupDate: extractImportReferenceValue(row, "Pickup date"),
       installationDate: extractImportReferenceValue(row, "Installation date"),
-      taskDateBasis: extractImportReferenceValue(row, "Task date basis"),
       excelStatus,
       withinSLA: extractImportReferenceValue(row, "Completed within SLA"),
       exceedSLA: extractImportReferenceValue(row, "Completed Exceed SLA"),
@@ -4089,6 +3886,7 @@ export function createServiceOrdersService(deps = {}) {
       whatsappPhone: row.whatsapp_phone || row.phone,
       district: row.district || "",
       city: row.city || "",
+      cityCode: String(row.city_code || "").trim(),
       ...resolveOrderRegionFields(row.city || ""),
       ...resolveInternalAreaCluster({ city: row.city, district: row.district }, areaClusters),
       addressText: row.address_text || "",
@@ -4096,6 +3894,10 @@ export function createServiceOrdersService(deps = {}) {
       mapLink: row.map_link || row.address,
       address: row.address,
       acType: row.ac_type,
+      warehouseReceivedAt: row.warehouse_received_at
+        ? String(row.warehouse_received_at).trim()
+        : null,
+      warehouseReceivedByUserId: row.warehouse_received_by_user_id ? String(row.warehouse_received_by_user_id) : "",
       serviceCategory: row.service_category || "split_installation",
       standardDurationMinutes: Math.max(1, Number(row.standard_duration_minutes) || 120),
       workStartedAt: row.work_started_at,
@@ -4110,14 +3912,6 @@ export function createServiceOrdersService(deps = {}) {
       returnStartedAt: String(row.return_started_at || "").trim(),
       returnDeadline: String(row.return_deadline || "").trim(),
       returnSource: String(row.return_source || "").trim(),
-      exportCount: Math.max(0, Number(row.export_count || 0)),
-      lastExportedAt: String(row.last_exported_at || "").trim(),
-      lastExportedByUserId: row.last_exported_by_user_id ? String(row.last_exported_by_user_id) : "",
-      lastExportedByName: String(row.last_exported_by_name || "").trim(),
-      lastExportedByRole: String(row.last_exported_by_role || "").trim(),
-      lastExportFormat: String(row.last_export_format || "").trim(),
-      lastExportTabKey: String(row.last_export_tab_key || "").trim(),
-      lastExportTabPosition: Math.max(0, Number(row.last_export_tab_position || 0)),
       externalStatus: importMeta.excelStatus,
       priority: row.priority || "normal",
       deliveryType: normalizeDeliveryType(row.delivery_type),
@@ -4127,12 +3921,14 @@ export function createServiceOrdersService(deps = {}) {
       deliveryDate: importMeta.deliveryDate,
       pickupDate: importMeta.pickupDate,
       installationDate: importMeta.installationDate,
-      taskDateBasis: importMeta.taskDateBasis,
       scheduledDate: row.scheduled_date,
       scheduledTime: row.scheduled_time || "",
       coordinationNote: row.coordination_note || "",
       source: row.source || INPUT_METHODS.MANUAL,
       sourceChannel: row.source || INPUT_METHODS.MANUAL,
+      orderSourceCode: String(row.order_source_code || "").trim(),
+      intakeChannelCode: String(row.intake_channel_code || "").trim(),
+      importMethodCode: String(row.import_method_code || "").trim(),
       notes: row.notes,
       customerAction: row.customer_action || "none",
       rescheduleReason: row.reschedule_reason || "",
@@ -4145,6 +3941,7 @@ export function createServiceOrdersService(deps = {}) {
       approvedBy: row.approved_by || "",
       clientSignature: row.client_signature || "",
       zamilClosureStatus: row.zamil_closure_status || "idle",
+      closurePolicy: row.closure_policy || "provider_otp",
       zamilCloseRequestedAt: row.zamil_close_requested_at,
       zamilOtpCode: row.zamil_otp_code || "",
       zamilOtpSubmittedAt: row.zamil_otp_submitted_at,
@@ -4266,10 +4063,30 @@ export function createServiceOrdersService(deps = {}) {
     };
   }
 
+  function readOrdersCursor(url) {
+    const rawCursor = String(url.searchParams.get("cursor") || "").trim();
+    if (!rawCursor) {
+      return null;
+    }
+
+    try {
+      const decoded = JSON.parse(atob(rawCursor));
+      const id = Number(decoded?.id || 0);
+      const value = String(decoded?.value || "").trim();
+      const sortBy = String(decoded?.sortBy || "").trim();
+      const direction = String(decoded?.direction || "").trim().toLowerCase();
+      if (!Number.isInteger(id) || id <= 0 || !value || !sortBy || !["asc", "desc"].includes(direction)) {
+        return null;
+      }
+
+      return { id, value, sortBy, direction };
+    } catch {
+      return null;
+    }
+  }
+
   function readOrdersFilters(url) {
     const get = (key) => String(url.searchParams.get(key) || "").trim();
-    const requestedWorkQueue = get("workQueue").toLowerCase();
-    const requestedOperationalDate = get("operationalDate").slice(0, 10);
     return {
       status: get("status"),
       city: get("city"),
@@ -4278,8 +4095,6 @@ export function createServiceOrdersService(deps = {}) {
       dateTo: get("dateTo") || get("to"),
       search: get("search") || get("q"),
       source: get("source"),
-      workQueue: ["follow-up", "returns"].includes(requestedWorkQueue) ? requestedWorkQueue : "",
-      operationalDate: /^\d{4}-\d{2}-\d{2}$/.test(requestedOperationalDate) ? requestedOperationalDate : "",
     };
   }
 
@@ -4300,16 +4115,27 @@ export function createServiceOrdersService(deps = {}) {
       }
     }
 
-    if (filters.city) {
-      const cityFilter = resolveServiceOrderCityFilter(filters.city);
-      if (cityFilter.cities.length > 1) {
-        clauses.push(`o.city IN (${cityFilter.cities.map(() => "?").join(", ")})`);
-        bindings.push(...cityFilter.cities);
+    const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
+      ? filters.cityValues
+      : filters.city ? resolveServiceOrderCityFilter(filters.city).cities : [];
+    if (cityValues.length) {
+      if (cityValues.length > 1) {
+        clauses.push(`o.city IN (${cityValues.map(() => "?").join(", ")})`);
+        bindings.push(...cityValues);
       } else {
         clauses.push("LOWER(o.city) = LOWER(?)");
-        bindings.push(cityFilter.cities[0] || filters.city);
+        bindings.push(cityValues[0]);
       }
     }
+
+    const acTypes = Array.isArray(filters.acTypes) ? filters.acTypes.map(String).filter(Boolean).slice(0, 12) : [];
+    if (acTypes.length) {
+      clauses.push(`LOWER(o.ac_type) IN (${acTypes.map(() => "LOWER(?)").join(", ")})`);
+      bindings.push(...acTypes);
+    }
+
+    if (filters.warehouseReceipt === "received") clauses.push("o.warehouse_received_at IS NOT NULL");
+    if (filters.warehouseReceipt === "not_received") clauses.push("o.warehouse_received_at IS NULL");
 
     if (filters.source) {
       clauses.push("LOWER(o.source) = LOWER(?)");
@@ -4334,7 +4160,13 @@ export function createServiceOrdersService(deps = {}) {
       bindings.push(searchValue, searchValue, searchValue, searchValue, searchValue, searchValue, searchValue);
     }
 
-    if (filters.technicianId) {
+    const technicianIds = Array.isArray(filters.technicianIds)
+      ? filters.technicianIds.map(Number).filter((id) => Number.isInteger(id) && id > 0).slice(0, 100)
+      : [];
+    if (technicianIds.length) {
+      clauses.push(`o.technician_id IN (${technicianIds.map(() => "?").join(", ")})`);
+      bindings.push(...technicianIds);
+    } else if (filters.technicianId) {
       if (filters.technicianId === "unassigned") {
         clauses.push("o.technician_id IS NULL");
       } else {
@@ -4347,15 +4179,13 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     if (filters.slaRisk) {
-      clauses.push(
-        "(o.status IN ('delayed', 'suspended') OR LOWER(COALESCE(o.notes, '')) LIKE '%completed exceed sla:%yes%')"
-      );
+      clauses.push("(o.status IN ('delayed', 'suspended') OR LOWER(COALESCE(o.notes, '')) LIKE '%completed exceed sla:%yes%')");
     }
 
     if (user.role === "technician") {
-      const technician = await env.DB.prepare("SELECT id FROM technicians WHERE user_id = ? LIMIT 1")
-        .bind(Number(user.sub || user.id || 0))
-        .first();
+      const technician = await getDatabase(env).operations.getTechnicianRowForUser(
+        Number(user.sub || user.id || 0)
+      );
       if (!technician) {
         clauses.push("1 = 0");
       } else {
@@ -4401,7 +4231,9 @@ export function createServiceOrdersService(deps = {}) {
     return Array.from(new Set(values.map((item) => String(item || "").trim()).filter(Boolean)));
   }
 
-  function buildOrdersSort(sort) {
+  function readOrdersSort(url) {
+    const sortBy = String(url.searchParams.get("sortBy") || "scheduledDate").trim();
+    const direction = String(url.searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
     const taskDateExpression = buildTaskDateSqlExpression();
     const sortColumns = {
       id: "o.id",
@@ -4412,11 +4244,12 @@ export function createServiceOrdersService(deps = {}) {
       city: "o.city",
       customerName: "o.customer_name",
     };
-    const column = sortColumns[sort.by];
-    const tieBreakDirection = sort.direction === "asc" ? "ASC" : "DESC";
+    const column = sortColumns[sortBy] || sortColumns.scheduledDate;
+    const tieBreakDirection = direction === "asc" ? "ASC" : "DESC";
     return {
-      ...sort,
+      by: sortColumns[sortBy] ? sortBy : "scheduledDate",
       column,
+      direction,
       sql: `ORDER BY ${column} ${tieBreakDirection}, o.id ${tieBreakDirection}`,
     };
   }
@@ -4449,11 +4282,26 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function createOrdersCursor(row, sort) {
-    const taskDate = sort.by === "scheduledDate" && row.operations_cursor_value
-      ? String(row.operations_cursor_value)
-      : getOrderTaskDate(row);
-    const tuple = getOrderCursorTuple({ ...row, taskDate }, sort);
-    return tuple ? encodeOperationsCursor(tuple) : null;
+    const value =
+      sort.by === "id"
+        ? String(row.id || "")
+        : sort.by === "createdAt"
+          ? String(row.created_at || "")
+          : sort.by === "updatedAt"
+            ? String(row.updated_at || "")
+            : sort.by === "status"
+              ? String(row.status || "")
+              : sort.by === "city"
+                ? String(row.city || "")
+                : sort.by === "customerName"
+                  ? String(row.customer_name || "")
+                  : getOrderTaskDate(row);
+
+    if (!value || !row.id) {
+      return null;
+    }
+
+    return btoa(JSON.stringify({ sortBy: sort.by, direction: sort.direction, value, id: Number(row.id) }));
   }
 
   function getOrderTaskDate(row) {
@@ -4497,7 +4345,7 @@ export function createServiceOrdersService(deps = {}) {
 
   function isTechnicianTeamManager(technician = {}) {
     return (
-      String(technician.team_role || "manager") === "manager" &&
+      String(technician.team_role || "") === "manager" &&
       !technician.manager_technician_id
     );
   }
@@ -4607,6 +4455,8 @@ export function createServiceOrdersService(deps = {}) {
   return {
     listServiceOrders,
     getTechnicianOrders,
+    getTechnicianOrderById,
+    updateTechnicianWarehouseReceipt,
     cancelServiceOrder,
     updateServiceOrderStatus,
     updateServiceOrderStatusBatch,
@@ -4615,6 +4465,7 @@ export function createServiceOrdersService(deps = {}) {
     quickUpdateCompactOrderStatus,
     requestServiceOrderClosure,
     submitServiceOrderClosureOtp,
+    completeInternalServiceOrder,
     approveServiceOrderClosure,
     updateServiceOrderExtras,
     uploadServiceOrderPhoto,

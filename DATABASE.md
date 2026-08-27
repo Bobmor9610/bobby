@@ -1,6 +1,6 @@
 # Database Design and Operations
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-18
 
 ## Authority and Environments
 
@@ -17,7 +17,7 @@ The repository should remain linked to Staging during Staging work. Always verif
 
 ### Identity and access
 
-- `users`: application identities, password hashes, state, and session version.
+- `users`: numeric application identities, state, roles, and the `auth_user_id` link to Supabase Auth. `must_change_password` is the persistent one-time browser rotation gate and `password_changed_at` records successful completion. After rolling migration or managed account creation succeeds, the legacy password hash is replaced by a non-secret managed marker and is no longer accepted by browser or native-mobile login. Application `status` remains the immediate authorization gate even when Supabase access tokens have not yet expired.
 - `user_workspace_roles`: many-to-many workspace roles.
 - `audit_logs`: security and operational audit trail.
 
@@ -29,17 +29,65 @@ The repository should remain linked to Staging during Staging work. Always verif
 ### Service-order operations
 
 - `service_orders`: primary operational aggregate.
+- `service_orders.closure_policy`: explicit server-owned policy constrained to `provider_otp` or
+  `internal_direct`. Legacy provider/ambiguous rows are conservatively backfilled to OTP; clear manual customer-service
+  rows use direct closure. Archives preserve the policy during restoration.
+- `service_orders.warehouse_received_at` and `warehouse_received_by_user_id`: optional manager-confirmed physical
+  receipt state for an active ordinary service order. It is independent from order status and records the confirming
+  application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
-- `service_order_export_events`: append-only technician export audit events with actor, format, selected tab, and view position at export time.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
 - `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
-The operations task-list read is a bounded raw-row contract: its default page size is 40 and its maximum is 100. Ordinary browsing does not request an exact PostgREST count and returns `total = null`; callers that genuinely render an exact total must opt in with `includeTotal=true`. Continuation uses the primary sort value plus immutable `id` in the same direction. Effective task-date pagination is an operations-only opt-in that merges three mutually exclusive, fixed `pageSize + 1` reads (`scheduled_date`, then `preferred_date`, then `created_at`); generic service-order consumers remain on the single-column read path.
+### Customer complaints
 
-Server filters are composed rather than overwritten: date, search, SLA-risk, region/city, technician/unassigned, authorization, and cursor predicates all remain conjunctive. Region keys expand to the configured city aliases before persistence. Search is bounded to 2–80 characters and only checks order references, phones, and customer names using exact/prefix-compatible predicates. Safe punctuation is preserved inside quoted PostgREST values, while raw wildcard controls (`*`, `%`, `_`) are rejected with HTTP 400 so D1, PostgREST, and the compatibility fallback share one meaning. Leading-wildcard customer substring search is disabled until a representative Staging query plan proves it safe. Do not add an index for this path without measured `EXPLAIN` evidence.
+- `complaint_cases`: independent complaint identity, customer snapshot, optional linked service order, operational
+  category/channel/urgency/follow-up fields, assignment pointers, strict status/stage pair, and optimistic `version`.
+- `complaint_events`: append-only complaint creation and workflow-transition history.
 
-The operations aggregate and list database-query acceptance budget is p95 at or below 250 ms for each query shape, with neither allowed to regress more than 10% from its own comparable baseline. The local evaluator enforces those numbers but does not measure Postgres. Representative isolated-Staging query plans and advisor evidence are still required before claiming the database performance is verified; see `docs/operations-performance-evidence.md`.
+Legacy `service_orders` whose source is `complaint` are copied without deletion and linked through
+`legacy_service_order_id`; new complaint intake never creates a service order. The active sequence is
+`open/customer_service -> assigned_to_manager/technician_manager`, followed by the existing field-handling sequence
+`assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed` as applicable.
+Manager assignment is not represented by a stage-only frontend update: it persists the exact top-level manager
+technician foreign key with optimistic concurrency and appends its event, audit row, and notification atomically.
+
+### Project planning
+
+- `projects`: project identity, lifecycle, installation window, transport/delivery methodology, and the non-negative `source_revision` advanced by each committed school-registry source.
+- `project_areas`: project-scoped operational areas with planned dates, allocated installation-team count, and an optional parallel-work group.
+- `project_area_targets`: planned unit and school-allocation counts per area and equipment type. `site_allocation_count` is a planning allocation for that equipment type, not a unique-school count and not a substitute for registered `project_sites` rows.
+- `project_sites`: the normalized school/location register. A composite foreign key guarantees that each site belongs to an area in the same project. `last_seen_import_id`, `source_presence_status`, `source_fingerprint`, and `source_revision` record source provenance separately from the operational `status` (`active|inactive`).
+
+The school-registry import lifecycle adds four tables:
+
+- `project_site_imports`: project-scoped preview/commit history, whole-file SHA-256, captured/committed revision, counters, optional variance reason, actors, and preview/expiry/commit timestamps. A preview expires after 24 hours. The partial unique index on `(project_id, content_sha256)` applies only to `preview` and `committed` rows; creation first marks elapsed previews `expired`, rejects another active preview of the same bytes, and rejects content with an existing committed row for that project.
+- `project_site_import_rows`: immutable normalized valid rows owned by an import. `(import_id, row_number)` is the primary key, school code is unique within the import, the area foreign key is restrictive, and each row stores a SHA-256 `row_fingerprint`.
+- `project_site_import_issues`: safe row-level error/warning history owned by an import. It stores the row, severity/code/field, diagnostic message, and `safe_value`; raw workbook rows and contact fields are not part of issue-list responses.
+- `project_site_equipment_targets`: normalized `window` and `split` quantities for one registered site and source import. `(project_site_id, equipment_type_code)` is unique, the project/site composite foreign key prevents cross-project ownership, and the source import is restrictive.
+
+The row fingerprint is SHA-256 over the normalized school code, school name, area code, window/split quantities, address, coordinates, contact name/phone, and notes. The whole-file hash controls duplicate preview/commit content; the row fingerprint controls database-authoritative classification. School codes are matched case-insensitively after trimming: a missing code is `added`, a present row with a different fingerprint or prior `missing_from_latest` presence is `updated`, an equal fingerprint already marked `present` is `unchanged`, and an existing project site absent from the import is `missing`.
+
+Each preview reconciles imported window/split sums against `project_area_targets.unit_count` for every area represented by either side. The result records imported/planned totals, deltas, and `match|mismatch`; any mismatch requires a trimmed variance reason of at least 10 characters at commit. A supplied non-blank reason shorter than 10 characters is rejected even when totals match. This reconciliation does not reinterpret `site_allocation_count` as unique schools.
+
+Preview creation snapshots the current `projects.source_revision`. Commit locks the project row and requires the client's expected revision to equal both the current project revision and the preview revision; otherwise it raises a serialization conflict. A successful commit increments the revision exactly once, assigns it to the project, import, and affected site source metadata, then writes a project-school-import audit event in the same transaction.
+
+Committed imports never delete `project_sites`. They first mark prior rows `missing_from_latest`, then upsert imported rows as `present`; an existing site's operational `status` is deliberately absent from the conflict-update list, so source refreshes do not reactivate or deactivate it. Per-site source quantities are upserted only for schools in the import. The registry remains independent from `service_orders`, and no import mutates an order or execution state.
+
+Project planning and school execution remain independent from `service_orders`; no existing order is migrated or linked.
+
+The versioned planning lifecycle adds three tables:
+
+- `project_planning_profiles`: one mutable, optimistic-versioned profile per project containing the working calendar, non-working dates, mobilization, risk buffer, available-team capacity, required dates, and committed productivity. Database checks constrain the official baseline to window `[7,8]` and split `[4,5]`; values other than the conservative 7 window / 4 split defaults require a recorded reason. The 8 window / 5 split opportunity is calculated from the immutable proposal and is not an automatic profile update.
+- `project_plan_versions`: immutable proposal snapshots keyed by project/version. Each row owns the exact school source revision/import, profile version, assumptions JSON, official expected completion, separate opportunity completion, required deadline, risk/reason codes, total team-days, approval actor/reason, and lifecycle status. A partial unique index permits only one `approved` row per project; approving a replacement changes the previous row to `superseded` in the same transaction.
+- `project_area_plan_items`: immutable per-area load, wave, proposed dates, slack, and risk belonging to a plan version. Approval may record manager-reviewed team/date values on the candidate item, but never assigns individual schools to teams.
+
+The planning engine is outside Postgres and deterministic; Postgres owns snapshots and concurrency. Profile writes compare `version`. Proposal creation locks the project/profile and rejects a school source or profile changed since calculation. Approval locks the candidate and project, rejects a stale `source_revision`, and the `trg_project_plan_current_profile` trigger locks the current profile row, rejects a stale `profile_version`, and prevents an older candidate from replacing a newer approved/superseded version. It then supersedes the old approved version, applies bounded documented overrides, and writes the audit entry atomically. Source, plan, and execution tables remain separate, so these rows contain no delivery/installation/inspection/closure percentage.
+
+The school execution lifecycle adds `project_execution_teams`, `project_execution_team_members`, `project_site_executions`, append-only `project_execution_events`, and `project_execution_evidence`. Composite foreign keys prevent cross-project team/site/event links. `project_site_executions.assigned_user_id` is the individual field assignee selected by the active project-team lead; it is separate from `team_id`, which remains the project crew ownership boundary. The service-role-only `assign_project_site_technician` RPC locks the execution, verifies its version and `assigned` stage, verifies the actor's top-level technician-manager hierarchy and lead membership, restricts the target to that operational team, activates its project-team membership, and writes the assignment event and audit atomically. Optimistic versions and row locks protect team updates, bulk assignment, individual distribution, and the strict `unassigned -> assigned -> delivered -> installed -> inspected -> closed` transition order. Evidence metadata points to private R2 objects and records content type, size, SHA-256, kind, and `internal|client` visibility; database rows never make the bucket public.
+
+`project_customer_access` is the only customer-to-project authorization link. It accepts only active or revoked state and records whether client-visible evidence may be read. `set_project_customer_access` validates that the target application user is active and owns the customer workspace role, upserts the link, and appends an audit row in one service-role-only call. All new tables have RLS enabled and no direct `anon` or `authenticated` grants; the Worker service role reads them and returns reduced DTOs.
 
 ### Import and provider integration
 
@@ -59,20 +107,63 @@ The operations aggregate and list database-query acceptance budget is p95 at or 
 
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
-- `record_service_order_export(...)`: atomically appends an export event and updates the denormalized export summary on `service_orders`.
-- `execute_compat(text)`: restricted compatibility bridge for legacy SQL-shaped code; callable only by the backend role.
+- `list_assignment_candidate_orders(...)`: bounded effective-task-date read for unassigned, assigned, or all actionable orders; executable only by the backend role.
+- `apply_manual_order_assignment(...)`: optimistic manual/regional assignment transaction that requires the expected current technician and atomically writes the order audit entry, global audit row, notifications, and assignment push outbox.
+- `apply_auto_unassignment_batch(...)`: guarded transactional removal of automatic assignments; it requires both the expected technician and exact latest automatic-assignment audit entry.
+- `restore_archived_service_order(...)`: locks one archive row and atomically restores its complete stored payload under the original order ID, clears terminal active-workflow timestamps, and deletes the archive only after insertion succeeds.
+- `replace_service_orders_for_date(...)`: service-role-only transactional cleanup for one operational date; it locks stale orders and removes dependent photos, notifications, and archive remnants with them.
+- `complete_internal_service_order(...)`: locks one active internal order, proves the exact active technician/user
+  assignment, completes it without a provider call, and writes order/global audit entries in the same transaction.
+- `create_complaint_case(...)`: creates one independent complaint, its initial event, and its global audit row in one
+  service-role-only transaction.
+- `transition_complaint_case(...)`: locks one complaint, checks the observed version and the exact next workflow
+  state, then updates it and appends the event and audit row atomically.
+- `assign_complaint_case_manager(...)`: locks one open complaint, checks the observed version, proves the target is
+  an active top-level regional technician manager, sets the manager-owned queue state, clears any stale field
+  technician pointer, and appends the event, global audit row, and manager notification in the same transaction.
+- `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
+- `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
+- `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
+- `create_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` creation of the application user, workspace roles, and technician profile in one transaction.
+- `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally.
+- `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
+- `create_project_site_import_preview(jsonb, jsonb, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that expires elapsed previews, verifies project/area ownership and hash uniqueness, persists the preview with immutable normalized rows/issues, derives authoritative classifications and area reconciliation from the complete project registry, and returns summary-only JSON.
+- `commit_project_site_import(bigint, uuid, bigint, text, integer, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that locks the project/import, enforces preview expiry, blocking-error, duplicate-hash, revision, area-ownership, and variance-reason guards, advances the source revision, marks presence without deleting schools, upserts normalized site data and equipment targets, and appends the audit record.
+- `create_project_plan_proposal(bigint, integer, integer, uuid, jsonb, jsonb, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` proposal transaction that locks and verifies the exact source/profile revisions, assigns the next project version, persists its immutable summary/area snapshot, and appends the proposal audit record.
+- `approve_project_plan(bigint, bigint, integer, jsonb, text, bigint, jsonb)`: service-role-only, `SECURITY INVOKER` approval transaction that rejects a non-proposed, stale-source, or stale-profile candidate, applies justified area overrides, supersedes an existing approval, approves the candidate, and appends the approval audit record.
+- `append_order_message(...)`: service-role-only, `SECURITY INVOKER` append of one internal order message and its service-order audit entry in the same transaction.
+- `get_technician_manager_team_summary(bigint)`: stable, `SECURITY INVOKER` aggregate for one verified top-level
+  technician manager. It returns only that manager and directly linked active members with bounded ordinary-order,
+  follow-up, and open project-school counts. `PUBLIC`, `anon`, and `authenticated` execution are revoked; only the
+  Worker's backend `service_role` may execute it after route authorization.
+- `set_service_order_warehouse_receipt(bigint, bigint, boolean)`: service-role-only, `SECURITY INVOKER` atomic receipt update. It locks the order, proves that the actor is a top-level manager and that the current assignee is that manager or a direct active member, rejects terminal work, and appends the receipt event without a read-modify-write race.
+- `complete_user_password_change(bigint, uuid)` and `require_user_password_change(bigint, uuid)`: service-role-only, `SECURITY INVOKER` transitions for the persistent password-rotation state. Both bind the numeric application identity to the exact Supabase Auth UUID and increment `session_version`.
+- `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
 - `set_updated_at()`: shared timestamp trigger helper with a fixed search path.
 
 Privileged functions must revoke default `PUBLIC` execution and grant only the intended backend role. Do not introduce `SECURITY DEFINER` as a shortcut around authorization.
 
-`service_orders.export_count` and the `last_export_*` fields are read-optimized summaries. `service_order_export_events` remains the audit source of truth. View positions are deliberately historical snapshots and must never replace SO/WO as an order identifier.
+Archive rows include the provider identifiers and return-workflow fields present on active orders. Legacy references are backfilled from structured `SO ID`/`WO ID` note lines where available; bounded lookup and restore preserve the original operational identity.
 
-Release order matters for compatibility: apply and verify the database migration first, then deploy the API Worker, and finally the frontend. The previous application version safely ignores the additive columns, while the new Worker requires them in its order projection.
+Order intake uses backend-owned reference catalogs: `operational_regions`, `operational_cities`, `order_sources`,
+`order_intake_channels`, and `order_import_methods`. `service_orders` stores the stable catalog codes separately as
+`city_code`, `order_source_code`, `intake_channel_code`, and `import_method_code`; the legacy `city`, `source`, and
+`import_source` fields remain temporarily for display and old-client compatibility. Catalog tables are RLS-enabled,
+backend-only, and changes are recorded in append-only `reference_catalog_audit_events`. Archive triggers preserve
+the four codes across archive and restore. Catalog rows are disabled instead of deleted once referenced.
+
+Managed account, technician, legacy identity-read, and Excel import lifecycle routes are not consumers of `execute_compat`. The `identity` adapter reads application users, workspace roles, and technician linkage for login/session/admin flows. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 
 ## Access Model
 
 - Public-schema tables have RLS enabled.
+- The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. After revoking inherited/default table access, the backend `service_role` receives `SELECT, INSERT, UPDATE` on `project_site_imports` and `project_site_equipment_targets`, but only `SELECT, INSERT` on immutable `project_site_import_rows` and `project_site_import_issues`. It receives sequence `USAGE` only for the two identity-backed tables. No school-import table grants `DELETE`; isolated Staging E2E cleanup uses an exact linked-database transaction after proving the live project prefix rather than broadening the Worker Data API role.
+- Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
+- The three planning tables have RLS enabled and no direct `anon` or `authenticated` privileges. Planning table access and both planning RPCs are backend-only; the Worker authorizes `admin` and `operations_manager` before using its Supabase secret role.
 - Direct browser table access is not part of the current application flow.
+- Complaint tables have RLS enabled with no `anon` or `authenticated` privileges. The Worker backend role has only
+  the table/sequence privileges needed for bounded reads and the three atomic RPCs; it receives no complaint delete
+  privilege, and all three RPCs revoke default `PUBLIC` execution.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
 - Storage buckets have their own policies and are separate from table RLS.
@@ -127,3 +218,6 @@ npx supabase db advisors --linked --type performance --level warn
 ```
 
 The repository contains production database credentials in local ignored files. Never print these files. Rotate any credential that has appeared in logs or chat.
+## Central service-device catalog
+
+`service_device_types` is the shared source of truth for order-intake device choices. `service_device_catalog_state` supplies optimistic revision control, while changes are recorded in `reference_catalog_audit_events`. Browser roles have no direct table or function privileges; the Worker uses the backend service credential and the guarded `replace_service_device_catalog` RPC.

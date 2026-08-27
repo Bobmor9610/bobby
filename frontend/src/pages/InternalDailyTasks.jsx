@@ -25,7 +25,7 @@ const copy = {
     date: 'تاريخ المهام', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', empty: 'لا توجد مهام مطابقة.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ التصدير...',
     exportFailed: 'تعذر تصدير التقرير.', exportSuccess: 'تم تصدير التقرير بنجاح.', filters: 'مرشحات المهام', loadFailed: 'تعذر تحميل قائمة المهام.',
     loading: 'جارٍ تحميل المهام...', next: 'التالي', open: 'فتح الطلب', pagination: 'التنقل بين صفحات المهام', previous: 'السابق', retry: 'إعادة محاولة القائمة',
-    scheduledDate: 'الموعد المجدول', search: 'البحث', searchPlaceholder: 'SO أو رقم الجوال أو اسم العميل', slaRisk: 'خطر تجاوز SLA', week: 'بداية الأسبوع',
+    scheduledDate: 'الموعد المجدول', search: 'البحث', searchButton: 'ابحث', searchPlaceholder: 'SO أو رقم الجوال أو اسم العميل', slaRisk: 'خطر تجاوز SLA', week: 'بداية الأسبوع',
     sort: 'الفرز', status: 'الحالة', technician: 'الفني', unassigned: 'غير معيّن', updatedAt: 'آخر تحديث',
     weeklyHint: 'فلترة كاملة للطلبات ضمن نطاق من وإلى، مع تحميل محدود ومقسّم من الخادم.', weeklyTitle: 'طلبات حسب نطاق التاريخ',
     tabs: { daily: 'اليوم', weekly: 'الأسبوع' }, dashboard: 'لوحة التحكم',
@@ -36,7 +36,7 @@ const copy = {
     date: 'Task date', dateFrom: 'From date', dateTo: 'To date', empty: 'No matching tasks.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Exporting...',
     exportFailed: 'Unable to export report.', exportSuccess: 'Report exported successfully.', filters: 'Task filters', loadFailed: 'Unable to load the task list.',
     loading: 'Loading tasks...', next: 'Next', open: 'Open order', pagination: 'Task page navigation', previous: 'Previous', retry: 'Retry list',
-    scheduledDate: 'Scheduled date', search: 'Search', searchPlaceholder: 'SO, phone, or customer name', slaRisk: 'SLA risk', week: 'Week start',
+    scheduledDate: 'Scheduled date', search: 'Search', searchButton: 'Search', searchPlaceholder: 'SO, phone, or customer name', slaRisk: 'SLA risk', week: 'Week start',
     sort: 'Sort', status: 'Status', technician: 'Technician', unassigned: 'Unassigned', updatedAt: 'Last update',
     weeklyHint: 'Filter all matching orders by a from/to range with bounded server-side pages.', weeklyTitle: 'Orders by date range',
     tabs: { daily: 'Daily', weekly: 'Weekly' }, dashboard: 'Dashboard',
@@ -96,6 +96,16 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
     setSearchParams(buildTaskFilterReplacement({ canonicalSearch, mode, name, operationalDate, value }), { replace: true });
   }, [canonicalSearch, mode, operationalDate, setSearchParams]);
 
+  const submitFilters = useCallback((nextValue) => {
+    setSearchParams(buildTaskFilterReplacement({
+      canonicalSearch,
+      mode,
+      name: 'search',
+      operationalDate,
+      value: nextValue.search,
+    }), { replace: true });
+  }, [canonicalSearch, mode, operationalDate, setSearchParams]);
+
   const navigateOrder = useCallback((order) => {
     navigate(getOperationsOrderRoute(user?.role, order.id), { state: { order } });
   }, [navigate, user?.role]);
@@ -148,7 +158,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         <NavLink className={({ isActive }) => isActive ? 'active' : ''} to={`${workspaceBasePath}/weekly`}>{t.tabs.weekly}</NavLink>
       </nav>
       <section className="panel operations-task-filter-panel">
-        <OperationsTaskFilters areas={references.areas} labels={t} lang={lang} onChange={replaceFilter} technicians={references.technicians} value={filterState} />
+        <OperationsTaskFilters areas={references.areas} labels={t} lang={lang} onChange={replaceFilter} onSubmit={submitFilters} technicians={references.technicians} value={filterState} />
       </section>
       <OperationsTaskList
         compact={compact}
@@ -171,6 +181,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedOrder(null)}
+        onMutationOrigin={taskQuery.suppressUpdateOrigin}
         onOrderUpdated={(after, before) => {
           taskQuery.applyMutation(before, after);
           setSelectedOrder(after);

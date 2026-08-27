@@ -1,0 +1,805 @@
+/* Philosophical product identity: clarity, responsibility, and a durable trace. */
+.philosophy-home {
+  --philosophy-ink: #10211c;
+  --philosophy-night: #0b1f1a;
+  --philosophy-night-soft: #123128;
+  --philosophy-paper: #f5f1e8;
+  --philosophy-paper-strong: #fcfaf5;
+  --philosophy-copper: #b7864d;
+  --philosophy-copper-light: #ddb77d;
+  --philosophy-green: #477a67;
+  --philosophy-line: rgba(16, 33, 28, 0.14);
+  color: var(--philosophy-ink);
+  background: var(--philosophy-paper-strong);
+  display: grid;
+  gap: clamp(64px, 7vw, 88px);
+  margin-inline: auto;
+  padding: 12px clamp(12px, 2vw, 24px) 42px;
+  width: min(1320px, 100%);
+}
+
+.philosophy-home :is(h1, h2, h3, p, blockquote, figure) {
+  margin: 0;
+}
+
+.philosophy-hero {
+  background:
+    radial-gradient(circle at 77% 24%, rgba(183, 134, 77, 0.16), transparent 27rem),
+    linear-gradient(135deg, var(--philosophy-night), #102a23 58%, #18382e);
+  border: 1px solid rgba(221, 183, 125, 0.22);
+  border-radius: 8px 8px 42px 8px;
+  box-shadow: 0 34px 80px rgba(7, 25, 20, 0.24);
+  color: #fff;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(380px, 0.9fr);
+  min-height: clamp(650px, 78vh, 780px);
+  overflow: hidden;
+  position: relative;
+}
+
+[dir="rtl"] .philosophy-hero {
+  border-radius: 8px 8px 8px 42px;
+}
+
+.philosophy-hero-lines {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(105deg, #000, transparent 76%);
+  mask-image: linear-gradient(105deg, #000, transparent 76%);
+  pointer-events: none;
+  position: absolute;
+}
+
+[dir="rtl"] .philosophy-hero-lines {
+  -webkit-mask-image: linear-gradient(-105deg, #000, transparent 76%);
+  mask-image: linear-gradient(-105deg, #000, transparent 76%);
+}
+
+.philosophy-hero-copy {
+  align-content: center;
+  display: grid;
+  gap: 18px;
+  max-width: 760px;
+  padding: clamp(48px, 5.5vw, 78px);
+  position: relative;
+  z-index: 2;
+}
+
+.philosophy-admin-bar {
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  color: rgba(255, 255, 255, 0.58);
+  display: flex;
+  font-size: 0.78rem;
+  gap: 18px;
+  justify-content: space-between;
+  padding-bottom: 14px;
+}
+
+.philosophy-admin-bar a {
+  color: var(--philosophy-copper-light);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.philosophy-system-label,
+.philosophy-section-label,
+.philosophy-section-heading > span,
+.philosophy-gallery > header span {
+  color: var(--philosophy-copper-light);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.philosophy-system-label {
+  width: fit-content;
+}
+
+.philosophy-hero h1 {
+  color: #fff;
+  font-size: clamp(3.2rem, 5.3vw, 5.55rem);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 0.98;
+  max-width: 12ch;
+}
+
+[dir="rtl"] .philosophy-hero h1 {
+  letter-spacing: -0.035em;
+  max-width: 13ch;
+}
+
+.philosophy-hero-subtitle {
+  color: rgba(255, 255, 255, 0.74);
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  line-height: 1.9;
+  max-width: 62ch;
+}
+
+.philosophy-hero-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.philosophy-primary-action,
+.philosophy-text-action {
+  align-items: center;
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 52px;
+  text-decoration: none;
+}
+
+.philosophy-primary-action {
+  background: var(--philosophy-copper);
+  border: 1px solid var(--philosophy-copper);
+  border-radius: 4px 4px 16px 4px;
+  color: #10211c;
+  gap: 10px;
+  padding: 0 24px;
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+[dir="rtl"] .philosophy-primary-action {
+  border-radius: 4px 4px 4px 16px;
+}
+
+.philosophy-primary-action:hover {
+  background: var(--philosophy-copper-light);
+  transform: translateY(-2px);
+}
+
+.philosophy-text-action {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.38);
+  color: rgba(255, 255, 255, 0.88);
+  min-height: 44px;
+}
+
+.philosophy-primary-action:focus-visible,
+.philosophy-text-action:focus-visible,
+.philosophy-footer a:focus-visible,
+.philosophy-admin-bar a:focus-visible {
+  outline: 3px solid rgba(221, 183, 125, 0.58);
+  outline-offset: 4px;
+}
+
+.philosophy-hero-note {
+  border-inline-start: 2px solid var(--philosophy-copper);
+  color: rgba(255, 255, 255, 0.57);
+  font-size: 0.86rem;
+  line-height: 1.8;
+  max-width: 58ch;
+  padding-inline-start: 16px;
+}
+
+.philosophy-axioms {
+  color: rgba(255, 255, 255, 0.48);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  gap: 8px 18px;
+}
+
+.philosophy-axioms span + span::before {
+  color: var(--philosophy-copper);
+  content: "·";
+  margin-inline-end: 18px;
+}
+
+.philosophy-orbit {
+  align-self: center;
+  aspect-ratio: 1;
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  position: relative;
+  width: min(74%, 430px);
+  z-index: 1;
+}
+
+.philosophy-orbit::before,
+.philosophy-orbit::after {
+  background: var(--philosophy-copper);
+  content: "";
+  position: absolute;
+}
+
+.philosophy-orbit::before {
+  height: 1px;
+  inset-inline: -12%;
+  top: 50%;
+}
+
+.philosophy-orbit::after {
+  inset-block: -12%;
+  left: 50%;
+  width: 1px;
+}
+
+.philosophy-orbit-ring {
+  border: 1px solid rgba(221, 183, 125, 0.42);
+  border-radius: 50%;
+  position: absolute;
+}
+
+.philosophy-orbit-ring-outer {
+  inset: 0;
+}
+
+.philosophy-orbit-ring-inner {
+  inset: 22%;
+}
+
+.philosophy-orbit > strong {
+  color: #f4e5cc;
+  font-size: clamp(2rem, 4vw, 3.8rem);
+  font-weight: 500;
+  z-index: 2;
+}
+
+.philosophy-orbit-label {
+  background: var(--philosophy-night-soft);
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.72rem;
+  padding: 7px 10px;
+  position: absolute;
+  z-index: 2;
+}
+
+.philosophy-orbit-label.position-1 {
+  inset-inline-start: -5%;
+  top: 49%;
+}
+
+.philosophy-orbit-label.position-2 {
+  inset-inline-end: 8%;
+  top: 7%;
+}
+
+.philosophy-orbit-label.position-3 {
+  bottom: 8%;
+  inset-inline-end: 2%;
+}
+
+.philosophy-hero-index,
+.philosophy-section-index {
+  color: rgba(221, 183, 125, 0.48);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+}
+
+.philosophy-hero-index {
+  bottom: 28px;
+  inset-inline-end: 32px;
+  position: absolute;
+}
+
+.philosophy-manifesto {
+  align-items: start;
+  display: grid;
+  gap: clamp(24px, 5vw, 72px);
+  grid-template-columns: 72px minmax(0, 1.35fr) minmax(300px, 0.65fr);
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-manifesto h2 {
+  color: var(--philosophy-ink);
+  font-size: clamp(2.1rem, 4.5vw, 4.6rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.25;
+  max-width: 19ch;
+}
+
+[dir="rtl"] .philosophy-manifesto h2 {
+  letter-spacing: -0.025em;
+}
+
+.philosophy-manifesto .philosophy-section-label {
+  color: var(--philosophy-green);
+  display: block;
+  margin-bottom: 18px;
+}
+
+.philosophy-values-rail {
+  border-top: 1px solid var(--philosophy-line);
+  display: grid;
+}
+
+.philosophy-values-rail article {
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 7px;
+  padding: 22px 4px;
+}
+
+.philosophy-values-rail strong {
+  color: var(--philosophy-copper);
+  font-size: 1.08rem;
+}
+
+.philosophy-values-rail span {
+  color: #65716d;
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+
+.philosophy-method {
+  background: var(--philosophy-paper);
+  border-block: 1px solid rgba(183, 134, 77, 0.22);
+  display: grid;
+  gap: 58px;
+  padding: clamp(52px, 8vw, 92px) clamp(28px, 6vw, 80px);
+}
+
+.philosophy-section-heading {
+  display: grid;
+  gap: 40px;
+  grid-template-columns: minmax(110px, 0.28fr) minmax(0, 1fr);
+}
+
+.philosophy-section-heading > span,
+.philosophy-gallery > header span {
+  color: var(--philosophy-copper);
+}
+
+.philosophy-section-heading h2,
+.philosophy-system h2,
+.philosophy-principles h2,
+.philosophy-gallery h2,
+.philosophy-reflections h2,
+.philosophy-closing h2 {
+  color: var(--philosophy-ink);
+  font-size: clamp(2rem, 4vw, 4rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+[dir="rtl"] :is(
+  .philosophy-section-heading h2,
+  .philosophy-system h2,
+  .philosophy-principles h2,
+  .philosophy-gallery h2,
+  .philosophy-reflections h2,
+  .philosophy-closing h2
+) {
+  letter-spacing: -0.025em;
+}
+
+.philosophy-section-heading p,
+.philosophy-system header p,
+.philosophy-principles-copy p {
+  color: #66736e;
+  line-height: 1.9;
+  margin-top: 16px;
+  max-width: 62ch;
+}
+
+.philosophy-method-list {
+  border-top: 1px solid var(--philosophy-line);
+}
+
+.philosophy-method-list article {
+  align-items: center;
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 64px minmax(180px, 0.55fr) minmax(0, 1fr) 28px;
+  min-height: 142px;
+  padding: 24px 0;
+}
+
+.philosophy-method-list article > span,
+.philosophy-system li > span,
+.philosophy-principles-list span,
+.philosophy-reflections blockquote > span {
+  color: var(--philosophy-copper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+}
+
+.philosophy-method-list h3 {
+  font-size: clamp(1.2rem, 2vw, 1.65rem);
+}
+
+.philosophy-method-list p {
+  color: #66736e;
+  line-height: 1.85;
+  max-width: 60ch;
+}
+
+.philosophy-method-list svg {
+  color: var(--philosophy-green);
+  height: 22px;
+  width: 22px;
+}
+
+.philosophy-system {
+  display: grid;
+  gap: clamp(42px, 7vw, 80px);
+  grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.3fr);
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-system > header {
+  align-content: start;
+  display: grid;
+  gap: 20px;
+  position: sticky;
+  top: 112px;
+}
+
+.philosophy-system > header svg,
+.philosophy-principles-copy > svg {
+  color: var(--philosophy-copper);
+  height: 28px;
+  width: 28px;
+}
+
+.philosophy-system ol {
+  border-top: 1px solid var(--philosophy-line);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.philosophy-system li {
+  align-items: center;
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 20px;
+  grid-template-columns: 52px minmax(0, 1fr) 24px;
+  min-height: 92px;
+}
+
+.philosophy-system li strong {
+  font-size: clamp(1rem, 1.6vw, 1.28rem);
+  font-weight: 650;
+}
+
+.philosophy-system li svg {
+  color: #8e9995;
+}
+
+.philosophy-principles {
+  background: var(--philosophy-night);
+  color: #fff;
+  display: grid;
+  gap: clamp(54px, 8vw, 110px);
+  grid-template-columns: minmax(280px, 0.75fr) minmax(0, 1.25fr);
+  padding: clamp(58px, 8vw, 104px) clamp(28px, 7vw, 96px);
+}
+
+.philosophy-principles h2 {
+  color: #fff;
+  margin-top: 34px;
+}
+
+.philosophy-principles-copy p {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.philosophy-principles-list {
+  border-top: 1px solid rgba(255, 255, 255, 0.13);
+}
+
+.philosophy-principles-list p {
+  align-items: baseline;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.13);
+  color: rgba(255, 255, 255, 0.88);
+  display: grid;
+  font-size: clamp(1.15rem, 2.1vw, 1.75rem);
+  gap: 20px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  padding: 25px 0;
+}
+
+.philosophy-gallery {
+  display: grid;
+  gap: 32px;
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-gallery > header {
+  display: grid;
+  gap: 14px;
+}
+
+.philosophy-gallery > div {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.philosophy-gallery figure {
+  background: var(--philosophy-paper);
+  overflow: hidden;
+}
+
+.philosophy-gallery img {
+  aspect-ratio: 4 / 3;
+  display: block;
+  object-fit: cover;
+  width: 100%;
+}
+
+.philosophy-gallery figcaption {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+}
+
+.philosophy-gallery figcaption span {
+  color: #66736e;
+  font-size: 0.82rem;
+}
+
+.philosophy-reflections {
+  display: grid;
+  gap: 44px;
+  padding-inline: clamp(12px, 4vw, 54px);
+}
+
+.philosophy-reflections h2 {
+  max-width: 14ch;
+}
+
+.philosophy-reflections > div {
+  border-top: 1px solid var(--philosophy-line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.philosophy-reflections blockquote {
+  border-bottom: 1px solid var(--philosophy-line);
+  display: grid;
+  gap: 24px;
+  min-height: 260px;
+  padding: 30px;
+}
+
+.philosophy-reflections blockquote + blockquote {
+  border-inline-start: 1px solid var(--philosophy-line);
+}
+
+.philosophy-reflections blockquote p {
+  align-self: end;
+  font-size: clamp(1.25rem, 2.2vw, 1.9rem);
+  font-weight: 550;
+  line-height: 1.6;
+}
+
+.philosophy-closing {
+  background: var(--philosophy-paper);
+  display: grid;
+  gap: 22px;
+  justify-items: start;
+  padding: clamp(58px, 9vw, 112px) clamp(28px, 8vw, 110px);
+}
+
+.philosophy-closing > p {
+  color: var(--philosophy-copper);
+  font-weight: 800;
+}
+
+.philosophy-closing h2 {
+  max-width: 18ch;
+}
+
+.philosophy-closing > span {
+  color: #66736e;
+  line-height: 1.8;
+  max-width: 58ch;
+}
+
+.philosophy-closing .philosophy-primary-action {
+  margin-top: 14px;
+}
+
+.philosophy-footer {
+  align-items: center;
+  border-top: 1px solid var(--philosophy-line);
+  color: #66736e;
+  display: grid;
+  font-size: 0.76rem;
+  gap: 18px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 26px 4px 4px;
+}
+
+.philosophy-footer strong {
+  color: var(--philosophy-ink);
+}
+
+.philosophy-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.philosophy-footer a {
+  color: var(--philosophy-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+@media (max-width: 980px) {
+  .philosophy-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-orbit {
+    margin: 0 auto 74px;
+    width: min(62vw, 390px);
+  }
+
+  .philosophy-manifesto {
+    grid-template-columns: 50px minmax(0, 1fr);
+  }
+
+  .philosophy-values-rail {
+    grid-column: 2;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .philosophy-values-rail article {
+    border-inline-end: 1px solid var(--philosophy-line);
+    padding-inline: 14px;
+  }
+
+  .philosophy-system,
+  .philosophy-principles {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-system > header {
+    position: static;
+  }
+}
+
+@media (max-width: 700px) {
+  .philosophy-home {
+    gap: 64px;
+    padding-top: 0;
+  }
+
+  .philosophy-hero,
+  [dir="rtl"] .philosophy-hero {
+    border-radius: 0 0 28px 28px;
+    margin-inline: -12px;
+  }
+
+  .philosophy-hero-copy {
+    gap: 20px;
+    padding: 54px 26px 32px;
+  }
+
+  .philosophy-hero h1,
+  [dir="rtl"] .philosophy-hero h1 {
+    font-size: clamp(2.65rem, 13vw, 4.1rem);
+    line-height: 1.02;
+    max-width: 12ch;
+  }
+
+  .philosophy-hero-actions {
+    align-items: stretch;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-primary-action,
+  .philosophy-text-action {
+    width: 100%;
+  }
+
+  .philosophy-orbit {
+    margin-bottom: 58px;
+    width: min(76vw, 330px);
+  }
+
+  .philosophy-manifesto {
+    gap: 20px;
+    grid-template-columns: 1fr;
+    padding-inline: 8px;
+  }
+
+  .philosophy-section-index {
+    display: none;
+  }
+
+  .philosophy-manifesto h2 {
+    font-size: clamp(2rem, 10vw, 3.1rem);
+  }
+
+  .philosophy-values-rail {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-values-rail article {
+    border-inline-end: 0;
+  }
+
+  .philosophy-method,
+  .philosophy-principles,
+  .philosophy-closing {
+    margin-inline: -12px;
+    padding-inline: 26px;
+  }
+
+  .philosophy-section-heading {
+    gap: 18px;
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-method-list article {
+    align-items: start;
+    gap: 10px 16px;
+    grid-template-columns: 44px minmax(0, 1fr) 24px;
+    padding: 24px 0;
+  }
+
+  .philosophy-method-list article h3 {
+    align-self: center;
+  }
+
+  .philosophy-method-list article p {
+    grid-column: 2 / -1;
+  }
+
+  .philosophy-method-list article svg {
+    align-self: center;
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .philosophy-system {
+    padding-inline: 8px;
+  }
+
+  .philosophy-principles-list p {
+    font-size: 1.08rem;
+  }
+
+  .philosophy-gallery,
+  .philosophy-reflections {
+    padding-inline: 8px;
+  }
+
+  .philosophy-gallery > div,
+  .philosophy-reflections > div {
+    grid-template-columns: 1fr;
+  }
+
+  .philosophy-reflections blockquote {
+    min-height: 210px;
+    padding: 24px 8px;
+  }
+
+  .philosophy-reflections blockquote + blockquote {
+    border-inline-start: 0;
+  }
+
+  .philosophy-footer {
+    align-items: start;
+    grid-template-columns: 1fr;
+    padding-inline: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .philosophy-primary-action {
+    transition-duration: 0.01ms;
+  }
+}

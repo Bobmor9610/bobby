@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-18
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -15,8 +15,9 @@ The executable route inventory is `edge-api/src/routeMatcher.js`; this document 
 ## Common Conventions
 
 - JSON request bodies use `Content-Type: application/json` unless the endpoint uploads a file.
-- Authenticated browser requests use the secure session cookie or bearer token supported by the auth middleware.
+- Authenticated browser requests use HttpOnly access and refresh cookies. The native Android application uses the dedicated mobile session contract and sends its access token as a bearer token; legacy non-browser clients may continue to use `/api/auth/login` during migration.
 - `X-Workspace-Role` selects one of the roles already assigned to the authenticated user; it does not grant a role.
+- On `401`, the browser performs one single-flight refresh attempt and retries the original request once. A rejected refresh invalidates the browser session. `403` means the current identity lacks access; compatibility clients revalidate `/api/auth/session` before treating a legacy `403` response as an expired session.
 - Responses expose `X-Request-ID`, `Server-Timing`, and `Retry-After` where applicable.
 - API responses are private/no-store by default.
 - `429` indicates a rate limit; clients should honor `Retry-After`.
@@ -46,8 +47,15 @@ Cloudflare bindings are authoritative in deployed environments. KV is only the f
 ## Health and Authentication
 
 - `GET /api/health`
-- `POST /api/auth/register`
-- `POST /api/auth/login`
+- `POST /api/auth/register` — legacy direct-client registration; blocked by the browser gateway and not used by the current React application.
+- `POST /api/auth/browser/login` — cookie-only React login; the JSON response contains the safe user object and never contains access or refresh tokens.
+- `POST /api/mobile/auth/login` — Supabase-only native Android login; returns `accessToken`, the rotating `refreshToken`, `expiresAt`, and the safe user object without setting cookies.
+- `POST /api/mobile/auth/refresh` — exchanges `{ "refreshToken": "..." }` for a rotated access/refresh pair; invalid sessions return `401` with `X-Auth-Invalidated: true`, while provider/network failures return `503` without invalidating the client session.
+- `POST /api/mobile/auth/logout` — accepts the current refresh token in JSON, uses the bearer access token to request Supabase session revocation, and always permits local client cleanup.
+- `POST /api/auth/login` — legacy custom/Supabase bearer-token compatibility contract; blocked by the browser gateway and no longer used by the current Android application.
+- `GET /api/auth/session`
+- `POST /api/auth/password` — one-time browser password rotation for an authenticated managed account. Requires matching `newPassword` and `confirmPassword` values that satisfy the strong-password policy. A successful response persists the Supabase Auth password, clears `users.must_change_password`, revokes refresh sessions, clears both browser cookies, and requires login with the new password.
+- `POST /api/auth/refresh`
 - `POST /api/auth/logout`
 
 Example login body:
@@ -59,38 +67,95 @@ Example login body:
 }
 ```
 
-Successful authentication returns the active user and assigned workspace roles. Never log passwords or raw tokens.
+Successful browser authentication sets `tarkeeb_session` as an HttpOnly access cookie and `tarkeeb_refresh` as an HttpOnly, `SameSite=Strict` refresh cookie scoped to `/api/auth`. The browser JSON response is `{ "user": ... }`; React never receives either token. The access-cookie lifetime follows Supabase `expires_in` with a one-day safety cap; the refresh cookie has a seven-day browser lifetime. Supabase remains authoritative for the token's actual validity. Never log passwords or raw tokens.
+
+The legacy `/api/auth/login` response continues to expose bearer fields only for explicitly identified compatibility clients. The frontend Worker rejects both legacy `/api/auth/login` and `/api/auth/register`, preventing browser code from reaching token-bearing responses. Browser and native Android login never fall back to a custom JWT. `AUTH_ROLLING_MIGRATION_ENABLED=true` allows an unlinked application user with valid legacy credentials to be created in Supabase Auth once, linked through `users.auth_user_id`, and issued a normal Supabase session. Linked users never fall back to the legacy password hash. Legacy application-user, workspace-role, and technician-link reads are provider-neutral through the `identity` database adapter; route code does not select D1 SQL or Supabase PostgREST.
+
+With `AUTH_ACCOUNT_LIFECYCLE_ENABLED=true`, `POST /api/admin/users`, `PUT /api/admin/users/:id`, and `DELETE /api/admin/users/:id` create, update/ban, and delete the Supabase Auth identity together with the application profile. Managed updates atomically change the application profile, increment `session_version`, and replace workspace roles before updating Supabase Auth; a provider rejection restores the previous profile and roles. The operations technician create/update/delete routes use the same backend lifecycle. Creation compensates by removing a newly created Auth identity if the application record fails; deletion marks the application user inactive before removing the Auth identity and database profile.
+
+Technician account creation and profile updates use named identity operations. Supabase creates the application user, workspace roles, and technician profile through one service-role-only transaction; updates atomically preserve `manager_technician_id` and `team_role` for regional managers and their members while revoking old application sessions. Email/code uniqueness checks and hierarchy/order deletion guards are also provider-neutral adapter operations. These lifecycle routes do not depend on the generic `execute_compat` SQL bridge; equivalent D1 statements remain only inside the explicitly selected local D1 adapter.
+
+Audit and notification routes use named database-adapter operations rather than SQL text: audit writes and filtered reads, notification creation and role recipients, task summaries, FCM/Web Push subscriptions, and notification read state are scoped through PostgREST in Supabase environments. The residual SQL compatibility binding is temporary, explicitly controlled by `SUPABASE_SQL_COMPAT_ENABLED`, and is not a permitted persistence path for new code.
+
+Service-order routes also use the named `serviceOrders` adapter boundary. Supabase-backed order reads, field updates, inserts, provider/mobile reference matching, closure transitions, and photo metadata use scoped PostgREST requests; D1 SQL remains isolated in the explicit D1 fallback adapter. `ordersService` must not access `env.DB` or `execute_compat` directly.
+
+Android stores the mobile access token, rotating refresh token, expiry, and user session in an AES-GCM value protected by Android Keystore. It sends the access token only on protected requests. A protected-request `401` triggers one serialized refresh operation and one retry; concurrent failures reuse the newly rotated token. Only an explicit invalid-session response clears local state. Login and refresh never carry a previous bearer token, and mobile auth responses are `no-store`.
+
+The React application initializes authentication through `GET /api/auth/session`. If only the access token expired, it calls `POST /api/auth/refresh`, rotates both cookies, and retries session initialization once. A missing, expired, revoked, or inactive session returns `401`; invalid refresh state expires both cookies. Concurrent browser failures share one refresh request.
+
+`POST /api/auth/logout` asks Supabase Auth to revoke the current Supabase session when provider cookies are present, then expires both browser cookies. The mobile logout route performs the equivalent revocation using its bearer/JSON credentials. The transitional custom JWT path remains compatible but has no refresh token; its logout is cookie-local and its JWT lifetime remains seven days.
 
 ## Operations
 
+### Project workspace
+
+- `GET /api/projects`: bounded project list for `admin` and `operations_manager` workspaces.
+- `POST /api/projects`: validates and atomically creates one project, its areas, and all equipment allocation targets for `admin` and `operations_manager`. Duplicate project codes return `409`; invalid dates, counts, or duplicate area/target codes return `400` without partial writes.
+- `GET /api/projects/:id`: project overview including `project.sourceRevision`, area plans, equipment-type targets, team allocation, parallel-work groups, and separately reported planned school allocations versus registered sites.
+
+The React setup workflow starts from the supplied nine-area school plan (6,899 units and 1,426 planned school allocations). The source quantities are presented for review; installation dates, team counts, parallel groups, and transport methodology remain explicit operational inputs. Project editing and service-order linkage remain deferred.
+
+#### Project school registry imports
+
+All five school-registry endpoints require an authenticated `admin` or `operations_manager` workspace role. A caller without either role receives `403 { "message": "Project workspace access required" }`. `:id` must be a positive integer or the response is `400`. List endpoints use `page` and `pageSize` (the alias `limit` is also accepted), default to 1 and 50, and clamp the page size to 1-200.
+
+- `POST /api/projects/:id/site-imports/preview` accepts `multipart/form-data` with one `file` part whose name ends in `.xlsx`. The file is limited to 5 MiB; the separate request `Content-Length` ceiling is 5 MiB plus 256 KiB for multipart framing. ZIP metadata is first checked for at most 256 entries, 16 MiB for any one original entry, and 32 MiB total original size. A bounded streaming validation then counts actual decompressed bytes without retaining entry contents, enforces the same size ceilings, and rejects declared/actual size mismatches before workbook parsing. The workbook must contain exactly one worksheet and at most 5,000 non-empty data rows. Required bilingual column aliases cover school code/name, an area code or name that resolves to this project, and non-negative PostgreSQL-range integer window/split quantities with at least one positive quantity; an aggregate quantity that would exceed that integer range is a blocking validation issue. Address, coordinates, contact name/phone, and notes are optional. A successful validation is `200` with `{ importId, projectId, status: "preview", sourceRevision, hasBlockingErrors, requiresVarianceReason, summary, areaReconciliation, issues }`. `summary` contains `rowCount`, `validRowCount`, error/warning and added/updated/unchanged/missing counts, `uniqueSchoolCount`, `windowUnitCount`, and `splitUnitCount`. Each reconciliation item contains the project area identity, imported and planned window/split totals, their deltas, and `status: "match"|"mismatch"`; each issue contains only `rowNumber`, `severity`, `code`, `fieldName`, `message`, and `safeValue`. Normalized rows are persisted server-side and are not returned. Row validation errors still produce a persisted `200` preview with `hasBlockingErrors: true`; malformed multipart/XLSX/sheet input returns `400`, an unknown project returns `404`, duplicate active or already committed file content returns `409`, and request/file/archive/row-limit violations return `413`. This dynamic preview route uses the dedicated Excel rate-limit policy of five requests per minute.
+- `POST /api/projects/:id/site-imports/commit` accepts JSON `{ "importId": "<uuid>", "expectedSourceRevision": 0, "varianceReason": "" }`; the reason is trimmed, may be blank when reconciliation matches, and otherwise must contain 10-2,000 characters. A mismatched reconciliation requires at least 10 characters. `expectedSourceRevision` must be a non-negative integer and must equal both the project's current revision and the revision captured by the preview. Success is `200` with `{ importId, projectId, status: "committed", sourceRevision, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount }`. Invalid identifiers/revision or a reason longer than 2,000 characters return `400`; a reason of 1-9 characters returns `422`; a missing project or preview returns `404`; a stale revision, expired or already-consumed preview, or duplicate committed content returns `409`; blocking preview errors or a missing/short variance reason when area equipment totals differ from the plan return `422`.
+- `GET /api/projects/:id/sites` accepts optional `areaId`, `presence=present|missing_from_latest`, and a `q` search (trimmed to 200 characters) in addition to pagination. Success is `200 { sites, page, pageSize, total, totalPages }`. Each site has `{ id, projectId, projectAreaId, siteCode, name, status, sourcePresenceStatus, sourceRevision, equipmentTargets, windowUnitCount, splitUnitCount }`, where each equipment target is `{ equipmentTypeCode, plannedUnitCount }`. Invalid area or presence filters return `400`.
+- `GET /api/projects/:id/site-imports` accepts pagination and returns `200 { imports, page, pageSize, total, totalPages }`. Each history item contains `{ id, projectId, fileName, status, sourceRevision, rowCount, validRowCount, errorCount, warningCount, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount, previewedAt, expiresAt, committedAt }`.
+- `GET /api/projects/:id/site-import-issues` requires a UUID `importId` query parameter plus optional pagination and returns `200 { issues, page, pageSize, total, totalPages }`. Each issue contains `{ id, importId, rowNumber, severity, code, fieldName, message, safeValue }`; the database query scopes the import through the requested project. An invalid or missing `importId` returns `400`.
+
+Preview `sourceRevision` is an optimistic-concurrency token, not a client-selected revision. After a commit, clients refresh `GET /api/projects/:id`, the registry, and import history before presenting the new revision. A file absent from the newest committed source is retained and marked `missing_from_latest`; this API does not delete a school or overwrite its operational `status`.
+
+#### Project planning and command center
+
+All six planning operations require an authenticated `admin` or `operations_manager` role. Other authenticated roles receive `403 { "message": "Project planning access required" }`. A project id must be a positive integer. The Worker is authoritative for calculations; browser clients must not derive completion dates, wave capacity, or risk.
+
+- `GET /api/projects/:id/planning-profile` returns `{ profile }`. When no row exists, the non-persisted profile uses conservative defaults of 7 window units and 4 split units per team-day, a Sunday-Thursday ISO calendar, one mobilization working day, and a 15% risk buffer. Team count and dates remain unset.
+- `PUT /api/projects/:id/planning-profile` accepts `{ expectedVersion, windowUnitsPerTeamDay, splitUnitsPerTeamDay, workingIsoWeekdays, nonWorkingDates, mobilizationWorkingDays, riskBufferPercent, availableTeamCount, planStartDate, requiredCompletionDate, productivityChangeReason }`. `expectedVersion` is the last observed optimistic profile version. Productivity is restricted to integer window `[7,8]` and split `[4,5]`; any baseline above 7/4 requires a trimmed reason of at least 10 characters. A lost version race returns `409` with `code: "PROJECT_PROFILE_VERSION_CONFLICT"`; invalid data returns `400`.
+- `POST /api/projects/:id/plans/propose` takes no browser-supplied plan. It snapshots the latest committed school source and saved profile, applies the deterministic working-day/wave engine, and returns `201 { planVersionId, versionNumber, status: "proposed", plan }`. Missing source/profile readiness returns `422` with bounded `reasonCodes`; a concurrent source/profile change returns `409`.
+- `GET /api/projects/:id/plans?page=1&pageSize=20` returns `{ plans, pagination }`. Each immutable version includes its exact source/profile versions, official and opportunity dates, risk/reason codes, and area items. Status is `proposed`, `approved`, or `superseded` for exposed lifecycle rows.
+- `POST /api/projects/:id/plans/approve` accepts `{ planVersionId, expectedSourceRevision, overrides, approvalReason }`. An override contains `projectAreaId`, approved team count, start, and completion. A changed area requires at least 10 characters of approval reason. Approval rejects stale school sources, a proposal built from an older planning-profile version, or a candidate older than an already approved/superseded version with `409`; it atomically supersedes the previous approval and leaves one approved plan.
+- `GET /api/projects/:id/command-center` returns `{ project, source, profile, approvedPlan, latestProposal, decisions, areaRows, waves }`. The approved plan remains the operational commitment; a newer source sets `source.isNewerThanApprovedPlan` and emits `source_variance` until a replacement is approved. The DTO contains no execution percentage.
+
+The official plan always uses the saved baseline, initially 7 window and 4 split units per team-day. The 8 window / 5 split opportunity scenario is displayed separately and is never approved automatically. Decision/reason codes are `missing_source`, `missing_productivity`, `plan_approval_required`, `source_variance`, `deadline_miss`, `team_shortage`, `deadline_buffer_thin`, and `manual_parallel_constraint`; clients render unknown future codes safely. This contract calculates planning waves only. It does not create a team, assign a school, mutate a service order, or claim that delivery, installation, inspection, or closure occurred.
+
+#### School execution and project customers
+
+- `GET /api/projects/:id/execution` is available to `admin`, `operations_manager`, and a top-level technician manager who is an active lead on that project. It accepts bounded `q`, `areaId`, `teamId`, `stage`, `limit`, and `offset` filters, with 50 rows by default and 100 maximum, and applies those bounds in PostgREST before returning persisted stage counts, teams, schools, and bounded event history. Technician-manager results are restricted to project teams led by that manager; eligible technician identities are restricted to the manager's linked operational team. Ordinary technicians and managers without an active project lead membership receive `403` and no team identities.
+- `POST /api/projects/:id/execution/teams` creates or version-updates a team with `{ teamId?, expectedVersion, teamCode, name, projectAreaId?, status, memberUserIds, leadUserId? }`. `POST /execution/assign` accepts a team and 1-500 `{ siteId, expectedVersion }` assignments. Both are manager-only and atomic.
+- `GET /api/technician/projects` returns only projects where the authenticated technician manager is an active project-team lead. Ordinary technicians receive `403`. `POST /api/projects/:id/execution/assign-technician` accepts `{ siteId, expectedVersion, technicianUserId }` and lets that lead distribute an unstarted assigned school only to itself or a technician linked to the same operational team. The database verifies the manager hierarchy and project-team lead membership, adds the assignee as a project-team member, increments the execution version, and appends an audit/event record atomically. Cross-team assignment is `403`; a stale version is `409`; an execution that already moved beyond `assigned` is `409`.
+- `POST /api/projects/:id/execution/transition` accepts multipart fields `siteId`, `expectedVersion`, `nextStage`, public/internal notes, evidence kind/visibility, and 1-5 `evidence` files. Only the exact next stage is allowed. JPEG, PNG, WebP, and PDF are accepted; each file is at most 10 MiB and the request at most 25 MiB. Missing evidence is `422`, stale versions are `409`, and an unrelated technician receives `403`.
+- `GET /api/projects/:id/execution/evidence?evidenceId=` streams an authorized private object without exposing its storage key.
+- `GET|POST /api/projects/:id/customer-access` lets a manager list eligible active customer accounts and explicitly grant, revoke, or restore one project link. The write accepts `{ userId, status: "active"|"revoked", canViewEvidence }` and is audited atomically.
+- `GET /api/customer/projects` and `GET /api/customer/projects/:id` require the `customer` workspace role and return only active explicit links. The project response contains persisted aggregate stages, reduced school identity, public event notes, and customer-visible evidence metadata; internal notes, contacts, team members, request metadata, object keys, and internal evidence are excluded. `GET /api/customer/projects/:id/evidence?evidenceId=` streams only evidence marked `client` when that link permits evidence.
+
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
-- Aggregate analytics: `GET /api/operations/analytics?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD` (optional `status`, `technicianId`, `city`, and `slaRisk` filters)
-- Canonical daily report: `GET /api/operations/daily-report?date=YYYY-MM-DD&mode=monitoring|end_of_day&limit=40&cursor=...` (admin/operations manager only; exact summary plus deterministic issue pagination; `includeOrders=true` is reserved for an explicit export action)
-- Filter references: `GET /api/operations/reference-data`
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
-- Single order: `GET /api/operations/orders/:id`
-- Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`. Manual team transfers are manager-only, reject terminal orders, and return `409 ORDER_ASSIGNMENT_CONFLICT` if the current assignment changed before the guarded update.
+- Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
 - Status and lifecycle: `/status`, `/close-request`, `/close-otp`, `/close-approve`, `/cancel`
 - Assignment: `/auto-assign`, `/auto-unassign`, `/assignment-review`, `/rematch-excel-codes`
 - Assignment configuration: `GET|PUT /api/operations/assignment-settings`
 - Planning reference data: `GET|PUT /api/operations/time-standards`, `GET|PUT /api/operations/area-clusters`
 - Announcements: `POST /api/operations/announcements`
 - Internal messages and WhatsApp chat: `/api/operations/orders/:id/messages` and `/whatsapp-chat`
-- Technician export audit: `POST /api/operations/orders/:id/exports`
 
-The export-audit endpoint accepts `format` (`pdf` or `excel`), the active `tabKey`, and the one-based `tabPosition`. It is available only to the assigned technician or that technician's regional manager. The position is a snapshot of the selected view at export time; SO/WO remains the permanent order identity. A successful response returns the updated export summary for the order.
+Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
 
-`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, `status`, `city`,
-`technicianId`, `source`, `sortBy`, and `sortDir`. The `search` value matches approved request, SO/WO, phone,
-and customer reference prefixes. Browser-wide search must use this endpoint instead of loading the full order
-history into memory.
+`GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, comma-separated
+`status`, `cities`, `technicianIds`, and `acTypes`, single `city`, `technicianId`, `source`, `warehouseReceipt`
+(`received|not_received`), `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
+references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
+order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
+supporting reads are `GET /api/operations/analytics`, `GET /api/operations/reference-data`, and the numeric-only
+`GET /api/operations/orders/:id` detail route. Analytics and reference data are separate from the paginated row
+response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
+operator submits the form; a single result is never opened automatically.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
-The focused analytics, reference-data, and single-order reads require an `admin` or `operations_manager` session. Analytics ranges are inclusive and limited to 31 calendar days; unknown filters are rejected. Analytics returns aggregate totals and bounded distributions only, never raw order rows. Reference data contains bounded technician and area fields; each technician includes an `assignmentEligible` boolean so the operations assignment control can exclude team members that the guarded update route would reject. The single-order route returns the canonical `{ order }` representation or `404`.
-
-The operations performance acceptance contract measures the initial dashboard at no more than two operations requests and the initial task list at no more than three operations requests or 40 raw rows. Worker latency budgets apply independently to analytics and list endpoints (p95 at most 500 ms and p99 at most 1,000 ms), alongside the per-endpoint 10% p95 no-regression rule. These are acceptance thresholds, not current runtime claims; isolated-Staging evidence has not yet been measured. See `docs/operations-performance-evidence.md`.
+Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
 
 ## Imports and Provider Synchronization
 
@@ -101,26 +166,66 @@ The operations performance acceptance contract measures the initial dashboard at
 - Android status reconciliation: `POST /api/operations/orders/status-updates` and `/sync-from-android`
 
 Imports are size- and row-bounded. Background jobs may be retried, so clients should use returned job identifiers instead of assuming a single request completes the import.
+In Supabase environments, each processing request atomically claims one available chunk. Completion and failure must present the exact database claim token; job counters are incremented transactionally. A second Queue worker therefore receives a busy/no-progress result instead of processing the same active chunk.
+Preview persistence, job reads, chunk progress, and job creation use the named `imports` database boundary. Creating a job, all of its chunks, and consuming an optional preview token is one database transaction; clients cannot observe a partially created import job.
+When an incoming business reference matches an archived order, restoration is internal and atomic: the original order ID and stored payload are preserved, terminal timestamps are cleared for active work, and the archive row is removed only after insertion succeeds. Only `admin`, `operations_manager`, `customer_service`, and `excel_uploader` sessions may reach this flow. Regional technician managers and ordinary technicians receive `403`; there is no direct archive endpoint.
 
 ## Technicians
 
 - Runtime/config: `GET /api/technician/runtime`
-- Assigned orders: `GET /api/technician/orders` and `GET /api/operations/technician/orders`. Browser workspaces use bounded `dateFrom`, `dateTo`, `status`, `page`, and `pageSize` parameters; completed history explicitly uses `status=completed`, `includeCompleted=true`, and a bounded `completedLimit` instead of being bundled into every active-task response. Technician follow-up and return views use the allowlisted `workQueue=follow-up|returns` parameter (with `operationalDate` for overdue follow-up work), so queue membership is filtered before pagination, imported exceptions are narrowed to the requesting team codes before their safety limit, and the client consumes `pagination.hasMore`. Deep merged scopes beyond 1,000 candidate rows are rejected and callers must narrow the date or queue scope.
+- Assigned orders: `GET /api/technician/orders`, scoped detail `GET /api/technician/orders/:id`, and the legacy alias `GET /api/operations/technician/orders`
+- Regional warehouse receipt: `PUT /api/technician/orders/:id/warehouse-receipt` with `{ "received": true|false }`
+- Top-level manager summary: `GET /api/technician/team-summary`
+- Regional team lifecycle: the existing `POST /api/operations/technicians`, `PUT /api/operations/technicians/:id`, and `DELETE /api/operations/technicians/:id` routes accept a top-level technician-manager session only for direct members of that same team. New and administrator-reset passwords are temporary and require the member to choose a personal password on browser sign-in.
+- Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
+- Internal-order completion: `POST /api/operations/orders/:id/complete-internal`
 - Operations management: `POST /api/operations/technicians`, `PUT|DELETE /api/operations/technicians/:id`
 - Availability: `PUT /api/operations/technicians/:id/status`
 
 Photo and closure flows validate order ownership before provider or storage actions.
-Individual order files are generated by the browser before the export audit is recorded. Export events do not change the operational order status.
-Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
-changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
-response closes the order in RentIT immediately.
+The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
+`page`, `pageSize`, `search`, `source`, comma-separated `status`, `technicianIds`, `cities`, and `acTypes`, single
+`technicianId`, `assignmentState`, `city`, `district`, `warehouseReceipt`, `dateFrom`, `dateTo`, `workQueue`,
+`operationalDate`, and `slaRisk`. Search is submitted independently from the manager's list filters and still stays
+inside the authenticated manager/direct-team scope. A normal technician is always restricted to the resolved
+self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
+manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
+team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
+`/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
+Installation photos are optional for the closure flow. A server-owned `closurePolicy` selects exactly one path.
+`provider_otp` orders change the provider work order to `installed`, then verify `/close-otp`; `internal_direct`
+orders use `/complete-internal` and never call the provider or accept an OTP. Both routes require the active assigned
+technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
+receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
+state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
 
 ## Customer Service, Products, and Bookings
 
 - Customer file: `GET /api/customer-service/customer-file`
+- Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
+  successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
+  and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
 - Complaints: `GET|POST /api/customer-service/complaints`
+- Order-intake references: `GET /api/order-intake/reference-data` is available to `admin`,
+  `operations_manager`, and `customer_service`. It returns only active cities, order sources, intake channels,
+  and import methods; it never exposes technician or assignment data. Manual customer-service orders send the
+  stable `cityCode`, fixed `orderSourceCode=customer_service`, selected `intakeChannelCode`, and
+  `importMethodCode=manual` alongside the legacy display fields during the compatibility window.
+- Complaint workflow: `PATCH /api/customer-service/complaints/:id`. The body contains
+  `complaintStatus`, `complaintStage`, and the last observed integer `version`; stale versions return `409`.
+  New complaints are persisted independently from service orders. The response retains the existing complaint DTO
+  shape during the frontend compatibility window.
+- Regional complaint assignment: `PUT /api/operations/complaints/:id/manager-assignment` requires `admin` or
+  `operations_manager` and accepts `{ managerTechnicianId, version, note }`. The selected technician must be an
+  active top-level regional manager. The non-blank note and last observed version are mandatory; stale writes return
+  `409`, an ineligible manager returns `422`, and the database commits the assignment, event, audit row, and manager
+  notification atomically.
+- Regional complaint queue: `GET /api/technician/complaints` is available only to an authenticated top-level
+  technician manager. It returns at most 100 complaints whose persisted `assigned_manager_technician_id` matches the
+  manager profile resolved from the session. The endpoint accepts no manager-id override; ordinary technicians and
+  linked team members receive `403`.
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`
 - Checkout: `POST /api/cart/checkout`
@@ -141,7 +246,7 @@ Web Push and FCM credentials are server secrets. Expired device tokens are disab
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
 
-Homepage settings use `contentVersion: 4`. Older marketing-oriented payloads fall back to the private-workspace philosophical identity instead of being rendered. The default primary action is `/signin` and the default secondary action is the on-page `#method` section; the public homepage does not expose stored phone or WhatsApp fields.
+Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.
 
 ### Tarkib Pro Android control
 
@@ -180,9 +285,15 @@ Clients should depend on HTTP status and a bounded JSON error message, not provi
 - `403`: authenticated but not authorized, or gateway credential rejected.
 - `404`: route/entity not found.
 - `409`: state or uniqueness conflict.
+- `422`: a valid request cannot commit because preview errors or an unexplained planning variance remain.
 - `413`: upload/request too large.
 - `429`: rate limited.
 - `500`: unexpected internal failure.
 - `503`: application disabled or required runtime configuration unavailable.
 
 When adding a route, update `routeMatcher.js`, its tests, and this document in the same change.
+### Central device catalog
+
+- `GET /api/order-intake/reference-data` returns the active city, source, intake-channel, import-method, and device-type catalogs to authorized order-intake workspaces.
+- `GET /api/admin/order-intake/device-types` returns every device type, the current catalog revision, and recent audit events to administrators.
+- `PUT /api/admin/order-intake/device-types` atomically replaces the administrative view using `expectedRevision`; stale writes return `409` and omitted entries are deactivated rather than deleted.

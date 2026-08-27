@@ -1,3 +1,7 @@
+/**
+ * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
+ * For Professional Customer Care
+ */
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
@@ -10,11 +14,13 @@ import AppAccessBanner from './components/AppAccessBanner';
 import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/Home';
 import Login from './pages/Login';
+import ChangePassword from './pages/ChangePassword';
 import WorkspaceChooser from './pages/WorkspaceChooser';
 import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
 import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
 import OperationsManagerWorkspace from './pages/OperationsManagerWorkspace';
+import ProjectWorkspace from './pages/ProjectWorkspace';
 import CustomerComplaints from './pages/CustomerComplaints';
 import CustomerFilePage from './pages/CustomerFilePage';
 import InternalDailyTasks from './pages/InternalDailyTasks';
@@ -160,8 +166,9 @@ function AppChrome() {
   const uiMode = useUiMode();
   const isMobileUi = uiMode === 'mobile';
   const isMobileShell = location.pathname === '/oauth/consent';
-  const isAuthRoute = location.pathname === '/login' || location.pathname === '/signin';
-  const hideFooter = location.pathname === '/' || isMobileShell || isAuthRoute;
+  const isAuthRoute = ['/login', '/signin', '/change-password'].includes(location.pathname);
+  const isPasswordChangeRoute = location.pathname === '/change-password';
+  const hideFooter = location.pathname === '/' || isMobileShell || (isAuthRoute && isMobileUi);
   const isWorkspaceRoute =
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/operations-manager') ||
@@ -175,7 +182,7 @@ function AppChrome() {
 
   return (
     <div className={`app-layout ui-${uiMode} ${isMobileShell ? 'mobile-route-layout' : ''} ${isAuthRoute ? 'auth-route-layout' : ''}`}>
-      {isMobileShell ? null : <Navbar />}
+      {isMobileShell || isPasswordChangeRoute ? null : <Navbar />}
       {showAccessBanner ? <AppAccessBanner /> : null}
       <main className={`app-shell ui-${uiMode} ${isMobileShell ? 'mobile-route-shell' : ''} ${isAuthRoute ? 'auth-route-shell' : ''} ${showSidebar ? 'app-shell-with-sidebar' : ''}`}>
         {showSidebar ? <WorkspaceSidebar /> : null}
@@ -189,23 +196,26 @@ function AppChrome() {
             <Route path="/contact" element={<ContactUs />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signin" element={<Login />} />
+            <Route path="/change-password" element={<ChangePassword />} />
             <Route path="/choose-workspace" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceChooser /></ProtectedRoute>} />
             <Route path="/oauth/consent" element={<OAuthConsent />} />
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="overview" /></ProtectedRoute>} />
             <Route path="/admin/accounts" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="accounts" /></ProtectedRoute>} />
             <Route path="/admin/programs" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="programs" /></ProtectedRoute>} />
+            <Route path="/admin/projects" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/complaints/new" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
             <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
             <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
             <Route path="/admin/monthly" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/operations" replace /></ProtectedRoute>} />
             <Route path="/admin/excel-import" element={<ProtectedRoute allowedRoles={['admin']}><AdminExcelWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations-date" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage /></ProtectedRoute>} />
-            <Route path="/admin/daily-monitoring" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage mode="monitoring" /></ProtectedRoute>} />
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
@@ -214,17 +224,19 @@ function AppChrome() {
             <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
             <Route path="/operations-manager" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/orders/:orderId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations/orders/:orderId"><OperationsOrderPage /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/projects" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/projects/:projectId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/daily" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily"><InternalDailyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/complaints" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/complaints"><CustomerComplaints /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/customer-file/:phone" element={<ProtectedRoute allowedRoles={['operations_manager']}><CustomerFilePage /></ProtectedRoute>} />
             <Route path="/operations-manager/weekly" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/weekly"><InternalWeeklyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
-            <Route path="/operations-manager/daily-monitoring" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily-monitoring"><OperationsDatePage mode="monitoring" /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
             <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/complaints/new" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/new-order" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/returns" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />

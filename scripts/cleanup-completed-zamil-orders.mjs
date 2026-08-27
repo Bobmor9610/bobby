@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
 import readXlsxFile from "../frontend/node_modules/read-excel-file/node/index.cjs";
+import { buildSupabaseServiceHeaders } from "../edge-api/src/services/supabaseKeyTransport.js";
 
 const EXCEL_FILE = "/run/media/kumeel/backup/rentit/installation-team-17604728383-work-orders - 2026-07-11T125332.274.xlsx";
 const SUPABASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co";
@@ -62,8 +63,7 @@ async function supabaseFetch(path, options = {}) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
     ...options,
     headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
+      ...buildSupabaseServiceHeaders(serviceKey),
       "Content-Type": "application/json",
       Prefer: "return=representation",
       ...(options.headers || {}),

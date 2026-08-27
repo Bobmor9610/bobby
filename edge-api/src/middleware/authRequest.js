@@ -1,4 +1,10 @@
 import { buildClearAuthCookie, getJwtSecret, readAuthTokenFromRequest, verifyJwt } from "../services/authService.js";
+import {
+  buildSupabaseServiceHeaders,
+  buildSupabaseUserHeaders,
+  getSupabaseBackendKey,
+  getSupabasePublicKey,
+} from "../services/supabaseKeyTransport.js";
 
 export function createAuthRequestHelpers(deps = {}) {
   const {
@@ -26,46 +32,65 @@ export function createAuthRequestHelpers(deps = {}) {
     }
 
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-    const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-    const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
+    const publishableKey = getSupabasePublicKey(env);
+    const secretKey = getSupabaseBackendKey(env);
     if (!baseUrl || !publishableKey || !secretKey) return null;
 
     const authResponse = await fetchImpl(`${baseUrl}/auth/v1/user`, {
-      headers: { apikey: publishableKey, Authorization: `Bearer ${token}` },
+      headers: buildSupabaseUserHeaders(publishableKey, token),
     });
     if (!authResponse.ok) return null;
     const authUser = await authResponse.json().catch(() => null);
     if (!authUser?.id) return null;
 
     const profileResponse = await fetchImpl(
-      `${baseUrl}/rest/v1/users?id=eq.${encodeURIComponent(authUser.id)}&select=id,username,full_name,email,active,roles(code)`,
-      { headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` } }
+      `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role,must_change_password`,
+      { headers: buildSupabaseServiceHeaders(secretKey) }
     );
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
-    if (!profileResponse.ok || !profile || profile.active === false) return null;
-    const relationRole = Array.isArray(profile.roles) ? profile.roles[0]?.code : profile.roles?.code;
-    const metadataRoles = Array.isArray(authUser.app_metadata?.workspace_roles)
-      ? authUser.app_metadata.workspace_roles
-      : [];
-    const roles = defaultNormalizeRoleList([relationRole, authUser.app_metadata?.role, ...metadataRoles])
+    if (!profileResponse.ok || !profile || String(profile.status || "active") !== "active") return null;
+
+    const rolesResponse = await fetchImpl(
+      `${baseUrl}/rest/v1/user_workspace_roles?user_id=eq.${encodeURIComponent(profile.id)}&select=role`,
+      { headers: buildSupabaseServiceHeaders(secretKey) }
+    );
+    const assignedRoles = await rolesResponse.json().catch(() => []);
+    if (!rolesResponse.ok || !Array.isArray(assignedRoles)) return null;
+    const roles = defaultNormalizeRoleList([
+      profile.role,
+      ...assignedRoles.map((item) => item.role),
+    ])
       .map((role) => role === "team_manager" ? "operations_manager" : role);
 
     return {
-      sub: authUser.id,
+      sub: String(profile.id),
       email: profile.email || authUser.email || "",
-      name: profile.full_name || profile.username || authUser.email || "",
+      name: profile.name || authUser.email || "",
       role: roles[0] || "",
       roles,
       workspaceRoles: roles,
       status: "active",
       supabaseUserId: authUser.id,
+      mustChangePassword: Boolean(profile.must_change_password),
     };
   }
 
   async function readActiveUser(request, env) {
     const payload = await readAuthUser(request, env);
     if (!payload || (payload.status || "active") !== "active") {
+      return null;
+    }
+
+    const pathname = new URL(request.url).pathname;
+    const passwordChangeAllowedPaths = new Set([
+      "/api/auth/session",
+      "/api/auth/password",
+      "/api/auth/refresh",
+      "/api/auth/logout",
+    ]);
+    const hasNativeBearerSession = String(request.headers.get("Authorization") || "").startsWith("Bearer ");
+    if (payload.mustChangePassword && !hasNativeBearerSession && !passwordChangeAllowedPaths.has(pathname)) {
       return null;
     }
 
@@ -147,6 +172,7 @@ async function refreshLegacySessionPayload(payload = {}, env = {}, fetchImpl = f
     role: sessionUser.role || payload.role || "",
     status: sessionUser.status || "active",
     sessionVersion: currentSessionVersion,
+    mustChangePassword: Boolean(sessionUser.must_change_password),
   };
 }
 
@@ -156,7 +182,7 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
 
   const provider = String(env.DB_PROVIDER || "").trim().toLowerCase();
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const secretKey = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const secretKey = getSupabaseBackendKey(env);
   if (["supabase", "postgres"].includes(provider) && baseUrl && secretKey) {
     return readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl);
   }
@@ -164,7 +190,7 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
   if (env.DB?.prepare) {
     try {
       return await env.DB.prepare(
-        "SELECT id, name, email, role, status, COALESCE(session_version, 1) AS session_version FROM users WHERE id = ?"
+        "SELECT id, name, email, role, status, COALESCE(session_version, 1) AS session_version, COALESCE(must_change_password, 0) AS must_change_password FROM users WHERE id = ?"
       )
         .bind(userId)
         .first();
@@ -183,10 +209,10 @@ async function readLegacySessionUser(payload = {}, env = {}, fetchImpl = fetch) 
 }
 
 async function readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchImpl = fetch) {
-  const commonHeaders = { apikey: secretKey, Authorization: `Bearer ${secretKey}` };
+  const commonHeaders = buildSupabaseServiceHeaders(secretKey);
   const encodedUserId = encodeURIComponent(userId);
   let response = await fetchImpl(
-    `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version&limit=1`,
+    `${baseUrl}/rest/v1/users?id=eq.${encodedUserId}&select=id,name,email,role,status,session_version,must_change_password&limit=1`,
     { headers: commonHeaders }
   );
   let rows = await response.json().catch(() => []);

@@ -1,7 +1,7 @@
 import React from 'react';
 import { getOrderDisplayStatus, getOrderSoId, getOrderWoId } from '../../../utils/internalOrders';
 
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 50;
 
 export default function OperationsTaskList({
   compact = false,
@@ -21,6 +21,14 @@ export default function OperationsTaskList({
 }) {
   const visibleOrders = orders.slice(0, PAGE_SIZE);
   const activate = (order) => compact ? onNavigateOrder?.(order) : onOpenOrder?.(order);
+  const getDeviceCount = (order) => {
+    const directCount = Number(order?.acCount || 0);
+    if (directCount > 0) return directCount;
+    const detailCount = Array.isArray(order?.acDetails)
+      ? order.acDetails.reduce((sum, item) => sum + (Number(item?.quantity) || 1), 0)
+      : 0;
+    return detailCount || 1;
+  };
 
   return (
     <section className="panel operations-task-list-panel" aria-busy={loading} dir={isRTL ? 'rtl' : 'ltr'}>
@@ -50,6 +58,11 @@ export default function OperationsTaskList({
                 <span><strong>{order.customerName || '—'}</strong><small>{order.phone || '—'}</small></span>
                 <span><strong>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</strong><small>{order.addressText || order.address || '—'}</small></span>
                 <span><strong>{order.technicianName || labels.unassigned}</strong><small>{order.scheduledDate || order.taskDate || '—'}</small></span>
+                <span><strong>{getDeviceCount(order)}</strong><small>{labels.devices || labels.acType}</small></span>
+                <span className={order.warehouseReceivedAt ? 'warehouse-receipt received' : 'warehouse-receipt pending'}>
+                  <strong>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</strong>
+                  <small>{labels.warehouseReceipt}</small>
+                </span>
                 <span className={`status-badge ${order.status || ''}`}>{getOrderDisplayStatus(order, lang)}</span>
               </button>
             </li>

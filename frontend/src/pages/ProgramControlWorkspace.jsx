@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
-import { FiActivity, FiCalendar, FiCheckCircle, FiClipboard, FiCopy, FiGrid, FiHome, FiKey, FiPlus, FiPower, FiRefreshCw, FiSettings, FiShield, FiSlash, FiUpload, FiUsers, FiWifiOff } from 'react-icons/fi';
+import { FiActivity, FiCalendar, FiCheckCircle, FiClipboard, FiCopy, FiGrid, FiHome, FiKey, FiPlus, FiPower, FiRefreshCw, FiSettings, FiShield, FiSlash, FiTrash2, FiUpload, FiUsers, FiWifiOff } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { adminUsersService } from '../services/api';
@@ -122,6 +122,11 @@ const copy = {
     inactive: 'معطل',
     accountCreated: 'تم إنشاء الحساب',
     accountUpdated: 'تم تحديث الحساب',
+    accountDeleted: 'تم حذف الحساب والهوية المرتبطة',
+    deleteAccount: 'حذف الحساب',
+    deleteAccountConfirm: 'سيتم حذف الحساب وهوية تسجيل الدخول نهائيًا. هل تريد المتابعة؟',
+    supabaseManaged: 'Supabase Auth',
+    legacyAuth: 'حساب قديم',
     accountsFailed: 'تعذر تحميل أو تحديث الحسابات.',
     accountCreateSection: 'إنشاء حساب جديد',
     accountCreateHint: 'أنشئ الحساب وحدد مساحات العمل المطلوبة فقط. تظهر حقول الفني عند اختيار صلاحية الفني.',
@@ -246,6 +251,11 @@ const copy = {
     inactive: 'Inactive',
     accountCreated: 'Account created',
     accountUpdated: 'Account updated',
+    accountDeleted: 'Account and linked identity deleted',
+    deleteAccount: 'Delete account',
+    deleteAccountConfirm: 'This permanently deletes the account and its sign-in identity. Continue?',
+    supabaseManaged: 'Supabase Auth',
+    legacyAuth: 'Legacy account',
     accountsFailed: 'Could not load or update accounts.',
     accountCreateSection: 'Create a new account',
     accountCreateHint: 'Create an account and select only the required workspaces. Technician fields appear when that role is selected.',
@@ -767,6 +777,25 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
     }
   };
 
+  const deleteManagedAccount = async (account) => {
+    if (!window.confirm(ui.deleteAccountConfirm)) return;
+    setAccountsLoading(true);
+    try {
+      await adminUsersService.remove(account.id);
+      setAccountDrafts((current) => {
+        const next = { ...current };
+        delete next[account.id];
+        return next;
+      });
+      toast.success(ui.accountDeleted);
+      await loadAdminUsers();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || ui.accountsFailed);
+    } finally {
+      setAccountsLoading(false);
+    }
+  };
+
   const commandTools = [
     { icon: FiActivity, copy: ui.tools.operations, to: '/admin/operations', tone: 'primary' },
     { icon: FiCalendar, copy: ui.tools.daily, to: '/admin/daily', tone: 'primary' },
@@ -1145,6 +1174,9 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
                       {accountRoles.includes('technician') ? ` · ${account.technician ? ui.technicianLinked : ui.technicianNotLinked}` : ''}
                     </span>
                     <div className="admin-account-flags">
+                      <span className={`status-pill ${account.authManaged ? 'status-success' : 'status-warning'}`}>
+                        {account.authManaged ? ui.supabaseManaged : ui.legacyAuth}
+                      </span>
                       {accountRoles.length > 1 ? <span className="status-pill status-info">{ui.multiRole}</span> : null}
                       {technicianHasIssue ? <span className="status-pill status-warning">{ui.accountIssue}</span> : null}
                     </div>
@@ -1191,6 +1223,15 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
                   />
                   <button className="btn-primary" disabled={accountsLoading} type="submit">
                     {ui.updateAccount}
+                  </button>
+                  <button
+                    className="btn-danger"
+                    disabled={accountsLoading || String(account.id) === String(user?.id)}
+                    onClick={() => deleteManagedAccount(account)}
+                    type="button"
+                  >
+                    <FiTrash2 aria-hidden="true" />
+                    {ui.deleteAccount}
                   </button>
                   {hasTechnicianRole ? (
                     <div className="admin-account-tech-fields">

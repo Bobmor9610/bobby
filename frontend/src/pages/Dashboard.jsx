@@ -47,7 +47,7 @@ import {
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { createAsyncStateGuard } from '../utils/asyncStateGuard';
-import { buildDevicePayloadText, readStoredDeviceCatalog } from '../utils/deviceCatalog';
+import { buildDevicePayloadText } from '../utils/deviceCatalog';
 import { subscribeToOperationsUpdates } from '../utils/operations/events';
 import {
   buildCityInsights,
@@ -565,8 +565,16 @@ export default function Dashboard() {
   const [excelImportProgress, setExcelImportProgress] = useState(null);
   const [operationalDate, setOperationalDateState] = useState(() => getOperationalDate());
   const [form, setForm] = useState(() => createEmptyForm(getOperationalDate()));
-  const [deviceCatalog] = useState(() => readStoredDeviceCatalog());
+  const [deviceCatalog, setDeviceCatalog] = useState([]);
   const [deviceSelection, setDeviceSelection] = useState([{ id: 'device-0', name: '', quantity: 1 }]);
+  useEffect(() => {
+    let active = true;
+    coreRepository.orderIntake.getReferenceData().then((data) => {
+      if (!active) return;
+      setDeviceCatalog((data.deviceTypes || []).map((item) => ({ ...item, id: item.code, name: lang === 'ar' ? item.nameAr : item.nameEn })));
+    }).catch(() => { if (active) setDeviceCatalog([]); });
+    return () => { active = false; };
+  }, [lang]);
   const [complaintDraft, setComplaintDraft] = useState({
     phone: '',
     customerName: '',
@@ -811,6 +819,7 @@ export default function Dashboard() {
         ...form,
         sourceChannel: sourceValue,
         devices: buildDevicePayloadText(selectedDevices),
+        deviceItems: selectedDevices.map((item) => ({ code: item.deviceTypeCode, acType: item.acType, name: item.name, quantity: Number(item.quantity) || 1 })),
       };
       await coreRepository.orders.create(payload);
       setForm(createEmptyForm(operationalDate));
@@ -1758,16 +1767,17 @@ export default function Dashboard() {
                     <div>
                       <select
                         className="input"
-                        value={entry.name}
+                        value={entry.deviceTypeCode || ''}
                         onChange={(event) => {
                           const next = [...deviceSelection];
-                          next[index] = { ...entry, name: event.target.value, quantity: entry.quantity || 1 };
+                          const selected = deviceCatalog.find((item) => item.code === event.target.value);
+                          next[index] = { ...entry, deviceTypeCode: selected?.code || '', acType: selected?.acType || 'other', name: selected?.name || '', quantity: entry.quantity || 1 };
                           setDeviceSelection(next);
                         }}
                       >
                         <option value="">{lang === 'ar' ? 'اختر الجهاز' : 'Select device'}</option>
                         {deviceCatalog.map((item) => (
-                          <option key={item.id} value={item.name}>
+                          <option key={item.id} value={item.code}>
                             {item.name}
                           </option>
                         ))}

@@ -292,29 +292,7 @@ export function attachOperationsQueryLifecycle({
   documentObject = document,
   getQuery,
   shouldIgnoreEvent,
-  staleMs,
-  windowObject = window,
 }) {
-  let intervalId = null;
-  const refreshIfStale = () => {
-    const query = getQuery();
-    if (query?.key) controller.refreshIfStale(query.key, query.input);
-  };
-  const startInterval = () => {
-    if (intervalId === null) intervalId = windowObject.setInterval(refreshIfStale, staleMs);
-  };
-  const stopInterval = () => {
-    if (intervalId !== null) windowObject.clearInterval(intervalId);
-    intervalId = null;
-  };
-  const onVisibilityChange = () => {
-    if (documentObject.visibilityState === 'hidden') {
-      stopInterval();
-      return;
-    }
-    startInterval();
-    refreshIfStale();
-  };
   const invalidate = () => {
     const query = getQuery();
     if (!query?.key) return;
@@ -329,14 +307,7 @@ export function attachOperationsQueryLifecycle({
     shouldIgnoreEvent,
   });
 
-  documentObject.addEventListener('visibilitychange', onVisibilityChange);
-  if (documentObject.visibilityState !== 'hidden') startInterval();
-
-  return () => {
-    stopInterval();
-    unsubscribeEvents();
-    documentObject.removeEventListener('visibilitychange', onVisibilityChange);
-  };
+  return unsubscribeEvents;
 }
 
 const taskCache = createMemoryQueryCache(TASK_CACHE_MAX_KEYS);

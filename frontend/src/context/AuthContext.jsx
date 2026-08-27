@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { authService } from '../services/api';
-import { readStorage, removeStorage, writeStorage } from '../lib/storage';
+import { removeStorage, writeStorage } from '../lib/storage';
 
 const AuthContext = createContext();
 
@@ -58,23 +58,10 @@ const normalizeUser = (user) => {
   };
 };
 
-const readInitialUser = () => {
-  const raw = readStorage('authUser');
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    return normalizeUser(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-};
-
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(readInitialUser);
-  const [token, setToken] = useState(() => (readInitialUser() ? 'cookie-session' : null));
-  const [loading, setLoading] = useState(false);
+  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -92,6 +79,44 @@ export const AuthProvider = ({ children }) => {
 
     window.addEventListener('auth-invalidated', handleInvalidSession);
     return () => window.removeEventListener('auth-invalidated', handleInvalidSession);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const initializeSession = async () => {
+      try {
+        const response = await authService.getSession();
+        const nextUser = normalizeUser(response.data?.user);
+        if (!nextUser) {
+          throw new Error('Session response is incomplete');
+        }
+        if (!active) return;
+        setToken('cookie-session');
+        setUser(nextUser);
+        setError(null);
+        removeStorage('authToken');
+        writeStorage('authUser', JSON.stringify(nextUser));
+      } catch (err) {
+        if (!active) return;
+        setUser(null);
+        setToken(null);
+        removeStorage('authToken');
+        removeStorage('authUser');
+        if (Number(err?.response?.status || 0) !== 401) {
+          setError('تعذر التحقق من الجلسة. يرجى المحاولة مرة أخرى.');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    initializeSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const persistAuthState = (nextUser) => {
@@ -136,6 +161,24 @@ export const AuthProvider = ({ children }) => {
     authService.logout().catch(() => {});
   };
 
+  const changePassword = async (newPassword, confirmPassword) => {
+    try {
+      setLoading(true);
+      setError(null);
+      await authService.changePassword(newPassword, confirmPassword);
+      setUser(null);
+      setToken(null);
+      removeStorage('authToken');
+      removeStorage('authUser');
+      return true;
+    } catch (err) {
+      setError(err?.response?.data?.message || err.message || 'Password change failed');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const setActiveRole = (nextRole) => {
     setUser((current) => {
       const normalizedCurrent = normalizeUser(current);
@@ -174,6 +217,7 @@ export const AuthProvider = ({ children }) => {
     loading,
     error,
     login,
+    changePassword,
     setActiveRole,
     logout,
     register: async () => false,

@@ -193,6 +193,18 @@ function validateLocalConfig() {
   addCheck("staging_web_push_public_key", !isPlaceholder(stagingWebPushPublicKey), {
     value: stagingWebPushPublicKey ? "configured" : "missing",
   });
+  addCheck(
+    "auth_rolling_migration_enabled",
+    readString(stagingVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "true" &&
+      readString(productionVars, "AUTH_ROLLING_MIGRATION_ENABLED") === "true",
+    { value: "staging=true,production=true" },
+  );
+  addCheck(
+    "auth_account_lifecycle_enabled",
+    readString(stagingVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true" &&
+      readString(productionVars, "AUTH_ACCOUNT_LIFECYCLE_ENABLED") === "true",
+    { value: "staging=true,production=true" },
+  );
   const missingSecretDeclarations = REQUIRED_SECRETS.filter((name) => !requiredSecrets.includes(name));
   addCheck("staging_secret_declarations", missingSecretDeclarations.length === 0, {
     missing: missingSecretDeclarations,

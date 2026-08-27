@@ -13,7 +13,7 @@ const defaultCopy = {
   en: { back: 'Back to tasks', loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details', title: 'Order details' },
 };
 
-const loadOperationsOrder = (orderId) => coreRepository.operations.getOrderById(orderId);
+const loadOperationsOrder = (orderId, config) => coreRepository.operations.getOrderById(orderId, config);
 
 export default function OperationsOrderPage() {
   const { orderId } = useParams();

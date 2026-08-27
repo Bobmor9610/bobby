@@ -18,15 +18,14 @@ import {
   getOrderTechCode,
   getOrderAreaName,
   getOrderTechShortName,
-  getOrderReturnPhase,
   getOrderReturnDeadline,
+  getOrderReturnPhase,
   getOrderServiceTypeLabel,
   getOrderWithinSLA,
   isOrderOpenReturn,
   normalizeOrderStatus,
   orderMatchesDailyTaskDate,
 } from './internalOrders';
-import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
 
 const labels = {
   ar: {
@@ -613,10 +612,10 @@ const exportMonitoringPdf = async (payload, lang) => {
         .join('')
     : `<tr><td colspan="11">${escapeHtml(t.noOrders)}</td></tr>`;
 
-  const wrapper = createPdfExportRoot({
-    direction: lang === 'ar' ? 'rtl' : 'ltr',
-    fontFamily,
-  });
+  const wrapper = document.createElement('div');
+  wrapper.setAttribute('data-pdf-export', 'true');
+  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;`;
   wrapper.innerHTML = `
     <style>
       table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; margin-top:10px; }
@@ -711,7 +710,21 @@ const exportMonitoringPdf = async (payload, lang) => {
           scrollX: 0,
           scrollY: 0,
           windowWidth: 1120,
-          onclone: preparePdfClone,
+          onclone: (clonedDocument) => {
+            const clonedNode = clonedDocument.querySelector('[data-pdf-export="true"]');
+            if (!clonedNode) {
+              return;
+            }
+            clonedNode.style.position = 'relative';
+            clonedNode.style.left = '0';
+            clonedNode.style.top = '0';
+            clonedNode.style.width = '1120px';
+            clonedNode.style.maxHeight = 'none';
+            clonedNode.style.overflow = 'visible';
+            clonedNode.style.opacity = '1';
+            clonedNode.style.zIndex = '1';
+            clonedNode.style.pointerEvents = 'auto';
+          },
         },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
         pagebreak: { mode: ['css', 'legacy'] },

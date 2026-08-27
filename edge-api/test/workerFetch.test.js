@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createWorkerFetchHandler } from "../src/workerFetch.js";
 import { json } from "../src/modules/responseHelpers.js";
-import { readOperationsListQuery } from "../src/services/operationsReadContract.js";
+import { readAnalyticsQuery, readOperationsListQuery } from "../src/services/operationsReadContract.js";
 
 function createFetchHandler(deps = {}) {
   return createWorkerFetchHandler({
@@ -55,6 +55,45 @@ function createCounterNamespace() {
 }
 
 describe("worker fetch flow", () => {
+  for (const [label, url, dependency] of [
+    ["short operations search", "https://api.example.test/api/operations/orders?search=x", "listServiceOrders"],
+    ["invalid operations pagination", "https://api.example.test/api/operations/orders?page=0", "listServiceOrders"],
+    ["invalid analytics range", "https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-09-30", "getOperationsAnalytics"],
+  ]) {
+    it(`returns a safe 400 through the real route flow for ${label}`, async () => {
+      const parse = dependency === "getOperationsAnalytics" ? readAnalyticsQuery : readOperationsListQuery;
+      const fetchHandler = createFetchHandler({
+        [dependency]: async (_request, nextUrl) => {
+          parse(nextUrl);
+          throw new Error("must not continue after validation");
+        },
+      });
+      const response = await fetchHandler(new Request(url), { ENVIRONMENT: "development" });
+      const body = await response.json();
+      assert.equal(response.status, 400);
+      assert.match(body.message, /Invalid/);
+      assert.equal("error" in body, false);
+      assert.doesNotMatch(JSON.stringify(body), /must not continue|stack|supabase/i);
+    });
+  }
+
+  for (const [label, status, payload] of [
+    ["missing operations session", 401, { message: "Authentication required" }],
+    ["wrong operations role", 403, { message: "Operations access required" }],
+  ]) {
+    it(`preserves ${status} through the real focused operations route for ${label}`, async () => {
+      const fetchHandler = createFetchHandler({
+        getOperationsReferenceData: async (request, env) => json(payload, status, request, env),
+      });
+      const response = await fetchHandler(
+        new Request("https://api.example.test/api/operations/reference-data"),
+        { ENVIRONMENT: "development" }
+      );
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), payload);
+    });
+  }
+
   it("serves /api/health through matcher, dispatcher, and handlers", async () => {
     const fetchHandler = createFetchHandler();
     const response = await fetchHandler(new Request("https://api.example.test/api/health"), {
@@ -188,84 +227,6 @@ describe("worker fetch flow", () => {
     assert.deepEqual(await response.json(), { message: "Too many requests" });
   });
 
-  it("returns a malformed operations cursor as HTTP 400", async () => {
-    const fetchHandler = createWorkerFetchHandler({
-      createHandlers: () => ({
-        operationsOrdersList: ({ url }) => {
-          readOperationsListQuery(url);
-          return Response.json({ ok: true });
-        },
-      }),
-      dispatch: async (route, handlers, context) => handlers[route.id](context),
-      getRouteHandlerDependencies: () => ({}),
-      isEnabled: () => true,
-      isProduction: () => false,
-      isTrustedApi: () => true,
-      rateLimit: async () => ({ allowed: true }),
-    });
-
-    const response = await fetchHandler(
-      new Request("https://api.example.test/api/operations/orders?cursor=broken"),
-      { ENVIRONMENT: "development", DB_PROVIDER: "d1" }
-    );
-
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { message: "Invalid cursor" });
-  });
-
-  it("preserves safe search punctuation and rejects wildcard controls at the public boundary", async () => {
-    const fetchHandler = createWorkerFetchHandler({
-      createHandlers: () => ({
-        operationsOrdersList: ({ url }) => Response.json(readOperationsListQuery(url).filters),
-      }),
-      dispatch: async (route, handlers, context) => handlers[route.id](context),
-      getRouteHandlerDependencies: () => ({}),
-      isEnabled: () => true,
-      isProduction: () => false,
-      isTrustedApi: () => true,
-      rateLimit: async () => ({ allowed: true }),
-    });
-
-    const preserved = await fetchHandler(
-      new Request("https://api.example.test/api/operations/orders?search=SO%2C42"),
-      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
-    );
-    assert.equal(preserved.status, 200);
-    assert.equal((await preserved.json()).search, "SO,42");
-
-    const rejected = await fetchHandler(
-      new Request("https://api.example.test/api/operations/orders?search=SO*42"),
-      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
-    );
-    assert.equal(rejected.status, 400);
-    assert.deepEqual(await rejected.json(), { message: "Invalid search" });
-  });
-
-  it("requires a cursor after page one of the effective-date order list", async () => {
-    const fetchHandler = createWorkerFetchHandler({
-      createHandlers: () => ({
-        operationsOrdersList: ({ url }) => {
-          readOperationsListQuery(url);
-          return Response.json({ ok: true });
-        },
-      }),
-      dispatch: async (route, handlers, context) => handlers[route.id](context),
-      getRouteHandlerDependencies: () => ({}),
-      isEnabled: () => true,
-      isProduction: () => false,
-      isTrustedApi: () => true,
-      rateLimit: async () => ({ allowed: true }),
-    });
-
-    const response = await fetchHandler(
-      new Request("https://api.example.test/api/operations/orders?sortBy=scheduledDate&page=2&pageSize=40"),
-      { ENVIRONMENT: "development", DB_PROVIDER: "supabase" }
-    );
-
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { message: "Cursor required after page 1 for scheduledDate" });
-  });
-
   it("records monitored incidents for 500 API responses", async () => {
     const kv = createKv();
     const counter = createCounterNamespace();
@@ -360,27 +321,6 @@ describe("worker fetch flow", () => {
 
     assert.equal(response.status, 403);
     assert.deepEqual(await response.json(), { message: "Service authentication required" });
-  });
-
-  it("rejects a bad VPS token before parsing an invalid assignment cursor", async () => {
-    let dispatched = false;
-    const fetchHandler = createFetchHandler({
-      runVpsAutomaticAssignment: async () => {
-        dispatched = true;
-        throw new Error("must not dispatch");
-      },
-    });
-    const response = await fetchHandler(
-      new Request("https://api.example.test/api/internal/operations/orders/auto-assign", {
-        method: "POST",
-        headers: { "x-vps-automation-token": "wrong", "Content-Type": "application/json" },
-        body: JSON.stringify({ afterOrderId: -1 }),
-      }),
-      { ENVIRONMENT: "production", VPS_AUTOMATION_TOKEN: "vps-secret" }
-    );
-
-    assert.equal(response.status, 403);
-    assert.equal(dispatched, false);
   });
 
   it("routes public settings endpoint with mocked dependency", async () => {

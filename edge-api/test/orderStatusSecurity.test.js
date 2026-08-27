@@ -129,4 +129,23 @@ describe("technician order status authorization", () => {
     assert.equal(service.updateInput()[2].exception_status, "rescheduled");
     assert.ok(service.updateInput()[2].suspended_at);
   });
+
+  it("rejects direct technician completion and requires the OTP closure route", async () => {
+    const service = createStatusService({
+      technicianId: 7,
+      assignedTechnicianId: 7,
+      currentStatus: "in_transit",
+      requestedStatus: "completed",
+    });
+
+    const response = await service.update(
+      new Request("https://api.example.test", { method: "PUT" }),
+      "ORD-123",
+      {},
+    );
+
+    assert.equal(response.status, 409);
+    assert.match(response.data.message, /OTP closure flow/);
+    assert.equal(service.wasUpdateCalled(), false);
+  });
 });

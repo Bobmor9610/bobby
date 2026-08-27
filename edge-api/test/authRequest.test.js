@@ -97,6 +97,20 @@ describe("auth request helpers", () => {
     assert.equal(user.role, "operations_manager");
   });
 
+  it("restricts a browser cookie session to password routes while preserving native bearer compatibility", async () => {
+    const helpers = createHelpers();
+    const payload = { sub: 21, email: "rotate@example.com", role: "technician", mustChangePassword: true };
+    const browserRequest = await cookieAuthRequest(payload);
+    const browserSessionRequest = new Request("https://api.example.test/api/auth/session", {
+      headers: browserRequest.headers,
+    });
+    const nativeRequest = await authRequest(payload);
+
+    assert.equal(await helpers.readActiveUser(browserRequest, { JWT_SECRET: "test-secret" }), null);
+    assert.equal((await helpers.readActiveUser(browserSessionRequest, { JWT_SECRET: "test-secret" })).mustChangePassword, true);
+    assert.equal((await helpers.readActiveUser(nativeRequest, { JWT_SECRET: "test-secret" })).role, "technician");
+  });
+
   it("rejects inactive or missing auth users", async () => {
     const helpers = createHelpers();
     const inactiveRequest = await authRequest({ sub: 11, email: "x@example.com", role: "admin", status: "inactive" });
@@ -191,6 +205,62 @@ describe("auth request helpers", () => {
     assert.equal(user.role, "admin");
     assert.equal(requestedUrls.length, 1);
     assert.match(requestedUrls[0], /\/rest\/v1\/users/);
+  });
+
+  it("maps a Supabase Auth identity to the numeric application user and its workspace roles", async () => {
+    const requestedUrls = [];
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: async (url, init = {}) => {
+        const requestUrl = String(url);
+        requestedUrls.push({ url: requestUrl, headers: init.headers || {} });
+        if (requestUrl.endsWith("/auth/v1/user")) {
+          return Response.json({
+            id: "4aa49c80-6ed8-4525-aaca-5116be2a3a20",
+            email: "tech@example.com",
+            app_metadata: { role: "admin", workspace_roles: ["admin"] },
+          });
+        }
+        if (requestUrl.includes("/rest/v1/users?auth_user_id=")) {
+          return Response.json([{
+            id: 44,
+            name: "Application Technician",
+            email: "tech@example.com",
+            status: "active",
+            role: "technician",
+          }]);
+        }
+        if (requestUrl.includes("/rest/v1/user_workspace_roles?")) {
+          return Response.json([{ role: "technician" }]);
+        }
+        return Response.json({ message: "unexpected request" }, { status: 500 });
+      },
+    });
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: {
+        Authorization: "Bearer supabase-access-token",
+        "X-Workspace-Role": "technician",
+      },
+    });
+
+    const user = await helpers.readActiveUser(request, {
+      SUPABASE_URL: "https://staging-project.supabase.co",
+      SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+    });
+
+    assert.equal(user.sub, "44");
+    assert.equal(user.supabaseUserId, "4aa49c80-6ed8-4525-aaca-5116be2a3a20");
+    assert.equal(user.role, "technician");
+    assert.deepEqual(user.workspaceRoles, ["technician"]);
+    assert.equal(requestedUrls.length, 3);
+    assert.deepEqual(requestedUrls[0].headers, {
+      apikey: "sb_publishable_test",
+      Authorization: "Bearer supabase-access-token",
+    });
+    assert.equal(requestedUrls[1].headers.apikey, "sb_secret_test");
+    assert.equal(requestedUrls[1].headers.Authorization, undefined);
+    assert.equal(requestedUrls[2].headers.apikey, "sb_secret_test");
+    assert.equal(requestedUrls[2].headers.Authorization, undefined);
   });
 
   it("allows admin access to operations manager routes but blocks unrelated roles", async () => {

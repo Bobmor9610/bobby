@@ -10,6 +10,7 @@ import { createLocalOperationsUpdateOrder } from './localOperationsUpdateOrder';
 import { createLocalStateStore } from './localStateStore';
 import { createRemoteNotificationsApi } from './notificationsApi';
 import { createRemoteOperationsApi } from './operationsApi';
+import { createRemoteProjectsApi } from './projectsApi';
 import { createRemoteSettingsApi } from './settingsApi';
 import { dispatchOperationsUpdate } from '../utils/operations/events';
 
@@ -504,8 +505,6 @@ const allowDemoFallback = process.env.REACT_APP_ALLOW_DEMO_FALLBACK === 'true' &
 
 export const shouldInvalidateSession = (error) => {
   const status = Number(error?.response?.status || 0);
-  // A 403 is an authenticated business/role denial and must not destroy the
-  // current session. Only a real authentication failure invalidates it.
   return status === 401;
 };
 
@@ -853,9 +852,39 @@ const localOperationsService = {
 const remoteOperationsService = createRemoteOperationsApi(apiClient);
 const remoteAccountService = createRemoteAccountApi(apiClient);
 const remoteNotificationsService = createRemoteNotificationsApi(apiClient);
+const remoteProjectsService = createRemoteProjectsApi(apiClient);
 const remoteSettingsService = createRemoteSettingsApi(apiClient);
 
+export const projectsService = {
+  list: () => remoteProjectsService.list(),
+  create: (payload) => remoteProjectsService.create(payload),
+  getWorkspace: (projectId) => remoteProjectsService.getWorkspace(projectId),
+  previewSiteImport: (projectId, file) => remoteProjectsService.previewSiteImport(projectId, file),
+  commitSiteImport: (projectId, payload) => remoteProjectsService.commitSiteImport(projectId, payload),
+  listSites: (projectId, params = {}) => remoteProjectsService.listSites(projectId, params),
+  listSiteImports: (projectId, params = {}) => remoteProjectsService.listSiteImports(projectId, params),
+  listSiteImportIssues: (projectId, params = {}) => remoteProjectsService.listSiteImportIssues(projectId, params),
+  getPlanningProfile: (projectId) => remoteProjectsService.getPlanningProfile(projectId),
+  updatePlanningProfile: (projectId, payload) => remoteProjectsService.updatePlanningProfile(projectId, payload),
+  proposePlan: (projectId) => remoteProjectsService.proposePlan(projectId),
+  listPlans: (projectId, params = {}) => remoteProjectsService.listPlans(projectId, params),
+  approvePlan: (projectId, payload) => remoteProjectsService.approvePlan(projectId, payload),
+  getCommandCenter: (projectId) => remoteProjectsService.getCommandCenter(projectId),
+  getExecution: (projectId, params = {}, config = {}) => remoteProjectsService.getExecution(projectId, params, config),
+  listTechnicianManaged: (config = {}) => remoteProjectsService.listTechnicianManaged(config),
+  upsertExecutionTeam: (projectId, payload) => remoteProjectsService.upsertExecutionTeam(projectId, payload),
+  assignExecutionSites: (projectId, payload) => remoteProjectsService.assignExecutionSites(projectId, payload),
+  assignExecutionTechnician: (projectId, payload) => remoteProjectsService.assignExecutionTechnician(projectId, payload),
+  transitionExecutionSite: (projectId, payload) => remoteProjectsService.transitionExecutionSite(projectId, payload),
+  listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
+  setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
+  listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
+  getCustomerProject: (projectId) => remoteProjectsService.getCustomerProject(projectId),
+};
+
 export const authService = {
+  getSession: () => remoteAccountService.getSession(),
+  changePassword: (newPassword, confirmPassword) => remoteAccountService.changePassword(newPassword, confirmPassword),
   login: (email, password, workspaceRole = '') =>
     withFallback(
       () => remoteAccountService.login(email, password, workspaceRole),
@@ -912,6 +941,7 @@ export const adminUsersService = {
       () => remoteAccountService.updateUser(userId, payload),
       async () => ({ data: { message: 'User updated locally' } })
     ),
+  remove: (userId) => remoteAccountService.deleteUser(userId),
 };
 
 export const auditService = {
@@ -920,6 +950,7 @@ export const auditService = {
 };
 
 export const operationsService = {
+  getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
   getAnalytics: (params = {}, config = {}) =>
     withFallback(
       () => remoteOperationsService.getAnalytics(params, config),
@@ -1307,11 +1338,11 @@ export const operationsService = {
         throw new Error('Technician deletion is unavailable in local mode');
       }
     ),
-  updateOrder: (orderId, data) =>
+  updateOrder: (orderId, data, options = {}) =>
     withFallback(
       async () => {
         const response = await remoteOperationsService.updateOrder(orderId, data);
-        window.dispatchEvent(new CustomEvent('operations-updated'));
+        broadcastOperationsRefresh('order-updated', { originToken: options.eventOriginToken });
         return response;
       },
       () => localOperationsService.updateOrder(orderId, data)
@@ -1340,24 +1371,15 @@ export const operationsService = {
       },
       () => localOperationsService.quickUpdateOrderStatus(orderId, status)
     ),
-  getTechnicianOrders: (technicianId) =>
+  getTechnicianOrders: (params = {}, config = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.getTechnicianOrders(technicianId, {
-          completedLimit: 50,
-          includeCompleted: true,
-          pageSize: 100,
-          status: 'pending,scheduled,in_transit,return_request,return,suspended,rescheduled,delayed,en_route,in_progress',
-        });
-        const ordersById = new Map();
-        [...(response.data?.orders || []), ...(response.data?.completedOrders || [])]
-          .map(mapRemoteOrder)
-          .forEach((order) => ordersById.set(String(order.id), order));
-        const orders = sortOrders(Array.from(ordersById.values()));
+        const response = await remoteOperationsService.getTechnicianOrders(params, config);
         return {
           data: {
             ...response.data,
-            orders,
+            orders: (response.data?.orders || []).map(mapRemoteOrder),
+            completedOrders: (response.data?.completedOrders || []).map(mapRemoteOrder),
           },
         };
       },
@@ -1365,12 +1387,27 @@ export const operationsService = {
         throw new Error('Technician orders are unavailable in local mode');
       }
     ),
-  recordOrderExport: (orderId, payload) =>
+  getTechnicianOrderById: (orderId, config = {}) =>
     withFallback(
-      () => remoteOperationsService.recordOrderExport(orderId, payload),
       async () => {
-        throw new Error('Order export tracking is unavailable in local mode');
-      }
+        const response = await remoteOperationsService.getTechnicianOrderById(orderId, config);
+        return { ...response, data: { ...response.data, order: response.data?.order ? mapRemoteOrder(response.data.order) : null } };
+      },
+      async () => { throw new Error('Technician order is unavailable in local mode'); }
+    ),
+  updateTechnicianWarehouseReceipt: (orderId, received) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.updateTechnicianWarehouseReceipt(orderId, received);
+        return {
+          ...response,
+          data: {
+            ...response.data,
+            order: response.data?.order ? mapRemoteOrder(response.data.order) : null,
+          },
+        };
+      },
+      async () => { throw new Error('Warehouse receipt updates are unavailable in local mode'); }
     ),
   updateTechnicianStatus: (orderId, status, extra = {}) =>
     withFallback(
@@ -1433,6 +1470,17 @@ export const operationsService = {
       },
       async () => {
         throw new Error('OTP submission is unavailable in local mode');
+      }
+    ),
+  completeInternal: (orderId) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.completeInternal(orderId);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      async () => {
+        throw new Error('Direct internal completion is unavailable in local mode');
       }
     ),
   approveClosure: (orderId) =>

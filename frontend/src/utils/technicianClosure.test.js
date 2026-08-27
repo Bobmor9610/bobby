@@ -5,8 +5,12 @@ import {
 } from './technicianClosure';
 
 describe('technician closure rules', () => {
-  it('maps each order state to the safe card action', () => {
+  it('keeps a closed dialog safe when no order is selected', () => {
     expect(getTechnicianClosureAction(null)).toBe('request');
+  });
+
+  it('maps each order state to the safe card action', () => {
+    expect(getTechnicianClosureAction({ status: 'scheduled', closurePolicy: 'internal_direct' })).toBe('direct');
     expect(getTechnicianClosureAction({ status: 'scheduled' })).toBe('request');
     expect(getTechnicianClosureAction({ status: 'scheduled', zamilClosureStatus: 'idle' })).toBe('request');
     expect(getTechnicianClosureAction({ status: 'in_transit', zamilClosureStatus: 'requested' })).toBe('otp');

@@ -110,7 +110,11 @@ hard-coded to read from Staging ref `dfxmvsydcjabmlkzmsru` and to drop/recreate
 only `public` in the disposable Restore Lab ref `vujcasxqmzltfmstijwu`. The
 workflow refuses Production identifiers, verifies that Staging remains locked,
 runs database advisors, and passes only when the source and restored table/row
-fingerprints match and every restored public table has RLS enabled.
+fingerprints match, every restored public table has RLS enabled, linked Auth
+identifier counts match, and no restored `auth_user_id` is orphaned. The
+rehearsal creates identifier-only, non-login Auth placeholders in the isolated
+lab between the data and constraint restore phases; it does not copy emails,
+password hashes, sessions, refresh tokens, or recovery tokens.
 
 Required `staging` Environment configuration:
 
@@ -120,6 +124,8 @@ Required `staging` Environment configuration:
 The temporary custom-format dump is deleted even after failure and is never an
 artifact. Evidence contains only hashes, byte/table counts, timestamps, and
 status. This rehearses the application database (`public` schema and data).
+It verifies Auth referential integrity but is not a Supabase Auth credential or
+session backup. Use a platform database backup for full disaster recovery.
 Supabase database backups contain Storage metadata but not the stored object
 bytes, so Storage/R2 object recovery needs its own inventory and restore test.
 

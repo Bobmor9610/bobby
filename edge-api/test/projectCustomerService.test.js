@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { createProjectCustomerService } from '../src/services/projectCustomerService.js';
+
+const responseJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+const request = (path = '/api/customer/projects') => new Request(`https://example.test${path}`, { headers: { 'x-request-id': 'req-1' } });
+
+function setup({ role = 'customer', store = {} } = {}) {
+  const actor = { id: 8, sub: 8, role, email: `${role}@example.test`, name: role };
+  return createProjectCustomerService({
+    json: responseJson,
+    readJson: async (req) => JSON.parse(await req.text()),
+    requireRoles: async (_req, _env, roles) => roles.includes(role) ? actor : null,
+    getDatabase: () => ({ projectCustomers: store }),
+  });
+}
+
+describe('project customer service', () => {
+  it('returns only explicitly linked projects for a customer account', async () => {
+    const calls = [];
+    const service = setup({ store: { listCustomerProjects: async (userId) => (calls.push(userId), [{ id: 7, name: 'Schools' }]) } });
+    const response = await service.listMyProjects(request(), {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [8]);
+    assert.deepEqual((await response.json()).projects, [{ id: 7, name: 'Schools' }]);
+  });
+
+  it('never returns internal notes, private evidence, or team member identities', async () => {
+    const service = setup({ store: { getCustomerDashboard: async () => ({
+      project: { id: 7, name: 'Schools' }, access: { can_view_evidence: true }, summary: { total: 1, closed: 0 },
+      areas: [], sites: [{ id: 1, school_name: 'A', contact_phone: 'secret', execution: { stage: 'installed', internal_note: 'secret' } }],
+      events: [{ id: 2, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' } }],
+      evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg' }],
+    }) } });
+    const response = await service.getMyProject(request('/api/customer/projects/7'), '7', {});
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(JSON.stringify(body).includes('secret'), false);
+    assert.deepEqual(body.evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0, eventId: 0 }]);
+  });
+
+  it('lets only managers link a customer through the atomic adapter call', async () => {
+    const calls = [];
+    const service = setup({ role: 'admin', store: { setAccess: async (payload) => (calls.push(payload), { id: 1 }) } });
+    const req = new Request('https://example.test/api/projects/7/customer-access', { method: 'POST', body: JSON.stringify({ userId: 8, status: 'active', canViewEvidence: true }) });
+    const response = await service.setProjectAccess(req, '7', {});
+    assert.equal(response.status, 200);
+    assert.equal(calls[0].p_project_id, 7);
+    assert.equal(calls[0].p_user_id, 8);
+    assert.equal(calls[0].p_actor_user_id, 8);
+  });
+});

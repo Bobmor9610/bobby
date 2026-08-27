@@ -1,7 +1,7 @@
 const SORTS = new Set(["id", "createdAt", "updatedAt", "scheduledDate", "status", "city", "customerName"]);
 const DIRECTIONS = new Set(["asc", "desc"]);
 const STATUSES = new Set(["pending", "scheduled", "in_transit", "completed", "canceled", "return_request", "return", "suspended"]);
-const PAGE_SIZE_DEFAULT = 40;
+const PAGE_SIZE_DEFAULT = 50;
 const PAGE_SIZE_MAX = 100;
 const MAX_FILTER_VALUES = 12;
 
@@ -17,9 +17,7 @@ function readText(url, key, maxLength = 80) {
     const code = character.charCodeAt(0);
     return code < 32 || code === 127;
   });
-  if (value.length > maxLength || hasControlCharacter) {
-    throw badRequest(`Invalid ${key}`);
-  }
+  if (value.length > maxLength || hasControlCharacter) throw badRequest(`Invalid ${key}`);
   return value;
 }
 
@@ -50,6 +48,26 @@ function readStatuses(url) {
     throw badRequest("Invalid status");
   }
   return Array.from(new Set(statuses));
+}
+
+function readTextList(url, key, maxItemLength = 80, validator = () => true) {
+  const raw = readText(url, key, 960);
+  if (!raw) return [];
+  const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  if (
+    !values.length || values.length > MAX_FILTER_VALUES ||
+    values.some((value) => value.length > maxItemLength || !validator(value))
+  ) {
+    throw badRequest(`Invalid ${key}`);
+  }
+  return Array.from(new Set(values));
+}
+
+function readWarehouseReceipt(url) {
+  const value = readText(url, "warehouseReceipt", 16);
+  if (!value) return "";
+  if (!["received", "not_received"].includes(value)) throw badRequest("Invalid warehouseReceipt");
+  return value;
 }
 
 function readTechnicianId(url) {
@@ -97,15 +115,9 @@ export function decodeOperationsCursor(token, expectedSort) {
     throw badRequest("Invalid cursor");
   }
   if (
-    value?.v !== 1 ||
-    value.sortBy !== expectedSort.by ||
-    value.direction !== expectedSort.direction ||
-    !String(value.value || "") ||
-    !Number.isInteger(Number(value.id)) ||
-    Number(value.id) <= 0
-  ) {
-    throw badRequest("Invalid cursor");
-  }
+    value?.v !== 1 || value.sortBy !== expectedSort.by || value.direction !== expectedSort.direction ||
+    !String(value.value || "") || !Number.isInteger(Number(value.id)) || Number(value.id) <= 0
+  ) throw badRequest("Invalid cursor");
   return { sortBy: value.sortBy, direction: value.direction, value: String(value.value), id: Number(value.id) };
 }
 
@@ -115,29 +127,31 @@ export function readOperationsListQuery(url) {
   const dateFrom = readDate(url, "dateFrom") || readDate(url, "from");
   const dateTo = readDate(url, "dateTo") || readDate(url, "to");
   if (dateFrom && dateTo && dateFrom > dateTo) throw badRequest("Invalid date range");
-
   const statuses = readStatuses(url);
-  const technicianId = readTechnicianId(url);
-  const city = readText(url, "city", 80);
-  const source = readText(url, "source", 80);
-  const search = readSearch(url);
-  const slaRisk = readBoolean(url, "slaRisk");
+  const cities = readTextList(url, "cities", 80, (value) => !value.includes("*") && !value.includes("%"));
+  const sources = readTextList(url, "sources", 80, (value) => /^[\p{L}\p{N} _:-]+$/u.test(value));
+  const technicianIds = readTextList(url, "technicianIds", 32, (value) => /^[1-9]\d*$/.test(value));
+  const acTypes = readTextList(url, "acTypes", 80, (value) => /^[\p{L}\p{N} _-]+$/u.test(value));
   const pagination = readPagination(url);
   const cursor = rawCursor ? decodeOperationsCursor(rawCursor, sort) : null;
   if (sort.by === "scheduledDate" && pagination.page > 1 && !cursor) {
     throw badRequest("Cursor required after page 1 for scheduledDate");
   }
-
   return {
     filters: {
       status: statuses.join(","),
-      city,
-      technicianId,
+      city: readText(url, "city", 80),
+      cityValues: cities,
+      sources,
+      technicianId: readTechnicianId(url),
+      technicianIds: technicianIds.map(Number),
+      acTypes,
+      warehouseReceipt: readWarehouseReceipt(url),
       dateFrom,
       dateTo,
-      search,
-      source,
-      slaRisk,
+      search: readSearch(url),
+      source: readText(url, "source", 80),
+      slaRisk: readBoolean(url, "slaRisk"),
     },
     sort,
     cursor,
@@ -152,7 +166,6 @@ export function readAnalyticsQuery(url) {
   if (!dateFrom || !dateTo || dateFrom > dateTo) throw badRequest("Invalid date range");
   const days = (Date.parse(`${dateTo}T00:00:00.000Z`) - Date.parse(`${dateFrom}T00:00:00.000Z`)) / 86400000 + 1;
   if (days > 31) throw badRequest("Invalid date range");
-
   const technician = readTechnicianId(url);
   return {
     dateFrom,
@@ -166,14 +179,10 @@ export function readAnalyticsQuery(url) {
 }
 
 function readScheduledDate(row) {
-  return String(
-    row?.taskDate || row?.task_date || row?.scheduled_date || row?.preferred_date || row?.created_at || ""
-  ).trim();
+  return String(row?.operations_cursor_value || row?.taskDate || row?.task_date || row?.scheduled_date || row?.preferred_date || row?.created_at || "").trim();
 }
 
 export function getOrderCursorTuple(row, sort) {
-  const sortBy = sort?.by;
-  const direction = sort?.direction;
   const values = {
     id: row?.id,
     createdAt: row?.created_at,
@@ -184,7 +193,7 @@ export function getOrderCursorTuple(row, sort) {
     customerName: row?.customer_name,
   };
   const id = Number(row?.id);
-  const value = String(values[sortBy] || "").trim();
-  if (!SORTS.has(sortBy) || !DIRECTIONS.has(direction) || !value || !Number.isInteger(id) || id <= 0) return null;
-  return { sortBy, direction, value, id };
+  const value = String(values[sort?.by] || "").trim();
+  if (!SORTS.has(sort?.by) || !DIRECTIONS.has(sort?.direction) || !value || !Number.isInteger(id) || id <= 0) return null;
+  return { sortBy: sort.by, direction: sort.direction, value, id };
 }

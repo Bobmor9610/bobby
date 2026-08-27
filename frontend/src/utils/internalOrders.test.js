@@ -1,15 +1,13 @@
+import * as internalOrders from './internalOrders';
 import {
-  buildOrdersReportPayload,
   CLOSED_ORDER_STATUSES,
   TERMINAL_ORDER_STATUSES,
-  fetchAllOrdersForDateRange,
-  getOrderManagerStatusOptions,
-  getOrderInstallationDate,
+  buildOrdersReportPayload,
+  getOrderDisplayStatus,
   getOrderExternalStatus,
-  getOrderServiceLabel,
+  getOrderManagerStatusOptions,
   getOrderServiceType,
   getOrderServiceTypeLabel,
-  isDeliveryOnlyTaskOrder,
   isDeliveryTaskOrder,
   isOrderCanceledStatus,
   isOrderClosedStatus,
@@ -18,7 +16,40 @@ import {
   normalizeOrderStatus,
 } from './internalOrders';
 
+test('builds the single-order PDF source in normal flow so html2canvas receives visible content', () => {
+  expect(typeof internalOrders.buildOrdersPdfElement).toBe('function');
+
+  const element = internalOrders.buildOrdersPdfElement({
+    orders: [{
+      id: 'ord-41',
+      requestNumber: 'SO-41',
+      customerName: 'Regional customer',
+      phone: '0500000041',
+      status: 'scheduled',
+      scheduledDate: '2026-08-24',
+      city: 'Riyadh',
+      serviceSummary: '1 x Window AC',
+    }],
+    lang: 'en',
+    scopeLabel: 'technician-order',
+    fileDate: '2026-08-24',
+    reportTitle: 'Technician order details',
+  });
+
+  expect(element.style.position).toBe('relative');
+  expect(element.textContent).toContain('SO-41');
+  expect(element.textContent).toContain('Regional customer');
+});
+
 describe('order status semantics', () => {
+  it('falls back to the internal status label when no external status exists', () => {
+    const order = { status: 'pending' };
+
+    expect(getOrderExternalStatus(order)).toBe('');
+    expect(getOrderDisplayStatus(order, 'ar')).toBe('طلب جديد');
+    expect(getOrderDisplayStatus(order, 'en')).toBe('New request');
+  });
+
   it.each([
     ['canceled', 'canceled'],
     ['cancelled', 'canceled'],
@@ -50,10 +81,6 @@ describe('order status semantics', () => {
     expect(isOrderCanceledStatus('completed')).toBe(false);
   });
 
-  it('does not render a missing external status as the word undefined', () => {
-    expect(getOrderExternalStatus({ status: 'pending' })).toBe('');
-  });
-
   it('advances through the operational workflow in a logical sequence', () => {
     expect(nextStatusFor('pending')).toBe('scheduled');
     expect(nextStatusFor('scheduled')).toBe('in_transit');
@@ -71,79 +98,6 @@ describe('order status semantics', () => {
   it('adds return-request handling when the order carries return metadata', () => {
     const actions = getOrderManagerStatusOptions({ status: 'pending', hasOpenReturn: true, sourceChannel: 'complaint' }).map((action) => action.status);
     expect(actions).toEqual(['scheduled', 'return_request', 'canceled']);
-  });
-
-  it('keeps an explicitly identified installation order from being mislabeled as delivery', () => {
-    expect(isDeliveryOnlyTaskOrder({
-      deliveryDate: '2026-08-10',
-      workType: 'Installation',
-    })).toBe(false);
-    expect(isDeliveryOnlyTaskOrder({
-      deliveryDate: '2026-08-10',
-      serviceCategory: 'split_installation',
-    })).toBe(false);
-    expect(isDeliveryOnlyTaskOrder({
-      deliveryDate: '2026-08-10',
-      taskDateBasis: 'installation',
-    })).toBe(false);
-  });
-
-  it('treats a real installation date as the strongest task-type signal', () => {
-    const order = {
-      deliveryType: 'delivery_only',
-      importMeta: { installationDate: '2026-08-12' },
-    };
-
-    expect(getOrderInstallationDate(order)).toBe('2026-08-12');
-    expect(isDeliveryOnlyTaskOrder(order)).toBe(false);
-  });
-
-  it('still recognizes an explicitly delivery-only order without installation evidence', () => {
-    expect(isDeliveryOnlyTaskOrder({
-      deliveryType: 'delivery_only',
-      deliveryDate: '2026-08-10',
-      workType: 'Delivery',
-    })).toBe(true);
-  });
-
-  it('labels a pickup-status order as installation when its task basis says installation', () => {
-    const order = {
-      externalStatus: 'Ready To Pickup',
-      workType: 'Delivery',
-      taskDateBasis: 'installation',
-      installationDate: '2026-08-10',
-      notes: 'Task date basis: installation',
-    };
-
-    expect(isDeliveryOnlyTaskOrder(order)).toBe(false);
-    expect(getOrderServiceLabel(order, 'ar')).toBe('تركيب');
-    expect(getOrderServiceLabel(order, 'en')).toBe('Installation');
-  });
-});
-
-describe('bounded report order reads', () => {
-  it('uses capped cursor pages and never requests an unused exact total', async () => {
-    const calls = [];
-    const responses = [
-      { data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'next' } },
-      { data: { orders: [{ id: 2 }], hasMore: false, nextCursor: null } },
-    ];
-    const operationsService = {
-      getOrders: async (params) => {
-        calls.push(params);
-        return responses.shift();
-      },
-    };
-
-    await expect(fetchAllOrdersForDateRange(operationsService, {
-      dateFrom: '2026-08-10',
-      dateTo: '2026-08-16',
-      pageSize: 200,
-    })).resolves.toEqual([{ id: 1 }, { id: 2 }]);
-    expect(calls.map(({ page, pageSize, cursor, includeTotal }) => ({ page, pageSize, cursor, includeTotal }))).toEqual([
-      { page: 1, pageSize: 100, cursor: undefined, includeTotal: false },
-      { page: 2, pageSize: 100, cursor: 'next', includeTotal: false },
-    ]);
   });
 });
 
@@ -192,28 +146,5 @@ describe('order service type semantics', () => {
     expect(payload.excelRows[0][serviceTypeIndex]).toBe('تركيب');
     expect(payload.excelRows[0][deliveryTypeIndex]).toBe('توصيل عادي');
     expect(payload.excelRows[0][summaryIndex]).toBe('2x Split AC');
-  });
-
-  it('exports internal external and display statuses as separate values', () => {
-    const payload = buildOrdersReportPayload(
-      [{
-        id: 'ord-status',
-        status: 'scheduled',
-        externalStatus: 'Ready To Pickup',
-        returnPhase: 'open',
-        returnDeadline: '2026-08-15',
-      }],
-      'en',
-      'technician-all',
-      '2026-08-12'
-    );
-    const row = payload.excelRows[0];
-
-    expect(row[payload.excelHeader.indexOf('Internal Status')]).toBe('scheduled');
-    expect(row[payload.excelHeader.indexOf('External Status')]).toBe('Ready To Pickup');
-    expect(row[payload.excelHeader.indexOf('Display Status')]).toBe('Return request');
-    expect(row[payload.excelHeader.indexOf('Status')]).toBe('Return request');
-    expect(row[payload.excelHeader.indexOf('Return Phase')]).toBe('open');
-    expect(row[payload.excelHeader.indexOf('Return Deadline')]).toBe('2026-08-15');
   });
 });

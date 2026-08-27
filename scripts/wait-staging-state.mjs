@@ -59,10 +59,15 @@ export async function waitForStagingState({
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const nonce = `${Date.now()}-${attempt}`;
-    const [apiStatus, frontendStatus] = await Promise.all([
+    const [apiStatus, frontendApiStatus, frontendStatus] = await Promise.all([
       responseStatus(
         fetchImpl,
         `${STAGING_API_URL}/api/footer?release_gate=${nonce}`,
+        timeoutMs,
+      ),
+      responseStatus(
+        fetchImpl,
+        `${STAGING_FRONTEND_URL}/api/footer?release_gate=${nonce}`,
         timeoutMs,
       ),
       responseStatus(
@@ -71,13 +76,17 @@ export async function waitForStagingState({
         timeoutMs,
       ),
     ]);
-    const healthy = apiStatus === requiredApiStatus && frontendStatus === 200;
+    const healthy =
+      apiStatus === requiredApiStatus &&
+      frontendApiStatus === requiredApiStatus &&
+      frontendStatus === 200;
     consecutive = healthy ? consecutive + 1 : 0;
     log(
       JSON.stringify({
         attempt,
         state: normalizedState,
         apiStatus,
+        frontendApiStatus,
         frontendStatus,
         consecutive,
         consecutiveRequired,
@@ -89,6 +98,7 @@ export async function waitForStagingState({
         ok: true,
         state: normalizedState,
         apiStatus,
+        frontendApiStatus,
         frontendStatus,
         attemptsUsed: attempt,
       };
@@ -98,7 +108,7 @@ export async function waitForStagingState({
 
   throw new Error(
     `Staging did not reach ${normalizedState} state after ${attempts} checks ` +
-      `(expected API ${requiredApiStatus} and frontend 200).`,
+      `(expected direct/proxied API ${requiredApiStatus} and frontend 200).`,
   );
 }
 

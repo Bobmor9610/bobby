@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useLocation } from 'react-router-dom';
-import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiGlobe, FiLink, FiPower, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiEye, FiGlobe, FiLink, FiPower, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
 import apiClient, { footerService, homeService, notificationsService, orderSourceService } from '../services/api';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { assignmentDecisionOptionKeys, defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils/assignmentSettings';
-import { parseDeviceCatalogText, readStoredDeviceCatalog, writeStoredDeviceCatalog } from '../utils/deviceCatalog';
 
 const linesToLinks = (value, keyName = 'label') =>
   String(value || '')
@@ -29,10 +28,12 @@ const linksToLines = (items = [], keyName = 'label') =>
     .join('\n');
 
 const settingsSectionByHash = {
+  '#admin-settings-access': 'access',
   '#admin-settings-assignment': 'assignment',
   '#admin-settings-connections': 'connections',
   '#admin-settings-system': 'system',
   '#admin-settings-content': 'content',
+  '#admin-settings-catalog': 'catalog',
   '#admin-settings-tools': 'tools',
   '#admin-settings-infra': 'infra',
 };
@@ -54,14 +55,32 @@ const copyMap = {
     content: 'المحتوى',
     accounts: 'الحسابات',
     operations: 'العمليات',
+    accessSection: 'الصلاحيات والمشاريع',
+    accessHint: 'مرجع واضح لمسارات مشروع المدارس وحدود المدير الإقليمي والفني بعد تحديث دورة التعيين.',
+    schoolProjectAccess: 'صلاحية مشروع المدارس',
+    schoolProjectRole: 'الإدارة ومدير العمليات',
+    schoolProjectAccessHint: 'إنشاء المشروع والتخطيط واستيراد المدارس وإنشاء فرق التنفيذ والتوزيع وربط حسابات العميل متاح للإدارة ومدير العمليات.',
+    regionalManagerAccess: 'المدير الفني الإقليمي',
+    regionalManagerScope: 'الفريق الإقليمي المرتبط فقط',
+    regionalManagerAccessHint: 'يعمل بحساب فني قائد؛ يستلم الطلب من العمليات ثم ينفذه أو يفوضه لعضو مرتبط بفريقه فقط.',
+    technicianMemberAccess: 'الفني العضو',
+    technicianMemberScope: 'الطلبات المسندة إليه فقط',
+    technicianMemberAccessHint: 'ينقل المدارس المسندة لفريقه فقط بين مراحل التنفيذ مع الدليل، ولا يملك إنشاء الفرق أو التوزيع أو إعدادات الإدارة.',
+    projectCustomerAccess: 'عميل المشروع',
+    projectCustomerScope: 'المشاريع المرتبطة صراحة فقط',
+    projectCustomerAccessHint: 'متابعة للقراءة فقط للنسب والمدارس والملاحظات العامة والأدلة المعلّمة للعميل؛ دون الملاحظات الداخلية أو بيانات الفرق.',
+    manageSchoolProject: 'فتح مشروع المدارس',
+    manageRoleAccounts: 'إدارة الحسابات والربط',
     systemSection: 'صحة النظام',
     contentSection: 'محتوى الموقع',
+    catalogSection: 'كتالوج المكيفات',
     toolsSection: 'أدوات الإدارة',
     connectionsSection: 'الاتصالات',
     assignmentSection: 'التعيين الذكي',
     infraSection: 'البنية الحالية',
     systemHint: 'قراءة سريعة لأهم الخدمات قبل تعديل الإعدادات.',
     contentHint: 'الإعدادات العامة التي تظهر للزوار في الموقع.',
+    catalogHint: 'إدارة أنواع المكيفات المركزية المستخدمة في الطلبات والفلاتر.',
     toolsHint: 'اختصارات لأكثر مسارات الإدارة استخدامًا.',
     connectionsHint: 'مصادر الطلبات الخارجية التي تغذي لوحة العمليات وتطبيق الفنيين.',
     assignmentHint: 'تحكم مركزي في قرار التعيين التلقائي قبل تشغيل زر التعيين الذكي.',
@@ -231,14 +250,32 @@ const copyMap = {
     content: 'Content',
     accounts: 'Accounts',
     operations: 'Operations',
+    accessSection: 'Access and roles',
+    accessHint: 'A clear reference for school project routes and the current regional manager and technician boundaries.',
+    schoolProjectAccess: 'School project access',
+    schoolProjectRole: 'Administration and operations manager',
+    schoolProjectAccessHint: 'Project setup, planning, school import, execution teams, assignment, and customer account links are limited to administration and operations managers.',
+    regionalManagerAccess: 'Regional technician manager',
+    regionalManagerScope: 'Linked regional team only',
+    regionalManagerAccessHint: 'Uses a lead technician account; receives work from operations and may execute it or delegate only to a linked team member.',
+    technicianMemberAccess: 'Technician member',
+    technicianMemberScope: 'Assigned orders only',
+    technicianMemberAccessHint: 'Can move only schools assigned to an active project team through evidence-backed stages, without team creation, bulk assignment, or admin settings.',
+    projectCustomerAccess: 'Project customer',
+    projectCustomerScope: 'Explicitly linked projects only',
+    projectCustomerAccessHint: 'Read-only progress, schools, public notes, and client-visible evidence; internal notes and team identities remain hidden.',
+    manageSchoolProject: 'Open school project',
+    manageRoleAccounts: 'Manage accounts and links',
     systemSection: 'System health',
     contentSection: 'Site content',
+    catalogSection: 'AC catalog',
     toolsSection: 'Admin tools',
     connectionsSection: 'Connections',
     assignmentSection: 'Smart assignment',
     infraSection: 'Current infrastructure',
     systemHint: 'Quick service checks before changing settings.',
     contentHint: 'Public settings shown to visitors across the site.',
+    catalogHint: 'Manage the centralized AC types used by order forms and filters.',
     toolsHint: 'Shortcuts to the most used admin workflows.',
     connectionsHint: 'External order sources feeding operations and the technician app.',
     assignmentHint: 'Central control for automatic assignment before running smart assignment.',
@@ -418,7 +455,7 @@ export default function AdminSettings() {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [deviceCatalogText, setDeviceCatalogText] = useState('');
+  const [deviceCatalog, setDeviceCatalog] = useState({ revision: 1, deviceTypes: [], auditEvents: [] });
   const [savingDeviceCatalog, setSavingDeviceCatalog] = useState(false);
   const [syncingSourceId, setSyncingSourceId] = useState('');
   const [processingQueueSourceId, setProcessingQueueSourceId] = useState('');
@@ -431,7 +468,7 @@ export default function AdminSettings() {
       setLoading(true);
     }
     try {
-      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, assignmentSettingsResult] = await Promise.allSettled([
+      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, assignmentSettingsResult, deviceCatalogResult] = await Promise.allSettled([
         apiClient.get('/health'),
         notificationsService.getConfig(),
         coreRepository.operations.getSummary(),
@@ -439,6 +476,7 @@ export default function AdminSettings() {
         footerService.adminGet(),
         orderSourceService.list(),
         coreRepository.operations.getAssignmentSettings(),
+        coreRepository.orderIntake?.getAdminDeviceCatalog?.() || Promise.resolve(null),
       ]);
 
       const footer = footerResult.status === 'fulfilled' ? footerResult.value.data?.footer || {} : {};
@@ -446,6 +484,9 @@ export default function AdminSettings() {
         ? assignmentSettingsResult.value?.assignmentSettings || defaultAssignmentSettings
         : defaultAssignmentSettings;
       setAssignmentSettings(normalizeAssignmentSettings(nextAssignmentSettings));
+      if (deviceCatalogResult.status === 'fulfilled') {
+        setDeviceCatalog(deviceCatalogResult.value);
+      }
       setFooterForm({
         aboutText: footer.aboutText || '',
         copyrightText: footer.copyrightText || '',
@@ -471,7 +512,6 @@ export default function AdminSettings() {
 
   useEffect(() => {
     loadSettings();
-    setDeviceCatalogText(readStoredDeviceCatalog().map((item) => item.name).join('\n'));
   }, [loadSettings]);
 
   useEffect(() => {
@@ -588,11 +628,40 @@ export default function AdminSettings() {
     },
   ];
 
+  const accessCards = [
+    {
+      icon: FiDatabase,
+      label: ui.schoolProjectAccess,
+      value: ui.schoolProjectRole,
+      hint: ui.schoolProjectAccessHint,
+    },
+    {
+      icon: FiUsers,
+      label: ui.regionalManagerAccess,
+      value: ui.regionalManagerScope,
+      hint: ui.regionalManagerAccessHint,
+    },
+    {
+      icon: FiShield,
+      label: ui.technicianMemberAccess,
+      value: ui.technicianMemberScope,
+      hint: ui.technicianMemberAccessHint,
+    },
+    {
+      icon: FiEye,
+      label: ui.projectCustomerAccess,
+      value: ui.projectCustomerScope,
+      hint: ui.projectCustomerAccessHint,
+    },
+  ];
+
   const settingsSections = [
+    { key: 'access', label: ui.accessSection, hint: ui.accessHint },
     { key: 'assignment', label: ui.assignmentSection, hint: ui.assignmentHint },
     { key: 'connections', label: ui.connectionsSection, hint: ui.connectionsHint },
     { key: 'system', label: ui.systemSection, hint: ui.systemHint },
     { key: 'content', label: ui.contentSection, hint: ui.contentHint },
+    { key: 'catalog', label: ui.catalogSection, hint: ui.catalogHint },
     { key: 'tools', label: ui.toolsSection, hint: ui.toolsHint },
     { key: 'infra', label: ui.infraSection, hint: ui.infraHint },
   ];
@@ -768,7 +837,11 @@ export default function AdminSettings() {
     event.preventDefault();
     setSavingDeviceCatalog(true);
     try {
-      writeStoredDeviceCatalog(parseDeviceCatalogText(deviceCatalogText));
+      const result = await coreRepository.orderIntake.updateAdminDeviceCatalog({
+        expectedRevision: deviceCatalog.revision,
+        items: deviceCatalog.deviceTypes,
+      });
+      setDeviceCatalog(result);
       toast.success(ui.deviceCatalogSaved);
     } catch (error) {
       toast.error(error?.message || ui.deviceCatalogError);
@@ -776,6 +849,16 @@ export default function AdminSettings() {
       setSavingDeviceCatalog(false);
     }
   };
+
+  const updateDeviceType = (index, patch) => setDeviceCatalog((current) => ({
+    ...current,
+    deviceTypes: current.deviceTypes.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item),
+  }));
+
+  const addDeviceType = () => setDeviceCatalog((current) => ({
+    ...current,
+    deviceTypes: [...current.deviceTypes, { code: `device_${current.deviceTypes.length + 1}`, nameAr: '', nameEn: '', acType: 'other', isActive: true, sortOrder: (current.deviceTypes.length + 1) * 10 }],
+  }));
 
   const saveFooter = async (event) => {
     event.preventDefault();
@@ -833,6 +916,35 @@ export default function AdminSettings() {
           </button>
         ))}
       </nav>
+
+      {activeSettingsSection === 'access' ? (
+      <section className="panel admin-settings-section" id="admin-settings-access">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">{ui.accessSection}</p>
+            <h2>{ui.accessSection}</h2>
+            <p>{ui.accessHint}</p>
+          </div>
+        </div>
+        <div className="admin-settings-status-grid admin-settings-access-grid">
+          {accessCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article className="admin-settings-status-card neutral" key={item.label}>
+                <Icon aria-hidden="true" />
+                <span>{item.label}</span>
+                <strong>{item.value}</strong>
+                <small>{item.hint}</small>
+              </article>
+            );
+          })}
+        </div>
+        <div className="helper-actions admin-settings-access-actions">
+          <Link className="btn-primary" to="/admin/projects">{ui.manageSchoolProject}</Link>
+          <Link className="btn-light" to="/admin/accounts">{ui.manageRoleAccounts}</Link>
+        </div>
+      </section>
+      ) : null}
 
       {activeSettingsSection === 'assignment' ? (
       <section className="panel admin-settings-section admin-settings-assignment-panel" id="admin-settings-assignment">
@@ -1103,7 +1215,7 @@ export default function AdminSettings() {
       ) : null}
 
       {activeSettingsSection === 'content' ? (
-      <div className="admin-settings-layout">
+      <div>
         <form className="panel form-panel admin-settings-footer-form" id="admin-settings-content" onSubmit={saveFooter}>
           <div className="panel-header">
             <div>
@@ -1143,33 +1255,41 @@ export default function AdminSettings() {
           </button>
         </form>
 
-        <aside className="admin-settings-side-stack">
-          <form className="panel form-panel" onSubmit={saveDeviceCatalog}>
-            <div className="panel-header">
-              <div>
-                <p className="eyebrow">{ui.operations}</p>
-                <h2>{ui.deviceCatalogTitle}</h2>
-                <p>{ui.deviceCatalogHint}</p>
-              </div>
-            </div>
-            <label className="admin-settings-field wide" htmlFor="settings-device-catalog">
-              <span>{ui.deviceCatalogTitle}</span>
-              <textarea
-                id="settings-device-catalog"
-                className="input textarea"
-                rows={8}
-                onChange={(event) => setDeviceCatalogText(event.target.value)}
-                placeholder={ui.deviceCatalogPlaceholder}
-                value={deviceCatalogText}
-              />
-            </label>
-            <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
-              <FiSave aria-hidden="true" />
-              {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
-            </button>
-          </form>
-        </aside>
       </div>
+      ) : null}
+
+      {activeSettingsSection === 'catalog' ? (
+      <form className="panel form-panel admin-settings-section" id="admin-settings-catalog" onSubmit={saveDeviceCatalog}>
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">{ui.catalogSection}</p>
+            <h2>{ui.deviceCatalogTitle}</h2>
+            <p>{ui.deviceCatalogHint}</p>
+          </div>
+        </div>
+        <div className="admin-device-catalog" id="settings-device-catalog">
+          <div className="admin-device-catalog-meta">
+            <strong>{lang === 'ar' ? `الإصدار ${deviceCatalog.revision}` : `Revision ${deviceCatalog.revision}`}</strong>
+            <button className="btn-light" type="button" onClick={addDeviceType}>{lang === 'ar' ? 'إضافة نوع' : 'Add type'}</button>
+          </div>
+          {deviceCatalog.deviceTypes.map((item, index) => (
+            <div className="admin-device-catalog-row" key={`${item.code}-${index}`}>
+              <input className="input" aria-label="Device code" value={item.code} disabled={Boolean(item.version)} onChange={(event) => updateDeviceType(index, { code: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} />
+              <input className="input" aria-label="Arabic device name" placeholder="الاسم العربي" value={item.nameAr} onChange={(event) => updateDeviceType(index, { nameAr: event.target.value })} />
+              <input className="input" aria-label="English device name" placeholder="English name" value={item.nameEn} onChange={(event) => updateDeviceType(index, { nameEn: event.target.value })} />
+              <select className="input" aria-label="AC type" value={item.acType} onChange={(event) => updateDeviceType(index, { acType: event.target.value })}>
+                {['split','window','concealed','package','duct','cassette','other'].map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+              <label className="admin-device-active"><input type="checkbox" checked={item.isActive !== false} onChange={(event) => updateDeviceType(index, { isActive: event.target.checked })} />{lang === 'ar' ? 'نشط' : 'Active'}</label>
+            </div>
+          ))}
+          {deviceCatalog.auditEvents?.length ? <small className="muted">{lang === 'ar' ? `آخر تعديل: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('ar-SA')}` : `Last change: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('en')}`}</small> : null}
+        </div>
+        <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
+          <FiSave aria-hidden="true" />
+          {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
+        </button>
+      </form>
       ) : null}
 
       {activeSettingsSection === 'tools' ? (

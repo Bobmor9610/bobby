@@ -26,35 +26,3 @@ export const buildDevicePayloadText = (selectedItems = []) => {
     .map((item) => `* ${Number(item.quantity || 1) || 1} X ${item.name}`)
     .join('\n');
 };
-
-export const readStoredDeviceCatalog = () => {
-  if (typeof window === 'undefined') {
-    return [];
-  }
-
-  try {
-    const raw = window.localStorage.getItem('tarkeeb-device-catalog');
-    if (!raw) {
-      return [];
-    }
-
-    const parsed = JSON.parse(raw);
-    return normalizeDeviceCatalog(Array.isArray(parsed) ? parsed : parsed?.items || []);
-  } catch {
-    return [];
-  }
-};
-
-export const writeStoredDeviceCatalog = (items = []) => {
-  if (typeof window === 'undefined') {
-    return [];
-  }
-
-  const normalized = normalizeDeviceCatalog(items);
-  try {
-    window.localStorage.setItem('tarkeeb-device-catalog', JSON.stringify(normalized));
-  } catch {
-    return normalized;
-  }
-  return normalized;
-};

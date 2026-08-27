@@ -25,6 +25,89 @@ describe("frontend staging proxy", () => {
     assert.equal(upstreamRequest.headers.get("X-Tarkeeb-Pro-Proxy-Secret"), "staging-proxy-secret");
   });
 
+  it("preserves rotated access and refresh cookies from the API Worker", async () => {
+    const upstreamHeaders = new Headers();
+    upstreamHeaders.append("Set-Cookie", "tarkeeb_session=access; Path=/; HttpOnly");
+    upstreamHeaders.append("Set-Cookie", "tarkeeb_refresh=refresh; Path=/api/auth; HttpOnly");
+
+    const response = await worker.fetch(
+      new Request("https://staging.kumeelalnahab.com/api/auth/refresh", { method: "POST" }),
+      {
+        INTERNAL_PROXY_SECRET: "staging-proxy-secret",
+        EDGE_API: {
+          fetch: async () => new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: upstreamHeaders,
+          }),
+        },
+      }
+    );
+
+    assert.deepEqual(response.headers.getSetCookie(), [
+      "tarkeeb_session=access; Path=/; HttpOnly",
+      "tarkeeb_refresh=refresh; Path=/api/auth; HttpOnly",
+    ]);
+  });
+
+  for (const legacyPath of ["/api/auth/login", "/api/auth/register"]) {
+    it(`blocks the legacy bearer response at the browser gateway for ${legacyPath}`, async () => {
+      let serviceBindingCalled = false;
+      const response = await worker.fetch(
+        new Request(`https://staging.kumeelalnahab.com${legacyPath}`, { method: "POST" }),
+        {
+          EDGE_API: {
+            fetch: async () => {
+              serviceBindingCalled = true;
+              return Response.json({ token: "must-not-reach-browser" });
+            },
+          },
+        }
+      );
+
+      assert.equal(response.status, 403);
+      assert.equal(serviceBindingCalled, false);
+      assert.deepEqual(await response.json(), {
+        message: "Browser clients must use the cookie-only authentication contract.",
+        code: "browser_cookie_auth_required",
+      });
+    });
+  }
+
+  it("proxies the native mobile auth contract without treating it as a browser login", async () => {
+    let upstreamRequest;
+    const response = await worker.fetch(
+      new Request("https://staging.kumeelalnahab.com/api/mobile/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "mobile@example.test", password: "password" }),
+      }),
+      {
+        INTERNAL_PROXY_SECRET: "staging-proxy-secret",
+        EDGE_API: {
+          fetch: async (request) => {
+            upstreamRequest = request;
+            return Response.json({
+              accessToken: "access",
+              refreshToken: "refresh",
+              expiresAt: 1_800_000_000,
+              user: { id: "user-1" },
+            });
+          },
+        },
+      }
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(new URL(upstreamRequest.url).pathname, "/api/mobile/auth/login");
+    assert.equal(upstreamRequest.headers.get("X-Tarkeeb-Pro-Proxy-Secret"), "staging-proxy-secret");
+    assert.deepEqual(await response.json(), {
+      accessToken: "access",
+      refreshToken: "refresh",
+      expiresAt: 1_800_000_000,
+      user: { id: "user-1" },
+    });
+  });
+
   it("sends Excel uploads only to the configured Staging origin", async () => {
     const fetchMock = mock.method(globalThis, "fetch", async (request) => {
       assert.equal(new URL(request.url).origin, "https://api-staging.kumeelalnahab.com");

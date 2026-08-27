@@ -1,3 +1,5 @@
+import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
+
 const DEFAULT_PAGE_SIZE = 1000;
 
 const SERVICE_ORDER_COLUMNS = [
@@ -9,6 +11,7 @@ const SERVICE_ORDER_COLUMNS = [
   "whatsapp_phone",
   "district",
   "city",
+  "city_code",
   "address",
   "address_text",
   "landmark",
@@ -31,6 +34,10 @@ const SERVICE_ORDER_COLUMNS = [
   "scheduled_time",
   "coordination_note",
   "source",
+  "order_source_code",
+  "intake_channel_code",
+  "import_method_code",
+  "closure_policy",
   "provider_id",
   "import_source",
   "external_order_id",
@@ -61,73 +68,32 @@ const SERVICE_ORDER_COLUMNS = [
   "extras_total",
   "service_items_json",
   "zamil_status",
+  "warehouse_received_at",
+  "warehouse_received_by_user_id",
   "return_phase",
   "return_started_at",
   "return_deadline",
   "return_source",
-  "export_count",
-  "last_exported_at",
-  "last_exported_by_user_id",
-  "last_exported_by_name",
-  "last_exported_by_role",
-  "last_export_format",
-  "last_export_tab_key",
-  "last_export_tab_position",
   "created_at",
   "updated_at",
   "technician_id",
 ].join(",");
 
+const SERVICE_ORDER_WRITE_COLUMNS = new Set([
+  ...SERVICE_ORDER_COLUMNS.split(",").filter((column) => !["id", "created_at", "technician_name", "technician_user_id"].includes(column)),
+  "created_by_user_id",
+]);
+
 const TECHNICIAN_COLUMNS =
   "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code,manager_technician_id,team_role";
-
-function emptyOperationsAnalytics() {
-  return {
-    totals: { orders: 0, devices: 0, completed: 0, canceled: 0, unassigned: 0, slaRisk: 0 },
-    byStatus: [],
-    byDate: [],
-    byTechnician: [],
-    byArea: [],
-    updatedAt: null,
-  };
-}
-
-function normalizeOperationsAnalytics(value) {
-  const row = Array.isArray(value) ? value[0] : value;
-  if (!row || typeof row !== "object" || Array.isArray(row)) {
-    return emptyOperationsAnalytics();
-  }
-  const totals = row.totals && typeof row.totals === "object" ? row.totals : {};
-  const count = (input) => Math.max(0, Number(input) || 0);
-  const rows = (input, limit = Number.POSITIVE_INFINITY) =>
-    (Array.isArray(input) ? input : []).filter((item) => item && typeof item === "object").slice(0, limit);
-  return {
-    totals: {
-      orders: count(totals.orders),
-      devices: count(totals.devices),
-      completed: count(totals.completed),
-      canceled: count(totals.canceled),
-      unassigned: count(totals.unassigned),
-      slaRisk: count(totals.slaRisk),
-    },
-    byStatus: rows(row.byStatus),
-    byDate: rows(row.byDate),
-    byTechnician: rows(row.byTechnician, 20),
-    byArea: rows(row.byArea, 20),
-    updatedAt: row.updatedAt ? String(row.updatedAt) : null,
-  };
-}
+const ORDER_REFERENCE_COLUMNS =
+  "id,customer_name,request_number,external_order_id,external_work_order_id,notes";
+const ARCHIVE_REFERENCE_COLUMNS =
+  "id,original_order_id,customer_name,request_number,external_order_id,external_work_order_id,notes";
 
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const apiKeys = [
-    env.SUPABASE_SERVICE_ROLE_KEY,
-    env.SUPABASE_SECRET_KEY,
-    env.SUPABASE_ANON_KEY,
-  ]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean)
-    .filter((value, index, values) => values.indexOf(value) === index);
+  const apiKeys = getSupabaseBackendKeys(env);
   const schema = String(env.SUPABASE_SCHEMA || "public").trim() || "public";
 
   if (!baseUrl || !apiKeys.length) {
@@ -147,8 +113,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         method: options.method || "GET",
         headers: {
           Accept: "application/json",
-          apikey: apiKey,
-          Authorization: `Bearer ${apiKey}`,
+          ...buildSupabaseServiceHeaders(apiKey),
           "Accept-Profile": schema,
           "Content-Profile": schema,
           ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -165,7 +130,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
 
       const message = body?.message || body?.hint || text || `Supabase REST request failed with ${response.status}`;
       lastError = new Error(`Supabase ${table} read failed: ${message}`);
-      lastError.supabaseCode = String(body?.code || "");
+      lastError.code = String(body?.code || "");
       lastError.status = response.status;
       if (!shouldRetrySupabaseKey(message, response.status)) {
         throw lastError;
@@ -228,8 +193,15 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     return results;
   }
 
-  async function fetchTechniciansById() {
-    const technicians = await fetchCompatibleTechnicians();
+  async function fetchTechniciansById(rows = []) {
+    const technicianIds = normalizeIds((Array.isArray(rows) ? rows : []).map((row) => row?.technician_id));
+    if (!technicianIds.length) return new Map();
+    const technicians = await fetchAll("technicians", {
+      select: "id,user_id,name",
+      id: `in.(${technicianIds.join(",")})`,
+      order: "id.asc",
+      limit: String(technicianIds.length),
+    }, technicianIds.length);
     return new Map(technicians.map((row) => [String(row.id), row]));
   }
 
@@ -538,8 +510,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       complaint_details: input.complaintDetails || "",
       created_by: actor.id || null,
       created_by_role: actor.role || "customer_service",
+      closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
     };
-    const source = String(input.sourceChannel || input.source || "manual").trim() || "manual";
+    const orderSourceCode = String(input.orderSourceCode || "").trim();
+    const source = String(input.legacySource || orderSourceCode || input.sourceChannel || input.source || "manual").trim() || "manual";
     const { body } = await request("orders", {
       method: "POST",
       headers: { Prefer: "return=representation" },
@@ -591,7 +565,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const now = new Date().toISOString();
     const status = normalizeServiceOrderStatus(input.importStatus || input.status || "pending");
     const returnPhase = status === "return_request" ? "open" : "none";
-    const source = String(input.sourceChannel || input.source || "manual").trim() || "manual";
+    const orderSourceCode = String(input.orderSourceCode || "").trim();
+    const source = String(input.legacySource || orderSourceCode || input.sourceChannel || input.source || "manual").trim() || "manual";
     const providerId = String(input.providerId || "").trim();
     const importSource = String(input.importSource || source).trim() || source;
     const serviceItems = Array.isArray(input.acDetails) ? input.acDetails : [];
@@ -635,6 +610,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         whatsapp_phone: normalizeSaudiPhoneNumber(input.whatsappPhone || input.phone),
         district: String(input.district || input.city || "").trim(),
         city: String(input.city || "").trim(),
+        city_code: String(input.cityCode || "").trim() || null,
         address: String(input.mapLink || input.addressText || "").trim(),
         address_text: String(input.addressText || "").trim(),
         landmark: String(input.landmark || "").trim(),
@@ -653,6 +629,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         scheduled_time: ["scheduled", "completed"].includes(status) ? String(input.preferredTime || "").trim() : "",
         coordination_note: "",
         source,
+        order_source_code: orderSourceCode || null,
+        intake_channel_code: String(input.intakeChannelCode || "").trim() || null,
+        import_method_code: String(input.importMethodCode || "").trim() || null,
+        closure_policy: String(input.closurePolicy || input.closure_policy || "internal_direct"),
         provider_id: providerId,
         import_source: importSource,
         external_order_id: String(input.soId || requestNumber).trim(),
@@ -691,18 +671,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         id: `eq.${String(orderId)}`,
       });
       if (!currentServiceOrder) return null;
-      const currentTechnicianId = Number(currentServiceOrder.technician_id || 0) || null;
-      const nextTechnicianId = Number(technicianId || 0) || null;
-      const currentStatus = String(currentServiceOrder.status || "").trim().toLowerCase();
-      if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(currentStatus)) {
-        const error = new Error("Closed orders cannot be reassigned");
-        error.status = 409;
-        error.code = "ORDER_ASSIGNMENT_TERMINAL";
-        throw error;
-      }
-      if (currentTechnicianId === nextTechnicianId) {
-        return { ...currentServiceOrder, assignmentChange: { changed: false, previousTechnicianId: currentTechnicianId } };
-      }
       if (technicianId) {
         const technician = await first("technicians", { select: "id", id: `eq.${String(technicianId)}` });
         if (!technician) throw new Error("Technician not found");
@@ -710,47 +678,33 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       const auditLog = Array.isArray(currentServiceOrder.audit_log_json)
         ? currentServiceOrder.audit_log_json
         : safeJsonParse(currentServiceOrder.audit_log_json || "[]");
-      const { body: updatedRows } = await request("service_orders", {
+      await request("service_orders", {
         method: "PATCH",
-        params: {
-          id: `eq.${String(orderId)}`,
-          technician_id: currentTechnicianId === null ? "is.null" : `eq.${String(currentTechnicianId)}`,
-        },
-        headers: { Prefer: "return=representation" },
+        params: { id: `eq.${String(orderId)}` },
+        headers: { Prefer: "return=minimal" },
         body: {
-          technician_id: nextTechnicianId,
+          technician_id: technicianId || null,
           audit_log_json: [
             ...(Array.isArray(auditLog) ? auditLog : []),
             {
               type: "assignment",
               actor: actor.role || "operations_manager",
-              source: "manual",
-              previousTechnicianId: currentTechnicianId,
-              technicianId: nextTechnicianId,
+              technicianId: technicianId || null,
               createdAt: new Date().toISOString(),
             },
           ],
           updated_at: new Date().toISOString(),
         },
       });
-      if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
-        const error = new Error("Assignment changed by another user; refresh and try again");
-        error.status = 409;
-        error.code = "ORDER_ASSIGNMENT_CONFLICT";
-        throw error;
-      }
-      return {
-        ...updatedRows[0],
-        assignmentChange: { changed: true, previousTechnicianId: currentTechnicianId },
-      };
+      return await first("service_orders", {
+        select: SERVICE_ORDER_COLUMNS,
+        id: `eq.${String(orderId)}`,
+      });
     } catch (error) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
     }
 
-    const current = await first("orders", {
-      select: "id,metadata,current_technician_id,external_status",
-      id: `eq.${String(orderId)}`,
-    });
+    const current = await first("orders", { select: "id,metadata", id: `eq.${String(orderId)}` });
     if (!current) return null;
     if (technicianId) {
       const technician = await first("technicians", { select: "id", id: `eq.${String(technicianId)}` });
@@ -758,29 +712,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
     const oldMetadata = current.metadata && typeof current.metadata === "object" ? current.metadata : {};
     const auditLog = Array.isArray(oldMetadata.audit_log) ? oldMetadata.audit_log : [];
-    const currentTechnicianId = Number(current.current_technician_id || 0) || null;
-    const nextTechnicianId = Number(technicianId || 0) || null;
-    if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(normalizeOpsioStatus(current.external_status))) {
-      const error = new Error("Closed orders cannot be reassigned");
-      error.status = 409;
-      error.code = "ORDER_ASSIGNMENT_TERMINAL";
-      throw error;
-    }
-    if (currentTechnicianId === nextTechnicianId) {
-      return {
-        ...mapOpsioOrderToServiceOrder(current),
-        assignmentChange: { changed: false, previousTechnicianId: currentTechnicianId },
-      };
-    }
-    const { body: updatedRows } = await request("orders", {
+    await request("orders", {
       method: "PATCH",
-      params: {
-        id: `eq.${String(orderId)}`,
-        current_technician_id: currentTechnicianId === null ? "is.null" : `eq.${String(currentTechnicianId)}`,
-      },
-      headers: { Prefer: "return=representation" },
+      params: { id: `eq.${String(orderId)}` },
+      headers: { Prefer: "return=minimal" },
       body: {
-        current_technician_id: nextTechnicianId,
+        current_technician_id: technicianId || null,
         metadata: {
           ...oldMetadata,
           audit_log: [
@@ -788,9 +725,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             {
               type: "assignment",
               actor: actor.role || "operations_manager",
-              source: "manual",
-              previousTechnicianId: currentTechnicianId,
-              technicianId: nextTechnicianId,
+              technicianId: technicianId || null,
               createdAt: new Date().toISOString(),
             },
           ],
@@ -798,20 +733,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         updated_at: new Date().toISOString(),
       },
     });
-    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
-      const error = new Error("Assignment changed by another user; refresh and try again");
-      error.status = 409;
-      error.code = "ORDER_ASSIGNMENT_CONFLICT";
-      throw error;
-    }
     const updated = await first("orders", {
       select: "id,order_number,customer_name,customer_phone,city,appointment_at,device_count,device_type,service_type,status_id,current_technician_id,priority,notes,metadata,external_status,source,created_at,updated_at,order_status(code,name_ar)",
       id: `eq.${String(orderId)}`,
     });
-    return updated ? {
-      ...mapOpsioOrderToServiceOrder(updated),
-      assignmentChange: { changed: true, previousTechnicianId: currentTechnicianId },
-    } : null;
+    return updated ? mapOpsioOrderToServiceOrder(updated) : null;
   }
 
   function mergeTechnician(order, techniciansById) {
@@ -834,13 +760,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const useEffectiveTaskDatePagination = options.useEffectiveTaskDatePagination === true;
 
     const pagedRows = await listServiceOrderRowsWithSupabaseFilters({
-      filters,
-      sort,
-      cursor,
-      pagination,
-      includeTotal,
-      user,
-      useEffectiveTaskDatePagination,
+      filters, sort, cursor, pagination, includeTotal, user, useEffectiveTaskDatePagination,
     });
     if (pagedRows) {
       return pagedRows;
@@ -867,17 +787,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
 
     rows = sortServiceOrders(rows, sort);
-    const total = rows.length;
+    const total = includeTotal ? rows.length : null;
     rows = applyServiceOrderCursor(rows, cursor, sort);
     const offset = cursor ? 0 : Math.max(0, Number(pagination.offset || 0));
     const pageSize = Math.max(1, Number(pagination.pageSize || 50));
     const pageWindow = rows.slice(offset, offset + (includeTotal && !cursor ? pageSize : pageSize + 1));
     const pageRows = includeTotal && !cursor ? pageWindow : pageWindow.slice(0, pageSize);
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(pageRows);
 
     return {
       results: pageRows.map((row) => mergeTechnician(withServiceOrderCursorValue(row, sort), techniciansById)),
-      total: includeTotal ? total : null,
+      total,
       hasMore: cursor
         ? pageWindow.length > pageSize
         : includeTotal
@@ -898,17 +818,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     try {
       if (useEffectiveTaskDatePagination && (!sort.by || sort.by === "scheduledDate")) {
         return await listEffectiveTaskDateRowsWithSupabaseFilters({
-          filters,
-          sort: { ...sort, by: "scheduledDate" },
-          cursor,
-          pagination,
-          includeTotal,
-          user,
+          filters, sort: { ...sort, by: "scheduledDate" }, cursor, pagination, includeTotal, user,
         });
       }
-
       const pageSize = Math.max(1, Number(pagination.pageSize || 50));
-      const rowsLimit = includeTotal && !cursor ? pageSize : pageSize + 1;
+      const rowsLimit = Math.min(1000, includeTotal && !cursor ? pageSize : pageSize + 1);
       const params = {
         select: SERVICE_ORDER_COLUMNS,
         limit: String(rowsLimit),
@@ -932,16 +846,14 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       ]);
       const rows = Array.isArray(body) ? body : [];
       const rawRows = includeTotal && !cursor ? rows : rows.slice(0, pageSize);
-      const techniciansById = await fetchTechniciansById();
+      const techniciansById = await fetchTechniciansById(rawRows);
       const total = includeTotal
-        ? cursor
-          ? cursorTotal
-          : parseSupabaseContentRangeTotal(headers, rows.length)
+        ? cursor ? cursorTotal : parseSupabaseContentRangeTotal(headers, rows.length)
         : null;
 
       return {
         results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
-        total: includeTotal ? total : null,
+        total,
         hasMore: cursor
           ? rows.length > pageSize
           : includeTotal
@@ -964,11 +876,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const direction = sort.direction === "asc" ? "asc" : "desc";
     const pageSize = Math.max(1, Number(pagination.pageSize || 50));
     const rowsLimit = pageSize + 1;
-    const baseParams = {
-      select: SERVICE_ORDER_COLUMNS,
-      limit: String(rowsLimit),
-      offset: "0",
-    };
+    const baseParams = { select: SERVICE_ORDER_COLUMNS, limit: String(rowsLimit), offset: "0" };
     applySupabaseServiceOrderFilters(baseParams, filters);
     await applySupabaseServiceOrderUserFilter(baseParams, user);
 
@@ -979,30 +887,19 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     ];
     const totalPromise = includeTotal ? readFilteredServiceOrderTotal(filters, user) : Promise.resolve(null);
     const [branchResponses, total] = await Promise.all([
-      Promise.all(
-        branches.map(async (branch) => {
-          const params = {
-            ...baseParams,
-            ...branch.filters,
-            order: `${branch.column}.${direction},id.${direction}`,
-          };
-          applySupabaseEffectiveTaskDateCursor(params, cursor, branch.column, direction);
-          const { body } = await request("service_orders", { params });
-          return (Array.isArray(body) ? body : []).map((row) =>
-            withEffectiveTaskDateCursorValue(row, branch.column)
-          );
-        })
-      ),
+      Promise.all(branches.map(async (branch) => {
+        const params = { ...baseParams, ...branch.filters, order: `${branch.column}.${direction},id.${direction}` };
+        applySupabaseEffectiveTaskDateCursor(params, cursor, branch.column, direction);
+        const { body } = await request("service_orders", { params });
+        return (Array.isArray(body) ? body : []).map((row) => withEffectiveTaskDateCursorValue(row, branch.column));
+      })),
       totalPromise,
     ]);
-
     const candidatesById = new Map();
-    for (const row of branchResponses.flat()) {
-      candidatesById.set(String(row.id), row);
-    }
+    for (const row of branchResponses.flat()) candidatesById.set(String(row.id), row);
     const candidates = sortRowsByCursorValue([...candidatesById.values()], direction);
     const rawRows = candidates.slice(0, pageSize);
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(rawRows);
     return {
       results: rawRows.map((row) => mergeTechnician(row, techniciansById)),
       total: includeTotal ? total : null,
@@ -1038,14 +935,25 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         ? uniqueStringValues(filters.cityValues)
         : getSupabaseCityFilterValues(filters.city);
       if (cityValues.length) {
-        // Imported city names are not consistently cased (for example
-        // Buraydah/buraydah and Medina/medina). PostgREST `eq`/`in` is
-        // case-sensitive, so match the bounded alias set with exact `ilike`
-        // expressions instead of silently dropping valid orders.
-        booleanExpressions.push(`or(${cityValues
-          .map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`)
-          .join(",")})`);
+        const cityCodes = cityValues.map(formatPostgrestInValue).join(",");
+        booleanExpressions.push(`or(city_code.in.(${cityCodes}),${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
       }
+    }
+    if (Array.isArray(filters.acTypes) && filters.acTypes.length) {
+      const acTypes = uniqueStringValues(filters.acTypes);
+      if (acTypes.length) params.ac_type = `in.(${acTypes.map(formatPostgrestFilterValue).join(",")})`;
+    }
+    if (Array.isArray(filters.sources) && filters.sources.length) {
+      const sources = uniqueStringValues(filters.sources).slice(0, 12);
+      if (sources.length) {
+        const values = sources.map(formatPostgrestFilterValue).join(",");
+        booleanExpressions.push(`or(order_source_code.in.(${values}),source.in.(${values}))`);
+      }
+    }
+    if (filters.warehouseReceipt === "received") params.warehouse_received_at = "not.is.null";
+    if (filters.warehouseReceipt === "not_received") params.warehouse_received_at = "is.null";
+    if (filters.district) {
+      params.district = `eq.${String(filters.district).trim()}`;
     }
     if (filters.source) {
       params.source = `eq.${String(filters.source).trim()}`;
@@ -1060,9 +968,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         params.technician_id = "is.null";
       } else {
         const technicianId = Number(filters.technicianId);
-        if (Number.isInteger(technicianId) && technicianId > 0) {
-          params.technician_id = `eq.${String(technicianId)}`;
-        }
+        if (Number.isInteger(technicianId) && technicianId > 0) params.technician_id = `eq.${String(technicianId)}`;
       }
     }
     if (filters.search) {
@@ -1084,53 +990,30 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     }
     const dateExpression = buildSupabaseServiceOrderDateExpression(filters);
     if (dateExpression) booleanExpressions.push(dateExpression);
-    if (filters.slaRisk) {
-      booleanExpressions.push("or(status.in.(delayed,suspended),notes.ilike.*completed exceed sla:*yes*)");
+    if (filters.slaRisk) booleanExpressions.push("or(status.in.(delayed,suspended),notes.ilike.*completed exceed sla:*yes*)");
+    if (filters.workQueue === "active") booleanExpressions.push("status.not.in.(completed,canceled,cancelled)");
+    if (filters.workQueue === "completed") booleanExpressions.push("status.in.(completed,returned)");
+    if (filters.workQueue === "follow-up") {
+      booleanExpressions.push(
+        "or(status.in.(suspended,rescheduled,in_transit,delayed,return,return_request),return_phase.eq.open,zamil_closure_status.in.(requested,otp_submitted),exception_status.not.in.(\"\",none,closed,resolved))"
+      );
     }
-    for (const expression of booleanExpressions) {
-      appendPostgrestBooleanExpression(params, expression);
+    if (filters.workQueue === "returns") {
+      booleanExpressions.push(
+        "or(status.in.(return_request,return,returned),return_phase.eq.open,zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*)"
+      );
     }
-    applySupabaseTechnicianWorkQueueFilter(params, filters);
-  }
-
-  function applySupabaseTechnicianWorkQueueFilter(params, filters = {}) {
-    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
-    if (!workQueue) return;
-
-    const returnConditions = [
-      "status.eq.return_request",
-      "status.eq.return",
-      "return_phase.eq.open",
-      "and(zamil_status.ilike.*return*,zamil_status.not.ilike.*return completed*)",
-      "and(notes.ilike.*Excel status: return*,notes.not.ilike.*Excel status: return completed*)",
-    ];
-    const conditions = workQueue === "returns"
-      ? returnConditions
-      : [
-          ...returnConditions,
-          "status.in.(suspended,rescheduled,in_transit)",
-          "zamil_closure_status.in.(requested,otp_submitted)",
-          ...buildSupabaseOverdueTaskConditions(filters.operationalDate),
-        ];
-    appendPostgrestBooleanExpression(params, `or(${conditions.join(",")})`);
-  }
-
-  function buildSupabaseOverdueTaskConditions(value = "") {
-    const operationalDate = String(value || "").slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) return [];
-    return [
-      `scheduled_date.lt.${operationalDate}`,
-      `and(scheduled_date.is.null,preferred_date.lt.${operationalDate})`,
-      `and(scheduled_date.is.null,preferred_date.is.null,created_at.lt.${operationalDate}T00:00:00.000Z)`,
-    ];
+    if (filters.operationalDate && filters.workQueue === "follow-up") {
+      const operationalDateExpression = buildSupabaseServiceOrderDateExpression({ dateTo: filters.operationalDate });
+      if (operationalDateExpression) booleanExpressions.push(operationalDateExpression);
+    }
+    for (const expression of booleanExpressions) appendPostgrestBooleanExpression(params, expression);
   }
 
   function buildSupabaseServiceOrderDateExpression(filters = {}) {
     const dateFrom = filters.dateFrom ? String(filters.dateFrom).slice(0, 10) : "";
     const dateTo = filters.dateTo ? String(filters.dateTo).slice(0, 10) : "";
-    if (!dateFrom && !dateTo) {
-      return "";
-    }
+    if (!dateFrom && !dateTo) return "";
 
     const dateComparisons = (column) => [
       dateFrom ? `${column}.gte.${dateFrom}` : "",
@@ -1152,7 +1035,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   function appendPostgrestBooleanExpression(params, expression) {
     const normalized = String(expression || "").trim();
     if (!normalized) return;
-
     if (params.or) {
       const existingOr = `or${params.or}`;
       delete params.or;
@@ -1160,13 +1042,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       params.and = `(${[existingAnd, existingOr, normalized].filter(Boolean).join(",")})`;
       return;
     }
-
     if (params.and) {
       const existingAnd = String(params.and).replace(/^\(|\)$/g, "");
       params.and = `(${[existingAnd, normalized].filter(Boolean).join(",")})`;
       return;
     }
-
     if (normalized.startsWith("or(")) {
       params.or = `(${normalized.slice(3, -1)})`;
       return;
@@ -1178,11 +1058,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     if (user.role !== "technician") {
       return;
     }
-    const technicianIds = Array.isArray(user.technicianIds)
-      ? normalizeIds(user.technicianIds)
-      : [];
-    if (technicianIds.length) {
-      params.technician_id = `in.(${technicianIds.join(",")})`;
+    if (Array.isArray(user.technicianIds)) {
+      const technicianIds = normalizeIds(user.technicianIds);
+      params.technician_id = technicianIds.length ? `in.(${technicianIds.join(",")})` : "eq.0";
       return;
     }
     const technicianId = Number(user.technicianId || 0);
@@ -1224,13 +1102,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   function applySupabaseServiceOrderCursor(params, cursor, sort = {}) {
     if (!cursor) return;
     const columns = {
-      id: "id",
-      createdAt: "created_at",
-      updatedAt: "updated_at",
-      scheduledDate: "scheduled_date",
-      status: "status",
-      city: "city",
-      customerName: "customer_name",
+      id: "id", createdAt: "created_at", updatedAt: "updated_at", scheduledDate: "scheduled_date",
+      status: "status", city: "city", customerName: "customer_name",
     };
     const column = columns[sort.by] || columns.scheduledDate;
     const operator = sort.direction === "asc" ? "gt" : "lt";
@@ -1238,10 +1111,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       params.id = `${operator}.${Number(cursor.id)}`;
       return;
     }
-
     const value = formatPostgrestFilterValue(cursor.value);
-    const cursorExpression = `or(${column}.${operator}.${value},and(${column}.eq.${value},id.${operator}.${Number(cursor.id)}))`;
-    appendPostgrestBooleanExpression(params, cursorExpression);
+    appendPostgrestBooleanExpression(params,
+      `or(${column}.${operator}.${value},and(${column}.eq.${value},id.${operator}.${Number(cursor.id)}))`
+    );
   }
 
   function applySupabaseEffectiveTaskDateCursor(params, cursor, column, direction) {
@@ -1249,28 +1122,21 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const operator = direction === "asc" ? "gt" : "lt";
     const normalized = normalizeEffectiveTaskDateSortValue(cursor.value, "created_at");
     if (column === "created_at") {
-      appendPostgrestCursorExpression(
-        params,
+      appendPostgrestBooleanExpression(params,
         `or(${column}.${operator}.${formatPostgrestFilterValue(normalized)},and(${column}.eq.${formatPostgrestFilterValue(normalized)},id.${operator}.${Number(cursor.id)}))`
       );
       return;
     }
-
     const date = normalized.slice(0, 10);
     const dayStart = `${date}T00:00:00.000Z`;
     if (normalized === dayStart) {
-      appendPostgrestCursorExpression(
-        params,
+      appendPostgrestBooleanExpression(params,
         `or(${column}.${operator}.${formatPostgrestFilterValue(date)},and(${column}.eq.${formatPostgrestFilterValue(date)},id.${operator}.${Number(cursor.id)}))`
       );
       return;
     }
     const comparison = direction === "asc" ? "gt" : "lte";
-    appendPostgrestCursorExpression(params, `${column}.${comparison}.${formatPostgrestFilterValue(date)}`);
-  }
-
-  function appendPostgrestCursorExpression(params, expression) {
-    appendPostgrestBooleanExpression(params, expression);
+    appendPostgrestBooleanExpression(params, `${column}.${comparison}.${formatPostgrestFilterValue(date)}`);
   }
 
   function parseSupabaseContentRangeTotal(headers, fallback = 0) {
@@ -1301,7 +1167,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
       orders = (await fetchCompatibleServiceOrders()).slice(0, 500);
     }
-    const techniciansById = await fetchTechniciansById();
+    const techniciansById = await fetchTechniciansById(orders);
 
     return { results: orders.map((row) => mergeTechnician(row, techniciansById)) };
   }
@@ -1333,29 +1199,1162 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     throw contractError;
   }
 
-  async function requestAssignmentTransactionRpc(name, body) {
-    try {
-      const result = await request(`rpc/${name}`, { method: "POST", body });
-      return result.body;
-    } catch (error) {
-      const message = String(error?.message || error || "");
-      if (
-        error?.supabaseCode === "PGRST202"
-        || /could not find the function|function .* does not exist|schema cache/i.test(message)
-      ) {
-        const contractError = new Error(`Required assignment transaction RPC is unavailable: ${name}`, {
-          cause: error,
-        });
-        contractError.code = "ASSIGNMENT_TRANSACTION_RPC_REQUIRED";
-        throw contractError;
+  function normalizeServiceOrderWrite(values = {}) {
+    const row = Object.fromEntries(
+      Object.entries(values).filter(([column, value]) => SERVICE_ORDER_WRITE_COLUMNS.has(column) && value !== undefined)
+    );
+    for (const column of ["audit_log_json", "service_items_json"]) {
+      if (typeof row[column] === "string") {
+        row[column] = safeJsonParse(row[column] || "[]");
       }
-      throw error;
     }
+    return row;
+  }
+
+  async function getServiceOrderRowById(id) {
+    const orderId = Number(id || 0);
+    if (!Number.isInteger(orderId) || orderId <= 0) return null;
+    const order = await first("service_orders", {
+      select: SERVICE_ORDER_COLUMNS,
+      id: `eq.${String(orderId)}`,
+    });
+    if (!order) return null;
+    const technician = order.technician_id
+      ? await first("technicians", {
+          select: "id,user_id,name",
+          id: `eq.${String(order.technician_id)}`,
+        })
+      : null;
+    return mergeTechnician(order, new Map(technician ? [[String(technician.id), technician]] : []));
+  }
+
+  async function updateServiceOrderRowById(id, values = {}, options = {}) {
+    const orderId = Number(id || 0);
+    if (!Number.isInteger(orderId) || orderId <= 0) return null;
+    const body = normalizeServiceOrderWrite({
+      ...values,
+      updated_at: values.updated_at || new Date().toISOString(),
+    });
+    const params = { id: `eq.${String(orderId)}` };
+    if (options.onlyIfUnassigned) params.technician_id = "is.null";
+    const { body: rows } = await request("service_orders", {
+      method: "PATCH",
+      params,
+      headers: { Prefer: "return=representation" },
+      body,
+    });
+    if (!Array.isArray(rows) || !rows.length) return null;
+    return getServiceOrderRowById(orderId);
+  }
+
+  async function createServiceOrderRow(values = {}) {
+    const { body } = await request("service_orders", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: normalizeServiceOrderWrite({
+        ...values,
+        updated_at: values.updated_at || new Date().toISOString(),
+      }),
+    });
+    const row = Array.isArray(body) ? body[0] || null : body;
+    return { id: Number(row?.id || 0), row: row?.id ? await getServiceOrderRowById(row.id) : row };
+  }
+
+  async function listServiceOrdersByFieldValues({ field = "", values = [], providerId = "" } = {}) {
+    const safeField = ["external_order_id", "external_work_order_id", "request_number"].includes(field)
+      ? field
+      : "request_number";
+    const normalized = Array.from(new Set(values.map((value) => String(value || "").trim()).filter(Boolean))).slice(0, 100);
+    if (!normalized.length) return { results: [] };
+    const params = {
+      select: SERVICE_ORDER_COLUMNS,
+      [safeField]: `in.(${normalized.map(formatPostgrestInValue).join(",")})`,
+      order: "id.desc",
+      limit: String(Math.max(100, normalized.length * 4)),
+    };
+    if (providerId) params.provider_id = `eq.${String(providerId).trim()}`;
+    const { results } = await all("service_orders", params);
+    return { results };
+  }
+
+  async function findServiceOrderByReference({ reference = "", matchBy = "soId" } = {}) {
+    const normalized = String(reference || "").trim();
+    if (!normalized) return null;
+    const compact = normalized.replace(/\s+/g, "").replace(/\.0$/, "");
+    const workOrder = ["woid", "wo_id"].includes(String(matchBy || "").toLowerCase());
+    const fields = workOrder
+      ? ["external_work_order_id", "request_number"]
+      : ["request_number", "external_order_id"];
+    const lookups = fields.flatMap((field) => [normalized, compact].map((value) =>
+      all("service_orders", {
+        select: SERVICE_ORDER_COLUMNS,
+        [field]: `eq.${value}`,
+        order: "id.desc",
+        limit: "5",
+      })
+    ));
+    const safeNote = compact.replace(/[,*()]/g, " ").replace(/\s+/g, " ").slice(0, 80);
+    if (safeNote) {
+      lookups.push(all("service_orders", {
+        select: SERVICE_ORDER_COLUMNS,
+        notes: `ilike.*${safeNote}*`,
+        order: "id.desc",
+        limit: "10",
+      }));
+    }
+    const results = (await Promise.all(lookups)).flatMap((result) => result.results || []);
+    const rows = Array.from(new Map(results.map((row) => [String(row.id), row])).values())
+      .sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+    const exact = rows.find((row) => fields.some((field) => String(row[field] || "").trim() === normalized));
+    if (exact) return exact;
+    return rows.find((row) => fields.some((field) =>
+      String(row[field] || "").replace(/\s+/g, "").replace(/\.0$/, "") === compact
+    )) || rows[0] || null;
   }
 
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    identity: {
+      getLegacyUserByEmail: async (email) => {
+        try {
+          return await first("users", {
+            select: "id,name,email,password_hash,role,status,session_version,auth_user_id,must_change_password,password_changed_at",
+            email: `eq.${String(email || "")}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("users", {
+            select: "id,name,email,password_hash,role,status",
+            email: `eq.${String(email || "")}`,
+          });
+        }
+      },
+      getManagedUserById: async (userId) => {
+        try {
+          return await first("users", {
+            select: "id,name,email,password_hash,role,status,auth_user_id,session_version,must_change_password,password_changed_at",
+            id: `eq.${Number(userId || 0)}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("users", {
+            select: "id,name,email,password_hash,role,status",
+            id: `eq.${Number(userId || 0)}`,
+          });
+        }
+      },
+      findUserByEmail: (email, excludeUserId = 0) => first("users", {
+        select: "id",
+        email: `eq.${String(email || "").trim().toLowerCase()}`,
+        ...(Number(excludeUserId) ? { id: `neq.${Number(excludeUserId)}` } : {}),
+      }),
+      listWorkspaceRoles: (userId) => all("user_workspace_roles", {
+        select: "role",
+        user_id: `eq.${Number(userId || 0)}`,
+        order: "role.asc",
+      }),
+      replaceWorkspaceRoles: async (userId, roles = []) => {
+        const normalizedUserId = Number(userId || 0);
+        await request("user_workspace_roles", {
+          method: "DELETE",
+          params: { user_id: `eq.${normalizedUserId}` },
+          headers: { Prefer: "return=minimal" },
+        });
+        const normalizedRoles = Array.from(new Set(
+          (Array.isArray(roles) ? roles : []).map((role) => String(role || "").trim()).filter(Boolean)
+        ));
+        if (normalizedRoles.length) {
+          await request("user_workspace_roles", {
+            method: "POST",
+            headers: { Prefer: "return=minimal" },
+            body: normalizedRoles.map((role) => ({ user_id: normalizedUserId, role })),
+          });
+        }
+      },
+      completePasswordChange: async ({ userId, authUserId } = {}) => {
+        const { body } = await request("rpc/complete_user_password_change", {
+          method: "POST",
+          body: {
+            p_user_id: Number(userId || 0),
+            p_auth_user_id: String(authUserId || ""),
+          },
+        });
+        return body || null;
+      },
+      requirePasswordChange: async ({ userId, authUserId } = {}) => {
+        await request("rpc/require_user_password_change", {
+          method: "POST",
+          body: {
+            p_user_id: Number(userId || 0),
+            p_auth_user_id: String(authUserId || ""),
+          },
+        });
+      },
+      updateManagedProfile: async ({ id, name, passwordHash = "", role, status, workspaceRoles } = {}) => {
+        const { body } = await request("rpc/update_managed_user_profile", {
+          method: "POST",
+          body: {
+            p_user_id: Number(id || 0),
+            p_name: String(name || ""),
+            p_password_hash: String(passwordHash || "") || null,
+            p_role: String(role || ""),
+            p_status: String(status || ""),
+            p_roles: Array.isArray(workspaceRoles) ? workspaceRoles : null,
+          },
+        });
+        return body || null;
+      },
+      deleteManagedUser: (userId) => request("users", {
+        method: "DELETE",
+        params: { id: `eq.${Number(userId || 0)}` },
+        headers: { Prefer: "return=minimal" },
+      }),
+      getTechnicianAccountById: async (technicianId) => {
+        const technician = await first("technicians", {
+          select: TECHNICIAN_COLUMNS,
+          id: `eq.${Number(technicianId || 0)}`,
+        });
+        if (!technician) return null;
+        const user = await first("users", {
+          select: "id,email,password_hash,role,status,auth_user_id,session_version",
+          id: `eq.${Number(technician.user_id || 0)}`,
+        });
+        return user ? {
+          ...technician,
+          email: user.email,
+          password_hash: user.password_hash,
+          role: user.role,
+          user_status: user.status,
+          auth_user_id: user.auth_user_id,
+          session_version: user.session_version,
+        } : null;
+      },
+      findTechnicianCodeCandidates: (code, excludeTechnicianId = 0) => all("technicians", {
+        select: "id,excel_technician_code",
+        excel_technician_code: `ilike.*${String(code || "").trim()}*`,
+        ...(Number(excludeTechnicianId) ? { id: `neq.${Number(excludeTechnicianId)}` } : {}),
+        limit: "1000",
+      }),
+      getTechnicianChild: (managerTechnicianId) => first("technicians", {
+        select: "id",
+        manager_technician_id: `eq.${Number(managerTechnicianId || 0)}`,
+      }),
+      getActiveTechnicianOrder: (technicianId) => first("service_orders", {
+        select: "id",
+        technician_id: `eq.${Number(technicianId || 0)}`,
+        status: "in.(pending,scheduled,in_transit)",
+      }),
+      createManagedTechnicianAccount: async (input = {}) => {
+        const { body } = await request("rpc/create_managed_technician_account", {
+          method: "POST",
+          body: {
+            p_name: String(input.name || ""),
+            p_email: String(input.email || ""),
+            p_password_hash: String(input.passwordHash || ""),
+            p_role: String(input.role || "technician"),
+            p_user_status: String(input.userStatus || "active"),
+            p_auth_user_id: String(input.authUserId || "") || null,
+            p_roles: Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"],
+            p_phone: String(input.phone || ""),
+            p_zone: String(input.zone || ""),
+            p_coverage: Array.isArray(input.coverageKeys) ? input.coverageKeys : [],
+            p_technician_status: String(input.technicianStatus || "available"),
+            p_notes: String(input.notes || ""),
+            p_excel_code: String(input.excelTechnicianCode || ""),
+            p_manager_id: Number(input.managerTechnicianId || 0) || null,
+            p_team_role: String(input.teamRole || "manager"),
+          },
+        });
+        return body || null;
+      },
+      updateManagedTechnicianAccount: async (input = {}) => {
+        const { body } = await request("rpc/update_managed_technician_account", {
+          method: "POST",
+          body: {
+            p_user_id: Number(input.userId || 0),
+            p_technician_id: Number(input.technicianId || 0) || null,
+            p_name: String(input.name || ""),
+            p_email: String(input.email || ""),
+            p_password_hash: String(input.passwordHash || "") || null,
+            p_role: String(input.role || "technician"),
+            p_user_status: String(input.userStatus || "active"),
+            p_roles: Array.isArray(input.workspaceRoles) ? input.workspaceRoles : ["technician"],
+            p_phone: String(input.phone || ""),
+            p_zone: String(input.zone || ""),
+            p_coverage: Array.isArray(input.coverageKeys) ? input.coverageKeys : [],
+            p_technician_status: String(input.technicianStatus || "available"),
+            p_notes: String(input.notes || ""),
+            p_excel_code: String(input.excelTechnicianCode || ""),
+            p_manager_id: Number(input.managerTechnicianId || 0) || null,
+            p_team_role: String(input.teamRole || "manager"),
+            p_remove_technician: Boolean(input.removeTechnician),
+          },
+        });
+        return body || null;
+      },
+      getTechnicianByUserId: async (userId) => {
+        try {
+          return await first("technicians", {
+            select: TECHNICIAN_COLUMNS,
+            user_id: `eq.${Number(userId || 0)}`,
+          });
+        } catch (error) {
+          if (!isMissingColumnError(error)) throw error;
+          return first("technicians", {
+            select: "id,user_id,name,phone,zone,coverage_json,status,notes,excel_technician_code",
+            user_id: `eq.${Number(userId || 0)}`,
+          });
+        }
+      },
+    },
+    imports: {
+      getJobById: (jobId) => first("import_jobs", {
+        select: "*",
+        id: `eq.${String(jobId || "")}`,
+      }),
+      getLatestActiveZamilJob: () => first("import_jobs", {
+        select: "*",
+        file_name: "like.zamil-source-sync-*",
+        status: "in.(pending,processing)",
+        order: "created_at.desc",
+      }),
+      getPreviewById: (previewId) => first("import_previews", {
+        select: "id,file_name,orders_json,created_by_user_id,created_by_role",
+        id: `eq.${String(previewId || "")}`,
+      }),
+      getChunkProgress: async (jobId) => {
+        const rows = await fetchAll("import_job_chunks", {
+          select: "chunk_index,processed_at,processing_at,attempt_count,last_error",
+          job_id: `eq.${String(jobId || "")}`,
+          order: "chunk_index.asc",
+          limit: "1000",
+        }, 1000);
+        const pending = rows.filter((row) => !row.processed_at);
+        return {
+          total_chunks: rows.length,
+          processed_chunks: rows.length - pending.length,
+          pending_chunks: pending.length,
+          claimed_chunks: pending.filter((row) => row.processing_at).length,
+          max_attempts: rows.reduce((max, row) => Math.max(max, Number(row.attempt_count || 0)), 0),
+          next_pending_chunk: pending.length ? Number(pending[0].chunk_index) : null,
+          last_error: pending.map((row) => String(row.last_error || "")).find(Boolean) || "",
+        };
+      },
+      createPreview: ({ id, fileName, orders, createdByUserId, createdByRole, now } = {}) =>
+        request("import_previews", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: {
+            id: String(id || ""),
+            file_name: String(fileName || "Excel"),
+            orders_json: Array.isArray(orders) ? orders : [],
+            created_by_user_id: Number(createdByUserId || 0) || null,
+            created_by_role: String(createdByRole || ""),
+            created_at: now,
+            updated_at: now,
+          },
+        }),
+      createJob: async ({ job, chunks, previewId } = {}) => {
+        const { body } = await request("rpc/create_import_job", {
+          method: "POST",
+          body: {
+            p_job: job && typeof job === "object" ? job : {},
+            p_chunks: Array.isArray(chunks) ? chunks : [],
+            p_preview_id: String(previewId || "") || null,
+          },
+        });
+        return body || null;
+      },
+      claimChunk: async ({ jobId, staleBefore, claimToken } = {}) => {
+        const { body } = await request("rpc/claim_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_stale_before: staleBefore,
+            p_claim_token: claimToken,
+          },
+        });
+        return body || { outcome: "not_found" };
+      },
+      completeChunk: async ({ jobId, chunkIndex, claimToken, processedCount, remainingOrders, report } = {}) => {
+        const { body } = await request("rpc/complete_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_chunk_index: Number(chunkIndex),
+            p_claim_token: claimToken,
+            p_processed_count: Number(processedCount || 0),
+            p_remaining_orders: Array.isArray(remainingOrders) ? remainingOrders : [],
+            p_report: report && typeof report === "object" ? report : {},
+          },
+        });
+        return body || { outcome: "claim_lost" };
+      },
+      failChunk: async ({ jobId, chunkIndex, claimToken, error, maxAttempts } = {}) => {
+        const { body } = await request("rpc/fail_import_job_chunk", {
+          method: "POST",
+          body: {
+            p_job_id: String(jobId || ""),
+            p_chunk_index: Number(chunkIndex),
+            p_claim_token: claimToken,
+            p_error: String(error || "Import job failed").slice(0, 1000),
+            p_max_attempts: Number(maxAttempts || 3),
+          },
+        });
+        return body || { outcome: "claim_lost" };
+      },
+    },
+    serviceOrders: {
+      getById: getServiceOrderRowById,
+      updateById: updateServiceOrderRowById,
+      create: createServiceOrderRow,
+      listReferenceRows: ({ references = [], excludeOrderId = null } = {}) => {
+        const normalized = normalizeReferenceValues(references);
+        if (!normalized.length) return { results: [] };
+        const values = normalized.map(formatPostgrestInValue).join(",");
+        return all("service_orders", {
+          select: ORDER_REFERENCE_COLUMNS,
+          or: `(request_number.in.(${values}),external_order_id.in.(${values}),external_work_order_id.in.(${values}))`,
+          ...(Number(excludeOrderId) > 0 ? { id: `neq.${Number(excludeOrderId)}` } : {}),
+          order: "id.desc",
+          limit: "1000",
+        });
+      },
+      listByIds: async (ids = []) => {
+        const normalized = normalizeIds(ids);
+        if (!normalized.length) return { results: [] };
+        const { results } = await all("service_orders", {
+          select: SERVICE_ORDER_COLUMNS,
+          id: `in.(${normalized.join(",")})`,
+          order: "id.desc",
+        });
+        const techniciansById = await fetchTechniciansById(results);
+        return { results: results.map((row) => mergeTechnician(row, techniciansById)) };
+      },
+      listByFieldValues: listServiceOrdersByFieldValues,
+      findByReference: findServiceOrderByReference,
+      listMessages: (orderId) => all("order_messages", {
+        select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
+        order_id: `eq.${Number(orderId || 0)}`,
+        order: "created_at.asc,id.asc",
+        limit: "200",
+      }),
+      appendInternalMessage: async (input = {}) => {
+        const { body } = await request("rpc/append_order_message", {
+          method: "POST",
+          body: {
+            p_order_id: Number(input.orderId || 0),
+            p_body: String(input.body || ""),
+            p_actor_user_id: Number(input.actorUserId || 0) || null,
+            p_actor_name: String(input.actorName || "System"),
+            p_actor_role: String(input.actorRole || ""),
+            p_audit_entry: input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {},
+          },
+        });
+        return body || null;
+      },
+      getTechnicianById: async (id) => {
+        const technicianId = Number(id || 0);
+        if (!Number.isInteger(technicianId) || technicianId <= 0) return null;
+        return first("technicians", {
+          select: TECHNICIAN_COLUMNS,
+          id: `eq.${String(technicianId)}`,
+        });
+      },
+      findTechnician: async ({ code = "", name = "" } = {}) => {
+        const normalizedCode = String(code || "").trim().slice(0, 120);
+        const normalizedName = String(name || "").trim().slice(0, 120);
+        if (!normalizedCode && !normalizedName) return null;
+        if (normalizedCode) {
+          const exactCode = await first("technicians", {
+            select: "id,user_id,name,excel_technician_code",
+            excel_technician_code: `eq.${normalizedCode}`,
+          });
+          if (exactCode) return exactCode;
+        }
+        if (normalizedName) {
+          const exactName = await first("technicians", {
+            select: "id,user_id,name,excel_technician_code",
+            name: `eq.${normalizedName}`,
+          });
+          if (exactName) return exactName;
+        }
+        const fuzzy = (normalizedCode || normalizedName).replace(/[,*()]/g, " ").replace(/\s+/g, " ");
+        if (!fuzzy) return null;
+        return first("technicians", {
+          select: "id,user_id,name,excel_technician_code",
+          [normalizedCode ? "excel_technician_code" : "name"]: `ilike.*${fuzzy}*`,
+          order: "id.asc",
+        });
+      },
+      createPhoto: async (photo = {}) => {
+        const { body } = await request("service_order_photos", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: {
+            order_id: Number(photo.orderId),
+            image_name: photo.imageName,
+            image_url: photo.imageUrl,
+            uploaded_by_user_id: Number(photo.uploadedByUserId),
+          },
+        });
+        const row = Array.isArray(body) ? body[0] || null : body;
+        return { id: Number(row?.id || 0) || null, row };
+      },
+      getPhoto: async (photoId) => {
+        const id = Number(photoId || 0);
+        if (!Number.isInteger(id) || id <= 0) return null;
+        const photo = await first("service_order_photos", {
+          select: "id,order_id,image_name,image_url,uploaded_by_user_id,created_at",
+          id: `eq.${String(id)}`,
+        });
+        if (!photo) return null;
+        const order = await getServiceOrderRowById(photo.order_id);
+        return { ...photo, technician_user_id: order?.technician_user_id || null };
+      },
+    },
+    projects: {
+      listRows: ({ limit = 100 } = {}) =>
+        all("projects", {
+          select:
+            "id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+          order: "updated_at.desc,id.desc",
+          limit: String(Math.max(1, Math.min(100, Number(limit) || 100))),
+        }),
+      getById: (projectId) =>
+        first("projects", {
+          select:
+            "id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
+          id: `eq.${Number(projectId)}`,
+        }),
+      listAreaRows: (projectId) =>
+        all("project_areas", {
+          select:
+            "id,project_id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+          order: "sort_order.asc,id.asc",
+          limit: "200",
+        }),
+      listAreaTargetRows: (projectId) =>
+        all("project_area_targets", {
+          select:
+            "id,project_id,project_area_id,equipment_type_code,equipment_type_name,unit_count,site_allocation_count,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+          order: "project_area_id.asc,equipment_type_code.asc",
+          limit: "1000",
+        }),
+      countSiteRows: async (projectId) => {
+        const { body, headers } = await request("project_sites", {
+          params: {
+            select: "id",
+            project_id: `eq.${Number(projectId)}`,
+            limit: "1",
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        return parseSupabaseContentRangeTotal(headers, Array.isArray(body) ? body.length : 0);
+      },
+      createWorkspace: async ({ project, areas, createdByUserId } = {}) => {
+        const { body } = await request("rpc/create_project_workspace", {
+          method: "POST",
+          body: {
+            p_project: project && typeof project === "object" ? project : {},
+            p_areas: Array.isArray(areas) ? areas : [],
+            p_created_by_user_id: Number(createdByUserId || 0) || null,
+          },
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+    },
+    projectExecution: {
+      getDashboard: async ({
+        projectId,
+        teamIds = null,
+        eligibleUserIds = null,
+        includeEligibleTechnicians = false,
+        areaId = null,
+        teamId = null,
+        stage = "",
+        query = "",
+        limit = 50,
+        offset = 0,
+      } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+        const safeOffset = Math.max(0, Number(offset) || 0);
+        const scopedTeamIds = Array.isArray(teamIds)
+          ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+          : null;
+        const requestedTeamId = Number(teamId);
+        const effectiveTeamIds = Number.isInteger(requestedTeamId) && requestedTeamId > 0
+          ? (!scopedTeamIds || scopedTeamIds.includes(requestedTeamId) ? [requestedTeamId] : [])
+          : scopedTeamIds;
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status)";
+
+        const buildSiteParams = ({ selectedStage = stage, details = false, paginated = false } = {}) => {
+          const impossibleTeamScope = Array.isArray(effectiveTeamIds) && effectiveTeamIds.length === 0;
+          const unassigned = selectedStage === "unassigned";
+          const requiresExecution = !unassigned && (
+            (Array.isArray(effectiveTeamIds) && effectiveTeamIds.length > 0)
+            || Boolean(selectedStage)
+          );
+          const executionSelect = requiresExecution
+            ? `project_site_executions!inner(${details ? executionColumns : "id"})`
+            : `project_site_executions(${details ? executionColumns : "id"})`;
+          return {
+            select: details
+              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_code,planned_unit_count),${executionSelect}`
+              : `id,${executionSelect}`,
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            ...(impossibleTeamScope || (unassigned && Array.isArray(scopedTeamIds)) ? { id: "eq.0" } : {}),
+            ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
+            ...(safeQuery ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` } : {}),
+            ...(Array.isArray(effectiveTeamIds) && effectiveTeamIds.length
+              ? { "project_site_executions.team_id": `in.(${effectiveTeamIds.join(",")})` }
+              : {}),
+            ...(!unassigned && selectedStage
+              ? { "project_site_executions.stage": `eq.${selectedStage}` }
+              : {}),
+            ...(unassigned && !Array.isArray(scopedTeamIds)
+              ? { project_site_executions: "is.null" }
+              : {}),
+            order: "name.asc,id.asc",
+            ...(paginated ? { limit: String(safeLimit), offset: String(safeOffset) } : { limit: "1", offset: "0" }),
+          };
+        };
+
+        const pageRequest = request("project_sites", {
+          params: buildSiteParams({ details: true, paginated: true }),
+          headers: { Prefer: "count=exact" },
+        });
+        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+          .map((selectedStage) => request("project_sites", {
+            params: buildSiteParams({ selectedStage }),
+            headers: { Prefer: "count=exact" },
+          }));
+        const eligibleIds = Array.isArray(eligibleUserIds)
+          ? [...new Set(eligibleUserIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+          : null;
+
+        const [project, areas, teams, eligibleTechnicians, sitePage, ...stageCountResponses] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          all("project_areas", {
+            select: "id,project_id,code,name,status,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          all("project_execution_teams", {
+            select: "id,project_id,project_area_id,team_code,name,status,version,created_at,updated_at,project_execution_team_members(id,user_id,member_role,status,users!project_execution_team_members_user_id_fkey(id,name,email,status))",
+            project_id: `eq.${normalizedProjectId}`,
+            ...(Array.isArray(scopedTeamIds) ? { id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" } : {}),
+            order: "status.asc,name.asc,id.asc",
+            limit: String(Array.isArray(scopedTeamIds) ? Math.max(1, Math.min(100, scopedTeamIds.length)) : 1000),
+          }),
+          includeEligibleTechnicians
+            ? all("users", {
+                select: "id,name,email,status,role",
+                role: "eq.technician",
+                status: "eq.active",
+                ...(Array.isArray(eligibleIds) ? { id: eligibleIds.length ? `in.(${eligibleIds.join(",")})` : "eq.0" } : {}),
+                order: "name.asc,id.asc",
+                limit: String(Array.isArray(eligibleIds) ? Math.max(1, Math.min(100, eligibleIds.length)) : 1000),
+              })
+            : Promise.resolve({ results: [] }),
+          pageRequest,
+          ...stageCountRequests,
+        ]);
+        const rawSites = Array.isArray(sitePage.body) ? sitePage.body : [];
+        const normalizedSites = rawSites.map((row) => ({
+          ...row,
+          execution: Array.isArray(row.project_site_executions)
+            ? row.project_site_executions[0] || null
+            : row.project_site_executions || null,
+        }));
+        const stageCounts = Object.fromEntries(
+          ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+            .map((stageName, index) => [
+              stageName,
+              parseSupabaseContentRangeTotal(stageCountResponses[index]?.headers, 0),
+            ]),
+        );
+        const sites = normalizedSites;
+        const siteIds = sites.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+        const events = siteIds.length
+          ? (await all("project_execution_events", {
+              select: "id,project_id,project_area_id,project_site_id,execution_id,team_id,assigned_user_id,event_type,from_stage,to_stage,public_note,internal_note,actor_user_id,occurred_at,project_execution_evidence(id,file_name,content_type,size_bytes,evidence_kind,visibility,created_at)",
+              project_id: `eq.${normalizedProjectId}`,
+              project_site_id: `in.(${siteIds.join(",")})`,
+              order: "occurred_at.desc,id.desc",
+              limit: String(Math.min(500, safeLimit * 5)),
+            })).results
+          : [];
+        return {
+          project,
+          areas: areas.results,
+          teams: teams.results,
+          eligibleTechnicians: eligibleTechnicians.results,
+          sites,
+          events,
+          stageCounts,
+          totalSites: Object.values(stageCounts).reduce((sum, value) => sum + value, 0),
+          filteredTotal: parseSupabaseContentRangeTotal(sitePage.headers, sites.length),
+        };
+      },
+      listTeamIdsForUser: async (projectId, userId) => {
+        const rows = await all("project_execution_team_members", {
+          select: "team_id",
+          project_id: `eq.${Number(projectId)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          order: "team_id.asc",
+          limit: "1000",
+        });
+        return rows.results.map((row) => Number(row.team_id)).filter((id) => Number.isInteger(id) && id > 0);
+      },
+      getTechnicianManagerContext: async (userId) => {
+        const manager = await first("technicians", {
+          select: "id,user_id,team_role,manager_technician_id",
+          user_id: `eq.${Number(userId)}`,
+        });
+        const isManager = Boolean(
+          manager
+          && String(manager.team_role || "manager") === "manager"
+          && !manager.manager_technician_id
+        );
+        if (!isManager) {
+          return {
+            technicianId: Number(manager?.id || 0) || null,
+            userId: Number(userId),
+            isManager: false,
+            memberUserIds: [Number(userId)].filter((id) => Number.isInteger(id) && id > 0),
+          };
+        }
+        const children = await all("technicians", {
+          select: "id,user_id,team_role,manager_technician_id",
+          manager_technician_id: `eq.${Number(manager.id)}`,
+          team_role: "eq.member",
+          order: "id.asc",
+          limit: "1000",
+        });
+        return {
+          technicianId: Number(manager.id),
+          userId: Number(userId),
+          isManager: true,
+          memberUserIds: [Number(userId), ...children.results.map((row) => Number(row.user_id))]
+            .filter((id) => Number.isInteger(id) && id > 0),
+        };
+      },
+      listManagedProjects: async (userId) => {
+        const memberships = await all("project_execution_team_members", {
+          select: "project_id,team_id",
+          user_id: `eq.${Number(userId)}`,
+          member_role: "eq.lead",
+          status: "eq.active",
+          order: "project_id.asc,team_id.asc",
+          limit: "1000",
+        });
+        const projectTeamIds = new Map();
+        for (const row of memberships.results) {
+          const projectId = Number(row.project_id);
+          const teamId = Number(row.team_id);
+          if (!projectTeamIds.has(projectId)) projectTeamIds.set(projectId, []);
+          if (Number.isInteger(teamId) && teamId > 0) projectTeamIds.get(projectId).push(teamId);
+        }
+        const projectIds = [...projectTeamIds.keys()].filter((id) => Number.isInteger(id) && id > 0);
+        if (!projectIds.length) return [];
+        const projects = await all("projects", {
+          select: "id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at",
+          id: `in.(${projectIds.join(",")})`,
+          order: "updated_at.desc,id.desc",
+          limit: "1000",
+        });
+        return projects.results.map((project) => ({
+          ...project,
+          teamIds: projectTeamIds.get(Number(project.id)) || [],
+        }));
+      },
+      isUserAssignedToSite: async (projectId, projectSiteId, userId) => {
+        const execution = await first("project_site_executions", {
+          select: "team_id,assigned_user_id",
+          project_id: `eq.${Number(projectId)}`,
+          project_site_id: `eq.${Number(projectSiteId)}`,
+        });
+        if (!execution?.team_id) return false;
+        const membership = await first("project_execution_team_members", {
+          select: "id,member_role",
+          project_id: `eq.${Number(projectId)}`,
+          team_id: `eq.${Number(execution.team_id)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!membership) return false;
+        if (String(membership.member_role || "") === "lead") return true;
+        if (!execution.assigned_user_id) return false;
+        return Number(execution.assigned_user_id) === Number(userId);
+      },
+      upsertTeam: async (payload) => {
+        const { body } = await request("rpc/upsert_project_execution_team", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      assignSites: async (payload) => {
+        const { body } = await request("rpc/assign_project_sites_to_team", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      assignSiteTechnician: async (payload) => {
+        const { body } = await request("rpc/assign_project_site_technician", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      transitionSite: async (payload) => {
+        const { body } = await request("rpc/transition_project_site_execution", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      getEvidenceById: async (projectId, evidenceId) => {
+        const row = await first("project_execution_evidence", {
+          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,content_sha256,evidence_kind,visibility,created_at,project_execution_events!inner(project_site_id)",
+          id: `eq.${Number(evidenceId)}`,
+          project_id: `eq.${Number(projectId)}`,
+        });
+        if (!row) return null;
+        return {
+          ...row,
+          project_site_id: Number(row.project_execution_events?.project_site_id || 0) || null,
+        };
+      },
+    },
+    projectCustomers: {
+      listProjectAccess: async (projectId) => {
+        const [accessRows, customerRows] = await Promise.all([
+          all("project_customer_access", {
+            select: "id,project_id,user_id,status,can_view_evidence,created_at,updated_at,users!project_customer_access_user_id_fkey!inner(id,name,email,status,role)",
+            project_id: `eq.${Number(projectId)}`,
+            order: "status.asc,updated_at.desc,id.desc",
+            limit: "1000",
+          }),
+          all("users", {
+            select: "id,name,email,status,role",
+            role: "eq.customer",
+            status: "eq.active",
+            order: "name.asc,id.asc",
+            limit: "1000",
+          }),
+        ]);
+        return { access: accessRows.results, customers: customerRows.results };
+      },
+      setAccess: async (payload) => {
+        const { body } = await request("rpc/set_project_customer_access", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      listCustomerProjects: async (userId) => {
+        const rows = await all("project_customer_access", {
+          select: "can_view_evidence,projects!inner(id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at)",
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          order: "updated_at.desc,id.desc",
+          limit: "100",
+        });
+        return rows.results.map((row) => ({ ...row.projects, canViewEvidence: row.can_view_evidence === true }));
+      },
+      getCustomerDashboard: async (userId, projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const [project, areasResult, siteRows] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name,description,status,installation_start_date,target_completion_date",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          all("project_areas", {
+            select: "id,code,name,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          fetchAll("project_sites", {
+            select: "id,site_code,name,project_area_id,project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            order: "name.asc,id.asc",
+            limit: "5000",
+          }),
+        ]);
+        if (!project) return null;
+        const sites = siteRows.map((row) => ({
+          id: row.id,
+          school_code: row.site_code,
+          school_name: row.name,
+          project_area_id: row.project_area_id,
+          execution: Array.isArray(row.project_site_executions) ? row.project_site_executions[0] || null : row.project_site_executions || null,
+        }));
+        const siteIds = sites.map((site) => Number(site.id));
+        const eventsResult = siteIds.length ? await all("project_execution_events", {
+          select: "id,project_site_id,event_type,from_stage,to_stage,public_note,occurred_at",
+          project_id: `eq.${normalizedProjectId}`,
+          project_site_id: `in.(${siteIds.join(",")})`,
+          order: "occurred_at.desc,id.desc",
+          limit: "5000",
+        }) : { results: [] };
+        const eventIds = eventsResult.results.map((event) => Number(event.id));
+        const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
+          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          project_id: `eq.${normalizedProjectId}`,
+          event_id: `in.(${eventIds.join(",")})`,
+          visibility: "eq.client",
+          order: "created_at.desc,id.desc",
+          limit: "5000",
+        }) : { results: [] };
+        const summary = { total: sites.length, unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0, completionPercentage: 0 };
+        for (const site of sites) summary[site.execution?.stage || "unassigned"] += 1;
+        summary.completionPercentage = summary.total ? Math.round((summary.closed / summary.total) * 100) : 0;
+        return { project, access, areas: areasResult.results, sites, events: eventsResult.results, evidence: evidenceResult.results, summary };
+      },
+      getCustomerEvidence: async (userId, projectId, evidenceId) => {
+        const access = await first("project_customer_access", {
+          select: "id",
+          project_id: `eq.${Number(projectId)}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          can_view_evidence: "eq.true",
+        });
+        if (!access) return null;
+        return first("project_execution_evidence", {
+          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,visibility",
+          id: `eq.${Number(evidenceId)}`,
+          project_id: `eq.${Number(projectId)}`,
+          visibility: "eq.client",
+        });
+      },
+    },
+    projectPlanning: {
+      getProfile: (projectId) =>
+        first("project_planning_profiles", {
+          select:
+            "project_id,window_units_per_team_day,split_units_per_team_day,working_iso_weekdays,non_working_dates,mobilization_working_days,risk_buffer_percent,available_team_count,plan_start_date,required_completion_date,productivity_change_reason,version,updated_by_user_id,created_at,updated_at",
+          project_id: `eq.${Number(projectId)}`,
+        }),
+      saveProfile: async ({ projectId, expectedVersion, row }) => {
+        try {
+          const { body } = await request("project_planning_profiles", {
+            method: Number(expectedVersion) === 0 ? "POST" : "PATCH",
+            params: Number(expectedVersion) === 0
+              ? {}
+              : {
+                  project_id: `eq.${Number(projectId)}`,
+                  version: `eq.${Number(expectedVersion)}`,
+                },
+            headers: { Prefer: "return=representation" },
+            body: row,
+          });
+          return Array.isArray(body) ? body[0] || null : body;
+        } catch (error) {
+          if (String(error?.code || "") === "23505") return null;
+          throw error;
+        }
+      },
+      getContext: async (projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const [project, latestImport, areas, sites] = await Promise.all([
+          first("projects", {
+            select:
+              "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          first("project_site_imports", {
+            select:
+              "id,project_id,status,source_revision,unique_school_count,window_unit_count,split_unit_count,variance_reason,committed_at",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.committed",
+            order: "source_revision.desc,committed_at.desc",
+          }),
+          all("project_areas", {
+            select:
+              "id,project_id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "sort_order.asc,id.asc",
+            limit: "200",
+          }),
+          fetchAll("project_sites", {
+            select:
+              "id,project_id,project_area_id,source_presence_status,source_revision,project_site_equipment_targets(equipment_type_code,planned_unit_count,source_import_id)",
+            project_id: `eq.${normalizedProjectId}`,
+            source_presence_status: "eq.present",
+            order: "id.asc",
+            limit: "5000",
+          }),
+        ]);
+        return {
+          project,
+          latestImport,
+          areas: areas.results,
+          sites,
+        };
+      },
+      createProposal: async (payload) => {
+        const { body } = await request("rpc/create_project_plan_proposal", {
+          method: "POST",
+          body: payload,
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      approve: async (payload) => {
+        const { body } = await request("rpc/approve_project_plan", {
+          method: "POST",
+          body: payload,
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      listVersions: async ({ projectId, limit, offset }) => {
+        const { body, headers } = await request("project_plan_versions", {
+          params: {
+            select:
+              "id,project_id,version_number,status,source_revision,source_import_id,profile_version,assumptions_json,plan_start_date,expected_completion_date,opportunity_completion_date,required_completion_date,risk_level,reason_codes,total_team_days,approval_reason,created_at,approved_at",
+            project_id: `eq.${Number(projectId)}`,
+            order: "version_number.desc,id.desc",
+            limit: String(Math.max(1, Math.min(50, Number(limit) || 20))),
+            offset: String(Math.max(0, Number(offset) || 0)),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listVersionItems: async (planVersionIds = []) => {
+        const ids = [...new Set(planVersionIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+        if (!ids.length) return { results: [] };
+        return all("project_area_plan_items", {
+          select:
+            "id,project_id,plan_version_id,project_area_id,window_team_days,split_team_days,buffered_team_days,recommended_team_count,approved_team_count,parallel_wave,proposed_start_date,proposed_completion_date,approved_start_date,approved_completion_date,slack_working_days,risk_level,reason_codes",
+          plan_version_id: `in.(${ids.join(",")})`,
+          order: "plan_version_id.desc,parallel_wave.asc,project_area_id.asc",
+          limit: "2000",
+        });
+      },
+    },
+    projectImports: {
+      getContext: async (projectId) => ({
+        project: await first("projects", {
+          select: "id,source_revision",
+          id: `eq.${projectId}`,
+        }),
+        areas: (await all("project_areas", {
+          select: "id,code,name",
+          project_id: `eq.${projectId}`,
+          limit: "200",
+        })).results,
+      }),
+      createPreview: (payload) =>
+        request("rpc/create_project_site_import_preview", {
+          method: "POST",
+          body: payload,
+        }),
+      commit: (payload) =>
+        request("rpc/commit_project_site_import", {
+          method: "POST",
+          body: payload,
+        }),
+      listSites: async ({ projectId, limit, offset, areaId, presence, query }) => {
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const { body, headers } = await request("project_sites", {
+          params: {
+            select:
+              "id,project_id,project_area_id,site_code,name,status,source_presence_status,source_revision,project_site_equipment_targets(equipment_type_code,planned_unit_count)",
+            project_id: `eq.${Number(projectId)}`,
+            ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
+            ...(presence ? { source_presence_status: `eq.${presence}` } : {}),
+            ...(safeQuery
+              ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
+              : {}),
+            order: "name.asc,id.asc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listImports: async ({ projectId, limit, offset }) => {
+        const { body, headers } = await request("project_site_imports", {
+          params: {
+            select:
+              "id,project_id,file_name,status,source_revision,row_count,valid_row_count,error_count,warning_count,added_count,updated_count,unchanged_count,missing_count,unique_school_count,window_unit_count,split_unit_count,previewed_at,expires_at,committed_at",
+            project_id: `eq.${Number(projectId)}`,
+            order: "previewed_at.desc,id.desc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      listImportIssues: async ({ projectId, importId, limit, offset }) => {
+        const { body, headers } = await request("project_site_import_issues", {
+          params: {
+            select:
+              "id,import_id,row_number,severity,code,field_name,message,safe_value,project_site_imports!inner(project_id)",
+            import_id: `eq.${importId}`,
+            "project_site_imports.project_id": `eq.${Number(projectId)}`,
+            order: "severity.asc,row_number.asc,id.asc",
+            limit: String(limit),
+            offset: String(offset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+    },
+    orderArchives: {
+      getById: (archiveId) => first("service_order_archives", {
+        select: "*",
+        id: `eq.${Number(archiveId || 0)}`,
+      }),
+      listReferenceRows: ({ references = [] } = {}) => {
+        const normalized = normalizeReferenceValues(references);
+        if (!normalized.length) return { results: [] };
+        const values = normalized.map(formatPostgrestInValue).join(",");
+        return all("service_order_archives", {
+          select: ARCHIVE_REFERENCE_COLUMNS,
+          or: `(request_number.in.(${values}),external_order_id.in.(${values}),external_work_order_id.in.(${values}))`,
+          order: "id.desc",
+          limit: "1000",
+        });
+      },
+      restoreById: async (archiveId) => {
+        const { body } = await request("rpc/restore_archived_service_order", {
+          method: "POST",
+          body: { p_archive_id: Number(archiveId || 0) },
+        });
+        return body || { outcome: "not_found" };
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {
@@ -1387,6 +2386,124 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    referenceCatalogs: {
+      listActive: async () => {
+        const readCatalog = async (table, select) => {
+          const result = await all(table, {
+            select,
+            is_active: "eq.true",
+            order: "sort_order.asc,code.asc",
+            limit: "500",
+          }, 500);
+          return result.results;
+        };
+        const [cities, orderSources, intakeChannels, importMethods, deviceTypes] = await Promise.all([
+          readCatalog("operational_cities", "code,region_code,name_ar,name_en,aliases"),
+          readCatalog("order_sources", "code,name_ar,name_en"),
+          readCatalog("order_intake_channels", "code,name_ar,name_en"),
+          readCatalog("order_import_methods", "code,name_ar,name_en"),
+          readCatalog("service_device_types", "code,name_ar,name_en,ac_type,aliases,sort_order,version"),
+        ]);
+        const mapItem = (row) => ({ code: row.code, nameAr: row.name_ar, nameEn: row.name_en });
+        return {
+          cities: cities.map((row) => ({ ...mapItem(row), regionCode: row.region_code || "", aliases: Array.isArray(row.aliases) ? row.aliases : [] })),
+          orderSources: orderSources.map(mapItem),
+          intakeChannels: intakeChannels.map(mapItem),
+          importMethods: importMethods.map(mapItem),
+          deviceTypes: deviceTypes.map((row) => ({
+            ...mapItem(row), acType: row.ac_type, aliases: Array.isArray(row.aliases) ? row.aliases : [],
+            sortOrder: Number(row.sort_order) || 0, version: Number(row.version) || 1, isActive: true,
+          })),
+        };
+      },
+      getDeviceCatalog: async () => {
+        const [state, devices, audit] = await Promise.all([
+          first("service_device_catalog_state", { select: "revision,updated_at,updated_by_user_id,updated_by_role", id: "eq.1" }),
+          all("service_device_types", { select: "code,name_ar,name_en,ac_type,aliases,is_active,sort_order,version,updated_at", order: "sort_order.asc,code.asc", limit: "100" }, 100),
+          all("reference_catalog_audit_events", { select: "id,record_code,action,actor_user_id,actor_role,occurred_at", catalog_name: "eq.service_device_types", order: "occurred_at.desc,id.desc", limit: "20" }, 20),
+        ]);
+        const mapDevice = (row) => ({ code: row.code, nameAr: row.name_ar, nameEn: row.name_en, acType: row.ac_type,
+          aliases: Array.isArray(row.aliases) ? row.aliases : [], isActive: Boolean(row.is_active), sortOrder: Number(row.sort_order) || 0,
+          version: Number(row.version) || 1, updatedAt: row.updated_at || null });
+        return {
+          revision: Number(state?.revision) || 1, updatedAt: state?.updated_at || null,
+          updatedByUserId: state?.updated_by_user_id || null, updatedByRole: state?.updated_by_role || null,
+          deviceTypes: devices.results.map(mapDevice),
+          auditEvents: audit.results.map((row) => ({ id: row.id, code: row.record_code, action: row.action,
+            actorUserId: row.actor_user_id || null, actorRole: row.actor_role || null, occurredAt: row.occurred_at })),
+        };
+      },
+      replaceDeviceCatalog: async ({ expectedRevision, items, actor }) => {
+        const { body } = await request("rpc/replace_service_device_catalog", {
+          method: "POST",
+          body: { p_expected_revision: expectedRevision, p_items: items,
+            p_actor_user_id: String(actor?.id || actor?.sub || ""), p_actor_role: String(actor?.role || "admin") },
+        });
+        return body || null;
+      },
+    },
+    complaints: {
+      listCases: async ({ phone = "", managerTechnicianId = null, limit = 250 } = {}) => {
+        const params = {
+          select: "id,reference,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_manager_technician:technicians!complaint_cases_assigned_manager_technician_id_fkey(name),assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
+          order: "updated_at.desc,id.desc",
+          limit: String(Math.max(1, Math.min(250, Number(limit) || 250))),
+        };
+        if (phone) params.customer_phone = `eq.${String(phone)}`;
+        if (Number(managerTechnicianId) > 0) {
+          params.assigned_manager_technician_id = `eq.${Number(managerTechnicianId)}`;
+        }
+        const result = await all("complaint_cases", params, 250);
+        return {
+          ...result,
+          results: result.results.map((row) => ({
+            ...row,
+            assigned_manager_technician_name: row.assigned_manager_technician?.name || "",
+            assigned_technician_name: row.assigned_technician?.name || "",
+          })),
+        };
+      },
+      createCase: async ({ caseData = {}, actor = {} } = {}) => {
+        const { body } = await request("rpc/create_complaint_case", {
+          method: "POST",
+          body: {
+            p_case: caseData,
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "customer_service"),
+          },
+        });
+        return body || null;
+      },
+      transitionCase: async ({ complaintId, expectedVersion, status, stage, note = "", actor = {} } = {}) => {
+        const { body } = await request("rpc/transition_complaint_case", {
+          method: "POST",
+          body: {
+            p_complaint_id: Number(complaintId || 0),
+            p_expected_version: Number(expectedVersion || 0),
+            p_status: String(status || ""),
+            p_stage: String(stage || ""),
+            p_note: String(note || ""),
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "customer_service"),
+          },
+        });
+        return body || null;
+      },
+      assignManager: async ({ complaintId, expectedVersion, managerTechnicianId, note = "", actor = {} } = {}) => {
+        const { body } = await request("rpc/assign_complaint_case_manager", {
+          method: "POST",
+          body: {
+            p_complaint_id: Number(complaintId || 0),
+            p_expected_version: Number(expectedVersion || 0),
+            p_manager_technician_id: Number(managerTechnicianId || 0),
+            p_note: String(note || ""),
+            p_actor_user_id: Number(actor.id || actor.sub || 0) || null,
+            p_actor_role: String(actor.role || "operations_manager"),
+          },
+        });
+        return body || null;
+      },
+    },
     operations: {
       getDashboardAnalytics: async ({
         dateFrom,
@@ -1398,23 +2515,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         slaRisk = false,
       } = {}) => {
         const normalizedTechnicianId = Number(technicianId);
-        const uniqueStrings = (values) => [...new Set(
-          (Array.isArray(values) ? values : [])
-            .map((value) => String(value || "").trim())
-            .filter(Boolean)
-        )];
         try {
           const { body } = await request("rpc/operations_dashboard_analytics", {
             method: "POST",
             body: {
               p_date_from: String(dateFrom || "").slice(0, 10),
               p_date_to: String(dateTo || "").slice(0, 10),
-              p_statuses: uniqueStrings(statuses),
+              p_statuses: uniqueStringValues(statuses),
               p_technician_id: Number.isInteger(normalizedTechnicianId) && normalizedTechnicianId > 0
                 ? normalizedTechnicianId
                 : null,
               p_unassigned: Boolean(unassigned),
-              p_city_values: uniqueStrings(cityValues),
+              p_city_values: uniqueStringValues(cityValues),
               p_sla_risk: Boolean(slaRisk),
             },
           });
@@ -1433,78 +2545,78 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           throw error;
         }
       },
+      replaceOrdersForDate: async ({ date, retainedRequestNumbers = [] } = {}) => {
+        const normalized = normalizeReferenceValues(retainedRequestNumbers);
+        const { body } = await request("rpc/replace_service_orders_for_date", {
+          method: "POST",
+          body: {
+            p_date: String(date || "").slice(0, 10),
+            p_retained_request_numbers: normalized,
+          },
+        });
+        return body || { retained_count: normalized.length, removed_count: 0 };
+      },
+      listAssignmentCandidateRows: async ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
+        const { body } = await request("rpc/list_assignment_candidate_orders", {
+          method: "POST",
+          body: {
+            p_assignment_state: String(assignmentState || "unassigned"),
+            p_date_from: String(dateFrom || "").slice(0, 10),
+            p_date_to: String(dateTo || dateFrom || "").slice(0, 10),
+            p_limit: Math.max(1, Math.min(501, Number(limit) || 500)),
+          },
+        });
+        return { results: Array.isArray(body) ? body : [] };
+      },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
-        const body = await requestAssignmentTransactionRpc("apply_auto_assignment_batch", {
-          p_assignments: assignments,
-          p_reviews: reviews,
-          p_actor: actor,
-          p_request_context: requestContext,
+        const { body } = await request("rpc/apply_auto_assignment_batch", {
+          method: "POST",
+          body: {
+            p_assignments: assignments,
+            p_reviews: reviews,
+            p_actor: actor,
+            p_request_context: requestContext,
+          },
         });
         return body || { assignments: [], reviews: [], skipped: [] };
       },
       applyAutoUnassignmentBatch: async ({ unassignments = [], actor = {}, requestContext = {} } = {}) => {
-        const body = await requestAssignmentTransactionRpc("apply_auto_unassignment_batch", {
-          p_unassignments: unassignments,
-          p_actor: actor,
-          p_request_context: requestContext,
+        const { body } = await request("rpc/apply_auto_unassignment_batch", {
+          method: "POST",
+          body: {
+            p_unassignments: unassignments,
+            p_actor: actor,
+            p_request_context: requestContext,
+          },
         });
         return body || { unassignments: [], skipped: [] };
       },
-      listPendingAssignmentPushOutbox: async ({ limit = 500 } = {}) => {
-        const body = await requestAssignmentTransactionRpc("list_pending_assignment_push_outbox", {
-          p_limit: limit,
-        });
-        return Array.isArray(body) ? body : [];
-      },
-      recordAssignmentPushEnqueued: async ({ outboxIds = [] } = {}) => {
-        const body = await requestAssignmentTransactionRpc("record_assignment_push_enqueued", {
-          p_outbox_ids: outboxIds,
-        });
-        return body || { recordedCount: 0 };
-      },
-      claimAssignmentPushOutbox: async ({ outboxId, leaseToken, leaseSeconds } = {}) =>
-        requestAssignmentTransactionRpc("claim_assignment_push_outbox", {
-          p_outbox_id: outboxId,
-          p_lease_token: leaseToken,
-          p_lease_seconds: leaseSeconds,
-        }),
-      finishAssignmentPushOutbox: async ({
-        outboxId,
-        leaseToken,
-        outcome,
-        deliverySummary = {},
-        error = "",
-        retryDelaySeconds,
-      } = {}) => requestAssignmentTransactionRpc("finish_assignment_push_outbox", {
-        p_outbox_id: outboxId,
-        p_lease_token: leaseToken,
-        p_outcome: outcome,
-        p_delivery_summary: deliverySummary,
-        p_error: error,
-        p_retry_delay_seconds: retryDelaySeconds,
-      }),
-      recordServiceOrderExport: async ({
+      applyManualOrderAssignment: async ({
         orderId,
-        actorUserId,
-        actorName,
-        actorRole,
-        format,
-        tabKey,
-        tabPosition,
-      }) => {
-        const { body } = await request("rpc/record_service_order_export", {
+        expectedTechnicianId = null,
+        technicianId = null,
+        auditEntry = {},
+        actor = {},
+        requestContext = {},
+        notifications = [],
+      } = {}) => {
+        const { body } = await request("rpc/apply_manual_order_assignment", {
           method: "POST",
           body: {
-            p_order_id: Number(orderId),
-            p_actor_user_id: Number(actorUserId),
-            p_actor_name: actorName,
-            p_actor_role: actorRole,
-            p_format: format,
-            p_tab_key: tabKey,
-            p_tab_position: Number(tabPosition),
+            p_order_id: Number(orderId || 0),
+            p_expected_technician_id: expectedTechnicianId ? Number(expectedTechnicianId) : null,
+            p_technician_id: technicianId ? Number(technicianId) : null,
+            p_audit_entry: auditEntry,
+            p_actor: actor,
+            p_request_context: requestContext,
+            p_notifications: notifications,
           },
         });
-        return Array.isArray(body) ? body[0] || null : body;
+        const result = body || { outcome: "not_found" };
+        if (result.outcome === "updated") {
+          result.order = await getServiceOrderRowById(orderId);
+        }
+        return result;
       },
       listEndOfDaySnapshotRows: async ({ operationalDate = "", limit = 20 } = {}) => {
         try {
@@ -1552,6 +2664,22 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       listServiceOrderRowsForApi,
       updateOrderStatus: updateOpsioOrderStatus,
       getOrderStatusContext: getOpsioOrderStatusContext,
+      completeInternalOrder: async ({ orderId, actorUserId, actorTechnicianId, requestId } = {}) => {
+        const { body } = await request("rpc/complete_internal_service_order", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId || 0),
+            p_actor_user_id: Number(actorUserId || 0),
+            p_actor_technician_id: Number(actorTechnicianId || 0),
+            p_request_id: String(requestId || "").slice(0, 100),
+          },
+        });
+        const result = body || { outcome: "not_found" };
+        if (result.outcome === "completed") {
+          result.order = await getServiceOrderRowById(orderId);
+        }
+        return result;
+      },
       createOrder: createCompatibleServiceOrder,
       assignOrder: assignOpsioOrder,
       getTechnicianRowForUser: fetchTechnicianForUser,
@@ -1574,6 +2702,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           return { results: [] };
         }
       },
+      getTechnicianManagerTeamSummary: async (managerUserId) => {
+        const userId = Number(managerUserId || 0);
+        if (!Number.isInteger(userId) || userId <= 0) return { results: [] };
+        const { body } = await request("rpc/get_technician_manager_team_summary", {
+          method: "POST",
+          body: { p_manager_user_id: userId },
+        });
+        return { results: Array.isArray(body) ? body : [] };
+      },
+      setTechnicianWarehouseReceipt: async ({ orderId, managerUserId, received } = {}) => {
+        const { body } = await request("rpc/set_service_order_warehouse_receipt", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId || 0),
+            p_manager_user_id: Number(managerUserId || 0),
+            p_received: Boolean(received),
+          },
+        });
+        return body || null;
+      },
       listTechnicianRows: async () => {
         const [technicians, users] = await Promise.all([
           fetchCompatibleTechnicians(),
@@ -1589,64 +2737,49 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           })),
         };
       },
-      listTechnicianImportedExceptionCandidateRows: async (requestedCodes = []) => {
-        const technicianCodes = Array.from(new Set(
-          (requestedCodes || [])
-            .map((value) => String(value || "").trim().toUpperCase())
-            .filter((value) => /^[A-Z0-9-]{1,32}$/.test(value))
-        ));
-        if (!technicianCodes.length) return { results: [] };
-        const exceptionConditions = [
-          "status.in.(canceled,return_request)",
-          "return_phase.in.(open,resolved,canceled)",
-          "zamil_status.ilike.*return request*",
-          "zamil_status.ilike.*return requested*",
-          "zamil_status.ilike.*return in progress*",
-          "zamil_status.ilike.*partially completed*",
-          "zamil_status.ilike.*partial*",
-          "notes.ilike.*excel status: return request*",
-          "notes.ilike.*excel status: partially completed*",
-        ];
+      listTechnicianImportedExceptionCandidateRows: async () => {
         try {
-          const codeBatches = [];
-          for (let index = 0; index < technicianCodes.length; index += 50) {
-            codeBatches.push(technicianCodes.slice(index, index + 50));
-          }
-          const pages = await Promise.all(codeBatches.map(async (codes) => {
-            const technicianConditions = codes.flatMap((code) => [
-              `notes.ilike.*Tech ID: ${code}*`,
-              `notes.ilike.*Tech Code: ${code}*`,
-            ]);
-            const { body, headers } = await request("service_orders", {
-              params: {
-                select: SERVICE_ORDER_COLUMNS,
-                technician_id: "is.null",
-                and: `(or(${exceptionConditions.join(",")}),or(${technicianConditions.join(",")}))`,
-                order: "id.desc",
-                limit: "1000",
-              },
-              headers: { Prefer: "count=exact" },
-            });
-            const results = Array.isArray(body) ? body : [];
-            const total = parseSupabaseContentRangeTotal(headers, results.length);
-            if (total > 1000) {
-              throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
-            }
-            return results;
-          }));
-          const rowsById = new Map();
-          for (const row of pages.flat()) {
-            const id = String(row?.id || "").trim();
-            if (id && !rowsById.has(id)) rowsById.set(id, row);
-          }
-          if (rowsById.size > 1000) {
-            throw new Error("Imported technician exception scope exceeds the 1000-row safety limit");
-          }
-          return { results: Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0)) };
+          const { results } = await all("service_orders", {
+            select: SERVICE_ORDER_COLUMNS,
+            technician_id: "is.null",
+            or:
+              "(status.in.(canceled,return_request),return_phase.in.(open,resolved,canceled),zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*,notes.ilike.*excel status: return request*,notes.ilike.*excel status: partially completed*)",
+            order: "id.desc",
+            limit: "250",
+          });
+          return { results };
         } catch (error) {
           if (!isMissingRelationError(error) && !isMissingColumnError(error)) throw error;
           return { results: [] };
         }
+      },
+      listTechnicianImportedExceptionRows: async ({ matchTokens = [], filters = {}, limit = 100 } = {}) => {
+        const tokens = uniqueStringValues((Array.isArray(matchTokens) ? matchTokens : []).flatMap((match) =>
+          match && typeof match === "object" ? [match.excelCode, match.techId, match.techCode] : [match]
+        )).map((value) => value.toUpperCase()).filter((value) => /^[\p{L}\p{N}._/-]{1,80}$/u.test(value)).slice(0, 100);
+        if (!tokens.length) return { results: [], hasMore: false };
+        const pageSize = Math.max(1, Math.min(1000, Number(limit) || 100));
+        const params = {
+          select: SERVICE_ORDER_COLUMNS,
+          technician_id: "is.null",
+          order: "id.desc",
+          limit: String(pageSize),
+        };
+        const safeFilters = { ...(filters || {}) };
+        delete safeFilters.technicianIds;
+        delete safeFilters.technicianId;
+        applySupabaseServiceOrderFilters(params, safeFilters);
+        appendPostgrestBooleanExpression(params,
+          `or(${tokens.flatMap((token) => [
+            `notes.ilike.${formatPostgrestFilterValue(`*Tech ID: ${token}*`)}`,
+            `notes.ilike.${formatPostgrestFilterValue(`*Tech Code: ${token}*`)}`,
+          ]).join(",")})`
+        );
+        appendPostgrestBooleanExpression(params,
+          "or(status.in.(canceled,return_request),return_phase.in.(open,resolved,canceled),zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*,notes.ilike.*excel status: return request*,notes.ilike.*excel status: partially completed*)"
+        );
+        const { results } = await all("service_orders", params, pageSize);
+        return { results: results.slice(0, pageSize), hasMore: false };
       },
       listServiceTimeStandardRows: () =>
         optionalAll("service_time_standards", {
@@ -1702,7 +2835,198 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         }
       },
     },
+    audit: {
+      writeLog: async (row = {}) => {
+        await request("audit_logs", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: row,
+        });
+        return { changed: true };
+      },
+      getSummary: async ({ riyadhToday, recentSince } = {}) => {
+        const todayStart = new Date(`${String(riyadhToday).slice(0, 10)}T00:00:00+03:00`);
+        const todayEnd = new Date(todayStart);
+        todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
+        const commonAuditColumns =
+          "id,event_type,actor_user_id,actor_name,actor_email,actor_role,target_type,target_id,target_label,action,before_json,after_json,metadata_json,ip_address,user_agent,created_at";
+        const [registered, todayLogins, recentActors, lastLogin, recentActivity] = await Promise.all([
+          request("users", {
+            params: { select: "id", limit: "1" },
+            headers: { Prefer: "count=exact" },
+          }),
+          request("audit_logs", {
+            params: {
+              select: "id",
+              event_type: "eq.login",
+              created_at: `gte.${todayStart.toISOString()}`,
+              and: `(created_at.lt.${todayEnd.toISOString()})`,
+              limit: "1",
+            },
+            headers: { Prefer: "count=exact" },
+          }),
+          fetchAll("audit_logs", {
+            select: "actor_user_id,actor_email,actor_name",
+            created_at: `gte.${String(recentSince || "")}`,
+            order: "id.asc",
+          }),
+          first("audit_logs", {
+            select: commonAuditColumns,
+            event_type: "eq.login",
+            order: "created_at.desc,id.desc",
+          }),
+          all("audit_logs", {
+            select: commonAuditColumns,
+            order: "created_at.desc,id.desc",
+            limit: "8",
+          }),
+        ]);
+        const actorKeys = new Set(
+          recentActors
+            .map((row) => row.actor_user_id ?? row.actor_email ?? row.actor_name ?? "")
+            .map((value) => String(value || "").trim())
+            .filter(Boolean)
+        );
+        return {
+          registeredUsers: parseSupabaseContentRangeTotal(registered.headers, registered.body?.length || 0),
+          todayLogins: parseSupabaseContentRangeTotal(todayLogins.headers, todayLogins.body?.length || 0),
+          recentActivityActors: actorKeys.size,
+          lastLogin,
+          recentActivity: recentActivity.results || [],
+        };
+      },
+      listLogs: async ({ pageSize = 30, offset = 0, eventType = "", targetType = "", q = "" } = {}) => {
+        const params = {
+          select: "*",
+          order: "created_at.desc,id.desc",
+          limit: String(pageSize),
+          offset: String(offset),
+        };
+        if (eventType) params.event_type = `eq.${eventType}`;
+        if (targetType) params.target_type = `eq.${targetType}`;
+        const search = String(q || "").trim().replace(/[,*()]/g, " ").replace(/\s+/g, " ").slice(0, 100);
+        if (search) {
+          const pattern = `*${search.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}*`;
+          params.or = `(${[
+            "actor_name",
+            "actor_email",
+            "target_id",
+            "target_label",
+            "action",
+            "event_type",
+          ].map((column) => `${column}.ilike.${pattern}`).join(",")})`;
+        }
+        const { body, headers } = await request("audit_logs", {
+          params,
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return {
+          results,
+          total: parseSupabaseContentRangeTotal(headers, results.length),
+        };
+      },
+      getActorUser: (userId) =>
+        first("users", {
+          select: "id,name,email,role",
+          id: `eq.${Number(userId || 0)}`,
+        }),
+    },
     notifications: {
+      createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
+        const { body: created } = await request("notifications", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: {
+            user_id: Number(userId || 0),
+            title,
+            body,
+            kind,
+            related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
+            is_read: false,
+            target_role: String(targetRole || "").trim(),
+          },
+        });
+        const row = Array.isArray(created) ? created[0] || null : created;
+        return { lastRowId: row?.id || null };
+      },
+      listActiveUsersByRoles: async ({ roles = [] } = {}) => {
+        const normalizedRoles = Array.from(new Set(roles.map((role) => String(role || "").trim()).filter(Boolean)));
+        if (!normalizedRoles.length) return { results: [] };
+        const roleRows = await fetchAll("user_workspace_roles", {
+          select: "user_id,role",
+          role: `in.(${normalizedRoles.map(formatPostgrestInValue).join(",")})`,
+        });
+        const userIds = normalizeIds(roleRows.map((row) => row.user_id));
+        const activeUsers = userIds.length
+          ? await fetchAll("users", {
+              select: "id,role,status",
+              id: `in.(${userIds.join(",")})`,
+              status: "eq.active",
+            })
+          : [];
+        const activeIds = new Set(activeUsers.map((row) => String(row.id)));
+        const results = roleRows
+          .filter((row) => activeIds.has(String(row.user_id)))
+          .map((row) => ({ id: Number(row.user_id), target_role: row.role }));
+        if (results.length) return { results };
+        const fallbackUsers = await fetchAll("users", {
+          select: "id,role",
+          status: "eq.active",
+          role: `in.(${normalizedRoles.map(formatPostgrestInValue).join(",")})`,
+        });
+        return { results: fallbackUsers.map((row) => ({ id: Number(row.id), target_role: row.role })) };
+      },
+      getOperationsRemainingSummary: async ({ targetDate } = {}) => {
+        const rows = await fetchAll("service_orders", {
+          select: "ac_count,status,scheduled_date,preferred_date,created_at",
+          status: "not.in.(completed,canceled)",
+          or: buildSupabaseTaskDateOrFilter([targetDate]),
+        });
+        return summarizeTaskRows(rows, targetDate);
+      },
+      getTechnicianTaskSummary: async ({ technicianId, today, tomorrow } = {}) => {
+        const rows = await fetchAll("service_orders", {
+          select: "ac_count,status,scheduled_date,preferred_date,created_at",
+          technician_id: `eq.${Number(technicianId || 0)}`,
+          status: "not.in.(completed,canceled)",
+          or: buildSupabaseTaskDateOrFilter([today, tomorrow]),
+        });
+        const todaySummary = summarizeTaskRows(rows, today);
+        const tomorrowSummary = summarizeTaskRows(rows, tomorrow);
+        return {
+          today,
+          tomorrow,
+          todayOrders: todaySummary.remainingOrders,
+          todayDevices: todaySummary.remainingDevices,
+          tomorrowOrders: tomorrowSummary.remainingOrders,
+          tomorrowDevices: tomorrowSummary.remainingDevices,
+        };
+      },
+      upsertPushSubscription: ({ endpoint, p256dh, auth, userId } = {}) =>
+        request("push_subscriptions", {
+          method: "POST",
+          params: { on_conflict: "endpoint" },
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: { endpoint, p256dh, auth, user_id: userId ? Number(userId) : null },
+        }),
+      listPushSubscriptions: async ({ userId = null } = {}) => {
+        const params = { select: "id,endpoint,p256dh,auth,user_id", order: "id.asc" };
+        if (userId) params.user_id = `eq.${Number(userId)}`;
+        const rows = await fetchAll("push_subscriptions", params);
+        if (!userId || !rows.length) return { results: rows };
+        const user = await first("users", {
+          select: "id,role",
+          id: `eq.${Number(userId)}`,
+        });
+        return { results: rows.map((row) => ({ ...row, role: user?.role || "" })) };
+      },
+      deletePushSubscription: ({ id } = {}) =>
+        request("push_subscriptions", {
+          method: "DELETE",
+          params: { id: `eq.${Number(id || 0)}` },
+          headers: { Prefer: "return=minimal" },
+        }),
       listRowsForUser: async ({ userId, role, sinceId = 0 } = {}) => {
         const { results } = await all("notifications", {
           select: "id,title,body,kind,related_order_id,is_read,created_at,target_role",
@@ -1979,6 +3303,7 @@ function mapOpsioOrderToServiceOrder(row = {}) {
     scheduled_time: appointment.includes("T") ? appointment.slice(11, 16) : "",
     coordination_note: String(metadata.coordination_note || ""),
     source: row.source || "opsio",
+    closure_policy: String(metadata.closure_policy || "provider_otp"),
     provider_id: String(metadata.provider_id || ""),
     import_source: String(metadata.import_source || row.source || "opsio"),
     external_order_id: String(metadata.external_order_id || metadata.so_id || row.order_number || ""),
@@ -2016,14 +3341,8 @@ function mapOpsioOrderToServiceOrder(row = {}) {
     return_started_at: String(metadata.return_started_at || ""),
     return_deadline: String(metadata.return_deadline || ""),
     return_source: String(metadata.return_source || ""),
-    export_count: Number(metadata.export_count || 0),
-    last_exported_at: metadata.last_exported_at || null,
-    last_exported_by_user_id: metadata.last_exported_by_user_id || null,
-    last_exported_by_name: String(metadata.last_exported_by_name || ""),
-    last_exported_by_role: String(metadata.last_exported_by_role || ""),
-    last_export_format: String(metadata.last_export_format || ""),
-    last_export_tab_key: String(metadata.last_export_tab_key || ""),
-    last_export_tab_position: Number(metadata.last_export_tab_position || 0) || null,
+    warehouse_received_at: metadata.warehouse_received_at || null,
+    warehouse_received_by_user_id: metadata.warehouse_received_by_user_id || null,
   };
 }
 
@@ -2113,12 +3432,33 @@ function normalizeIds(values = []) {
   );
 }
 
-function uniqueStringValues(values = []) {
-  return Array.from(new Set(
-    (Array.isArray(values) ? values : [])
-      .map((value) => String(value || "").trim())
-      .filter(Boolean)
-  ));
+function buildSupabaseTaskDateOrFilter(values = []) {
+  const conditions = [];
+  for (const value of values) {
+    const date = String(value || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const nextDate = new Date(`${date}T00:00:00.000Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+    conditions.push(
+      `scheduled_date.eq.${date}`,
+      `and(scheduled_date.is.null,preferred_date.eq.${date})`,
+      `and(scheduled_date.is.null,preferred_date.is.null,created_at.gte.${date}T00:00:00.000Z,created_at.lt.${nextDate.toISOString()})`
+    );
+  }
+  return `(${conditions.join(",")})`;
+}
+
+function summarizeTaskRows(rows = [], targetDate = "") {
+  const date = String(targetDate || "").slice(0, 10);
+  const matching = rows.filter((row) => {
+    const taskDate = String(row.scheduled_date || row.preferred_date || row.created_at || "").slice(0, 10);
+    return taskDate === date && !["completed", "canceled"].includes(String(row.status || ""));
+  });
+  return {
+    date,
+    remainingOrders: matching.length,
+    remainingDevices: matching.reduce((sum, row) => sum + Number(row.ac_count || 0), 0),
+  };
 }
 
 function filterNotificationRows(rows = [], role = "", sinceId = 0) {
@@ -2142,24 +3482,28 @@ function filterServiceOrders(rows = [], filters = {}) {
       }
     }
     const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
-      ? filters.cityValues
-      : filters.city
-        ? [filters.city]
-        : [];
-    if (cityValues.length) {
-      const acceptedCityKeys = new Set(cityValues.map(normalizeSupabaseCityKey));
-      if (!acceptedCityKeys.has(normalizeSupabaseCityKey(row.city))) return false;
+      ? uniqueStringValues(filters.cityValues)
+      : filters.city ? getSupabaseCityFilterValues(filters.city) : [];
+    if (cityValues.length && !cityValues.some((city) => normalizeSupabaseCityText(row.city) === normalizeSupabaseCityText(city))) {
+      return false;
     }
     if (filters.source && String(row.source || "").toLowerCase() !== String(filters.source).toLowerCase()) {
       return false;
     }
-    if (filters.technicianId) {
+    const technicianIds = Array.isArray(filters.technicianIds) ? normalizeIds(filters.technicianIds) : [];
+    if (technicianIds.length) {
+      if (!technicianIds.includes(Number(row.technician_id || 0))) return false;
+    } else if (filters.technicianId) {
       if (filters.technicianId === "unassigned") {
-        if (row.technician_id !== null && row.technician_id !== undefined && row.technician_id !== "") return false;
-      } else if (Number(row.technician_id || 0) !== Number(filters.technicianId)) {
-        return false;
-      }
+        if (Number(row.technician_id || 0) > 0) return false;
+      } else if (Number(row.technician_id || 0) !== Number(filters.technicianId)) return false;
     }
+    const acTypes = Array.isArray(filters.acTypes)
+      ? uniqueStringValues(filters.acTypes).map((value) => value.toLowerCase())
+      : [];
+    if (acTypes.length && !acTypes.includes(String(row.ac_type || "").trim().toLowerCase())) return false;
+    if (filters.warehouseReceipt === "received" && !row.warehouse_received_at) return false;
+    if (filters.warehouseReceipt === "not_received" && row.warehouse_received_at) return false;
     const taskDate = getServiceOrderTaskDate(row);
     if (filters.dateFrom && taskDate < String(filters.dateFrom).slice(0, 10)) {
       return false;
@@ -2167,46 +3511,27 @@ function filterServiceOrders(rows = [], filters = {}) {
     if (filters.dateTo && taskDate > String(filters.dateTo).slice(0, 10)) {
       return false;
     }
-    const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
-    if (workQueue) {
-      const status = String(row.status || "").trim().toLowerCase();
-      const returnPhase = String(row.return_phase || "").trim().toLowerCase();
-      const externalStatus = `${row.zamil_status || ""} ${row.notes || ""}`.toLowerCase();
-      const openReturn = !["canceled", "cancelled", "completed", "returned", "refunded"].includes(status) && (
-        ["return", "return_request"].includes(status) || returnPhase === "open" ||
-        (externalStatus.includes("return") && !externalStatus.includes("return completed"))
-      );
-      if (workQueue === "returns" && !openReturn) return false;
-      if (workQueue === "follow-up") {
-        const closureStatus = String(row.zamil_closure_status || "").trim().toLowerCase();
-        const operationalDate = String(filters.operationalDate || "").slice(0, 10);
-        const isFollowUp = openReturn ||
-          ["suspended", "rescheduled", "in_transit"].includes(status) ||
-          ["requested", "otp_submitted"].includes(closureStatus) ||
-          Boolean(operationalDate && taskDate && taskDate < operationalDate);
-        if (!isFollowUp) return false;
-      }
-    }
     if (filters.search) {
       const needle = String(filters.search).toLowerCase();
-      const values = [
+      const haystack = [
         row.request_number,
         row.external_order_id,
         row.external_work_order_id,
+        row.customer_name,
         row.phone,
         row.secondary_phone,
         row.whatsapp_phone,
-        row.customer_name,
       ]
-        .map((value) => String(value || "").toLowerCase());
-      if (!values.some((value) => value.startsWith(needle))) {
+        .map((value) => String(value || "").toLowerCase())
+        .filter(Boolean);
+      if (!haystack.some((value) => value.startsWith(needle))) {
         return false;
       }
     }
     if (filters.slaRisk) {
       const status = String(row.status || "").toLowerCase();
-      const notes = String(row.notes || "");
-      if (!["delayed", "suspended"].includes(status) && !/completed exceed sla:[\s\S]*yes/i.test(notes)) return false;
+      const notes = String(row.notes || "").toLowerCase();
+      if (!["delayed", "suspended"].includes(status) && !/completed exceed sla:\s*yes/.test(notes)) return false;
     }
     return true;
   });
@@ -2240,7 +3565,7 @@ const SUPABASE_CITY_OPTIONS = [
   { key: "sabya", ar: "صبيا", en: "Sabya", aliases: ["sabya", "صبيا"] },
   { key: "bisha", ar: "بيشة", en: "Bisha", aliases: ["bisha", "بيشة"] },
   { key: "al_baha", ar: "الباحة", en: "Al Baha", aliases: ["baha", "al baha", "al_baha", "الباحة"] },
-  { key: "buraidah", ar: "بريدة", en: "Buraydah", aliases: ["bur", "br", "buraidah", "buraida", "buraydah", "بريدة"] },
+  { key: "buraidah", ar: "بريدة", en: "Buraidah", aliases: ["bur", "br", "buraidah", "buraida", "buraydah", "بريدة"] },
   { key: "unaizah", ar: "عنيزة", en: "Unaizah", aliases: ["unaizah", "unaiza", "عنيزة"] },
   { key: "qassim", ar: "القصيم", en: "Qassim", aliases: ["qas", "qassim", "القصيم"] },
   { key: "hail", ar: "حائل", en: "Hail", aliases: ["hail", "حائل"] },
@@ -2283,6 +3608,31 @@ function formatPostgrestFilterValue(value) {
   return formatPostgrestInValue(value);
 }
 
+function uniqueStringValues(values = []) {
+  return Array.from(new Set((Array.isArray(values) ? values : [])
+    .map((value) => String(value || "").trim())
+    .filter(Boolean)));
+}
+
+function normalizeOperationsAnalytics(value) {
+  const analytics = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const totals = analytics.totals && typeof analytics.totals === "object" && !Array.isArray(analytics.totals)
+    ? analytics.totals
+    : {};
+  const count = (number) => Math.max(0, Number(number) || 0);
+  return {
+    totals: {
+      orders: count(totals.orders), devices: count(totals.devices), completed: count(totals.completed),
+      canceled: count(totals.canceled), unassigned: count(totals.unassigned), slaRisk: count(totals.slaRisk),
+    },
+    byStatus: Array.isArray(analytics.byStatus) ? analytics.byStatus : [],
+    byDate: Array.isArray(analytics.byDate) ? analytics.byDate : [],
+    byTechnician: Array.isArray(analytics.byTechnician) ? analytics.byTechnician : [],
+    byArea: Array.isArray(analytics.byArea) ? analytics.byArea : [],
+    updatedAt: analytics.updatedAt || null,
+  };
+}
+
 function getServiceOrderSortValue(row, sortBy) {
   if (sortBy === "id") return Number(row.id || 0);
   if (sortBy === "createdAt") return String(row.created_at || "");
@@ -2299,18 +3649,13 @@ function getServiceOrderSortValue(row, sortBy) {
 function normalizeEffectiveTaskDateSortValue(value, column) {
   const text = String(value || "").trim();
   if (!text) return "";
-  if (column !== "created_at") {
-    return `${text.slice(0, 10)}T00:00:00.000Z`;
-  }
+  if (column !== "created_at") return `${text.slice(0, 10)}T00:00:00.000Z`;
   const timestamp = new Date(text);
   return Number.isNaN(timestamp.getTime()) ? text : timestamp.toISOString();
 }
 
 function withEffectiveTaskDateCursorValue(row, column) {
-  return {
-    ...row,
-    operations_cursor_value: normalizeEffectiveTaskDateSortValue(row?.[column], column),
-  };
+  return { ...row, operations_cursor_value: normalizeEffectiveTaskDateSortValue(row?.[column], column) };
 }
 
 function withServiceOrderCursorValue(row, sort = {}) {
@@ -2344,10 +3689,17 @@ function applyServiceOrderCursor(rows = [], cursor, sort = {}) {
   });
 }
 
+function normalizeReferenceValues(values = []) {
+  return Array.from(new Set(
+    (Array.isArray(values) ? values : [values])
+      .map((value) => String(value || "").trim())
+      .filter(Boolean)
+  )).slice(0, 500);
+}
+
 function sortServiceOrders(rows = [], sort = {}) {
   const direction = sort.direction === "asc" ? 1 : -1;
   const sortBy = sort.by || "scheduledDate";
-
   return [...rows].sort((left, right) => {
     const leftValue = getServiceOrderSortValue(left, sortBy);
     const rightValue = getServiceOrderSortValue(right, sortBy);

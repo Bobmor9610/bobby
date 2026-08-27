@@ -9,6 +9,10 @@ const EXCEL_UPLOAD_PATHS = new Set([
   "/api/operations/excel-import/preview-upload",
   "/api/operations/excel-import/upload",
 ]);
+const LEGACY_BEARER_AUTH_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+]);
 
 const worker = {
   async fetch(request, env) {
@@ -83,6 +87,16 @@ function createSpaIndexRequest(request, url) {
 
 async function proxyApiRequest(request, env) {
   const incomingUrl = new URL(request.url);
+  if (LEGACY_BEARER_AUTH_PATHS.has(incomingUrl.pathname)) {
+    return jsonResponse(
+      {
+        message: "Browser clients must use the cookie-only authentication contract.",
+        code: "browser_cookie_auth_required",
+      },
+      403
+    );
+  }
+
   const excelUploadOrigin = String(env.EXCEL_UPLOAD_ORIGIN || "").trim();
   const isExcelUploadRequest = EXCEL_UPLOAD_PATHS.has(incomingUrl.pathname);
   let serviceBindingResponse = null;
@@ -174,6 +188,7 @@ function createProxiedRequest(request, url, env, requestBody) {
     method: request.method,
     headers,
     body: canRequestHaveBody(request.method) ? requestBody : undefined,
+    ...(requestBody ? { duplex: "half" } : {}),
     redirect: "manual",
   });
 }

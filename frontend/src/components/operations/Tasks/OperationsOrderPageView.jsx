@@ -16,10 +16,11 @@ export default function OperationsOrderPageView({ canManageAssignment = false, i
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const optimisticOrder = initialOrderRef.current;
     setOrder(optimisticOrder);
     setState(optimisticOrder ? 'ready' : 'loading');
-    Promise.resolve(loadOrder(orderId)).then(
+    Promise.resolve(loadOrder(orderId, { signal: controller.signal })).then(
       (freshOrder) => {
         if (!active) return;
         if (freshOrder) {
@@ -36,7 +37,10 @@ export default function OperationsOrderPageView({ canManageAssignment = false, i
         setState(Number(error?.response?.status || 0) === 404 ? 'not-found' : 'error');
       }
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [initialOrderId, loadOrder, orderId]);
 
   if (state === 'loading') return <p className="muted">{labels.loading || languageCopy.loading}</p>;

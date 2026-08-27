@@ -44,6 +44,11 @@ Use grouped methods instead of calling `env.DB.prepare(...)` directly from route
 2. Use D1 only when `DB_PROVIDER=d1` is deliberately set for rollback.
 3. Keep legacy D1 scripts out of normal deployment workflows.
 
+`ordersService` uses the adapter's `serviceOrders` domain operations for row reads,
+bounded reference matching, updates, inserts, technician lookup, and photo metadata.
+Do not reintroduce `env.DB` or `execute_compat` into that service; add a named
+operation to both adapters when its persistence contract grows.
+
 ## Rules
 
 - Supabase is the normal default. Do not add new D1-only runtime behavior.

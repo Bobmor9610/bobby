@@ -7,7 +7,11 @@ jest.mock('../services/api', () => ({
     getAnalytics: jest.fn(),
     getReferenceData: jest.fn(),
     getOrderById: jest.fn(),
+    getTechnicianOrders: jest.fn(),
+    getTechnicianOrderById: jest.fn(),
+    getTechnicianTeamSummary: jest.fn(),
     listTaskPage: jest.fn(),
+    updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
   },
 }));
@@ -17,7 +21,11 @@ const mockGetAnalytics = operationsService.getAnalytics;
 const mockGetReferenceData = operationsService.getReferenceData;
 const mockGetOrderById = operationsService.getOrderById;
 const mockListTaskPage = operationsService.listTaskPage;
+const mockUpdateOrder = operationsService.updateOrder;
 const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
+const mockGetTechnicianOrders = operationsService.getTechnicianOrders;
+const mockGetTechnicianOrderById = operationsService.getTechnicianOrderById;
+const mockGetTechnicianTeamSummary = operationsService.getTechnicianTeamSummary;
 
 describe('focused operations repository clients', () => {
   beforeEach(() => {
@@ -31,7 +39,7 @@ describe('focused operations repository clients', () => {
     mockGetAnalytics.mockResolvedValue({ data: { totals: { orders: 5 }, byDate: null } });
     mockGetOrderById.mockResolvedValue({ data: { order: { id: 8 } } });
 
-    await expect(coreRepository.operations.listTaskPage({ pageSize: 40 }, { signal })).resolves.toEqual({
+    await expect(coreRepository.operations.listTaskPage({ pageSize: 50 }, { signal })).resolves.toEqual({
       orders: [],
       items: [],
       hasMore: false,
@@ -39,7 +47,9 @@ describe('focused operations repository clients', () => {
       total: null,
       totalExact: false,
     });
-    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({ technicians: [], areas: [], updatedAt: null });
+    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({
+      technicians: [], areas: [], cities: [], orderSources: [], intakeChannels: [], importMethods: [], deviceTypes: [], updatedAt: null,
+    });
     await expect(coreRepository.operations.getAnalytics({}, { signal })).resolves.toEqual({
       totals: { orders: 5 },
       byStatus: [],
@@ -58,6 +68,35 @@ describe('focused operations repository clients', () => {
       reason: 'done',
       returnPhase: 'received',
     });
+  });
+
+  test('forwards bounded technician list and scoped detail config', async () => {
+    const signal = new AbortController().signal;
+    mockGetTechnicianOrders.mockResolvedValue({ data: { orders: [{ id: 1 }], completedOrders: [], pagination: { page: 1, pageSize: 50 } } });
+    mockGetTechnicianOrderById.mockResolvedValue({ data: { order: { id: 7 } } });
+    await expect(coreRepository.technicians.listOrders({ pageSize: 50, search: '050' }, { signal })).resolves.toEqual(expect.objectContaining({ orders: [{ id: 1 }] }));
+    await expect(coreRepository.technicians.getOrderById('7', { signal })).resolves.toEqual({ id: 7 });
+    expect(mockGetTechnicianOrders).toHaveBeenCalledWith({ pageSize: 50, search: '050' }, { signal });
+    expect(mockGetTechnicianOrderById).toHaveBeenCalledWith('7', { signal });
+  });
+
+  test('forwards team summary config and safely normalizes members', async () => {
+    const signal = new AbortController().signal;
+    mockGetTechnicianTeamSummary.mockResolvedValue({ data: { members: null, generatedAt: '2026-08-22T00:00:00Z' } });
+    await expect(coreRepository.technicians.getTeamSummary({ signal })).resolves.toEqual({
+      members: [], generatedAt: '2026-08-22T00:00:00Z',
+    });
+    expect(mockGetTechnicianTeamSummary).toHaveBeenCalledWith({ signal });
+  });
+
+  test('forwards an order update origin separately from the persisted patch', async () => {
+    mockUpdateOrder.mockResolvedValue({ data: { order: { id: 41 } } });
+    await coreRepository.orders.update(41, { technicianId: 7 }, { eventOriginToken: 'assignment-41' });
+    expect(mockUpdateOrder).toHaveBeenCalledWith(
+      41,
+      { technicianId: 7 },
+      { eventOriginToken: 'assignment-41' }
+    );
   });
 
   test('legacy range walkers use bounded cursor pages without exact counts', async () => {

@@ -25,6 +25,7 @@ const order = (id) => ({
 
 const labels = {
   city: 'City',
+  source: 'Order source',
   close: 'Close',
   customer: 'Customer',
   date: 'Date',
@@ -33,10 +34,12 @@ const labels = {
   previous: 'Previous',
   retry: 'Retry list',
   search: 'Search orders',
+  searchButton: 'Search',
   slaRisk: 'SLA risk',
   sort: 'Sort',
   status: 'Status',
   technician: 'Technician',
+  devices: 'Devices',
 };
 
 let host;
@@ -79,14 +82,18 @@ describe('Operations task surface interactions', () => {
     expect(options.length).toBeGreaterThan(30);
   });
 
-  it('renders one controlled toolbar and delegates search without filtering rows locally', () => {
+  it('keeps search as a draft until explicit submit without filtering rows locally', () => {
     const changes = [];
+    const submits = [];
     render(
       <>
         <OperationsTaskFilters
           areas={['Riyadh']}
+          orderSources={[{ code: 'customer_service', nameAr: 'خدمة العملاء', nameEn: 'Customer service' }]}
           labels={labels}
+          lang="en"
           onChange={(name, value) => changes.push([name, value])}
+          onSubmit={(value) => submits.push(value)}
           technicians={[]}
           value={{ activeDate: '2026-08-09', city: 'all', search: '', sortBy: 'scheduledDate', sortDir: 'asc', status: 'all', technician: 'all' }}
         />
@@ -102,19 +109,24 @@ describe('Operations task surface interactions', () => {
       setter.call(search, 'SO-2');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(changes).toContainEqual(['search', 'SO-2']);
+    expect(changes).not.toContainEqual(['search', 'SO-2']);
+    expect(submits).toHaveLength(0);
+    click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Search'));
+    expect(submits).toEqual([expect.objectContaining({ search: 'SO-2', cursor: '' })]);
 
-    const city = host.querySelector('select[name="city"]');
-    act(() => {
-      city.value = 'buraidah';
-      city.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    expect(changes).toContainEqual(['city', 'buraidah']);
+    const cityOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
+      .find((label) => label.textContent === 'Buraydah');
+    click(cityOption.querySelector('input'));
+    expect(changes).toContainEqual(['cities', 'buraidah']);
+    const sourceOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
+      .find((label) => label.textContent === 'Customer service');
+    click(sourceOption.querySelector('input'));
+    expect(changes).toContainEqual(['sources', 'customer_service']);
     expect(changes).not.toContainEqual(['technician', 'buraidah']);
     expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
   });
 
-  it('caps a page at 40 rows and keeps retry and cursor navigation panel-local', () => {
+  it('caps a page at 50 rows and keeps retry and cursor navigation panel-local', () => {
     const calls = [];
     render(
       <OperationsTaskList
@@ -124,16 +136,22 @@ describe('Operations task surface interactions', () => {
         onNext={() => calls.push('next')}
         onPrevious={() => calls.push('previous')}
         onRetry={() => calls.push('retry')}
-        orders={Array.from({ length: 45 }, (_, index) => order(index + 1))}
+        orders={Array.from({ length: 55 }, (_, index) => order(index + 1))}
         previousAvailable
       />
     );
 
-    expect(host.querySelectorAll('[data-order-row]')).toHaveLength(40);
+    expect(host.querySelectorAll('[data-order-row]')).toHaveLength(50);
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Retry list')));
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Next')));
     click(Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Previous')));
     expect(calls).toEqual(['retry', 'next', 'previous']);
+  });
+
+  it('shows the device count instead of an inferred AC type', () => {
+    render(<OperationsTaskList labels={labels} orders={[{ ...order(3), acType: 'split', acCount: 4 }]} />);
+    expect(host.textContent).toContain('4Devices');
+    expect(host.textContent).not.toContain('Split');
   });
 
   it('opens desktop details and navigates compact rows to the full route', () => {

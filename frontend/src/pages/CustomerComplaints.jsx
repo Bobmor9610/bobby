@@ -13,7 +13,9 @@ import {
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import CustomerFile from "../components/customer/CustomerFile";
 import ComplaintIntakeForm from "../components/customerService/ComplaintIntakeForm";
+import ComplaintQueuePanel from "../components/customerService/ComplaintQueuePanel";
 import CustomerSearchEntry from "../components/customerService/CustomerSearchEntry";
+import CustomerServiceHome from "../components/customerService/CustomerServiceHome";
 import OrderIntakeForm from "../components/customerService/OrderIntakeForm";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
@@ -21,6 +23,7 @@ import { normalizeSaudiPhoneNumber } from "../services/api";
 import {
   getOrderPrimaryReference,
   isOrderOpenReturn,
+  todayString,
 } from "../utils/internalOrders";
 import { getWorkspaceBasePath } from "../utils/workspaceRoles";
 import {
@@ -28,6 +31,12 @@ import {
   getComplaintWorkflowActions,
   getComplaintWorkflowState,
 } from "../utils/complaintWorkflow";
+import {
+  buildComplaintQueue,
+  doesCustomerServiceTabRequireContext,
+  resolveCustomerServiceWorkspaceTab,
+  summarizeComplaintQueue,
+} from "../utils/complaintQueue";
 import useCustomerServiceViewModel from "../hooks/useCustomerServiceViewModel";
 import { technicianCoverageOptions } from "../utils/technicianCoverage";
 
@@ -95,7 +104,8 @@ const copy = {
     soId: "SO ID",
     woId: "WO ID",
     workMode: "Request type",
-    sourceChannel: "Source",
+    sourceChannel: "Intake channel",
+    orderSource: "Order source",
     sourceCustomerService: "Customer service",
     sourcePhone: "Phone call",
     sourceWhatsapp: "WhatsApp",
@@ -129,6 +139,22 @@ const copy = {
     searchLabel: "Search customer file",
     searchPlaceholder: "Order number, mobile, or customer name",
     searchAction: "Search",
+    orderLookupTitle: "Identify the customer before creating the order",
+    orderLookupHint:
+      "Search first to prevent duplicate customer files and reuse verified contact and address details.",
+    complaintLookupTitle: "Identify the customer before creating the complaint",
+    complaintLookupHint: "Find the customer and their orders before recording the complaint.",
+    orderProgressLabel: "New order progress",
+    identifyCustomerStep: "Identify customer",
+    orderDetailsStep: "Order details",
+    currentStep: "Current step",
+    nextStep: "Next",
+    completedStep: "Completed",
+    customerLookupLabel: "Customer mobile, order number, or customer name",
+    customerLookupPlaceholder: "Prefer the customer's mobile number",
+    continueToOrder: "Continue to order details",
+    newCustomerLookupNote:
+      "If no matching customer exists, the next step will start a new customer file using the entered mobile number.",
     orderFormTitle: "Create customer service order",
     secondaryPhone: "Secondary phone",
     whatsappPhone: "WhatsApp phone",
@@ -149,6 +175,28 @@ const copy = {
     contactPreference: "Contact preference",
     preferredResolution: "Expected action",
     followUpDate: "Follow-up date",
+    homeEyebrow: "Customer service workspace",
+    homeTitle: "What do you need to do now?",
+    homeSubtitle: "Start a request, register a complaint, or open a customer file without losing the work context.",
+    homeReady: "Workspace ready",
+    homeLoading: "Refreshing workspace",
+    homeCustomerFile: "Find a customer file",
+    homeCustomerFileHint: "Search only when you need the full customer history and linked requests.",
+    homeTodaySummary: "Operational attention",
+    homeTodaySummaryHint: "Live complaint indicators from the current work queue.",
+    homeOpenComplaints: "Open complaints",
+    homeOverdue: "Overdue",
+    homeUrgent: "Urgent",
+    homeQuickActions: "Quick actions",
+    homeQuickActionsHint: "Each action opens its own focused workflow.",
+    homeNewOrder: "Create new order",
+    homeNewOrderHint: "Identify the customer, then enter installation or delivery details.",
+    homeNewComplaint: "Register complaint",
+    homeNewComplaintHint: "Find the customer and link the complaint to the correct order.",
+    homeComplaintQueue: "Complaint queue",
+    homeComplaintQueueHint: "Review open, overdue, and assigned complaints.",
+    homeFollowUp: "Follow-up log",
+    homeFollowUpHint: "Open cases requiring contact or operational attention.",
   },
   ar: {
     title: "خدمة العملاء",
@@ -212,7 +260,8 @@ const copy = {
     soId: "SO ID",
     woId: "WO ID",
     workMode: "نوع الطلب",
-    sourceChannel: "مصدر الطلب",
+    sourceChannel: "قناة استقبال الطلب",
+    orderSource: "مصدر الطلب",
     sourceCustomerService: "خدمة العملاء",
     sourcePhone: "اتصال هاتفي",
     sourceWhatsapp: "واتساب",
@@ -244,6 +293,22 @@ const copy = {
     searchLabel: "بحث ملف العميل",
     searchPlaceholder: "رقم الطلب أو الجوال أو اسم العميل",
     searchAction: "بحث",
+    orderLookupTitle: "تحقق من العميل قبل إنشاء الطلب",
+    orderLookupHint:
+      "نبحث أولًا لمنع تكرار ملف العميل والاستفادة من بيانات التواصل والعنوان الموثقة.",
+    complaintLookupTitle: "تحقق من العميل قبل تسجيل الشكوى",
+    complaintLookupHint: "اعثر على العميل وطلباته قبل تسجيل الشكوى.",
+    orderProgressLabel: "مراحل إنشاء الطلب",
+    identifyCustomerStep: "تحديد العميل",
+    orderDetailsStep: "بيانات الطلب",
+    currentStep: "الخطوة الحالية",
+    nextStep: "التالية",
+    completedStep: "مكتملة",
+    customerLookupLabel: "جوال العميل أو رقم الطلب أو اسم العميل",
+    customerLookupPlaceholder: "يفضل إدخال رقم جوال العميل",
+    continueToOrder: "متابعة إلى بيانات الطلب",
+    newCustomerLookupNote:
+      "إذا لم يوجد عميل مطابق فستبدأ الخطوة التالية ملف عميل جديدًا باستخدام رقم الجوال المدخل.",
     orderFormTitle: "إنشاء طلب من خدمة العملاء",
     secondaryPhone: "جوال بديل",
     whatsappPhone: "رقم واتساب",
@@ -264,6 +329,28 @@ const copy = {
     contactPreference: "طريقة التواصل",
     preferredResolution: "الإجراء المتوقع",
     followUpDate: "تاريخ المتابعة",
+    homeEyebrow: "مساحة عمل خدمة العملاء",
+    homeTitle: "ما الإجراء المطلوب الآن؟",
+    homeSubtitle: "ابدأ طلبًا أو سجل شكوى أو افتح ملف عميل دون فقد سياق العمل.",
+    homeReady: "مساحة العمل جاهزة",
+    homeLoading: "جارٍ تحديث مساحة العمل",
+    homeCustomerFile: "البحث عن ملف عميل",
+    homeCustomerFileHint: "استخدم البحث عند الحاجة إلى سجل العميل وطلباته المرتبطة.",
+    homeTodaySummary: "الانتباه التشغيلي",
+    homeTodaySummaryHint: "مؤشرات حقيقية من صندوق الشكاوى الحالي.",
+    homeOpenComplaints: "شكاوى مفتوحة",
+    homeOverdue: "متأخرة",
+    homeUrgent: "عاجلة",
+    homeQuickActions: "إجراءات سريعة",
+    homeQuickActionsHint: "كل إجراء يفتح دورة عمل مستقلة وواضحة.",
+    homeNewOrder: "إنشاء طلب جديد",
+    homeNewOrderHint: "حدد العميل ثم أدخل بيانات التركيب أو التوصيل.",
+    homeNewComplaint: "تسجيل شكوى",
+    homeNewComplaintHint: "حدد العميل واربط الشكوى بالطلب الصحيح.",
+    homeComplaintQueue: "صندوق الشكاوى",
+    homeComplaintQueueHint: "راجع الشكاوى المفتوحة والمتأخرة والمعينة.",
+    homeFollowUp: "سجل المتابعة",
+    homeFollowUpHint: "الحالات التي تحتاج تواصلًا أو متابعة تشغيلية.",
   },
 };
 
@@ -277,7 +364,9 @@ export default function CustomerComplaints() {
     user?.role
   );
   const canCreateCustomerServiceOrders = canManageCustomerServiceIntake;
-  const [activeTab, setActiveTab] = React.useState("profile");
+  const [activeTab, setActiveTab] = React.useState(() =>
+    resolveCustomerServiceWorkspaceTab(location.pathname)
+  );
   const {
     customerFile,
     searchQuery,
@@ -285,7 +374,6 @@ export default function CustomerComplaints() {
     complaints,
     returnOrders,
     technicians,
-    assignableTechnicians,
     draft,
     orderDraft,
     deviceSelection,
@@ -296,6 +384,7 @@ export default function CustomerComplaints() {
     updatingComplaintId,
     error,
     deviceCatalog,
+    referenceCatalogs,
     customerOrders,
     setDraft,
     setOrderDraft,
@@ -306,11 +395,20 @@ export default function CustomerComplaints() {
     submitComplaint,
     createCustomerOrder,
     updateComplaintWorkflow,
+    assignComplaintManager,
     regenerateReferences,
     refreshCustomerFile,
     searchCustomerFile,
     clearError,
-  } = useCustomerServiceViewModel();
+  } = useCustomerServiceViewModel({
+    lang,
+    initialTab: activeTab,
+    includeComplaintManagers: ["admin", "operations_manager"].includes(user?.role),
+  });
+  const complaintManagerOptions = React.useMemo(
+    () => (technicians || []).filter((technician) => technician.assignmentEligible === true),
+    [technicians]
+  );
   const customerFilePhone = normalizeSaudiPhoneNumber(draft.phone);
   const customerFilePath = customerFilePhone
     ? `${getWorkspaceBasePath(user?.role)}/customer-file/${encodeURIComponent(
@@ -318,6 +416,8 @@ export default function CustomerComplaints() {
       )}`
     : "";
   const isCustomerServiceRoute = location.pathname.startsWith("/customer-service");
+  const workspaceBasePath = getWorkspaceBasePath(user?.role);
+  const newComplaintPath = `${workspaceBasePath}/complaints/new`;
   const operationsReturnsPath =
     ["admin", "operations_manager"].includes(user?.role)
       ? `${user?.role === "admin" ? "/admin/operations" : getWorkspaceBasePath(user?.role)}/returns`
@@ -333,6 +433,19 @@ export default function CustomerComplaints() {
   }, [complaints, customerFilePhone]);
   const activeCustomerComplaints = customerComplaints.filter(
     (complaint) => getComplaintWorkflowState(complaint).stage !== "closed"
+  );
+  const operationalToday = todayString();
+  const complaintQueue = React.useMemo(
+    () => buildComplaintQueue(complaints, { today: operationalToday }),
+    [complaints, operationalToday]
+  );
+  const complaintSummary = React.useMemo(
+    () => summarizeComplaintQueue(complaintQueue),
+    [complaintQueue]
+  );
+  const complaintAttentionCount = React.useMemo(
+    () => complaintQueue.filter((item) => item.dueState === "overdue" || ["urgent", "critical"].includes(item.urgency)).length,
+    [complaintQueue]
   );
   const openCustomerReturns = React.useMemo(
     () =>
@@ -368,8 +481,9 @@ export default function CustomerComplaints() {
       orderDraft.city &&
       orderDraft.district &&
       orderDraft.address &&
-      orderDraft.technicianId &&
-      orderDraft.sourceChannel &&
+      orderDraft.cityCode &&
+      orderDraft.orderSourceCode &&
+      orderDraft.intakeChannelCode &&
       orderDraft.serviceDate &&
       orderDraft.preferredTime &&
       deviceSelection.some(
@@ -377,14 +491,26 @@ export default function CustomerComplaints() {
       )
   );
   const cityOptions = React.useMemo(
-    () => technicianCoverageOptions.filter((item) => item.type === "city"),
-    []
+    () => {
+      const catalogCities = Array.isArray(referenceCatalogs?.cities) ? referenceCatalogs.cities : [];
+      if (catalogCities.length) {
+        return catalogCities.map((city) => ({
+          key: city.code,
+          ar: city.nameAr,
+          en: city.nameEn,
+          aliases: city.aliases || [],
+        }));
+      }
+      return technicianCoverageOptions.filter((item) => item.type === "city");
+    },
+    [referenceCatalogs]
   );
   const tabs = React.useMemo(
     () => [
       { id: "profile", label: t.tabProfile },
+      { id: "complaints", label: lang === "ar" ? "صندوق الشكاوى" : "Complaint queue" },
       ...(canManageCustomerServiceIntake
-        ? [{ id: "complaint", label: t.tabComplaint }]
+        ? [{ id: "new_complaint", label: t.tabComplaint }]
         : []),
       ...(canCreateCustomerServiceOrders
         ? [{ id: "order", label: t.tabOrder }]
@@ -395,6 +521,7 @@ export default function CustomerComplaints() {
     [
       canCreateCustomerServiceOrders,
       canManageCustomerServiceIntake,
+      lang,
       t.tabComplaint,
       t.tabFollowUp,
       t.tabOrder,
@@ -404,17 +531,7 @@ export default function CustomerComplaints() {
   );
 
   React.useEffect(() => {
-    const path = String(location.pathname || "");
-    const routeTab = path.endsWith("/complaints")
-      ? "complaint"
-      : path.endsWith("/new-order")
-      ? "order"
-      : path.endsWith("/returns")
-      ? "returns"
-      : path.endsWith("/follow-up")
-      ? "followup"
-      : "profile";
-    setActiveTab(routeTab);
+    setActiveTab(resolveCustomerServiceWorkspaceTab(location.pathname));
   }, [location.pathname]);
 
   React.useEffect(() => {
@@ -481,9 +598,9 @@ export default function CustomerComplaints() {
     }
   };
 
-  const onComplaintAction = async (complaint, actionKey) => {
+  const onComplaintAction = async (complaint, actionKey, note = "") => {
     try {
-      const updated = await updateComplaintWorkflow(complaint, actionKey);
+      const updated = await updateComplaintWorkflow(complaint, actionKey, note);
       if (updated) {
         toast.success(
           lang === "ar"
@@ -493,8 +610,24 @@ export default function CustomerComplaints() {
       }
     } catch (error) {
       toast.error(
-        error?.message ||
+        error?.response?.data?.message ||
+          error?.message ||
           (lang === "ar" ? "تعذر تحديث الشكوى" : "Unable to update complaint")
+      );
+    }
+  };
+
+  const onAssignComplaintManager = async (complaint, managerTechnicianId, note = "") => {
+    try {
+      const updated = await assignComplaintManager(complaint, managerTechnicianId, note);
+      if (updated) {
+        toast.success(lang === "ar" ? "تم إسناد الشكوى للمدير الإقليمي." : "Complaint assigned to the regional manager.");
+      }
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          (lang === "ar" ? "تعذر إسناد الشكوى" : "Unable to assign complaint")
       );
     }
   };
@@ -542,13 +675,21 @@ export default function CustomerComplaints() {
       to: "/customer-service",
     },
     {
-      id: "complaint",
-      label: t.complaintDesk,
+      id: "complaints",
+      label: lang === "ar" ? "صندوق الشكاوى" : "Complaint queue",
       detail: t.activeComplaints,
-      value: activeCustomerComplaints.length,
+      value: complaints.filter((complaint) => getComplaintWorkflowState(complaint).stage !== "closed").length,
       icon: FiMessageSquare,
+      to: `${workspaceBasePath}/complaints`,
+    },
+    {
+      id: "new_complaint",
+      label: t.complaintDesk,
+      detail: t.tabComplaint,
+      value: activeCustomerComplaints.length,
+      icon: FiPlusCircle,
       disabled: !canManageCustomerServiceIntake,
-      to: "/customer-service/complaints",
+      to: newComplaintPath,
     },
     {
       id: "order",
@@ -581,16 +722,63 @@ export default function CustomerComplaints() {
     (order) => String(order.id) === String(draft.linkedOrderId)
   );
 
-  if (!hasSearched) {
+  const requiresCustomerContext = doesCustomerServiceTabRequireContext(activeTab);
+
+  if (!hasSearched && activeTab === "profile" && isCustomerServiceRoute) {
+    return (
+      <section className="workspace-page customer-service-workspace">
+        <CustomerServiceHome
+          attentionCount={complaintAttentionCount}
+          basePath={workspaceBasePath}
+          complaintSummary={complaintSummary}
+          loading={loading || lookupLoading}
+          query={searchQuery}
+          t={t}
+          onQueryChange={setSearchQuery}
+          onSearch={onSearchCustomerFile}
+        />
+      </section>
+    );
+  }
+
+  if (!hasSearched && requiresCustomerContext) {
     return (
       <section className="workspace-page customer-service-workspace cs-search-only-workspace">
         <CustomerSearchEntry
           disabled={!String(searchQuery || "").trim()}
           loading={lookupLoading}
+          mode={activeTab}
           query={searchQuery}
           t={t}
           onChange={setSearchQuery}
           onSubmit={onSearchCustomerFile}
+        />
+      </section>
+    );
+  }
+
+  if (activeTab === "complaints") {
+    return (
+      <section className="workspace-page customer-service-workspace">
+        <ComplaintQueuePanel
+          canAssignManager={["admin", "operations_manager"].includes(user?.role)}
+          canCreate={canManageCustomerServiceIntake}
+          canManageWorkflow={["admin", "operations_manager"].includes(user?.role)}
+          complaints={complaints}
+          lang={lang}
+          loading={loading}
+          managerOptions={complaintManagerOptions}
+          updatingComplaintId={updatingComplaintId}
+          onAction={onComplaintAction}
+          onAssignManager={onAssignComplaintManager}
+          onCreateNew={() => navigate(newComplaintPath)}
+          onOpenCustomer={(complaint) => {
+            const phone = normalizeSaudiPhoneNumber(
+              complaint.phone || complaint.customerPhone || complaint.order?.phone
+            );
+            if (phone) navigate(`${workspaceBasePath}/customer-file/${encodeURIComponent(phone)}`);
+          }}
+          today={todayString()}
         />
       </section>
     );
@@ -716,7 +904,7 @@ export default function CustomerComplaints() {
             </div>
           ) : null}
 
-          {activeTab === "complaint" && canManageCustomerServiceIntake ? (
+          {activeTab === "new_complaint" && canManageCustomerServiceIntake ? (
             <ComplaintIntakeForm
               cityOptions={cityOptions}
               customerOrders={customerOrders}
@@ -735,7 +923,6 @@ export default function CustomerComplaints() {
 
           {activeTab === "order" && canCreateCustomerServiceOrders ? (
             <OrderIntakeForm
-              assignableTechnicians={assignableTechnicians}
               cityOptions={cityOptions}
               creatingOrder={creatingOrder}
               deviceCatalog={deviceCatalog}
@@ -744,7 +931,8 @@ export default function CustomerComplaints() {
               isOrderReady={isOrderReady}
               lang={lang}
               orderDraft={orderDraft}
-              technicians={technicians}
+              orderSources={referenceCatalogs?.orderSources}
+              intakeChannels={referenceCatalogs?.intakeChannels}
               t={{ ...t, orderHint: hasPhoneContext ? t.orderHint : t.customerContextRequired }}
               onPhoneChange={onPhoneChange}
               onRegenerateReferences={regenerateReferences}

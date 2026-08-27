@@ -1,9 +1,10 @@
 import { withSupabase } from "@supabase/server";
+import { getSupabaseBackendKey, getSupabasePublicKey } from "../services/supabaseKeyTransport.js";
 
 function getSupabaseEnv(env = {}) {
   const url = String(env.SUPABASE_URL || "").trim();
-  const publishableKey = String(env.SUPABASE_PUBLISHABLE_KEY || "").trim();
-  const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
+  const publishableKey = getSupabasePublicKey(env);
+  const secretKey = getSupabaseBackendKey(env);
   const jwksUrl = String(env.SUPABASE_JWKS_URL || "").trim();
   const publishableKeys = String(env.SUPABASE_PUBLISHABLE_KEYS || "").trim();
   const secretKeys = String(env.SUPABASE_SECRET_KEYS || "").trim();

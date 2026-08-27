@@ -33,6 +33,18 @@ jobs:
       SUPABASE_STAGING_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
       E2E_STAGING_EMAIL: ${{ secrets.E2E_STAGING_EMAIL }}
       E2E_STAGING_PASSWORD: ${{ secrets.E2E_STAGING_PASSWORD }}
+      E2E_ADMIN_EMAIL: ${{ secrets.E2E_ADMIN_EMAIL }}
+      E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+      E2E_OPERATIONS_MANAGER_EMAIL: ${{ secrets.E2E_OPERATIONS_MANAGER_EMAIL }}
+      E2E_OPERATIONS_MANAGER_PASSWORD: ${{ secrets.E2E_OPERATIONS_MANAGER_PASSWORD }}
+      E2E_CUSTOMER_SERVICE_EMAIL: ${{ secrets.E2E_CUSTOMER_SERVICE_EMAIL }}
+      E2E_CUSTOMER_SERVICE_PASSWORD: ${{ secrets.E2E_CUSTOMER_SERVICE_PASSWORD }}
+      E2E_TECHNICIAN_MANAGER_EMAIL: ${{ secrets.E2E_TECHNICIAN_MANAGER_EMAIL }}
+      E2E_TECHNICIAN_MANAGER_PASSWORD: ${{ secrets.E2E_TECHNICIAN_MANAGER_PASSWORD }}
+      E2E_TECHNICIAN_EMAIL: ${{ secrets.E2E_TECHNICIAN_EMAIL }}
+      E2E_TECHNICIAN_PASSWORD: ${{ secrets.E2E_TECHNICIAN_PASSWORD }}
+      E2E_CUSTOMER_EMAIL: ${{ secrets.E2E_CUSTOMER_EMAIL }}
+      E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
     steps:
       - name: Check out release candidate
         uses: actions/checkout@v4
@@ -94,6 +106,7 @@ jobs:
         run: |
           npm run test:e2e:seed
           npm run test:staging-state
+          node --test tests/staging-release-workflow.test.js
           npm --prefix edge-api test
           npm --prefix edge-api run lint
           npm --prefix edge-api run staging:gate:remote
@@ -120,17 +133,36 @@ jobs:
       - name: Recreate isolated E2E identities
         run: npm run seed:e2e:staging
 
-      - name: Synchronize Supabase credentials to Staging Worker
-        working-directory: edge-api
-        run: |
-          printf '%s' "$SUPABASE_STAGING_PUBLISHABLE_KEY" | npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env staging
-          printf '%s' "$SUPABASE_STAGING_SECRET_KEY" | npx wrangler secret put SUPABASE_SECRET_KEY --env staging
-
       - name: Deploy Edge API locked
+        id: api_deploy
         working-directory: edge-api
-        run: npx wrangler deploy --env staging --message "Staging release gate locked deploy ${GITHUB_SHA}"
+        run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
+
+      - name: Capture exact locked API and prior frontend rollback versions
+        id: rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-locked.json"
+          FRONTEND_STATUS_FILE="$RUNNER_TEMP/staging-frontend-deployment-before.json"
+          (cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$API_STATUS_FILE"
+          (cd frontend && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$FRONTEND_STATUS_FILE"
+          api_version="$(node scripts/cloudflare-deployment-state.mjs "$API_STATUS_FILE" tarkeeb-pro-edge-api-staging)"
+          frontend_version="$(node scripts/cloudflare-deployment-state.mjs "$FRONTEND_STATUS_FILE" tarkeeb-pro-frontend-staging)"
+          {
+            echo "api_version=$api_version"
+            echo "frontend_version=$frontend_version"
+          } >> "$GITHUB_OUTPUT"
+          echo "rollback_versions_captured=true" >> staging-release-gate.log
+
+      - name: Prove captured API rollback version is locked
+        run: |
+          set -o pipefail
+          npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
+          echo "captured_api_state=locked" >> staging-release-gate.log
 
       - name: Build and deploy Staging frontend
+        id: frontend_deploy
         working-directory: frontend
         env:
           # Keep browser API traffic same-origin so the Frontend Worker routes it
@@ -138,42 +170,70 @@ jobs:
           REACT_APP_API_URL: /api
           REACT_APP_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
           REACT_APP_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
-        run: npm run cf:deploy:staging
+        run: |
+          npm run staging:gate:remote
+          npm run cf:build
+          npm run staging:build:verify
+          npx wrangler deploy --env staging --config wrangler.toml --message "Staging frontend release ${GITHUB_SHA}"
 
       - name: Wait for locked Staging
-        run: npm run staging:wait:locked | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:locked | tee -a staging-release-gate.log
 
       - name: Install Chromium and host dependencies
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
 
       - name: Run locked smoke tests
+        id: locked_smoke
         env:
           E2E_APP_ENABLED: "false"
         run: npm run test:e2e -- --workers=1 --grep "Staging safety and smoke"
 
       - name: Open Staging temporarily
         working-directory: edge-api
-        run: npx wrangler deploy --env staging --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
+        run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
 
       - name: Wait for stable enabled Staging
-        run: npm run staging:wait:enabled | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:enabled | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
+        id: authenticated_e2e
         env:
           E2E_APP_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
 
-      - name: Always restore APP_ENABLED=false
-        if: ${{ always() }}
+      - name: Relock successful Staging candidate
         working-directory: edge-api
-        run: |
-          if [ ! -x node_modules/.bin/wrangler ]; then npm ci; fi
-          npx wrangler deploy --env staging --message "Mandatory Staging relock ${GITHUB_SHA}"
+        run: npx wrangler deploy --env staging --config wrangler.toml --message "Successful Staging candidate relock ${GITHUB_SHA}"
 
-      - name: Always verify locked 503 state
+      - name: Roll back both Staging Workers after candidate failure
+        if: ${{ failure() && steps.rollback.outputs.api_version != '' && steps.rollback.outputs.frontend_version != '' }}
+        shell: bash
+        env:
+          API_ROLLBACK_VERSION: ${{ steps.rollback.outputs.api_version }}
+          FRONTEND_ROLLBACK_VERSION: ${{ steps.rollback.outputs.frontend_version }}
+        run: |
+          set +e
+          (cd frontend && npx wrangler rollback "$FRONTEND_ROLLBACK_VERSION" --env staging --config wrangler.toml --yes --message "Restore pre-release Staging frontend after candidate failure")
+          frontend_rollback=$?
+          (cd edge-api && npx wrangler rollback "$API_ROLLBACK_VERSION" --env staging --config wrangler.toml --yes --message "Restore pre-release Staging API after candidate failure")
+          api_rollback=$?
+          set -e
+          echo "candidate_rollback_attempted=true" >> staging-release-gate.log
+          test "$frontend_rollback" -eq 0
+          test "$api_rollback" -eq 0
+
+      - name: Always verify five locked 503 checks
         if: ${{ always() }}
         run: |
-          npm run staging:wait:locked | tee -a staging-release-gate.log
+          set -o pipefail
+          npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "final_state=locked" >> staging-release-gate.log
 
       - name: Always upload sanitized release evidence

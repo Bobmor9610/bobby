@@ -26,7 +26,7 @@ test('fetches an explicit bounded export instead of reusing current-page rows', 
     dateTo: '2026-08-12',
     city: 'Riyadh',
     maxPages: 10,
-    pageSize: 40,
+    pageSize: 50,
     search: 'SO-41',
     slaRisk: true,
     sortBy: 'scheduledDate',
@@ -50,5 +50,5 @@ test('exports the complete selected date range through bounded pages', async () 
     status: 'all',
     technician: 'all',
   });
-  expect(calls[0]).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', maxPages: 10, pageSize: 40 });
+  expect(calls[0]).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', maxPages: 10, pageSize: 50 });
 });

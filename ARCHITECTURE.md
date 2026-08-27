@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-03
+Last reviewed: 2026-08-18
 
 ## Purpose
 
@@ -9,7 +9,7 @@ RentIT manages service orders from intake through planning, technician execution
 ## Runtime Topology
 
 ```text
-Browser / Electron / Technician client
+Browser / Electron / Android client
                   |
                   v
 Cloudflare frontend Worker and static assets
@@ -76,6 +76,59 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 
 New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
 
+Customer complaints use the focused `complaintsService` and named `db.complaints` adapter operations. New complaint
+intake does not manufacture a split-AC service order. `complaint_cases` owns the current workflow and optimistic
+version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
+its event and global audit row commit atomically through service-role-only RPCs. The migration copies legacy
+`source='complaint'` service orders into the new lifecycle while retaining and linking the original rows.
+Operations assigns an open complaint to one active top-level regional technician manager through a dedicated atomic
+command; the database verifies the target hierarchy, observed version, and current state before writing the manager
+pointer, manager-queue state, append-only event, global audit row, and notification together. The regional queue
+derives its manager filter from the authenticated user's technician profile in the Worker, never from a browser
+supplied manager identifier. Ordinary technicians cannot open that queue.
+
+The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
+
+The school-registry flow uses `projectSiteImportService`, a Worker-only XLSX parser, named `db.projectImports` PostgREST operations, and two service-role-only transactional RPCs. React uploads the original `.xlsx` and renders only the bounded preview DTO; it does not parse the workbook, supply authoritative counts, or receive normalized preview rows. The Worker uses the ZIP central directory only for a fast entry-count and declared-size rejection, then performs a bounded streaming decompression pass that counts actual output without retaining entries, enforces per-entry and total-expanded-size ceilings, and rejects metadata mismatches before workbook parsing. It also enforces file/sheet/row and PostgreSQL-integer limits. It then resolves bilingual columns and project areas, normalizes values, calculates whole-file and row fingerprints, and sends rows/issues to the preview RPC. The database derives the authoritative added/updated/unchanged/missing classifications and area reconciliation against the complete project registry, avoiding a capped client or Worker snapshot.
+
+Project data has three deliberately separate meanings:
+
+- Source registry: `project_sites`, source presence/revision/fingerprint metadata, and `project_site_equipment_targets` describe the latest committed school workbook. A missing school is retained as `missing_from_latest`; source refresh does not delete the site or overwrite its operational `active|inactive` status.
+- Planning: `project_area_targets`, dates, teams, parallel groups, and transport methodology describe intended area delivery. `site_allocation_count` is an equipment-type allocation, never a unique registered-school count. Preview reconciliation compares imported equipment totals with this plan but does not rewrite it.
+- Execution: `project_site_executions`, append-only execution events, private evidence metadata, and project teams describe the real school lifecycle. It remains independent from `service_orders`; school imports do not create assignments or mutate execution rows.
+
+Preview and commit are separate transactions joined by the preview UUID and optimistic `sourceRevision`. A preview expires after 24 hours; commit locks the project and rejects stale revisions, consumed/expired previews, blocking errors, duplicate committed bytes, and unexplained plan variance. A successful commit advances the revision once and records an audit event atomically.
+
+The project planning lifecycle begins only after a school source revision is committed. `projectPlanningService` reads the latest source and a versioned planning profile through named `db.projectPlanning` adapter operations, then calls the pure `projectPlanningEngine`. The engine uses the configured working calendar, mobilization, available teams, risk buffer, and area constraints to produce deterministic area team-days, parallel waves, dates, slack, and reason codes. The committed baseline defaults to 7 window units and 4 split units per team-day. The 8 window / 5 split scenario is an explicitly labelled opportunity date; it never replaces the baseline automatically. Raising committed productivity within those bounds requires a recorded reason.
+
+Planning persistence separates mutable assumptions from immutable results. A profile update uses its integer `version` as an optimistic-concurrency token. A proposal snapshots the exact profile version, school source revision/import, assumptions, summary, and area rows. Approval locks the project and candidate version, rejects a stale source revision, and a database trigger locks the current profile row and rejects a candidate whose profile snapshot is no longer current. It then supersedes the prior approved plan, applies documented area overrides, and approves exactly one version atomically. The React planning panel does not calculate operational dates; it presents the Worker result, exposes source/profile version metadata, and disables stale or internally invalid approvals. The project command center prefers the approved plan, exposes stale-source and deadline decisions, and labels a proposal as unapproved.
+
+Real school execution enters through `projectExecutionService` and named `db.projectExecution` operations. Admin and operations managers create project teams and atomically assign versioned school rows. A top-level technician manager discovers and reads only projects where it is the active team lead and can distribute a school still at `assigned` to itself or one of its linked technicians; eligible identities and returned teams stay inside that manager's project and operational-team scope. Ordinary technicians cannot read the manager execution dashboard or its team identities, but the explicit transition and evidence routes still authorize an individually assigned technician; once an individual assignee exists, a different ordinary member cannot transition that school, while the team lead retains oversight. Dashboard school filters, 50-row default/100-row maximum pagination, exact stage counts, and bounded page-event reads execute in PostgREST before rows reach the Worker. Ordinary service orders remain in the existing technician workspace and are not mixed into this project portfolio. The exact state machine is `unassigned -> assigned -> delivered -> installed -> inspected -> closed`. Every post-assignment transition requires one to five validated private R2 evidence objects before the database RPC locks the row, checks its version and next stage, appends the public/internal event, stores evidence metadata, updates timestamps, and audits the transition. A failed transaction removes newly uploaded objects. Customer project access is an explicit, revocable project/user link. Customer DTOs are read-only and omit internal notes, contact details, team identities, request metadata, object keys, and non-client evidence.
+
+Archived-order lookup and restoration also stay behind named database adapters. Reads are bounded to incoming business references; restoration locks the archive row, recreates the active order with its original ID and complete stored payload, resets only terminal workflow fields, and removes the archive in the same transaction. Regional managers and ordinary technicians cannot invoke this import-driven lifecycle.
+
+The modern operations and technician workspaces are route-driven read shells. Operations analytics, reference
+data, bounded order pages, and one numeric order detail use separate Worker contracts; no dashboard response carries
+the complete order history. Technician ordinary orders use a 50-row paginated self/direct-team scope, while the
+top-level manager team summary is a bounded aggregate RPC and project schools remain in the independent project
+execution lifecycle. React keeps search as draft state until submit, cancels stale page reads, does not poll, and
+does not auto-open one search result. Manager project and team endpoints are disabled until their routes are active;
+the ordinary technician never receives those navigation entries or permissions. Legacy technician date routes are
+normalized to inline query scopes so they do not restore the removed eager daily/weekly workspaces.
+
+The operations all-orders route and regional technician-manager list push multi-value status, city, technician, and
+AC-type filters plus warehouse-receipt state into the bounded Worker query before pagination. Regional search is a
+separate submitted query across only that manager's direct-team scope; it does not inherit the visible list filters.
+Warehouse receipt is a persisted, audited service-order field and can be changed only by the owning top-level
+technician manager. Every service order has a server-owned `closure_policy`: provider/Zamil orders use
+`provider_otp`, while manual customer-service orders use `internal_direct`. The generic status route rejects direct
+`completed` writes; the dedicated OTP and internal-completion commands reject the opposite policy. Internal closure
+is an assigned-technician-only atomic database command with order and global audit entries. Technician dispatch Excel/PDF and manager
+warehouse Excel exports page through the same authorized list contract with a hard 1,000-order ceiling instead of
+loading global order history.
+
+Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
+
 ## Request Flow
 
 1. Cloudflare receives the request and supplies edge bindings.
@@ -86,12 +139,20 @@ New behavior should enter through these boundaries rather than extending the his
 6. The service reads/writes Supabase or enqueues bounded background work.
 7. The response includes security headers and a request ID; failures are classified for monitoring.
 
+Order-intake screens load their city/source/channel catalogs through the Worker. Customer service receives a
+catalog-only response, while the operations reference route may additionally return bounded technicians and
+assignment areas. The frontend submits stable catalog codes; the Worker keeps human-readable legacy fields only as
+a compatibility projection. Source identifies who originated the order, intake channel identifies how it arrived,
+and import method identifies the technical ingestion path; these concepts must not be collapsed into one field.
+
 ## Security Model
 
 - The public health endpoint is intentionally minimal.
 - Production-like runtimes require the internal frontend-to-API proxy secret for ordinary browser API traffic.
 - Provider sync, VPS automation, and technician clients use distinct scoped tokens.
 - Workspace roles are checked server-side; a client header selects context but does not grant a role.
+- Browser authentication uses `/api/auth/browser/login` and receives Supabase access and refresh tokens only through HttpOnly cookies; its JSON response contains no tokens. Native Android uses `/api/mobile/auth/login|refresh|logout` through the same-origin frontend proxy, receives a Supabase session as JSON, and protects it with Android Keystore. The API Worker owns provider exchange, refresh-token rotation, and revocation for both clients. React and Android each serialize refresh attempts and retry a failed protected request at most once. Invalid provider sessions clear client state; transient provider/network failures preserve it. The frontend Worker blocks the historical browser-reachable token login and registration paths. The custom JWT remains a compatibility path only and is not used by the current React or Android login flows.
+- Managed browser accounts with `users.must_change_password=true` receive only the password-change workspace after login. The Worker permits their HttpOnly session only on session, refresh, logout, and password-change routes until Supabase Auth accepts the new password and the database records completion. Existing native Bearer sessions remain compatible; the browser rotation does not interrupt an installed Android client before its own password-change UI is released.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
 - Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
@@ -124,7 +185,7 @@ KV namespace IDs, Durable Object namespaces, and all secrets are also separate. 
 - The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.
 - The `Staging Resilience Gate` keeps the kill switch closed while sampling the direct API, frontend Service Binding, Supabase connection, and realtime Queue backlog. It runs every six hours and on demand, enforces explicit availability and latency thresholds, uploads sanitized SLO evidence, and opens one GitHub issue on failure that is updated on repeated failures and closed after recovery.
-- The `Staging Backup Restore Rehearsal` creates a PostgreSQL 17 logical archive of Staging's `public` schema and data, destructively refreshes only the dedicated Free-plan Restore Lab, and compares source/restored table-count fingerprints plus RLS coverage. The archive is deleted on the runner and is never uploaded. Supabase Storage object bytes are outside this logical-database scope.
+- The `Staging Backup Restore Rehearsal` creates a PostgreSQL 17 logical archive of Staging's `public` schema and data and destructively refreshes only the dedicated Free-plan Restore Lab. It restores pre-data, data, and post-data separately so nullable references to `auth.users` can be satisfied by identifier-only, non-login placeholders without copying emails, password hashes, sessions, or tokens. The gate compares source/restored table-count fingerprints, Auth-link counts, orphan-link counts, and RLS coverage. The archive is deleted on the runner and is never uploaded. Supabase Auth credentials and Storage object bytes are outside this logical-database scope.
 - The read-only `Production Readiness Gate` requires the Release, Load, Resource Recovery, Resilience, and Backup Restore gates to have succeeded on the exact `main` candidate within 24 hours. The production deployment workflow repeats this check before accepting deployment authorization; readiness never deploys or mutates Production.
 
 ## Release Sequence
@@ -133,10 +194,15 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
 
 1. Apply and verify migrations on isolated Staging.
 2. Run unit tests, lint, the local safety gate, and Wrangler dry-run.
-3. Bootstrap the Staging Worker with `APP_ENABLED=false` if it does not yet exist.
+3. Bootstrap or redeploy the Staging Worker from `edge-api/` with the explicit `wrangler.toml`; the committed
+   Staging value is always `APP_ENABLED=false`.
 4. Install Staging-only secrets and run the remote safety gate.
 5. Run health, smoke, concurrency, queue, storage, and log checks.
-6. Enable Staging for the test window and repeat smoke/load checks.
+6. Before candidate mutation, capture the single 100%-traffic API/frontend versions and prove the captured API is
+   locked. Enable Staging only through a temporary `--var APP_ENABLED:true` test-window deployment. On success,
+   deploy the candidate's locked default; on any earlier or relock failure, restore both exact captured versions.
+   Finally, without another deployment, prove five consecutive direct and proxied API `503` responses.
 7. Keep Production unchanged until a separate, explicit production approval.
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.
+The administration and order-intake workspaces share device types through the Worker-backed central catalog. React does not persist administrative device definitions in local storage; revision-guarded updates and audit history are owned by Supabase.
