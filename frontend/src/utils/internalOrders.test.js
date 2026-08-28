@@ -6,6 +6,7 @@ import {
   getOrderDisplayStatus,
   getOrderExternalStatus,
   getOrderManagerStatusOptions,
+  getOrderReportReference,
   getOrderServiceType,
   getOrderServiceTypeLabel,
   isDeliveryTaskOrder,
@@ -15,6 +16,33 @@ import {
   nextStatusFor,
   normalizeOrderStatus,
 } from './internalOrders';
+
+test('uses SO ID as the only visible order identity in Excel and PDF reports', () => {
+  const order = {
+    id: 41,
+    requestNumber: 'REQUEST-41',
+    soId: 'SO-659100',
+    woId: 'WO-659200',
+    customerName: 'Regional customer',
+    status: 'scheduled',
+  };
+  const payload = buildOrdersReportPayload([order], 'en', 'all-orders', '2026-08-28');
+  const element = internalOrders.buildOrdersPdfElement({
+    orders: [order],
+    lang: 'en',
+    scopeLabel: 'all-orders',
+    fileDate: '2026-08-28',
+  });
+
+  expect(getOrderReportReference(order)).toBe('SO-659100');
+  expect(payload.excelHeader[0]).toBe('SO ID');
+  expect(payload.excelHeader).not.toContain('WO ID');
+  expect(payload.excelHeader).not.toContain('Reference');
+  expect(payload.excelRows[0][0]).toBe('SO-659100');
+  expect(payload.excelRows[0]).not.toContain('WO-659200');
+  expect(element.textContent).toContain('SO-659100');
+  expect(element.textContent).not.toContain('WO-659200');
+});
 
 test('builds the single-order PDF source in normal flow so html2canvas receives visible content', () => {
   expect(typeof internalOrders.buildOrdersPdfElement).toBe('function');

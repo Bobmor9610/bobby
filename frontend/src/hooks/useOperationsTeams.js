@@ -20,6 +20,7 @@ export const filterTeamWorkloads = (technicians = [], filters = {}) => {
       technician.phone,
       technician.email,
       technician.excelTechnicianCode,
+      technician.managerName,
       ...(Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone]),
     ].map(normalizeTeamSearch).filter(Boolean).join(' ');
     return searchable.includes(search);
@@ -37,6 +38,20 @@ export const summarizeTeamWorkloads = (technicians = []) => technicians.reduce((
   activeOrders: summary.activeOrders + Number(technician.activeOrdersCount || 0),
 }), { total: 0, available: 0, busy: 0, todayOrders: 0, todayDevices: 0, tomorrowOrders: 0, tomorrowDevices: 0, activeOrders: 0 });
 
+export const enrichTechnicianTeamOwnership = (technicians = []) => {
+  const managerNamesById = new Map(
+    technicians
+      .filter((technician) => String(technician.teamRole || 'manager') === 'manager' && !technician.managerTechnicianId)
+      .map((technician) => [String(technician.id), String(technician.name || '').trim()])
+  );
+  return technicians.map((technician) => ({
+    ...technician,
+    managerName: technician.managerTechnicianId
+      ? managerNamesById.get(String(technician.managerTechnicianId)) || ''
+      : '',
+  }));
+};
+
 export default function useOperationsTeams({ enabled = true, lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders }) {
   const [teamForm, setTeamForm] = useState(() => createTeamForm());
   const [editingTechnicianId, setEditingTechnicianId] = useState('');
@@ -46,7 +61,7 @@ export default function useOperationsTeams({ enabled = true, lang, orders, setDa
   const [teamCoverageFilter, setTeamCoverageFilter] = useState('all');
   const [teamStatusFilter, setTeamStatusFilter] = useState('all');
   const [teamSearch, setTeamSearch] = useState('');
-  const technicianWorkloads = useMemo(() => (enabled ? technicians : []).map((technician) => {
+  const technicianWorkloads = useMemo(() => enrichTechnicianTeamOwnership(enabled ? technicians : []).map((technician) => {
     const today = todayOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const tomorrow = tomorrowOrders.filter((order) => String(order.technicianId || '') === String(technician.id));
     const active = orders.filter((order) => String(order.technicianId || '') === String(technician.id) && !isOrderClosedStatus(order.status));

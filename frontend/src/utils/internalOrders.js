@@ -381,6 +381,12 @@ export const getOrderSoId = (order = {}) =>
 export const getOrderWoId = (order = {}) =>
   String(order?.woId || extractOrderImportReference(order, 'woId') || extractOrderImportReference(order, 'WO ID') || '').trim();
 
+// Reports use the customer-facing SO identity. WO remains searchable and
+// available to provider integrations, but it must not become the visible
+// order number in operational exports.
+export const getOrderReportReference = (order = {}) =>
+  getOrderSoId(order) || String(order?.requestNumber || order?.id || '').trim();
+
 export const getOrderEmail = (order = {}) => String(order?.email || extractOrderImportReference(order, 'Email') || '').trim();
 export const getOrderDeliveryDate = (order = {}) =>
   normalizeDateOnly(order?.deliveryDate || extractOrderImportReference(order, 'Delivery date') || '');
@@ -1210,7 +1216,7 @@ const compareOrdersForReport = (left, right, lang = 'ar') => {
     return scheduledDiff;
   }
 
-  const referenceDiff = `${getOrderPrimaryReference(left)}`.localeCompare(`${getOrderPrimaryReference(right)}`, 'ar');
+  const referenceDiff = `${getOrderReportReference(left)}`.localeCompare(`${getOrderReportReference(right)}`, 'ar');
   if (referenceDiff !== 0) {
     return referenceDiff;
   }
@@ -1233,9 +1239,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
   const excelHeader =
     lang === 'ar'
       ? [
-          'المرجع',
           'SO ID',
-          'WO ID',
           'اسم العميل',
           'الجوال',
           'واتساب',
@@ -1284,9 +1288,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
           'آخر تحديث',
         ]
       : [
-          'Reference',
           'SO ID',
-          'WO ID',
           'Customer Name',
           'Phone',
           'WhatsApp',
@@ -1336,9 +1338,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
         ];
 
   const excelRows = sortedOrders.map((order) => [
-    getOrderReferenceText(order, lang),
-    getOrderSoId(order) || '—',
-    getOrderWoId(order) || '—',
+    getOrderReportReference(order) || '—',
     order.customerName || '—',
     order.phone || '—',
     order.whatsappPhone || order.phone || '—',
@@ -1450,7 +1450,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     makeExcelSheet(
     'All Orders',
     [payload.excelHeader, ...payload.excelRows],
-    [24, 18, 18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
+    [18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
     ),
   ];
 
@@ -1461,7 +1461,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     });
 
     sheets.push(
-      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
+      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
     );
   });
 
@@ -1487,7 +1487,7 @@ const buildPdfSections = (payload, lang) =>
         .map(
           (order) => `
             <tr>
-              <td>${escapeHtml(getOrderReferenceText(order, lang))}</td>
+              <td>${escapeHtml(getOrderReportReference(order))}</td>
               <td>${escapeHtml(order.customerName || '—')}</td>
               <td>${escapeHtml([order.phone, order.whatsappPhone].filter(Boolean).join(' / ') || '—')}</td>
               <td>${escapeHtml(formatOrderSourceLabel(order, lang))}</td>
@@ -1528,7 +1528,7 @@ const buildPdfSections = (payload, lang) =>
           <table style="width:100%;border-collapse:collapse;font-size:11px;">
             <thead>
               <tr>
-                <th> ${escapeHtml(lang === 'ar' ? 'المرجع' : 'Reference')} </th>
+                <th>SO ID</th>
                 <th> ${escapeHtml(lang === 'ar' ? 'العميل' : 'Customer')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'التواصل' : 'Contact')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'المصدر' : 'Source')} </th>

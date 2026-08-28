@@ -9261,6 +9261,24 @@ async function createTechnician(request, env) {
 
     const technician = await readTechnicianByUserId(env, userId);
 
+    await writeAuditLog(env, request, {
+      eventType: AUDIT_EVENT_TYPES.USER_CREATED,
+      actor: manager,
+      action: AUDIT_ACTIONS.USER_CREATED,
+      targetType: "technician",
+      targetId: String(technician?.id || userId),
+      targetLabel: userName,
+      after: {
+        userId,
+        technicianId: Number(technician?.id || 0) || null,
+        teamRole: actingManager ? "member" : "manager",
+        managerTechnicianId: actingManager ? Number(actingManager.id) : null,
+      },
+      metadata: {
+        createdByRegionalManager: Boolean(actingManager),
+      },
+    });
+
     return json(
       {
         user: {

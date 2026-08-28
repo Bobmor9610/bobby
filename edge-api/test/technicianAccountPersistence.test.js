@@ -54,6 +54,8 @@ describe("technician account persistence contract", () => {
 
     assert.match(createSource, /managerTechnicianId: actingManager \? Number\(actingManager\.id\) : null/);
     assert.match(createSource, /teamRole: actingManager \? "member" : "manager"/);
+    assert.match(createSource, /targetType: "technician"/);
+    assert.match(createSource, /createdByRegionalManager: Boolean\(actingManager\)/);
     assert.match(updateSource, /Number\(existing\.manager_technician_id \|\| 0\) \|\| null/);
     assert.match(updateSource, /teamRole: existing\.team_role \|\| "manager"/);
     assert.match(updateSource, /You can only update technicians in your regional team/);

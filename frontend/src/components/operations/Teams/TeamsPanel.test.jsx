@@ -17,6 +17,10 @@ const copy = {
   technicianStatus: 'Status', excelTechnicianCode: 'Excel code', notes: 'Notes', coverageHelp: 'Coverage',
   excelTechnicianCodeHint: 'Code', teamCapacityHint: 'Capacity', areaAvailable: 'Available',
   dailyAcCapacity: 'Daily capacity', creatingTeam: 'Saving', saveTeam: 'Save',
+  regionalManagerRole: 'Regional technician manager', teamMemberRole: 'Team technician',
+  managedByRegionalManager: 'Managed by', teamTodayLoad: 'Today', teamTodayDevices: 'Today devices',
+  teamTomorrowLoad: 'Tomorrow', teamTomorrowDevices: 'Tomorrow devices', teamTotalLoad: 'Active',
+  coveredCities: 'Coverage', areaAvailability: 'Area availability', editTeam: 'Edit', deleteTeam: 'Delete',
 };
 
 const teams = {
@@ -38,5 +42,21 @@ test('shows team operating totals and keeps the creation form collapsed until re
   act(() => host.querySelector('.ops-team-form-toggle').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(host.querySelector('.ops-team-form')).toBeTruthy();
   expect(host.querySelectorAll('.ops-team-form-grid .field')).toHaveLength(7);
+  act(() => root.unmount());
+});
+
+test('shows the regional manager responsible for a team technician', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  const memberTeams = {
+    ...teams,
+    filteredTechnicianWorkloads: [{
+      id: '11', name: 'Team Member', teamRole: 'member', managerTechnicianId: '10', managerName: 'Regional Manager',
+      status: 'available', coverageKeys: ['central'], coverageAvailability: {},
+      todayOrdersCount: 0, todayDevicesCount: 0, tomorrowOrdersCount: 0, tomorrowDevicesCount: 0, activeOrdersCount: 0,
+    }],
+  };
+  act(() => root.render(<TeamsPanel busyTeams={0} canManage lang="en" sectionRef={() => {}} t={copy} teams={memberTeams} />));
+
+  expect(host.querySelector('.ops-team-card').textContent).toContain('Team technician · Managed by: Regional Manager');
   act(() => root.unmount());
 });

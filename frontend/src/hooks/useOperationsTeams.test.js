@@ -1,4 +1,4 @@
-import { filterTeamWorkloads, summarizeTeamWorkloads } from './useOperationsTeams';
+import { enrichTechnicianTeamOwnership, filterTeamWorkloads, summarizeTeamWorkloads } from './useOperationsTeams';
 
 const technicians = [
   {
@@ -49,4 +49,16 @@ test('summarizes operational team capacity without double-counting orders or dev
     tomorrowDevices: 2,
     activeOrders: 7,
   });
+});
+
+test('resolves each member to the regional manager that owns the team relationship', () => {
+  const enriched = enrichTechnicianTeamOwnership([
+    { id: 10, name: 'Regional Manager', teamRole: 'manager', managerTechnicianId: null },
+    { id: 11, name: 'Team Member', teamRole: 'member', managerTechnicianId: '10' },
+    { id: 12, name: 'Other Manager', teamRole: 'manager', managerTechnicianId: null },
+  ]);
+
+  expect(enriched.find((item) => item.id === 11)?.managerName).toBe('Regional Manager');
+  expect(enriched.find((item) => item.id === 10)?.managerName).toBe('');
+  expect(filterTeamWorkloads(enriched, { search: 'regional manager' }).map((item) => item.id)).toContain(11);
 });

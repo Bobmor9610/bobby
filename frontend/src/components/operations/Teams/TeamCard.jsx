@@ -21,6 +21,11 @@ export default function TeamCard({ canManage, deletingId, lang, onAvailability, 
           <div className="ops-team-identity">
             <strong>{technician.name}</strong>
             <div className="ops-team-status-row">
+              <span className="ops-team-excel-chip">
+                {technician.managerTechnicianId
+                  ? `${t.teamMemberRole}${technician.managerName ? ` · ${t.managedByRegionalManager}: ${technician.managerName}` : ''}`
+                  : t.regionalManagerRole}
+              </span>
               <span className={`ops-team-status-pill ${technician.status || 'available'}`}>{lang === 'ar' ? status?.ar : status?.en}</span>
               {technician.excelTechnicianCode ? <span className="ops-team-excel-chip">{t.excelTechnicianCode}: {technician.excelTechnicianCode}</span> : null}
             </div>

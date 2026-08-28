@@ -4,7 +4,7 @@ import {
   getOrderDisplayStatus,
   getOrderInstallationDate,
   getOrderMapsLink,
-  getOrderPrimaryReference,
+  getOrderReportReference,
   getOrderServiceTypeLabel,
   getOrderTaskDate,
 } from './internalOrders';
@@ -35,7 +35,7 @@ const sortDispatchOrders = (orders = []) => [...orders].sort((left, right) => {
   return leftDate.localeCompare(rightDate)
     || text(left.city).localeCompare(text(right.city), 'ar')
     || text(left.district).localeCompare(text(right.district), 'ar')
-    || text(getOrderPrimaryReference(left)).localeCompare(text(getOrderPrimaryReference(right)), 'en', { numeric: true });
+    || text(getOrderReportReference(left)).localeCompare(text(getOrderReportReference(right)), 'en', { numeric: true });
 });
 
 export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
@@ -43,7 +43,7 @@ export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
     const installationDate = getOrderInstallationDate(order) || getOrderTaskDate(order) || '';
     return {
       sequence: index + 1,
-      orderNumber: getOrderPrimaryReference(order) || text(order.id) || '—',
+      orderNumber: getOrderReportReference(order) || '—',
       serviceType: getOrderServiceTypeLabel(order, lang) || '—',
       deviceCount: getOrderDeviceCount(order),
       deviceTypes: getOrderDeviceSummary(order, lang) || '—',
@@ -61,7 +61,7 @@ export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
 export function buildWarehouseRows(orders = [], lang = 'ar') {
   return sortDispatchOrders(orders).map((order, index) => ({
     sequence: index + 1,
-    orderNumber: getOrderPrimaryReference(order) || text(order.id) || '—',
+    orderNumber: getOrderReportReference(order) || '—',
     deviceCount: getOrderDeviceCount(order),
     deviceTypes: getOrderDeviceSummary(order, lang) || '—',
     status: getOrderDisplayStatus(order, lang) || '—',

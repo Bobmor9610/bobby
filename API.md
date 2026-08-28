@@ -153,6 +153,10 @@ supporting reads are `GET /api/operations/analytics`, `GET /api/operations/refer
 response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
 operator submits the form; a single result is never opened automatically.
 
+Order, technician-dispatch, warehouse, and PDF exports use `SO ID` as the only visible order number. `WO ID`
+remains searchable and available to backend provider integrations, but is not rendered as the order identity in
+operational reports.
+
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
 Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
@@ -184,6 +188,12 @@ When an incoming business reference matches an archived order, restoration is in
 - Internal-order completion: `POST /api/operations/orders/:id/complete-internal`
 - Operations management: `POST /api/operations/technicians`, `PUT|DELETE /api/operations/technicians/:id`
 - Availability: `PUT /api/operations/technicians/:id/status`
+
+A top-level regional technician manager may create, update, or delete only direct member technicians linked to
+that manager. Operations managers can manage both regional managers and their members. New technician creation
+writes an audit event containing the acting account, resulting team role, and regional-manager relationship. The
+current team owner for existing members remains authoritative through `manager_technician_id`; historical creator
+identity is available only where a creation audit event exists.
 
 Photo and closure flows validate order ownership before provider or storage actions.
 The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports

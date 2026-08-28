@@ -40,6 +40,25 @@ test('builds a concise technician dispatch ordered by installation date', () => 
   expect(rows[0].serviceType).not.toBe('—');
 });
 
+test('uses SO ID instead of WO ID in dispatch, warehouse, and PDF exports', () => {
+  const sourceOrder = order(1, '2026-08-24', {
+    soId: 'SO-659100',
+    woId: 'WO-659200',
+  });
+  const dispatchRows = buildTechnicianDispatchRows([sourceOrder], 'en');
+  const warehouseRows = buildWarehouseRows([sourceOrder], 'en');
+  const element = buildTechnicianDispatchPdfElement({
+    orders: [sourceOrder],
+    lang: 'en',
+    fileDate: '2026-08-24',
+  });
+
+  expect(dispatchRows[0].orderNumber).toBe('SO-659100');
+  expect(warehouseRows[0].orderNumber).toBe('SO-659100');
+  expect(element.textContent).toContain('SO-659100');
+  expect(element.textContent).not.toContain('WO-659200');
+});
+
 test('builds the warehouse sheet with an explicit yes or no receipt state', () => {
   const rows = buildWarehouseRows([
     order(1, '2026-08-24', {
