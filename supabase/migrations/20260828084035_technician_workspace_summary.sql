@@ -1,4 +1,4 @@
-create function public.get_technician_workspace_summary(
+create or replace function public.get_technician_workspace_summary(
   p_user_id bigint,
   p_operational_date date
 )
@@ -16,6 +16,16 @@ begin
   end if;
   if p_operational_date is null then
     raise exception 'Operational date is required' using errcode = '22023';
+  end if;
+
+  if not exists (
+    select 1
+    from public.technicians t
+    join public.users u on u.id = t.user_id and u.status = 'active'
+    where t.user_id = p_user_id
+      and t.status <> 'inactive'
+  ) then
+    raise exception 'Technician profile not found' using errcode = 'P0002';
   end if;
 
   with actor as materialized (
@@ -138,10 +148,6 @@ begin
   )
   into result
   from classified;
-
-  if not exists (select 1 from actor) then
-    raise exception 'Technician profile not found' using errcode = 'P0002';
-  end if;
 
   return coalesce(result, '{}'::jsonb);
 end

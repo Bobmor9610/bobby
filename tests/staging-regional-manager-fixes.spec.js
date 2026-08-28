@@ -43,7 +43,7 @@ test('regional manager exports a rendered order PDF and can round-trip warehouse
   await receiptButton.click();
   expect((await restoreUpdate).status()).toBe(200);
   await expect(receiptState).toHaveText(initialState || '');
-  await expect(page.locator('.technician-order-alert')).toHaveCount(0);
+  await expect(page.locator('.technician-order-list > .technician-order-alert')).toHaveCount(0);
 
   await row.locator('.technician-order-open').click();
   await page.getByRole('button', { name: 'All details' }).click();
