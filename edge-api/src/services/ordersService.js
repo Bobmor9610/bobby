@@ -891,9 +891,48 @@ export function createServiceOrdersService(deps = {}) {
 
     const body = await readJson(request);
     const reason = String(body.reason || "").trim();
+    if (!reason || reason.length > 1000) {
+      return json({ message: "A valid cancellation reason is required" }, 422, request, env);
+    }
+    if (["completed", "canceled", "cancelled"].includes(String(existing.status || "").trim().toLowerCase())) {
+      return json({ message: "Closed orders cannot be canceled" }, 409, request, env);
+    }
+    const canceledAt = new Date().toISOString();
     const nextNotes = [existing.notes, reason].filter(Boolean).join(" | ");
+    const nextAuditLog = normalizeAuditLogEntries([
+      ...parseJsonArray(existing.audit_log_json),
+      {
+        type: "status_change",
+        actor: user.role,
+        previousStatus: String(existing.status || "").trim(),
+        status: "canceled",
+        reason,
+        message: `تم إلغاء الطلب. السبب: ${reason}`,
+        createdAt: canceledAt,
+      },
+    ]);
 
-    await serviceOrderStore(env).updateById(orderId, { status: "canceled", notes: nextNotes });
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "canceled",
+      notes: nextNotes,
+      cancellation_reason: reason,
+      canceled_at: canceledAt,
+      audit_log_json: nextAuditLog,
+    });
+
+    if (typeof writeAuditLog === "function") {
+      await writeAuditLog(env, request, {
+        eventType: AUDIT_EVENT_TYPES.ORDER_STATUS_CHANGE,
+        actor: user,
+        action: AUDIT_ACTIONS.CHANGED_STATUS,
+        targetType: "service_order",
+        targetId: String(orderId),
+        targetLabel: existing.request_number || existing.customer_name || String(orderId),
+        before: { status: existing.status },
+        after: { status: "canceled" },
+        metadata: { reason },
+      });
+    }
 
     if (user.role !== "operations_manager") {
       await notifyOperationsManagersAboutStatusChange(
