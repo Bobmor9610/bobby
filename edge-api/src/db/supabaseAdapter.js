@@ -931,11 +931,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       }
     }
     if (filters.city || (Array.isArray(filters.cityValues) && filters.cityValues.length)) {
-      const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
+      const selectedCities = Array.isArray(filters.cityValues) && filters.cityValues.length
         ? uniqueStringValues(filters.cityValues)
-        : getSupabaseCityFilterValues(filters.city);
+        : [filters.city];
+      const cityValues = uniqueStringValues(selectedCities.flatMap((city) => getSupabaseCityFilterValues(city)));
       if (cityValues.length) {
-        const cityCodes = cityValues.map(formatPostgrestInValue).join(",");
+        const cityCodes = uniqueStringValues(selectedCities.map(normalizeSupabaseCityKey)).map(formatPostgrestInValue).join(",");
         booleanExpressions.push(`or(city_code.in.(${cityCodes}),${cityValues.map((city) => `city.ilike.${formatPostgrestFilterValue(city)}`).join(",")})`);
       }
     }
@@ -2711,6 +2712,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return { results: Array.isArray(body) ? body : [] };
       },
+      getTechnicianWorkspaceSummary: async ({ userId, operationalDate } = {}) => {
+        const normalizedUserId = Number(userId || 0);
+        if (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0) return {};
+        const { body } = await request("rpc/get_technician_workspace_summary", {
+          method: "POST",
+          body: {
+            p_user_id: normalizedUserId,
+            p_operational_date: String(operationalDate || "").slice(0, 10),
+          },
+        });
+        return body || {};
+      },
       setTechnicianWarehouseReceipt: async ({ orderId, managerUserId, received } = {}) => {
         const { body } = await request("rpc/set_service_order_warehouse_receipt", {
           method: "POST",
@@ -3482,9 +3495,13 @@ function filterServiceOrders(rows = [], filters = {}) {
       }
     }
     const cityValues = Array.isArray(filters.cityValues) && filters.cityValues.length
-      ? uniqueStringValues(filters.cityValues)
+      ? uniqueStringValues(filters.cityValues.flatMap((city) => getSupabaseCityFilterValues(city)))
       : filters.city ? getSupabaseCityFilterValues(filters.city) : [];
-    if (cityValues.length && !cityValues.some((city) => normalizeSupabaseCityText(row.city) === normalizeSupabaseCityText(city))) {
+    const rowCityKey = normalizeSupabaseCityKey(row.city_code || row.city);
+    if (cityValues.length && !cityValues.some((city) =>
+      normalizeSupabaseCityKey(city) === rowCityKey
+      || normalizeSupabaseCityText(row.city) === normalizeSupabaseCityText(city)
+    )) {
       return false;
     }
     if (filters.source && String(row.source || "").toLowerCase() !== String(filters.source).toLowerCase()) {

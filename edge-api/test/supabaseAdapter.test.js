@@ -1562,8 +1562,11 @@ describe("Supabase adapter", () => {
     assert.equal(url.searchParams.get("offset"), "0");
     const predicates = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
     assert.match(predicates, /request_number\.ilike\."05\*"/);
+    assert.match(predicates, /city_code\.in\.\("riyadh","jeddah"\)/);
     assert.match(predicates, /city\.ilike\."Riyadh"/);
+    assert.match(predicates, /city\.ilike\."الرياض"/);
     assert.match(predicates, /city\.ilike\."Jeddah"/);
+    assert.match(predicates, /city\.ilike\."جدة"/);
     assert.match(predicates, /return_phase\.eq\.open/);
     assert.match(predicates, /scheduled_date\.lte\.2026-08-20/);
     assert.match(predicates, /status\.in\.\(delayed,suspended\)/);
@@ -1644,6 +1647,9 @@ describe("Supabase adapter", () => {
       if (url.pathname.endsWith("/rpc/get_technician_manager_team_summary")) {
         return new Response(JSON.stringify([{ technician_id: 10 }]), { status: 200, headers: { "content-type": "application/json" } });
       }
+      if (url.pathname.endsWith("/rpc/get_technician_workspace_summary")) {
+        return new Response(JSON.stringify({ activeOrders: 12 }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (url.pathname.endsWith("/rpc/set_service_order_warehouse_receipt")) {
         return new Response(JSON.stringify({ orderId: 96, changed: true, received: true }), { status: 200, headers: { "content-type": "application/json" } });
       }
@@ -1658,6 +1664,7 @@ describe("Supabase adapter", () => {
       limit: 1000,
     });
     const summary = await adapter.operations.getTechnicianManagerTeamSummary(42);
+    const workspaceSummary = await adapter.operations.getTechnicianWorkspaceSummary({ userId: 42, operationalDate: "2026-08-28" });
     const receipt = await adapter.operations.setTechnicianWarehouseReceipt({ orderId: 96, managerUserId: 42, received: true });
     const exceptionUrl = requests[0].url;
     assert.equal(exceptionUrl.searchParams.get("technician_id"), "is.null");
@@ -1668,8 +1675,11 @@ describe("Supabase adapter", () => {
     assert.deepEqual(summary, { results: [{ technician_id: 10 }] });
     assert.equal(requests[1].url.pathname, "/rest/v1/rpc/get_technician_manager_team_summary");
     assert.deepEqual(requests[1].payload, { p_manager_user_id: 42 });
+    assert.deepEqual(workspaceSummary, { activeOrders: 12 });
+    assert.equal(requests[2].url.pathname, "/rest/v1/rpc/get_technician_workspace_summary");
+    assert.deepEqual(requests[2].payload, { p_user_id: 42, p_operational_date: "2026-08-28" });
     assert.deepEqual(receipt, { orderId: 96, changed: true, received: true });
-    assert.equal(requests[2].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
-    assert.deepEqual(requests[2].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
+    assert.equal(requests[3].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
+    assert.deepEqual(requests[3].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
   });
 });

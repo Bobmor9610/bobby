@@ -24,8 +24,11 @@ describe('technician workspace integration guardrails', () => {
     expect(source).toContain('coreRepository.technicians.getOrderById(orderId');
     expect(source).not.toContain('lastSearchAutoOpenRef');
     expect(source).not.toContain('availablePool[0]');
-    expect(source).toContain("searchSubmit: lang === 'ar' ? 'ابحث' : 'Search'");
+    expect(source).toContain("title: lang === 'ar' ? 'البحث الشامل في الطلبات' : 'Global order search'");
     expect(source).toContain("createTechnicianOrderQuery({ operationalDate, search })");
+    expect(source).toContain('getTechnicianOrderReference');
+    expect(source).toContain('getOrderSoId(order)');
+    expect(source).toContain('useTechnicianWorkspaceSummary(operationalDate');
   });
 
   test('preserves closure, projects, photos, and existing atomic assignment actions', () => {

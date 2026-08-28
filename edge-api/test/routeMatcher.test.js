@@ -64,6 +64,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/tarkib-pro/app-status", "tarkibProAppStatus", {}],
     ["POST", "/api/technician/sync/process", "technicianSyncProcess", {}],
     ["GET", "/api/technician/orders", "technicianOrders", {}],
+    ["GET", "/api/technician/workspace-summary", "technicianWorkspaceSummary", {}],
     ["GET", "/api/technician/complaints", "technicianComplaints", {}],
     ["PUT", "/api/technician/orders/42/warehouse-receipt", "technicianWarehouseReceiptUpdate", { id: "42" }],
     ["GET", "/api/technician/orders/42", "technicianOrderGet", { id: "42" }],

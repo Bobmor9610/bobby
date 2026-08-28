@@ -20,6 +20,7 @@ export function createRemoteOperationsApi(apiClient) {
     getTechnicianOrderById: (orderId, config = {}) => apiClient.get(`/technician/orders/${String(orderId).replace(/^ORD-/, '')}`, { ...config }),
     updateTechnicianWarehouseReceipt: (orderId, received) => apiClient.put(`/technician/orders/${compactOrderId(orderId)}/warehouse-receipt`, { received }),
     getTechnicianTeamSummary: (config = {}) => apiClient.get('/technician/team-summary', { ...config }),
+    getTechnicianWorkspaceSummary: (operationalDate, config = {}) => apiClient.get('/technician/workspace-summary', { ...config, params: { operationalDate } }),
     createOrder: (data) => apiClient.post('/operations/orders', data),
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),
     getComplaints: (params = {}) => apiClient.get('/customer-service/complaints', { params }),

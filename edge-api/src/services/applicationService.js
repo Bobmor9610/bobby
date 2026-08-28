@@ -27,6 +27,7 @@ import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
+import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
 import { createComplaintsService } from "./complaintsService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
@@ -407,6 +408,7 @@ function createRouteHandlerDependencies() {
     getTechnicianOrderById,
     updateTechnicianWarehouseReceipt,
     getTechnicianTeamSummary,
+    getTechnicianWorkspaceSummary,
     listNotifications,
     registerFcmDeviceToken,
     getPushNotificationConfig,
@@ -478,7 +480,6 @@ function createRouteHandlerDependencies() {
 }
 
 const DEFAULT_EMAIL_ALERT_SUBJECT_PREFIX = "[Kumeel Al Nahab]";
-const KUMEELTECH_APP_OWNER_EMAIL = "komeil9610@gmail.com";
 const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤقتاً من الإدارة.";
 const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
 const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
@@ -2332,9 +2333,9 @@ async function getKumeeltechAppStatus(request, url, env) {
 }
 
 async function getAdminKumeeltechAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const runtimeEnv = createRuntimeDatabaseEnv(env);
@@ -2347,9 +2348,9 @@ async function getAdminKumeeltechAppControl(request, env) {
 }
 
 async function updateAdminKumeeltechAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const body = await readJson(request);
@@ -2359,7 +2360,7 @@ async function updateAdminKumeeltechAppControl(request, env) {
     minVersionName: cleanString(body.minVersionName || "", 40),
     minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
     weeklyCheckIntervalDays: 7,
-    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    updatedByEmail: admin.email || "admin",
   });
 
   await writeAuditLog(env, request, {
@@ -2376,9 +2377,9 @@ async function updateAdminKumeeltechAppControl(request, env) {
 }
 
 async function listAdminKumeeltechDevices(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const devices = await readKumeeltechAppDevices(createRuntimeDatabaseEnv(env), {
@@ -2389,9 +2390,9 @@ async function listAdminKumeeltechDevices(request, url, env) {
 }
 
 async function updateAdminKumeeltechDevice(request, id, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const body = await readJson(request);
@@ -2406,7 +2407,7 @@ async function updateAdminKumeeltechDevice(request, id, env) {
       deviceId,
       allowed: body.allowed !== false,
       userLabel: cleanString(body.userLabel || "", 160),
-      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+      updatedByEmail: admin.email || "admin",
     });
   } catch (error) {
     return json({ message: error?.message || "Unable to update device" }, /not found/i.test(error?.message || "") ? 404 : 400, request, env);
@@ -2423,12 +2424,6 @@ async function updateAdminKumeeltechDevice(request, id, env) {
   });
 
   return json({ device }, 200, request, env);
-}
-
-async function requireAndroidAppOwner(request, env) {
-  const admin = await requireAdmin(request, env);
-  const email = String(admin?.email || "").trim().toLowerCase();
-  return email === KUMEELTECH_APP_OWNER_EMAIL ? admin : null;
 }
 
 function readKumeeltechDeviceFromRequest(request, url) {
@@ -2815,8 +2810,8 @@ async function getTarkibProAppStatus(request, url, env) {
 }
 
 async function getAdminTarkibProAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const runtimeEnv = createRuntimeDatabaseEnv(env);
   const [control, devices, logs] = await Promise.all([
     readTarkibProAppControl(runtimeEnv),
@@ -2827,8 +2822,8 @@ async function getAdminTarkibProAppControl(request, env) {
 }
 
 async function updateAdminTarkibProAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const previous = await readTarkibProAppControl(createRuntimeDatabaseEnv(env));
   const body = await readJson(request);
   const control = await writeTarkibProAppControl(createRuntimeDatabaseEnv(env), {
@@ -2837,7 +2832,7 @@ async function updateAdminTarkibProAppControl(request, env) {
     minVersionName: cleanString(body.minVersionName || "", 40),
     minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
     checkIntervalMinutes: Math.max(15, Math.min(10080, Number(body.checkIntervalMinutes || 360) || 360)),
-    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    updatedByEmail: admin.email || "admin",
   });
   await Promise.all([
     writeAuditLog(env, request, {
@@ -2861,8 +2856,8 @@ async function updateAdminTarkibProAppControl(request, env) {
 }
 
 async function listAdminTarkibProDevices(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   return json({ devices: await readTarkibProAppDevices(createRuntimeDatabaseEnv(env), {
     limit: url.searchParams.get("limit"),
     q: url.searchParams.get("q"),
@@ -2870,8 +2865,8 @@ async function listAdminTarkibProDevices(request, url, env) {
 }
 
 async function updateAdminTarkibProDevice(request, id, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const body = await readJson(request);
   const deviceId = cleanString(decodeURIComponent(String(id || "")), 160);
   if (!deviceId) return json({ message: "Device id is required" }, 400, request, env);
@@ -2880,7 +2875,7 @@ async function updateAdminTarkibProDevice(request, id, env) {
       deviceId,
       allowed: body.allowed !== false,
       userLabel: cleanString(body.userLabel || "", 160),
-      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+      updatedByEmail: admin.email || "admin",
     });
     await writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
       eventType: "device_updated",
@@ -2896,8 +2891,8 @@ async function updateAdminTarkibProDevice(request, id, env) {
 }
 
 async function listAdminTarkibProLogs(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const logs = await readTarkibProAppEvents(createRuntimeDatabaseEnv(env), {
     limit: url.searchParams.get("limit"),
     q: url.searchParams.get("q"),
@@ -5643,6 +5638,12 @@ const { getTechnicianTeamSummary } = createTechnicianTeamSummaryService({
   getDatabase,
 });
 
+const { getTechnicianWorkspaceSummary } = createTechnicianWorkspaceSummaryService({
+  json,
+  requireRoles,
+  getDatabase,
+});
+
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
   json, requireRoles, readActiveUser, readJson, getDatabase,
 });
@@ -5989,12 +5990,15 @@ async function getInternalAreaClusters(request, env) {
 }
 
 async function updateServiceTimeStandards(request, env) {
-  const admin = await requireRoles(request, env, ["operations_manager"]);
+  const admin = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!admin) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const [body, before] = await Promise.all([
+    readJson(request),
+    readServiceTimeStandards(env),
+  ]);
   const standards = normalizeServiceTimeStandards(body.standards);
   if (!standards.length) {
     return json({ message: "At least one time standard is required" }, 400, request, env);
@@ -6021,16 +6025,29 @@ async function updateServiceTimeStandards(request, env) {
   }
 
   const timeStandards = await readServiceTimeStandards(env);
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
+    actor: admin,
+    action: "service_time_standards_updated",
+    targetType: "operations_settings",
+    targetId: "service_time_standards",
+    targetLabel: "Service time standards",
+    before,
+    after: timeStandards,
+  });
   return json({ timeStandards }, 200, request, env);
 }
 
 async function updateInternalAreaClusters(request, env) {
-  const admin = await requireRoles(request, env, ["operations_manager"]);
+  const admin = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!admin) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const [body, before] = await Promise.all([
+    readJson(request),
+    readInternalAreaClusters(env),
+  ]);
   const clusters = normalizeInternalAreaClusters(body.clusters);
   if (!clusters.length) {
     return json({ message: "At least one internal area mapping is required" }, 400, request, env);
@@ -6048,6 +6065,16 @@ async function updateInternalAreaClusters(request, env) {
   }
 
   const areaClusters = await readInternalAreaClusters(env);
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
+    actor: admin,
+    action: "internal_area_clusters_updated",
+    targetType: "operations_settings",
+    targetId: "internal_area_clusters",
+    targetLabel: "Internal area clusters",
+    before,
+    after: areaClusters,
+  });
   return json({ areaClusters }, 200, request, env);
 }
 

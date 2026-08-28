@@ -28,6 +28,15 @@ describe("route handlers", () => {
     assert.equal(await handlers.technicianTeamSummary({ request, env }), "team-summary-response");
   });
 
+  it("forwards the technician workspace summary route", async () => {
+    const request = new Request("https://api.example.test/api/technician/workspace-summary?operationalDate=2026-08-28");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianWorkspaceSummary: async (...args) => (assert.deepEqual(args, [request, env]), "workspace-summary-response"),
+    });
+    assert.equal(await handlers.technicianWorkspaceSummary({ request, env }), "workspace-summary-response");
+  });
+
   it("forwards focused operations reads without changing their arguments", async () => {
     const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
     const analyticsUrl = new URL(analyticsRequest.url);

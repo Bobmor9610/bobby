@@ -136,6 +136,10 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   technician manager. It returns only that manager and directly linked active members with bounded ordinary-order,
   follow-up, and open project-school counts. `PUBLIC`, `anon`, and `authenticated` execution are revoked; only the
   Worker's backend `service_role` may execute it after route authorization.
+- `get_technician_workspace_summary(bigint, date)`: stable, `SECURITY INVOKER` aggregate for one technician user and
+  operational date. It derives self or top-level-manager/direct-team scope, includes the established imported-return
+  exception ownership rule, and returns exact task/device/receipt counters. `PUBLIC`, `anon`, and `authenticated`
+  execution are revoked; only the Worker backend role may execute it after route authorization.
 - `set_service_order_warehouse_receipt(bigint, bigint, boolean)`: service-role-only, `SECURITY INVOKER` atomic receipt update. It locks the order, proves that the actor is a top-level manager and that the current assignee is that manager or a direct active member, rejects terminal work, and appends the receipt event without a read-modify-write race.
 - `complete_user_password_change(bigint, uuid)` and `require_user_password_change(bigint, uuid)`: service-role-only, `SECURITY INVOKER` transitions for the persistent password-rotation state. Both bind the numeric application identity to the exact Supabase Auth UUID and increment `session_version`.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.

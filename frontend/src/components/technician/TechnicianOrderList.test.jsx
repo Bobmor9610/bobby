@@ -55,3 +55,20 @@ test('shows the device total and type breakdown in the manager order list', () =
   expect(host.querySelector('.technician-order-devices').textContent).toBe('Devices: 3 · Split × 2 • Window × 1');
   act(() => root.unmount());
 });
+
+test('uses SO ID instead of WO ID as the primary visible order identity', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  act(() => root.render(<TechnicianOrderList
+    isManager={false}
+    labels={labels}
+    lang="en"
+    onConflictRefresh={() => {}}
+    onOpenOrder={() => {}}
+    onReplaceOrder={() => {}}
+    orders={[{ id: 'ORD-10', soId: '659100', woId: '771200', requestNumber: 'REQ-10', status: 'scheduled' }]}
+  />));
+  const primary = host.querySelector('.technician-order-open strong');
+  expect(primary.textContent).toBe('SO ID: 659100');
+  expect(primary.textContent).not.toContain('771200');
+  act(() => root.unmount());
+});

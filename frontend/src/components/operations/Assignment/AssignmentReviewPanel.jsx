@@ -5,7 +5,7 @@ import OrderInternalChatPanel from "../../OrderInternalChatPanel";
 import { getAssignmentReviewAcceptTarget } from "../../../utils/assignmentReview";
 import { doesTechnicianCoverCity } from "../../../utils/technicianCoverage";
 import { formatOrderSourceLabel, getOrderTaskDate } from "../../../utils/internalOrders";
-import { getOperationsOrderReference, suggestTechniciansForOrder } from "../../../utils/operations/workspace";
+import { getOperationsOrderReference, isOperationsAssignmentEligible, suggestTechniciansForOrder } from "../../../utils/operations/workspace";
 
 export default function AssignmentReviewPanel({
   autoAssignmentPreview,
@@ -183,7 +183,7 @@ export default function AssignmentReviewPanel({
           <div className="ops-assignment-review-list">
             {visibleOrders.map((order) => {
               const eligibleTechnicians = technicians.filter((technician) =>
-                doesTechnicianCoverCity(
+                isOperationsAssignmentEligible(technician) && doesTechnicianCoverCity(
                   technician.coverageKeys || technician.zone,
                   order.city
                 )
@@ -205,7 +205,7 @@ export default function AssignmentReviewPanel({
                 technicians,
                 {
                   canUseTechnician: (technician) =>
-                    doesTechnicianCoverCity(
+                    isOperationsAssignmentEligible(technician) && doesTechnicianCoverCity(
                       technician.coverageKeys || technician.zone,
                       order.city
                   ),

@@ -37,6 +37,8 @@ test('builds the single-order PDF source in normal flow so html2canvas receives 
   });
 
   expect(element.style.position).toBe('relative');
+  expect(element.style.width).toBe('1060px');
+  expect(element.style.maxWidth).toBe('1060px');
   expect(element.textContent).toContain('SO-41');
   expect(element.textContent).toContain('Regional customer');
 });

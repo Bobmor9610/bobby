@@ -10,6 +10,7 @@ jest.mock('../services/api', () => ({
     getTechnicianOrders: jest.fn(),
     getTechnicianOrderById: jest.fn(),
     getTechnicianTeamSummary: jest.fn(),
+    getTechnicianWorkspaceSummary: jest.fn(),
     listTaskPage: jest.fn(),
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),

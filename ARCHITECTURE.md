@@ -39,6 +39,11 @@ The public root is an entrance to a private operations workspace, not a sales su
 
 `edge-api/` owns HTTP routing, authentication, workspace authorization, orders, technicians, assignment, imports, notifications, monitoring, settings, licensing, and provider integrations.
 
+The technician workspace keeps paged order reads separate from exact dashboard aggregation. The Worker resolves the
+authenticated technician or top-level manager/direct-team scope before invoking the backend-only
+`get_technician_workspace_summary` function. React therefore does not present counts inferred from its current
+50-row page as complete totals. Technician and regional-manager screens use SO ID as their primary visible identity.
+
 The Worker exports:
 
 - `fetch`: HTTP API and desktop-license endpoints.
@@ -155,7 +160,7 @@ and import method identifies the technical ingestion path; these concepts must n
 - Managed browser accounts with `users.must_change_password=true` receive only the password-change workspace after login. The Worker permits their HttpOnly session only on session, refresh, logout, and password-change routes until Supabase Auth accepts the new password and the database records completion. Existing native Bearer sessions remain compatible; the browser rotation does not interrupt an installed Android client before its own password-change UI is released.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
-- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
+- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Every active `admin` workspace account can reach those surfaces, while the Worker revalidates the administrative role and audits mutations. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
 - Database RLS blocks unintended direct Data API access.
 
 ## Environment Isolation

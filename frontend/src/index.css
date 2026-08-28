@@ -15263,6 +15263,56 @@ button.ops-bi-kpi-card:focus-visible {
   padding: 1rem;
 }
 
+.technician-global-search {
+  align-items: center;
+  background: linear-gradient(135deg, rgba(23, 107, 135, 0.12), rgba(20, 94, 75, 0.08));
+  border: 1px solid color-mix(in srgb, var(--primary, #176b87) 28%, transparent);
+  border-radius: 1rem;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(360px, 1.2fr);
+  margin-block: 1rem;
+  padding: 1rem;
+  text-align: start;
+}
+
+.technician-global-search h2,
+.technician-global-search p {
+  margin: 0;
+}
+
+.technician-global-search form {
+  align-items: center;
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: minmax(240px, 1fr) auto auto;
+}
+
+.technician-global-search label {
+  align-items: center;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  position: relative;
+}
+
+.technician-global-search label svg {
+  inset-inline-start: 0.85rem;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.technician-global-search input {
+  padding-inline-start: 2.5rem;
+}
+
+@media (max-width: 900px) {
+  .technician-global-search,
+  .technician-global-search form {
+    grid-template-columns: 1fr;
+  }
+}
+
 .technician-order-search-form {
   align-items: end;
   background: rgba(23, 107, 135, 0.06);

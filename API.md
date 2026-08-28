@@ -176,6 +176,7 @@ When an incoming business reference matches an archived order, restoration is in
 - Assigned orders: `GET /api/technician/orders`, scoped detail `GET /api/technician/orders/:id`, and the legacy alias `GET /api/operations/technician/orders`
 - Regional warehouse receipt: `PUT /api/technician/orders/:id/warehouse-receipt` with `{ "received": true|false }`
 - Top-level manager summary: `GET /api/technician/team-summary`
+- Exact workspace dashboard summary: `GET /api/technician/workspace-summary?operationalDate=YYYY-MM-DD`
 - Regional team lifecycle: the existing `POST /api/operations/technicians`, `PUT /api/operations/technicians/:id`, and `DELETE /api/operations/technicians/:id` routes accept a top-level technician-manager session only for direct members of that same team. New and administrator-reset passwords are temporary and require the member to choose a personal password on browser sign-in.
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
@@ -192,7 +193,11 @@ The technician order list defaults to 50 rows and caps a requested page size at 
 inside the authenticated manager/direct-team scope. A normal technician is always restricted to the resolved
 self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
 manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
-team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
+team aggregates, and project schools are separate route-owned domains and are not merged in one response.
+The workspace summary derives its technician or manager/direct-team scope from the authenticated user and never
+accepts a browser-provided technician ID. Global order search uses the assigned-order endpoint with an explicit
+`search` submission, includes completed work, remains inside that same scope, and never auto-opens a single result.
+Technician screens use SO ID as the primary visible order reference; WO ID remains supporting searchable data.
 `/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
 Installation photos are optional for the closure flow. A server-owned `closurePolicy` selects exactly one path.
 `provider_otp` orders change the provider work order to `installed`, then verify `/close-otp`; `internal_direct`
@@ -257,7 +262,7 @@ Tarkib Pro (`com.tarkibpro.operations`) is controlled independently from the old
 - `GET /api/admin/tarkib-pro/devices` and `PUT /api/admin/tarkib-pro/devices/:id` list, allow, or block individual installations.
 - `GET /api/admin/tarkib-pro/logs` returns a bounded application event log.
 
-The administrative endpoints require the authenticated owner account. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
+The administrative endpoints require an active authenticated `admin` workspace role. The Worker is the authorization boundary; hiding a link in React is never sufficient. Every global switch or device-allowlist mutation records the authenticated administrator in the audit/event feed. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
 
 ## Desktop License Control
 

@@ -951,6 +951,7 @@ export const auditService = {
 
 export const operationsService = {
   getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
+  getTechnicianWorkspaceSummary: (operationalDate, config = {}) => remoteOperationsService.getTechnicianWorkspaceSummary(operationalDate, config),
   getOrderIntakeReferenceData: (config = {}) => remoteOperationsService.getOrderIntakeReferenceData(config),
   getAdminDeviceCatalog: (config = {}) => remoteOperationsService.getAdminDeviceCatalog(config),
   updateAdminDeviceCatalog: (payload, config = {}) => remoteOperationsService.updateAdminDeviceCatalog(payload, config),

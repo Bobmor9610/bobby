@@ -7,7 +7,7 @@ import {
   getOrderTaskDate,
   getOrderWoId,
 } from '../internalOrders';
-import { doesTechnicianCoverCity, getTechnicianCoverageOption, normalizeTechnicianCoverageKey } from '../technicianCoverage';
+import { doesTechnicianCoverCity, normalizeTechnicianCoverageKey } from '../technicianCoverage';
 
 export const technicianStatusOptions = [
   { value: 'available', ar: 'متاح', en: 'Available' },
@@ -180,23 +180,18 @@ export const suggestTechniciansForOrder = (order = {}, technicians = [], technic
 
 export const getOperationsOrderReference = (order) => getOrderWoId(order) || getOrderSoId(order) || '—';
 
-export const isRegionalLeadTechnician = (technician = {}, getCoverageOption) => {
-  const keys = Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone].filter(Boolean);
-  return keys.some((key) => getCoverageOption(key)?.type === 'region');
-};
+export const isOperationsAssignmentEligible = (technician = {}) => technician.assignmentEligible === true;
 
 export const buildAssignableTechniciansByCity = (orders = [], technicians = []) => {
   const result = new Map();
   orders.forEach((order) => {
     const cityKey = normalizeTechnicianCoverageKey(order.city) || String(order.city || '').trim();
     if (result.has(cityKey)) return;
-    const eligible = technicians.filter((technician) =>
-      doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city)
+    const eligibleRegionalManagers = technicians.filter((technician) =>
+      isOperationsAssignmentEligible(technician)
+      && doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city)
     );
-    const regionalLeads = eligible.filter((technician) =>
-      isRegionalLeadTechnician(technician, getTechnicianCoverageOption)
-    );
-    result.set(cityKey, regionalLeads.length ? regionalLeads : eligible);
+    result.set(cityKey, eligibleRegionalManagers);
   });
   return result;
 };

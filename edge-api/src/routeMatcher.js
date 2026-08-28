@@ -84,6 +84,7 @@ const routeDefinitions = [
   { id: "tarkibProAppStatus", method: "POST", path: "/api/tarkib-pro/app-status" },
   { id: "technicianSyncProcess", method: "POST", path: "/api/technician/sync/process" },
   { id: "technicianOrders", method: "GET", path: "/api/technician/orders" },
+  { id: "technicianWorkspaceSummary", method: "GET", path: "/api/technician/workspace-summary" },
   { id: "technicianComplaints", method: "GET", path: "/api/technician/complaints" },
   { id: "technicianWarehouseReceiptUpdate", method: "PUT", pattern: /^\/api\/technician\/orders\/([1-9]\d{0,15})\/warehouse-receipt$/ },
   { id: "technicianOrderGet", method: "GET", pattern: /^\/api\/technician\/orders\/([1-9]\d{0,15})$/ },

@@ -8,6 +8,7 @@ import {
   getOrderServiceTypeLabel,
   getOrderTaskDate,
 } from './internalOrders';
+import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
 
 const text = (value) => String(value ?? '').trim();
 const escapeHtml = (value) => text(value)
@@ -101,12 +102,12 @@ export async function exportWarehouseExcel({ orders, lang = 'ar', fileDate }) {
 
 export function buildTechnicianDispatchPdfElement({ orders, lang = 'ar', fileDate, reportTitle }) {
   const rows = buildTechnicianDispatchRows(orders, lang);
-  const wrapper = document.createElement('div');
-  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  // Keep the source in normal flow. html2pdf clones this element into its own
-  // container; an absolutely positioned source has zero layout height there
-  // and produces a valid but completely blank PDF.
-  wrapper.style.cssText = 'position:relative;box-sizing:border-box;width:1080px;background:#fff;color:#172033;padding:28px;font-family:Tahoma,Arial,sans-serif;';
+  const wrapper = createPdfExportRoot({
+    direction: lang === 'ar' ? 'rtl' : 'ltr',
+    fontFamily: 'Tahoma,Arial,sans-serif',
+    minimumHeight: 480,
+  });
+  wrapper.style.color = '#172033';
   wrapper.innerHTML = `
     <div style="margin:0 0 6px;font-family:Arial,Tahoma,sans-serif;font-size:23px;font-weight:700;line-height:1.45;letter-spacing:0;word-spacing:normal;text-align:center;">${escapeHtml(reportTitle || (lang === 'ar' ? 'جدول توجيه مهام الفنيين' : 'Technician dispatch schedule'))}</div>
     <div style="margin:0 0 18px;color:#64748b;font-size:13px;text-align:center;">${escapeHtml(fileDate)} · ${rows.length} ${escapeHtml(lang === 'ar' ? 'طلب' : 'orders')}</div>
@@ -138,7 +139,13 @@ export async function exportTechnicianDispatchPdf({ orders, lang = 'ar', fileDat
     if (document.fonts?.ready) await document.fonts.ready;
     await html2pdf().set({
       filename: `${filePrefix}-${fileDate}.pdf`, margin: 7,
-      image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#fff' },
+      image: { type: 'jpeg', quality: 0.98 }, html2canvas: {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#fff',
+        windowWidth: 1060,
+        onclone: preparePdfClone,
+      },
       jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'] },
     }).from(wrapper).save();
   } finally {

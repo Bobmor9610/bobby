@@ -23,6 +23,15 @@ const labels = {
   completedOrders: 'Completed orders',
   projectOrders: 'Project orders',
   complaints: 'Complaints',
+  technicianOverview: 'Technician dashboard',
+  customerFile: 'Customer file',
+  customerServiceOverview: 'Customer service',
+  customerReturns: 'Customer returns',
+  newComplaint: 'New complaint',
+  newOrder: 'New order',
+  followUpLog: 'Follow-up log',
+  appControl: 'Kumeeltech',
+  tarkibProControl: 'Tarkib Pro',
 };
 
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
@@ -53,8 +62,8 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/account'];
-    const manager = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
+    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/account'];
+    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(memberSections).map((entry) => entry.to)).toEqual(ordinary);
@@ -111,18 +120,30 @@ describe('compact operations navigation', () => {
 });
 
 describe('workspace Android application controls', () => {
-  it('keeps the Tarkib Pro and Kumeeltech owner controls as separate routes', () => {
-    const ownerLabels = { ...labels, appControl: 'Kumeeltech', tarkibProControl: 'Tarkib Pro' };
-    const ownerItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
-      email: 'komeil9610@gmail.com',
-    }));
-    const regularAdminItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
+  it('shows the separate Tarkib Pro and Kumeeltech controls to every admin account', () => {
+    const adminLabels = { ...labels, appControl: 'Kumeeltech', tarkibProControl: 'Tarkib Pro' };
+    const adminItems = flattenItems(getWorkspaceNavSections('admin', adminLabels, '/admin', {
       email: 'admin@example.com',
     }));
 
-    expect(ownerItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
-    expect(ownerItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
-    expect(regularAdminItems.some((item) => item.to.includes('app-control'))).toBe(false);
+    expect(adminItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
+    expect(adminItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
+  });
+});
+
+describe('admin customer-service control', () => {
+  it('exposes the full customer-service lifecycle inside the admin workspace', () => {
+    const sections = getWorkspaceNavSections('admin', labels, '/admin', {});
+    const customerService = sections.find((section) => section.id === 'customer-service');
+
+    expect(customerService.items.map((entry) => entry.to)).toEqual([
+      '/admin/customer-service',
+      '/admin/complaints',
+      '/admin/complaints/new',
+      '/admin/new-order',
+      '/admin/operations/returns',
+      '/admin/follow-up',
+    ]);
   });
 });
 

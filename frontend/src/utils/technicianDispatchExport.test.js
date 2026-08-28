@@ -68,6 +68,8 @@ test('builds a visible, in-flow PDF source containing the dispatch data', () => 
   });
 
   expect(element.style.position).toBe('relative');
+  expect(element.style.width).toBe('1060px');
+  expect(element.style.maxWidth).toBe('1060px');
   expect(element.textContent).toContain('جدول توجيه مهام الفنيين');
   expect(element.textContent).toContain('SO-1');
   expect(element.textContent).toContain('050000001');

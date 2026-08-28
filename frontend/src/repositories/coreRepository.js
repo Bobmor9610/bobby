@@ -195,6 +195,10 @@ export const coreRepository = {
   },
 
   technicians: {
+    async getWorkspaceSummary(operationalDate, config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianWorkspaceSummary(operationalDate, config));
+      return data.summary || null;
+    },
     async getTeamSummary(config = {}) {
       const data = getPayloadData(await operationsService.getTechnicianTeamSummary(config));
       return { ...data, members: Array.isArray(data.members) ? data.members : [] };

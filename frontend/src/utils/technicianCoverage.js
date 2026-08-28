@@ -111,6 +111,15 @@ export const getTechnicianCoverageLabels = (values = [], lang = 'ar') => {
   return items.length ? items : [lang === 'ar' ? 'غير محدد' : 'Unassigned'];
 };
 
+export const getTechnicianCoverageCityKeys = (values = []) => Array.from(new Set(
+  (Array.isArray(values) ? values : [values])
+    .map((item) => normalizeTechnicianCoverageKey(item))
+    .filter(Boolean)
+    .flatMap((key) => getTechnicianCoverageType(key) === 'region'
+      ? coverageRegionMembers[key] || []
+      : [key])
+));
+
 export const getTechnicianCoverageType = (value) => getTechnicianCoverageOption(value)?.type || 'custom';
 
 export const getOrderRegionLabel = (order = {}, lang = 'ar') => {

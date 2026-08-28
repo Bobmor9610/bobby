@@ -415,8 +415,9 @@ export default function CustomerComplaints() {
         customerFilePhone
       )}`
     : "";
-  const isCustomerServiceRoute = location.pathname.startsWith("/customer-service");
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
+  const isCustomerServiceRoute = location.pathname.startsWith("/customer-service")
+    || location.pathname === `${workspaceBasePath}/customer-service`;
   const newComplaintPath = `${workspaceBasePath}/complaints/new`;
   const operationsReturnsPath =
     ["admin", "operations_manager"].includes(user?.role)
@@ -672,7 +673,7 @@ export default function CustomerComplaints() {
       detail: customerFilePhone ? t.searchStateReady : t.searchStateEmpty,
       value: customerOrders.length,
       icon: FiUser,
-      to: "/customer-service",
+      to: user?.role === "admin" ? "/admin/customer-service" : "/customer-service",
     },
     {
       id: "complaints",
@@ -698,7 +699,7 @@ export default function CustomerComplaints() {
       value: customerOrders.length,
       icon: FiPlusCircle,
       disabled: !canCreateCustomerServiceOrders,
-      to: "/customer-service/new-order",
+      to: `${workspaceBasePath}/new-order`,
     },
     {
       id: "returns",
@@ -706,7 +707,7 @@ export default function CustomerComplaints() {
       detail: t.openReturns,
       value: openCustomerReturns.length,
       icon: FiRotateCcw,
-      to: "/customer-service/returns",
+      to: user?.role === "admin" ? operationsReturnsPath : `${workspaceBasePath}/returns`,
     },
     {
       id: "followup",
@@ -714,7 +715,7 @@ export default function CustomerComplaints() {
       detail: t.activeCase,
       value: complaints.length,
       icon: FiClipboard,
-      to: "/customer-service/follow-up",
+      to: `${workspaceBasePath}/follow-up`,
     },
   ].filter((item) => !item.disabled);
 

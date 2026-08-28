@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { FiCheckCircle, FiRefreshCw, FiSave, FiSearch, FiShield, FiSlash, FiSmartphone } from 'react-icons/fi';
-import { useAuth } from '../context/AuthContext';
+import { FiCheckCircle, FiRefreshCw, FiSave, FiSearch, FiSlash, FiSmartphone } from 'react-icons/fi';
 import { useLang } from '../context/LangContext';
 import { kumeeltechAppControlService } from '../services/api';
 
-const OWNER_EMAIL = 'komeil9610@gmail.com';
 const DEFAULT_MESSAGE = 'تم إيقاف التطبيق مؤقتاً من الإدارة.';
 
 const copy = {
@@ -37,7 +35,6 @@ const copy = {
     allowed: 'مسموح',
     blocked: 'محظور',
     noDevices: 'لا توجد أجهزة مسجلة بعد.',
-    forbidden: 'هذه الصفحة مخصصة لحساب الإدارة المحدد فقط.',
     saved: 'تم حفظ التحكم.',
     updated: 'تم تحديث الجهاز.',
     failed: 'تعذر تحميل أو حفظ التحكم.',
@@ -70,7 +67,6 @@ const copy = {
     allowed: 'Allowed',
     blocked: 'Blocked',
     noDevices: 'No devices have checked in yet.',
-    forbidden: 'This page is restricted to the configured owner account.',
     saved: 'Control saved.',
     updated: 'Device updated.',
     failed: 'Unable to load or save control.',
@@ -97,10 +93,8 @@ const formatDate = (value, lang) => {
 };
 
 export default function KumeeltechAppControl() {
-  const { user } = useAuth();
   const { lang } = useLang();
   const labels = copy[lang] || copy.ar;
-  const isOwner = String(user?.email || '').trim().toLowerCase() === OWNER_EMAIL;
   const [control, setControl] = useState(() => normalizeControl());
   const [devices, setDevices] = useState([]);
   const [query, setQuery] = useState('');
@@ -108,7 +102,6 @@ export default function KumeeltechAppControl() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isOwner) return;
     try {
       setLoading(true);
       const response = await kumeeltechAppControlService.get();
@@ -119,7 +112,7 @@ export default function KumeeltechAppControl() {
     } finally {
       setLoading(false);
     }
-  }, [isOwner, labels.failed]);
+  }, [labels.failed]);
 
   useEffect(() => {
     load();
@@ -162,18 +155,6 @@ export default function KumeeltechAppControl() {
       toast.error(labels.failed);
     }
   };
-
-  if (!isOwner) {
-    return (
-      <div className="admin-settings-page app-control-page">
-        <section className="admin-settings-hero">
-          <span className="program-control-kicker"><FiShield aria-hidden="true" /> {labels.eyebrow}</span>
-          <h1>{labels.title}</h1>
-          <p>{labels.forbidden}</p>
-        </section>
-      </div>
-    );
-  }
 
   return (
     <div className="admin-settings-page app-control-page">

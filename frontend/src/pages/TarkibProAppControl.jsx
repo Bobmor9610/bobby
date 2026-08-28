@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { FiActivity, FiCheckCircle, FiRefreshCw, FiSave, FiSearch, FiShield, FiSlash, FiSmartphone, FiUsers } from 'react-icons/fi';
-import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { tarkibProAppControlService } from '../services/api';
 
-const OWNER_EMAIL = 'komeil9610@gmail.com';
 const DEFAULT_MESSAGE = 'تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.';
 
 const copy = {
@@ -18,7 +16,7 @@ const copy = {
     users: 'المستخدمون المعروفون', search: 'بحث بالمستخدم أو الجهاز أو الإصدار', device: 'الجهاز', user: 'المستخدم',
     version: 'الإصدار', lastSeen: 'آخر ظهور', allowed: 'مسموح', blocked: 'محظور', allow: 'سماح', block: 'حظر',
     noDevices: 'لم يتصل أي جهاز بالتطبيق بعد.', noLogs: 'لا توجد أحداث مسجلة بعد.', saved: 'تم حفظ تحكم تركيب برو.',
-    updated: 'تم تحديث تصريح الجهاز.', failed: 'تعذر تحميل أو حفظ بيانات تطبيق تركيب برو.', forbidden: 'هذه الصفحة خاصة بحساب المالك.',
+    updated: 'تم تحديث تصريح الجهاز.', failed: 'تعذر تحميل أو حفظ بيانات تطبيق تركيب برو.',
   },
   en: {
     eyebrow: 'Independent Android app', title: 'Tarkib Pro App Management',
@@ -29,7 +27,7 @@ const copy = {
     users: 'Known users', search: 'Search user, device, or version', device: 'Device', user: 'User', version: 'Version',
     lastSeen: 'Last seen', allowed: 'Allowed', blocked: 'Blocked', allow: 'Allow', block: 'Block',
     noDevices: 'No device has connected to this app yet.', noLogs: 'No events have been recorded yet.', saved: 'Tarkib Pro control saved.',
-    updated: 'Device permission updated.', failed: 'Unable to load or save Tarkib Pro data.', forbidden: 'This page is restricted to the owner account.',
+    updated: 'Device permission updated.', failed: 'Unable to load or save Tarkib Pro data.',
   },
 };
 
@@ -49,10 +47,8 @@ const formatDate = (value, lang) => {
 };
 
 export default function TarkibProAppControl() {
-  const { user } = useAuth();
   const { lang } = useLang();
   const labels = copy[lang] || copy.ar;
-  const isOwner = String(user?.email || '').trim().toLowerCase() === OWNER_EMAIL;
   const [control, setControl] = useState(normalizeControl);
   const [devices, setDevices] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -61,7 +57,6 @@ export default function TarkibProAppControl() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    if (!isOwner) return;
     try {
       setLoading(true);
       const response = await tarkibProAppControlService.get();
@@ -73,7 +68,7 @@ export default function TarkibProAppControl() {
     } finally {
       setLoading(false);
     }
-  }, [isOwner, labels.failed]);
+  }, [labels.failed]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -109,8 +104,6 @@ export default function TarkibProAppControl() {
       toast.error(labels.failed);
     }
   };
-
-  if (!isOwner) return <div className="admin-settings-page"><section className="admin-settings-hero"><h1>{labels.title}</h1><p>{labels.forbidden}</p></section></div>;
 
   return (
     <div className="admin-settings-page app-control-page">
