@@ -40,4 +40,13 @@ describe('technician workspace integration guardrails', () => {
     expect(source).toContain('submitClosureOtp');
     expect(source).toContain('coreRepository.orders.update(targetOrder.id');
   });
+
+  test('uploads the selected proof as a file and never serializes it into a data URL', () => {
+    expect(source).toContain('uploadProof(selectedOrder.id, optimizedFile)');
+    expect(source).toContain('URL.createObjectURL(file)');
+    expect(source).toContain("canvas.toBlob");
+    expect(source).not.toContain('fileToDataUrl');
+    expect(source).not.toContain('optimizedDataUrl');
+    expect(source).not.toContain('canvas.toDataURL');
+  });
 });

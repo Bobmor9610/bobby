@@ -170,7 +170,7 @@ export function buildDailyOperationsReport({ operationalDate, orders = [], mode 
     }
     start = index + 1;
   }
-  const items = allIssues.slice(start, start + pageSize).map(({ score, sortId, ...item }) => item);
+  const items = allIssues.slice(start, start + pageSize).map(({ score: _score, sortId: _sortId, ...item }) => item);
   const last = allIssues[start + pageSize - 1];
   const hasMore = start + pageSize < allIssues.length;
   const sortRows = (rows) => rows.sort((left, right) => (right.open - left.open) || (right.total - left.total) || left.label.localeCompare(right.label));
@@ -184,7 +184,7 @@ export function buildDailyOperationsReport({ operationalDate, orders = [], mode 
     cityRows: sortRows([...cityRows.values()]),
     statusRows: sortRows([...statusRows.values()]),
     issues: { total: allIssues.length, items, hasMore, nextCursor: hasMore && last ? encodeCursor(last) : "" },
-    ...(includeOrders ? { orders: compactOrders, allIssues: allIssues.map(({ score, sortId, ...item }) => item) } : {}),
+    ...(includeOrders ? { orders: compactOrders, allIssues: allIssues.map(({ score: _score, sortId: _sortId, ...item }) => item) } : {}),
   };
 }
 

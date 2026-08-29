@@ -86,4 +86,19 @@ describe('focused operations API client', () => {
 
     expect(calls).toEqual([['/operations/orders/42/complete-internal']]);
   });
+
+  test('sends proof photos as multipart without the shared JSON content type', async () => {
+    const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteOperationsApi(client);
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'proof.jpg', { type: 'image/jpeg' });
+
+    await api.uploadPhoto(12, file);
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/operations/orders/12/photos',
+      expect.any(FormData),
+      { headers: { 'Content-Type': undefined } }
+    );
+    expect(client.post.mock.calls[0][1].get('photo')).toBe(file);
+  });
 });

@@ -209,6 +209,11 @@ Staging has an isolated `rentit-files-staging` Supabase Storage bucket and an is
 
 Public object URLs are allowed only for content intentionally classified as public. Sensitive customer or technician evidence should use private objects and signed/proxied access.
 
+`service_order_photos.image_url` stores only an owned object-storage reference, never image bytes or a `data:` URL.
+The storage-reference check is initially `NOT VALID`: it blocks new inline rows while preserving legacy inline
+records for a separately approved, backup-backed object-storage backfill. Validate the constraint only after that
+backfill reports zero inline rows and every migrated object has passed a read-back check.
+
 ## Verification Commands
 
 Supabase CLI changes over time; confirm flags with `--help`. Typical Staging checks are:

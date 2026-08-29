@@ -55,7 +55,15 @@ export function createRemoteOperationsApi(apiClient) {
         `/operations/technicians/${String(technicianId)}/status`,
         typeof statusOrPayload === 'string' ? { status: statusOrPayload } : statusOrPayload
       ),
-    uploadPhoto: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/photos`, data),
+    uploadPhoto: (orderId, file) => {
+      const body = new FormData();
+      body.append('photo', file);
+      return apiClient.post(
+        `/operations/orders/${compactOrderId(orderId)}/photos`,
+        body,
+        { headers: { 'Content-Type': undefined } }
+      );
+    },
     requestClosure: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-request`, data),
     submitClosureOtp: (orderId, otpCode) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-otp`, { otpCode }),
     completeInternal: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/complete-internal`),

@@ -187,7 +187,7 @@ const regionalCopy = {
     completeDirect: 'Close internal task',
     proofUploaded: 'Proof photo uploaded.',
     proofEmpty: 'No proof photos uploaded yet.',
-    photoHint: 'Use the phone camera or a saved image. The photo will be optimized before upload.',
+    photoHint: 'Use the phone camera or a saved image. The file is uploaded securely to evidence storage.',
     closureLocked: 'This task is waiting for review or already closed.',
     zamilRequested: 'OTP requested',
     zamilSubmitted: 'OTP submitted',
@@ -331,7 +331,7 @@ const regionalCopy = {
     completeDirect: 'إغلاق الطلب الداخلي',
     proofUploaded: 'تم رفع صورة الإثبات.',
     proofEmpty: 'لا توجد صور إثبات مرفوعة حتى الآن.',
-    photoHint: 'استخدم كاميرا الجوال أو صورة محفوظة، وسيتم تحسينها قبل الرفع.',
+    photoHint: 'استخدم كاميرا الجوال أو صورة محفوظة، وسيُرفع الملف بأمان إلى مخزن الإثباتات.',
     closureLocked: 'هذه المهمة بانتظار المراجعة أو أُغلقت بالفعل.',
     zamilRequested: 'تم طلب OTP',
     zamilSubmitted: 'تم إرسال OTP',
@@ -590,31 +590,34 @@ const buildCoverageAvailabilityDraft = (technician) => {
   }, {});
 };
 
-const fileToDataUrl = (file) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Unable to read image file'));
-    reader.readAsDataURL(file);
-  });
-
 const optimizeImageFile = async (file, maxDimension = 1600, quality = 0.78) => {
-  if (!file || !String(file.type || '').startsWith('image/')) {
-    return fileToDataUrl(file);
+  if (
+    !file ||
+    !String(file.type || '').startsWith('image/') ||
+    typeof document === 'undefined' ||
+    typeof Image === 'undefined' ||
+    typeof URL?.createObjectURL !== 'function'
+  ) {
+    return file;
   }
 
-  const sourceDataUrl = await fileToDataUrl(file);
-  const image = await new Promise((resolve, reject) => {
-    const nextImage = new Image();
-    nextImage.onload = () => resolve(nextImage);
-    nextImage.onerror = () => reject(new Error('Unable to process image'));
-    nextImage.src = sourceDataUrl;
-  });
+  const sourceUrl = URL.createObjectURL(file);
+  let image;
+  try {
+    image = await new Promise((resolve, reject) => {
+      const nextImage = new Image();
+      nextImage.onload = () => resolve(nextImage);
+      nextImage.onerror = () => reject(new Error('Unable to process image'));
+      nextImage.src = sourceUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
 
-  const width = Number(image.width) || 0;
-  const height = Number(image.height) || 0;
-  if (!width || !height || typeof document === 'undefined') {
-    return sourceDataUrl;
+  const width = Number(image?.width) || 0;
+  const height = Number(image?.height) || 0;
+  if (!width || !height) {
+    return file;
   }
 
   const ratio = Math.min(1, maxDimension / Math.max(width, height));
@@ -622,12 +625,25 @@ const optimizeImageFile = async (file, maxDimension = 1600, quality = 0.78) => {
   canvas.width = Math.max(1, Math.round(width * ratio));
   canvas.height = Math.max(1, Math.round(height * ratio));
   const context = canvas.getContext('2d');
-  if (!context) {
-    return sourceDataUrl;
+  if (!context || typeof canvas.toBlob !== 'function') {
+    return file;
   }
 
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', quality);
+  const optimizedBlob = await new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', quality);
+  });
+  if (!optimizedBlob?.size) {
+    return file;
+  }
+
+  const baseName = String(file.name || `proof-${Date.now()}`)
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-');
+  return new File([optimizedBlob], `${baseName || 'proof'}.jpg`, {
+    type: 'image/jpeg',
+    lastModified: Number(file.lastModified) || Date.now(),
+  });
 };
 
 const getClosureStateLabel = (status, t) => {
@@ -1320,11 +1336,8 @@ export default function TechnicianWorkspace() {
 
     try {
       setUploadingProof(true);
-      const optimizedDataUrl = await optimizeImageFile(file);
-      const data = await coreRepository.technicians.uploadProof(selectedOrder.id, {
-        name: file.name || `proof-${Date.now()}.jpg`,
-        url: optimizedDataUrl,
-      });
+      const optimizedFile = await optimizeImageFile(file);
+      const data = await coreRepository.technicians.uploadProof(selectedOrder.id, optimizedFile);
       const nextOrder = data?.order || selectedOrder;
       replaceOrder(nextOrder);
       setSelectedOrderId(String(nextOrder.id));

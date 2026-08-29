@@ -195,7 +195,11 @@ writes an audit event containing the acting account, resulting team role, and re
 current team owner for existing members remains authoritative through `manager_technician_id`; historical creator
 identity is available only where a creation audit event exists.
 
-Photo and closure flows validate order ownership before provider or storage actions.
+Photo and closure flows validate order ownership before provider or storage actions. Browser proof uploads use
+`multipart/form-data` with one `photo` file, accept image media up to 8 MiB, and persist photo metadata only after
+the Worker has received a canonical object-storage reference. JSON URLs, inline `data:` images, and storage-failure
+fallback writes are rejected. Authorized photo reads remain proxied through
+`GET /api/operations/order-photos/:id/view`; browser clients never receive backend storage credentials.
 The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
 `page`, `pageSize`, `search`, `source`, comma-separated `status`, `technicianIds`, `cities`, and `acTypes`, single
 `technicianId`, `assignmentState`, `city`, `district`, `warehouseReceipt`, `dateFrom`, `dateTo`, `workQueue`,
