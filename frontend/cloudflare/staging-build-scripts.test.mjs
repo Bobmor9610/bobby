@@ -11,14 +11,18 @@ const packageJson = JSON.parse(
 const { scripts = {} } = packageJson;
 
 describe("frontend staging build scripts", () => {
-  it("defines a dedicated Staging build that injects only the public Staging Supabase URL", () => {
+  it("defines a dedicated Staging build that reuses the canonical build lifecycle with only the public Staging Supabase URL", () => {
     assert.equal(
       scripts["build:staging"],
-      "cross-env GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co react-scripts build"
+      "cross-env REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co npm run build"
     );
     assert.equal(
       scripts["staging:build:verify"],
       "npm run build:staging && node scripts/validate-staging-build.mjs"
+    );
+    assert.ok(
+      !String(scripts["build:staging"]).includes("react-scripts build"),
+      "build:staging must route through npm run build so prebuild/postbuild run"
     );
   });
 
