@@ -131,6 +131,7 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 - `GET /api/customer/projects` and `GET /api/customer/projects/:id` require the `customer` workspace role and return only active explicit links. The project response contains persisted aggregate stages, reduced school identity, public event notes, and customer-visible evidence metadata; internal notes, contacts, team members, request metadata, object keys, and internal evidence are excluded. `GET /api/customer/projects/:id/evidence?evidenceId=` streams only evidence marked `client` when that link permits evidence.
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
+- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows.
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
 - Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`

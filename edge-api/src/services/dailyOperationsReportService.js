@@ -1,6 +1,7 @@
 const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
 const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
 const MAX_PAGE_SIZE = 100;
+const DAILY_REPORT_QUERY_KEYS = new Set(["date", "mode", "limit", "cursor", "includeOrders"]);
 
 const text = (value) => String(value ?? "").trim();
 const normalized = (value) => text(value).toLowerCase();
@@ -202,4 +203,92 @@ export function dailyReportToSnapshotStorage({ report, title, user = {} } = {}) 
     createdByRole: user.role || "",
     createdByEmail: user.email || "",
   };
+}
+
+function isValidOperationalDate(value) {
+  const date = text(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function readBoolean(value, fallback = false) {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
+}
+
+export function createDailyOperationsReportEndpointService({
+  json,
+  requireRoles,
+  readActiveUser,
+  readOrdersForDate,
+} = {}) {
+  async function getDailyOperationsReport(request, url, env) {
+    const user = await requireRoles(request, env, ["admin", "operations_manager"]);
+    if (!user) {
+      const activeUser = typeof readActiveUser === "function" ? await readActiveUser(request, env) : null;
+      const status = activeUser ? 403 : 401;
+      return json(
+        { message: status === 401 ? "Authentication required" : "Operations access required" },
+        status,
+        request,
+        env
+      );
+    }
+
+    for (const key of url.searchParams.keys()) {
+      if (!DAILY_REPORT_QUERY_KEYS.has(key)) {
+        return json({ message: "Invalid daily report query" }, 400, request, env);
+      }
+    }
+
+    const operationalDate = text(url.searchParams.get("date"));
+    const mode = text(url.searchParams.get("mode") || "end_of_day");
+    const rawLimit = text(url.searchParams.get("limit") || "40");
+    const limit = Number(rawLimit);
+    const cursor = text(url.searchParams.get("cursor"));
+    const includeOrders = readBoolean(url.searchParams.get("includeOrders"), false);
+    if (!isValidOperationalDate(operationalDate)) {
+      return json({ message: "Valid report date is required" }, 400, request, env);
+    }
+    if (!["monitoring", "end_of_day"].includes(mode)) {
+      return json({ message: "Invalid daily report mode" }, 400, request, env);
+    }
+    if (!/^\d{1,3}$/.test(rawLimit) || !Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+      return json({ message: "Invalid daily report limit" }, 400, request, env);
+    }
+    if (cursor.length > 512 || includeOrders === null) {
+      return json({ message: "Invalid daily report query" }, 400, request, env);
+    }
+
+    try {
+      const orders = await readOrdersForDate(env, operationalDate);
+      const report = buildDailyOperationsReport({
+        operationalDate,
+        orders,
+        mode,
+        limit,
+        cursor,
+        includeOrders,
+      });
+      return json(report, 200, request, env);
+    } catch (error) {
+      if ([400, 409, 503].includes(Number(error?.status))) {
+        return json(
+          {
+            message: String(error?.message || "Daily report request failed").slice(0, 160),
+            ...(error?.code ? { code: String(error.code).slice(0, 80) } : {}),
+          },
+          Number(error.status),
+          request,
+          env
+        );
+      }
+      throw error;
+    }
+  }
+
+  return { getDailyOperationsReport };
 }

@@ -25,6 +25,11 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import {
+  buildDailyOperationsReport,
+  createDailyOperationsReportEndpointService,
+  dailyReportToSnapshotStorage,
+} from "./dailyOperationsReportService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
@@ -354,6 +359,7 @@ function createRouteHandlerDependencies() {
     getCustomerProject,
     getCustomerProjectEvidence,
     getOperationsDashboard,
+    getDailyOperationsReport,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     listServiceOrders,
@@ -5644,6 +5650,13 @@ const { getTechnicianWorkspaceSummary } = createTechnicianWorkspaceSummaryServic
   getDatabase,
 });
 
+const { getDailyOperationsReport } = createDailyOperationsReportEndpointService({
+  json,
+  requireRoles,
+  readActiveUser,
+  readOrdersForDate: readServiceOrdersForReportDate,
+});
+
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
   json, requireRoles, readActiveUser, readJson, getDatabase,
 });
@@ -5733,9 +5746,15 @@ async function createEndOfDaySnapshot(request, env) {
   }
 
   const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  const snapshot = buildEndOfDaySnapshotForStorage({
+  const report = buildDailyOperationsReport({
     operationalDate,
     orders,
+    mode: "end_of_day",
+    limit: 100,
+    includeOrders: true,
+  });
+  const snapshot = dailyReportToSnapshotStorage({
+    report,
     title: String(body.title || "").trim() || `End of day report - ${operationalDate}`,
     user,
   });
@@ -5757,6 +5776,7 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
     const areaClusters = await readInternalAreaClusters(env);
     const orders = [];
     const pageSize = 500;
+    let hasMore = false;
     for (let offset = 0; offset < 5000; offset += pageSize) {
       const page = await database.operations.listServiceOrderRowsForApi({
         filters: {
@@ -5775,9 +5795,16 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
       });
       const rows = Array.isArray(page?.results) ? page.results : [];
       orders.push(...rows.map((row) => mapServiceOrderRow(row, areaClusters, [])));
-      if (!page?.hasMore || rows.length < pageSize) {
+      hasMore = Boolean(page?.hasMore && rows.length >= pageSize);
+      if (!hasMore) {
         break;
       }
+    }
+    if (hasMore) {
+      const error = new Error("Daily report exceeds the supported 5000-order limit");
+      error.status = 503;
+      error.code = "DAILY_REPORT_ORDER_LIMIT_EXCEEDED";
+      throw error;
     }
     return orders;
   }
@@ -5788,145 +5815,6 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
 function normalizeReportDate(value) {
   const text = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
-}
-
-function isTerminalSnapshotStatus(status) {
-  return ["completed", "canceled", "cancelled", "returned", "refunded"].includes(String(status || "").trim().toLowerCase());
-}
-
-function isOpenReturnSnapshotOrder(order = {}) {
-  const status = String(order.status || "").trim().toLowerCase();
-  const externalStatus = String(order.externalStatus || order.zamilStatus || "").trim().toLowerCase();
-  const returnPhase = String(order.returnPhase || "").trim().toLowerCase();
-  if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(status)) return false;
-  if (status === "return_request" || returnPhase === "open") return true;
-  return externalStatus.includes("return") && !externalStatus.includes("completed");
-}
-
-function isOverdueReturnSnapshotOrder(order = {}, operationalDate = "") {
-  if (!isOpenReturnSnapshotOrder(order)) return false;
-  const deadline = normalizeReportDate(order.returnDeadline);
-  return Boolean(deadline && operationalDate && deadline < operationalDate);
-}
-
-function compactEndOfDayOrder(order = {}, operationalDate = "") {
-  const returnOpen = isOpenReturnSnapshotOrder(order);
-  const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-  return {
-    id: order.id,
-    numericId: order.numericId || null,
-    requestNumber: order.requestNumber || "",
-    soId: order.soId || "",
-    woId: order.woId || "",
-    customerName: order.customerName || "",
-    phone: order.phone || "",
-    city: order.city || "",
-    district: order.district || "",
-    status: order.status || "",
-    externalStatus: order.externalStatus || order.zamilStatus || "",
-    technicianId: order.technicianId || "",
-    technicianName: order.technicianName || "",
-    devices: Number(order.acCount || 0) || 0,
-    taskDate: order.taskDate || "",
-    returnOpen,
-    returnOverdue,
-    returnDeadline: order.returnDeadline || "",
-    completedAt: order.completedAt || "",
-    updatedAt: order.updatedAt || "",
-  };
-}
-
-function incrementSnapshotRow(map, key, order, operationalDate, fallbackLabel) {
-  const normalizedKey = String(key || fallbackLabel || "Unassigned").trim() || fallbackLabel || "Unassigned";
-  if (!map.has(normalizedKey)) {
-    map.set(normalizedKey, {
-      key: normalizedKey,
-      label: normalizedKey,
-      total: 0,
-      completed: 0,
-      open: 0,
-      canceled: 0,
-      returns: 0,
-      devices: 0,
-    });
-  }
-  const row = map.get(normalizedKey);
-  const status = String(order.status || "").trim().toLowerCase();
-  row.total += 1;
-  row.completed += status === "completed" ? 1 : 0;
-  row.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-  row.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-  row.returns += isOpenReturnSnapshotOrder(order) ? 1 : 0;
-  row.devices += Number(order.acCount || 0) || 0;
-  return row;
-}
-
-function buildEndOfDaySnapshotForStorage({ operationalDate, orders = [], title, user = {} } = {}) {
-  const technicianRows = new Map();
-  const cityRows = new Map();
-  const statusRows = new Map();
-  const compactOrders = orders.map((order) => compactEndOfDayOrder(order, operationalDate));
-  const attentionOrders = [];
-  const summary = {
-    total: orders.length,
-    completed: 0,
-    canceled: 0,
-    open: 0,
-    unassigned: 0,
-    returnOpen: 0,
-    returnOverdue: 0,
-    devices: 0,
-    completionRate: 0,
-  };
-
-  orders.forEach((order) => {
-    const status = String(order.status || "").trim().toLowerCase();
-    const returnOpen = isOpenReturnSnapshotOrder(order);
-    const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-    const isUnassigned = !String(order.technicianId || "").trim();
-    const devices = Number(order.acCount || 0) || 0;
-
-    summary.completed += status === "completed" ? 1 : 0;
-    summary.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-    summary.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-    summary.unassigned += isUnassigned ? 1 : 0;
-    summary.returnOpen += returnOpen ? 1 : 0;
-    summary.returnOverdue += returnOverdue ? 1 : 0;
-    summary.devices += devices;
-
-    incrementSnapshotRow(technicianRows, isUnassigned ? "" : order.technicianName, order, operationalDate, "Unassigned");
-    incrementSnapshotRow(cityRows, order.city, order, operationalDate, "Unspecified city");
-    incrementSnapshotRow(statusRows, order.status || order.externalStatus, order, operationalDate, "Unknown status");
-
-    if (!isTerminalSnapshotStatus(status) || isUnassigned || returnOpen || returnOverdue) {
-      attentionOrders.push({
-        ...compactEndOfDayOrder(order, operationalDate),
-        reasons: [
-          !isTerminalSnapshotStatus(status) ? "open" : "",
-          isUnassigned ? "unassigned" : "",
-          returnOpen ? "open_return" : "",
-          returnOverdue ? "overdue_return" : "",
-        ].filter(Boolean),
-      });
-    }
-  });
-
-  summary.completionRate = summary.total ? Math.round((summary.completed / summary.total) * 100) : 0;
-  const sortRows = (rows) => rows.sort((left, right) => (right.open - left.open) || (right.total - left.total) || left.label.localeCompare(right.label));
-
-  return {
-    operationalDate,
-    title,
-    summaryJson: JSON.stringify(summary),
-    technicianRowsJson: JSON.stringify(sortRows(Array.from(technicianRows.values()))),
-    cityRowsJson: JSON.stringify(sortRows(Array.from(cityRows.values()))),
-    statusRowsJson: JSON.stringify(sortRows(Array.from(statusRows.values()))),
-    attentionOrdersJson: JSON.stringify(attentionOrders.slice(0, 100)),
-    ordersJson: JSON.stringify(compactOrders),
-    createdByUserId: user.id || user.sub || null,
-    createdByRole: user.role || "",
-    createdByEmail: user.email || "",
-  };
 }
 
 function parseSnapshotJson(value, fallback) {

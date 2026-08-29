@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildDailyOperationsReport, dailyReportToSnapshotStorage } from "../src/services/dailyOperationsReportService.js";
+import {
+  buildDailyOperationsReport,
+  createDailyOperationsReportEndpointService,
+  dailyReportToSnapshotStorage,
+} from "../src/services/dailyOperationsReportService.js";
 
 const openOrder = (id, extra = {}) => ({ id: `ORD-${id}`, numericId: id, status: "pending", technicianId: "T-1", technicianName: "Ali", taskDate: "2026-08-10", acCount: 1, ...extra });
 
@@ -39,5 +43,68 @@ describe("daily operations report", () => {
     assert.throws(() => buildDailyOperationsReport({ ...args, cursor: "not-a-cursor" }), (error) => error?.status === 400);
     const stale = btoa(encodeURIComponent(JSON.stringify([1, "missing-order"])));
     assert.throws(() => buildDailyOperationsReport({ ...args, cursor: stale }), (error) => error?.status === 409 && error?.code === "DAILY_REPORT_CURSOR_STALE");
+  });
+});
+
+describe("daily operations report endpoint", () => {
+  const json = (data, status) => ({ data, status });
+  const createEndpoint = (overrides = {}) => createDailyOperationsReportEndpointService({
+    json,
+    requireRoles: overrides.requireRoles || (async () => ({ id: 1, role: "operations_manager" })),
+    readActiveUser: overrides.readActiveUser || (async () => null),
+    readOrdersForDate: overrides.readOrdersForDate || (async () => [openOrder(1)]),
+  }).getDailyOperationsReport;
+
+  it("returns a complete report through the authenticated API contract", async () => {
+    let requestedDate = "";
+    const endpoint = createEndpoint({ readOrdersForDate: async (_env, date) => {
+      requestedDate = date;
+      return [openOrder(1), openOrder(2, { status: "completed" })];
+    } });
+    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10&mode=end_of_day&limit=40&includeOrders=true");
+    const response = await endpoint(request, new URL(request.url), {});
+    assert.equal(response.status, 200);
+    assert.equal(requestedDate, "2026-08-10");
+    assert.equal(response.data.summary.total, 2);
+    assert.equal(response.data.orders.length, 2);
+  });
+
+  it("distinguishes a missing session from an unauthorized workspace role", async () => {
+    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10");
+    const missing = createEndpoint({ requireRoles: async () => null, readActiveUser: async () => null });
+    const forbidden = createEndpoint({ requireRoles: async () => null, readActiveUser: async () => ({ role: "technician" }) });
+    assert.deepEqual(await missing(request, new URL(request.url), {}), { status: 401, data: { message: "Authentication required" } });
+    assert.deepEqual(await forbidden(request, new URL(request.url), {}), { status: 403, data: { message: "Operations access required" } });
+  });
+
+  it("rejects invalid dates, modes, limits, booleans, and unknown query keys", async () => {
+    const endpoint = createEndpoint();
+    for (const query of [
+      "date=2026-02-30",
+      "date=2026-08-10&mode=weekly",
+      "date=2026-08-10&limit=101",
+      "date=2026-08-10&includeOrders=yes",
+      "date=2026-08-10&debug=true",
+    ]) {
+      const request = new Request(`https://api.example.test/api/operations/daily-report?${query}`);
+      assert.equal((await endpoint(request, new URL(request.url), {})).status, 400);
+    }
+  });
+
+  it("preserves stale-cursor conflicts and report-capacity failures", async () => {
+    const request = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10&cursor=ZmFrZQ");
+    const stale = createEndpoint();
+    assert.equal((await stale(request, new URL(request.url), {})).status, 400);
+
+    const capacity = createEndpoint({ readOrdersForDate: async () => {
+      const error = new Error("Daily report exceeds the supported 5000-order limit");
+      error.status = 503;
+      error.code = "DAILY_REPORT_ORDER_LIMIT_EXCEEDED";
+      throw error;
+    } });
+    const cleanRequest = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-10");
+    const response = await capacity(cleanRequest, new URL(cleanRequest.url), {});
+    assert.equal(response.status, 503);
+    assert.equal(response.data.code, "DAILY_REPORT_ORDER_LIMIT_EXCEEDED");
   });
 });
