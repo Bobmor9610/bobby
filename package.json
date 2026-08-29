@@ -17,6 +17,8 @@
     "ops:staging-dry-run": "npm --prefix edge-api run staging:dry-run",
     "ops:assignment-gate": "node scripts/assignment-readiness-gate.mjs",
     "test:assignment-contract": "npm run ops:assignment-gate",
+    "test:system-owner-authority": "node --test tests/system-owner-authority-script.test.js",
+    "ops:system-owner-authority": "node scripts/system-owner-authority.mjs",
     "ops:performance:check": "node scripts/operations-performance-budget.mjs",
     "ops:preflight": "node scripts/production-preflight.mjs",
     "ops:smoke": "node scripts/production-smoke.mjs",
