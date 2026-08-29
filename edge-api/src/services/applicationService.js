@@ -94,6 +94,7 @@ import {
 import { createAuthRequestHelpers } from "../middleware/authRequest.js";
 import { createAuthSessionService } from "./authSessionService.js";
 import { createSystemAuthorityService } from "./systemAuthorityService.js";
+import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -674,6 +675,7 @@ const {
 });
 
 const systemAuthority = createSystemAuthorityService({ getDatabase });
+const managedAccountAuthority = createManagedAccountAuthorityService({ systemAuthority });
 
 const { getAuthSession } = createAuthSessionService({
   readActiveUser,
@@ -4545,6 +4547,20 @@ function managedAuthFailureResponse(result, request, env) {
   }, 503, request, env);
 }
 
+function managedAccountAuthorityDeniedResponse(decision, request, env) {
+  return json({
+    message: decision.message,
+    code: decision.code,
+  }, decision.code === "last_owner_protected" ? 409 : 403, request, env);
+}
+
+function managedAccountAuthorityUnavailableResponse(request, env) {
+  return json({
+    message: "System authority verification is temporarily unavailable",
+    code: "system_authority_unavailable",
+  }, 503, request, env);
+}
+
 async function cleanupManagedAccountCreation(env, { userId = 0, authUserId = "" } = {}) {
   if (Number(userId)) {
     await getDatabase(env).identity.deleteManagedUser(userId).catch(() => null);
@@ -4578,6 +4594,16 @@ async function createAdminUser(request, env) {
 
   if (!["active", "inactive"].includes(status)) {
     return json({ message: "Invalid status" }, 400, request, env);
+  }
+
+  let authorityDecision;
+  try {
+    authorityDecision = await managedAccountAuthority.authorizeCreate(env, admin, workspaceRoles);
+  } catch {
+    return managedAccountAuthorityUnavailableResponse(request, env);
+  }
+  if (!authorityDecision.allowed) {
+    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
   }
 
   const existing = await readApplicationUserByEmail(env, email);
@@ -4760,6 +4786,25 @@ async function updateAdminUser(request, id, env) {
     return json({ message: "User not found" }, 404, request, env);
   }
 
+  const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
+  let authorityDecision;
+  try {
+    authorityDecision = await managedAccountAuthority.authorizeMutation(env, admin, {
+      targetId: Number(id),
+      operation: "update",
+      currentRole: existing.role,
+      currentRoles: previousWorkspaceRoles,
+      nextRole: role,
+      nextRoles: workspaceRoles,
+      nextStatus: status,
+    });
+  } catch {
+    return managedAccountAuthorityUnavailableResponse(request, env);
+  }
+  if (!authorityDecision.allowed) {
+    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
+  }
+
   let technicianProfile = null;
   let previousTechnician = null;
   if (workspaceRoles.includes("technician")) {
@@ -4779,7 +4824,6 @@ async function updateAdminUser(request, id, env) {
     previousTechnician = technicianValidation.existing || null;
   }
 
-  const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
   const authUserId = String(existing.auth_user_id || "").trim();
   const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
   const passwordHash = password
@@ -4921,19 +4965,32 @@ async function deleteAdminUser(request, id, env) {
   }
 
   const userId = Number(id);
-  if (Number(admin.sub || admin.id || 0) === userId) {
-    return json({ message: "You cannot delete the account used for this session" }, 409, request, env);
+  const existing = await readManagedUserForAdminUpdate(env, userId);
+  if (!existing) {
+    return json({ message: "User not found" }, 404, request, env);
   }
+
+  const currentWorkspaceRoles = await readAdminUserWorkspaceRoles(env, userId, existing.role);
+  let authorityDecision;
+  try {
+    authorityDecision = await managedAccountAuthority.authorizeMutation(env, admin, {
+      targetId: userId,
+      operation: "delete",
+      currentRole: existing.role,
+      currentRoles: currentWorkspaceRoles,
+    });
+  } catch {
+    return managedAccountAuthorityUnavailableResponse(request, env);
+  }
+  if (!authorityDecision.allowed) {
+    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
+  }
+
   if (!isManagedAuthLifecycleEnabled(env)) {
     return json({
       message: "Managed account deletion is not enabled in this environment",
       code: "auth_lifecycle_disabled",
     }, 503, request, env);
-  }
-
-  const existing = await readManagedUserForAdminUpdate(env, userId);
-  if (!existing) {
-    return json({ message: "User not found" }, 404, request, env);
   }
 
   const technician = await readTechnicianByUserId(env, userId);
