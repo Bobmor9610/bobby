@@ -38,6 +38,7 @@ describe("auth session service", () => {
         name: "Operations User",
         role: "operations_manager",
         workspaceRoles: ["operations_manager", "technician"],
+        systemAuthorities: [],
         status: "active",
         mustChangePassword: true,
         technicianId: null,
@@ -47,6 +48,70 @@ describe("auth session service", () => {
         technician: null,
       },
     });
+  });
+
+  it("returns the fixed system owner display hint for an active numeric user", async () => {
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({
+        sub: "52",
+        email: "owner@example.com",
+        name: "System Owner",
+        role: "admin",
+        workspaceRoles: ["admin"],
+      }),
+      readSystemAuthoritiesForUser: async (env, userId) => {
+        assert.equal(env.name, "test-env");
+        assert.equal(userId, "52");
+        return ["system_owner"];
+      },
+    });
+
+    const response = await service.getAuthSession(
+      new Request("https://api.example.test/api/auth/session"),
+      { name: "test-env" }
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).user.systemAuthorities, ["system_owner"]);
+  });
+
+  it("normalizes unsupported authority values before exposing the hint", async () => {
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({ sub: "53", role: "admin" }),
+      readSystemAuthoritiesForUser: async () => [
+        " system_owner ",
+        "system_owner",
+        "system_admin",
+        null,
+      ],
+    });
+
+    const response = await service.getAuthSession(
+      new Request("https://api.example.test/api/auth/session"),
+      {}
+    );
+
+    assert.deepEqual((await response.json()).user.systemAuthorities, ["system_owner"]);
+  });
+
+  it("does not ask for authority data for a non-numeric session identity", async () => {
+    let authorityReads = 0;
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({ sub: "supabase-uuid", role: "admin" }),
+      readSystemAuthoritiesForUser: async () => {
+        authorityReads += 1;
+        return ["system_owner"];
+      },
+    });
+
+    const response = await service.getAuthSession(
+      new Request("https://api.example.test/api/auth/session"),
+      {}
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).user.systemAuthorities, []);
+    assert.equal(authorityReads, 0);
   });
 
   it("restores the linked technician profile for technician sessions", async () => {
@@ -144,7 +209,14 @@ describe("auth session service", () => {
   });
 
   it("rejects an invalid session and expires the stale cookie", async () => {
-    const service = createAuthSessionService({ readActiveUser: async () => null });
+    let authorityReads = 0;
+    const service = createAuthSessionService({
+      readActiveUser: async () => null,
+      readSystemAuthoritiesForUser: async () => {
+        authorityReads += 1;
+        return ["system_owner"];
+      },
+    });
     const request = new Request("https://api.example.test/api/auth/session", {
       headers: { Cookie: `${AUTH_COOKIE_NAME}=expired-token` },
     });
@@ -156,5 +228,6 @@ describe("auth session service", () => {
     assert.match(response.headers.get("Set-Cookie") || "", /^tarkeeb_session=;/);
     assert.match(response.headers.get("Set-Cookie") || "", /Max-Age=0/);
     assert.equal(response.headers.get("X-Auth-Invalidated"), "true");
+    assert.equal(authorityReads, 0);
   });
 });

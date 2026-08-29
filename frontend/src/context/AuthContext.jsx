@@ -44,17 +44,23 @@ const resolveWorkspaceRole = (requestedRole, roles = [], fallbackRole = '') => {
   return workspaceRoles[0] || '';
 };
 
-const normalizeUser = (user) => {
+export const normalizeUser = (user) => {
   if (!user) {
     return null;
   }
 
   const workspaceRoles = normalizeWorkspaceRoles(user.workspaceRoles || user.roles, user.role);
+  const systemAuthorities = [...new Set(
+    (Array.isArray(user.systemAuthorities) ? user.systemAuthorities : [])
+      .map((value) => String(value || '').trim())
+      .filter((value) => value === 'system_owner')
+  )];
 
   return {
     ...user,
     role: resolveWorkspaceRole(user.role, workspaceRoles, user.role),
     workspaceRoles,
+    systemAuthorities,
   };
 };
 

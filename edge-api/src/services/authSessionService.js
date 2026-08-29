@@ -4,10 +4,12 @@ import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
 } from "./technicianAuthProfile.js";
+import { normalizeSystemAuthorities } from "./systemAuthorityService.js";
 
 export function createAuthSessionService({
   readActiveUser,
   readTechnicianForUser = async () => null,
+  readSystemAuthoritiesForUser = async () => [],
   mapTechnician = (technician) => technician,
 } = {}) {
   return {
@@ -38,7 +40,10 @@ export function createAuthSessionService({
             .filter(Boolean)
         )
       );
-      const userId = String(authUser.sub || authUser.id || "");
+      const userId = String(authUser.sub || authUser.id || "").trim();
+      const systemAuthorities = isNumericApplicationUserId(userId)
+        ? normalizeSystemAuthorities(await readSystemAuthoritiesForUser(env, userId))
+        : [];
       const technician = await readMappedTechnicianAuthProfile({
         env,
         userId,
@@ -56,6 +61,7 @@ export function createAuthSessionService({
             name: String(authUser.name || authUser.email || ""),
             role,
             workspaceRoles,
+            systemAuthorities,
             status: "active",
             mustChangePassword: Boolean(authUser.mustChangePassword),
             ...buildTechnicianAuthFields(technician),
@@ -67,4 +73,9 @@ export function createAuthSessionService({
       );
     },
   };
+}
+
+function isNumericApplicationUserId(value) {
+  const text = String(value || "").trim();
+  return /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text));
 }

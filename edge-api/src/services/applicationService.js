@@ -93,6 +93,7 @@ import {
 } from "./authService.js";
 import { createAuthRequestHelpers } from "../middleware/authRequest.js";
 import { createAuthSessionService } from "./authSessionService.js";
+import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -672,9 +673,12 @@ const {
   requireRoles,
 });
 
+const systemAuthority = createSystemAuthorityService({ getDatabase });
+
 const { getAuthSession } = createAuthSessionService({
   readActiveUser,
   readTechnicianForUser: readLegacyLoginTechnician,
+  readSystemAuthoritiesForUser: systemAuthority.listForUser,
   mapTechnician,
 });
 
@@ -980,6 +984,7 @@ async function loginWithLegacyAuth(
 
   const workspaceRoles = await readLegacyLoginWorkspaceRoles(env, user.id, user.role);
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const systemAuthorities = await systemAuthority.listForUser(env, user.id);
 
   const technician = await readMappedTechnicianAuthProfile({
     env,
@@ -1023,6 +1028,7 @@ async function loginWithLegacyAuth(
         email: user.email,
         role: activeRole,
         workspaceRoles,
+        systemAuthorities,
         status: user.status || "active",
         sessionVersion: Number(user.session_version || 1) || 1,
         mustChangePassword: Boolean(user.must_change_password),
@@ -1150,6 +1156,7 @@ async function loginWithSupabaseAuth(
   ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const systemAuthorities = await systemAuthority.listForUser(env, profile.id);
   const technician = await readMappedTechnicianAuthProfile({
     env,
     userId: profile.id,
@@ -1170,6 +1177,7 @@ async function loginWithSupabaseAuth(
         email: profile.email || email,
         role: activeRole,
         workspaceRoles,
+        systemAuthorities,
         status: "active",
         mustChangePassword: Boolean(profile.must_change_password),
         ...buildTechnicianAuthFields(technician),
