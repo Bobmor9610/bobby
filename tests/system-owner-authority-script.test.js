@@ -101,6 +101,7 @@ describe("system owner authority command guards", () => {
     assert.equal(normalizeOwnerEmail(" BOBMORGANN1@GMAIL.COM "), OWNER_EMAIL);
     assert.throws(() => validateReason("short"), /10/);
     assert.throws(() => validateReason(` ${"x".repeat(501)} `), /500/);
+    assert.throws(() => validateReason({ toString: () => "  padded operational reason  " }), /string/i);
     assert.equal(validateReason("  a valid operational reason  "), "a valid operational reason");
   });
 
@@ -489,6 +490,46 @@ describe("system owner REST validation", () => {
     assert.equal(mock.calls.some(({ init }) => (init.method || "GET") !== "GET"), false);
     assert.equal(summary.authorityState.active, true);
     assert.equal(summary.auditResult, null);
+  });
+
+  it("accepts stored grant and revocation reasons with surrounding whitespace when their trimmed length is valid", async () => {
+    const inspectSummary = await executeSystemOwnerAuthority({
+      command: "inspect",
+      environment: "staging",
+      expectedRef: STAGING_REF,
+      email: OWNER_EMAIL,
+      reason: null,
+    }, {
+      env: BASE_ENV,
+      readProjectRef: () => STAGING_REF,
+      fetchImpl: createRestMock({
+        grants: [
+          authorityGrant({
+            grant_reason: "  Initial Staging system owner grant  ",
+          }),
+        ],
+      }).fetchImpl,
+    });
+    assert.equal(inspectSummary.authorityState.active, true);
+
+    const revokeSummary = await executeSystemOwnerAuthority(grantArgs({
+      command: "revoke",
+      reason: "Staging immediate revocation verification",
+    }), {
+      env: BASE_ENV,
+      readProjectRef: () => STAGING_REF,
+      fetchImpl: createRestMock({
+        grants: [
+          authorityGrant({
+            revoked_at: "2026-08-29T11:00:00.000Z",
+            revoked_by_user_id: 52,
+            revocation_reason: "  Staging immediate revocation verification  ",
+          }),
+        ],
+        rpc: { outcome: "revoked", userId: 52, authority: "system_owner", active: false, grantId: 7 },
+      }).fetchImpl,
+    });
+    assert.equal(revokeSummary.authorityState.active, false);
   });
 });
 

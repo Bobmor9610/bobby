@@ -96,6 +96,7 @@ import { createAuthSessionService } from "./authSessionService.js";
 import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
+import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -673,6 +674,10 @@ const managedAccountAuthority = createManagedAccountAuthorityService({ systemAut
 const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
   managedAccountAuthority,
   json,
+});
+const managedTechnicianAuthorityGuard = createManagedTechnicianAuthorityGuard({
+  managedAccountAuthorityHandler,
+  readCurrentRoles: readAdminUserWorkspaceRoles,
 });
 
 const { getAuthSession } = createAuthSessionService({
@@ -9313,97 +9318,110 @@ async function updateTechnician(request, technicianId, env) {
     return json({ message: "Password must be at least 8 characters" }, 400, request, env);
   }
 
-  const duplicate = await readApplicationUserByEmail(env, email, existing.user_id);
-
-  if (duplicate) {
-    return json({ message: "This email is already registered" }, 409, request, env);
-  }
-
-  const duplicateCode = excelTechnicianCode
-    ? await findManagedTechnicianExcelCodeConflict(env, excelTechnicianCode, id)
-    : null;
-  if (duplicateCode) {
-    return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
-  }
-
-  const authUserId = String(existing.auth_user_id || "").trim();
-  const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
   const technicianWorkspaceRoles = await readAdminUserWorkspaceRoles(
     env,
     Number(existing.user_id),
     existing.role || "technician",
   );
-  if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
-    return json({
-      message: "A new password is required when changing email for an unlinked legacy account",
-      code: "password_required_for_auth_link",
-    }, 409, request, env);
-  }
 
-  const passwordHash = password
-    ? managedAuthLinked
-      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
-      : await hashPassword(password, email)
-    : "";
-  await getDatabase(env).identity.updateManagedTechnicianAccount({
-    userId: Number(existing.user_id),
-    technicianId: id,
-    name,
-    email,
-    passwordHash,
-    role: existing.role || "technician",
-    userStatus: existing.user_status || "active",
-    workspaceRoles: technicianWorkspaceRoles,
-    phone,
-    zone: region,
-    coverageKeys,
-    technicianStatus: status,
-    notes,
-    excelTechnicianCode,
-    managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
-    teamRole: existing.team_role || "manager",
+  return managedTechnicianAuthorityGuard.runUpdate({
+    request,
+    env,
+    actor: manager,
+    existingAccount: existing,
+    currentRoles: technicianWorkspaceRoles,
+    nextStatus: existing.user_status || "active",
+    onAuthorized: performAuthorizedUpdate,
   });
 
-  if (managedAuthLinked) {
-    const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
-      email: email !== existing.email ? email : "",
-      password,
+  async function performAuthorizedUpdate() {
+    const duplicate = await readApplicationUserByEmail(env, email, existing.user_id);
+
+    if (duplicate) {
+      return json({ message: "This email is already registered" }, 409, request, env);
+    }
+
+    const duplicateCode = excelTechnicianCode
+      ? await findManagedTechnicianExcelCodeConflict(env, excelTechnicianCode, id)
+      : null;
+    if (duplicateCode) {
+      return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
+    }
+
+    const authUserId = String(existing.auth_user_id || "").trim();
+    const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
+    if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
+      return json({
+        message: "A new password is required when changing email for an unlinked legacy account",
+        code: "password_required_for_auth_link",
+      }, 409, request, env);
+    }
+
+    const passwordHash = password
+      ? managedAuthLinked
+        ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+        : await hashPassword(password, email)
+      : "";
+    await getDatabase(env).identity.updateManagedTechnicianAccount({
+      userId: Number(existing.user_id),
+      technicianId: id,
+      name,
+      email,
+      passwordHash,
       role: existing.role || "technician",
+      userStatus: existing.user_status || "active",
       workspaceRoles: technicianWorkspaceRoles,
-      status: existing.user_status || "active",
+      phone,
+      zone: region,
+      coverageKeys,
+      technicianStatus: status,
+      notes,
+      excelTechnicianCode,
+      managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+      teamRole: existing.team_role || "manager",
     });
-    if (!authResult.ok) {
-      await getDatabase(env).identity.updateManagedTechnicianAccount({
-        userId: Number(existing.user_id),
-        technicianId: id,
-        name: existing.name,
-        email: existing.email,
-        passwordHash: existing.password_hash,
+
+    if (managedAuthLinked) {
+      const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
+        email: email !== existing.email ? email : "",
+        password,
         role: existing.role || "technician",
-        userStatus: existing.user_status || "active",
         workspaceRoles: technicianWorkspaceRoles,
-        phone: existing.phone,
-        zone: existing.zone,
-        coverageKeys: normalizeTechnicianCoverageKeys(existing.coverage_json || existing.zone || ""),
-        technicianStatus: existing.status,
-        notes: existing.notes,
-        excelTechnicianCode: existing.excel_technician_code,
-        managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
-        teamRole: existing.team_role || "manager",
+        status: existing.user_status || "active",
       });
-      return managedAuthFailureResponse(authResult, request, env);
+      if (!authResult.ok) {
+        await getDatabase(env).identity.updateManagedTechnicianAccount({
+          userId: Number(existing.user_id),
+          technicianId: id,
+          name: existing.name,
+          email: existing.email,
+          passwordHash: existing.password_hash,
+          role: existing.role || "technician",
+          userStatus: existing.user_status || "active",
+          workspaceRoles: technicianWorkspaceRoles,
+          phone: existing.phone,
+          zone: existing.zone,
+          coverageKeys: normalizeTechnicianCoverageKeys(existing.coverage_json || existing.zone || ""),
+          technicianStatus: existing.status,
+          notes: existing.notes,
+          excelTechnicianCode: existing.excel_technician_code,
+          managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+          teamRole: existing.team_role || "manager",
+        });
+        return managedAuthFailureResponse(authResult, request, env);
+      }
+      if (password) {
+        await getDatabase(env).identity.requirePasswordChange({
+          userId: Number(existing.user_id),
+          authUserId,
+        });
+      }
     }
-    if (password) {
-      await getDatabase(env).identity.requirePasswordChange({
-        userId: Number(existing.user_id),
-        authUserId,
-      });
-    }
+
+    const technician = await readTechnicianAccountById(env, id);
+
+    return json({ technician: mapTechnician(technician) }, 200, request, env);
   }
-
-  const technician = await readTechnicianAccountById(env, id);
-
-  return json({ technician: mapTechnician(technician) }, 200, request, env);
 }
 
 async function deleteTechnician(request, technicianId, env) {
@@ -9438,39 +9456,56 @@ async function deleteTechnician(request, technicianId, env) {
     }
   }
 
-  const childTechnician = await readTechnicianChild(env, id);
-  if (childTechnician) {
-    return json({ message: "Cannot delete a technician manager with linked team members" }, 409, request, env);
-  }
+  const currentWorkspaceRoles = await readAdminUserWorkspaceRoles(
+    env,
+    Number(technician.user_id),
+    technician.role || "technician",
+  );
 
-  const activeOrder = await readActiveTechnicianOrder(env, id);
+  return managedTechnicianAuthorityGuard.runDelete({
+    request,
+    env,
+    actor: manager,
+    existingAccount: technician,
+    currentRoles: currentWorkspaceRoles,
+    onAuthorized: performAuthorizedDelete,
+  });
 
-  if (activeOrder) {
-    return json(
-      { message: "Cannot delete a technician with active assigned orders" },
-      409,
-      request,
-      env
-    );
-  }
-
-  const authUserId = String(technician.auth_user_id || "").trim();
-  if (isManagedAuthLifecycleEnabled(env) && authUserId) {
-    await getDatabase(env).identity.updateManagedProfile({
-      id: Number(technician.user_id),
-      name: technician.name,
-      role: technician.role || "technician",
-      status: "inactive",
-    });
-    const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
-    if (!authResult.ok && authResult.kind !== "not_found") {
-      return managedAuthFailureResponse(authResult, request, env);
+  async function performAuthorizedDelete() {
+    const childTechnician = await readTechnicianChild(env, id);
+    if (childTechnician) {
+      return json({ message: "Cannot delete a technician manager with linked team members" }, 409, request, env);
     }
+
+    const activeOrder = await readActiveTechnicianOrder(env, id);
+
+    if (activeOrder) {
+      return json(
+        { message: "Cannot delete a technician with active assigned orders" },
+        409,
+        request,
+        env
+      );
+    }
+
+    const authUserId = String(technician.auth_user_id || "").trim();
+    if (isManagedAuthLifecycleEnabled(env) && authUserId) {
+      await getDatabase(env).identity.updateManagedProfile({
+        id: Number(technician.user_id),
+        name: technician.name,
+        role: technician.role || "technician",
+        status: "inactive",
+      });
+      const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
+      if (!authResult.ok && authResult.kind !== "not_found") {
+        return managedAuthFailureResponse(authResult, request, env);
+      }
+    }
+
+    await getDatabase(env).identity.deleteManagedUser(technician.user_id);
+
+    return json({ message: "Technician deleted" }, 200, request, env);
   }
-
-  await getDatabase(env).identity.deleteManagedUser(technician.user_id);
-
-  return json({ message: "Technician deleted" }, 200, request, env);
 }
 
 async function updateServiceOrderAssignment({

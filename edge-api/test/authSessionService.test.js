@@ -75,6 +75,34 @@ describe("auth session service", () => {
     assert.deepEqual((await response.json()).user.systemAuthorities, ["system_owner"]);
   });
 
+  it("returns an empty system-authority hint for an ordinary numeric admin session", async () => {
+    let authorityReads = 0;
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({
+        sub: "54",
+        email: "admin@example.com",
+        name: "Ordinary Admin",
+        role: "admin",
+        workspaceRoles: ["admin"],
+      }),
+      readSystemAuthoritiesForUser: async (env, userId) => {
+        authorityReads += 1;
+        assert.equal(env.name, "test-env");
+        assert.equal(userId, "54");
+        return [];
+      },
+    });
+
+    const response = await service.getAuthSession(
+      new Request("https://api.example.test/api/auth/session"),
+      { name: "test-env" }
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(authorityReads, 1);
+    assert.deepEqual((await response.json()).user.systemAuthorities, []);
+  });
+
   it("normalizes unsupported authority values before exposing the hint", async () => {
     const service = createAuthSessionService({
       readActiveUser: async () => ({ sub: "53", role: "admin" }),

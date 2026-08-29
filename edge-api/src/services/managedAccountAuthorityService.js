@@ -60,6 +60,7 @@ export function createManagedAccountAuthorityService({ systemAuthority }) {
         nextRole: input.nextRole,
         nextRoles: input.nextRoles,
         nextStatus: input.nextStatus,
+        allowNonAdminActor: input.allowNonAdminActor,
       });
     },
   };

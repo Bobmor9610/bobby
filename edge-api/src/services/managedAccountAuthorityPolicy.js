@@ -36,12 +36,13 @@ function hasAdminRole(primaryRole, roles) {
 
 export function evaluateManagedAccountAuthority(input = {}) {
   const operation = String(input.operation || "").trim();
+  const allowNonAdminActor = Boolean(input.allowNonAdminActor);
   const actorRolesWereProvided = input.actorRole !== undefined || input.actorRoles !== undefined;
   const actorIsAdmin = hasAdminRole(input.actorRole, input.actorRoles);
   const currentIsAdmin = hasAdminRole(input.currentRole, input.currentRoles);
   const nextIsAdmin = hasAdminRole(input.nextRole, input.nextRoles);
 
-  if (actorRolesWereProvided && !actorIsAdmin) {
+  if (actorRolesWereProvided && !actorIsAdmin && !allowNonAdminActor) {
     return DENIALS.system_owner_required;
   }
 

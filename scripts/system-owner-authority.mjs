@@ -24,7 +24,10 @@ export function normalizeOwnerEmail(value) {
 }
 
 export function validateReason(value) {
-  const reason = String(value || "").trim();
+  if (typeof value !== "string") {
+    throw new Error("Reason must be provided as a string.");
+  }
+  const reason = value.trim();
   if (reason.length < 10 || reason.length > 500) {
     throw new Error("Reason must contain between 10 and 500 characters.");
   }
@@ -189,6 +192,12 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.length > 0 && value === value.trim();
 }
 
+function hasValidBoundedReason(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return trimmed.length >= 10 && trimmed.length <= 500;
+}
+
 function isValidUuid(value) {
   return typeof value === "string"
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -256,8 +265,7 @@ function activeAuthorityState(grantRows, targetUserId) {
     if (!isJsonObject(grant)) {
       throw new Error("System authority grant inspection returned a malformed row.");
     }
-    const grantReasonValid = isNonEmptyString(grant.grant_reason)
-      && grant.grant_reason.length >= 10 && grant.grant_reason.length <= 500;
+    const grantReasonValid = hasValidBoundedReason(grant.grant_reason);
     const isActive = grant?.revoked_at === null;
     const activeShapeValid = isActive
       && grant.revoked_by_user_id === null
@@ -265,9 +273,7 @@ function activeAuthorityState(grantRows, targetUserId) {
     const revokedShapeValid = !isActive
       && isValidTimestamp(grant.revoked_at)
       && isNullablePositiveSafeInteger(grant.revoked_by_user_id)
-      && isNonEmptyString(grant.revocation_reason)
-      && grant.revocation_reason.length >= 10
-      && grant.revocation_reason.length <= 500;
+      && hasValidBoundedReason(grant.revocation_reason);
     if (
       !isPositiveSafeInteger(grant.id) || seenIds.has(grant.id) ||
       !isPositiveSafeInteger(grant.user_id) || grant.user_id !== targetUserId ||

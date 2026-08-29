@@ -11,10 +11,10 @@ const packageJson = JSON.parse(
 const { scripts = {} } = packageJson;
 
 describe("frontend staging build scripts", () => {
-  it("defines a dedicated Staging build that reuses the canonical build lifecycle with only the public Staging Supabase URL", () => {
+  it("defines a dedicated Staging build that keeps the public Staging Supabase URL and clears an ambient license origin", () => {
     assert.equal(
       scripts["build:staging"],
-      "cross-env REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co npm run build"
+      "cross-env REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co REACT_APP_LICENSE_API_ORIGIN= npm run build"
     );
     assert.equal(
       scripts["staging:build:verify"],
@@ -39,5 +39,6 @@ describe("frontend staging build scripts", () => {
       scripts.build,
       "cross-env GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false react-scripts build"
     );
+    assert.ok(!scripts.build.includes("REACT_APP_LICENSE_API_ORIGIN"));
   });
 });

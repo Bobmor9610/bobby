@@ -40,7 +40,7 @@
     "prebuild": "npm run prepare:excel-import",
     "dev": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
     "build": "cross-env GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false react-scripts build",
-    "build:staging": "cross-env REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co npm run build",
+    "build:staging": "cross-env REACT_APP_SUPABASE_URL=https://dfxmvsydcjabmlkzmsru.supabase.co REACT_APP_LICENSE_API_ORIGIN= npm run build",
     "postbuild": "node scripts/harden-build.mjs",
     "start": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
     "cf:build": "npm run build",

@@ -194,7 +194,12 @@ A top-level regional technician manager may create, update, or delete only direc
 that manager. Operations managers can manage both regional managers and their members. New technician creation
 writes an audit event containing the acting account, resulting team role, and regional-manager relationship. The
 current team owner for existing members remains authoritative through `manager_technician_id`; historical creator
-identity is available only where a creation audit event exists.
+identity is available only where a creation audit event exists. The update and delete routes recheck the active
+database-backed `system_owner` grant against the technician profile's numeric application user before any profile,
+workspace-role, session-version, or Supabase Auth mutation. A non-owner caller therefore receives stable
+`system_owner_protected` denials when targeting the active owner, authority lookup failure returns
+`503 system_authority_unavailable`, and non-owner technicians remain manageable through the existing admin and
+operations-manager flows.
 
 Photo and closure flows validate order ownership before provider or storage actions. Browser proof uploads use
 `multipart/form-data` with one `photo` file, accept image media up to 8 MiB, and persist photo metadata only after

@@ -75,6 +75,27 @@ describe("managed account authority service", () => {
     }
   });
 
+  it("lets an operations manager update a non-owner technician when the route opts into technician-only protection", async () => {
+    const { service } = createService();
+
+    const result = await service.authorizeMutation({}, {
+      sub: 42,
+      role: "operations_manager",
+      workspaceRoles: ["operations_manager"],
+    }, {
+      targetId: 70,
+      operation: "update",
+      currentRole: "technician",
+      currentRoles: ["technician"],
+      nextRole: "technician",
+      nextRoles: ["technician"],
+      nextStatus: "active",
+      allowNonAdminActor: true,
+    });
+
+    assert.equal(result.allowed, true);
+  });
+
   it("lets the owner update an ordinary administrator", async () => {
     const { service } = createService([52]);
 
@@ -139,6 +160,25 @@ describe("managed account authority service", () => {
       }),
       (error) => error === databaseError,
     );
+  });
+
+  it("rejects invalid actor and target application ids before consulting the authority store", async () => {
+    const { calls, service } = createService();
+
+    await assert.rejects(
+      service.authorizeCreate({}, { sub: "not-a-user", role: "admin" }, ["customer"]),
+      /actor id/i,
+    );
+    await assert.rejects(
+      service.authorizeMutation({}, { sub: 41, role: "admin" }, {
+        targetId: "0",
+        operation: "update",
+        currentRoles: ["customer"],
+        nextRoles: ["customer"],
+      }),
+      /target id/i,
+    );
+    assert.deepEqual(calls, []);
   });
 
 });
