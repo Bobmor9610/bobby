@@ -8,8 +8,12 @@ export function normalizeSystemAuthorities(values = []) {
 
 export function createSystemAuthorityService({ getDatabase }) {
   async function isSystemOwner(env, userId) {
-    const id = Number(userId || 0);
-    if (!Number.isInteger(id) || id <= 0) return false;
+    const id = typeof userId === "number"
+      ? userId
+      : typeof userId === "string" && /^[1-9]\d*$/.test(userId)
+        ? Number(userId)
+        : 0;
+    if (!Number.isSafeInteger(id) || id <= 0) return false;
     return Boolean(await getDatabase(env).systemAuthority
       .getActiveGrantForUser(id, SYSTEM_OWNER_AUTHORITY));
   }

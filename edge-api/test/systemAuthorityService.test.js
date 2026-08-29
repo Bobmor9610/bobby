@@ -26,6 +26,8 @@ describe("system authority service", () => {
     assert.equal(SYSTEM_OWNER_AUTHORITY, "system_owner");
     assert.deepEqual(await service.listForUser({}, 52), ["system_owner"]);
     assert.equal(await service.isSystemOwner({}, 52), true);
+    assert.deepEqual(await service.listForUser({}, "52"), ["system_owner"]);
+    assert.equal(await service.isSystemOwner({}, "52"), true);
     assert.equal(await service.isSystemOwner({}, 53), false);
   });
 
@@ -60,6 +62,31 @@ describe("system authority service", () => {
       assert.equal(await service.isSystemOwner({}, userId), false);
     }
     assert.equal(calls, 0);
+  });
+
+  it("rejects coercible and noncanonical user IDs before resolving the database adapter", async () => {
+    let databaseResolutions = 0;
+    let adapterCalls = 0;
+    const service = createSystemAuthorityService({
+      getDatabase: () => {
+        databaseResolutions += 1;
+        return {
+          systemAuthority: {
+            getActiveGrantForUser: async () => {
+              adapterCalls += 1;
+              return { id: 7, user_id: 52, authority: "system_owner" };
+            },
+          },
+        };
+      },
+    });
+
+    for (const userId of [true, [52], {}, Object.create(null), "052", " 52", "52 ", "+52", "52.0", "5e1", Symbol("52")]) {
+      assert.deepEqual(await service.listForUser({}, userId), []);
+      assert.equal(await service.isSystemOwner({}, userId), false);
+    }
+    assert.equal(databaseResolutions, 0);
+    assert.equal(adapterCalls, 0);
   });
 
   it("propagates database errors instead of converting them to owner access", async () => {
