@@ -152,12 +152,6 @@ import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
 const MAX_SUPABASE_IMPORT_STEP_ROW_LIMIT = 50;
-const PRIVILEGED_INTERNAL_EMAILS = new Map([
-  ["komeil9610@gmail.com", ["admin"]],
-  ["hashim@trkeebpro.com", ["operations_manager"]],
-  ["requests@trkeebpro.com", ["operations_manager"]],
-  ["kumeelalnahab@gmail.com", ["operations_manager"]],
-]);
 
 function resolveSupabaseImportStepRowLimit(env = {}) {
   const parsed = Number(env.SUPABASE_IMPORT_STEP_ROW_LIMIT);
@@ -607,7 +601,6 @@ const {
   requireAdmin,
   requireRoles,
 } = createAuthRequestHelpers({
-  getPrivilegedWorkspaceRolesForEmail,
   normalizeRoleList,
   normalizeServerRole,
   resolveRequestedWorkspaceRole,
@@ -1155,11 +1148,9 @@ async function loginWithSupabaseAuth(
     select: "role",
     user_id: `eq.${String(profile.id)}`,
   });
-  const privilegedRoles = getPrivilegedWorkspaceRolesForEmail(profile.email || email);
   const rawRoles = normalizeRoleList([
     profile.role,
     ...assignedRoles.map((item) => item.role),
-    ...privilegedRoles,
   ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
@@ -1232,11 +1223,6 @@ function authJson(
 function normalizeLoginEmail(value) {
   const normalized = String(value || "").toLowerCase().trim();
   return LOGIN_EMAIL_ALIASES.get(normalized) || normalized;
-}
-
-function getPrivilegedWorkspaceRolesForEmail(value) {
-  const normalized = normalizeLoginEmail(value);
-  return PRIVILEGED_INTERNAL_EMAILS.get(normalized) || [];
 }
 
 async function listProducts(request, url, env) {
