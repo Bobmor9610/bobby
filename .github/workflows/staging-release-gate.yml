@@ -124,6 +124,7 @@ jobs:
 
       - name: Preview and apply Staging migrations
         run: |
+          node scripts/prepare-staging-migration-history.mjs
           supabase db push --linked --dry-run
           supabase db push --linked --yes
           supabase db push --linked --dry-run
