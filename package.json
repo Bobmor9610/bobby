@@ -21,6 +21,7 @@
     "ops:preflight": "node scripts/production-preflight.mjs",
     "ops:smoke": "node scripts/production-smoke.mjs",
     "ops:backup": "node scripts/supabase-backup.mjs",
+    "ops:backfill-inline-photos": "node scripts/backfill-inline-order-photos.mjs",
     "seed:e2e:staging": "node scripts/seed-staging-e2e.mjs --confirm-staging",
     "seed:e2e:staging:dry-run": "node scripts/seed-staging-e2e.mjs --confirm-staging --dry-run",
     "staging:wait:enabled": "node scripts/wait-staging-state.mjs --state=enabled",
