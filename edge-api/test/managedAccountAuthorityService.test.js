@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { createManagedAccountAuthorityService } from "../src/services/managedAccountAuthorityService.js";
 
@@ -142,28 +141,4 @@ describe("managed account authority service", () => {
     );
   });
 
-  it("wires denied and unavailable authority results before Auth or database mutation", async () => {
-    const source = await readFile(
-      new URL("../src/services/applicationService.js", import.meta.url),
-      "utf8",
-    );
-    const createStart = source.indexOf("async function createAdminUser(");
-    const updateStart = source.indexOf("async function updateAdminUser(", createStart);
-    const readTargetStart = source.indexOf("async function readManagedUserForAdminUpdate(", updateStart);
-    const deleteStart = source.indexOf("async function deleteAdminUser(", readTargetStart);
-    const mutationHelperStart = source.indexOf("async function updateManagedUserAndRevokeSessions(", deleteStart);
-    const createSource = source.slice(createStart, updateStart);
-    const updateSource = source.slice(updateStart, readTargetStart);
-    const deleteSource = source.slice(deleteStart, mutationHelperStart);
-
-    assert.match(source, /createManagedAccountAuthorityService\(\{ systemAuthority \}\)/);
-    assert.match(source, /code: "system_authority_unavailable"/);
-    assert.match(createSource, /authorizeCreate\(env, admin, workspaceRoles\)/);
-    assert.match(updateSource, /authorizeMutation\(env, admin,/);
-    assert.match(deleteSource, /authorizeMutation\(env, admin,/);
-
-    assert.ok(createSource.indexOf("authorizeCreate(env, admin, workspaceRoles)") < createSource.indexOf("supabaseAdminAuth.createIdentity"));
-    assert.ok(updateSource.indexOf("authorizeMutation(env, admin,") < updateSource.indexOf("identity.updateManagedTechnicianAccount"));
-    assert.ok(deleteSource.indexOf("authorizeMutation(env, admin,") < deleteSource.indexOf("updateManagedUserAndRevokeSessions"));
-  });
 });

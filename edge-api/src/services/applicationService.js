@@ -95,6 +95,7 @@ import { createAuthRequestHelpers } from "../middleware/authRequest.js";
 import { createAuthSessionService } from "./authSessionService.js";
 import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
+import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -676,6 +677,10 @@ const {
 
 const systemAuthority = createSystemAuthorityService({ getDatabase });
 const managedAccountAuthority = createManagedAccountAuthorityService({ systemAuthority });
+const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
+  managedAccountAuthority,
+  json,
+});
 
 const { getAuthSession } = createAuthSessionService({
   readActiveUser,
@@ -4547,20 +4552,6 @@ function managedAuthFailureResponse(result, request, env) {
   }, 503, request, env);
 }
 
-function managedAccountAuthorityDeniedResponse(decision, request, env) {
-  return json({
-    message: decision.message,
-    code: decision.code,
-  }, decision.code === "last_owner_protected" ? 409 : 403, request, env);
-}
-
-function managedAccountAuthorityUnavailableResponse(request, env) {
-  return json({
-    message: "System authority verification is temporarily unavailable",
-    code: "system_authority_unavailable",
-  }, 503, request, env);
-}
-
 async function cleanupManagedAccountCreation(env, { userId = 0, authUserId = "" } = {}) {
   if (Number(userId)) {
     await getDatabase(env).identity.deleteManagedUser(userId).catch(() => null);
@@ -4596,15 +4587,15 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
 
-  let authorityDecision;
-  try {
-    authorityDecision = await managedAccountAuthority.authorizeCreate(env, admin, workspaceRoles);
-  } catch {
-    return managedAccountAuthorityUnavailableResponse(request, env);
-  }
-  if (!authorityDecision.allowed) {
-    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
-  }
+  return managedAccountAuthorityHandler.runCreate({
+    request,
+    env,
+    actor: admin,
+    nextRoles: workspaceRoles,
+    onAuthorized: performAuthorizedCreate,
+  });
+
+  async function performAuthorizedCreate() {
 
   const existing = await readApplicationUserByEmail(env, email);
   if (existing) {
@@ -4750,6 +4741,7 @@ async function createAdminUser(request, env) {
       env
     );
   }
+  }
 }
 
 async function updateAdminUser(request, id, env) {
@@ -4787,9 +4779,11 @@ async function updateAdminUser(request, id, env) {
   }
 
   const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
-  let authorityDecision;
-  try {
-    authorityDecision = await managedAccountAuthority.authorizeMutation(env, admin, {
+  return managedAccountAuthorityHandler.runMutation({
+    request,
+    env,
+    actor: admin,
+    input: {
       targetId: Number(id),
       operation: "update",
       currentRole: existing.role,
@@ -4797,13 +4791,11 @@ async function updateAdminUser(request, id, env) {
       nextRole: role,
       nextRoles: workspaceRoles,
       nextStatus: status,
-    });
-  } catch {
-    return managedAccountAuthorityUnavailableResponse(request, env);
-  }
-  if (!authorityDecision.allowed) {
-    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
-  }
+    },
+    onAuthorized: performAuthorizedUpdate,
+  });
+
+  async function performAuthorizedUpdate() {
 
   let technicianProfile = null;
   let previousTechnician = null;
@@ -4949,6 +4941,7 @@ async function updateAdminUser(request, id, env) {
     request,
     env
   );
+  }
 }
 
 async function readManagedUserForAdminUpdate(env, userId) {
@@ -4971,20 +4964,20 @@ async function deleteAdminUser(request, id, env) {
   }
 
   const currentWorkspaceRoles = await readAdminUserWorkspaceRoles(env, userId, existing.role);
-  let authorityDecision;
-  try {
-    authorityDecision = await managedAccountAuthority.authorizeMutation(env, admin, {
+  return managedAccountAuthorityHandler.runMutation({
+    request,
+    env,
+    actor: admin,
+    input: {
       targetId: userId,
       operation: "delete",
       currentRole: existing.role,
       currentRoles: currentWorkspaceRoles,
-    });
-  } catch {
-    return managedAccountAuthorityUnavailableResponse(request, env);
-  }
-  if (!authorityDecision.allowed) {
-    return managedAccountAuthorityDeniedResponse(authorityDecision, request, env);
-  }
+    },
+    onAuthorized: performAuthorizedDelete,
+  });
+
+  async function performAuthorizedDelete() {
 
   if (!isManagedAuthLifecycleEnabled(env)) {
     return json({
@@ -5038,6 +5031,7 @@ async function deleteAdminUser(request, id, env) {
   });
 
   return json({ message: "User deleted" }, 200, request, env);
+  }
 }
 
 async function updateManagedUserAndRevokeSessions(
