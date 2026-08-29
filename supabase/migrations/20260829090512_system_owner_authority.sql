@@ -25,6 +25,8 @@ create index system_authority_user_history_idx
 
 alter table public.system_authority_grants enable row level security;
 revoke all on table public.system_authority_grants from public, anon, authenticated;
+revoke all on table public.system_authority_grants from service_role;
+revoke all on sequence public.system_authority_grants_id_seq from service_role;
 grant select, insert, update on table public.system_authority_grants to service_role;
 grant usage, select on sequence public.system_authority_grants_id_seq to service_role;
 
@@ -43,6 +45,7 @@ declare
   normalized_reason text := btrim(coalesce(p_reason, ''));
   target_user public.users%rowtype;
   actor_user public.users%rowtype;
+  locked_user public.users%rowtype;
   active_grant public.system_authority_grants%rowtype;
   result_grant public.system_authority_grants%rowtype;
   outcome text;
@@ -57,13 +60,29 @@ begin
     raise exception 'INVALID_SYSTEM_OWNER_AUTHORITY_REQUEST';
   end if;
 
-  select * into target_user
-  from public.users
-  where id = p_user_id
-  for update;
+  perform pg_advisory_xact_lock(hashtext('system_authority:system_owner'));
 
-  if not found then
+  for locked_user in
+    select *
+    from public.users
+    where id in (p_user_id, p_actor_user_id)
+    order by id
+    for update
+  loop
+    if locked_user.id = p_user_id then
+      target_user := locked_user;
+    end if;
+    if locked_user.id = p_actor_user_id then
+      actor_user := locked_user;
+    end if;
+  end loop;
+
+  if target_user.id is null then
     raise exception 'SYSTEM_OWNER_TARGET_NOT_FOUND';
+  end if;
+
+  if actor_user.id is null then
+    raise exception 'SYSTEM_OWNER_ACTOR_NOT_FOUND';
   end if;
 
   if target_user.status <> 'active' or target_user.auth_user_id is null then
@@ -80,16 +99,6 @@ begin
   then
     raise exception 'ADMIN_ROLE_REQUIRED';
   end if;
-
-  select * into actor_user
-  from public.users
-  where id = p_actor_user_id;
-
-  if not found then
-    raise exception 'SYSTEM_OWNER_ACTOR_NOT_FOUND';
-  end if;
-
-  perform pg_advisory_xact_lock(hashtext('system_authority:system_owner'));
 
   select * into active_grant
   from public.system_authority_grants

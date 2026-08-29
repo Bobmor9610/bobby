@@ -25,3 +25,42 @@ test("system owner authority is single, revocable, audited, and backend-only", a
   assert.doesNotMatch(sql, /security definer/i);
   assert.doesNotMatch(sql, /bobmorgann1@gmail\.com|komeil9610@gmail\.com/i);
 });
+
+test("system owner authority removes service role privileges before narrowing them", async () => {
+  const names = (await readdir(path.join(root, "supabase/migrations")))
+    .filter((name) => name.endsWith("_system_owner_authority.sql"));
+  const sql = await readFile(path.join(root, "supabase/migrations", names[0]), "utf8");
+
+  const tableRevoke = sql.indexOf(
+    "revoke all on table public.system_authority_grants from service_role;",
+  );
+  const sequenceRevoke = sql.indexOf(
+    "revoke all on sequence public.system_authority_grants_id_seq from service_role;",
+  );
+  const tableGrant = sql.indexOf(
+    "grant select, insert, update on table public.system_authority_grants to service_role;",
+  );
+  const sequenceGrant = sql.indexOf(
+    "grant usage, select on sequence public.system_authority_grants_id_seq to service_role;",
+  );
+
+  assert.ok(tableRevoke >= 0, "service_role table privileges must be revoked first");
+  assert.ok(sequenceRevoke >= 0, "service_role sequence privileges must be revoked first");
+  assert.ok(tableRevoke < tableGrant, "table revoke must precede the narrow grant");
+  assert.ok(sequenceRevoke < sequenceGrant, "sequence revoke must precede the narrow grant");
+});
+
+test("system owner authority serializes before taking user row locks", async () => {
+  const names = (await readdir(path.join(root, "supabase/migrations")))
+    .filter((name) => name.endsWith("_system_owner_authority.sql"));
+  const sql = await readFile(path.join(root, "supabase/migrations", names[0]), "utf8");
+
+  const advisoryLock = sql.indexOf("perform pg_advisory_xact_lock(hashtext('system_authority:system_owner'));");
+  const orderedUserLocks = sql.indexOf(
+    "from public.users\n    where id in (p_user_id, p_actor_user_id)\n    order by id\n    for update\n  loop",
+  );
+
+  assert.ok(advisoryLock >= 0, "authority changes must take an advisory lock");
+  assert.ok(orderedUserLocks >= 0, "actor and target users must be locked in ID order");
+  assert.ok(advisoryLock < orderedUserLocks, "advisory lock must precede user row locking");
+});
