@@ -18,6 +18,17 @@ const BASE_ENV = {
   SUPABASE_STAGING_SECRET_KEY: "sb_secret_test_only",
 };
 
+function applicationUser(overrides = {}) {
+  return {
+    id: 52,
+    email: OWNER_EMAIL,
+    role: "member",
+    status: "active",
+    auth_user_id: "34420fc5-543d-4d69-9bed-0fd9c025f7d1",
+    ...overrides,
+  };
+}
+
 function authorityGrant(overrides = {}) {
   return {
     id: 7,
@@ -41,7 +52,7 @@ function jsonResponse(body, status = 200) {
 }
 
 function createRestMock({
-  users = [{ id: 52, email: OWNER_EMAIL, role: "member", status: "active", auth_user_id: "34420fc5-543d-4d69-9bed-0fd9c025f7d1" }],
+  users = [applicationUser()],
   roles = [{ user_id: 52, role: "admin" }],
   grants = [],
   rpc = { outcome: "granted", userId: 52, authority: "system_owner", active: true, grantId: 9 },
@@ -213,8 +224,10 @@ describe("system owner REST validation", () => {
       "/rest/v1/system_authority_grants",
       "/rest/v1/rpc/set_system_owner_authority",
     ]);
-    const [usersCall, rolesCall, grantsCall] = mock.calls;
-    assert.equal(usersCall.url.origin, `https://${STAGING_REF}.supabase.co`);
+    const [usersCall, rolesCall, grantsCall, rpcCall] = mock.calls;
+    for (const call of mock.calls) {
+      assert.equal(call.url.origin, `https://${STAGING_REF}.supabase.co`);
+    }
     assert.deepEqual(Object.fromEntries(usersCall.url.searchParams), {
       select: "id,email,role,status,auth_user_id",
       email: `eq.${OWNER_EMAIL}`,
@@ -232,13 +245,18 @@ describe("system owner REST validation", () => {
       order: "granted_at.desc,id.desc",
       limit: "2",
     });
+    assert.equal(rpcCall.url.search, "");
+    assert.equal(rpcCall.url.searchParams.size, 0);
+    for (const call of [usersCall, rolesCall, grantsCall]) {
+      assert.equal(call.init.method, "GET");
+    }
     for (const call of mock.calls) {
       const headers = new Headers(call.init.headers);
       assert.equal(headers.get("accept"), "application/json");
       assert.equal(headers.get("apikey"), BASE_ENV.SUPABASE_STAGING_SECRET_KEY);
       assert.equal(headers.has("authorization"), false);
     }
-    const rpcCall = mock.calls.at(-1);
+    assert.equal(new Headers(rpcCall.init.headers).get("content-type"), "application/json");
     assert.equal(rpcCall.init.method, "POST");
     assert.deepEqual(JSON.parse(rpcCall.init.body), {
       p_user_id: 52,
@@ -255,6 +273,48 @@ describe("system owner REST validation", () => {
       authorityState: { authority: "system_owner", active: true, grantId: 9 },
       auditResult: "granted",
     });
+  });
+
+  it("preserves backend authorization headers for legacy service JWT transport", async () => {
+    const mock = createRestMock();
+    await executeSystemOwnerAuthority(grantArgs(), {
+      env: {
+        SUPABASE_STAGING_URL: BASE_ENV.SUPABASE_STAGING_URL,
+        SUPABASE_SERVICE_ROLE_KEY: "eyJhbGciOi.test-only.signature",
+      },
+      fetchImpl: mock.fetchImpl,
+      readProjectRef: () => STAGING_REF,
+    });
+    for (const call of mock.calls) {
+      const headers = new Headers(call.init.headers);
+      assert.equal(headers.has("apikey"), true);
+      assert.equal(headers.has("authorization"), true);
+      assert.match(headers.get("authorization"), /^Bearer /);
+    }
+  });
+
+  it("rejects non-scalar or wrong-type application user fields before role lookup", async () => {
+    const malformedUsers = [
+      applicationUser({ id: [52] }),
+      applicationUser({ id: true }),
+      applicationUser({ email: [OWNER_EMAIL] }),
+      applicationUser({ role: ["member"] }),
+      applicationUser({ status: ["active"] }),
+      applicationUser({ auth_user_id: ["34420fc5-543d-4d69-9bed-0fd9c025f7d1"] }),
+      applicationUser({ auth_user_id: true }),
+    ];
+    for (const user of malformedUsers) {
+      const mock = createRestMock({ users: [user] });
+      await assert.rejects(
+        executeSystemOwnerAuthority(grantArgs(), {
+          env: BASE_ENV,
+          fetchImpl: mock.fetchImpl,
+          readProjectRef: () => STAGING_REF,
+        }),
+        /application identity/i,
+      );
+      assert.equal(mock.calls.length, 1);
+    }
   });
 
   it("fails closed on malformed role inspection and mismatched RPC results", async () => {
@@ -288,6 +348,8 @@ describe("system owner REST validation", () => {
   it("rejects unbounded, foreign, or unrecognized workspace role rows before RPC", async () => {
     const invalidRoleSets = [
       [{ user_id: 99, role: "admin" }],
+      [{ user_id: [52], role: "admin" }],
+      [{ user_id: 52, role: ["admin"] }],
       [{ user_id: 52, role: "root" }],
       Array.from({ length: 7 }, (_, index) => ({ user_id: 52, role: index === 0 ? "admin" : "customer" })),
     ];
@@ -308,10 +370,29 @@ describe("system owner REST validation", () => {
   it("rejects malformed authority grant row shapes before RPC or summary", async () => {
     const invalidGrantSets = [
       [authorityGrant({ id: 0 })],
+      [authorityGrant({ id: [7] })],
       [authorityGrant({ user_id: 99 })],
+      [authorityGrant({ user_id: [52] })],
       [authorityGrant({ authority: "root" })],
+      [authorityGrant({ authority: ["system_owner"] })],
+      [authorityGrant({ granted_at: ["2026-08-29T10:00:00.000Z"] })],
+      [authorityGrant({ granted_by_user_id: true })],
+      [authorityGrant({ grant_reason: {} })],
       [authorityGrant({ revoked_at: null, revocation_reason: "unexpected revocation" })],
+      [authorityGrant({
+        revoked_at: ["2026-08-29T11:00:00.000Z"],
+        revocation_reason: "Staging immediate revocation verification",
+      })],
       [authorityGrant({ revoked_at: "2026-08-29T11:00:00.000Z", revocation_reason: null })],
+      [authorityGrant({
+        revoked_at: "2026-08-29T11:00:00.000Z",
+        revoked_by_user_id: true,
+        revocation_reason: "Staging immediate revocation verification",
+      })],
+      [authorityGrant({
+        revoked_at: "2026-08-29T11:00:00.000Z",
+        revocation_reason: {},
+      })],
       [authorityGrant(), authorityGrant({ id: 8 }), authorityGrant({ id: 9 })],
     ];
     for (const grants of invalidGrantSets) {
@@ -325,6 +406,27 @@ describe("system owner REST validation", () => {
         /grant inspection/i,
       );
       assert.equal(mock.calls.some(({ url }) => url.pathname.includes("/rpc/")), false);
+    }
+  });
+
+  it("rejects non-scalar or wrong-type RPC fields", async () => {
+    const malformedRpcResults = [
+      { outcome: "granted", userId: [52], authority: "system_owner", active: true, grantId: 9 },
+      { outcome: ["granted"], userId: 52, authority: "system_owner", active: true, grantId: 9 },
+      { outcome: "granted", userId: 52, authority: ["system_owner"], active: true, grantId: 9 },
+      { outcome: "granted", userId: 52, authority: "system_owner", active: 1, grantId: 9 },
+      { outcome: "granted", userId: 52, authority: "system_owner", active: true, grantId: true },
+    ];
+    for (const rpc of malformedRpcResults) {
+      const mock = createRestMock({ rpc });
+      await assert.rejects(
+        executeSystemOwnerAuthority(grantArgs(), {
+          env: BASE_ENV,
+          fetchImpl: mock.fetchImpl,
+          readProjectRef: () => STAGING_REF,
+        }),
+        /RPC result mismatch/i,
+      );
     }
   });
 

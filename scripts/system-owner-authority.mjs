@@ -173,17 +173,52 @@ async function requestJson(fetchImpl, baseUrl, apiKey, endpoint, init = {}) {
   }
 }
 
+function isJsonObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPositiveSafeInteger(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isNullablePositiveSafeInteger(value) {
+  return value === null || isPositiveSafeInteger(value);
+}
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value.length > 0 && value === value.trim();
+}
+
+function isValidUuid(value) {
+  return typeof value === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isValidTimestamp(value) {
+  return typeof value === "string"
+    && value.length > 0
+    && value === value.trim()
+    && Number.isFinite(Date.parse(value));
+}
+
 function requireOneTargetUser(rows) {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error("System owner target application user not found.");
   if (rows.length !== 1) throw new Error("System owner target application user is not unique.");
   const user = rows[0];
-  const id = Number(user?.id);
-  if (!Number.isSafeInteger(id) || id <= 0 || normalizeOwnerEmail(user?.email) !== SYSTEM_OWNER_EMAIL) {
+  if (
+    !isJsonObject(user) ||
+    !isPositiveSafeInteger(user.id) ||
+    typeof user.email !== "string" ||
+    !isNonEmptyString(user.role) ||
+    typeof user.status !== "string" ||
+    (user.auth_user_id !== null && !isValidUuid(user.auth_user_id)) ||
+    normalizeOwnerEmail(user.email) !== SYSTEM_OWNER_EMAIL
+  ) {
     throw new Error("System owner target application identity mismatch.");
   }
   if (user.status !== "active") throw new Error("System owner target must be active.");
   if (!user.auth_user_id) throw new Error("System owner target must be Auth-linked.");
-  return { ...user, id };
+  return user;
 }
 
 function requireExplicitAdmin(user, roleRows) {
@@ -193,17 +228,17 @@ function requireExplicitAdmin(user, roleRows) {
   }
   const roles = [];
   for (const row of roleRows) {
-    const userId = Number(row?.user_id);
-    const role = String(row?.role || "").trim();
     if (
-      !Number.isSafeInteger(userId) ||
-      userId !== user.id ||
-      !RECOGNIZED_WORKSPACE_ROLES.has(role) ||
-      roles.includes(role)
+      !isJsonObject(row) ||
+      !isPositiveSafeInteger(row.user_id) ||
+      row.user_id !== user.id ||
+      typeof row.role !== "string" ||
+      !RECOGNIZED_WORKSPACE_ROLES.has(row.role) ||
+      roles.includes(row.role)
     ) {
       throw new Error("System owner role inspection returned a malformed row.");
     }
-    roles.push(role);
+    roles.push(row.role);
   }
   if (user.role !== "admin" && !roles.includes("admin")) {
     throw new Error("System owner target must have an explicit admin role.");
@@ -218,40 +253,43 @@ function activeAuthorityState(grantRows, targetUserId) {
   const seenIds = new Set();
   let activeGrant = null;
   for (const grant of grantRows) {
-    const id = Number(grant?.id);
-    const userId = Number(grant?.user_id);
-    const grantedByUserId = grant?.granted_by_user_id === null ? null : Number(grant?.granted_by_user_id);
-    const revokedByUserId = grant?.revoked_by_user_id === null ? null : Number(grant?.revoked_by_user_id);
-    const grantReason = String(grant?.grant_reason || "").trim();
-    const revocationReason = grant?.revocation_reason === null ? null : String(grant?.revocation_reason || "").trim();
-    const grantedAtValid = typeof grant?.granted_at === "string" && Number.isFinite(Date.parse(grant.granted_at));
+    if (!isJsonObject(grant)) {
+      throw new Error("System authority grant inspection returned a malformed row.");
+    }
+    const grantReasonValid = isNonEmptyString(grant.grant_reason)
+      && grant.grant_reason.length >= 10 && grant.grant_reason.length <= 500;
     const isActive = grant?.revoked_at === null;
-    const revokedAtValid = typeof grant?.revoked_at === "string" && Number.isFinite(Date.parse(grant.revoked_at));
-    const grantActorValid = grantedByUserId === null || (Number.isSafeInteger(grantedByUserId) && grantedByUserId > 0);
-    const revokeActorValid = revokedByUserId === null || (Number.isSafeInteger(revokedByUserId) && revokedByUserId > 0);
-    const activeShapeValid = isActive && revokedByUserId === null && revocationReason === null;
-    const revokedShapeValid = !isActive && revokedAtValid && revokeActorValid
-      && revocationReason !== null && revocationReason.length >= 10 && revocationReason.length <= 500;
+    const activeShapeValid = isActive
+      && grant.revoked_by_user_id === null
+      && grant.revocation_reason === null;
+    const revokedShapeValid = !isActive
+      && isValidTimestamp(grant.revoked_at)
+      && isNullablePositiveSafeInteger(grant.revoked_by_user_id)
+      && isNonEmptyString(grant.revocation_reason)
+      && grant.revocation_reason.length >= 10
+      && grant.revocation_reason.length <= 500;
     if (
-      !Number.isSafeInteger(id) || id <= 0 || seenIds.has(id) ||
-      !Number.isSafeInteger(userId) || userId !== targetUserId ||
-      grant?.authority !== "system_owner" || !grantedAtValid || !grantActorValid ||
-      grantReason.length < 10 || grantReason.length > 500 ||
+      !isPositiveSafeInteger(grant.id) || seenIds.has(grant.id) ||
+      !isPositiveSafeInteger(grant.user_id) || grant.user_id !== targetUserId ||
+      typeof grant.authority !== "string" || grant.authority !== "system_owner" ||
+      !isValidTimestamp(grant.granted_at) ||
+      !isNullablePositiveSafeInteger(grant.granted_by_user_id) ||
+      !grantReasonValid ||
       (!activeShapeValid && !revokedShapeValid)
     ) {
       throw new Error("System authority grant inspection returned a malformed row.");
     }
-    seenIds.add(id);
+    seenIds.add(grant.id);
     if (isActive) {
       if (activeGrant) throw new Error("System authority grant inspection returned multiple active rows.");
-      activeGrant = { ...grant, id };
+      activeGrant = grant;
     }
   }
   const latestGrant = grantRows[0] || null;
   return {
     authority: "system_owner",
     active: Boolean(activeGrant),
-    grantId: activeGrant?.id || (latestGrant ? Number(latestGrant.id) : null),
+    grantId: activeGrant?.id || (latestGrant ? latestGrant.id : null),
   };
 }
 
@@ -314,16 +352,16 @@ export async function executeSystemOwnerAuthority(args, {
     );
     const expectedActive = args.command === "grant";
     const expectedOutcomes = expectedActive ? new Set(["granted", "already_active"]) : new Set(["revoked"]);
-    const resultGrantId = Number(result?.grantId);
     if (
-      !result ||
-      typeof result !== "object" ||
-      Array.isArray(result) ||
-      Number(result.userId) !== user.id ||
+      !isJsonObject(result) ||
+      !isPositiveSafeInteger(result.userId) ||
+      result.userId !== user.id ||
+      typeof result.outcome !== "string" ||
+      typeof result.authority !== "string" ||
       result.authority !== "system_owner" ||
+      typeof result.active !== "boolean" ||
       result.active !== expectedActive ||
-      !Number.isSafeInteger(resultGrantId) ||
-      resultGrantId <= 0 ||
+      !isPositiveSafeInteger(result.grantId) ||
       !expectedOutcomes.has(result.outcome)
     ) {
       throw new Error("Authority RPC result mismatch.");
@@ -331,7 +369,7 @@ export async function executeSystemOwnerAuthority(args, {
     authorityState = {
       authority: result.authority,
       active: result.active,
-      grantId: resultGrantId,
+      grantId: result.grantId,
     };
     auditResult = result.outcome;
   }
