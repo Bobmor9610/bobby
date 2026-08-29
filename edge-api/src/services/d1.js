@@ -95,6 +95,15 @@ export function createD1DatabaseAdapter(env = {}) {
 
   return {
     provider: "d1",
+    systemAuthority: {
+      getActiveGrantForUser: (userId, authority) => first(
+        `SELECT id, user_id, authority, granted_at
+         FROM system_authority_grants
+         WHERE user_id = ? AND authority = ? AND revoked_at IS NULL
+         LIMIT 1`,
+        [Number(userId), String(authority)]
+      ),
+    },
     identity: {
       getLegacyUserByEmail: async (email) => {
         try {

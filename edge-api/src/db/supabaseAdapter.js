@@ -1316,6 +1316,14 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    systemAuthority: {
+      getActiveGrantForUser: (userId, authority) => first("system_authority_grants", {
+        select: "id,user_id,authority,granted_at",
+        user_id: `eq.${Number(userId)}`,
+        authority: `eq.${String(authority)}`,
+        revoked_at: "is.null",
+      }),
+    },
     identity: {
       getLegacyUserByEmail: async (email) => {
         try {
