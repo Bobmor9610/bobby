@@ -8,6 +8,16 @@ export const SYSTEM_OWNER_EMAIL = "bobmorgann1@gmail.com";
 
 const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
 const SENSITIVE_KEY_PATTERN = /password|token|secret|cookie|authorization|key/i;
+const RECOGNIZED_WORKSPACE_ROLES = new Set([
+  "admin",
+  "customer_service",
+  "operations_manager",
+  "excel_uploader",
+  "technician",
+  "customer",
+]);
+const MAX_WORKSPACE_ROLES = RECOGNIZED_WORKSPACE_ROLES.size;
+const MAX_AUTHORITY_GRANTS = 2;
 
 export function normalizeOwnerEmail(value) {
   return String(value || "").trim().toLowerCase();
@@ -28,13 +38,16 @@ export function assertSystemOwnerTarget({ environment, expectedRef, email } = {}
   if (String(expectedRef || "").trim() !== STAGING_PROJECT_REF) {
     throw new Error("Staging project ref mismatch.");
   }
-  if (email !== undefined && normalizeOwnerEmail(email) !== SYSTEM_OWNER_EMAIL) {
+  if (email === undefined || !String(email).trim()) {
+    throw new Error("System owner target email is required.");
+  }
+  if (normalizeOwnerEmail(email) !== SYSTEM_OWNER_EMAIL) {
     throw new Error("System owner target email mismatch.");
   }
   return {
     environment: "staging",
     expectedRef: STAGING_PROJECT_REF,
-    email: email === undefined ? undefined : SYSTEM_OWNER_EMAIL,
+    email: SYSTEM_OWNER_EMAIL,
   };
 }
 
@@ -175,7 +188,23 @@ function requireOneTargetUser(rows) {
 
 function requireExplicitAdmin(user, roleRows) {
   if (!Array.isArray(roleRows)) throw new Error("System owner role inspection returned an invalid result.");
-  const roles = roleRows.map((row) => String(row?.role || "").trim());
+  if (roleRows.length > MAX_WORKSPACE_ROLES) {
+    throw new Error("System owner role inspection exceeded its bounded result.");
+  }
+  const roles = [];
+  for (const row of roleRows) {
+    const userId = Number(row?.user_id);
+    const role = String(row?.role || "").trim();
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId !== user.id ||
+      !RECOGNIZED_WORKSPACE_ROLES.has(role) ||
+      roles.includes(role)
+    ) {
+      throw new Error("System owner role inspection returned a malformed row.");
+    }
+    roles.push(role);
+  }
   if (user.role !== "admin" && !roles.includes("admin")) {
     throw new Error("System owner target must have an explicit admin role.");
   }
@@ -183,12 +212,46 @@ function requireExplicitAdmin(user, roleRows) {
 
 function activeAuthorityState(grantRows, targetUserId) {
   if (!Array.isArray(grantRows)) throw new Error("System authority grant inspection returned an invalid result.");
-  if (grantRows.length > 1) throw new Error("System authority grant state is inconsistent.");
-  const grant = grantRows[0] || null;
+  if (grantRows.length > MAX_AUTHORITY_GRANTS) {
+    throw new Error("System authority grant inspection exceeded its bounded result.");
+  }
+  const seenIds = new Set();
+  let activeGrant = null;
+  for (const grant of grantRows) {
+    const id = Number(grant?.id);
+    const userId = Number(grant?.user_id);
+    const grantedByUserId = grant?.granted_by_user_id === null ? null : Number(grant?.granted_by_user_id);
+    const revokedByUserId = grant?.revoked_by_user_id === null ? null : Number(grant?.revoked_by_user_id);
+    const grantReason = String(grant?.grant_reason || "").trim();
+    const revocationReason = grant?.revocation_reason === null ? null : String(grant?.revocation_reason || "").trim();
+    const grantedAtValid = typeof grant?.granted_at === "string" && Number.isFinite(Date.parse(grant.granted_at));
+    const isActive = grant?.revoked_at === null;
+    const revokedAtValid = typeof grant?.revoked_at === "string" && Number.isFinite(Date.parse(grant.revoked_at));
+    const grantActorValid = grantedByUserId === null || (Number.isSafeInteger(grantedByUserId) && grantedByUserId > 0);
+    const revokeActorValid = revokedByUserId === null || (Number.isSafeInteger(revokedByUserId) && revokedByUserId > 0);
+    const activeShapeValid = isActive && revokedByUserId === null && revocationReason === null;
+    const revokedShapeValid = !isActive && revokedAtValid && revokeActorValid
+      && revocationReason !== null && revocationReason.length >= 10 && revocationReason.length <= 500;
+    if (
+      !Number.isSafeInteger(id) || id <= 0 || seenIds.has(id) ||
+      !Number.isSafeInteger(userId) || userId !== targetUserId ||
+      grant?.authority !== "system_owner" || !grantedAtValid || !grantActorValid ||
+      grantReason.length < 10 || grantReason.length > 500 ||
+      (!activeShapeValid && !revokedShapeValid)
+    ) {
+      throw new Error("System authority grant inspection returned a malformed row.");
+    }
+    seenIds.add(id);
+    if (isActive) {
+      if (activeGrant) throw new Error("System authority grant inspection returned multiple active rows.");
+      activeGrant = { ...grant, id };
+    }
+  }
+  const latestGrant = grantRows[0] || null;
   return {
     authority: "system_owner",
-    active: Boolean(grant && Number(grant.user_id) === targetUserId && !grant.revoked_at),
-    grantId: grant ? Number(grant.id) : null,
+    active: Boolean(activeGrant),
+    grantId: activeGrant?.id || (latestGrant ? Number(latestGrant.id) : null),
   };
 }
 
@@ -202,7 +265,7 @@ export async function executeSystemOwnerAuthority(args, {
     throw new Error("Unsupported system owner authority command.");
   }
   const reason = args.command === "inspect" ? null : validateReason(args.reason);
-  if (args.command !== "inspect") assertLinkedProjectRef(target.expectedRef, readProjectRef);
+  assertLinkedProjectRef(target.expectedRef, readProjectRef);
   if (typeof fetchImpl !== "function") throw new Error("Fetch implementation is unavailable.");
 
   const { baseUrl, apiKey } = readStagingCredentials(env);
@@ -219,7 +282,7 @@ export async function executeSystemOwnerAuthority(args, {
     fetchImpl,
     baseUrl,
     apiKey,
-    `user_workspace_roles?select=role&user_id=eq.${user.id}`,
+    `user_workspace_roles?select=user_id,role&user_id=eq.${user.id}&limit=${MAX_WORKSPACE_ROLES + 1}`,
   );
   requireExplicitAdmin(user, roles);
 
@@ -227,7 +290,7 @@ export async function executeSystemOwnerAuthority(args, {
     fetchImpl,
     baseUrl,
     apiKey,
-    "system_authority_grants?select=id,user_id,authority,revoked_at&authority=eq.system_owner&revoked_at=is.null&limit=2",
+    `system_authority_grants?select=id,user_id,authority,granted_at,granted_by_user_id,grant_reason,revoked_at,revoked_by_user_id,revocation_reason&user_id=eq.${user.id}&authority=eq.system_owner&order=granted_at.desc,id.desc&limit=${MAX_AUTHORITY_GRANTS}`,
   );
   let authorityState = activeAuthorityState(grants, user.id);
   let auditResult = null;
