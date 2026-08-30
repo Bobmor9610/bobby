@@ -276,6 +276,8 @@ Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrat
 
 `GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
 
+`POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
+
 Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.
 
 ### Tarkib Pro Android control

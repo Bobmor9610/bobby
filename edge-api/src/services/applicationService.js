@@ -256,7 +256,8 @@ export default {
             createRuntimeDatabaseEnv(env),
             null,
             message.body?.actor || { name: "System Queue", role: "system" },
-            message.body?.trigger || "automatic"
+            message.body?.trigger || "automatic",
+            message.body?.requestedMode || "",
           );
           message.ack();
         } catch (error) {
@@ -3707,11 +3708,20 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
     return json({ message: "Unsupported order source" }, 404, request, env);
   }
 
+  const body = await readJson(request);
+  const requestedMode = cleanString(body?.mode || "smart", 20).toLowerCase();
+  if (!new Set(["smart", "full"]).has(requestedMode)) {
+    return json({ message: "Sync mode must be smart or full" }, 400, request, env);
+  }
+  if (requestedMode === "full" && actor.role !== "admin") {
+    return json({ message: "Admin access required for a full sync" }, 403, request, env);
+  }
+
   await ensureOrderSourceConnectionsTable(env);
   const runtimeEnv = createRuntimeDatabaseEnv(env);
   const activeJob = await readLatestActiveZamilImportJob(runtimeEnv);
   if (activeJob) {
-    const result = await runZamilOrderSourceSync(runtimeEnv, request, actor, "manual");
+    const result = await runZamilOrderSourceSync(runtimeEnv, request, actor, "manual", requestedMode);
     const chunkProgress = result.sync?.importJobId
       ? await readImportJobChunkProgress(runtimeEnv, result.sync.importJobId)
       : null;
@@ -3728,6 +3738,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
 
   const queued = await enqueueZamilOrderSourceSyncIfSupported(env, {
     trigger: "manual",
+    requestedMode,
     actor: {
       name: actor.name || "",
       email: actor.email || "",
@@ -3745,7 +3756,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
     const source = await readOrderSourceConnection(env, "zamil");
     if (!queued) {
       executionContext.waitUntil(
-        runZamilOrderSourceSync(env, request, actor, "manual")
+        runZamilOrderSourceSync(env, request, actor, "manual", requestedMode)
           .catch((error) => console.error("Background Zamil source sync failed", { message: error?.message || String(error) }))
       );
     }
@@ -3753,6 +3764,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
       source,
       sync: {
         trigger: "manual",
+        syncMode: requestedMode,
         processed: 0,
         succeeded: 0,
         failed: 0,
@@ -3761,12 +3773,14 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
         totalRows: 0,
         validOrders: 0,
         backgroundQueued: true,
-        message: "تم بدء مزامنة زامل في الخلفية.",
+        message: requestedMode === "full"
+          ? "تم بدء المزامنة الكاملة لزامل في الخلفية."
+          : "تم بدء تحديث زامل الذكي ومصالحة طلبات اليوم في الخلفية.",
       },
     }, 200, request, env);
   }
 
-  const result = await runZamilOrderSourceSync(env, request, actor, "manual");
+  const result = await runZamilOrderSourceSync(env, request, actor, "manual", requestedMode);
   return json({ source: result.source, sync: result.sync }, 200, request, env);
 }
 
@@ -3779,6 +3793,7 @@ async function enqueueZamilOrderSourceSyncIfSupported(env, payload = {}) {
   await queue.send({
     type: "zamilOrderSourceSync",
     trigger: payload.trigger || "automatic",
+    requestedMode: payload.requestedMode || "",
     actor: payload.actor || { name: "System Queue", role: "system" },
     queuedAt: new Date().toISOString(),
   });
@@ -3819,7 +3834,7 @@ function createRuntimeDatabaseEnv(env = {}) {
   return runtimeEnv;
 }
 
-async function runZamilOrderSourceSync(env, request, actor, trigger) {
+async function runZamilOrderSourceSync(env, request, actor, trigger, requestedMode = "") {
   const before = await readOrderSourceConnection(env, "zamil");
   await expireStaleZamilSyncRunsIfSupported(env);
   const activeSyncRun = await readActiveZamilSyncRunIfSupported(env);
@@ -3835,6 +3850,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
       source: after,
       sync: {
         trigger,
+        syncMode: requestedMode,
         processed: 0,
         succeeded: 0,
         failed: 0,
@@ -3859,6 +3875,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
       status: "queued",
       startedAt,
       actor,
+      requestedMode,
       message,
     });
     await updateOrderSourceSyncStatus(env, "zamil", {
@@ -3869,6 +3886,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
     const after = await readOrderSourceConnection(env, "zamil");
     const sync = {
       trigger,
+      syncMode: requestedMode,
       processed: 0,
       succeeded: 0,
       failed: 0,
@@ -3902,6 +3920,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
     status: "running",
     startedAt,
     actor,
+    requestedMode,
     message: trigger === "automatic" ? "Automatic sync started." : "Manual sync started.",
   });
   await updateOrderSourceSyncStatus(env, "zamil", {
@@ -3912,6 +3931,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
 
   let sync = {
     trigger,
+    syncMode: requestedMode,
     processed: 0,
     succeeded: 0,
     failed: 0,
@@ -4088,6 +4108,7 @@ async function createSyncRunIfSupported(env, run = {}) {
             email: cleanString(run.actor?.email || "", 200).trim(),
             role: cleanString(run.actor?.role || "", 80).trim(),
           },
+          requestedMode: cleanString(run.requestedMode || "", 20).toLowerCase(),
         },
       },
     });

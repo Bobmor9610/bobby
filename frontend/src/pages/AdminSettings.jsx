@@ -177,7 +177,10 @@ const copyMap = {
     queueLastUpdated: 'آخر تحديث للطابور',
     queueProcessed: 'تمت معالجة الطابور.',
     queueProcessError: 'تعذرت معالجة الطابور.',
-    manualSync: 'مزامنة طلبات زامل الآن',
+    manualSync: 'تحديث ذكي الآن',
+    fullSync: 'مزامنة كاملة',
+    fullSyncConfirm: 'المزامنة الكاملة تفحص جميع طلبات زامل وقد تستغرق عدة دقائق. هل تريد المتابعة؟',
+    smartSyncHint: 'التحديث الذكي يجلب الجديد والحالات النشطة ويصالح طلبات اليوم والقريبة دون إعادة معالجة كامل السجل.',
     syncing: 'جارٍ المزامنة...',
     autoSync: 'المزامنة التلقائية كل 30 دقيقة',
     autoSyncOn: 'مفعلة',
@@ -372,7 +375,10 @@ const copyMap = {
     queueLastUpdated: 'Queue last updated',
     queueProcessed: 'Queue processed.',
     queueProcessError: 'Unable to process queue.',
-    manualSync: 'Sync Zamil orders now',
+    manualSync: 'Smart refresh now',
+    fullSync: 'Full sync',
+    fullSyncConfirm: 'A full sync scans every Zamil order and may take several minutes. Continue?',
+    smartSyncHint: 'Smart refresh fetches recent and active orders, then reconciles today and nearby tasks without reprocessing the full history.',
     syncing: 'Syncing...',
     autoSync: 'Auto sync every 30 minutes',
     autoSyncOn: 'Enabled',
@@ -777,10 +783,13 @@ export default function AdminSettings() {
     }
   };
 
-  const syncZamilSource = async () => {
+  const syncZamilSource = async (mode = 'smart') => {
+    if (mode === 'full' && !window.confirm(ui.fullSyncConfirm)) {
+      return;
+    }
     setSyncingSourceId('zamil');
     try {
-      const response = await orderSourceService.sync('zamil');
+      const response = await orderSourceService.sync('zamil', { mode });
       if (response.data?.source) {
         updateOrderSourceState(response.data.source);
       }
@@ -1203,12 +1212,16 @@ export default function AdminSettings() {
               >
                 {updatingSourceId === 'zamil' && zamilSource.autoSyncEnabled ? ui.saving : ui.disableAutoSync}
               </button>
-              <button className="btn-primary" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={syncZamilSource} type="button">
+              <button className="btn-primary" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={() => syncZamilSource('smart')} type="button">
                 <FiRefreshCw aria-hidden="true" />
                 {syncingSourceId === 'zamil' ? ui.syncing : (['failed', 'stale'].includes(zamilSyncHealthStatus) ? ui.retrySync : ui.manualSync)}
               </button>
+              <button className="btn-danger" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={() => syncZamilSource('full')} type="button">
+                {ui.fullSync}
+              </button>
             </div>
             <small className="muted">{ui.autoSync}: {zamilSource.syncIntervalMinutes || 30} min</small>
+            <small className="muted">{ui.smartSyncHint}</small>
           </article>
         </div>
       </section>

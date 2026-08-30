@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  resolveZamilSyncMode,
+  sourceOrderChanged,
+} from "../scripts/zamil-sync-policy.mjs";
+
+describe("Zamil sync policy", () => {
+  it("uses smart mode for an ordinary manual refresh", () => {
+    assert.equal(resolveZamilSyncMode({ trigger: "manual" }), "smart");
+  });
+
+  it("uses full mode only when explicitly requested or the automatic audit is due", () => {
+    assert.equal(
+      resolveZamilSyncMode({ trigger: "manual", requestedMode: "full" }),
+      "full",
+    );
+    assert.equal(
+      resolveZamilSyncMode({
+        trigger: "automatic",
+        latestFullStartedAt: "2026-08-30T00:00:00.000Z",
+        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
+        fullSyncIntervalHours: 24,
+      }),
+      "smart",
+    );
+    assert.equal(
+      resolveZamilSyncMode({
+        trigger: "automatic",
+        latestFullStartedAt: "2026-08-29T00:00:00.000Z",
+        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
+        fullSyncIntervalHours: 24,
+      }),
+      "full",
+    );
+  });
+
+  it("does not classify an identical provider payload as an update", () => {
+    const existing = {
+      customer_name: "Customer",
+      phone: "0500000000",
+      secondary_phone: "",
+      whatsapp_phone: "0500000000",
+      district: "District",
+      city: "Riyadh",
+      address: "Address",
+      address_text: "Address",
+      landmark: "",
+      map_link: "",
+      ac_type: "split",
+      work_type: "Installation",
+      ac_count: 1,
+      status: "scheduled",
+      priority: "normal",
+      delivery_type: "none",
+      preferred_date: "2026-08-30",
+      preferred_time: "09:00",
+      scheduled_date: "2026-08-30",
+      scheduled_time: "09:00",
+      source: "zamil",
+      notes: "Notes",
+      service_items_json: [{ name: "Split", quantity: 1, type: "split" }],
+      provider_id: "zamil",
+      import_source: "zamil",
+      external_order_id: "SO1",
+      external_work_order_id: "WO1",
+      zamil_status: "Scheduled",
+      return_phase: "none",
+      return_started_at: null,
+      return_deadline: null,
+      return_source: "",
+    };
+    const incoming = {
+      customerName: "Customer",
+      phone: "0500000000",
+      secondaryPhone: "",
+      whatsappPhone: "0500000000",
+      district: "District",
+      city: "Riyadh",
+      address: "Address",
+      addressText: "Address",
+      landmark: "",
+      mapLink: "",
+      acType: "split",
+      workType: "Installation",
+      acCount: 1,
+      status: "scheduled",
+      priority: "normal",
+      deliveryType: "none",
+      preferredDate: "2026-08-30",
+      preferredTime: "09:00",
+      scheduledDate: "2026-08-30",
+      scheduledTime: "09:00",
+      source: "zamil",
+      notes: "Notes",
+      serviceItems: [{ type: "split", quantity: 1, name: "Split" }],
+      providerId: "zamil",
+      importSource: "zamil",
+      externalOrderId: "SO1",
+      externalWorkOrderId: "WO1",
+      zamilStatus: "Scheduled",
+    };
+
+    assert.equal(sourceOrderChanged(existing, incoming), false);
+    assert.equal(
+      sourceOrderChanged(existing, { ...incoming, zamilStatus: "Completed", status: "completed" }),
+      true,
+    );
+  });
+});

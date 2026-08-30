@@ -117,4 +117,31 @@ describe('AdminSettings access model', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('separates the bounded smart refresh from the explicit full Zamil sync', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<AdminSettings />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const connectionsButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent.includes('Connections'));
+    expect(connectionsButton).toBeDefined();
+
+    await act(async () => {
+      connectionsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    expect(buttons.some((button) => button.textContent.includes('Smart refresh now'))).toBe(true);
+    expect(buttons.some((button) => button.textContent.includes('Full sync'))).toBe(true);
+    expect(container.textContent).toContain('reconciles today and nearby tasks');
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
 });

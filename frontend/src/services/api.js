@@ -1693,9 +1693,9 @@ export const orderSourceService = {
       () => remoteSettingsService.updateOrderSource(sourceId, payload),
       () => delay({ data: { source: writeStoredOrderSource(sourceId, payload) } })
     ),
-  sync: (sourceId) =>
+  sync: (sourceId, payload = { mode: 'smart' }) =>
     withFallback(
-      () => remoteSettingsService.syncOrderSource(sourceId),
+      () => remoteSettingsService.syncOrderSource(sourceId, payload),
       () => {
         const source = writeStoredOrderSource(sourceId, {
           status: 'ready',

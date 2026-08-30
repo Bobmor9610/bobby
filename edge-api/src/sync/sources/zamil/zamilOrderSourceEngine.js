@@ -147,6 +147,31 @@ export function createZamilOrderSourceEngine(deps = {}) {
     };
   }
 
+  async function fetchOrderById(env, workOrderId, options = {}) {
+    const normalizedId = cleanDigits(workOrderId);
+    if (!normalizedId) {
+      throw new Error("A numeric Zamil work order ID is required.");
+    }
+    const response = await requestPageWithRetry(
+      env,
+      `installation-teams/work-orders/${encodeURIComponent(normalizedId)}`,
+      { method: "GET" },
+      { page: 0 },
+    );
+    const record = response?.body?.workOrder || response?.body;
+    const mapped = mapRecordToImportOrder(record, {
+      page: 0,
+      rowNumber: 0,
+      syncScope: options.scope || "task_reconciliation",
+    });
+    if (mapped?.error) {
+      const error = new Error(mapped.error.message || "Invalid Zamil work order detail.");
+      error.detail = mapped.error;
+      throw error;
+    }
+    return mapped;
+  }
+
   async function requestPageWithRetry(env, path, options = {}, context = {}) {
     let lastError;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -175,6 +200,7 @@ export function createZamilOrderSourceEngine(deps = {}) {
 
   return {
     fetchPreview,
+    fetchOrderById,
     mapRecordToImportOrder,
   };
 }

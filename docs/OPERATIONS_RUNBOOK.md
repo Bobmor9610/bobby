@@ -158,6 +158,8 @@ Do not commit VPS credentials or generated tokens to git.
 - Full sync is rare and heavy.
 - Smart sync is the normal operating mode.
 - Smart sync covers recent created orders, active Zamil statuses, and near task dates.
+- Smart sync also reconciles stored WO IDs for yesterday through the configured future task window, so terminal status changes for today's work do not require a Full sync.
+- The admin "Smart refresh" action is the safe default. "Full sync" is a separate confirmed action and should be used only for periodic audit or incident recovery.
 - The Worker queues sync intent.
 - The VPS fetches Zamil and creates import jobs.
 - The VPS processes import chunks directly against Supabase.

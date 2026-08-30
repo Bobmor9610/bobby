@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { loadEnvFiles } from "./load-env.mjs";
+import {
+  resolveZamilSyncMode,
+  sourceOrderChanged,
+} from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -28,6 +32,9 @@ const maxSyncRows = Math.max(100, Number(process.env.ZAMIL_SYNC_MAX_ROWS || 1000
 const fullSyncIntervalHours = Math.max(1, Number(process.env.ZAMIL_FULL_SYNC_INTERVAL_HOURS || 24) || 24);
 const smartCreatedLookbackDays = Math.max(1, Math.min(7, Number(process.env.ZAMIL_SMART_CREATED_LOOKBACK_DAYS || 2) || 2));
 const smartTaskWindowDays = Math.max(1, Math.min(30, Number(process.env.ZAMIL_SMART_TASK_WINDOW_DAYS || 14) || 14));
+const smartReconcilePastDays = Math.max(0, Math.min(7, Number(process.env.ZAMIL_SMART_RECONCILE_PAST_DAYS || 1) || 1));
+const smartReconcileLimit = Math.max(1, Math.min(1000, Number(process.env.ZAMIL_SMART_RECONCILE_LIMIT || 500) || 500));
+const smartReconcileConcurrency = Math.max(1, Math.min(10, Number(process.env.ZAMIL_SMART_RECONCILE_CONCURRENCY || 5) || 5));
 const syncTimeZone = clean(process.env.ZAMIL_SYNC_TIME_ZONE || "Asia/Riyadh", 80);
 const zamilBaseUrl = clean(process.env.ZAMIL_API_BASE_URL || "https://api.zamilac.com/api", 500).replace(/\/+$/, "");
 const tarkeebApiOrigin = clean(process.env.TARKEEB_API_ORIGIN || "https://api.kumeelalnahab.com", 500).replace(/\/+$/, "");
@@ -455,13 +462,6 @@ async function maybeCreateAutomaticSyncRun() {
 
 async function resolveSyncPlan(run = {}) {
   const requestedMode = clean(run.metadata_json?.syncMode || run.metadata_json?.requestedMode || "", 40);
-  if (requestedMode === "smart" || requestedMode === "full") {
-    return buildSyncPlan(requestedMode);
-  }
-  if (run.trigger === "manual") {
-    return buildSyncPlan("full");
-  }
-
   const latestFull = await sql`
     select started_at
     from sync_runs
@@ -471,11 +471,14 @@ async function resolveSyncPlan(run = {}) {
     order by started_at desc
     limit 1
   `;
-  const latestStarted = latestFull[0]?.started_at ? new Date(latestFull[0].started_at).getTime() : 0;
-  if (!latestStarted || Date.now() - latestStarted >= fullSyncIntervalHours * 60 * 60 * 1000) {
-    return buildSyncPlan("full");
-  }
-  return buildSyncPlan("smart");
+  const mode = resolveZamilSyncMode({
+    requestedMode,
+    trigger: run.trigger,
+    latestFullStartedAt: latestFull[0]?.started_at || "",
+    nowMs: Date.now(),
+    fullSyncIntervalHours,
+  });
+  return buildSyncPlan(mode);
 }
 
 function buildSyncPlan(mode) {
@@ -507,6 +510,8 @@ function buildSyncPlan(mode) {
     today,
     createdFrom,
     taskTo,
+    reconcileFrom: addIsoDays(today, -smartReconcilePastDays),
+    reconcileLimit: smartReconcileLimit,
     activeStatuses,
     scopes: [
       { name: "created_recent", queryParams: { from: createdFrom, to: today } },
@@ -549,6 +554,36 @@ async function fetchZamilOrdersForPlan(plan) {
     }
   }
 
+  const reconciliationIds = await readSmartReconciliationIds(plan);
+  let reconciliationFetched = 0;
+  let reconciliationFailed = 0;
+  for (let index = 0; index < reconciliationIds.length; index += smartReconcileConcurrency) {
+    const batch = reconciliationIds.slice(index, index + smartReconcileConcurrency);
+    const results = await Promise.allSettled(
+      batch.map((workOrderId) => engine.fetchOrderById(process.env, workOrderId, {
+        scope: "task_reconciliation",
+      })),
+    );
+    results.forEach((result) => {
+      if (result.status === "fulfilled" && result.value) {
+        reconciliationFetched += 1;
+        const order = result.value;
+        const key = order.woId || order.soId || order.requestNumber;
+        if (key) byKey.set(key, order);
+      } else {
+        reconciliationFailed += 1;
+      }
+    });
+  }
+  fetchedCount += reconciliationFetched;
+  scopeStats.push({
+    scope: "task_reconciliation",
+    candidates: reconciliationIds.length,
+    fetched: reconciliationFetched,
+    selected: reconciliationFetched,
+    failed: reconciliationFailed,
+  });
+
   const orders = [...byKey.values()];
   return {
     preview: {
@@ -566,6 +601,27 @@ async function fetchZamilOrdersForPlan(plan) {
     fetchedCount,
     scopeStats,
   };
+}
+
+async function readSmartReconciliationIds(plan = {}) {
+  const rows = await sql`
+    select external_work_order_id
+    from service_orders
+    where external_work_order_id <> ''
+      and (
+        lower(coalesce(order_source_code, '')) = 'zamil'
+        or lower(coalesce(provider_id, '')) = 'zamil'
+        or lower(coalesce(import_source, '')) like '%zamil%'
+        or lower(coalesce(source, '')) like '%zamil%'
+      )
+      and coalesce(scheduled_date, preferred_date) between ${plan.reconcileFrom}::date and ${plan.taskTo}::date
+    order by
+      case when coalesce(scheduled_date, preferred_date) = ${plan.today}::date then 0 else 1 end,
+      coalesce(scheduled_date, preferred_date) asc,
+      id asc
+    limit ${Math.max(1, Number(plan.reconcileLimit || smartReconcileLimit))}
+  `;
+  return [...new Set(rows.map((row) => clean(row.external_work_order_id, 120)).filter(Boolean))];
 }
 
 function shouldIncludeSmartOrder(order = {}, plan = {}) {
@@ -877,7 +933,11 @@ async function upsertOrder(tx, order, dry = false) {
   }
   const existing = await findExistingOrder(tx, order);
   if (dry) {
-    return { action: existing ? "would_update" : "would_insert" };
+    return {
+      action: existing
+        ? sourceOrderChanged(existing, order) ? "would_update" : "unchanged"
+        : "would_insert",
+    };
   }
 
   const now = new Date().toISOString();
@@ -886,6 +946,9 @@ async function upsertOrder(tx, order, dry = false) {
   const returns = returnFields(order);
 
   if (existing) {
+    if (!sourceOrderChanged(existing, order)) {
+      return { action: "unchanged", id: existing.id };
+    }
     await tx`
       update service_orders
       set customer_name = ${order.customerName},
@@ -1040,6 +1103,7 @@ async function processClaimedChunk(job, chunk) {
     processed: 0,
     inserted: 0,
     updated: 0,
+    unchanged: 0,
     skipped: 0,
     failed: 0,
   };
@@ -1066,6 +1130,7 @@ async function processClaimedChunk(job, chunk) {
           summary.processed += 1;
           if (result.action === "inserted" || result.action === "would_insert") summary.inserted += 1;
           else if (result.action === "updated" || result.action === "would_update") summary.updated += 1;
+          else if (result.action === "unchanged") summary.unchanged += 1;
           else summary.skipped += 1;
         } catch (error) {
           summary.processed += 1;
@@ -1109,9 +1174,10 @@ async function processClaimedChunk(job, chunk) {
           update import_jobs
           set status = ${completed ? "completed" : "processing"},
               processed_rows = ${nextProcessedRows},
-              imported_count = coalesce(imported_count, 0) + ${summary.inserted + summary.updated},
+              imported_count = coalesce(imported_count, 0) + ${summary.inserted + summary.updated + summary.unchanged},
               created_count = coalesce(created_count, 0) + ${summary.inserted},
               updated_count = coalesce(updated_count, 0) + ${summary.updated},
+              unchanged_count = coalesce(unchanged_count, 0) + ${summary.unchanged},
               skipped_count = coalesce(skipped_count, 0) + ${summary.skipped + summary.failed},
               skipped_orders_json = ${sql.json([...skippedOrders, ...skipped])},
               completed_at = ${completed ? sql`now()` : null},
