@@ -455,6 +455,7 @@ function createRouteHandlerDependencies() {
     getAdminAuditSummary,
     listAdminAuditLogs,
     getAdminMonitoringSummary,
+    getAdminSystemControlOverview,
     getKumeeltechAppStatus,
     getAdminKumeeltechAppControl,
     updateAdminKumeeltechAppControl,
@@ -3192,6 +3193,74 @@ async function getAdminMonitoringSummary(request, env) {
   return json({ monitoring: await readMonitoringSummary(env) }, 200, request, env);
 }
 
+async function getAdminSystemControlOverview(request, env) {
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ message: "Admin access required", code: "admin_required" }, 403, request, env);
+  }
+
+  const owner = await systemAuthority.requireSystemOwner(env, admin);
+  if (!owner) {
+    return json({ message: "System owner access required", code: "system_owner_required" }, 403, request, env);
+  }
+
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  await ensureOrderSourceConnectionsTable(runtimeEnv);
+  const sources = await readOrderSourceConnections(runtimeEnv);
+  const activeZamilJob = await readLatestActiveZamilImportJob(runtimeEnv);
+  const activeZamilJobProgress = activeZamilJob
+    ? buildImportJobProgress(activeZamilJob, await readImportJobChunkProgress(runtimeEnv, activeZamilJob.id))
+    : null;
+  const zamilSyncHealth = await readZamilSyncHealth(runtimeEnv, activeZamilJobProgress);
+  const lastCompletedImportJob = zamilSyncHealth.lastCompletedRun?.importJobId
+    ? await readImportJobById(runtimeEnv, zamilSyncHealth.lastCompletedRun.importJobId)
+    : null;
+  const zamilSource = sources.find((source) => source.sourceId === "zamil") || null;
+  const dateHealth = await readSystemOwnerOrderDateHealth(runtimeEnv);
+
+  return json({
+    checkedAt: new Date().toISOString(),
+    authority: "system_owner",
+    monitoring: await readMonitoringSummary(env),
+    synchronization: {
+      source: zamilSource,
+      health: zamilSyncHealth,
+      activeImportJob: activeZamilJobProgress,
+      lastCompletedImportJob: lastCompletedImportJob ? buildImportJobProgress(lastCompletedImportJob) : null,
+    },
+    orderDates: dateHealth,
+  }, 200, request, env);
+}
+
+async function readSystemOwnerOrderDateHealth(env) {
+  if (shouldUseSupabaseRest(env)) {
+    const body = await supabaseRestRequest(env, "rpc/get_system_owner_order_date_health", {
+      method: "POST",
+      body: {},
+    });
+    return body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  }
+
+  const row = await env.DB.prepare(`SELECT
+      COUNT(*) AS total_orders,
+      SUM(CASE WHEN preferred_date IS NULL OR TRIM(CAST(preferred_date AS TEXT)) = '' THEN 1 ELSE 0 END) AS missing_preferred_date,
+      SUM(CASE WHEN scheduled_date IS NULL OR TRIM(CAST(scheduled_date AS TEXT)) = '' THEN 1 ELSE 0 END) AS missing_scheduled_date,
+      SUM(CASE WHEN COALESCE(TRIM(CAST(preferred_date AS TEXT)), '') <> ''
+                    AND COALESCE(TRIM(CAST(scheduled_date AS TEXT)), '') <> ''
+                    AND CAST(preferred_date AS TEXT) <> CAST(scheduled_date AS TEXT) THEN 1 ELSE 0 END) AS preferred_scheduled_mismatch,
+      SUM(CASE WHEN status IN ('pending','scheduled','in_transit','suspended','rescheduled')
+                    AND COALESCE(NULLIF(CAST(scheduled_date AS TEXT), ''), NULLIF(CAST(preferred_date AS TEXT), ''), DATE(created_at)) < DATE('now')
+               THEN 1 ELSE 0 END) AS open_past_date
+    FROM service_orders`).first();
+  return {
+    totalOrders: Number(row?.total_orders || 0),
+    missingPreferredDate: Number(row?.missing_preferred_date || 0),
+    missingScheduledDate: Number(row?.missing_scheduled_date || 0),
+    preferredScheduledMismatch: Number(row?.preferred_scheduled_mismatch || 0),
+    openPastDate: Number(row?.open_past_date || 0),
+  };
+}
+
 async function listAdminAuditLogs(request, url, env) {
   const admin = await requireAdmin(request, env);
   if (!admin) {
@@ -3370,7 +3439,9 @@ function buildImportJobProgress(job = {}, chunkProgress = null) {
     totalRows,
     processedRows,
     importedCount: Math.max(0, Number(job.importedCount || 0) || 0),
+    createdCount: Math.max(0, Number(job.createdCount || 0) || 0),
     updatedCount: Math.max(0, Number(job.updatedCount || 0) || 0),
+    unchangedCount: Math.max(0, Number(job.unchangedCount || 0) || 0),
     skippedCount: Math.max(0, Number(job.skippedCount || 0) || 0),
     failedCount: Math.max(0, Number(job.failedCount || 0) || 0),
     remainingRows,

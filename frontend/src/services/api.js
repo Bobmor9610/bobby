@@ -949,6 +949,10 @@ export const auditService = {
   getLogs: (params = {}) => remoteAccountService.getAuditLogs(params),
 };
 
+export const systemControlService = {
+  getOverview: () => remoteAccountService.getSystemControlOverview(),
+};
+
 export const operationsService = {
   getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
   getTechnicianWorkspaceSummary: (operationalDate, config = {}) => remoteOperationsService.getTechnicianWorkspaceSummary(operationalDate, config),

@@ -97,6 +97,9 @@ function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
 export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
     const systemItems = [
+      ...(Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner')
+        ? [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'activity')]
+        : []),
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
       item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'),

@@ -105,6 +105,8 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 
 ## Database Functions
 
+`get_system_owner_order_date_health()` is a service-role-only aggregate used by the system-owner control page. It returns counts only, does not expose order rows, and is revoked from browser database roles.
+
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
 - `list_assignment_candidate_orders(...)`: bounded effective-task-date read for unassigned, assigned, or all actionable orders; executable only by the backend role.

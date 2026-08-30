@@ -33,6 +33,7 @@ import OAuthConsent from './pages/OAuthConsent';
 import HomepageEditor from './pages/HomepageEditor';
 import AdminSettings from './pages/AdminSettings';
 import AdminAuditLogs from './pages/AdminAuditLogs';
+import SystemControlOverview from './pages/SystemControlOverview';
 import KumeeltechAppControl from './pages/KumeeltechAppControl';
 import TarkibProAppControl from './pages/TarkibProAppControl';
 import AboutUs from './pages/AboutUs';
@@ -222,6 +223,7 @@ function AppChrome() {
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
+            <Route path="/admin/system-control" element={<ProtectedRoute allowedRoles={['admin']}><SystemControlOverview /></ProtectedRoute>} />
             <Route path="/admin/app-control" element={<ProtectedRoute allowedRoles={['admin']}><KumeeltechAppControl /></ProtectedRoute>} />
             <Route path="/admin/tarkib-pro-control" element={<ProtectedRoute allowedRoles={['admin']}><TarkibProAppControl /></ProtectedRoute>} />
             <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
