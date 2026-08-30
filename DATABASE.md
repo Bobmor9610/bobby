@@ -163,6 +163,11 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 ## Access Model
 
 - Public-schema tables have RLS enabled.
+- `zamil_orders` is a legacy backend-only compatibility table. Its historical
+  anonymous read/write policies are removed and `PUBLIC`, `anon`, and
+  `authenticated` have no table privileges. Current Zamil ingestion is owned by
+  the Worker and writes operational records to `service_orders`; the backend
+  role retains only `SELECT`, `INSERT`, and `UPDATE` on the legacy table.
 - The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. After revoking inherited/default table access, the backend `service_role` receives `SELECT, INSERT, UPDATE` on `project_site_imports` and `project_site_equipment_targets`, but only `SELECT, INSERT` on immutable `project_site_import_rows` and `project_site_import_issues`. It receives sequence `USAGE` only for the two identity-backed tables. No school-import table grants `DELETE`; isolated Staging E2E cleanup uses an exact linked-database transaction after proving the live project prefix rather than broadening the Worker Data API role.
 - Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
 - The three planning tables have RLS enabled and no direct `anon` or `authenticated` privileges. Planning table access and both planning RPCs are backend-only; the Worker authorizes `admin` and `operations_manager` before using its Supabase secret role.
