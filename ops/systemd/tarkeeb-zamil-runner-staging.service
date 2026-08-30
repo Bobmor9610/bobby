@@ -1,0 +1,35 @@
+[Unit]
+Description=Tarkeeb Pro Zamil sync and import runner for isolated Staging
+After=network-online.target tarkeeb-zamil-fixture-staging.service
+Wants=network-online.target
+Requires=tarkeeb-zamil-fixture-staging.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/tarkeeb-pro-staging
+EnvironmentFile=/etc/tarkeeb-zamil-runner-staging/runner.env
+Environment=NODE_ENV=production
+Environment=ZAMIL_IMPORT_RUNNER_ROW_LIMIT=50
+Environment=ZAMIL_IMPORT_RUNNER_MAX_CHUNKS_PER_CYCLE=2
+Environment=ZAMIL_IMPORT_RUNNER_POLL_MS=60000
+Environment=ZAMIL_SYNC_CHUNK_SIZE=25
+Environment=ZAMIL_SYNC_MAX_ROWS=1000
+Environment=ZAMIL_FULL_SYNC_INTERVAL_HOURS=168
+Environment=ZAMIL_SMART_CREATED_LOOKBACK_DAYS=2
+Environment=ZAMIL_SMART_TASK_WINDOW_DAYS=14
+Environment=ZAMIL_SMART_RECONCILE_PAST_DAYS=1
+Environment=ZAMIL_SMART_RECONCILE_LIMIT=100
+Environment=ZAMIL_SMART_RECONCILE_CONCURRENCY=2
+Environment=ZAMIL_SYNC_TIME_ZONE=Asia/Riyadh
+ExecStart=/usr/bin/node /opt/tarkeeb-pro-staging/scripts/zamil-import-runner.mjs --loop
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/tarkeeb-pro-staging
+
+[Install]
+WantedBy=multi-user.target
