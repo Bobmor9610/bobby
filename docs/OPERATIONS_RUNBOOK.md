@@ -153,6 +153,13 @@ Secrets are loaded from:
 
 Do not commit VPS credentials or generated tokens to git.
 
+The isolated Staging runner is intentionally separate from this Production
+service. It runs from `/opt/tarkeeb-pro-staging` as
+`tarkeeb-zamil-runner-staging.service`, connects only to Supabase ref
+`dfxmvsydcjabmlkzmsru`, and requires the localhost-only synthetic provider
+`tarkeeb-zamil-fixture-staging.service`. Never copy the Production runner env or
+live Zamil customer payloads into this Staging path.
+
 ## Zamil Sync Operating Model
 
 - Full sync is rare and heavy.
