@@ -149,6 +149,9 @@ catalog-only response, while the operations reference route may additionally ret
 assignment areas. The frontend submits stable catalog codes; the Worker keeps human-readable legacy fields only as
 a compatibility projection. Source identifies who originated the order, intake channel identifies how it arrived,
 and import method identifies the technical ingestion path; these concepts must not be collapsed into one field.
+The dedicated customer-service order workspace is a projection over the bounded operations list, filtered server-side
+by `import_method_code=manual`. It does not duplicate order storage, and it retains source as an independent filter so
+later manual channels or business sources can be added without mixing them with provider synchronization.
 
 ## Security Model
 

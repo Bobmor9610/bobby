@@ -1468,6 +1468,7 @@ describe("Supabase adapter", () => {
       filters: {
         cityValues: ["Dammam", "الدمام", "Khobar", "الخبر"],
         sources: ["zamil", "customer_service"],
+        importMethods: ["manual"],
         technicianId: "unassigned",
         dateFrom: "2026-08-09",
         dateTo: "2026-08-10",
@@ -1488,6 +1489,7 @@ describe("Supabase adapter", () => {
     assert.match(booleanFilters, /city\.ilike\."Dammam"/);
     assert.match(booleanFilters, /order_source_code\.in\.\("zamil","customer_service"\)/);
     assert.match(booleanFilters, /request_number\.ilike\."SO-42\*"/);
+    assert.equal(url.searchParams.get("import_method_code"), 'in.("manual")');
     assert.match(booleanFilters, /scheduled_date\.gte\.2026-08-09/);
     assert.match(booleanFilters, /status\.in\.\(delayed,suspended\)/);
     assert.match(booleanFilters, /customer_name\.gt/);

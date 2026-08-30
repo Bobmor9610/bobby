@@ -103,6 +103,27 @@ const allOrdersCopy = {
   },
 };
 
+const customerServiceOrdersCopy = {
+  ar: {
+    ...allOrdersCopy.ar,
+    eyebrow: 'طلبات الإدخال اليدوي',
+    title: 'طلبات خدمة العملاء',
+    hint: 'قائمة مستقلة للطلبات المنشأة يدويًا من مساحة خدمة العملاء، مع استبعاد طلبات مزامنة الزامل.',
+    filters: 'فلاتر طلبات خدمة العملاء',
+    exportTitle: 'تصدير طلبات خدمة العملاء',
+    exportHint: 'يصدّر كل الطلبات اليدوية المطابقة للفلاتر المطبقة، وليس الصفحة الحالية فقط.',
+  },
+  en: {
+    ...allOrdersCopy.en,
+    eyebrow: 'Manual intake orders',
+    title: 'Customer service orders',
+    hint: 'A dedicated server-filtered list for orders created manually in the customer-service workspace, excluding Zamil synchronization orders.',
+    filters: 'Customer-service order filters',
+    exportTitle: 'Export customer-service orders',
+    exportHint: 'Exports every manually created order matching the applied filters, not only the current page.',
+  },
+};
+
 const createDashboardTaskState = (activeDate) => ({
   activeDate,
   city: 'all',
@@ -271,13 +292,16 @@ function OperationsDashboardWorkspace() {
   );
 }
 
-function OperationsAllOrdersWorkspace() {
+function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
-  const labels = allOrdersCopy[lang] || allOrdersCopy.en;
+  const manualIntakeOnly = intakeMode === 'customer_service';
+  const copySet = manualIntakeOnly ? customerServiceOrdersCopy : allOrdersCopy;
+  const labels = copySet[lang] || copySet.en;
   const [filters, setFilters] = useState(() => ({
     mode: 'all', activeDate: '', dateFrom: '', dateTo: '', cursor: '', search: '', status: 'all',
     technician: 'all', technicianIds: '', city: 'all', cities: '', sources: '', acTypes: '', warehouseReceipt: '',
+    importMethods: manualIntakeOnly ? 'manual' : '',
     slaRisk: false, sortBy: 'scheduledDate', sortDir: 'desc',
   }));
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -318,9 +342,13 @@ function OperationsAllOrdersWorkspace() {
         orders,
         lang,
         fileDate,
-        filePrefix: 'operations-orders',
-        reportTitle: lang === 'ar' ? 'جدول جميع طلبات العمليات' : 'Operations all-orders schedule',
-        sheetName: lang === 'ar' ? 'جميع الطلبات' : 'All orders',
+        filePrefix: manualIntakeOnly ? 'customer-service-orders' : 'operations-orders',
+        reportTitle: manualIntakeOnly
+          ? (lang === 'ar' ? 'جدول طلبات خدمة العملاء' : 'Customer service order schedule')
+          : (lang === 'ar' ? 'جدول جميع طلبات العمليات' : 'Operations all-orders schedule'),
+        sheetName: manualIntakeOnly
+          ? (lang === 'ar' ? 'طلبات خدمة العملاء' : 'Customer service orders')
+          : (lang === 'ar' ? 'جميع الطلبات' : 'All orders'),
       };
       if (format === 'pdf') await exportTechnicianDispatchPdf(options);
       else await exportTechnicianDispatchExcel(options);
@@ -330,7 +358,7 @@ function OperationsAllOrdersWorkspace() {
     } finally {
       setExportingFormat('');
     }
-  }, [filters, labels, lang]);
+  }, [filters, labels, lang, manualIntakeOnly]);
 
   return (
     <section className="page-shell operations-manager-shell ops-view-all-orders" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -389,7 +417,14 @@ function OperationsAllOrdersWorkspace() {
 
 export default function OperationsManagerWorkspace() {
   const location = useLocation();
-  if (location.pathname.endsWith('/orders')) return <OperationsAllOrdersWorkspace />;
+  const isCustomerServiceOrders = location.pathname.endsWith('/customer-service-orders')
+    || location.pathname === '/customer-service/orders';
+  if (isCustomerServiceOrders) {
+    return <OperationsAllOrdersWorkspace key="customer-service-orders" intakeMode="customer_service" />;
+  }
+  if (location.pathname.endsWith('/orders')) {
+    return <OperationsAllOrdersWorkspace key="all-orders" />;
+  }
   const isDashboard = !['/assignments', '/teams', '/returns', '/follow-up']
     .some((suffix) => location.pathname.endsWith(suffix));
   return isDashboard ? <OperationsDashboardWorkspace /> : <OperationsLegacyWorkspace />;

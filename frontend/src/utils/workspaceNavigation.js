@@ -130,6 +130,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
           item(`${workspaceBasePath}/new-order`, labels.newOrder, 'plus'),
+          item(`${workspaceBasePath}/operations/customer-service-orders`, labels.customerServiceOrders, 'clipboard'),
           item(`${workspaceBasePath}/operations/returns`, labels.customerReturns || labels.returns, 'rotate'),
           item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
         ],
@@ -166,6 +167,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
           item(`${workspaceBasePath}/orders`, labels.allOrders, 'list', { end: true }),
+          item(`${workspaceBasePath}/customer-service-orders`, labels.customerServiceOrders, 'clipboard', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
@@ -197,6 +199,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
           item(`${workspaceBasePath}/new-order`, labels.newOrder || labels.customerServiceOverview || labels.overview, 'plus'),
+          item(`${workspaceBasePath}/orders`, labels.customerServiceOrders, 'clipboard'),
           item(`${workspaceBasePath}/returns`, labels.customerReturns || labels.returns, 'rotate'),
           item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
         ],

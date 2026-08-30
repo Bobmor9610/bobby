@@ -11,9 +11,11 @@ jest.mock('../context/LangContext', () => ({
   useLang: () => ({ lang: 'en', isRTL: false }),
 }));
 
+let mockPathname = '/operations';
+
 jest.mock('react-router-dom', () => ({
   Link: ({ children, ...props }) => <a {...props}>{children}</a>,
-  useLocation: () => ({ hash: '', pathname: '/operations' }),
+  useLocation: () => ({ hash: '', pathname: mockPathname }),
   useNavigate: () => jest.fn(),
 }));
 
@@ -65,6 +67,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  mockPathname = '/operations';
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -102,6 +105,53 @@ test('dashboard reads aggregate analytics and one bounded task page only', async
   expect(coreRepository.operations.getReferenceData).not.toHaveBeenCalled();
   expect(host.textContent).toContain('Bounded customer');
   expect(host.textContent).toContain('7');
+});
+
+test('customer-service orders route is server-filtered to manual intake and keeps source filters available', async () => {
+  mockPathname = '/operations-manager/customer-service-orders';
+
+  await act(async () => {
+    root.render(<OperationsManagerWorkspace />);
+    await flush();
+  });
+
+  expect(coreRepository.operations.listTaskPage).toHaveBeenCalledTimes(1);
+  expect(coreRepository.operations.listTaskPage.mock.calls[0][0]).toMatchObject({
+    importMethods: 'manual',
+    includeTotal: false,
+    pageSize: 50,
+  });
+  expect(host.textContent).toContain('Customer service orders');
+  expect(host.textContent).toContain('Order source');
+  expect(coreRepository.operations.getAnalytics).not.toHaveBeenCalled();
+});
+
+test('switching from all orders resets the list into the customer-service intake scope', async () => {
+  mockPathname = '/operations-manager/orders';
+  await act(async () => {
+    root.render(<OperationsManagerWorkspace testPath={mockPathname} />);
+    await flush();
+  });
+  expect(coreRepository.operations.listTaskPage.mock.calls.at(-1)[0].importMethods).toBeUndefined();
+
+  mockPathname = '/operations-manager/customer-service-orders';
+  await act(async () => {
+    root.render(<OperationsManagerWorkspace testPath={mockPathname} />);
+    await flush();
+  });
+
+  expect(host.textContent).toContain('Customer service orders');
+  const exportExcel = Array.from(host.querySelectorAll('button'))
+    .find((button) => button.textContent.includes('Export Excel'));
+  expect(exportExcel).toBeTruthy();
+  await act(async () => {
+    exportExcel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+  });
+  expect(coreRepository.operations.listTaskPage.mock.calls.at(-1)[0]).toMatchObject({
+    importMethods: 'manual',
+    pageSize: 50,
+  });
 });
 
 test('aggregate dashboard omits duplicate summaries and applies critical metric as a server filter', async () => {

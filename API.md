@@ -145,7 +145,7 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
 
 `GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, comma-separated
-`status`, `cities`, `technicianIds`, and `acTypes`, single `city`, `technicianId`, `source`, `warehouseReceipt`
+`status`, `cities`, `technicianIds`, `acTypes`, and `importMethods`, single `city`, `technicianId`, `source`, `warehouseReceipt`
 (`received|not_received`), `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
 references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
 order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
@@ -232,6 +232,9 @@ state and appending its order audit entry. Unassigned, cross-team, completed, an
 - Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
   successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
   and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
+- Manual intake list: the customer-service, operations-manager, and admin workspaces expose dedicated order-list
+  routes backed by `GET /api/operations/orders?importMethods=manual`. This technical-ingestion filter excludes Zamil
+  synchronization while preserving the independent business-source filter inside the list.
 - Complaints: `GET|POST /api/customer-service/complaints`
 - Order-intake references: `GET /api/order-intake/reference-data` is available to `admin`,
   `operations_manager`, and `customer_service`. It returns only active cities, order sources, intake channels,

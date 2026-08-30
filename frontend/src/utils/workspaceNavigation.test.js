@@ -26,6 +26,7 @@ const labels = {
   technicianOverview: 'Technician dashboard',
   customerFile: 'Customer file',
   customerServiceOverview: 'Customer service',
+  customerServiceOrders: 'Customer service orders',
   customerReturns: 'Customer returns',
   newComplaint: 'New complaint',
   newOrder: 'New order',
@@ -87,7 +88,7 @@ describe('compact operations navigation', () => {
       '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/assignments', '/admin/operations/returns', '/admin/operations/teams', '/admin/excel-import',
     ]);
     expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/operations-manager', '/operations-manager/orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
+      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
     ]);
   });
 
@@ -111,6 +112,7 @@ describe('compact operations navigation', () => {
       '/customer-service/complaints',
       '/customer-service/complaints/new',
       '/customer-service/new-order',
+      '/customer-service/orders',
       '/customer-service/returns',
       '/customer-service/follow-up',
     ]);
@@ -141,6 +143,7 @@ describe('admin customer-service control', () => {
       '/admin/complaints',
       '/admin/complaints/new',
       '/admin/new-order',
+      '/admin/operations/customer-service-orders',
       '/admin/operations/returns',
       '/admin/follow-up',
     ]);

@@ -69,14 +69,26 @@ test("scheduled date pages after page one require a cursor", () => {
 
 test("operations list accepts bounded multi-select order filters", () => {
   const query = readOperationsListQuery(new URL(
-    "https://example.test/api/operations/orders?status=pending,scheduled&cities=Riyadh,Jeddah&technicianIds=7,9&acTypes=split,window&sources=zamil,customer_service&warehouseReceipt=not_received"
+    "https://example.test/api/operations/orders?status=pending,scheduled&cities=Riyadh,Jeddah&technicianIds=7,9&acTypes=split,window&sources=zamil,customer_service&importMethods=manual&warehouseReceipt=not_received"
   ));
   assert.equal(query.filters.status, "pending,scheduled");
   assert.deepEqual(query.filters.cityValues, ["Riyadh", "Jeddah"]);
   assert.deepEqual(query.filters.technicianIds, [7, 9]);
   assert.deepEqual(query.filters.acTypes, ["split", "window"]);
   assert.deepEqual(query.filters.sources, ["zamil", "customer_service"]);
+  assert.deepEqual(query.filters.importMethods, ["manual"]);
   assert.equal(query.filters.warehouseReceipt, "not_received");
+});
+
+test("operations list rejects unsafe or oversized import-method filters", () => {
+  assert.throws(
+    () => readOperationsListQuery(new URL("https://example.test/api/operations/orders?importMethods=manual,*")),
+    /Invalid importMethods/
+  );
+  assert.throws(
+    () => readOperationsListQuery(new URL(`https://example.test/api/operations/orders?importMethods=${Array.from({ length: 13 }, (_, index) => `method_${index}`).join(",")}`)),
+    /Invalid importMethods/
+  );
 });
 
 test("analytics queries are bounded to 31 calendar days", () => {

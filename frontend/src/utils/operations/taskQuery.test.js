@@ -84,11 +84,12 @@ describe('operations task query contract', () => {
     expect(buildTaskListParams({
       mode: 'all', dateFrom: '2026-08-01', dateTo: '2026-08-31', status: 'pending,scheduled', technician: 'all', technicianIds: '7,8',
       city: 'all', cities: 'riyadh,jeddah', sources: 'zamil,customer_service', acTypes: 'split,window', warehouseReceipt: 'not_received',
+      importMethods: 'manual',
       sortBy: 'updatedAt', sortDir: 'desc',
     })).toMatchObject({
       dateFrom: '2026-08-01', dateTo: '2026-08-31',
       status: 'pending,scheduled', technicianIds: '7,8', cities: 'riyadh,jeddah', sources: 'zamil,customer_service',
-      acTypes: 'split,window', warehouseReceipt: 'not_received',
+      acTypes: 'split,window', importMethods: 'manual', warehouseReceipt: 'not_received',
     });
   });
 

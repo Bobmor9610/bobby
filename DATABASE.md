@@ -157,6 +157,9 @@ Order intake uses backend-owned reference catalogs: `operational_regions`, `oper
 `import_source` fields remain temporarily for display and old-client compatibility. Catalog tables are RLS-enabled,
 backend-only, and changes are recorded in append-only `reference_catalog_audit_events`. Archive triggers preserve
 the four codes across archive and restore. Catalog rows are disabled instead of deleted once referenced.
+The manual-intake operations view uses partial `service_orders` indexes for each effective task-date branch
+(`scheduled_date`, then `preferred_date`, then `created_at`) where `import_method_code = 'manual'`. This keeps the
+dedicated customer-service queue bounded without adding a redundant order table or changing existing order identity.
 
 Managed account, technician, legacy identity-read, and Excel import lifecycle routes are not consumers of `execute_compat`. The `identity` adapter reads application users, workspace roles, and technician linkage for login/session/admin flows. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 

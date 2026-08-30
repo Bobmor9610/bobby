@@ -211,6 +211,7 @@ export function buildTaskListParams(state = {}) {
     ['city', state.city && state.city !== 'all' ? safeText(state.city, 80) || undefined : undefined],
     ['cities', safeText(state.cities, 960) || undefined],
     ['sources', safeText(state.sources, 960) || undefined],
+    ['importMethods', safeText(state.importMethods, 960) || undefined],
     ['acTypes', safeText(state.acTypes, 960) || undefined],
     ['warehouseReceipt', ['received', 'not_received'].includes(state.warehouseReceipt) ? state.warehouseReceipt : undefined],
     ['slaRisk', state.slaRisk ? true : undefined],

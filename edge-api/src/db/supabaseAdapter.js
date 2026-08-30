@@ -951,6 +951,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         booleanExpressions.push(`or(order_source_code.in.(${values}),source.in.(${values}))`);
       }
     }
+    if (Array.isArray(filters.importMethods) && filters.importMethods.length) {
+      const importMethods = uniqueStringValues(filters.importMethods).slice(0, 12);
+      if (importMethods.length) {
+        params.import_method_code = `in.(${importMethods.map(formatPostgrestFilterValue).join(",")})`;
+      }
+    }
     if (filters.warehouseReceipt === "received") params.warehouse_received_at = "not.is.null";
     if (filters.warehouseReceipt === "not_received") params.warehouse_received_at = "is.null";
     if (filters.district) {
