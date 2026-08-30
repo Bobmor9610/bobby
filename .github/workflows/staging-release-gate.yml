@@ -2,6 +2,12 @@ name: Staging Release Gate
 
 on:
   workflow_dispatch:
+    inputs:
+      provision_staging_runner_credential:
+        description: Seal the Staging database connection for the isolated VPS runner
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -95,6 +101,48 @@ jobs:
             exit 1
           fi
           echo "environment_check=passed" >> staging-release-gate.log
+
+      - name: Seal isolated Staging runner database credential
+        if: ${{ inputs.provision_staging_runner_credential == true }}
+        env:
+          STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64: ${{ vars.STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64"
+          umask 077
+          mkdir -p staging-runner-credential
+          printf '%s' "$STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64" \
+            | base64 --decode > "$RUNNER_TEMP/staging-runner-public.pem"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const password = process.env.SUPABASE_DB_PASSWORD || '';
+          if (!password) throw new Error('SUPABASE_DB_PASSWORD is required');
+          const ref = process.env.STAGING_SUPABASE_REF;
+          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require`;
+          fs.writeFileSync(
+            process.env.RUNNER_TEMP + '/staging-runner.env',
+            `STAGING_SUPABASE_REF=${ref}\nDATABASE_URL=${connection}\n`,
+            { mode: 0o600 },
+          );
+          NODE
+          openssl pkeyutl -encrypt -pubin \
+            -inkey "$RUNNER_TEMP/staging-runner-public.pem" \
+            -in "$RUNNER_TEMP/staging-runner.env" \
+            -out staging-runner-credential/database.env.enc \
+            -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256
+          rm -f "$RUNNER_TEMP/staging-runner.env" "$RUNNER_TEMP/staging-runner-public.pem"
+          echo "credential_seal=passed" >> staging-release-gate.log
+
+      - name: Upload sealed Staging runner credential
+        if: ${{ inputs.provision_staging_runner_credential == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-runner-credential-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staging-runner-credential/database.env.enc
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Install repository dependencies
         run: |

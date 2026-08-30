@@ -145,3 +145,14 @@ test('deployment status JSON and captured IDs are never printed to the release l
   assert.doesNotMatch(workflow, /(?:cat|tee)[^\n]*(?:deployment-before|rollback_version)/);
   assert.match(workflow, /deployments status[^\n]*--json[^\n]*> "\$[A-Z_]+"/);
 });
+
+test('optional Staging runner credential export is encrypted and short-lived', () => {
+  assert.match(workflow, /provision_staging_runner_credential:/);
+  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*aws-0-ap-northeast-1\.pooler\.supabase\.com/);
+  assert.match(workflow, /openssl pkeyutl -encrypt -pubin/);
+  assert.match(workflow, /rsa_padding_mode:oaep/);
+  assert.match(workflow, /rsa_oaep_md:sha256/);
+  assert.match(workflow, /name: staging-runner-credential-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /retention-days: 1/);
+  assert.doesNotMatch(workflow, /echo[^\n]*SUPABASE_DB_PASSWORD/);
+});
