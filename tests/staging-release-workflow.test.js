@@ -53,7 +53,7 @@ test('workflow accepts optional role credentials with a required shared Staging 
 test('authenticated release step runs the complete Playwright suite', () => {
   assert.match(
     workflow,
-    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
+    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?E2E_ZAMIL_STAGING_FIXTURE: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
   );
 });
 

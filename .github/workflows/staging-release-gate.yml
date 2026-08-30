@@ -255,6 +255,7 @@ jobs:
         id: authenticated_e2e
         env:
           E2E_APP_ENABLED: "true"
+          E2E_ZAMIL_STAGING_FIXTURE: "true"
         run: npm run test:e2e -- --workers=1
 
       - name: Relock successful Staging candidate
