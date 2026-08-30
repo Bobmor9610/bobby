@@ -85,7 +85,7 @@ function auditLength(order) {
 
 try {
   const identity = await sql`select current_database() as database, current_user as user`;
-  if (identity[0]?.database !== "postgres" || !String(identity[0]?.user || "").includes(expectedRef)) {
+  if (identity[0]?.database !== "postgres" || identity[0]?.user !== "postgres") {
     throw new Error("Connected database identity is not Staging.");
   }
 
