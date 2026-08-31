@@ -1907,6 +1907,25 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       decideChangeRequest: (payload) => projectConfigurationRpc("decide_project_change_request", payload),
       applyChangeRequest: (payload) => projectConfigurationRpc("apply_project_change_request", payload),
     },
+    projectReporting: {
+      readProgress: async ({ projectId, scope = {} } = {}) => {
+        const { body } = await request("rpc/read_project_progress", {
+          method: "POST",
+          body: {
+            p_project_id: Number(projectId),
+            p_scope: {
+              areaId: scope.areaId ?? null,
+              teamId: scope.teamId ?? null,
+              equipmentTypeId: scope.equipmentTypeId ?? null,
+              customerUserId: scope.customerUserId ?? null,
+              limit: Math.max(1, Math.min(100, Number(scope.limit) || 50)),
+              offset: Math.max(0, Number(scope.offset) || 0),
+            },
+          },
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+    },
     projectExecution: {
       getDashboard: async ({
         projectId,

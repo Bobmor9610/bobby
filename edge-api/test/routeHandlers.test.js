@@ -10,6 +10,19 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards the authoritative project report with query context", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/reports/progress?format=csv");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getProjectProgressReport: async (...args) => (
+        assert.deepEqual(args, [request, "42", url, env]),
+        "report-response"
+      ),
+    });
+    assert.equal(await handlers.projectProgressReport({ request, id: "42", url, env }), "report-response");
+  });
+
   it("forwards explicit project actions and technician project tasks", async () => {
     const actionRequest = new Request("https://api.example.test/api/projects/42/execution/actions", { method: "POST" });
     const tasksRequest = new Request("https://api.example.test/api/technician/project-tasks?stage=delivered");

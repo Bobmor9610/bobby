@@ -55,6 +55,7 @@ const routeDefinitions = [
   { id: "projectExecutionTransition", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/transition$/ },
   { id: "projectExecutionAction", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/actions$/ },
   { id: "projectExecutionEvidence", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/execution\/evidence$/ },
+  { id: "projectProgressReport", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/reports\/progress$/ },
   { id: "projectCustomerAccessList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/customer-access$/ },
   { id: "projectCustomerAccessSet", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/customer-access$/ },
   { id: "projectWorkspace", method: "GET", pattern: /^\/api\/projects\/([^/]+)$/ },

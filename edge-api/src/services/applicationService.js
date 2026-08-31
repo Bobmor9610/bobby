@@ -31,6 +31,7 @@ import { createProjectConfigurationService } from "./projectConfigurationService
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
 import {
   ORDER_ARCHIVE_MANAGEMENT_ROLES,
@@ -361,6 +362,7 @@ function createRouteHandlerDependencies() {
     transitionProjectExecutionSite,
     executeProjectExecutionAction,
     getProjectExecutionEvidence,
+    getProjectProgressReport,
     listProjectCustomerAccess,
     setProjectCustomerAccess,
     listCustomerProjects,
@@ -679,6 +681,12 @@ const {
   getDatabase,
   json,
   readJson,
+  requireRoles,
+});
+
+const { getProgress: getProjectProgressReport } = createProjectReportingService({
+  getDatabase,
+  json,
   requireRoles,
 });
 

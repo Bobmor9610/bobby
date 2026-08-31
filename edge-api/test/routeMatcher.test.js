@@ -50,6 +50,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/projects/42/execution/transition", "projectExecutionTransition", { id: "42" }],
     ["POST", "/api/projects/42/execution/actions", "projectExecutionAction", { id: "42" }],
     ["GET", "/api/projects/42/execution/evidence", "projectExecutionEvidence", { id: "42" }],
+    ["GET", "/api/projects/42/reports/progress", "projectProgressReport", { id: "42" }],
     ["GET", "/api/projects/42/customer-access", "projectCustomerAccessList", { id: "42" }],
     ["POST", "/api/projects/42/customer-access", "projectCustomerAccessSet", { id: "42" }],
     ["GET", "/api/customer/projects", "customerProjectsList", {}],

@@ -1673,4 +1673,27 @@ describe("Supabase adapter", () => {
     assert.equal(requests[2].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
     assert.deepEqual(requests[2].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
   });
+
+  it("reads authoritative project progress through one bounded RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), init, payload: JSON.parse(init.body) };
+      return Response.json({ scope: { projectId: 5 }, rows: [] });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const result = await adapter.projectReporting.readProgress({
+      projectId: 5,
+      scope: { areaId: 2, teamId: 3, equipmentTypeId: 4, customerUserId: 17, limit: 900, offset: -5 },
+    });
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/read_project_progress");
+    assert.equal(captured.init.method, "POST");
+    assert.deepEqual(captured.payload, {
+      p_project_id: 5,
+      p_scope: { areaId: 2, teamId: 3, equipmentTypeId: 4, customerUserId: 17, limit: 100, offset: 0 },
+    });
+    assert.deepEqual(result, { scope: { projectId: 5 }, rows: [] });
+  });
 });
