@@ -1,4 +1,4 @@
-import { getWorkspaceNavSections, isTechnicianOrderPath } from './workspaceNavigation';
+import { getWorkspaceNavSections, isTechnicianOrderPath, projectSections } from './workspaceNavigation';
 
 const labels = {
   account: 'Account',
@@ -100,6 +100,13 @@ describe('workspace Android application controls', () => {
 });
 
 describe('project workspace navigation', () => {
+  it('uses one exact role-based project section registry', () => {
+    expect(projectSections('admin')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']);
+    expect(projectSections('operations_manager')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']);
+    expect(projectSections('customer')).toEqual(['overview', 'reports']);
+    expect(projectSections('technician')).toEqual([]);
+  });
+
   it('shows a dedicated school project section to admin and operations manager only', () => {
     const adminItems = flattenItems(getWorkspaceNavSections('admin', labels, '/admin', {}));
     const operationsItems = flattenItems(
@@ -125,10 +132,24 @@ describe('project workspace navigation', () => {
     expect(projectSection.items.map((item) => item.to)).toEqual([
       '/admin/projects',
       '/admin/projects/new',
-      '/admin/projects/7?section=command',
-      '/admin/projects/7?section=planning',
-      '/admin/projects/7?section=schools',
+      '/admin/projects/7?section=overview',
+      '/admin/projects/7?section=configuration',
+      '/admin/projects/7?section=registry',
       '/admin/projects/7?section=execution',
+      '/admin/projects/7?section=inspection',
+      '/admin/projects/7?section=changes',
+      '/admin/projects/7?section=reports',
+      '/admin/projects/7?section=customers-audit',
     ]);
+  });
+
+  it('omits admin-only customer audit from operations project deep links', () => {
+    const sections = getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {}, {
+      pathname: '/operations-manager/projects/7',
+    });
+    const links = sections.find((section) => section.id === 'school-project').items.map((entry) => entry.to);
+    expect(links).toContain('/operations-manager/projects/7?section=inspection');
+    expect(links).toContain('/operations-manager/projects/7?section=reports');
+    expect(links).not.toContain('/operations-manager/projects/7?section=customers-audit');
   });
 });

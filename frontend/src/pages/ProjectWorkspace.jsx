@@ -17,6 +17,7 @@ import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { buildSchoolAcProjectDraft, summarizeProjectAreas } from '../data/schoolAcProjectTemplate';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import { projectSections } from '../utils/workspaceNavigation';
 import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import ProjectPlanningPanel from './ProjectPlanningPanel';
 import ProjectCommandCenter from './ProjectCommandCenter';
@@ -38,6 +39,9 @@ const copy = {
     commandCenter: 'مركز قيادة المشروع',
     overviewTab: 'نظرة عامة',
     reportsTab: 'التقارير',
+    inspectionTab: 'الفحص والإغلاق',
+    customersAuditTab: 'العملاء والتدقيق',
+    workspaceSections: 'أقسام مساحة المشروع',
     commandCenterHint: 'ملخص تنفيذي للبيانات المحفوظة حاليًا، دون احتساب تقدم تنفيذي غير مسجل.',
     planningTab: 'التخطيط والإصدارات',
     configurationTab: 'الإعدادات والإصدارات',
@@ -114,6 +118,9 @@ const copy = {
     commandCenter: 'Project command center',
     overviewTab: 'Overview',
     reportsTab: 'Reports',
+    inspectionTab: 'Inspection and closure',
+    customersAuditTab: 'Customers and audit',
+    workspaceSections: 'Project workspace sections',
     commandCenterHint: 'An executive summary of currently persisted data, without calculating unrecorded execution progress.',
     planningTab: 'Planning and versions',
     configurationTab: 'Configuration and versions',
@@ -491,12 +498,22 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
     return Array.from(result, ([code, name]) => ({ code, name }));
   }, [areas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
-  const canConfigure = ['admin', 'operations_manager'].includes(role);
-  const normalizedRequestedSection = requestedSection === 'command' ? 'overview' : requestedSection;
-  const availableSections = ['overview', 'planning', 'schools', 'execution', 'reports', ...(canConfigure ? ['configuration', 'changes'] : [])];
+  const legacySections = { command: 'overview', planning: 'configuration', schools: 'registry' };
+  const normalizedRequestedSection = legacySections[requestedSection] || requestedSection;
+  const availableSections = projectSections(role);
   const section = availableSections.includes(normalizedRequestedSection)
     ? normalizedRequestedSection
     : 'overview';
+  const sectionLabels = {
+    overview: ui.overviewTab,
+    configuration: ui.configurationTab,
+    registry: ui.schoolsTab,
+    execution: ui.executionTab,
+    inspection: ui.inspectionTab,
+    changes: ui.changesTab,
+    reports: ui.reportsTab,
+    'customers-audit': ui.customersAuditTab,
+  };
   const projectPath = `${basePath}/projects/${project.id}`;
   const areaPlanSection = (
     <section className="project-panel project-area-panel" id="project-area-plan">
@@ -563,16 +580,9 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
         </div>
       </header>
 
-      <nav className="project-workspace-tabs" aria-label={ui.commandCenter}>
-        {[
-          ['overview', ui.overviewTab],
-          ['planning', ui.planningTab],
-          ['schools', ui.schoolsTab],
-          ['execution', ui.executionTab],
-          ['reports', ui.reportsTab],
-          ...(canConfigure ? [['configuration', ui.configurationTab], ['changes', ui.changesTab]] : []),
-        ].map(([key, label]) => (
-          <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{label}</Link>
+      <nav className="project-workspace-tabs" aria-label={ui.workspaceSections}>
+        {availableSections.map((key) => (
+          <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{sectionLabels[key]}</Link>
         ))}
       </nav>
 
@@ -593,7 +603,7 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
         </>
       ) : null}
 
-      {section === 'planning' ? (
+      {section === 'configuration' ? (
       <>
       <ProjectPlanningPanel
         lang={lang}
@@ -616,10 +626,11 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
         </article>
       </section>
       {areaPlanSection}
+      <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} />
       </>
       ) : null}
 
-      {section === 'schools' ? (
+      {section === 'registry' ? (
       <ProjectSchoolRegistry
         areas={areas}
         lang={lang}
@@ -630,17 +641,15 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
       ) : null}
 
       {section === 'execution' ? (
-        <>
-          <ProjectExecutionPanel lang={lang} projectId={project.id} projectPath={projectPath} />
-          <ProjectInspectionPanel lang={lang} projectId={project.id} role={role} />
-          <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
-        </>
+        <ProjectExecutionPanel lang={lang} projectId={project.id} projectPath={projectPath} />
       ) : null}
+
+      {section === 'inspection' ? <ProjectInspectionPanel lang={lang} projectId={project.id} role={role} /> : null}
 
       {section === 'reports' ? <ProjectReportsPanel lang={lang} projectId={project.id} /> : null}
 
-      {section === 'configuration' ? <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} /> : null}
       {section === 'changes' ? <ProjectChangeRequestsPanel lang={lang} projectId={project.id} role={role} /> : null}
+      {section === 'customers-audit' ? <ProjectCustomerAccessPanel lang={lang} projectId={project.id} /> : null}
     </main>
   );
 }

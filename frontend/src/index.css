@@ -8232,6 +8232,22 @@ button.dashboard-stat-link {
   text-align: start;
 }
 
+/* Workspace shell accessibility contract: keyboard-visible, touch-sized controls. */
+.workspace-sidebar-link,
+.workspace-sidebar-footer-btn,
+.workspace-mobile-launcher,
+.workspace-sidebar-close {
+  min-height: 44px;
+}
+
+.workspace-sidebar-link:focus-visible,
+.workspace-sidebar-footer-btn:focus-visible,
+.workspace-mobile-launcher:focus-visible,
+.workspace-sidebar-close:focus-visible {
+  outline: 3px solid rgba(28, 138, 120, 0.34);
+  outline-offset: 3px;
+}
+
 .dashboard-stat-link:hover,
 .dashboard-stat-link.active {
   transform: translateY(-2px);

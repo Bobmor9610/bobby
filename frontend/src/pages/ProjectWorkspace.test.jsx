@@ -1,5 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import fs from 'fs';
+import path from 'path';
 import coreRepository from '../repositories/coreRepository';
 import ProjectWorkspace from './ProjectWorkspace';
 
@@ -7,9 +9,10 @@ let mockProjectId = '7';
 let mockLocationHash = '';
 let mockLocationSearch = '';
 let mockRole = 'admin';
+let mockLang = 'en';
 
 jest.mock('react-router-dom', () => ({
-  Link: ({ children, to }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, ...props }) => <a href={to} {...props}>{children}</a>,
   useNavigate: () => jest.fn(),
   useLocation: () => ({ hash: mockLocationHash, search: mockLocationSearch }),
   useParams: () => ({ projectId: mockProjectId }),
@@ -20,7 +23,7 @@ jest.mock('../context/AuthContext', () => ({
 }));
 
 jest.mock('../context/LangContext', () => ({
-  useLang: () => ({ lang: 'en' }),
+  useLang: () => ({ lang: mockLang }),
 }));
 
 jest.mock('../repositories/coreRepository', () => ({
@@ -83,6 +86,7 @@ describe('ProjectWorkspace', () => {
     mockLocationHash = '';
     mockLocationSearch = '';
     mockRole = 'admin';
+    mockLang = 'en';
     jest.clearAllMocks();
     HTMLElement.prototype.scrollIntoView = jest.fn();
     coreRepository.projects.getPlanningProfile.mockResolvedValue({
@@ -179,7 +183,7 @@ describe('ProjectWorkspace', () => {
   });
 
   it('shows the school registry in its own project tab', async () => {
-    mockLocationSearch = '?section=schools';
+    mockLocationSearch = '?section=registry';
     coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
     coreRepository.projects.listSites.mockResolvedValue({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
     coreRepository.projects.listSiteImports.mockResolvedValue({ imports: [], page: 1, pageSize: 10, total: 0, totalPages: 0 });
@@ -212,7 +216,7 @@ describe('ProjectWorkspace', () => {
     });
 
     expect(container.textContent).toContain('School assignment queue');
-    expect(container.textContent).toContain('Inspection and closure queue');
+    expect(container.querySelector('.project-inspection')).toBeNull();
     expect(container.textContent).toContain('0%');
     expect(container.textContent).not.toContain('100% closed');
     expect(coreRepository.projects.getExecution).toHaveBeenCalledWith(7, expect.objectContaining({ limit: 100 }));
@@ -221,8 +225,18 @@ describe('ProjectWorkspace', () => {
     container.remove();
   });
 
+  it('keeps inspection in its own permission-bound tab', async () => {
+    mockLocationSearch = '?section=inspection';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Inspection and closure queue');
+    expect(container.querySelector('.project-execution')).toBeNull();
+    await act(async () => root.unmount()); container.remove();
+  });
+
   it('shows the persisted planning profile and version controls in the planning tab', async () => {
-    mockLocationSearch = '?section=planning';
+    mockLocationSearch = '?section=configuration';
     coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
     const container = document.createElement('div');
     document.body.appendChild(container);
@@ -259,6 +273,53 @@ describe('ProjectWorkspace', () => {
     await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).toContain('Configuration and versions');
     expect(container.textContent).toContain('Change requests');
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('renders the final admin tabs with stable current-page semantics', async () => {
+    mockLocationSearch = '?section=inspection';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const navigation = container.querySelector('nav[aria-label="Project workspace sections"]');
+    expect([...navigation.querySelectorAll('a')].map((link) => new URL(link.href).searchParams.get('section'))).toEqual([
+      'overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit',
+    ]);
+    expect(navigation.querySelector('[aria-current="page"]').textContent).toContain('Inspection');
+    expect(container.querySelector('.project-status').textContent).toBe('Planned');
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('keeps customer linkage and audit reserved for admin', async () => {
+    mockLocationSearch = '?section=customers-audit';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Project customer access');
+
+    mockRole = 'operations_manager';
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).not.toContain('Customers and audit');
+    expect(container.textContent).not.toContain('Project customer access');
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('defines keyboard-visible 44px targets and contained mobile report cards', () => {
+    const projectCss = fs.readFileSync(path.join(__dirname, 'ProjectWorkspace.css'), 'utf8');
+    const globalCss = fs.readFileSync(path.join(__dirname, '..', 'index.css'), 'utf8');
+    expect(projectCss).toMatch(/project-workspace-tabs a[\s\S]*min-height:\s*44px/);
+    expect(projectCss).toMatch(/project-workspace[\s\S]*overflow-x:\s*clip/);
+    expect(projectCss).toMatch(/@media \(max-width:\s*760px\)[\s\S]*project-report-table tr[\s\S]*content-visibility:\s*auto/);
+    expect(globalCss).toMatch(/workspace-sidebar-link:focus-visible/);
+  });
+
+  it('uses Arabic RTL and English LTR without changing role permissions', async () => {
+    mockLang = 'ar';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.querySelector('main.project-workspace').getAttribute('dir')).toBe('rtl');
+    expect(container.querySelector('nav').textContent).toContain('نظرة عامة');
     await act(async () => root.unmount()); container.remove();
   });
 

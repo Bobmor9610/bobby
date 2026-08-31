@@ -59,6 +59,14 @@ function item(to, label, iconKey, options = {}) {
 
 const KUMEELTECH_APP_OWNER_EMAIL = 'komeil9610@gmail.com';
 
+const PROJECT_SECTIONS = Object.freeze({
+  admin: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']),
+  operations_manager: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']),
+  customer: Object.freeze(['overview', 'reports']),
+});
+
+export const projectSections = (role) => [...(PROJECT_SECTIONS[role] || [])];
+
 export const isTechnicianOrderPath = (pathname) => /^\/technician\/orders\/[^/]+\/?$/.test(String(pathname || ''));
 
 const canManageTechnicianTeam = (user = {}) => {
@@ -69,7 +77,7 @@ const canManageTechnicianTeam = (user = {}) => {
   );
 };
 
-function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
+function getSchoolProjectSection(role, labels, workspaceBasePath, navigation = {}) {
   const pathname = String(navigation.pathname || '');
   const projectMatch = pathname.match(new RegExp(`^${workspaceBasePath}/projects/([^/]+?)/?$`));
   const projectId = projectMatch?.[1] && projectMatch[1] !== 'new' ? projectMatch[1] : '';
@@ -80,12 +88,23 @@ function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
   ];
 
   if (projectPath) {
-    items.push(
-      item(`${projectPath}?section=command`, labels.projectCommandCenter, 'grid', { activeSearch: '?section=command' }),
-      item(`${projectPath}?section=planning`, labels.projectPlanning, 'barChart', { activeSearch: '?section=planning' }),
-      item(`${projectPath}?section=schools`, labels.schoolRegistry, 'search', { activeSearch: '?section=schools' }),
-      item(`${projectPath}?section=execution`, labels.projectExecution, 'activity', { activeSearch: '?section=execution' }),
-    );
+    const definitions = {
+      overview: [labels.projectOverview, 'grid'],
+      configuration: [labels.projectConfiguration, 'settings'],
+      registry: [labels.schoolRegistry, 'search'],
+      execution: [labels.projectExecution, 'activity'],
+      inspection: [labels.projectInspection, 'shield'],
+      changes: [labels.projectChanges, 'refresh'],
+      reports: [labels.projectReports, 'barChart'],
+      'customers-audit': [labels.projectCustomersAudit, 'users'],
+    };
+    items.push(...projectSections(role).map((section) => {
+      const [label, iconKey] = definitions[section];
+      return item(`${projectPath}?section=${section}`, label, iconKey, {
+        activeSearch: `?section=${section}`,
+        activeWhenSearchEmpty: section === 'overview',
+      });
+    }));
   }
 
   return {
@@ -122,7 +141,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
       },
-      getSchoolProjectSection(labels, workspaceBasePath, navigation),
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
       {
         id: 'operations',
         title: labels.operations,
@@ -162,7 +181,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
-      getSchoolProjectSection(labels, workspaceBasePath, navigation),
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
       {
         id: 'reports',
         title: labels.reports,
