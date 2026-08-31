@@ -2257,7 +2257,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
           : null;
         const params = {
-          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,projects!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
+          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
           ...(Number(assignedUserId) > 0 ? { assigned_user_id: `eq.${Number(assignedUserId)}` } : {}),
           ...(Array.isArray(scopedTeamIds)
             ? { team_id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" }

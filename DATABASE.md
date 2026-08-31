@@ -64,6 +64,8 @@ technician foreign key with optimistic concurrency and appends its event, audit 
 
 Every newly created project receives stable `window` and `split` equipment identities in the same project transaction through the backend-only default-catalog trigger. The repair migration also backfills either missing identity for existing projects idempotently. This preserves compatibility with the current school workbook columns while additional project-specific equipment types remain admin-managed through the catalog command.
 
+`project_sites.project_id` also has the validated `project_sites_project_fkey` ownership constraint in addition to its area-scoped composite key. The direct relationship keeps bounded technician task reads explicit and lets PostgREST embed the owning project without an ambiguous or nonexistent inferred path.
+
 The school-registry import lifecycle adds four tables:
 
 - `project_site_imports`: project-scoped preview/commit history, whole-file SHA-256, captured/committed revision, counters, optional variance reason, actors, and preview/expiry/commit timestamps. A preview expires after 24 hours. The partial unique index on `(project_id, content_sha256)` applies only to `preview` and `committed` rows; creation first marks elapsed previews `expired`, rejects another active preview of the same bytes, and rejects content with an existing committed row for that project.

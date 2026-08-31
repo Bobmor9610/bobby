@@ -37,7 +37,7 @@ test('shows the school project command workspace and persisted execution control
 
   await page.goto(`/admin/projects/${projectId}?section=command`);
   await expect(page.getByRole('heading', { name: 'Project command center' })).toBeVisible({ timeout: 30_000 });
-  const projectTabs = page.getByRole('navigation', { name: 'Project command center' });
+  const projectTabs = page.getByRole('navigation', { name: 'Project workspace sections' });
   await expect(projectTabs.getByRole('link', { name: 'Configuration and versions', exact: true })).toBeVisible();
   await expect(projectTabs.getByRole('link', { name: 'School registry', exact: true })).toBeVisible();
   await expect(projectTabs.getByRole('link', { name: 'Execution and closure', exact: true })).toBeVisible();
