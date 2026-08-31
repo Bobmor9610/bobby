@@ -28,6 +28,13 @@ export function createRemoteProjectsApi(apiClient) {
     listPlans: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/plans`, { params }),
     approvePlan: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/plans/approve`, payload),
     getCommandCenter: (projectId) => apiClient.get(`${projectPath(projectId)}/command-center`),
+    getProgress: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/reports/progress`, { ...config, params }),
+    exportProgress: (projectId, params = {}) =>
+      apiClient.get(`${projectPath(projectId)}/reports/progress`, {
+        params: { ...params, format: 'csv' },
+        responseType: 'blob',
+      }),
     getConfiguration: (projectId, params = {}, config = {}) =>
       apiClient.get(`${projectPath(projectId)}/configuration`, { ...config, params }),
     saveCatalog: (projectId, payload, idempotencyKey) =>

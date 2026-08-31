@@ -4,6 +4,22 @@ import fs from 'fs';
 import path from 'path';
 
 describe('remote projects API school registry contract', () => {
+  test('uses one progress endpoint for JSON and CSV with the same filters', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const filters = { areaId: 2, teamId: 4, equipmentTypeId: 9, pageSize: 50, offset: 0 };
+    const signal = new AbortController().signal;
+
+    await api.getProgress('north/7', filters, { signal });
+    await api.exportProgress('north/7', filters);
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/reports/progress', { signal, params: filters });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/reports/progress', {
+      params: { ...filters, format: 'csv' },
+      responseType: 'blob',
+    });
+  });
+
   test('keeps project task and action methods exposed through the shared projects service', () => {
     const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
     expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');

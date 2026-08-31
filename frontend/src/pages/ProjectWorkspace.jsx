@@ -25,6 +25,8 @@ import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
 import ProjectConfigurationPanel from './ProjectConfigurationPanel';
 import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
+import ProjectOverviewPanel from './ProjectOverviewPanel';
+import ProjectReportsPanel from './ProjectReportsPanel';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -34,6 +36,8 @@ const copy = {
     listSubtitle: 'نقطة الدخول إلى خطط النقل والتركيب وتوزيع المناطق والفرق.',
     detailSubtitle: 'ملخص تخطيطي مبني على البيانات المحفوظة للمشروع.',
     commandCenter: 'مركز قيادة المشروع',
+    overviewTab: 'نظرة عامة',
+    reportsTab: 'التقارير',
     commandCenterHint: 'ملخص تنفيذي للبيانات المحفوظة حاليًا، دون احتساب تقدم تنفيذي غير مسجل.',
     planningTab: 'التخطيط والإصدارات',
     configurationTab: 'الإعدادات والإصدارات',
@@ -108,6 +112,8 @@ const copy = {
     listSubtitle: 'The entry point for transport, installation, area, and team planning.',
     detailSubtitle: 'A planning summary built only from persisted project data.',
     commandCenter: 'Project command center',
+    overviewTab: 'Overview',
+    reportsTab: 'Reports',
     commandCenterHint: 'An executive summary of currently persisted data, without calculating unrecorded execution progress.',
     planningTab: 'Planning and versions',
     configurationTab: 'Configuration and versions',
@@ -486,10 +492,11 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
   }, [areas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
   const canConfigure = ['admin', 'operations_manager'].includes(role);
-  const availableSections = ['command', 'planning', 'schools', 'execution', ...(canConfigure ? ['configuration', 'changes'] : [])];
-  const section = availableSections.includes(requestedSection)
-    ? requestedSection
-    : 'command';
+  const normalizedRequestedSection = requestedSection === 'command' ? 'overview' : requestedSection;
+  const availableSections = ['overview', 'planning', 'schools', 'execution', 'reports', ...(canConfigure ? ['configuration', 'changes'] : [])];
+  const section = availableSections.includes(normalizedRequestedSection)
+    ? normalizedRequestedSection
+    : 'overview';
   const projectPath = `${basePath}/projects/${project.id}`;
   const areaPlanSection = (
     <section className="project-panel project-area-panel" id="project-area-plan">
@@ -558,10 +565,11 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
 
       <nav className="project-workspace-tabs" aria-label={ui.commandCenter}>
         {[
-          ['command', ui.commandCenter],
+          ['overview', ui.overviewTab],
           ['planning', ui.planningTab],
           ['schools', ui.schoolsTab],
           ['execution', ui.executionTab],
+          ['reports', ui.reportsTab],
           ...(canConfigure ? [['configuration', ui.configurationTab], ['changes', ui.changesTab]] : []),
         ].map(([key, label]) => (
           <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{label}</Link>
@@ -577,8 +585,9 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
         <Metric icon={FiRefreshCw} label={ui.parallelGroups} value={formatNumber(summary.parallelGroupCount, lang)} />
       </section>
 
-      {section === 'command' ? (
+      {section === 'overview' ? (
         <>
+          <ProjectOverviewPanel lang={lang} projectId={project.id} />
           <ProjectCommandCenter lang={lang} projectId={project.id} />
           {areaPlanSection}
         </>
@@ -627,6 +636,8 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
           <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
         </>
       ) : null}
+
+      {section === 'reports' ? <ProjectReportsPanel lang={lang} projectId={project.id} /> : null}
 
       {section === 'configuration' ? <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} /> : null}
       {section === 'changes' ? <ProjectChangeRequestsPanel lang={lang} projectId={project.id} role={role} /> : null}

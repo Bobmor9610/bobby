@@ -7,6 +7,7 @@ import {
   getOrderWoId,
   isOrderOpenReturn,
 } from '../../utils/internalOrders';
+import { customerFileProjectSummary } from '../../utils/projectProgress';
 
 const copy = {
   ar: {
@@ -17,6 +18,10 @@ const copy = {
     returns: 'المسترجعات',
     notes: 'الملاحظات',
     communications: 'الاتصالات',
+    linkedProjects: 'المشاريع المرتبطة',
+    noLinkedProjects: 'لا توجد مشاريع مرتبطة بهذا العميل.',
+    schoolProgress: 'إغلاق المدارس',
+    equipmentProgress: 'قبول الأجهزة',
     noFile: 'أدخل رقم الجوال لفتح ملف العميل.',
     noOrders: 'لا توجد طلبات مرتبطة بهذا العميل.',
     noComplaints: 'لا توجد شكاوى مرتبطة بهذا العميل.',
@@ -38,6 +43,10 @@ const copy = {
     returns: 'Returns',
     notes: 'Notes',
     communications: 'Communications',
+    linkedProjects: 'Linked projects',
+    noLinkedProjects: 'No projects are linked to this customer.',
+    schoolProgress: 'School closure',
+    equipmentProgress: 'Accepted equipment',
     noFile: 'Enter a phone number to open the customer file.',
     noOrders: 'No orders linked to this customer.',
     noComplaints: 'No complaints linked to this customer.',
@@ -117,6 +126,9 @@ export default function CustomerFile({
     ...customerComplaints.flatMap((complaint) => [complaint.phone, complaint.customerPhone]),
   ]);
   const emails = uniqueValues([profile?.email, ...orders.map((order) => order.email)]);
+  const linkedProjects = (Array.isArray(customerFile?.linkedProjects) ? customerFile.linkedProjects : [])
+    .filter((project) => !project.status || project.status === 'active')
+    .map(customerFileProjectSummary);
 
   if (loading) {
     return <section className="form-panel intake-form"><p className="muted">...</p></section>;
@@ -208,6 +220,18 @@ export default function CustomerFile({
           ) : <p className="muted">{t.noNotes}</p>}
         </section>
       </div>
+
+      <section className="form-panel intake-form customer-linked-projects">
+        <h3>{t.linkedProjects}</h3>
+        {linkedProjects.length ? <div className="order-reference-panel">{linkedProjects.map((project) => (
+          <article className="reference-card" key={project.id || project.projectCode}>
+            <span className="reference-label">{project.projectCode}</span>
+            <h3>{project.name || '—'}</h3>
+            <p>{t.schoolProgress}: {project.schoolPercentage}%</p>
+            <small>{t.equipmentProgress}: {project.equipmentPercentage}%</small>
+          </article>
+        ))}</div> : <p className="muted">{t.noLinkedProjects}</p>}
+      </section>
 
       <section className="form-panel intake-form">
         <h3>{t.communications}</h3>

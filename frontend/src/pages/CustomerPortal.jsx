@@ -3,6 +3,8 @@ import { FiCheckCircle, FiFileText, FiMapPin, FiRefreshCw } from 'react-icons/fi
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { customerSafeProjectSummary } from '../utils/projectProgress';
+import ProjectOverviewPanel from './ProjectOverviewPanel';
 
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'inspected', 'closed'];
 const copy = {
@@ -22,7 +24,10 @@ export default function CustomerPortal() {
 
   const loadProjects = async () => {
     setLoading(true); setError('');
-    try { setProjects(await coreRepository.projects.listCustomerProjects()); }
+    try {
+      const linkedProjects = await coreRepository.projects.listCustomerProjects();
+      setProjects(linkedProjects.filter((project) => !project.status || project.status === 'active'));
+    }
     catch (nextError) { setError(nextError?.response?.data?.message || ui.failed); }
     finally { setLoading(false); }
   };
@@ -30,7 +35,13 @@ export default function CustomerPortal() {
 
   const open = async (projectId) => {
     setLoading(true); setError('');
-    try { setSelected(await coreRepository.projects.getCustomerProject(projectId)); }
+    try {
+      const [detail, progressReport] = await Promise.all([
+        coreRepository.projects.getCustomerProject(projectId),
+        coreRepository.projects.getProgress(projectId),
+      ]);
+      setSelected({ ...detail, progressReport: customerSafeProjectSummary(progressReport) });
+    }
     catch (nextError) { setError(nextError?.response?.data?.message || ui.failed); }
     finally { setLoading(false); }
   };
@@ -57,8 +68,8 @@ export default function CustomerPortal() {
       <button className="customer-project-back" type="button" onClick={() => setSelected(null)}>{ui.back}</button>
       <div className="customer-portal-hero">
         <p className="program-control-kicker">{selected.project?.project_code}</p><h1>{selected.project?.name}</h1><p>{ui.subtitle}</p>
-        <div className="customer-project-rate"><strong>{number(summary.completionPercentage, lang)}%</strong><span>{ui.completion}</span></div>
       </div>
+      <ProjectOverviewPanel compact lang={lang} projectId={selected.project?.id} report={selected.progressReport} />
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section><h2>{ui.schools}</h2><div className="customer-project-schools">{(selected.sites || []).map((site) => <article className="customer-portal-card" key={site.id}><FiMapPin /><div><strong>{site.school_name || site.school_code}</strong><span>{ui[site.execution?.stage || 'unassigned']}</span></div></article>)}</div></section>
       <section><h2>{ui.evidence}</h2><div className="customer-project-evidence">{(selected.evidence || []).length ? selected.evidence.map((item) => <a className="customer-portal-card" href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank"><FiFileText /><strong>{item.fileName}</strong><FiCheckCircle /></a>) : <p>{ui.noEvidence}</p>}</div></section>

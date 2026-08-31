@@ -3,8 +3,8 @@ import { FiEye, FiUserCheck } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
 
 const copy = {
-  ar: { title: 'صلاحيات عميل المشروع', hint: 'اربط حساب عميل موجود بهذا المشروع ليشاهد النسب والمراحل والأدلة المسموح بها فقط.', account: 'حساب العميل', choose: 'اختر حسابًا', evidence: 'السماح بعرض أدلة العميل', grant: 'ربط الحساب', active: 'نشط', revoked: 'ملغي', revoke: 'إلغاء الربط', restore: 'إعادة التفعيل', empty: 'لا توجد حسابات عميل مرتبطة.', failed: 'تعذر تحميل أو تحديث صلاحيات العميل.' },
-  en: { title: 'Project customer access', hint: 'Link an existing customer account to this project so it sees only progress, stages, and permitted evidence.', account: 'Customer account', choose: 'Choose account', evidence: 'Allow customer-visible evidence', grant: 'Link account', active: 'Active', revoked: 'Revoked', revoke: 'Revoke', restore: 'Restore', empty: 'No customer accounts are linked.', failed: 'Could not load or update customer access.' },
+  ar: { title: 'صلاحيات عميل المشروع', hint: 'اربط حساب عميل موجود بهذا المشروع ليشاهد النسب والمراحل والأدلة المسموح بها فقط. إنشاء الحسابات وإدارة كلمات المرور يبقيان في إدارة الحسابات.', account: 'حساب العميل', choose: 'اختر حسابًا', evidence: 'السماح بعرض أدلة العميل', grant: 'ربط الحساب', active: 'نشط', revoked: 'ملغي', revoke: 'إلغاء الربط', restore: 'إعادة التفعيل', empty: 'لا توجد حسابات عميل مرتبطة.', failed: 'تعذر تحميل أو تحديث صلاحيات العميل.' },
+  en: { title: 'Project customer access', hint: 'Link an existing customer account to this project so it sees only progress, stages, and permitted evidence. Account creation and passwords remain in account administration.', account: 'Customer account', choose: 'Choose account', evidence: 'Allow customer-visible evidence', grant: 'Link account', active: 'Active', revoked: 'Revoked', revoke: 'Revoke', restore: 'Restore', empty: 'No customer accounts are linked.', failed: 'Could not load or update customer access.' },
 };
 
 export default function ProjectCustomerAccessPanel({ projectId, lang = 'en' }) {

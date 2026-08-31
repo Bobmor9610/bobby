@@ -870,6 +870,8 @@ export const projectsService = {
   listPlans: (projectId, params = {}) => remoteProjectsService.listPlans(projectId, params),
   approvePlan: (projectId, payload) => remoteProjectsService.approvePlan(projectId, payload),
   getCommandCenter: (projectId) => remoteProjectsService.getCommandCenter(projectId),
+  getProgress: (projectId, params = {}, config = {}) => remoteProjectsService.getProgress(projectId, params, config),
+  exportProgress: (projectId, params = {}) => remoteProjectsService.exportProgress(projectId, params),
   getConfiguration: (projectId, params = {}, config = {}) => remoteProjectsService.getConfiguration(projectId, params, config),
   saveCatalog: (projectId, payload, idempotencyKey) => remoteProjectsService.saveCatalog(projectId, payload, idempotencyKey),
   saveDraft: (projectId, payload) => remoteProjectsService.saveDraft(projectId, payload),

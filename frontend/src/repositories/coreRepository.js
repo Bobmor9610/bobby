@@ -61,6 +61,15 @@ export const coreRepository = {
       return getPayloadData(await projectsService.getCommandCenter(projectId));
     },
 
+    async getProgress(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getProgress(projectId, params, config));
+    },
+
+    async exportProgress(projectId, params = {}) {
+      const response = await projectsService.exportProgress(projectId, params);
+      return response?.data;
+    },
+
     async getConfiguration(projectId, params = {}, config = {}) {
       return getPayloadData(await projectsService.getConfiguration(projectId, params, config));
     },

@@ -41,6 +41,8 @@ jest.mock('../repositories/coreRepository', () => ({
       approvePlan: jest.fn(),
       getCommandCenter: jest.fn(),
       getExecution: jest.fn(),
+      getProgress: jest.fn(),
+      exportProgress: jest.fn(),
       upsertExecutionTeam: jest.fn(),
       assignExecutionSites: jest.fn(),
       executeAction: jest.fn(),
@@ -113,6 +115,11 @@ describe('ProjectWorkspace', () => {
       project: workspaceData.project,
       summary: { total: 0, unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0, completionPercentage: 0 },
       areas: [], teams: [], sites: [], events: [], total: 0,
+    });
+    coreRepository.projects.getProgress.mockResolvedValue({
+      project: { id: 7, code: 'SCHOOL-AC-2026', name: 'School AC Installation 2026' },
+      schools: { baseline: 3, closed: 1 }, equipment: { baseline: 8, accepted: 3 },
+      breakdowns: { areas: [], teams: [], equipmentTypes: [] }, milestones: [], blockers: [], rows: [], page: { total: 0 },
     });
     coreRepository.projects.listCustomerAccess.mockResolvedValue({ access: [], customers: [] });
     coreRepository.projects.getConfiguration.mockResolvedValue({
@@ -233,6 +240,17 @@ describe('ProjectWorkspace', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('opens the authoritative filtered reports in their own tab', async () => {
+    mockLocationSearch = '?section=reports';
+    coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Project reports');
+    expect(container.textContent).toContain('Export CSV');
+    expect(coreRepository.projects.getProgress).toHaveBeenCalledWith(7, expect.objectContaining({ pageSize: 50 }), expect.any(Object));
+    await act(async () => root.unmount()); container.remove();
   });
 
   it('exposes configuration and change sections to admin and operations manager', async () => {
