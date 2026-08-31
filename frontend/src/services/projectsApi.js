@@ -52,6 +52,8 @@ export function createRemoteProjectsApi(apiClient) {
       apiClient.post(`${projectPath(projectId)}/change-requests/${encodeURIComponent(String(requestId))}/apply`, payload, commandConfig(idempotencyKey)),
     getExecution: (projectId, params = {}, config = {}) => apiClient.get(`${projectPath(projectId)}/execution`, { ...config, params }),
     listTechnicianManaged: (config = {}) => apiClient.get('/technician/projects', { ...config }),
+    listTechnicianTasks: (params = {}, config = {}) =>
+      apiClient.get('/technician/project-tasks', { ...config, params }),
     upsertExecutionTeam: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/teams`, payload),
     assignExecutionSites: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/assign`, payload),
     assignExecutionTechnician: (projectId, payload) =>

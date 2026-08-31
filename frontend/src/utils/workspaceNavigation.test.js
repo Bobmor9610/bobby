@@ -22,6 +22,7 @@ const labels = {
   weekly: 'Weekly',
   completedOrders: 'Completed orders',
   projectOrders: 'Project orders',
+  projectTasks: 'Project tasks',
 };
 
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
@@ -52,7 +53,7 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/account'];
+    const ordinary = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
     const manager = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);

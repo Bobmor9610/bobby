@@ -203,6 +203,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     if (canManageTechnicianTeam(user)) {
       taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectOrders, 'clipboard'));
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
+    } else {
+      taskItems.push(item(`${workspaceBasePath}/project-tasks`, labels.projectTasks, 'clipboard'));
     }
 
     return [

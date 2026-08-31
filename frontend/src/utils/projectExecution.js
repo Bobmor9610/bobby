@@ -1,6 +1,9 @@
 export const PROJECT_STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
 
 export const ACTION_LABELS = {
+  confirm_delivery: { en: 'Confirm delivery', ar: 'تأكيد التسليم' },
+  record_installation: { en: 'Record installation', ar: 'تسجيل التركيب' },
+  resubmit_correction: { en: 'Resubmit correction', ar: 'إعادة إرسال التصحيح' },
   require_correction: { en: 'Require correction', ar: 'طلب تصحيح' },
   approve_inspection: { en: 'Approve inspection', ar: 'اعتماد الفحص' },
   close_site: { en: 'Close school', ar: 'إغلاق المدرسة' },

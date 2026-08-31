@@ -1,7 +1,14 @@
 import { createRemoteProjectsApi } from './projectsApi';
 import { createApiClients } from './apiClient';
+import fs from 'fs';
+import path from 'path';
 
 describe('remote projects API school registry contract', () => {
+  test('keeps project task and action methods exposed through the shared projects service', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
+    expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');
+    expect(source).toContain('executeAction: (projectId, payload) => remoteProjectsService.executeAction(projectId, payload)');
+  });
   test('passes an abort signal through the project workspace read', async () => {
     const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
     const api = createRemoteProjectsApi(client);
@@ -195,7 +202,9 @@ describe('remote projects API school registry contract', () => {
     const signal = new AbortController().signal;
     await api.listTechnicianManaged({ signal });
     await api.getExecution(7, { limit: 100 }, { signal });
+    await api.listTechnicianTasks({ q: 'SCH-1', stage: 'delivered' }, { signal });
     expect(client.get).toHaveBeenNthCalledWith(1, '/technician/projects', { signal });
     expect(client.get).toHaveBeenNthCalledWith(2, '/projects/7/execution', { signal, params: { limit: 100 } });
+    expect(client.get).toHaveBeenNthCalledWith(3, '/technician/project-tasks', { signal, params: { q: 'SCH-1', stage: 'delivered' } });
   });
 });

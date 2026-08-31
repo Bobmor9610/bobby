@@ -83,6 +83,7 @@ export default function WorkspaceSidebar() {
             projectExecution: 'التنفيذ والإغلاق',
             completedOrders: 'الطلبات المكتملة',
             projectOrders: 'طلبات المشاريع',
+            projectTasks: 'مهام المشروع',
             logout: t('logout'),
           }
         : {
@@ -144,6 +145,7 @@ export default function WorkspaceSidebar() {
             projectExecution: 'Execution and closure',
             completedOrders: 'Completed orders',
             projectOrders: 'Project orders',
+            projectTasks: 'Project tasks',
             logout: t('logout'),
           },
     [lang, t, user?.role]

@@ -122,6 +122,15 @@ export const coreRepository = {
       return Array.isArray(data.projects) ? data.projects : [];
     },
 
+    async listTechnicianTasks(params = {}, config = {}) {
+      const data = getPayloadData(await projectsService.listTechnicianTasks(params, config));
+      return {
+        tasks: Array.isArray(data.tasks) ? data.tasks : [],
+        total: Math.max(0, Number(data.total) || 0),
+        scope: String(data.scope || ''),
+      };
+    },
+
     async upsertExecutionTeam(projectId, payload) {
       return getPayloadData(await projectsService.upsertExecutionTeam(projectId, payload));
     },

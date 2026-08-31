@@ -18,6 +18,15 @@ const MAX_FILES = 5;
 const FIELD_ACTIONS = new Set(["confirm_delivery", "record_installation", "resubmit_correction"]);
 const MANAGER_ACTIONS = new Set(["require_correction", "approve_inspection"]);
 
+function technicianTaskActions(task, isManager) {
+  const stage = String(task?.execution?.stage || "");
+  if (isManager) return stage === "installed" ? [...MANAGER_ACTIONS] : [];
+  if (stage === "assigned") return ["confirm_delivery"];
+  if (stage === "delivered") return ["record_installation"];
+  if (stage === "correction_required") return ["resubmit_correction"];
+  return [];
+}
+
 export function createProjectExecutionService(deps = {}) {
   const {
     getDatabase,
@@ -398,8 +407,12 @@ export function createProjectExecutionService(deps = {}) {
       limit: filters.limit,
       offset: filters.offset,
     });
+    const tasks = (Array.isArray(data?.results) ? data.results : []).map((task) => ({
+      ...task,
+      capabilities: { actions: technicianTaskActions(task, Boolean(manager?.isManager)) },
+    }));
     return json({
-      tasks: Array.isArray(data?.results) ? data.results : [],
+      tasks,
       total: Math.max(0, Number(data?.total) || 0),
       scope: manager?.isManager ? "managed_teams" : "assigned",
     }, 200, request, env);

@@ -586,6 +586,9 @@ describe("project execution service", () => {
     assert.equal(ordinaryResponse.status, 200);
     assert.equal(ordinary.calls.find((call) => call.type === "projectTasks").input.assignedUserId, 15);
     assert.equal(ordinary.calls.find((call) => call.type === "projectTasks").input.teamIds, null);
+    assert.deepEqual(ordinaryResponse.data.tasks[0].capabilities.actions, ["record_installation"]);
+    assert.equal("teams" in ordinaryResponse.data, false);
+    assert.equal("members" in ordinaryResponse.data, false);
 
     const manager = createHarness({ actor: { sub: "14", role: "technician" } });
     const managerUrl = new URL("https://example.test/api/technician/project-tasks");
@@ -593,6 +596,7 @@ describe("project execution service", () => {
     assert.equal(managerResponse.status, 200);
     assert.deepEqual(manager.calls.find((call) => call.type === "projectTasks").input.teamIds, [20]);
     assert.equal(manager.calls.find((call) => call.type === "projectTasks").input.assignedUserId, null);
+    assert.deepEqual(managerResponse.data.tasks[0].capabilities.actions, []);
   });
 
   it("streams an authorized private evidence object without exposing its R2 key", async () => {
