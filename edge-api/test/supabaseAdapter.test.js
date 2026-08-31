@@ -280,6 +280,7 @@ describe("Supabase adapter", () => {
       if (resource === "upsert_project_execution_team") body = { teamId: 20, version: 1 };
       if (resource === "assign_project_sites_to_team") body = { assignments: [{ siteId: 101, version: 1 }] };
       if (resource === "transition_project_site_execution") body = { siteId: 101, stage: "delivered", version: 2 };
+      if (resource === "execute_project_site_action") body = { siteId: 101, action: "confirm_delivery", stage: "delivered", version: 2 };
       const siteCount = resource === "project_sites"
         ? ((url.searchParams.get("select") || "").includes("site_code")
             ? 1426
@@ -313,9 +314,11 @@ describe("Supabase adapter", () => {
     const teamPayload = { p_project_id: 7, p_team_id: null, p_expected_version: 0 };
     const assignmentPayload = { p_project_id: 7, p_team_id: 20, p_assignments: [{ siteId: 101, expectedVersion: 0 }] };
     const transitionPayload = { p_project_id: 7, p_project_site_id: 101, p_next_stage: "delivered" };
+    const actionPayload = { p_project_id: 7, p_project_site_id: 101, p_action: "confirm_delivery" };
     await adapter.projectExecution.upsertTeam(teamPayload);
     await adapter.projectExecution.assignSites(assignmentPayload);
     await adapter.projectExecution.transitionSite(transitionPayload);
+    await adapter.projectExecution.executeAction(actionPayload);
 
     assert.equal(dashboard.totalSites, 1);
     assert.equal(dashboard.sites[0].execution.stage, "assigned");
@@ -338,11 +341,74 @@ describe("Supabase adapter", () => {
     const eligibleRequest = requests.find(({ url }) => url.pathname.endsWith("/users"));
     assert.equal(eligibleRequest.url.searchParams.get("id"), "in.(14,15)");
     assert.equal(dashboard.filteredTotal, 1426);
-    assert.deepEqual(requests.slice(-3).map(({ url, payload }) => [url.pathname, payload]), [
+    assert.deepEqual(requests.slice(-4).map(({ url, payload }) => [url.pathname, payload]), [
       ["/rest/v1/rpc/upsert_project_execution_team", teamPayload],
       ["/rest/v1/rpc/assign_project_sites_to_team", assignmentPayload],
       ["/rest/v1/rpc/transition_project_site_execution", transitionPayload],
+      ["/rest/v1/rpc/execute_project_site_action", actionPayload],
     ]);
+  });
+
+  it("reads one action scope and bounded technician project tasks at the database boundary", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/project_site_executions")) {
+        return new Response(JSON.stringify([{
+          id: 30,
+          project_id: 7,
+          project_site_id: 101,
+          team_id: 20,
+          assigned_user_id: 15,
+          stage: "delivered",
+          version: 3,
+          project_sites: { id: 101, site_code: "SCH-1", name: "School One" },
+        }]), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-range": "0-0/1" },
+        });
+      }
+      if (url.pathname.endsWith("/project_execution_team_members")) {
+        return new Response(JSON.stringify([{ member_role: "member" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const scope = await adapter.projectExecution.getSiteActionScope(7, 101, 15);
+    const tasks = await adapter.projectExecution.listTechnicianTasks({
+      userId: 15,
+      assignedUserId: 15,
+      teamIds: null,
+      stage: "delivered",
+      query: "School One",
+      limit: 50,
+      offset: 25,
+    });
+
+    assert.deepEqual(scope, {
+      executionId: 30,
+      teamId: 20,
+      assignedUserId: 15,
+      stage: "delivered",
+      version: 3,
+      membershipRole: "member",
+    });
+    assert.equal(tasks.total, 1);
+    assert.equal(tasks.results[0].execution.stage, "delivered");
+    const taskRequest = requests.filter((url) => url.pathname.endsWith("/project_site_executions")).at(-1);
+    assert.equal(taskRequest.searchParams.get("assigned_user_id"), "eq.15");
+    assert.equal(taskRequest.searchParams.get("stage"), "eq.delivered");
+    assert.equal(taskRequest.searchParams.get("limit"), "50");
+    assert.equal(taskRequest.searchParams.get("offset"), "25");
+    assert.match(taskRequest.searchParams.get("project_sites.or"), /site_code\.ilike.*name\.ilike/);
   });
 
   it("allows only the individual project assignee or its team lead to transition a distributed school", async () => {

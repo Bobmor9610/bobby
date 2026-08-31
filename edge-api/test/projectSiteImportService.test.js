@@ -641,9 +641,10 @@ describe("project site import service", () => {
               status: "active",
               source_presence_status: "present",
               source_revision: 2,
+              last_seen_import_id: "00000000-0000-0000-0000-000000000002",
               project_site_equipment_targets: [
-                { equipment_type_code: "window", planned_unit_count: 8 },
-                { equipment_type_code: "split", planned_unit_count: 5 },
+                { equipment_type_id: 71, equipment_type_code: "window", planned_unit_count: 8, baseline_unit_count: 8, source_import_id: "00000000-0000-0000-0000-000000000002", source_presence_status: "present" },
+                { equipment_type_id: 72, equipment_type_code: "split", planned_unit_count: 5, baseline_unit_count: 5, source_import_id: "00000000-0000-0000-0000-000000000002", source_presence_status: "present" },
               ],
             }],
           };
@@ -651,7 +652,7 @@ describe("project site import service", () => {
       },
     });
     const url = new URL(
-      "https://example.test/api/projects/7/sites?page=0&pageSize=999&areaId=11&presence=present&q=School",
+      "https://example.test/api/projects/7/sites?page=0&pageSize=999&areaId=11&presence=present&status=active&q=School",
     );
 
     const response = await service.listSites(new Request(url), "7", url, {});
@@ -662,6 +663,7 @@ describe("project site import service", () => {
       offset: 0,
       areaId: 11,
       presence: "present",
+      status: "active",
       query: "School",
     });
     assert.equal(response.status, 200);
@@ -678,9 +680,10 @@ describe("project site import service", () => {
       status: "active",
       sourcePresenceStatus: "present",
       sourceRevision: 2,
+      lastSeenImportId: "00000000-0000-0000-0000-000000000002",
       equipmentTargets: [
-        { equipmentTypeCode: "window", plannedUnitCount: 8 },
-        { equipmentTypeCode: "split", plannedUnitCount: 5 },
+        { equipmentTypeId: 71, equipmentTypeCode: "window", plannedUnitCount: 8, baselineUnitCount: 8, sourceImportId: "00000000-0000-0000-0000-000000000002", sourcePresenceStatus: "present" },
+        { equipmentTypeId: 72, equipmentTypeCode: "split", plannedUnitCount: 5, baselineUnitCount: 5, sourceImportId: "00000000-0000-0000-0000-000000000002", sourcePresenceStatus: "present" },
       ],
       windowUnitCount: 8,
       splitUnitCount: 5,
@@ -839,6 +842,7 @@ describe("project import Supabase adapter", () => {
         offset: 100,
         areaId: 11,
         presence: "present",
+        status: "active",
         query: "School, unsafe(*)",
       });
 
@@ -847,6 +851,11 @@ describe("project import Supabase adapter", () => {
       assert.equal(requests[0].url.searchParams.get("project_id"), "eq.7");
       assert.equal(requests[0].url.searchParams.get("project_area_id"), "eq.11");
       assert.equal(requests[0].url.searchParams.get("source_presence_status"), "eq.present");
+      assert.equal(requests[0].url.searchParams.get("status"), "eq.active");
+      assert.match(requests[0].url.searchParams.get("select"), /last_seen_import_id/);
+      assert.match(requests[0].url.searchParams.get("select"), /equipment_type_id/);
+      assert.match(requests[0].url.searchParams.get("select"), /baseline_unit_count/);
+      assert.match(requests[0].url.searchParams.get("select"), /source_import_id/);
       assert.equal(
         requests[0].url.searchParams.get("or"),
         "(site_code.ilike.*School  unsafe*,name.ilike.*School  unsafe*)",

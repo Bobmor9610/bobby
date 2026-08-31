@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it, mock } from "node:test";
-import { parseStorageObjectReference, uploadServicePhotoToStorage } from "../src/services/r2StorageService.js";
+import { createR2BindingClient, parseStorageObjectReference, uploadServicePhotoToStorage } from "../src/services/r2StorageService.js";
 
 describe("storage service", () => {
+  it("checks private R2 object existence without reading its body", async () => {
+    const keys = [];
+    const client = createR2BindingClient({
+      FILES_BUCKET: {
+        put: async () => {},
+        get: async () => { throw new Error("body read is not allowed for existence checks"); },
+        delete: async () => {},
+        head: async (key) => { keys.push(key); return key === "present.jpg" ? { key } : null; },
+      },
+    });
+
+    assert.equal(await client.fileExists("present.jpg"), true);
+    assert.equal(await client.fileExists("missing.jpg"), false);
+    assert.deepEqual(keys, ["present.jpg", "missing.jpg"]);
+  });
+
   it("uses a native R2 binding without API credentials", async () => {
     const writes = [];
     const result = await uploadServicePhotoToStorage(

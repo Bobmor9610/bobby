@@ -10,6 +10,20 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards explicit project actions and technician project tasks", async () => {
+    const actionRequest = new Request("https://api.example.test/api/projects/42/execution/actions", { method: "POST" });
+    const tasksRequest = new Request("https://api.example.test/api/technician/project-tasks?stage=delivered");
+    const tasksUrl = new URL(tasksRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      executeProjectExecutionAction: async (...args) => (assert.deepEqual(args, [actionRequest, "42", env]), "action-response"),
+      getTechnicianProjectTasks: async (...args) => (assert.deepEqual(args, [tasksRequest, tasksUrl, env]), "tasks-response"),
+    });
+
+    assert.equal(await handlers.projectExecutionAction({ request: actionRequest, id: "42", env }), "action-response");
+    assert.equal(await handlers.technicianProjectTasks({ request: tasksRequest, url: tasksUrl, env }), "tasks-response");
+  });
+
   it("forwards scoped technician order detail reads", async () => {
     const request = new Request("https://api.example.test/api/technician/orders/42");
     const env = { name: "env" };

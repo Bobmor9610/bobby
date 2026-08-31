@@ -172,6 +172,10 @@ export function createProjectSiteImportService(deps = {}) {
     if (presence && !SOURCE_PRESENCE_VALUES.has(presence)) {
       return json({ message: "Source presence must be present or missing_from_latest" }, 400, request, env);
     }
+    const status = String(parsedUrl.searchParams.get("status") || "").trim();
+    if (status && !new Set(["active", "inactive"]).has(status)) {
+      return json({ message: "Site status must be active or inactive" }, 400, request, env);
+    }
     const query = String(parsedUrl.searchParams.get("q") || "").trim().slice(0, 200);
     const result = normalizeListResult(await getProjectImportStore(env).listSites({
       projectId: id,
@@ -179,6 +183,7 @@ export function createProjectSiteImportService(deps = {}) {
       offset: pagination.offset,
       areaId,
       presence,
+      status,
       query,
     }));
     const sites = result.results.map(mapSiteDto);
@@ -390,8 +395,12 @@ function mapSiteDto(row = {}) {
   const targets = (Array.isArray(row.project_site_equipment_targets)
     ? row.project_site_equipment_targets
     : []).map((target) => ({
+    equipmentTypeId: Number(target?.equipment_type_id || 0),
     equipmentTypeCode: String(target?.equipment_type_code || ""),
     plannedUnitCount: nonNegativeInteger(target?.planned_unit_count),
+    baselineUnitCount: nonNegativeInteger(target?.baseline_unit_count),
+    sourceImportId: target?.source_import_id || null,
+    sourcePresenceStatus: String(target?.source_presence_status || ""),
   }));
   const targetCount = (code) => targets.find((target) => target.equipmentTypeCode === code)?.plannedUnitCount || 0;
   return {
@@ -403,6 +412,7 @@ function mapSiteDto(row = {}) {
     status: String(row.status || ""),
     sourcePresenceStatus: String(row.source_presence_status || ""),
     sourceRevision: nonNegativeInteger(row.source_revision),
+    lastSeenImportId: row.last_seen_import_id || null,
     equipmentTargets: targets,
     windowUnitCount: targetCount("window"),
     splitUnitCount: targetCount("split"),

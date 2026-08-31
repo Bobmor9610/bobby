@@ -1971,7 +1971,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           params: buildSiteParams({ details: true, paginated: true }),
           headers: { Prefer: "count=exact" },
         });
-        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]
           .map((selectedStage) => request("project_sites", {
             params: buildSiteParams({ selectedStage }),
             headers: { Prefer: "count=exact" },
@@ -2019,7 +2019,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             : row.project_site_executions || null,
         }));
         const stageCounts = Object.fromEntries(
-          ["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]
+          ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]
             .map((stageName, index) => [
               stageName,
               parseSupabaseContentRangeTotal(stageCountResponses[index]?.headers, 0),
@@ -2140,6 +2140,95 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         if (!execution.assigned_user_id) return false;
         return Number(execution.assigned_user_id) === Number(userId);
       },
+      getSiteActionScope: async (projectId, projectSiteId, userId) => {
+        const execution = await first("project_site_executions", {
+          select: "id,team_id,assigned_user_id,stage,version",
+          project_id: `eq.${Number(projectId)}`,
+          project_site_id: `eq.${Number(projectSiteId)}`,
+        });
+        if (!execution) return null;
+        const membership = execution.team_id && Number(userId) > 0
+          ? await first("project_execution_team_members", {
+              select: "member_role",
+              project_id: `eq.${Number(projectId)}`,
+              team_id: `eq.${Number(execution.team_id)}`,
+              user_id: `eq.${Number(userId)}`,
+              status: "eq.active",
+            })
+          : null;
+        return {
+          executionId: Number(execution.id),
+          teamId: Number(execution.team_id) || null,
+          assignedUserId: Number(execution.assigned_user_id) || null,
+          stage: String(execution.stage || ""),
+          version: Number(execution.version) || 0,
+          membershipRole: membership?.member_role || null,
+        };
+      },
+      listTechnicianTasks: async ({
+        assignedUserId = null,
+        teamIds = null,
+        stage = "",
+        query = "",
+        limit = 50,
+        offset = 0,
+      } = {}) => {
+        const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
+        const safeOffset = Math.max(0, Number(offset) || 0);
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim().slice(0, 120);
+        const scopedTeamIds = Array.isArray(teamIds)
+          ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
+          : null;
+        const params = {
+          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,projects!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
+          ...(Number(assignedUserId) > 0 ? { assigned_user_id: `eq.${Number(assignedUserId)}` } : {}),
+          ...(Array.isArray(scopedTeamIds)
+            ? { team_id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" }
+            : {}),
+          ...(stage ? { stage: `eq.${String(stage)}` } : {}),
+          ...(safeQuery
+            ? { "project_sites.or": `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
+            : {}),
+          order: "updated_at.desc,id.desc",
+          limit: String(safeLimit),
+          offset: String(safeOffset),
+        };
+        const { body, headers } = await request("project_site_executions", {
+          params,
+          headers: { Prefer: "count=exact" },
+        });
+        const rows = Array.isArray(body) ? body : [];
+        const results = rows.map((row) => {
+          const site = Array.isArray(row.project_sites) ? row.project_sites[0] || {} : row.project_sites || {};
+          return {
+            siteId: Number(row.project_site_id),
+            projectId: Number(row.project_id),
+            siteCode: site.site_code || "",
+            name: site.name || "",
+            address: site.address || "",
+            projectAreaId: Number(site.project_area_id) || null,
+            project: Array.isArray(site.projects) ? site.projects[0] || null : site.projects || null,
+            equipment: site.project_site_equipment_executions || [],
+            baseline: site.project_site_equipment_targets || [],
+            execution: {
+              id: Number(row.id),
+              teamId: Number(row.team_id) || null,
+              assignedUserId: Number(row.assigned_user_id) || null,
+              stage: row.stage,
+              version: Number(row.version) || 0,
+              assignedAt: row.assigned_at || null,
+              deliveredAt: row.delivered_at || null,
+              installedAt: row.installed_at || null,
+              inspectedAt: row.inspected_at || null,
+              closedAt: row.closed_at || null,
+              correctionReason: row.correction_reason || "",
+              correctionRequestedAt: row.correction_requested_at || null,
+              updatedAt: row.updated_at || null,
+            },
+          };
+        });
+        return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
+      },
       upsertTeam: async (payload) => {
         const { body } = await request("rpc/upsert_project_execution_team", { method: "POST", body: payload });
         return Array.isArray(body) ? body[0] || null : body;
@@ -2154,6 +2243,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       transitionSite: async (payload) => {
         const { body } = await request("rpc/transition_project_site_execution", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+      executeAction: async (payload) => {
+        const { body } = await request("rpc/execute_project_site_action", { method: "POST", body: payload });
         return Array.isArray(body) ? body[0] || null : body;
       },
       getEvidenceById: async (projectId, evidenceId) => {
@@ -2409,15 +2502,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           method: "POST",
           body: payload,
         }),
-      listSites: async ({ projectId, limit, offset, areaId, presence, query }) => {
+      listSites: async ({ projectId, limit, offset, areaId, presence, status, query }) => {
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
         const { body, headers } = await request("project_sites", {
           params: {
             select:
-              "id,project_id,project_area_id,site_code,name,status,source_presence_status,source_revision,project_site_equipment_targets(equipment_type_code,planned_unit_count)",
+              "id,project_id,project_area_id,site_code,name,status,source_presence_status,source_revision,last_seen_import_id,project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,source_import_id,source_presence_status)",
             project_id: `eq.${Number(projectId)}`,
             ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
             ...(presence ? { source_presence_status: `eq.${presence}` } : {}),
+            ...(status ? { status: `eq.${status}` } : {}),
             ...(safeQuery
               ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
               : {}),
