@@ -1,7 +1,11 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
 import { createRequire } from 'node:module';
-import { buildStagingAuthPassword, STAGING_EXCEL_UPLOADER_EMAIL } from '../scripts/seed-staging-e2e.mjs';
+import {
+  buildStagingAuthPassword,
+  STAGING_EXCEL_UPLOADER_EMAIL,
+  STAGING_PROJECT_DOMAIN_CODE,
+} from '../scripts/seed-staging-e2e.mjs';
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
@@ -22,7 +26,7 @@ const accounts = {
     password: buildPassword(process.env.E2E_EXCEL_UPLOADER_PASSWORD || sharedPassword),
   },
 };
-const targetProjectCode = String(process.env.E2E_PROJECT_DOMAIN_CODE || '').trim();
+const targetProjectCode = String(process.env.E2E_PROJECT_DOMAIN_CODE || STAGING_PROJECT_DOMAIN_CODE).trim();
 const state = { projectId: 0, projectCode: '', siteId: 0, configurationVersionId: 0, historicalBaseline: null };
 
 function account(emailKey, passwordKey) {
