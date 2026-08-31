@@ -41,6 +41,7 @@ import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
+import { createProjectAccessService } from "./projectAccessService.js";
 import {
   ORDER_ARCHIVE_MANAGEMENT_ROLES,
   canManageOrderArchive,
@@ -372,6 +373,9 @@ function createRouteHandlerDependencies() {
     getProjectProgressReport,
     listProjectCustomerAccess,
     setProjectCustomerAccess,
+    listProjectUploaderAccess,
+    setProjectUploaderAccess,
+    listProjectAudit,
     listCustomerProjects,
     getCustomerProject,
     getCustomerProjectEvidence,
@@ -727,6 +731,17 @@ const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
 const managedTechnicianAuthorityGuard = createManagedTechnicianAuthorityGuard({
   managedAccountAuthorityHandler,
   readCurrentRoles: readAdminUserWorkspaceRoles,
+});
+
+const {
+  listUploaderAccess: listProjectUploaderAccess,
+  setUploaderAccess: setProjectUploaderAccess,
+  listProjectAudit,
+} = createProjectAccessService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
 });
 
 const { getAuthSession } = createAuthSessionService({
@@ -6717,7 +6732,6 @@ async function getTechnicianComplaints(request, env) {
   });
   return json({ complaints }, 200, request, env);
 }
-
 function resolveImportActorRole(actor = {}) {
   const normalizedActorRole = normalizeServerRole(actor.role);
   return normalizedActorRole === "admin"

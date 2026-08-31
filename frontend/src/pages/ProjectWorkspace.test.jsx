@@ -51,6 +51,9 @@ jest.mock('../repositories/coreRepository', () => ({
       executeAction: jest.fn(),
       listCustomerAccess: jest.fn(),
       setCustomerAccess: jest.fn(),
+      listUploaderAccess: jest.fn(),
+      setUploaderAccess: jest.fn(),
+      listProjectAudit: jest.fn(),
       getConfiguration: jest.fn(),
       listVersions: jest.fn(),
       listChangeRequests: jest.fn(),
@@ -126,6 +129,8 @@ describe('ProjectWorkspace', () => {
       breakdowns: { areas: [], teams: [], equipmentTypes: [] }, milestones: [], blockers: [], rows: [], page: { total: 0 },
     });
     coreRepository.projects.listCustomerAccess.mockResolvedValue({ access: [], customers: [] });
+    coreRepository.projects.listUploaderAccess.mockResolvedValue({ access: [], uploaders: [] });
+    coreRepository.projects.listProjectAudit.mockResolvedValue({ auditEntries: [], page: 1, pageSize: 50, total: 0, totalPages: 0 });
     coreRepository.projects.getConfiguration.mockResolvedValue({
       project: { id: 7, source_revision: 2, catalogVersion: 1 }, configuration: null,
       equipmentTypes: [], areas: [], targets: [], siteTargets: [],
@@ -296,11 +301,31 @@ describe('ProjectWorkspace', () => {
     const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
     await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).toContain('Project customer access');
+    expect(container.textContent).toContain('Project uploader access');
+    expect(container.textContent).toContain('Project audit trail');
 
     mockRole = 'operations_manager';
     await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(container.textContent).not.toContain('Customers and audit');
     expect(container.textContent).not.toContain('Project customer access');
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('renders the school import as preview-only when server capabilities deny commit and registry browsing', async () => {
+    mockRole = 'excel_uploader';
+    mockLocationSearch = '?section=registry';
+    coreRepository.projects.getWorkspace.mockResolvedValue({
+      ...workspaceData,
+      capabilities: { canPreviewSiteImport: true, canCommitSiteImport: false, canBrowseRegistry: false },
+    });
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<ProjectWorkspace />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(container.textContent).toContain('Import school registry');
+    expect(container.textContent).not.toContain('Commit import');
+    expect(container.textContent).not.toContain('Configuration and versions');
+    expect(coreRepository.projects.listSites).not.toHaveBeenCalled();
+    expect(coreRepository.projects.listSiteImports).not.toHaveBeenCalled();
     await act(async () => root.unmount()); container.remove();
   });
 

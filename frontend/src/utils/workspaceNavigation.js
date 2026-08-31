@@ -61,6 +61,7 @@ const PROJECT_SECTIONS = Object.freeze({
   admin: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']),
   operations_manager: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']),
   customer: Object.freeze(['overview', 'reports']),
+  excel_uploader: Object.freeze(['registry']),
 });
 
 export const projectSections = (role) => [...(PROJECT_SECTIONS[role] || [])];
@@ -81,8 +82,8 @@ function getSchoolProjectSection(role, labels, workspaceBasePath, navigation = {
   const projectPath = projectId ? `${workspaceBasePath}/projects/${projectId}` : '';
   const items = [
     item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard', { end: true }),
-    item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'),
   ];
+  if (role !== 'excel_uploader') items.push(item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'));
 
   if (projectPath) {
     const definitions = {
@@ -283,6 +284,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.workspace,
         items: [item(workspaceBasePath, labels.excelUploaderOverview, 'upload', { end: true })],
       },
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
     ];
   }
 

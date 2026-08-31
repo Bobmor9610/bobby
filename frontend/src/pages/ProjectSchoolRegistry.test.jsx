@@ -195,6 +195,7 @@ async function selectOption(control, value) {
 }
 
 async function renderRegistry({
+  capabilities,
   configureLists = true,
   lang = 'en',
   onWorkspaceRefresh = jest.fn().mockResolvedValue(),
@@ -215,6 +216,7 @@ async function renderRegistry({
         onWorkspaceRefresh={onWorkspaceRefresh}
         projectId="7"
         sourceRevision={sourceRevision}
+        capabilities={capabilities}
       />
     );
     await flush();
@@ -228,6 +230,25 @@ async function renderRegistry({
     },
   };
 }
+
+test('keeps a scoped uploader in preview-only mode without registry reads or commit controls', async () => {
+  coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+  const view = await renderRegistry({
+    capabilities: { canPreviewSiteImport: true, canCommitSiteImport: false, canBrowseRegistry: false },
+    configureLists: false,
+  });
+
+  await chooseFile(view.container);
+
+  expect(view.container.textContent).toContain('Import summary');
+  expect(button(view.container, 'Commit import')).toBeUndefined();
+  expect(view.container.querySelector('#project-school-registry')).toBeNull();
+  expect(view.container.querySelector('#project-import-history')).toBeNull();
+  expect(coreRepository.projects.listSites).not.toHaveBeenCalled();
+  expect(coreRepository.projects.listSiteImports).not.toHaveBeenCalled();
+  expect(coreRepository.projects.commitSiteImport).not.toHaveBeenCalled();
+  await view.unmount();
+});
 
 function RefreshingRegistryHarness({ refreshWorkspace }) {
   const [sourceRevision, setSourceRevision] = React.useState(2);

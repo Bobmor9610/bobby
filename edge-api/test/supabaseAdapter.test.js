@@ -1857,4 +1857,43 @@ describe("Supabase adapter", () => {
     });
     assert.deepEqual(result, { scope: { projectId: 5 }, rows: [] });
   });
+
+  it("uses atomic uploader access and filters audit rows by structured project metadata", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: init.body ? JSON.parse(init.body) : null });
+      if (url.pathname.endsWith("/rpc/set_project_uploader_access")) {
+        return Response.json({ id: 4, projectId: 5, version: 2 });
+      }
+      if (url.pathname.endsWith("/audit_logs")) {
+        return new Response(JSON.stringify([{ id: 8, action: "publish" }]), {
+          headers: { "content-type": "application/json", "content-range": "0-0/1" },
+        });
+      }
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const command = { p_project_id: 5, p_user_id: 51, p_status: "active", p_expected_version: 1 };
+
+    const updated = await adapter.projectAccess.setUploaderAccess(command);
+    const audit = await adapter.projectAccess.listProjectAudit({
+      projectId: 5,
+      action: "publish",
+      limit: 100,
+      offset: 0,
+    });
+
+    assert.deepEqual(updated, { body: { id: 4, projectId: 5, version: 2 } });
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/set_project_uploader_access");
+    assert.deepEqual(requests[0].payload, command);
+    assert.equal(requests[1].url.pathname, "/rest/v1/audit_logs");
+    assert.equal(requests[1].url.searchParams.get("metadata_json->>projectId"), "eq.5");
+    assert.equal(requests[1].url.searchParams.get("action"), "eq.publish");
+    assert.equal(requests[1].url.searchParams.has("or"), false);
+    assert.deepEqual(audit, { results: [{ id: 8, action: "publish" }], total: 1 });
+  });
 });

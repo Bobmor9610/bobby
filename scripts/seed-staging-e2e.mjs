@@ -17,6 +17,7 @@ export const STAGING_PROJECT_CODE_PREFIX = 'E2E-SCHOOL-IMPORT-';
 export const STAGING_PROJECT_CODE = 'E2E-SCHOOL-IMPORT-STAGING';
 export const STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX = 'E2E-COMMAND-CENTER-';
 export const STAGING_COMMAND_CENTER_PROJECT_CODE = 'E2E-COMMAND-CENTER-STAGING';
+export const STAGING_EXCEL_UPLOADER_EMAIL = 'e2e.excel-uploader@staging.kumeelalnahab.com';
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
@@ -194,6 +195,18 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'customer_service',
       workspaceRoles: ['customer_service'],
+    },
+    {
+      key: 'excelUploader',
+      name: '[E2E] Staging Excel Uploader',
+      email: normalizeEmail(
+        env.E2E_EXCEL_UPLOADER_EMAIL || STAGING_EXCEL_UPLOADER_EMAIL,
+      ),
+      password: env.E2E_EXCEL_UPLOADER_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_EXCEL_UPLOADER_PASSWORD)
+        : sharedPassword,
+      role: 'excel_uploader',
+      workspaceRoles: ['excel_uploader'],
     },
     {
       key: 'technicianManager',

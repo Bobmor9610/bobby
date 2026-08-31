@@ -24,6 +24,7 @@ import ProjectCommandCenter from './ProjectCommandCenter';
 import ProjectExecutionPanel from './ProjectExecutionPanel';
 import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
+import ProjectAccessAuditPanel from './ProjectAccessAuditPanel';
 import ProjectConfigurationPanel from './ProjectConfigurationPanel';
 import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
@@ -273,6 +274,7 @@ export default function ProjectWorkspace() {
 
   if (!activeProjectId) {
     const projects = Array.isArray(data) ? data : [];
+    const canCreateProjects = user?.role !== 'excel_uploader';
     const createProject = async (payload) => {
       const result = await coreRepository.projects.create(payload);
       navigate(`${basePath}/projects/${result.projectId}`);
@@ -284,12 +286,12 @@ export default function ProjectWorkspace() {
           <h1>{ui.listTitle}</h1>
           <span>{ui.listSubtitle}</span>
         </header>
-        <div className="project-list-actions">
+        {canCreateProjects ? <div className="project-list-actions">
           <button type="button" onClick={() => setShowSetup((visible) => !visible)}>
             <FiPlusCircle /> {showSetup ? ui.cancelSetup : ui.newProject}
           </button>
-        </div>
-        {showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
+        </div> : null}
+        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
         {projects.length ? (
           <section className="project-list-grid">
             {projects.map((project) => (
@@ -324,6 +326,7 @@ export default function ProjectWorkspace() {
     <ProjectDetail
       areas={areas}
       basePath={basePath}
+      capabilities={data?.capabilities}
       lang={lang}
       project={project}
       role={user?.role}
@@ -485,7 +488,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
   const equipmentTypes = useMemo(() => {
     const result = new Map();
     for (const area of areas) {
@@ -503,7 +506,7 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
   const availableSections = projectSections(role);
   const section = availableSections.includes(normalizedRequestedSection)
     ? normalizedRequestedSection
-    : 'overview';
+    : (availableSections[0] || 'overview');
   const sectionLabels = {
     overview: ui.overviewTab,
     configuration: ui.configurationTab,
@@ -633,6 +636,7 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
       {section === 'registry' ? (
       <ProjectSchoolRegistry
         areas={areas}
+        capabilities={capabilities}
         lang={lang}
         onWorkspaceRefresh={onWorkspaceRefresh}
         projectId={project.id}
@@ -649,7 +653,10 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
       {section === 'reports' ? <ProjectReportsPanel lang={lang} projectId={project.id} /> : null}
 
       {section === 'changes' ? <ProjectChangeRequestsPanel lang={lang} projectId={project.id} role={role} /> : null}
-      {section === 'customers-audit' ? <ProjectCustomerAccessPanel lang={lang} projectId={project.id} /> : null}
+      {section === 'customers-audit' ? <>
+        <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
+        <ProjectAccessAuditPanel lang={lang} projectId={project.id} />
+      </> : null}
     </main>
   );
 }

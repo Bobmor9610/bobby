@@ -262,12 +262,18 @@ function Pagination({ lang, onNext, onPrevious, page, totalPages, ui }) {
 
 export default function ProjectSchoolRegistry({
   areas = [],
+  capabilities,
   lang = 'en',
   onWorkspaceRefresh,
   projectId,
   sourceRevision,
 }) {
   const ui = copy[lang] || copy.en;
+  const access = capabilities || {
+    canPreviewSiteImport: true,
+    canCommitSiteImport: true,
+    canBrowseRegistry: true,
+  };
   const [importState, setImportState] = useState(INITIAL_IMPORT_STATE);
   const [commitPending, setCommitPending] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -296,11 +302,17 @@ export default function ProjectSchoolRegistry({
     () => new Map(areas.map((area) => [String(area.id), area.name])),
     [areas]
   );
-  const canCommit = importState.phase === 'ready'
+  const canCommit = access.canCommitSiteImport === true
+    && importState.phase === 'ready'
     && !importState.preview?.hasBlockingErrors
     && (!importState.preview?.requiresVarianceReason || importState.varianceReason.trim().length >= 10);
 
   useEffect(() => {
+    if (access.canBrowseRegistry !== true) {
+      setRegistryLoading(false);
+      setRegistryError('');
+      return undefined;
+    }
     const requestSequence = ++registryRequestSequence.current;
     setRegistryLoading(true);
     setRegistryError('');
@@ -327,7 +339,7 @@ export default function ProjectSchoolRegistry({
         registryRequestSequence.current += 1;
       }
     };
-  }, [projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, registryReloadRevision, ui.loadFailed]);
+  }, [access.canBrowseRegistry, projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, registryReloadRevision, ui.loadFailed]);
 
   useEffect(() => () => {
     workspaceRefreshSequence.current += 1;
@@ -568,7 +580,7 @@ export default function ProjectSchoolRegistry({
               </div>
             ) : <p className="project-muted">{ui.noIssues}</p>}
 
-            {preview.requiresVarianceReason ? (
+            {preview.requiresVarianceReason && access.canCommitSiteImport ? (
               <label className="project-variance-reason">
                 <span>{ui.varianceReason}</span>
                 <input
@@ -579,18 +591,18 @@ export default function ProjectSchoolRegistry({
                 <small>{ui.varianceHint}</small>
               </label>
             ) : null}
-            <div className="project-import-actions">
+            {access.canCommitSiteImport ? <div className="project-import-actions">
               <button type="button" disabled={!canCommit || commitPending} onClick={handleCommit}>
                 {commitPending ? ui.committing : ui.commitImport}
               </button>
-            </div>
+            </div> : null}
           </div>
         ) : null}
       </article>
 
       <div className="project-registry-message" aria-live="polite" aria-atomic="true">{announcement}</div>
 
-      <article className="project-panel project-registry-panel" id="project-school-registry">
+      {access.canBrowseRegistry ? <article className="project-panel project-registry-panel" id="project-school-registry">
         <form className="project-registry-toolbar" aria-label={ui.filters} onSubmit={applyFilters}>
           <label>
             <span>{ui.searchSchools}</span>
@@ -666,9 +678,9 @@ export default function ProjectSchoolRegistry({
           totalPages={Number(sitesData?.totalPages || 0)}
           ui={ui}
         />
-      </article>
+      </article> : null}
 
-      <article className="project-panel project-history-panel" id="project-import-history">
+      {access.canBrowseRegistry ? <article className="project-panel project-history-panel" id="project-import-history">
         <div className="project-section-heading project-registry-section-heading">
           <div><p>{ui.importHistory}</p><h3>{ui.importHistory}</h3></div>
           <span>{ui.historySubtitle}</span>
@@ -711,7 +723,7 @@ export default function ProjectSchoolRegistry({
           totalPages={Number(historyData?.totalPages || 0)}
           ui={ui}
         />
-      </article>
+      </article> : null}
     </section>
   );
 }

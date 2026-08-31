@@ -208,6 +208,8 @@ function AppChrome() {
             <Route path="/admin/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
+            <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/excel-uploader/projects/:projectId" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />

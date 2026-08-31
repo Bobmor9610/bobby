@@ -23,6 +23,27 @@ describe("route handlers", () => {
     assert.equal(await handlers.projectProgressReport({ request, id: "42", url, env }), "report-response");
   });
 
+  it("forwards project uploader access and scoped audit routes", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/audit?page=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      listProjectUploaderAccess: async (...args) => (calls.push(["list", ...args]), "list-response"),
+      setProjectUploaderAccess: async (...args) => (calls.push(["set", ...args]), "set-response"),
+      listProjectAudit: async (...args) => (calls.push(["audit", ...args]), "audit-response"),
+    });
+
+    assert.equal(await handlers.projectUploaderAccessList({ request, id: "42", env }), "list-response");
+    assert.equal(await handlers.projectUploaderAccessSet({ request, id: "42", env }), "set-response");
+    assert.equal(await handlers.projectAuditList({ request, id: "42", url, env }), "audit-response");
+    assert.deepEqual(calls, [
+      ["list", request, "42", env],
+      ["set", request, "42", env],
+      ["audit", request, "42", url, env],
+    ]);
+  });
+
   it("forwards explicit project actions and technician project tasks", async () => {
     const actionRequest = new Request("https://api.example.test/api/projects/42/execution/actions", { method: "POST" });
     const tasksRequest = new Request("https://api.example.test/api/technician/project-tasks?stage=delivered");

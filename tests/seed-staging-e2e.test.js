@@ -364,14 +364,16 @@ test('seed plan uses the exact configured password for every account', () => {
     { key: 'admin', role: 'admin' },
     { key: 'operationsManager', role: 'operations_manager' },
     { key: 'customerService', role: 'customer_service' },
+    { key: 'excelUploader', role: 'excel_uploader' },
     { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 6);
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 7);
   assert.equal(accounts.find((account) => account.key === 'admin').authMode, undefined);
   assert.deepEqual(accounts.find((account) => account.key === 'operationsManager').workspaceRoles, ['operations_manager']);
   assert.deepEqual(accounts.find((account) => account.key === 'customerService').workspaceRoles, ['customer_service']);
+  assert.deepEqual(accounts.find((account) => account.key === 'excelUploader').workspaceRoles, ['excel_uploader']);
   const technician = accounts.find((account) => account.key === 'technician');
   const technicianManager = accounts.find((account) => account.key === 'technicianManager');
   assert.equal(technicianManager.technician.team_role, 'manager');

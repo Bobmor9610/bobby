@@ -119,6 +119,28 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/site-import-issues', { params });
   });
 
+  test('uses exact project uploader-access and structured audit endpoints', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+
+    await api.listUploaderAccess('north/7');
+    await api.setUploaderAccess('north/7', { userId: 51, status: 'active', expectedVersion: 0 });
+    await api.listProjectAudit('north/7', { page: 2, pageSize: 50, action: 'publish' });
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/uploader-access');
+    expect(client.put).toHaveBeenCalledWith('/projects/north%2F7/uploader-access', {
+      userId: 51,
+      status: 'active',
+      expectedVersion: 0,
+    });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/audit', {
+      params: { page: 2, pageSize: 50, action: 'publish' },
+    });
+  });
+
   test('clears the shared JSON content type before sending the preview FormData', async () => {
     const { apiClient } = createApiClients({ isLocalhost: true });
     const received = [];

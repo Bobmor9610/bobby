@@ -22,6 +22,9 @@ export function createRemoteProjectsApi(apiClient) {
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-imports`, { params }),
     listSiteImportIssues: (projectId, params = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-import-issues`, { params }),
+    listUploaderAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/uploader-access`),
+    setUploaderAccess: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/uploader-access`, payload),
+    listProjectAudit: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/audit`, { params }),
     getPlanningProfile: (projectId) => apiClient.get(`${projectPath(projectId)}/planning-profile`),
     updatePlanningProfile: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/planning-profile`, payload),
     proposePlan: (projectId) => apiClient.post(`${projectPath(projectId)}/plans/propose`, {}),

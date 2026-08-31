@@ -1772,6 +1772,23 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           order: "updated_at.desc,id.desc",
           limit: String(Math.max(1, Math.min(100, Number(limit) || 100))),
         }),
+      listUploaderRows: async (userId) => {
+        const rows = await all("project_uploader_access", {
+          select: "projects!inner(id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at)",
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+          order: "updated_at.desc,id.desc",
+          limit: "100",
+        });
+        return { results: rows.results.map((row) => row.projects).filter(Boolean) };
+      },
+      hasUploaderAccess: async ({ projectId, userId }) => Boolean(await first("project_uploader_access", {
+        select: "id",
+        project_id: `eq.${Number(projectId)}`,
+        user_id: `eq.${Number(userId)}`,
+        status: "eq.active",
+        limit: "1",
+      })),
       getById: (projectId) =>
         first("projects", {
           select:
@@ -2541,6 +2558,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     projectImports: {
+      hasUploaderAccess: async ({ projectId, userId }) => Boolean(await first("project_uploader_access", {
+        select: "id",
+        project_id: `eq.${Number(projectId)}`,
+        user_id: `eq.${Number(userId)}`,
+        status: "eq.active",
+        limit: "1",
+      })),
       getContext: async (projectId) => ({
         project: await first("projects", {
           select: "id,source_revision",
@@ -2623,6 +2647,66 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           results,
           total: parseSupabaseContentRangeTotal(headers, results.length),
         };
+      },
+    },
+    projectAccess: {
+      listUploaderAccess: async (projectId) => {
+        const [accessRows, primaryUploaders, workspaceUploaderRoles] = await Promise.all([
+          all("project_uploader_access", {
+            select: "id,project_id,user_id,status,version,granted_at,revoked_at,created_at,updated_at,users!project_uploader_access_user_id_fkey!inner(id,name,email,status,role)",
+            project_id: `eq.${Number(projectId)}`,
+            order: "status.asc,updated_at.desc,id.desc",
+            limit: "1000",
+          }),
+          all("users", {
+            select: "id,name,email,status,role",
+            role: "eq.excel_uploader",
+            status: "eq.active",
+            order: "name.asc,id.asc",
+            limit: "1000",
+          }),
+          all("user_workspace_roles", {
+            select: "user_id",
+            role: "eq.excel_uploader",
+            order: "user_id.asc",
+            limit: "1000",
+          }),
+        ]);
+        const workspaceIds = [...new Set(workspaceUploaderRoles.results
+          .map((row) => Number(row.user_id))
+          .filter((id) => Number.isInteger(id) && id > 0))];
+        const workspaceUploaders = workspaceIds.length ? await all("users", {
+          select: "id,name,email,status,role",
+          id: `in.(${workspaceIds.join(",")})`,
+          status: "eq.active",
+          order: "name.asc,id.asc",
+          limit: "1000",
+        }) : { results: [] };
+        const uploadersById = new Map();
+        for (const uploader of [...primaryUploaders.results, ...workspaceUploaders.results]) {
+          uploadersById.set(String(uploader.id), uploader);
+        }
+        return { access: accessRows.results, uploaders: [...uploadersById.values()] };
+      },
+      setUploaderAccess: async (payload) => {
+        const { body } = await request("rpc/set_project_uploader_access", { method: "POST", body: payload });
+        return { body: Array.isArray(body) ? body[0] || null : body };
+      },
+      listProjectAudit: async ({ projectId, action, limit, offset }) => {
+        const params = {
+          select: "id,event_type,actor_user_id,actor_name,actor_email,actor_role,target_type,target_id,target_label,action,before_json,after_json,metadata_json,created_at",
+          "metadata_json->>projectId": `eq.${Number(projectId)}`,
+          order: "created_at.desc,id.desc",
+          limit: String(Math.max(1, Math.min(100, Number(limit) || 50))),
+          offset: String(Math.max(0, Number(offset) || 0)),
+        };
+        if (action) params.action = `eq.${String(action)}`;
+        const { body, headers } = await request("audit_logs", {
+          params,
+          headers: { Prefer: "count=exact" },
+        });
+        const results = Array.isArray(body) ? body : [];
+        return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
       },
     },
     orderArchives: {

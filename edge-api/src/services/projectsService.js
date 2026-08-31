@@ -1,10 +1,11 @@
-const PROJECT_ACCESS_ROLES = Object.freeze(["admin", "operations_manager"]);
+const PROJECT_MANAGER_ROLES = Object.freeze(["admin", "operations_manager"]);
+const PROJECT_READ_ROLES = Object.freeze(["admin", "operations_manager", "excel_uploader"]);
 
 export function createProjectsService(deps = {}) {
   const { getDatabase, json, readJson, requireRoles } = deps;
 
   async function createProjectWorkspace(request, env) {
-    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    const actor = await requireRoles(request, env, PROJECT_MANAGER_ROLES);
     if (!actor) {
       return json({ message: "Project workspace access required" }, 403, request, env);
     }
@@ -36,18 +37,20 @@ export function createProjectsService(deps = {}) {
   }
 
   async function listProjects(request, env) {
-    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    const actor = await requireRoles(request, env, PROJECT_READ_ROLES);
     if (!actor) {
       return json({ message: "Project workspace access required" }, 403, request, env);
     }
 
     const projects = getProjectStore(env);
-    const { results = [] } = await projects.listRows({ limit: 100 });
+    const { results = [] } = actorRole(actor) === "excel_uploader"
+      ? await projects.listUploaderRows(actorId(actor))
+      : await projects.listRows({ limit: 100 });
     return json({ projects: results.map(mapProjectRow) }, 200, request, env);
   }
 
   async function getProjectWorkspace(request, projectId, env) {
-    const actor = await requireRoles(request, env, PROJECT_ACCESS_ROLES);
+    const actor = await requireRoles(request, env, PROJECT_READ_ROLES);
     if (!actor) {
       return json({ message: "Project workspace access required" }, 403, request, env);
     }
@@ -58,6 +61,12 @@ export function createProjectsService(deps = {}) {
     }
 
     const projects = getProjectStore(env);
+    if (actorRole(actor) === "excel_uploader" && !(await projects.hasUploaderAccess({
+      projectId: normalizedProjectId,
+      userId: actorId(actor),
+    }))) {
+      return json({ message: "Project workspace access required" }, 403, request, env);
+    }
     const projectRow = await projects.getById(normalizedProjectId);
     if (!projectRow) {
       return json({ message: "Project not found" }, 404, request, env);
@@ -76,6 +85,7 @@ export function createProjectsService(deps = {}) {
         project: mapProjectRow(projectRow),
         areas,
         summary: buildProjectSummary(areas, siteCount),
+        capabilities: projectCapabilities(actorRole(actor)),
       },
       200,
       request,
@@ -92,6 +102,27 @@ export function createProjectsService(deps = {}) {
   }
 
   return { createProjectWorkspace, getProjectWorkspace, listProjects };
+}
+
+function actorId(actor = {}) {
+  const id = Number(actor.sub || actor.id || 0);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function actorRole(actor = {}) {
+  return String(actor.role || "").trim();
+}
+
+function projectCapabilities(role) {
+  const isAdmin = role === "admin";
+  const isManager = isAdmin || role === "operations_manager";
+  return {
+    canPreviewSiteImport: isManager || role === "excel_uploader",
+    canCommitSiteImport: isManager,
+    canBrowseRegistry: isManager,
+    canManageUploaderAccess: isAdmin,
+    canReadProjectAudit: isAdmin,
+  };
 }
 
 function normalizeProjectWorkspaceInput(body = {}) {

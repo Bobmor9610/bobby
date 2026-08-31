@@ -156,7 +156,21 @@ describe('project workspace navigation', () => {
     expect(projectSections('admin')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']);
     expect(projectSections('operations_manager')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']);
     expect(projectSections('customer')).toEqual(['overview', 'reports']);
+    expect(projectSections('excel_uploader')).toEqual(['registry']);
     expect(projectSections('technician')).toEqual([]);
+  });
+
+  it('links the excel uploader only to its scoped project list and registry section', () => {
+    const sections = getWorkspaceNavSections('excel_uploader', {
+      ...labels,
+      workspace: 'Workspace',
+      excelUploaderOverview: 'Order spreadsheet upload',
+    }, '/excel-uploader', {}, { pathname: '/excel-uploader/projects/7' });
+    const items = flattenItems(sections);
+
+    expect(items.map((entry) => entry.to)).toContain('/excel-uploader/projects');
+    expect(items.map((entry) => entry.to)).toContain('/excel-uploader/projects/7?section=registry');
+    expect(items.some((entry) => entry.to.includes('configuration'))).toBe(false);
   });
 
   it('shows a dedicated school project section to admin and operations manager only', () => {

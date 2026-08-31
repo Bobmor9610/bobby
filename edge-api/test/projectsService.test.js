@@ -6,18 +6,26 @@ function json(data, status) {
   return { data, status };
 }
 
-function createService({ actor = { sub: "1", role: "admin" }, project = null, areas = [], targets = [], siteCount = 0 } = {}) {
+function createService({ actor = { sub: "1", role: "admin" }, project = null, areas = [], targets = [], siteCount = 0, uploaderAccess = false } = {}) {
   const calls = [];
   const service = createProjectsService({
     json,
     readJson: async (request) => request.json(),
     requireRoles: async (_request, _env, roles) => {
       calls.push({ type: "roles", roles });
-      return actor;
+      return actor && roles.includes(actor.role) ? actor : null;
     },
     getDatabase: () => ({
       projects: {
         listRows: async () => ({ results: project ? [project] : [] }),
+        listUploaderRows: async (userId) => {
+          calls.push({ type: "uploader-list", userId });
+          return { results: uploaderAccess && project ? [project] : [] };
+        },
+        hasUploaderAccess: async ({ projectId, userId }) => {
+          calls.push({ type: "uploader-access", projectId, userId });
+          return uploaderAccess;
+        },
         getById: async () => project,
         listAreaRows: async () => ({ results: areas }),
         listAreaTargetRows: async () => ({ results: targets }),
@@ -47,12 +55,12 @@ const projectRow = {
 };
 
 describe("projects service", () => {
-  it("restricts project reads to admin and operations manager roles", async () => {
+  it("restricts project reads to managers and scoped excel uploaders", async () => {
     const { calls, service } = createService({ project: projectRow });
     const response = await service.listProjects(new Request("https://example.test/api/projects"), {});
 
     assert.equal(response.status, 200);
-    assert.deepEqual(calls[0].roles, ["admin", "operations_manager"]);
+    assert.deepEqual(calls[0].roles, ["admin", "operations_manager", "excel_uploader"]);
     assert.equal(response.data.projects[0].projectCode, "SCHOOL-AC-2026");
     assert.equal(response.data.projects[0].sourceRevision, 2);
   });
@@ -63,6 +71,40 @@ describe("projects service", () => {
 
     assert.equal(response.status, 403);
     assert.deepEqual(response.data, { message: "Project workspace access required" });
+  });
+
+  it("lists only linked projects for an excel uploader and returns preview-only capabilities", async () => {
+    const { calls, service } = createService({
+      actor: { sub: "51", role: "excel_uploader" },
+      project: projectRow,
+      uploaderAccess: true,
+    });
+
+    const listResponse = await service.listProjects(new Request("https://example.test/api/projects"), {});
+    const detailResponse = await service.getProjectWorkspace(new Request("https://example.test/api/projects/7"), "7", {});
+
+    assert.equal(listResponse.status, 200);
+    assert.equal(listResponse.data.projects.length, 1);
+    assert.deepEqual(calls.find((call) => call.type === "uploader-list"), { type: "uploader-list", userId: 51 });
+    assert.deepEqual(detailResponse.data.capabilities, {
+      canPreviewSiteImport: true,
+      canCommitSiteImport: false,
+      canBrowseRegistry: false,
+      canManageUploaderAccess: false,
+      canReadProjectAudit: false,
+    });
+  });
+
+  it("hides unlinked projects from an excel uploader before reading project details", async () => {
+    const { service } = createService({
+      actor: { sub: "51", role: "excel_uploader" },
+      project: projectRow,
+      uploaderAccess: false,
+    });
+
+    const response = await service.getProjectWorkspace(new Request("https://example.test/api/projects/7"), "7", {});
+
+    assert.equal(response.status, 403);
   });
 
   it("reports planned school totals separately from registered school records", async () => {
