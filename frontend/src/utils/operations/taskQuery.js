@@ -91,6 +91,7 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
   const cityValue = safeText(source.get('city'), 80);
   const city = cityValue && !cityValue.includes(',') ? cityValue : 'all';
   const cities = safeText(source.get('cities'), 960);
+  const sources = safeText(source.get('sources'), 960);
   const acTypes = safeText(source.get('acTypes'), 960);
   const warehouseReceiptValue = safeText(source.get('warehouseReceipt'), 16);
   const warehouseReceipt = ['received', 'not_received'].includes(warehouseReceiptValue) ? warehouseReceiptValue : '';
@@ -115,6 +116,7 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
   if (technicianIds) canonical.set('technicianIds', technicianIds);
   if (city !== 'all') canonical.set('city', city);
   if (cities) canonical.set('cities', cities);
+  if (sources) canonical.set('sources', sources);
   if (acTypes) canonical.set('acTypes', acTypes);
   if (warehouseReceipt) canonical.set('warehouseReceipt', warehouseReceipt);
   if (slaRisk) canonical.set('slaRisk', 'true');
@@ -135,6 +137,7 @@ export function normalizeTaskSearchParams(mode, params, operationalDate) {
       technicianIds,
       city,
       cities,
+      sources,
       acTypes,
       warehouseReceipt,
       slaRisk,
@@ -164,7 +167,7 @@ export function buildTaskFilterReplacement({ canonicalSearch, mode, name, operat
   else if (name === 'activeDate') next.set('date', String(value || ''));
   else if (name === 'slaRisk') value ? next.set('slaRisk', 'true') : next.delete('slaRisk');
   else if (name === 'technician') value === 'all' ? next.delete('technician') : next.set('technician', String(value || ''));
-  else if (['technicianIds', 'cities', 'acTypes', 'warehouseReceipt'].includes(name)) value ? next.set(name, String(value)) : next.delete(name);
+  else if (['technicianIds', 'cities', 'sources', 'acTypes', 'warehouseReceipt'].includes(name)) value ? next.set(name, String(value)) : next.delete(name);
   else if (name === 'status' || name === 'city') value === 'all' ? next.delete(name) : next.set(name, String(value || ''));
   else if (name === 'search') value ? next.set('search', String(value)) : next.delete('search');
   else if (name === 'sortBy') value === 'scheduledDate' ? next.delete('sortBy') : next.set('sortBy', String(value || ''));
@@ -207,6 +210,8 @@ export function buildTaskListParams(state = {}) {
     ['technicianIds', safeText(state.technicianIds, 512) || undefined],
     ['city', state.city && state.city !== 'all' ? safeText(state.city, 80) || undefined : undefined],
     ['cities', safeText(state.cities, 960) || undefined],
+    ['sources', safeText(state.sources, 960) || undefined],
+    ['importMethods', safeText(state.importMethods, 960) || undefined],
     ['acTypes', safeText(state.acTypes, 960) || undefined],
     ['warehouseReceipt', ['received', 'not_received'].includes(state.warehouseReceipt) ? state.warehouseReceipt : undefined],
     ['slaRisk', state.slaRisk ? true : undefined],
@@ -292,7 +297,8 @@ const belongsToState = (order, state) => {
   if (state.technician && state.technician !== 'all' && state.technician !== 'unassigned' && readTechnician(order) !== String(state.technician)) return false;
   if (state.technicianIds && !String(state.technicianIds).split(',').includes(readTechnician(order))) return false;
   if (state.city && state.city !== 'all' && String(order.city || '') !== state.city) return false;
-  if (state.cities && !String(state.cities).split(',').includes(String(order.city || ''))) return false;
+  if (state.cities && !String(state.cities).split(',').includes(String(order.cityCode || order.city || ''))) return false;
+  if (state.sources && !String(state.sources).split(',').includes(String(order.orderSourceCode || order.source || ''))) return false;
   if (state.acTypes && !String(state.acTypes).split(',').includes(String(order.acType || ''))) return false;
   if (state.warehouseReceipt === 'received' && !order.warehouseReceivedAt) return false;
   if (state.warehouseReceipt === 'not_received' && order.warehouseReceivedAt) return false;

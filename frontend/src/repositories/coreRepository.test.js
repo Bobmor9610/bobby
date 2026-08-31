@@ -10,6 +10,7 @@ jest.mock('../services/api', () => ({
     getTechnicianOrders: jest.fn(),
     getTechnicianOrderById: jest.fn(),
     getTechnicianTeamSummary: jest.fn(),
+    getTechnicianWorkspaceSummary: jest.fn(),
     listTaskPage: jest.fn(),
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
@@ -47,7 +48,9 @@ describe('focused operations repository clients', () => {
       total: null,
       totalExact: false,
     });
-    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({ technicians: [], areas: [], updatedAt: null });
+    await expect(coreRepository.operations.getReferenceData({ signal })).resolves.toEqual({
+      technicians: [], areas: [], cities: [], orderSources: [], intakeChannels: [], importMethods: [], deviceTypes: [], updatedAt: null,
+    });
     await expect(coreRepository.operations.getAnalytics({}, { signal })).resolves.toEqual({
       totals: { orders: 5 },
       byStatus: [],

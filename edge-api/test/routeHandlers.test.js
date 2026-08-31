@@ -55,20 +55,36 @@ describe("route handlers", () => {
     assert.equal(await handlers.technicianTeamSummary({ request, env }), "team-summary-response");
   });
 
+  it("forwards the technician workspace summary route", async () => {
+    const request = new Request("https://api.example.test/api/technician/workspace-summary?operationalDate=2026-08-28");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getTechnicianWorkspaceSummary: async (...args) => (assert.deepEqual(args, [request, env]), "workspace-summary-response"),
+    });
+    assert.equal(await handlers.technicianWorkspaceSummary({ request, env }), "workspace-summary-response");
+  });
+
   it("forwards focused operations reads without changing their arguments", async () => {
+    const dailyReportRequest = new Request("https://api.example.test/api/operations/daily-report?date=2026-08-29");
+    const dailyReportUrl = new URL(dailyReportRequest.url);
     const analyticsRequest = new Request("https://api.example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
     const analyticsUrl = new URL(analyticsRequest.url);
     const referenceRequest = new Request("https://api.example.test/api/operations/reference-data");
+    const intakeReferenceRequest = new Request("https://api.example.test/api/order-intake/reference-data");
     const orderRequest = new Request("https://api.example.test/api/operations/orders/ORD-42");
     const env = { name: "env" };
     const handlers = createRouteHandlers({
+      getDailyOperationsReport: async (...args) => (assert.deepEqual(args, [dailyReportRequest, dailyReportUrl, env]), "daily-report-response"),
       getOperationsAnalytics: async (...args) => (assert.deepEqual(args, [analyticsRequest, analyticsUrl, env]), "analytics-response"),
       getOperationsReferenceData: async (...args) => (assert.deepEqual(args, [referenceRequest, env]), "reference-response"),
+      getOrderIntakeReferenceData: async (...args) => (assert.deepEqual(args, [intakeReferenceRequest, env]), "intake-reference-response"),
       getOperationsOrderById: async (...args) => (assert.deepEqual(args, [orderRequest, "ORD-42", env]), "order-response"),
     });
 
+    assert.equal(await handlers.operationsDailyReport({ request: dailyReportRequest, url: dailyReportUrl, env }), "daily-report-response");
     assert.equal(await handlers.operationsAnalytics({ request: analyticsRequest, url: analyticsUrl, env }), "analytics-response");
     assert.equal(await handlers.operationsReferenceData({ request: referenceRequest, env }), "reference-response");
+    assert.equal(await handlers.orderIntakeReferenceData({ request: intakeReferenceRequest, env }), "intake-reference-response");
     assert.equal(await handlers.operationsOrderGet({ request: orderRequest, id: "ORD-42", env }), "order-response");
   });
 
@@ -490,6 +506,7 @@ describe("route handlers", () => {
     const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");
     const complaintsListRequest = new Request("https://api.example.test/api/customer-service/complaints");
     const complaintRequest = new Request("https://api.example.test/api/customer-service/complaints", { method: "POST" });
+    const complaintUpdateRequest = new Request("https://api.example.test/api/customer-service/complaints/42", { method: "PATCH" });
     const url = new URL(fileRequest.url);
     const env = { name: "env" };
     const handlers = createRouteHandlers({
@@ -505,15 +522,45 @@ describe("route handlers", () => {
         calls.push(["complaint", nextRequest, nextEnv]);
         return "complaint-response";
       },
+      updateCustomerServiceComplaint: async (nextRequest, nextId, nextEnv) => {
+        calls.push(["complaint-update", nextRequest, nextId, nextEnv]);
+        return "complaint-update-response";
+      },
     });
 
     assert.equal(await handlers.customerServiceCustomerFile({ request: fileRequest, url, env }), "customer-file-response");
     assert.equal(await handlers.customerServiceComplaintsList({ request: complaintsListRequest, env }), "complaints-list-response");
     assert.equal(await handlers.customerServiceComplaintCreate({ request: complaintRequest, env }), "complaint-response");
+    assert.equal(await handlers.customerServiceComplaintUpdate({ request: complaintUpdateRequest, id: "42", env }), "complaint-update-response");
     assert.deepEqual(calls, [
       ["file", fileRequest, url, env],
       ["complaints-list", complaintsListRequest, env],
       ["complaint", complaintRequest, env],
+      ["complaint-update", complaintUpdateRequest, "42", env],
+    ]);
+  });
+
+  it("forwards complaint manager assignment and regional queue routes", async () => {
+    const calls = [];
+    const assignmentRequest = new Request("https://api.example.test/api/operations/complaints/42/manager-assignment", { method: "PUT" });
+    const queueRequest = new Request("https://api.example.test/api/technician/complaints");
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      assignComplaintManager: async (request, id, nextEnv) => {
+        calls.push(["assign", request, id, nextEnv]);
+        return "assigned";
+      },
+      getTechnicianComplaints: async (request, nextEnv) => {
+        calls.push(["queue", request, nextEnv]);
+        return "queue";
+      },
+    });
+
+    assert.equal(await handlers.operationsComplaintManagerAssign({ request: assignmentRequest, id: "42", env }), "assigned");
+    assert.equal(await handlers.technicianComplaints({ request: queueRequest, env }), "queue");
+    assert.deepEqual(calls, [
+      ["assign", assignmentRequest, "42", env],
+      ["queue", queueRequest, env],
     ]);
   });
 

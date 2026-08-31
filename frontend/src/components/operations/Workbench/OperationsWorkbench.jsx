@@ -17,6 +17,7 @@ import {
   getOrderWoId,
   isOrderOpenReturn,
 } from '../../../utils/internalOrders';
+import { isProviderOtpOrder } from '../../../utils/technicianClosure';
 
 const copy = {
   en: {
@@ -42,6 +43,7 @@ const copy = {
     none: 'No orders match the current workbench view.',
     open: 'Open details',
     noZamil: 'No Zamil status',
+    internalOrder: 'Internal order',
     assigned: 'Assigned',
     notAssigned: 'Unassigned',
   },
@@ -68,6 +70,7 @@ const copy = {
     none: 'لا توجد طلبات مطابقة لهذا العرض.',
     open: 'فتح التفاصيل',
     noZamil: 'لا توجد حالة زامل',
+    internalOrder: 'طلب داخلي',
     assigned: 'مسند',
     notAssigned: 'غير مسند',
   },
@@ -75,7 +78,7 @@ const copy = {
 
 const viewFilters = ['all', 'returns', 'missingPhotos', 'unassigned', 'zamilMismatch'];
 
-const hasZamilSignal = (order) => Boolean(String(getOrderExternalStatus(order) || order.zamilStatus || '').trim());
+const hasZamilSignal = (order) => isProviderOtpOrder(order) && Boolean(String(getOrderExternalStatus(order) || order.zamilStatus || '').trim());
 
 const isMissingProofPhotos = (order) => {
   const status = String(order?.status || '').trim();
@@ -103,6 +106,9 @@ export default function OperationsWorkbench({
   defaultView = 'all',
   enabledViews = viewFilters,
   lang = 'en',
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onOpenOrder,
   orders = [],
   sectionId = 'operations-workbench',
@@ -150,7 +156,7 @@ export default function OperationsWorkbench({
       })
       .slice()
       .sort(compareWorkbenchOrders)
-      .slice(0, 80);
+      .slice(0, 40);
   }, [orders, query, view]);
 
   const renderMetricIcon = (key) => {
@@ -213,7 +219,8 @@ export default function OperationsWorkbench({
         </div>
         {visibleOrders.length ? visibleOrders.map((order) => {
           const photosCount = Array.isArray(order.photos) ? order.photos.length : 0;
-          const zamilStatus = getOrderExternalStatus(order) || order.zamilStatus || '';
+          const providerOtpOrder = isProviderOtpOrder(order);
+          const zamilStatus = providerOtpOrder ? getOrderExternalStatus(order) || order.zamilStatus || '' : '';
           return (
             <button
               className={`ops-workbench-row${isOrderOpenReturn(order) ? ' is-return' : ''}`}
@@ -227,7 +234,7 @@ export default function OperationsWorkbench({
               <span>{order.customerName || '—'}</span>
               <span>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</span>
               <span className={`status-pill status-${order.status}`}>{getOrderDisplayStatus(order, lang)}</span>
-              <span>{zamilStatus || t.noZamil}</span>
+              <span>{providerOtpOrder ? zamilStatus || t.noZamil : t.internalOrder}</span>
               <span>{formatOrderReturnSlaLabel(order, lang) || '—'}</span>
               <span className={photosCount ? 'ops-workbench-ok' : 'ops-workbench-warn'}>{photosCount}</span>
               <span>{order.technicianId ? order.technicianName || t.assigned : t.notAssigned}</span>
@@ -238,6 +245,13 @@ export default function OperationsWorkbench({
           <div className="ops-workbench-empty">{t.none}</div>
         )}
       </div>
+      {hasMore ? (
+        <div className="helper-actions ops-workbench-pagination">
+          <button className="btn-light" disabled={loadingMore} type="button" onClick={onLoadMore}>
+            {loadingMore ? '…' : lang === 'ar' ? 'تحميل الصفحة التالية' : 'Load next page'}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

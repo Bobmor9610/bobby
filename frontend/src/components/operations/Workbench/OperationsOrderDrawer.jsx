@@ -13,6 +13,7 @@ import {
   isOrderOpenReturn,
 } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
+import { isProviderOtpOrder } from '../../../utils/technicianClosure';
 
 const copy = {
   en: {
@@ -31,6 +32,7 @@ const copy = {
     technician: 'Technician',
     unassigned: 'Unassigned',
     noZamil: 'No Zamil status',
+    internalOrder: 'Internal order — no Zamil OTP',
     activeReturn: 'Active return',
     missingPhotos: 'Missing proof photos',
     mismatch: 'Zamil signal differs from site status',
@@ -63,6 +65,7 @@ const copy = {
     technician: 'الفني',
     unassigned: 'غير مسند',
     noZamil: 'لا توجد حالة زامل',
+    internalOrder: 'طلب داخلي — لا يحتاج OTP من زامل',
     activeReturn: 'استرجاع مفتوح',
     missingPhotos: 'صور الإثبات ناقصة',
     mismatch: 'إشارة زامل مختلفة عن حالة الموقع',
@@ -98,10 +101,11 @@ export default function OperationsOrderDrawer({
   const t = copy[lang] || copy.en;
   const isOpen = Boolean(open && order?.id);
   const photosCount = Array.isArray(order?.photos) ? order.photos.length : 0;
-  const zamilStatus = getOrderExternalStatus(order) || order?.zamilStatus || '';
+  const providerOtpOrder = isProviderOtpOrder(order);
+  const zamilStatus = providerOtpOrder ? getOrderExternalStatus(order) || order?.zamilStatus || '' : '';
   const siteStatus = String(order?.status || '').trim();
   const zamilNormalized = normalizeStatusText(zamilStatus);
-  const statusMismatch = Boolean(zamilStatus) && zamilNormalized && zamilNormalized !== normalizeStatusText(siteStatus);
+  const statusMismatch = providerOtpOrder && Boolean(zamilStatus) && zamilNormalized && zamilNormalized !== normalizeStatusText(siteStatus);
   const hasOpenReturn = isOrderOpenReturn(order);
   const missingProof = ['completed', 'return_request'].includes(siteStatus) && photosCount === 0;
   const soId = getOrderSoId(order);
@@ -158,7 +162,7 @@ export default function OperationsOrderDrawer({
             <div><span>{t.so}</span><strong>{soId || '—'}</strong></div>
             <div><span>{t.wo}</span><strong>{woId || '—'}</strong></div>
             <div><span>{t.siteStatus}</span><strong>{getOrderDisplayStatus(order, lang)}</strong></div>
-            <div><span>{t.zamilStatus}</span><strong>{zamilStatus || t.noZamil}</strong></div>
+            <div><span>{t.zamilStatus}</span><strong>{providerOtpOrder ? zamilStatus || t.noZamil : t.internalOrder}</strong></div>
             <div><span>{t.returnState}</span><strong>{formatOrderReturnSlaLabel(order, lang) || '—'}</strong></div>
             <div><span>{t.proofPhotos}</span><strong>{photosCount}</strong></div>
             <div><span>{t.devices}</span><strong>{getOrderDeviceCount(order)}</strong></div>

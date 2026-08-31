@@ -110,7 +110,11 @@ hard-coded to read from Staging ref `dfxmvsydcjabmlkzmsru` and to drop/recreate
 only `public` in the disposable Restore Lab ref `vujcasxqmzltfmstijwu`. The
 workflow refuses Production identifiers, verifies that Staging remains locked,
 runs database advisors, and passes only when the source and restored table/row
-fingerprints match and every restored public table has RLS enabled.
+fingerprints match, every restored public table has RLS enabled, linked Auth
+identifier counts match, and no restored `auth_user_id` is orphaned. The
+rehearsal creates identifier-only, non-login Auth placeholders in the isolated
+lab between the data and constraint restore phases; it does not copy emails,
+password hashes, sessions, refresh tokens, or recovery tokens.
 
 Required `staging` Environment configuration:
 
@@ -120,6 +124,8 @@ Required `staging` Environment configuration:
 The temporary custom-format dump is deleted even after failure and is never an
 artifact. Evidence contains only hashes, byte/table counts, timestamps, and
 status. This rehearses the application database (`public` schema and data).
+It verifies Auth referential integrity but is not a Supabase Auth credential or
+session backup. Use a platform database backup for full disaster recovery.
 Supabase database backups contain Storage metadata but not the stored object
 bytes, so Storage/R2 object recovery needs its own inventory and restore test.
 
@@ -147,11 +153,20 @@ Secrets are loaded from:
 
 Do not commit VPS credentials or generated tokens to git.
 
+The isolated Staging runner is intentionally separate from this Production
+service. It runs from `/opt/tarkeeb-pro-staging` as
+`tarkeeb-zamil-runner-staging.service`, connects only to Supabase ref
+`dfxmvsydcjabmlkzmsru`, and requires the localhost-only synthetic provider
+`tarkeeb-zamil-fixture-staging.service`. Never copy the Production runner env or
+live Zamil customer payloads into this Staging path.
+
 ## Zamil Sync Operating Model
 
 - Full sync is rare and heavy.
 - Smart sync is the normal operating mode.
 - Smart sync covers recent created orders, active Zamil statuses, and near task dates.
+- Smart sync also reconciles stored WO IDs for yesterday through the configured future task window, so terminal status changes for today's work do not require a Full sync.
+- The admin "Smart refresh" action is the safe default. "Full sync" is a separate confirmed action and should be used only for periodic audit or incident recovery.
 - The Worker queues sync intent.
 - The VPS fetches Zamil and creates import jobs.
 - The VPS processes import chunks directly against Supabase.

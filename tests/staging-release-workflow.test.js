@@ -34,15 +34,17 @@ test('final five locked checks run unconditionally without another deploy', () =
   assert.doesNotMatch(workflow.slice(finalCheck), /npx wrangler deploy --env staging --config wrangler\.toml/);
 });
 
-test('workflow requires distinct credentials for every authenticated role', () => {
+test('workflow accepts optional role credentials with a required shared Staging fallback', () => {
   for (const name of [
-    'E2E_STAGING_EMAIL', 'E2E_STAGING_PASSWORD',
     'E2E_ADMIN_EMAIL', 'E2E_ADMIN_PASSWORD',
     'E2E_OPERATIONS_MANAGER_EMAIL', 'E2E_OPERATIONS_MANAGER_PASSWORD',
     'E2E_TECHNICIAN_MANAGER_EMAIL', 'E2E_TECHNICIAN_MANAGER_PASSWORD',
     'E2E_TECHNICIAN_EMAIL', 'E2E_TECHNICIAN_PASSWORD',
     'E2E_CUSTOMER_EMAIL', 'E2E_CUSTOMER_PASSWORD',
   ]) {
+    assert.match(workflow, new RegExp(`\\b${name}:`));
+  }
+  for (const name of ['E2E_STAGING_EMAIL', 'E2E_STAGING_PASSWORD']) {
     assert.match(workflow, new RegExp(`\\b${name}:`));
     assert.match(workflow, new RegExp(`\\b${name}\\n`));
   }
@@ -51,16 +53,16 @@ test('workflow requires distinct credentials for every authenticated role', () =
 test('authenticated release step runs the complete Playwright suite', () => {
   assert.match(
     workflow,
-    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
+    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?E2E_ZAMIL_STAGING_FIXTURE: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
   );
 });
 
-test('captures one 100-percent version for both Staging Workers before candidate deploys', () => {
-  const capture = workflow.indexOf('name: Capture exact active Staging rollback versions');
+test('captures the locked candidate API and prior frontend before frontend deployment', () => {
+  const capture = workflow.indexOf('name: Capture exact locked API and prior frontend rollback versions');
   const proveLocked = workflow.indexOf('name: Prove captured API rollback version is locked');
   const apiDeploy = workflow.indexOf('name: Deploy Edge API locked');
   const frontendDeploy = workflow.indexOf('name: Build and deploy Staging frontend');
-  assert.ok(capture > 0 && capture < proveLocked && proveLocked < apiDeploy && proveLocked < frontendDeploy);
+  assert.ok(apiDeploy > 0 && apiDeploy < capture && capture < proveLocked && proveLocked < frontendDeploy);
   assert.match(workflow, /\(cd edge-api && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /\(cd frontend && npx wrangler deployments status --env staging --config wrangler\.toml --json\)/);
   assert.match(workflow, /cloudflare-deployment-state\.mjs[^\n]*tarkeeb-pro-edge-api-staging/);
@@ -142,4 +144,15 @@ test('deployment status JSON and captured IDs are never printed to the release l
   assert.doesNotMatch(workflow, /deployments status[^\n]*\|\s*tee/);
   assert.doesNotMatch(workflow, /(?:cat|tee)[^\n]*(?:deployment-before|rollback_version)/);
   assert.match(workflow, /deployments status[^\n]*--json[^\n]*> "\$[A-Z_]+"/);
+});
+
+test('optional Staging runner credential export is encrypted and short-lived', () => {
+  assert.match(workflow, /provision_staging_runner_credential:/);
+  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*aws-0-ap-northeast-1\.pooler\.supabase\.com/);
+  assert.match(workflow, /openssl pkeyutl -encrypt -pubin/);
+  assert.match(workflow, /rsa_padding_mode:oaep/);
+  assert.match(workflow, /rsa_oaep_md:sha256/);
+  assert.match(workflow, /name: staging-runner-credential-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow, /retention-days: 1/);
+  assert.doesNotMatch(workflow, /echo[^\n]*SUPABASE_DB_PASSWORD/);
 });

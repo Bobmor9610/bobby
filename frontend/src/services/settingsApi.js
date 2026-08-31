@@ -8,7 +8,8 @@ export function createRemoteSettingsApi(apiClient) {
     updateHome: (payload) => apiClient.put('/admin/home-settings', payload),
     getOrderSources: () => apiClient.get('/admin/order-sources'),
     updateOrderSource: (sourceId, payload) => apiClient.put(`/admin/order-sources/${String(sourceId)}`, payload),
-    syncOrderSource: (sourceId) => apiClient.post(`/admin/order-sources/${String(sourceId)}/sync`),
+    syncOrderSource: (sourceId, payload = { mode: 'smart' }) =>
+      apiClient.post(`/admin/order-sources/${String(sourceId)}/sync`, payload),
     processOrderSourceQueue: (sourceId) => apiClient.post(`/admin/order-sources/${String(sourceId)}/queue/process`),
     getKumeeltechAppControl: () => apiClient.get('/admin/kumeeltech/app-control'),
     updateKumeeltechAppControl: (payload) => apiClient.put('/admin/kumeeltech/app-control', payload),

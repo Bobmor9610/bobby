@@ -1,10 +1,12 @@
 import { readAnalyticsQuery } from "./operationsReadContract.js";
 
 const OPERATIONS_ROLES = ["admin", "operations_manager"];
+const ORDER_INTAKE_ROLES = ["admin", "operations_manager", "customer_service"];
 const ANALYTICS_QUERY_KEYS = new Set(["dateFrom", "dateTo", "status", "technicianId", "city", "slaRisk"]);
 const MAX_DISTRIBUTION_ROWS = 20;
 const MAX_REFERENCE_ROWS = 500;
 const MAX_COVERAGE_KEYS = 20;
+const MAX_CATALOG_ROWS = 500;
 
 function badRequest(message) {
   const error = new Error(String(message || "Invalid request").slice(0, 120));
@@ -79,6 +81,26 @@ function normalizeAreaReference(item) {
   return { key, label: boundedText(item?.label, 160), arLabel: boundedText(item?.arLabel, 160), city, district };
 }
 
+function normalizeCatalogItem(item, { city = false } = {}) {
+  const code = boundedText(item?.code, 80);
+  const nameAr = boundedText(item?.nameAr ?? item?.name_ar, 160);
+  const nameEn = boundedText(item?.nameEn ?? item?.name_en, 160);
+  if (!code || !nameAr || !nameEn) return null;
+  const normalized = { code, nameAr, nameEn };
+  if (city) {
+    normalized.regionCode = boundedText(item?.regionCode ?? item?.region_code, 80);
+    normalized.aliases = normalizeCoverageKeys(item?.aliases);
+  }
+  return normalized;
+}
+
+function normalizeDeviceType(item) {
+  const normalized = normalizeCatalogItem(item);
+  if (!normalized) return null;
+  return { ...normalized, acType: boundedText(item?.acType ?? item?.ac_type, 40),
+    aliases: normalizeCoverageKeys(item?.aliases), sortOrder: count(item?.sortOrder ?? item?.sort_order), version: count(item?.version) || 1 };
+}
+
 function readOrderId(value) {
   const match = String(value || "").trim().match(/^(?:ORD-)?([1-9]\d{0,15})$/i);
   if (!match) throw badRequest("Invalid order id");
@@ -93,6 +115,13 @@ export function createOperationsReadService({
 }) {
   async function requireOperationsAccess(request, env) {
     const user = await requireRoles(request, env, OPERATIONS_ROLES);
+    if (user) return { user, status: 200 };
+    const activeUser = typeof readActiveUser === "function" ? await readActiveUser(request, env) : null;
+    return { user: null, status: activeUser ? 403 : 401 };
+  }
+
+  async function requireOrderIntakeAccess(request, env) {
+    const user = await requireRoles(request, env, ORDER_INTAKE_ROLES);
     if (user) return { user, status: 200 };
     const activeUser = typeof readActiveUser === "function" ? await readActiveUser(request, env) : null;
     return { user: null, status: activeUser ? 403 : 401 };
@@ -132,10 +161,36 @@ export function createOperationsReadService({
   async function getOperationsReferenceData(request, env) {
     const access = await requireOperationsAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
-    const [technicians, areas] = await Promise.all([readTechnicians(env), readInternalAreaClusters(env)]);
+    const [technicians, areas, catalogs] = await Promise.all([
+      readTechnicians(env),
+      readInternalAreaClusters(env),
+      getDatabase(env).referenceCatalogs?.listActive?.() || Promise.resolve({}),
+    ]);
     return json({
       technicians: rows(technicians, MAX_REFERENCE_ROWS, normalizeTechnicianReference),
       areas: rows(areas, MAX_REFERENCE_ROWS, normalizeAreaReference),
+      cities: rows(catalogs?.cities, MAX_CATALOG_ROWS, (item) => normalizeCatalogItem(item, { city: true })),
+      orderSources: rows(catalogs?.orderSources, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      intakeChannels: rows(catalogs?.intakeChannels, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      importMethods: rows(catalogs?.importMethods, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      deviceTypes: rows(catalogs?.deviceTypes, MAX_CATALOG_ROWS, normalizeDeviceType),
+      updatedAt: now(),
+    }, 200, request, env);
+  }
+
+  async function getOrderIntakeReferenceData(request, env) {
+    const access = await requireOrderIntakeAccess(request, env);
+    if (!access.user) {
+      const status = access.status === 401 ? 401 : 403;
+      return json({ message: status === 401 ? "Authentication required" : "Order intake access required" }, status, request, env);
+    }
+    const catalogs = await getDatabase(env).referenceCatalogs?.listActive?.() || {};
+    return json({
+      cities: rows(catalogs?.cities, MAX_CATALOG_ROWS, (item) => normalizeCatalogItem(item, { city: true })),
+      orderSources: rows(catalogs?.orderSources, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      intakeChannels: rows(catalogs?.intakeChannels, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      importMethods: rows(catalogs?.importMethods, MAX_CATALOG_ROWS, normalizeCatalogItem),
+      deviceTypes: rows(catalogs?.deviceTypes, MAX_CATALOG_ROWS, normalizeDeviceType),
       updatedAt: now(),
     }, 200, request, env);
   }
@@ -148,5 +203,5 @@ export function createOperationsReadService({
     return json({ order }, 200, request, env);
   }
 
-  return { getOperationsAnalytics, getOperationsReferenceData, getOperationsOrderById };
+  return { getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
 }

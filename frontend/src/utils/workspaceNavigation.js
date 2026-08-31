@@ -57,8 +57,6 @@ function item(to, label, iconKey, options = {}) {
   };
 }
 
-const KUMEELTECH_APP_OWNER_EMAIL = 'komeil9610@gmail.com';
-
 const PROJECT_SECTIONS = Object.freeze({
   admin: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']),
   operations_manager: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']),
@@ -66,7 +64,6 @@ const PROJECT_SECTIONS = Object.freeze({
 });
 
 export const projectSections = (role) => [...(PROJECT_SECTIONS[role] || [])];
-
 export const isTechnicianOrderPath = (pathname) => /^\/technician\/orders\/[^/]+\/?$/.test(String(pathname || ''));
 
 const canManageTechnicianTeam = (user = {}) => {
@@ -117,18 +114,18 @@ function getSchoolProjectSection(role, labels, workspaceBasePath, navigation = {
 
 export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
-    const ownerEmail = String(user?.email || '').trim().toLowerCase();
     const systemItems = [
+      ...(Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner')
+        ? [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'activity')]
+        : []),
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
+      item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'),
+      item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'),
       item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
-    if (ownerEmail === KUMEELTECH_APP_OWNER_EMAIL) {
-      systemItems.splice(2, 0, item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'));
-      systemItems.splice(3, 0, item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'));
-    }
 
     return [
       {
@@ -143,13 +140,27 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       },
       getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
       {
+        id: 'customer-service',
+        title: labels.customerServiceOverview || labels.customerService || labels.workspace,
+        grouped: true,
+        items: [
+          item(`${workspaceBasePath}/customer-service`, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
+          item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
+          item(`${workspaceBasePath}/new-order`, labels.newOrder, 'plus'),
+          item(`${workspaceBasePath}/operations/customer-service-orders`, labels.customerServiceOrders, 'clipboard'),
+          item(`${workspaceBasePath}/operations/returns`, labels.customerReturns || labels.returns, 'rotate'),
+          item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
+        ],
+      },
+      {
         id: 'operations',
         title: labels.operations,
         grouped: true,
         items: [
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
           item(`${workspaceBasePath}/operations/orders`, labels.allOrders, 'list', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
@@ -174,7 +185,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         items: [
           item(workspaceBasePath, labels.operationsDashboard, 'activity', { end: true }),
           item(`${workspaceBasePath}/orders`, labels.allOrders, 'list', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'),
+          item(`${workspaceBasePath}/customer-service-orders`, labels.customerServiceOrders, 'clipboard', { end: true }),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
@@ -202,8 +214,10 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
-          item(`${workspaceBasePath}/complaints`, labels.newComplaint || labels.complaints, 'message'),
+          item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
+          item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
           item(`${workspaceBasePath}/new-order`, labels.newOrder || labels.customerServiceOverview || labels.overview, 'plus'),
+          item(`${workspaceBasePath}/orders`, labels.customerServiceOrders, 'clipboard'),
           item(`${workspaceBasePath}/returns`, labels.customerReturns || labels.returns, 'rotate'),
           item(`${workspaceBasePath}/follow-up`, labels.followUpLog || labels.followUp, 'clipboard'),
         ],
@@ -213,13 +227,13 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'technician') {
     const taskItems = [
-      item(workspaceBasePath, labels.taskOverview, 'list', { end: true }),
-      item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
+      item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
     if (canManageTechnicianTeam(user)) {
+      taskItems.push(item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'));
       taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectOrders, 'clipboard'));
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
     } else {
@@ -227,6 +241,16 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     }
 
     return [
+      {
+        id: 'overview',
+        title: labels.overview,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.technicianOverview || labels.taskOverview, 'grid', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=today`, labels.daily, 'calendar', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=tomorrow`, labels.tomorrow, 'calendar', { activeSearch: true }),
+        ],
+      },
       {
         id: 'tasks',
         title: labels.tasks,

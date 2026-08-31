@@ -111,6 +111,24 @@ describe("worker fetch flow", () => {
     assert.match(response.headers.get("Server-Timing"), /^app;dur=\d+$/);
   });
 
+  it("serves the daily report through matcher, dispatcher, and handlers", async () => {
+    const fetchHandler = createFetchHandler({
+      getDailyOperationsReport: async (request, url, env) => json({
+        operationalDate: url.searchParams.get("date"),
+        summary: { total: 2 },
+      }, 200, request, env),
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/daily-report?date=2026-08-29"),
+      { ENVIRONMENT: "development" }
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      operationalDate: "2026-08-29",
+      summary: { total: 2 },
+    });
+  });
+
   it("answers OPTIONS preflight before route dispatch", async () => {
     const fetchHandler = createFetchHandler();
     const response = await fetchHandler(

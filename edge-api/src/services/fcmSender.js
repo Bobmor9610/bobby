@@ -58,7 +58,9 @@ export function createFcmSender(deps = {}) {
     });
     const body = await response.json();
     if (!response.ok || !body.access_token) {
-      throw new Error(`Firebase OAuth failed (${response.status})`);
+      const error = new Error("Firebase OAuth request failed");
+      error.httpStatus = response.status;
+      throw error;
     }
     const value = String(body.access_token);
     tokenCache.set(cacheKey, {
@@ -71,30 +73,44 @@ export function createFcmSender(deps = {}) {
   async function sendToToken(env, token, payload = {}) {
     const account = readServiceAccount(env);
     if (!account) return { status: "not_configured" };
-    const accessToken = await getAccessToken(account);
-    const response = await fetchImpl(
-      `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          message: {
-            token,
-            data: normalizeDataPayload(payload),
-            android: { priority: "HIGH", ttl: "86400s" },
+    let response;
+    try {
+      const accessToken = await getAccessToken(account);
+      response = await fetchImpl(
+        `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            "content-type": "application/json",
           },
-        }),
-      },
-    );
+          body: JSON.stringify({
+            message: {
+              token,
+              data: normalizeDataPayload(payload),
+              android: { priority: "HIGH", ttl: "86400s" },
+            },
+          }),
+        },
+      );
+    } catch (error) {
+      const httpStatus = Number(error?.httpStatus || 0);
+      if (httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429) {
+        return { status: "permanent_failure", httpStatus };
+      }
+      return { status: "retryable_failure" };
+    }
     if (response.ok) return { status: "sent" };
 
     const error = await response.json().catch(() => ({}));
     const fcmCode = error?.error?.details?.find((item) => item?.errorCode)?.errorCode;
-    const invalidToken = fcmCode === "UNREGISTERED";
-    return { status: invalidToken ? "invalid_token" : "failed", httpStatus: response.status, fcmCode };
+    if (fcmCode === "UNREGISTERED") {
+      return { status: "invalid_token", httpStatus: response.status, fcmCode };
+    }
+    if (response.status === 429 || response.status >= 500) {
+      return { status: "retryable_failure", httpStatus: response.status };
+    }
+    return { status: "permanent_failure", httpStatus: response.status };
   }
 
   return { readServiceAccount, sendToToken };

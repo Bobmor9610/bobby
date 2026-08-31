@@ -56,6 +56,38 @@ test('operations search fixture replaces only its exact Staging reference', asyn
   assert.equal(calls[2][1].technician_id, 21);
 });
 
+test('customer service intake cleanup is restricted to its isolated Staging prefix', async () => {
+  const calls = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'service_orders');
+      return {
+        delete() { calls.push(['delete']); return this; },
+        like(column, value) { calls.push(['like', column, value]); return Promise.resolve({ error: null }); },
+      };
+    },
+  };
+
+  await stagingSeed.cleanupStagingCustomerServiceOrders(client);
+  assert.deepEqual(calls, [
+    ['delete'],
+    ['like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
+  ]);
+});
+
+test('customer service intake cleanup rejects a Production client before mutation', async () => {
+  let fromCalls = 0;
+  await assert.rejects(
+    () => stagingSeed.cleanupStagingCustomerServiceOrders({
+      supabaseUrl: 'https://ebpdlfweiojtqwrragzc.supabase.co',
+      from() { fromCalls += 1; },
+    }),
+    /safety gate rejected/,
+  );
+  assert.equal(fromCalls, 0);
+});
+
 test('operations search fixture requires a scoped technician manager before mutation', async () => {
   let fromCalls = 0;
   await assert.rejects(
@@ -331,17 +363,20 @@ test('seed plan uses the exact configured password for every account', () => {
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
     { key: 'admin', role: 'admin' },
     { key: 'operationsManager', role: 'operations_manager' },
+    { key: 'customerService', role: 'customer_service' },
     { key: 'technicianManager', role: 'technician' },
     { key: 'technician', role: 'technician' },
     { key: 'customer', role: 'customer' },
   ]);
-  assert.equal(new Set(accounts.map((account) => account.email)).size, 5);
-  assert.equal(accounts.find((account) => account.key === 'admin').authMode, 'rolling_migration');
+  assert.equal(new Set(accounts.map((account) => account.email)).size, 6);
+  assert.equal(accounts.find((account) => account.key === 'admin').authMode, undefined);
   assert.deepEqual(accounts.find((account) => account.key === 'operationsManager').workspaceRoles, ['operations_manager']);
+  assert.deepEqual(accounts.find((account) => account.key === 'customerService').workspaceRoles, ['customer_service']);
   const technician = accounts.find((account) => account.key === 'technician');
   const technicianManager = accounts.find((account) => account.key === 'technicianManager');
   assert.equal(technicianManager.technician.team_role, 'manager');
   assert.equal(technicianManager.technician.manager_technician_id, null);
+  assert.deepEqual(technicianManager.technician.coverage_json, ['Riyadh']);
   assert.equal(technician.technician.excel_technician_code, 'E2E-TECH');
   assert.equal(technician.technician.team_role, 'member');
   assert.equal(accounts.every((account) => account.password === seedEnv.E2E_PASSWORD), true);
@@ -370,4 +405,22 @@ test('dry run does not require or expose a service key', async () => {
     requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,
     phone: stagingSeed.STAGING_OPERATIONS_ORDER_PHONE,
   });
+});
+
+test('account-only dry run selects customer service without project fixtures', async () => {
+  const result = await seedStagingE2E({
+    env: seedEnv,
+    dryRun: true,
+    accountKeys: ['customerService'],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.accountOnly, true);
+  assert.deepEqual(result.accounts, [{ key: 'customerService', role: 'customer_service' }]);
+  assert.equal('project' in result, false);
+  assert.equal('commandCenterProject' in result, false);
+  assert.equal('operationsOrder' in result, false);
+  await assert.rejects(
+    () => seedStagingE2E({ env: seedEnv, dryRun: true, accountKeys: ['unknown'] }),
+    /not supported/,
+  );
 });

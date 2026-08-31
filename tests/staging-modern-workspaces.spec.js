@@ -101,7 +101,7 @@ test.describe('Modern bounded Staging workspaces', () => {
     expect((await allOrdersResponse).ok()).toBe(true);
     await expect(page).toHaveURL(/\/operations-manager\/orders/);
     await expect(page.locator('.operations-all-orders-filters')).toBeVisible();
-    await expect(page.locator('.multi-select-filter')).toHaveCount(4);
+    await expect(page.locator('.multi-select-filter')).toHaveCount(5);
     await expect(page.getByText(/استلام المستودع|Warehouse receipt/i).first()).toBeVisible();
     await expect(page.locator('input[name="dateFrom"]')).toBeVisible();
     await expect(page.locator('input[name="dateTo"]')).toBeVisible();
@@ -158,7 +158,8 @@ test.describe('Modern bounded Staging workspaces', () => {
       'The technician-manager adapter must return the scoped fixture phone.').toBe(true);
     const testOrderPhone = STAGING_OPERATIONS_ORDER_PHONE;
     const initialCount = await page.locator('.technician-order-row').count();
-    const searchInput = page.locator('.technician-order-search-form input[type="search"]');
+    const searchForm = page.locator('.technician-global-search form');
+    const searchInput = searchForm.locator('input[type="search"]');
     const beforeSubmitted = requests.filter((path) => path.includes(`search=${encodeURIComponent(testOrderPhone)}`)).length;
     await searchInput.fill(testOrderPhone);
     await page.waitForTimeout(300);
@@ -168,7 +169,7 @@ test.describe('Modern bounded Staging workspaces', () => {
 
     const searchedResponse = page.waitForResponse((result) => apiPath(result.request()).includes('/api/technician/orders')
       && result.url().includes(`search=${encodeURIComponent(testOrderPhone)}`));
-    await page.locator('.technician-order-search-form').getByRole('button', { name: /ابحث|Search/i }).click();
+    await searchForm.getByRole('button', { name: /ابحث|Search/i }).click();
     const managerSearchResponse = await searchedResponse;
     expect(managerSearchResponse.ok(), `technician manager search returned ${managerSearchResponse.status()}`).toBe(true);
     const managerSearchPayload = await managerSearchResponse.json();

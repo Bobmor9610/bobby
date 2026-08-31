@@ -34,6 +34,7 @@ import OAuthConsent from './pages/OAuthConsent';
 import HomepageEditor from './pages/HomepageEditor';
 import AdminSettings from './pages/AdminSettings';
 import AdminAuditLogs from './pages/AdminAuditLogs';
+import SystemControlOverview from './pages/SystemControlOverview';
 import KumeeltechAppControl from './pages/KumeeltechAppControl';
 import TarkibProAppControl from './pages/TarkibProAppControl';
 import AboutUs from './pages/AboutUs';
@@ -211,6 +212,10 @@ function AppChrome() {
             <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/complaints/new" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/customer-service" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/new-order" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/follow-up" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
             <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
             <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
@@ -220,6 +225,7 @@ function AppChrome() {
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
+            <Route path="/admin/system-control" element={<ProtectedRoute allowedRoles={['admin']}><SystemControlOverview /></ProtectedRoute>} />
             <Route path="/admin/app-control" element={<ProtectedRoute allowedRoles={['admin']}><KumeeltechAppControl /></ProtectedRoute>} />
             <Route path="/admin/tarkib-pro-control" element={<ProtectedRoute allowedRoles={['admin']}><TarkibProAppControl /></ProtectedRoute>} />
             <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
@@ -238,7 +244,9 @@ function AppChrome() {
             <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
             <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/complaints/new" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/new-order" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/orders" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/customer-service/returns" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerFilePage /></ProtectedRoute>} />

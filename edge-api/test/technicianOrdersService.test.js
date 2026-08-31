@@ -220,6 +220,13 @@ describe("technician manager warehouse receipt", () => {
     const receipt = calls.find(([type]) => type === "receipt");
     assert.deepEqual(receipt[1], { orderId: 96, managerUserId: 42, received: true });
     assert.equal(calls.some(([type]) => type === "audit"), true);
+
+    const undone = await service.updateTechnicianWarehouseReceipt(new Request(
+      "https://example.test/api/technician/orders/96/warehouse-receipt",
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ received: false }) },
+    ), "96", {});
+    assert.equal(undone.status, 200);
+    assert.equal(undone.data.order.warehouseReceivedAt, null);
   });
 
   it("denies an ordinary technician before changing warehouse state", async () => {

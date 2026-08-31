@@ -31,3 +31,44 @@ test('renders a retryable inline error for non-conflict assignment failures', as
   expect(retry).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
 });
+
+test('shows the device total and type breakdown in the manager order list', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  act(() => root.render(<TechnicianOrderList
+    isManager
+    labels={{ ...labels, devices: 'Devices' }}
+    lang="en"
+    onConflictRefresh={() => {}}
+    onOpenOrder={() => {}}
+    onReplaceOrder={() => {}}
+    orders={[{
+      id: 'ORD-9',
+      requestNumber: 'SO-9',
+      status: 'scheduled',
+      acDetails: [
+        { type: 'split', quantity: 2 },
+        { type: 'window', quantity: 1 },
+      ],
+    }]}
+  />));
+
+  expect(host.querySelector('.technician-order-devices').textContent).toBe('Devices: 3 · Split × 2 • Window × 1');
+  act(() => root.unmount());
+});
+
+test('uses SO ID instead of WO ID as the primary visible order identity', () => {
+  const host = document.createElement('div'); const root = createRoot(host);
+  act(() => root.render(<TechnicianOrderList
+    isManager={false}
+    labels={labels}
+    lang="en"
+    onConflictRefresh={() => {}}
+    onOpenOrder={() => {}}
+    onReplaceOrder={() => {}}
+    orders={[{ id: 'ORD-10', soId: '659100', woId: '771200', requestNumber: 'REQ-10', status: 'scheduled' }]}
+  />));
+  const primary = host.querySelector('.technician-order-open strong');
+  expect(primary.textContent).toBe('SO ID: 659100');
+  expect(primary.textContent).not.toContain('771200');
+  act(() => root.unmount());
+});

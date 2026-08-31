@@ -25,6 +25,12 @@ fs.mkdirSync(outputDir, { recursive: true, mode: 0o700 });
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outputPath = path.join(outputDir, `supabase-${timestamp}.dump`);
 
+function redactConnectionDetails(value) {
+  return String(value || "")
+    .replace(/(postgres(?:ql)?:\/\/[^:\s/]+:)[^@\s/]+@/gi, "$1[REDACTED]@")
+    .replace(/(password=)[^\s&]+/gi, "$1[REDACTED]");
+}
+
 try {
   await execFileAsync("pg_dump", [
     "--format=custom",
@@ -54,7 +60,7 @@ try {
   }
   console.error(JSON.stringify({
     ok: false,
-    error: String(error?.message || error || ""),
+    error: redactConnectionDetails(error?.message || error || ""),
     hint: "Install PostgreSQL client tools if pg_dump is missing.",
   }, null, 2));
   process.exit(1);

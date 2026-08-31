@@ -6,6 +6,9 @@ export function createRemoteOperationsApi(apiClient) {
     getAnalytics: (params = {}, config = {}) => apiClient.get('/operations/analytics', { ...config, params }),
     getDailyReport: (params = {}, config = {}) => apiClient.get('/operations/daily-report', { ...config, params }),
     getReferenceData: (config = {}) => apiClient.get('/operations/reference-data', { ...config }),
+    getOrderIntakeReferenceData: (config = {}) => apiClient.get('/order-intake/reference-data', { ...config }),
+    getAdminDeviceCatalog: (config = {}) => apiClient.get('/admin/order-intake/device-types', { ...config }),
+    updateAdminDeviceCatalog: (data, config = {}) => apiClient.put('/admin/order-intake/device-types', data, { ...config }),
     getOrderById: (orderId, config = {}) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}`, { ...config }),
     listTaskPage: (params = {}, config = {}) => apiClient.get('/operations/orders', { ...config, params }),
     getAssignmentSettings: () => apiClient.get('/operations/assignment-settings'),
@@ -17,10 +20,14 @@ export function createRemoteOperationsApi(apiClient) {
     getTechnicianOrderById: (orderId, config = {}) => apiClient.get(`/technician/orders/${String(orderId).replace(/^ORD-/, '')}`, { ...config }),
     updateTechnicianWarehouseReceipt: (orderId, received) => apiClient.put(`/technician/orders/${compactOrderId(orderId)}/warehouse-receipt`, { received }),
     getTechnicianTeamSummary: (config = {}) => apiClient.get('/technician/team-summary', { ...config }),
+    getTechnicianWorkspaceSummary: (operationalDate, config = {}) => apiClient.get('/technician/workspace-summary', { ...config, params: { operationalDate } }),
     createOrder: (data) => apiClient.post('/operations/orders', data),
     getCustomerFile: (params = {}) => apiClient.get('/customer-service/customer-file', { params }),
     getComplaints: (params = {}) => apiClient.get('/customer-service/complaints', { params }),
     createComplaint: (data) => apiClient.post('/customer-service/complaints', data),
+    updateComplaint: (complaintId, data) => apiClient.patch(`/customer-service/complaints/${String(complaintId)}`, data),
+    assignComplaintManager: (complaintId, data) => apiClient.put(`/operations/complaints/${String(complaintId).replace(/^CMP-/i, '')}/manager-assignment`, data),
+    getTechnicianComplaints: (config = {}) => apiClient.get('/technician/complaints', { ...config }),
     importOrders: (data) => apiClient.post('/operations/orders/import', data),
     autoAssignOrders: (data) => apiClient.post('/operations/orders/auto-assign', data),
     rematchExcelCodes: (data) => apiClient.post('/operations/orders/rematch-excel-codes', data),
@@ -48,9 +55,18 @@ export function createRemoteOperationsApi(apiClient) {
         `/operations/technicians/${String(technicianId)}/status`,
         typeof statusOrPayload === 'string' ? { status: statusOrPayload } : statusOrPayload
       ),
-    uploadPhoto: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/photos`, data),
+    uploadPhoto: (orderId, file) => {
+      const body = new FormData();
+      body.append('photo', file);
+      return apiClient.post(
+        `/operations/orders/${compactOrderId(orderId)}/photos`,
+        body,
+        { headers: { 'Content-Type': undefined } }
+      );
+    },
     requestClosure: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-request`, data),
     submitClosureOtp: (orderId, otpCode) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-otp`, { otpCode }),
+    completeInternal: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/complete-internal`),
     approveClosure: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-approve`),
     getSummary: () => apiClient.get('/operations/summary'),
   };

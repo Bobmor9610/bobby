@@ -9,6 +9,92 @@ import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
+const SAFE_PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function photoBytesMatchMimeType(bytes, mimeType) {
+  if (!(bytes instanceof Uint8Array)) return false;
+  if (mimeType === "image/jpeg") {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mimeType === "image/png") {
+    const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    return bytes.length >= signature.length && signature.every((value, index) => bytes[index] === value);
+  }
+  if (mimeType === "image/webp") {
+    return bytes.length >= 12 &&
+      String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" &&
+      String.fromCharCode(...bytes.slice(8, 12)) === "WEBP";
+  }
+  return false;
+}
+
+function normalizeTechnicianOrderDate(value) {
+  return String(value || "").trim().match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "";
+}
+
+function readTechnicianOrderNoteValue(row = {}, label = "") {
+  const escaped = String(label || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(row?.notes || "").match(new RegExp(`(?:^|\\n)${escaped}\\s*:\\s*(.+?)(?:\\n|$)`, "i"));
+  return String(match?.[1] || "").trim();
+}
+
+function getTechnicianOrderTaskDate(row = {}) {
+  return (
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Installation date")) ||
+    normalizeTechnicianOrderDate(row.scheduled_date) ||
+    normalizeTechnicianOrderDate(row.preferred_date) ||
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Delivery date")) ||
+    normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Pickup date")) ||
+    normalizeTechnicianOrderDate(row.created_at)
+  );
+}
+
+function isOpenTechnicianReturn(row = {}) {
+  const status = String(row?.status || "").trim().toLowerCase();
+  if (["canceled", "cancelled", "completed", "returned", "refunded"].includes(status)) return false;
+  const phase = String(row?.return_phase || "").trim().toLowerCase();
+  const external = [row?.zamil_status, readTechnicianOrderNoteValue(row, "Excel status")]
+    .map((value) => String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, " "))
+    .join(" ");
+  return ["return", "return_request"].includes(status) || phase === "open" || (external.includes("return") && !external.includes("return completed"));
+}
+
+export function filterTechnicianOrderRows(rows = [], filters = {}) {
+  const allowedStatuses = new Set(String(filters.status || "").split(",").map((status) => status.trim().toLowerCase()).filter(Boolean).slice(0, 12));
+  const dateFrom = normalizeTechnicianOrderDate(filters.dateFrom);
+  const dateTo = normalizeTechnicianOrderDate(filters.dateTo);
+  const operationalDate = normalizeTechnicianOrderDate(filters.operationalDate);
+  const workQueue = ["follow-up", "returns"].includes(filters.workQueue) ? filters.workQueue : "";
+
+  return (rows || []).filter((row) => {
+    const status = String(row?.status || "").trim().toLowerCase();
+    if (allowedStatuses.size && !allowedStatuses.has(status)) return false;
+    const taskDate = getTechnicianOrderTaskDate(row);
+    if (dateFrom && (!taskDate || taskDate < dateFrom)) return false;
+    if (dateTo && (!taskDate || taskDate > dateTo)) return false;
+    const openReturn = isOpenTechnicianReturn(row);
+    if (workQueue === "returns") return openReturn;
+    if (workQueue === "follow-up") {
+      const closureStatus = String(row?.zamil_closure_status || "").trim().toLowerCase();
+      return openReturn || ["suspended", "rescheduled", "in_transit"].includes(status) ||
+        ["requested", "otp_submitted"].includes(closureStatus) ||
+        Boolean(operationalDate && taskDate && taskDate < operationalDate);
+    }
+    return true;
+  });
+}
+
+export function paginateTechnicianOrderRows(primaryRows = [], exceptionRows = [], pagination = {}) {
+  const rowsById = new Map();
+  for (const row of [...primaryRows, ...exceptionRows]) {
+    const id = Number(row?.id || 0);
+    if (id && !rowsById.has(id)) rowsById.set(id, row);
+  }
+  const merged = Array.from(rowsById.values()).sort((left, right) => Number(right.id || 0) - Number(left.id || 0));
+  const offset = Math.max(0, Number(pagination.offset || 0));
+  const pageSize = Math.max(1, Number(pagination.pageSize || 100));
+  return { results: merged.slice(offset, offset + pageSize), hasMore: offset + pageSize < merged.length };
+}
 
 function returnDeadlineValue(value, startedAt = "") {
   const text = String(value || "").trim();
@@ -60,6 +146,7 @@ export function createServiceOrdersService(deps = {}) {
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
     requestProvider = requestZamilWithEnv,
+    uploadServicePhoto = uploadServicePhotoToStorage,
   } = deps;
 
   function serviceOrderStore(env) {
@@ -823,9 +910,48 @@ export function createServiceOrdersService(deps = {}) {
 
     const body = await readJson(request);
     const reason = String(body.reason || "").trim();
+    if (!reason || reason.length > 1000) {
+      return json({ message: "A valid cancellation reason is required" }, 422, request, env);
+    }
+    if (["completed", "canceled", "cancelled"].includes(String(existing.status || "").trim().toLowerCase())) {
+      return json({ message: "Closed orders cannot be canceled" }, 409, request, env);
+    }
+    const canceledAt = new Date().toISOString();
     const nextNotes = [existing.notes, reason].filter(Boolean).join(" | ");
+    const nextAuditLog = normalizeAuditLogEntries([
+      ...parseJsonArray(existing.audit_log_json),
+      {
+        type: "status_change",
+        actor: user.role,
+        previousStatus: String(existing.status || "").trim(),
+        status: "canceled",
+        reason,
+        message: `تم إلغاء الطلب. السبب: ${reason}`,
+        createdAt: canceledAt,
+      },
+    ]);
 
-    await serviceOrderStore(env).updateById(orderId, { status: "canceled", notes: nextNotes });
+    await serviceOrderStore(env).updateById(orderId, {
+      status: "canceled",
+      notes: nextNotes,
+      cancellation_reason: reason,
+      canceled_at: canceledAt,
+      audit_log_json: nextAuditLog,
+    });
+
+    if (typeof writeAuditLog === "function") {
+      await writeAuditLog(env, request, {
+        eventType: AUDIT_EVENT_TYPES.ORDER_STATUS_CHANGE,
+        actor: user,
+        action: AUDIT_ACTIONS.CHANGED_STATUS,
+        targetType: "service_order",
+        targetId: String(orderId),
+        targetLabel: existing.request_number || existing.customer_name || String(orderId),
+        before: { status: existing.status },
+        after: { status: "canceled" },
+        metadata: { reason },
+      });
+    }
 
     if (user.role !== "operations_manager") {
       await notifyOperationsManagersAboutStatusChange(
@@ -3289,6 +3415,10 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
+    }
+
     if (["completed", "canceled", "suspended"].includes(String(order.status || ""))) {
       return json({ message: "This order cannot enter the closure flow" }, 409, request, env);
     }
@@ -3364,6 +3494,10 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
+    if (String(order.closure_policy || "provider_otp") !== "provider_otp") {
+      return json({ message: "This order must use direct internal completion" }, 409, request, env);
+    }
+
     if (!["requested", "otp_submitted"].includes(String(order.zamil_closure_status || "idle"))) {
       return json({ message: "Request the Zamil OTP first" }, 409, request, env);
     }
@@ -3419,6 +3553,49 @@ export function createServiceOrdersService(deps = {}) {
 
     const updated = await readServiceOrderById(env, orderId);
     return json({ order: updated }, 200, request, env);
+  }
+
+  async function completeInternalServiceOrder(request, id, env) {
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) {
+      return json({ message: "Technician access required" }, 403, request, env);
+    }
+
+    const orderId = Number(String(id || "").replace(/^ORD-/i, ""));
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return json({ message: "Invalid order id" }, 400, request, env);
+    }
+
+    const database = getDatabase(env);
+    const technician = await database.operations?.getTechnicianRowForUser?.(user.sub);
+    if (!technician?.id || !["available", "busy"].includes(String(technician.status || "available"))) {
+      return json({ message: "An active technician profile is required" }, 403, request, env);
+    }
+    if (typeof database.operations?.completeInternalOrder !== "function") {
+      return json({ message: "Direct internal completion is unavailable" }, 503, request, env);
+    }
+
+    const result = await database.operations.completeInternalOrder({
+      orderId,
+      actorUserId: Number(user.sub),
+      actorTechnicianId: Number(technician.id),
+      requestId: String(request.headers.get("x-request-id") || "").slice(0, 100),
+    });
+
+    if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
+    if (result?.outcome === "wrong_policy") {
+      return json({ message: "Provider orders must be closed with OTP" }, 409, request, env);
+    }
+    if (result?.outcome === "not_assigned") {
+      return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+    if (result?.outcome === "inactive") {
+      return json({ message: "This order cannot be completed" }, 409, request, env);
+    }
+    if (result?.outcome !== "completed" || !result.order) {
+      return json({ message: "Unable to complete the internal order" }, 409, request, env);
+    }
+    return json({ order: result.order }, 200, request, env);
   }
 
   async function approveServiceOrderClosure(request, id, env) {
@@ -3493,39 +3670,70 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const body = await readJson(request);
-    const name = String(body.name || "").trim();
-    let url = String(body.url || "").trim();
-
-    if (!name) {
-      return json({ message: "Photo name is required" }, 400, request, env);
+    const contentType = String(request.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("multipart/form-data")) {
+      return json({ message: "multipart/form-data is required" }, 415, request, env);
     }
 
-    // دعم تحميل الملف إلى R2 بشكل آمن
-    let r2Url = null;
-    if (body.fileData) {
-      try {
-        const fileBuffer = new Uint8Array(body.fileData);
-        const r2FileName = `order-${orderId}-${Date.now()}-${name}`;
-        const r2Result = await uploadServicePhotoToStorage(env, fileBuffer, r2FileName);
-        r2Url = r2Result.url;
-        url = r2Url; // استخدم R2 URL بدل الـ URL المقدم
-        console.info("Service order photo uploaded to R2", { orderId, fileName: r2FileName, r2Url });
-      } catch (storageError) {
-        console.warn("R2 photo upload failed, using provided URL", storageError?.message);
-        if (!url) {
-          return json({ message: "Photo upload failed and no URL provided" }, 400, request, env);
-        }
-      }
-    } else if (!url) {
-      return json({ message: "Photo URL or file data is required" }, 400, request, env);
+    const declaredSize = Number(request.headers.get("content-length") || 0);
+    if (declaredSize > MAX_INSTALLATION_PHOTO_BYTES + 256 * 1024) {
+      return json({ message: "Photo must be 8 MB or smaller" }, 413, request, env);
+    }
+
+    const existingOrder = await serviceOrderStore(env).getById(orderId);
+    if (!existingOrder) {
+      return json({ message: "Order not found" }, 404, request, env);
+    }
+    if (user.role === "technician" && Number(existingOrder.technician_user_id || 0) !== Number(user.sub || user.id || 0)) {
+      return json({ message: "This order is assigned to another technician" }, 403, request, env);
+    }
+
+    const formData = await request.formData();
+    const photo = formData.get("photo");
+    if (!photo || typeof photo.arrayBuffer !== "function") {
+      return json({ message: "Photo file is required" }, 400, request, env);
+    }
+
+    const mimeType = String(photo.type || "").toLowerCase();
+    if (!SAFE_PHOTO_MIME_TYPES.has(mimeType)) {
+      return json({ message: "Only JPEG, PNG, or WebP images are allowed" }, 415, request, env);
+    }
+    if (!Number(photo.size || 0) || Number(photo.size || 0) > MAX_INSTALLATION_PHOTO_BYTES) {
+      return json({ message: "Photo must be 8 MB or smaller" }, 413, request, env);
+    }
+
+    const fileBuffer = new Uint8Array(await photo.arrayBuffer());
+    if (!fileBuffer.byteLength || fileBuffer.byteLength > MAX_INSTALLATION_PHOTO_BYTES) {
+      return json({ message: "Photo must be 8 MB or smaller" }, 413, request, env);
+    }
+    if (!photoBytesMatchMimeType(fileBuffer, mimeType)) {
+      return json({ message: "Photo content does not match its image type" }, 415, request, env);
+    }
+
+    const name = sanitizePhotoFileName(photo.name || `proof-${Date.now()}.jpg`);
+    const storageFileName = `order-${orderId}-proof-${Date.now()}-${name}`;
+    let storageResult;
+    try {
+      storageResult = await uploadServicePhoto(env, fileBuffer, storageFileName, mimeType);
+    } catch (storageError) {
+      console.warn("Service order photo storage failed", {
+        orderId,
+        message: storageError?.message || String(storageError),
+      });
+      return json({ message: "Photo storage is unavailable" }, 503, request, env);
+    }
+
+    const storageUrl = String(storageResult?.url || "").trim();
+    if (!storageUrl || storageUrl.startsWith("data:")) {
+      console.warn("Service order photo storage returned an invalid reference", { orderId });
+      return json({ message: "Photo storage is unavailable" }, 503, request, env);
     }
 
     await serviceOrderStore(env).createPhoto({
       orderId,
       imageName: name,
-      imageUrl: url,
-      uploadedByUserId: Number(user.sub),
+      imageUrl: storageUrl,
+      uploadedByUserId: Number(user.sub || user.id) || null,
     });
 
     const order = await readServiceOrderById(env, orderId);
@@ -3577,8 +3785,8 @@ export function createServiceOrdersService(deps = {}) {
     for (let index = 0; index < photos.length; index += 1) {
       const photo = photos[index];
       const mimeType = String(photo.type || "image/jpeg").toLowerCase();
-      if (!mimeType.startsWith("image/")) {
-        return json({ message: "Only image files are allowed" }, 415, request, env);
+      if (!SAFE_PHOTO_MIME_TYPES.has(mimeType)) {
+        return json({ message: "Only JPEG, PNG, or WebP images are allowed" }, 415, request, env);
       }
       if (Number(photo.size || 0) > MAX_INSTALLATION_PHOTO_BYTES) {
         return json({ message: "Each photo must be 8 MB or smaller" }, 413, request, env);
@@ -3587,6 +3795,9 @@ export function createServiceOrdersService(deps = {}) {
       const fileBuffer = new Uint8Array(await photo.arrayBuffer());
       if (!fileBuffer.byteLength || fileBuffer.byteLength > MAX_INSTALLATION_PHOTO_BYTES) {
         return json({ message: "Each photo must be 8 MB or smaller" }, 413, request, env);
+      }
+      if (!photoBytesMatchMimeType(fileBuffer, mimeType)) {
+        return json({ message: "Photo content does not match its image type" }, 415, request, env);
       }
 
       const originalName = sanitizePhotoFileName(photo.name || `installation-photo-${index + 1}.jpg`);
@@ -3767,6 +3978,7 @@ export function createServiceOrdersService(deps = {}) {
       whatsappPhone: row.whatsapp_phone || row.phone,
       district: row.district || "",
       city: row.city || "",
+      cityCode: String(row.city_code || "").trim(),
       ...resolveOrderRegionFields(row.city || ""),
       ...resolveInternalAreaCluster({ city: row.city, district: row.district }, areaClusters),
       addressText: row.address_text || "",
@@ -3774,7 +3986,9 @@ export function createServiceOrdersService(deps = {}) {
       mapLink: row.map_link || row.address,
       address: row.address,
       acType: row.ac_type,
-      warehouseReceivedAt: String(row.warehouse_received_at || "").trim(),
+      warehouseReceivedAt: row.warehouse_received_at
+        ? String(row.warehouse_received_at).trim()
+        : null,
       warehouseReceivedByUserId: row.warehouse_received_by_user_id ? String(row.warehouse_received_by_user_id) : "",
       serviceCategory: row.service_category || "split_installation",
       standardDurationMinutes: Math.max(1, Number(row.standard_duration_minutes) || 120),
@@ -3804,6 +4018,9 @@ export function createServiceOrdersService(deps = {}) {
       coordinationNote: row.coordination_note || "",
       source: row.source || INPUT_METHODS.MANUAL,
       sourceChannel: row.source || INPUT_METHODS.MANUAL,
+      orderSourceCode: String(row.order_source_code || "").trim(),
+      intakeChannelCode: String(row.intake_channel_code || "").trim(),
+      importMethodCode: String(row.import_method_code || "").trim(),
       notes: row.notes,
       customerAction: row.customer_action || "none",
       rescheduleReason: row.reschedule_reason || "",
@@ -3816,6 +4033,7 @@ export function createServiceOrdersService(deps = {}) {
       approvedBy: row.approved_by || "",
       clientSignature: row.client_signature || "",
       zamilClosureStatus: row.zamil_closure_status || "idle",
+      closurePolicy: row.closure_policy || "provider_otp",
       zamilCloseRequestedAt: row.zamil_close_requested_at,
       zamilOtpCode: row.zamil_otp_code || "",
       zamilOtpSubmittedAt: row.zamil_otp_submitted_at,
@@ -4339,6 +4557,7 @@ export function createServiceOrdersService(deps = {}) {
     quickUpdateCompactOrderStatus,
     requestServiceOrderClosure,
     submitServiceOrderClosureOtp,
+    completeInternalServiceOrder,
     approveServiceOrderClosure,
     updateServiceOrderExtras,
     uploadServiceOrderPhoto,

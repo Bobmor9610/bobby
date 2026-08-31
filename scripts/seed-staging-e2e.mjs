@@ -24,6 +24,7 @@ export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-life
 export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
 export const STAGING_OPERATIONS_ORDER_REFERENCE = 'E2E-OPS-SEARCH-STAGING';
 export const STAGING_OPERATIONS_ORDER_PHONE = '0500000098';
+export const STAGING_CUSTOMER_SERVICE_ORDER_PREFIX = 'CS-E2E-';
 
 const stagingSchoolImportProject = Object.freeze({
   project: {
@@ -169,7 +170,6 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'admin',
       workspaceRoles: ['admin'],
-      authMode: 'rolling_migration',
     },
     {
       key: 'operationsManager',
@@ -182,6 +182,18 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'operations_manager',
       workspaceRoles: ['operations_manager'],
+    },
+    {
+      key: 'customerService',
+      name: '[E2E] Staging Customer Service',
+      email: normalizeEmail(
+        env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.kumeelalnahab.com',
+      ),
+      password: env.E2E_CUSTOMER_SERVICE_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_CUSTOMER_SERVICE_PASSWORD)
+        : sharedPassword,
+      role: 'customer_service',
+      workspaceRoles: ['customer_service'],
     },
     {
       key: 'technicianManager',
@@ -200,7 +212,7 @@ export function buildSeedAccounts(env = process.env) {
         name: '[E2E] Staging Technician Manager',
         phone: '0500000000',
         zone: 'E2E-STAGING',
-        coverage_json: [],
+        coverage_json: ['Riyadh'],
         status: 'available',
         notes: 'Managed by scripts/seed-staging-e2e.mjs',
         excel_technician_code: 'E2E-TECH-MANAGER',
@@ -361,6 +373,15 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
   return { orderId, ...stagingOperationsOrderSummary() };
 }
 
+export async function cleanupStagingCustomerServiceOrders(client) {
+  assertStagingTarget(client?.supabaseUrl);
+  const { error } = await client
+    .from('service_orders')
+    .delete()
+    .like('request_number', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
+  failOn(error, 'clean isolated customer service E2E orders');
+}
+
 async function findAuthIdentity(client, account) {
   const { data: listed, error: listError } = await client.auth.admin.listUsers({
     page: 1,
@@ -420,6 +441,8 @@ async function upsertAccount(client, account) {
         role: account.role,
         status: 'active',
         auth_user_id: authUser?.id || null,
+        must_change_password: false,
+        password_changed_at: new Date().toISOString(),
       },
       { onConflict: 'email' },
     )
@@ -812,24 +835,46 @@ function stagingCommandCenterProjectSummary() {
   };
 }
 
-export async function seedStagingE2E({ env = process.env, dryRun = false } = {}) {
+export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [] } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
-  const accounts = buildSeedAccounts(env);
+  const allAccounts = buildSeedAccounts(env);
+  const requestedKeys = [...new Set((accountKeys || []).map((key) => String(key || '').trim()).filter(Boolean))];
+  const accounts = requestedKeys.length
+    ? allAccounts.filter((account) => requestedKeys.includes(account.key))
+    : allAccounts;
+  if (requestedKeys.length && accounts.length !== requestedKeys.length) {
+    throw new Error('Requested E2E account key is not supported.');
+  }
   if (dryRun) {
     return {
       ok: true,
       dryRun: true,
       projectRef: STAGING_SUPABASE_REF,
       accounts: accounts.map(({ key, role }) => ({ key, role })),
-      project: stagingSchoolImportProjectSummary(),
-      commandCenterProject: stagingCommandCenterProjectSummary(),
-      operationsOrder: stagingOperationsOrderSummary(),
+      ...(requestedKeys.length ? { accountOnly: true } : {
+        project: stagingSchoolImportProjectSummary(),
+        commandCenterProject: stagingCommandCenterProjectSummary(),
+        operationsOrder: stagingOperationsOrderSummary(),
+      }),
     };
   }
 
   const client = createStagingServiceClient(env);
 
+  if (requestedKeys.length) {
+    const seededAccounts = [];
+    for (const account of accounts) seededAccounts.push(await upsertAccount(client, account));
+    return {
+      ok: true,
+      dryRun: false,
+      accountOnly: true,
+      projectRef: STAGING_SUPABASE_REF,
+      accounts: seededAccounts,
+    };
+  }
+
   await cleanupLifecycleAccounts(client);
+  await cleanupStagingCustomerServiceOrders(client);
   const seeded = [];
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   const managerAccount = seeded.find((account) => account.key === 'technicianManager');
@@ -870,10 +915,13 @@ export async function seedStagingE2E({ env = process.env, dryRun = false } = {})
 async function main() {
   loadLocalEnvFiles();
   const dryRun = process.argv.includes('--dry-run');
+  const accountKeys = process.argv
+    .filter((argument) => argument.startsWith('--account='))
+    .map((argument) => argument.slice('--account='.length));
   if (!process.argv.includes(confirmationFlag)) {
     throw new Error(`Refusing to seed without ${confirmationFlag}.`);
   }
-  const result = await seedStagingE2E({ dryRun });
+  const result = await seedStagingE2E({ dryRun, accountKeys });
   console.log(JSON.stringify(result, null, 2));
 }
 

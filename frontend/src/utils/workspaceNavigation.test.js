@@ -23,6 +23,17 @@ const labels = {
   completedOrders: 'Completed orders',
   projectOrders: 'Project orders',
   projectTasks: 'Project tasks',
+  complaints: 'Complaints',
+  technicianOverview: 'Technician dashboard',
+  customerFile: 'Customer file',
+  customerServiceOverview: 'Customer service',
+  customerServiceOrders: 'Customer service orders',
+  customerReturns: 'Customer returns',
+  newComplaint: 'New complaint',
+  newOrder: 'New order',
+  followUpLog: 'Follow-up log',
+  appControl: 'Kumeeltech',
+  tarkibProControl: 'Tarkib Pro',
 };
 
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
@@ -53,8 +64,8 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
-    const manager = ['/technician', '/technician/completed', '/technician/follow-up', '/technician/returns', '/technician/announcements', '/technician/projects', '/technician/team', '/technician/account'];
+    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
+    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(memberSections).map((entry) => entry.to)).toEqual(ordinary);
@@ -78,24 +89,65 @@ describe('compact operations navigation', () => {
       '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/assignments', '/admin/operations/returns', '/admin/operations/teams', '/admin/excel-import',
     ]);
     expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/operations-manager', '/operations-manager/orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
+      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
     ]);
+  });
+
+  it('separates the customer-service complaint queue from new complaint intake', () => {
+    const customerServiceItems = flattenItems(
+      getWorkspaceNavSections('customer_service', {
+        ...labels,
+        workspace: 'Workspace',
+        customerFile: 'Customer file',
+        complaints: 'Complaints',
+        newComplaint: 'New complaint',
+        newOrder: 'New order',
+        customerReturns: 'Customer returns',
+        followUpLog: 'Follow-up log',
+        myAccount: 'My account',
+      }, '/customer-service', {})
+    );
+
+    expect(customerServiceItems.map((entry) => entry.to)).toEqual([
+      '/customer-service',
+      '/customer-service/complaints',
+      '/customer-service/complaints/new',
+      '/customer-service/new-order',
+      '/customer-service/orders',
+      '/customer-service/returns',
+      '/customer-service/follow-up',
+    ]);
+    expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints').label).toBe('Complaints');
+    expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints/new').label).toBe('New complaint');
   });
 });
 
 describe('workspace Android application controls', () => {
-  it('keeps the Tarkib Pro and Kumeeltech owner controls as separate routes', () => {
-    const ownerLabels = { ...labels, appControl: 'Kumeeltech', tarkibProControl: 'Tarkib Pro' };
-    const ownerItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
-      email: 'komeil9610@gmail.com',
-    }));
-    const regularAdminItems = flattenItems(getWorkspaceNavSections('admin', ownerLabels, '/admin', {
+  it('shows the separate Tarkib Pro and Kumeeltech controls to every admin account', () => {
+    const adminLabels = { ...labels, appControl: 'Kumeeltech', tarkibProControl: 'Tarkib Pro' };
+    const adminItems = flattenItems(getWorkspaceNavSections('admin', adminLabels, '/admin', {
       email: 'admin@example.com',
     }));
 
-    expect(ownerItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
-    expect(ownerItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
-    expect(regularAdminItems.some((item) => item.to.includes('app-control'))).toBe(false);
+    expect(adminItems.some((item) => item.to === '/admin/app-control' && item.label === 'Kumeeltech')).toBe(true);
+    expect(adminItems.some((item) => item.to === '/admin/tarkib-pro-control' && item.label === 'Tarkib Pro')).toBe(true);
+  });
+});
+
+describe('admin customer-service control', () => {
+  it('exposes the full customer-service lifecycle inside the admin workspace', () => {
+    const sections = getWorkspaceNavSections('admin', labels, '/admin', {});
+    const customerService = sections.find((section) => section.id === 'customer-service');
+
+    expect(customerService.items.map((entry) => entry.to)).toEqual([
+      '/admin/customer-service',
+      '/admin/complaints',
+      '/admin/complaints/new',
+      '/admin/new-order',
+      '/admin/operations/customer-service-orders',
+      '/admin/operations/returns',
+      '/admin/follow-up',
+    ]);
   });
 });
 

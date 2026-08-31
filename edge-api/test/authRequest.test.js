@@ -26,7 +26,6 @@ function createHelpers() {
   };
 
   return createAuthRequestHelpers({
-    getPrivilegedWorkspaceRolesForEmail: (email) => (email === "owner@example.com" ? ["admin"] : []),
     normalizeRoleList,
     normalizeServerRole,
     resolveRequestedWorkspaceRole,
@@ -263,11 +262,13 @@ describe("auth request helpers", () => {
     assert.equal(requestedUrls[2].headers.Authorization, undefined);
   });
 
-  it("allows admin access to operations manager routes but blocks unrelated roles", async () => {
+  it("does not elevate a customer JWT based on its email", async () => {
     const helpers = createHelpers();
-    const adminRequest = await authRequest({ sub: 12, email: "owner@example.com", role: "customer" });
+    const emailOnlyRequest = await authRequest({ sub: 12, email: "owner@example.com", role: "customer" });
+    const adminRequest = await authRequest({ sub: 14, email: "admin@example.com", role: "admin" });
     const technicianRequest = await authRequest({ sub: 13, email: "tech@example.com", role: "technician" });
 
+    assert.equal(await helpers.requireAdmin(emailOnlyRequest, { JWT_SECRET: "test-secret" }), null);
     assert.equal((await helpers.requireAdmin(adminRequest, { JWT_SECRET: "test-secret" })).role, "admin");
     assert.equal((await helpers.requireRoles(adminRequest, { JWT_SECRET: "test-secret" }, ["operations_manager"])).role, "admin");
     assert.equal(await helpers.requireRoles(technicianRequest, { JWT_SECRET: "test-secret" }, ["operations_manager"]), null);

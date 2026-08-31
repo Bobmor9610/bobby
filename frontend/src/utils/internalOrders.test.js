@@ -6,6 +6,7 @@ import {
   getOrderDisplayStatus,
   getOrderExternalStatus,
   getOrderManagerStatusOptions,
+  getOrderReportReference,
   getOrderServiceType,
   getOrderServiceTypeLabel,
   isDeliveryTaskOrder,
@@ -15,6 +16,33 @@ import {
   nextStatusFor,
   normalizeOrderStatus,
 } from './internalOrders';
+
+test('uses SO ID as the only visible order identity in Excel and PDF reports', () => {
+  const order = {
+    id: 41,
+    requestNumber: 'REQUEST-41',
+    soId: 'SO-659100',
+    woId: 'WO-659200',
+    customerName: 'Regional customer',
+    status: 'scheduled',
+  };
+  const payload = buildOrdersReportPayload([order], 'en', 'all-orders', '2026-08-28');
+  const element = internalOrders.buildOrdersPdfElement({
+    orders: [order],
+    lang: 'en',
+    scopeLabel: 'all-orders',
+    fileDate: '2026-08-28',
+  });
+
+  expect(getOrderReportReference(order)).toBe('SO-659100');
+  expect(payload.excelHeader[0]).toBe('SO ID');
+  expect(payload.excelHeader).not.toContain('WO ID');
+  expect(payload.excelHeader).not.toContain('Reference');
+  expect(payload.excelRows[0][0]).toBe('SO-659100');
+  expect(payload.excelRows[0]).not.toContain('WO-659200');
+  expect(element.textContent).toContain('SO-659100');
+  expect(element.textContent).not.toContain('WO-659200');
+});
 
 test('builds the single-order PDF source in normal flow so html2canvas receives visible content', () => {
   expect(typeof internalOrders.buildOrdersPdfElement).toBe('function');
@@ -37,6 +65,8 @@ test('builds the single-order PDF source in normal flow so html2canvas receives 
   });
 
   expect(element.style.position).toBe('relative');
+  expect(element.style.width).toBe('1060px');
+  expect(element.style.maxWidth).toBe('1060px');
   expect(element.textContent).toContain('SO-41');
   expect(element.textContent).toContain('Regional customer');
 });
@@ -146,5 +176,26 @@ describe('order service type semantics', () => {
     expect(payload.excelRows[0][serviceTypeIndex]).toBe('تركيب');
     expect(payload.excelRows[0][deliveryTypeIndex]).toBe('توصيل عادي');
     expect(payload.excelRows[0][summaryIndex]).toBe('2x Split AC');
+  });
+
+  it('exports device details as an aggregated type and quantity breakdown', () => {
+    const payload = buildOrdersReportPayload(
+      [{
+        id: 'ord-devices',
+        status: 'scheduled',
+        acDetails: [
+          { type: 'split', quantity: 2 },
+          { type: 'window', quantity: 1 },
+        ],
+      }],
+      'en',
+      'all-orders',
+      '2026-08-28'
+    );
+    const countIndex = payload.excelHeader.indexOf('Device Count');
+    const detailsIndex = payload.excelHeader.indexOf('Device Details');
+
+    expect(payload.excelRows[0][countIndex]).toBe(3);
+    expect(payload.excelRows[0][detailsIndex]).toBe('Split × 2 • Window × 1');
   });
 });

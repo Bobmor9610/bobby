@@ -2,6 +2,12 @@ name: Staging Release Gate
 
 on:
   workflow_dispatch:
+    inputs:
+      provision_staging_runner_credential:
+        description: Seal the Staging database connection for the isolated VPS runner
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -37,6 +43,8 @@ jobs:
       E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
       E2E_OPERATIONS_MANAGER_EMAIL: ${{ secrets.E2E_OPERATIONS_MANAGER_EMAIL }}
       E2E_OPERATIONS_MANAGER_PASSWORD: ${{ secrets.E2E_OPERATIONS_MANAGER_PASSWORD }}
+      E2E_CUSTOMER_SERVICE_EMAIL: ${{ secrets.E2E_CUSTOMER_SERVICE_EMAIL }}
+      E2E_CUSTOMER_SERVICE_PASSWORD: ${{ secrets.E2E_CUSTOMER_SERVICE_PASSWORD }}
       E2E_TECHNICIAN_MANAGER_EMAIL: ${{ secrets.E2E_TECHNICIAN_MANAGER_EMAIL }}
       E2E_TECHNICIAN_MANAGER_PASSWORD: ${{ secrets.E2E_TECHNICIAN_MANAGER_PASSWORD }}
       E2E_TECHNICIAN_EMAIL: ${{ secrets.E2E_TECHNICIAN_EMAIL }}
@@ -83,16 +91,6 @@ jobs:
             SUPABASE_STAGING_PUBLISHABLE_KEY
             E2E_STAGING_EMAIL
             E2E_STAGING_PASSWORD
-            E2E_ADMIN_EMAIL
-            E2E_ADMIN_PASSWORD
-            E2E_OPERATIONS_MANAGER_EMAIL
-            E2E_OPERATIONS_MANAGER_PASSWORD
-            E2E_TECHNICIAN_MANAGER_EMAIL
-            E2E_TECHNICIAN_MANAGER_PASSWORD
-            E2E_TECHNICIAN_EMAIL
-            E2E_TECHNICIAN_PASSWORD
-            E2E_CUSTOMER_EMAIL
-            E2E_CUSTOMER_PASSWORD
           )
           missing=()
           for name in "${required[@]}"; do
@@ -103,6 +101,48 @@ jobs:
             exit 1
           fi
           echo "environment_check=passed" >> staging-release-gate.log
+
+      - name: Seal isolated Staging runner database credential
+        if: ${{ inputs.provision_staging_runner_credential == true }}
+        env:
+          STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64: ${{ vars.STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64"
+          umask 077
+          mkdir -p staging-runner-credential
+          printf '%s' "$STAGING_RUNNER_ENCRYPTION_PUBLIC_KEY_B64" \
+            | base64 --decode > "$RUNNER_TEMP/staging-runner-public.pem"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const password = process.env.SUPABASE_DB_PASSWORD || '';
+          if (!password) throw new Error('SUPABASE_DB_PASSWORD is required');
+          const ref = process.env.STAGING_SUPABASE_REF;
+          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require`;
+          fs.writeFileSync(
+            process.env.RUNNER_TEMP + '/staging-runner.env',
+            `STAGING_SUPABASE_REF=${ref}\nDATABASE_URL=${connection}\n`,
+            { mode: 0o600 },
+          );
+          NODE
+          openssl pkeyutl -encrypt -pubin \
+            -inkey "$RUNNER_TEMP/staging-runner-public.pem" \
+            -in "$RUNNER_TEMP/staging-runner.env" \
+            -out staging-runner-credential/database.env.enc \
+            -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256
+          rm -f "$RUNNER_TEMP/staging-runner.env" "$RUNNER_TEMP/staging-runner-public.pem"
+          echo "credential_seal=passed" >> staging-release-gate.log
+
+      - name: Upload sealed Staging runner credential
+        if: ${{ inputs.provision_staging_runner_credential == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-runner-credential-${{ github.run_id }}-${{ github.run_attempt }}
+          path: staging-runner-credential/database.env.enc
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Install repository dependencies
         run: |
@@ -132,6 +172,7 @@ jobs:
 
       - name: Preview and apply Staging migrations
         run: |
+          node scripts/prepare-staging-migration-history.mjs
           supabase db push --linked --dry-run
           supabase db push --linked --yes
           supabase db push --linked --dry-run
@@ -141,12 +182,17 @@ jobs:
       - name: Recreate isolated E2E identities
         run: npm run seed:e2e:staging
 
-      - name: Capture exact active Staging rollback versions
+      - name: Deploy Edge API locked
+        id: api_deploy
+        working-directory: edge-api
+        run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
+
+      - name: Capture exact locked API and prior frontend rollback versions
         id: rollback
         shell: bash
         run: |
           set -euo pipefail
-          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-before.json"
+          API_STATUS_FILE="$RUNNER_TEMP/staging-api-deployment-locked.json"
           FRONTEND_STATUS_FILE="$RUNNER_TEMP/staging-frontend-deployment-before.json"
           (cd edge-api && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$API_STATUS_FILE"
           (cd frontend && npx wrangler deployments status --env staging --config wrangler.toml --json) > "$FRONTEND_STATUS_FILE"
@@ -160,19 +206,9 @@ jobs:
 
       - name: Prove captured API rollback version is locked
         run: |
+          set -o pipefail
           npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "captured_api_state=locked" >> staging-release-gate.log
-
-      - name: Synchronize Supabase credentials to Staging Worker
-        working-directory: edge-api
-        run: |
-          printf '%s' "$SUPABASE_STAGING_PUBLISHABLE_KEY" | npx wrangler secret put SUPABASE_PUBLISHABLE_KEY --env staging --config wrangler.toml
-          printf '%s' "$SUPABASE_STAGING_SECRET_KEY" | npx wrangler secret put SUPABASE_SECRET_KEY --env staging --config wrangler.toml
-
-      - name: Deploy Edge API locked
-        id: api_deploy
-        working-directory: edge-api
-        run: npx wrangler deploy --env staging --config wrangler.toml --message "Staging release gate locked deploy ${GITHUB_SHA}"
 
       - name: Build and deploy Staging frontend
         id: frontend_deploy
@@ -190,10 +226,15 @@ jobs:
           npx wrangler deploy --env staging --config wrangler.toml --message "Staging frontend release ${GITHUB_SHA}"
 
       - name: Wait for locked Staging
-        run: npm run staging:wait:locked | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:locked | tee -a staging-release-gate.log
 
       - name: Install Chromium and host dependencies
-        run: npx playwright install --with-deps chromium
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
 
       - name: Run locked smoke tests
         id: locked_smoke
@@ -206,12 +247,15 @@ jobs:
         run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
 
       - name: Wait for stable enabled Staging
-        run: npm run staging:wait:enabled | tee -a staging-release-gate.log
+        run: |
+          set -o pipefail
+          npm run staging:wait:enabled | tee -a staging-release-gate.log
 
       - name: Run authenticated and smoke E2E
         id: authenticated_e2e
         env:
           E2E_APP_ENABLED: "true"
+          E2E_ZAMIL_STAGING_FIXTURE: "true"
         run: npm run test:e2e -- --workers=1
 
       - name: Relock successful Staging candidate
@@ -238,6 +282,7 @@ jobs:
       - name: Always verify five locked 503 checks
         if: ${{ always() }}
         run: |
+          set -o pipefail
           npm run staging:wait:locked -- --consecutive=5 | tee -a staging-release-gate.log
           echo "final_state=locked" >> staging-release-gate.log
 

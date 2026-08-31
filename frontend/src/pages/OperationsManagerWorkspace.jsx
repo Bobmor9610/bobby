@@ -80,7 +80,7 @@ const allOrdersCopy = {
   ar: {
     eyebrow: 'إدارة الطلبات', title: 'جميع الطلبات', hint: 'قائمة خادمية محدودة تشمل كل المصادر والتواريخ، مع فلاتر مركبة ومتعددة الاختيار.',
     filters: 'فلاتر جميع الطلبات', all: 'الكل', allStatuses: 'كل الحالات', allTechnicians: 'كل الفنيين', allCities: 'كل المدن',
-    allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', status: 'الحالة', technician: 'الفني', city: 'المدينة',
+    allAssignments: 'كل حالات الإسناد', allAcTypes: 'كل أنواع المكيفات', allSources: 'كل المصادر', status: 'الحالة', technician: 'الفني', city: 'المدينة', source: 'مصدر الطلب',
     assignment: 'الإسناد', acType: 'نوع المكيف', warehouseReceipt: 'استلام المستودع', allWarehouseStates: 'كل حالات الاستلام',
     warehouseReceived: 'تم الاستلام', warehouseNotReceived: 'لم يتم الاستلام', unassigned: 'غير مسند', search: 'بحث الطلبات',
     searchPlaceholder: 'رقم SO أو WO أو الجوال', searchButton: 'ابحث', applyFilters: 'تطبيق الفلاتر', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', sort: 'الترتيب', scheduledDate: 'تاريخ المهمة', updatedAt: 'آخر تحديث', devices: 'عدد المكيفات',
@@ -92,7 +92,7 @@ const allOrdersCopy = {
   en: {
     eyebrow: 'Order management', title: 'All orders', hint: 'A bounded server list across all sources and dates with composable multi-select filters.',
     filters: 'All-order filters', all: 'All', allStatuses: 'All statuses', allTechnicians: 'All technicians', allCities: 'All cities',
-    allAssignments: 'All assignment states', allAcTypes: 'All AC types', status: 'Status', technician: 'Technician', city: 'City',
+    allAssignments: 'All assignment states', allAcTypes: 'All AC types', allSources: 'All sources', status: 'Status', technician: 'Technician', city: 'City', source: 'Order source',
     assignment: 'Assignment', acType: 'AC type', warehouseReceipt: 'Warehouse receipt', allWarehouseStates: 'All receipt states',
     warehouseReceived: 'Received', warehouseNotReceived: 'Not received', unassigned: 'Unassigned', search: 'Search orders',
     searchPlaceholder: 'SO, WO, or phone', searchButton: 'Search', applyFilters: 'Apply filters', dateFrom: 'From date', dateTo: 'To date', sort: 'Sort', scheduledDate: 'Task date', updatedAt: 'Updated', devices: 'Devices',
@@ -100,6 +100,27 @@ const allOrdersCopy = {
     loadFailed: 'Could not load orders.', retry: 'Retry', pagination: 'Order pages', previous: 'Previous', next: 'Next', open: 'Open order',
     exportTitle: 'Export all-orders schedule', exportHint: 'Exports every order matching the applied filters, not only the current page.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Preparing file...', exportSuccess: 'Order schedule exported.', exportEmpty: 'There are no matching orders to export.', exportFailed: 'Could not export the order schedule.',
     statuses: { pending: 'Pending', scheduled: 'Scheduled', in_transit: 'In transit', completed: 'Completed', canceled: 'Canceled', return_request: 'Return request', return: 'Return', suspended: 'Suspended' },
+  },
+};
+
+const customerServiceOrdersCopy = {
+  ar: {
+    ...allOrdersCopy.ar,
+    eyebrow: 'طلبات الإدخال اليدوي',
+    title: 'طلبات خدمة العملاء',
+    hint: 'قائمة مستقلة للطلبات المنشأة يدويًا من مساحة خدمة العملاء، مع استبعاد طلبات مزامنة الزامل.',
+    filters: 'فلاتر طلبات خدمة العملاء',
+    exportTitle: 'تصدير طلبات خدمة العملاء',
+    exportHint: 'يصدّر كل الطلبات اليدوية المطابقة للفلاتر المطبقة، وليس الصفحة الحالية فقط.',
+  },
+  en: {
+    ...allOrdersCopy.en,
+    eyebrow: 'Manual intake orders',
+    title: 'Customer service orders',
+    hint: 'A dedicated server-filtered list for orders created manually in the customer-service workspace, excluding Zamil synchronization orders.',
+    filters: 'Customer-service order filters',
+    exportTitle: 'Export customer-service orders',
+    exportHint: 'Exports every manually created order matching the applied filters, not only the current page.',
   },
 };
 
@@ -271,13 +292,16 @@ function OperationsDashboardWorkspace() {
   );
 }
 
-function OperationsAllOrdersWorkspace() {
+function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
-  const labels = allOrdersCopy[lang] || allOrdersCopy.en;
+  const manualIntakeOnly = intakeMode === 'customer_service';
+  const copySet = manualIntakeOnly ? customerServiceOrdersCopy : allOrdersCopy;
+  const labels = copySet[lang] || copySet.en;
   const [filters, setFilters] = useState(() => ({
     mode: 'all', activeDate: '', dateFrom: '', dateTo: '', cursor: '', search: '', status: 'all',
-    technician: 'all', technicianIds: '', city: 'all', cities: '', acTypes: '', warehouseReceipt: '',
+    technician: 'all', technicianIds: '', city: 'all', cities: '', sources: '', acTypes: '', warehouseReceipt: '',
+    importMethods: manualIntakeOnly ? 'manual' : '',
     slaRisk: false, sortBy: 'scheduledDate', sortDir: 'desc',
   }));
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -318,9 +342,13 @@ function OperationsAllOrdersWorkspace() {
         orders,
         lang,
         fileDate,
-        filePrefix: 'operations-orders',
-        reportTitle: lang === 'ar' ? 'جدول جميع طلبات العمليات' : 'Operations all-orders schedule',
-        sheetName: lang === 'ar' ? 'جميع الطلبات' : 'All orders',
+        filePrefix: manualIntakeOnly ? 'customer-service-orders' : 'operations-orders',
+        reportTitle: manualIntakeOnly
+          ? (lang === 'ar' ? 'جدول طلبات خدمة العملاء' : 'Customer service order schedule')
+          : (lang === 'ar' ? 'جدول جميع طلبات العمليات' : 'Operations all-orders schedule'),
+        sheetName: manualIntakeOnly
+          ? (lang === 'ar' ? 'طلبات خدمة العملاء' : 'Customer service orders')
+          : (lang === 'ar' ? 'جميع الطلبات' : 'All orders'),
       };
       if (format === 'pdf') await exportTechnicianDispatchPdf(options);
       else await exportTechnicianDispatchExcel(options);
@@ -330,7 +358,7 @@ function OperationsAllOrdersWorkspace() {
     } finally {
       setExportingFormat('');
     }
-  }, [filters, labels, lang]);
+  }, [filters, labels, lang, manualIntakeOnly]);
 
   return (
     <section className="page-shell operations-manager-shell ops-view-all-orders" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -348,12 +376,15 @@ function OperationsAllOrdersWorkspace() {
       <section className="panel operations-all-orders-filters">
         <OperationsTaskFilters
           areas={references.areas}
+          cities={references.cities}
           deferred
+          deviceTypes={references.deviceTypes}
           labels={labels}
           lang={lang}
           onChange={changeFilter}
           onSubmit={submitFilters}
           technicians={references.technicians}
+          orderSources={references.orderSources}
           value={filters}
         />
       </section>
@@ -386,7 +417,14 @@ function OperationsAllOrdersWorkspace() {
 
 export default function OperationsManagerWorkspace() {
   const location = useLocation();
-  if (location.pathname.endsWith('/orders')) return <OperationsAllOrdersWorkspace />;
+  const isCustomerServiceOrders = location.pathname.endsWith('/customer-service-orders')
+    || location.pathname === '/customer-service/orders';
+  if (isCustomerServiceOrders) {
+    return <OperationsAllOrdersWorkspace key="customer-service-orders" intakeMode="customer_service" />;
+  }
+  if (location.pathname.endsWith('/orders')) {
+    return <OperationsAllOrdersWorkspace key="all-orders" />;
+  }
   const isDashboard = !['/assignments', '/teams', '/returns', '/follow-up']
     .some((suffix) => location.pathname.endsWith(suffix));
   return isDashboard ? <OperationsDashboardWorkspace /> : <OperationsLegacyWorkspace />;

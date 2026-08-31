@@ -33,9 +33,16 @@ The frontend is not a trusted security boundary. Authentication, authorization, 
 
 `frontend/` is a React application. `frontend/cloudflare/worker.js` serves its assets and proxies `/api/*` through the protected backend path. The official Production and Staging hostnames always use this same-origin gateway even if a build-time API URL is misconfigured. HTML responses receive a unique CSP nonce so Cloudflare's injected Precursor bootstrap can run without enabling `unsafe-inline`. Production builds disable source maps and run a hardening step.
 
+The public root is an entrance to a private operations workspace, not a sales surface. Its philosophical identity is documented in `BRAND_IDENTITY.md`; it uses sign-in and methodology actions and excludes customer data and public contact CTAs. The identity may name the system and code owner, while operational-data ownership and contractual rights remain separate and are stated only in the legal boundary copy.
+
 ### API Worker
 
 `edge-api/` owns HTTP routing, authentication, workspace authorization, orders, technicians, assignment, imports, notifications, monitoring, settings, licensing, and provider integrations.
+
+The technician workspace keeps paged order reads separate from exact dashboard aggregation. The Worker resolves the
+authenticated technician or top-level manager/direct-team scope before invoking the backend-only
+`get_technician_workspace_summary` function. React therefore does not present counts inferred from its current
+50-row page as complete totals. Technician and regional-manager screens use SO ID as their primary visible identity.
 
 The Worker exports:
 
@@ -47,6 +54,8 @@ The Worker exports:
 ### Database and Storage
 
 Supabase Postgres is the source of truth for operational records. Schema history lives in `supabase/migrations/`. RLS is enabled on exposed public tables; normal application writes use backend-only credentials.
+
+Technician order exports use an append-only audit event plus an atomic denormalized summary on the order. The event captures the actor, format, selected task tab, and one-based view position without mutating workflow status. The position supports review of a historical screen state; SO/WO remains the stable business identity.
 
 Service photos and generated objects use the configured Supabase Storage S3 endpoint or Cloudflare R2 path. Both Production and Staging access R2 through environment-specific native `FILES_BUCKET` bindings, so the Worker does not keep an R2 account token at runtime. Supabase Storage S3 credentials remain backend-only for the primary storage path. Clients must not receive storage or service-role credentials.
 
@@ -71,6 +80,17 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - `frontend/src/services/`: browser-facing API clients.
 
 New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
+
+Customer complaints use the focused `complaintsService` and named `db.complaints` adapter operations. New complaint
+intake does not manufacture a split-AC service order. `complaint_cases` owns the current workflow and optimistic
+version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
+its event and global audit row commit atomically through service-role-only RPCs. The migration copies legacy
+`source='complaint'` service orders into the new lifecycle while retaining and linking the original rows.
+Operations assigns an open complaint to one active top-level regional technician manager through a dedicated atomic
+command; the database verifies the target hierarchy, observed version, and current state before writing the manager
+pointer, manager-queue state, append-only event, global audit row, and notification together. The regional queue
+derives its manager filter from the authenticated user's technician profile in the Worker, never from a browser
+supplied manager identifier. Ordinary technicians cannot open that queue.
 
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
 
@@ -109,12 +129,14 @@ The operations all-orders route and regional technician-manager list push multi-
 AC-type filters plus warehouse-receipt state into the bounded Worker query before pagination. Regional search is a
 separate submitted query across only that manager's direct-team scope; it does not inherit the visible list filters.
 Warehouse receipt is a persisted, audited service-order field and can be changed only by the owning top-level
-technician manager. Technician completion remains provider-authoritative: the generic status route rejects direct
-`completed` writes and the Zamil OTP verification flow performs closure. Technician dispatch Excel/PDF and manager
+technician manager. Every service order has a server-owned `closure_policy`: provider/Zamil orders use
+`provider_otp`, while manual customer-service orders use `internal_direct`. The generic status route rejects direct
+`completed` writes; the dedicated OTP and internal-completion commands reject the opposite policy. Internal closure
+is an assigned-technician-only atomic database command with order and global audit entries. Technician dispatch Excel/PDF and manager
 warehouse Excel exports page through the same authorized list contract with a hard 1,000-order ceiling instead of
 loading global order history.
 
-Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
+Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Before any technician update or delete DB/Auth mutation, the Worker rechecks the database-backed `system_owner` grant against the numeric application user linked to that technician profile. Non-owners therefore cannot rename, re-email, password-reset, deactivate, or delete the active owner through the technician lifecycle, while non-owner technicians remain manageable by admin and operations-manager routes. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
 
 ## Request Flow
 
@@ -126,6 +148,15 @@ Supabase services use named adapter operations backed by scoped PostgREST reques
 6. The service reads/writes Supabase or enqueues bounded background work.
 7. The response includes security headers and a request ID; failures are classified for monitoring.
 
+Order-intake screens load their city/source/channel catalogs through the Worker. Customer service receives a
+catalog-only response, while the operations reference route may additionally return bounded technicians and
+assignment areas. The frontend submits stable catalog codes; the Worker keeps human-readable legacy fields only as
+a compatibility projection. Source identifies who originated the order, intake channel identifies how it arrived,
+and import method identifies the technical ingestion path; these concepts must not be collapsed into one field.
+The dedicated customer-service order workspace is a projection over the bounded operations list, filtered server-side
+by `import_method_code=manual`. It does not duplicate order storage, and it retains source as an independent filter so
+later manual channels or business sources can be added without mixing them with provider synchronization.
+
 ## Security Model
 
 - The public health endpoint is intentionally minimal.
@@ -136,7 +167,7 @@ Supabase services use named adapter operations backed by scoped PostgREST reques
 - Managed browser accounts with `users.must_change_password=true` receive only the password-change workspace after login. The Worker permits their HttpOnly session only on session, refresh, logout, and password-change routes until Supabase Auth accepts the new password and the database records completion. Existing native Bearer sessions remain compatible; the browser rotation does not interrupt an installed Android client before its own password-change UI is released.
 - Rate-limit identities use the client IP for authentication and a credential hash for authenticated actors.
 - `APP_ENABLED=false` is the release kill switch. Technician-control routes have separate guarded behavior where required.
-- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
+- Tarkib Pro (`com.tarkibpro.operations`) and Kumeeltech (`com.example.kumeeltech`) have separate control tables, routes, and administration surfaces. Every active `admin` workspace account can reach those surfaces, while the Worker revalidates the administrative role and audits mutations. Tarkib Pro checks its switch through the same-origin frontend proxy, remains fail-closed when no trusted decision is available, and preserves an explicit blocked decision during temporary network loss.
 - Database RLS blocks unintended direct Data API access.
 
 ## Environment Isolation
@@ -162,10 +193,11 @@ KV namespace IDs, Durable Object namespaces, and all secrets are also separate. 
 - Cloudflare rate limits absorb abusive bursts; they are not a substitute for database query limits and indexes.
 - The Production observability gate requires persisted structured logs at a 25% head-sampling rate and rejects automatic URL-bearing invocation logs. Staging records the same safe events at 100% while isolated. Sampling is a diagnostic stream, not the source of truth for exact SLO counters.
 - Readiness requires remote load tests at expected concurrency, p95/p99 latency review, database advisor checks, queue-depth monitoring, and failure-recovery testing.
+- Operations dashboard and task-list changes have a deterministic local budget evaluator (`npm run ops:performance:check`) for request/row/byte/DOM and Worker/database latency thresholds. Local evaluator tests only validate the contract; runtime performance remains unverified until comparable baseline/candidate measurements and query-plan evidence pass in approved isolated Staging. See `docs/operations-performance-evidence.md`.
 - The `Staging Load Gate` records bounded HTTP p95/p99 evidence for both the API Worker and the frontend Service Binding, then verifies assignment batching and duplicate-request idempotency directly against isolated Staging data. It runs while the application kill switch remains closed.
 - The `Staging Resource Recovery Gate` deploys the tested Worker while locked, verifies isolated KV and R2 write/read/delete lifecycles, and sends a Staging-only Queue probe that deliberately retries once before recording a short-lived KV receipt and acknowledging. Cleanup and the final locked-state check run even after failure.
 - The `Staging Resilience Gate` keeps the kill switch closed while sampling the direct API, frontend Service Binding, Supabase connection, and realtime Queue backlog. It runs every six hours and on demand, enforces explicit availability and latency thresholds, uploads sanitized SLO evidence, and opens one GitHub issue on failure that is updated on repeated failures and closed after recovery.
-- The `Staging Backup Restore Rehearsal` creates a PostgreSQL 17 logical archive of Staging's `public` schema and data, destructively refreshes only the dedicated Free-plan Restore Lab, and compares source/restored table-count fingerprints plus RLS coverage. The archive is deleted on the runner and is never uploaded. Supabase Storage object bytes are outside this logical-database scope.
+- The `Staging Backup Restore Rehearsal` creates a PostgreSQL 17 logical archive of Staging's `public` schema and data and destructively refreshes only the dedicated Free-plan Restore Lab. It restores pre-data, data, and post-data separately so nullable references to `auth.users` can be satisfied by identifier-only, non-login placeholders without copying emails, password hashes, sessions, or tokens. The gate compares source/restored table-count fingerprints, Auth-link counts, orphan-link counts, and RLS coverage. The archive is deleted on the runner and is never uploaded. Supabase Auth credentials and Storage object bytes are outside this logical-database scope.
 - The read-only `Production Readiness Gate` requires the Release, Load, Resource Recovery, Resilience, and Backup Restore gates to have succeeded on the exact `main` candidate within 24 hours. The production deployment workflow repeats this check before accepting deployment authorization; readiness never deploys or mutates Production.
 
 ## Release Sequence
@@ -185,3 +217,4 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
 7. Keep Production unchanged until a separate, explicit production approval.
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.
+The administration and order-intake workspaces share device types through the Worker-backed central catalog. React does not persist administrative device definitions in local storage; revision-guarded updates and audit history are owned by Supabase.

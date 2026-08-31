@@ -5,7 +5,7 @@ const LangContext = createContext();
 
 const translations = {
   en: {
-    brand: 'Professional Customer Care',
+    brand: 'Operations Workspace',
     home: 'Home',
     orders: 'Board',
     dashboard: 'Dashboard',
@@ -22,7 +22,7 @@ const translations = {
     featured: 'Customer care workspace',
   },
   ar: {
-    brand: 'خدمة عملاء احترافية',
+    brand: 'مساحة العمليات',
     home: 'الرئيسية',
     orders: 'اللوحة',
     dashboard: 'لوحة الطلبات',

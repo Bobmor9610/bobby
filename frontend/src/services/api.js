@@ -503,7 +503,7 @@ const isLocalhost =
 
 const allowDemoFallback = process.env.REACT_APP_ALLOW_DEMO_FALLBACK === 'true' && isLocalhost;
 
-const shouldInvalidateSession = (error) => {
+export const shouldInvalidateSession = (error) => {
   const status = Number(error?.response?.status || 0);
   return status === 401;
 };
@@ -966,8 +966,16 @@ export const auditService = {
   getLogs: (params = {}) => remoteAccountService.getAuditLogs(params),
 };
 
+export const systemControlService = {
+  getOverview: () => remoteAccountService.getSystemControlOverview(),
+};
+
 export const operationsService = {
   getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
+  getTechnicianWorkspaceSummary: (operationalDate, config = {}) => remoteOperationsService.getTechnicianWorkspaceSummary(operationalDate, config),
+  getOrderIntakeReferenceData: (config = {}) => remoteOperationsService.getOrderIntakeReferenceData(config),
+  getAdminDeviceCatalog: (config = {}) => remoteOperationsService.getAdminDeviceCatalog(config),
+  updateAdminDeviceCatalog: (payload, config = {}) => remoteOperationsService.updateAdminDeviceCatalog(payload, config),
   getAnalytics: (params = {}, config = {}) =>
     withFallback(
       () => remoteOperationsService.getAnalytics(params, config),
@@ -1489,6 +1497,17 @@ export const operationsService = {
         throw new Error('OTP submission is unavailable in local mode');
       }
     ),
+  completeInternal: (orderId) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.completeInternal(orderId);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      async () => {
+        throw new Error('Direct internal completion is unavailable in local mode');
+      }
+    ),
   approveClosure: (orderId) =>
     withFallback(
       async () => {
@@ -1691,9 +1710,9 @@ export const orderSourceService = {
       () => remoteSettingsService.updateOrderSource(sourceId, payload),
       () => delay({ data: { source: writeStoredOrderSource(sourceId, payload) } })
     ),
-  sync: (sourceId) =>
+  sync: (sourceId, payload = { mode: 'smart' }) =>
     withFallback(
-      () => remoteSettingsService.syncOrderSource(sourceId),
+      () => remoteSettingsService.syncOrderSource(sourceId, payload),
       () => {
         const source = writeStoredOrderSource(sourceId, {
           status: 'ready',

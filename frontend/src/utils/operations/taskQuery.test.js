@@ -27,6 +27,7 @@ describe('operations task query contract', () => {
       technicianIds: '',
       city: 'all',
       cities: '',
+      sources: '',
       acTypes: '',
       warehouseReceipt: '',
       slaRisk: false,
@@ -82,12 +83,13 @@ describe('operations task query contract', () => {
   test('sends the composed multi-select and warehouse filters to the server', () => {
     expect(buildTaskListParams({
       mode: 'all', dateFrom: '2026-08-01', dateTo: '2026-08-31', status: 'pending,scheduled', technician: 'all', technicianIds: '7,8',
-      city: 'all', cities: 'riyadh,jeddah', acTypes: 'split,window', warehouseReceipt: 'not_received',
+      city: 'all', cities: 'riyadh,jeddah', sources: 'zamil,customer_service', acTypes: 'split,window', warehouseReceipt: 'not_received',
+      importMethods: 'manual',
       sortBy: 'updatedAt', sortDir: 'desc',
     })).toMatchObject({
       dateFrom: '2026-08-01', dateTo: '2026-08-31',
-      status: 'pending,scheduled', technicianIds: '7,8', cities: 'riyadh,jeddah',
-      acTypes: 'split,window', warehouseReceipt: 'not_received',
+      status: 'pending,scheduled', technicianIds: '7,8', cities: 'riyadh,jeddah', sources: 'zamil,customer_service',
+      acTypes: 'split,window', importMethods: 'manual', warehouseReceipt: 'not_received',
     });
   });
 

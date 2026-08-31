@@ -25,6 +25,7 @@ const order = (id) => ({
 
 const labels = {
   city: 'City',
+  source: 'Order source',
   close: 'Close',
   customer: 'Customer',
   date: 'Date',
@@ -76,7 +77,7 @@ describe('Operations task surface interactions', () => {
       { value: 'dammam', label: 'Dammam' },
     ]);
     expect(options).toContainEqual({ value: 'riyadh', label: 'Riyadh' });
-    expect(options).toContainEqual({ value: 'buraidah', label: 'Buraidah' });
+    expect(options).toContainEqual({ value: 'buraidah', label: 'Buraydah' });
     expect(options).toContainEqual({ value: 'مدينة مخصصة', label: 'مدينة مخصصة' });
     expect(options.length).toBeGreaterThan(30);
   });
@@ -88,6 +89,7 @@ describe('Operations task surface interactions', () => {
       <>
         <OperationsTaskFilters
           areas={['Riyadh']}
+          orderSources={[{ code: 'customer_service', nameAr: 'خدمة العملاء', nameEn: 'Customer service' }]}
           labels={labels}
           lang="en"
           onChange={(name, value) => changes.push([name, value])}
@@ -113,9 +115,13 @@ describe('Operations task surface interactions', () => {
     expect(submits).toEqual([expect.objectContaining({ search: 'SO-2', cursor: '' })]);
 
     const cityOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
-      .find((label) => label.textContent === 'Buraidah');
+      .find((label) => label.textContent === 'Buraydah');
     click(cityOption.querySelector('input'));
     expect(changes).toContainEqual(['cities', 'buraidah']);
+    const sourceOption = Array.from(host.querySelectorAll('.multi-select-filter-menu label'))
+      .find((label) => label.textContent === 'Customer service');
+    click(sourceOption.querySelector('input'));
+    expect(changes).toContainEqual(['sources', 'customer_service']);
     expect(changes).not.toContainEqual(['technician', 'buraidah']);
     expect(host.querySelectorAll('[data-order-row]')).toHaveLength(2);
   });
@@ -194,5 +200,20 @@ describe('Operations task surface interactions', () => {
     render(<OperationsOrderDrawer lang="en" onClose={() => closes.push('close')} open={false} order={order(9)} />);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.style.overflow).toBe('');
+  });
+
+  it('identifies internal orders without presenting their site state as a Zamil state', async () => {
+    await act(async () => {
+      root.render(<OperationsOrderDrawer
+        lang="en"
+        onClose={() => {}}
+        open
+        order={{ ...order(10), closurePolicy: 'internal_direct', externalStatus: 'Scheduled', zamilStatus: 'Scheduled' }}
+      />);
+      await Promise.resolve();
+    });
+
+    const zamilValue = document.querySelector('.ops-intel-reference-grid > div:nth-child(4) strong');
+    expect(zamilValue.textContent).toBe('Internal order — no Zamil OTP');
   });
 });

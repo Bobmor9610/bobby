@@ -129,6 +129,8 @@ export function readOperationsListQuery(url) {
   if (dateFrom && dateTo && dateFrom > dateTo) throw badRequest("Invalid date range");
   const statuses = readStatuses(url);
   const cities = readTextList(url, "cities", 80, (value) => !value.includes("*") && !value.includes("%"));
+  const sources = readTextList(url, "sources", 80, (value) => /^[\p{L}\p{N} _:-]+$/u.test(value));
+  const importMethods = readTextList(url, "importMethods", 80, (value) => /^[a-z0-9_-]+$/i.test(value));
   const technicianIds = readTextList(url, "technicianIds", 32, (value) => /^[1-9]\d*$/.test(value));
   const acTypes = readTextList(url, "acTypes", 80, (value) => /^[\p{L}\p{N} _-]+$/u.test(value));
   const pagination = readPagination(url);
@@ -141,6 +143,8 @@ export function readOperationsListQuery(url) {
       status: statuses.join(","),
       city: readText(url, "city", 80),
       cityValues: cities,
+      sources,
+      importMethods,
       technicianId: readTechnicianId(url),
       technicianIds: technicianIds.map(Number),
       acTypes,

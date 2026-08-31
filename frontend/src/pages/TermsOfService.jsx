@@ -14,14 +14,14 @@ export default function TermsOfService() {
         <h1>{lang === 'ar' ? 'شروط الاستخدام' : 'Terms of Service'}</h1>
         <p>
           {lang === 'ar'
-            ? 'تحكم هذه الشروط استخدام موقع kumeelalnahab.com والخدمات المرتبطة به، بما في ذلك التواصل عبر واتساب للأعمال عند تفعيلها.'
-            : 'These terms govern use of kumeelalnahab.com and related services, including WhatsApp Business messaging when enabled.'}
+            ? 'تنظم هذه الشروط استخدام مساحة العمليات الخاصة عبر kumeelalnahab.com من قبل الحسابات المصرح لها.'
+            : 'These terms govern use of the private operations workspace at kumeelalnahab.com by authorized accounts.'}
         </p>
       </div>
 
       <div className="legal-page-grid">
         <article className="legal-card legal-card-wide">
-          <h2>{lang === 'ar' ? 'الهوية القانونية' : 'Legal identity'}</h2>
+          <h2>{lang === 'ar' ? 'نطاق الاستخدام' : 'Usage scope'}</h2>
           {statement.map((line) => (
             <p key={line}>{line}</p>
           ))}
@@ -31,8 +31,8 @@ export default function TermsOfService() {
           <h2>{lang === 'ar' ? 'قبول الشروط' : 'Acceptance'}</h2>
           <p>
             {lang === 'ar'
-              ? 'باستخدام الموقع أو التواصل معنا عبر القنوات الرسمية، فإنك توافق على هذه الشروط وسياسة الخصوصية.'
-              : 'By using the website or contacting us through official channels, you agree to these terms and our privacy policy.'}
+              ? 'باستخدام حساب مصرح به، فإنك توافق على الالتزام بهذه الشروط وسياسة الخصوصية والصلاحيات الممنوحة لحسابك.'
+              : 'By using an authorized account, you agree to these terms, the privacy policy, and the permissions assigned to your account.'}
           </p>
         </article>
 
@@ -41,8 +41,8 @@ export default function TermsOfService() {
           <ul className="legal-list">
             <li>
               {lang === 'ar'
-                ? 'نوفر تنظيم طلبات الخدمة والتواصل مع العملاء والفرق الداخلية.'
-                : 'We provide service order management and communication with customers and internal teams.'}
+                ? 'يدعم النظام تنظيم طلبات الخدمة والتواصل المصرح به مع العملاء والفرق الداخلية.'
+                : 'The system supports service-order management and authorized communication with customers and internal teams.'}
             </li>
             <li>
               {lang === 'ar'

@@ -31,6 +31,14 @@ jest.mock('../repositories/coreRepository', () => ({
       getSummary: jest.fn().mockResolvedValue({ summary: { totalOrders: 0, activeOrders: 0 } }),
       getAssignmentSettings: jest.fn().mockResolvedValue({ assignmentSettings: {} }),
     },
+    orderIntake: {
+      getAdminDeviceCatalog: jest.fn().mockResolvedValue({
+        revision: 1,
+        deviceTypes: [],
+        auditEvents: [],
+      }),
+      updateAdminDeviceCatalog: jest.fn(),
+    },
   },
 }));
 
@@ -45,6 +53,11 @@ describe('AdminSettings access model', () => {
     footerService.adminGet.mockResolvedValue({ data: { footer: {} } });
     orderSourceService.list.mockResolvedValue({ data: { sources: [], queues: {} } });
     coreRepository.operations.getAssignmentSettings.mockResolvedValue({ assignmentSettings: {} });
+    coreRepository.orderIntake.getAdminDeviceCatalog.mockResolvedValue({
+      revision: 1,
+      deviceTypes: [],
+      auditEvents: [],
+    });
   });
 
   it('documents current school project, regional manager, and technician boundaries', async () => {
@@ -73,6 +86,60 @@ describe('AdminSettings access model', () => {
     expect(container.textContent).toContain('Assigned orders only');
     expect(container.querySelector('a[href="/admin/projects"]')).not.toBeNull();
     expect(container.querySelector('a[href="/admin/accounts"]')).not.toBeNull();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('opens the centralized AC catalog from its own settings tab', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<AdminSettings />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const catalogButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent.includes('AC catalog'));
+    expect(catalogButton).toBeDefined();
+
+    await act(async () => {
+      catalogButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(container.querySelector('#admin-settings-catalog')).not.toBeNull();
+    expect(container.textContent).toContain('Available device catalog');
+    expect(container.textContent).toContain('Add type');
+    expect(container.querySelector('#admin-settings-content')).toBeNull();
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('separates the bounded smart refresh from the explicit full Zamil sync', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<AdminSettings />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const connectionsButton = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent.includes('Connections'));
+    expect(connectionsButton).toBeDefined();
+
+    await act(async () => {
+      connectionsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    expect(buttons.some((button) => button.textContent.includes('Smart refresh now'))).toBe(true);
+    expect(buttons.some((button) => button.textContent.includes('Full sync'))).toBe(true);
+    expect(container.textContent).toContain('reconciles today and nearby tasks');
 
     await act(async () => root.unmount());
     container.remove();

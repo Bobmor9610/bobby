@@ -18,10 +18,12 @@ import {
   getOrderTechCode,
   getOrderAreaName,
   getOrderTechShortName,
+  getOrderReturnDeadline,
   getOrderReturnPhase,
   getOrderServiceTypeLabel,
   getOrderWithinSLA,
   isOrderOpenReturn,
+  normalizeOrderStatus,
   orderMatchesDailyTaskDate,
 } from './internalOrders';
 
@@ -182,8 +184,10 @@ export const buildMonitoringDetailedOrderHeader = (lang = 'ar') =>
         'الجوال',
         'واتساب',
         'مصدر الطلب',
-        'الحالة',
+        'الحالة الداخلية',
         'الحالة الخارجية',
+        'حالة العرض',
+        'الحالة',
         'المدينة',
         'الحي',
         'العنوان',
@@ -206,6 +210,7 @@ export const buildMonitoringDetailedOrderHeader = (lang = 'ar') =>
         'ضمن SLA',
         'تجاوز SLA',
         'حالة الاسترجاع',
+        'الموعد النهائي للاسترجاع',
         'مهلة الاسترجاع',
         'ملخص الخدمة',
         'ملاحظات',
@@ -218,8 +223,10 @@ export const buildMonitoringDetailedOrderHeader = (lang = 'ar') =>
         'Phone',
         'WhatsApp',
         'Order Source',
-        'Status',
+        'Internal Status',
         'External Status',
+        'Display Status',
+        'Status',
         'City',
         'District',
         'Address',
@@ -242,6 +249,7 @@ export const buildMonitoringDetailedOrderHeader = (lang = 'ar') =>
         'Within SLA',
         'Exceed SLA',
         'Return Phase',
+        'Return Deadline',
         'Return SLA',
         'Service Summary',
         'Notes',
@@ -255,8 +263,10 @@ export const buildMonitoringDetailedOrderRow = (order = {}, lang = 'ar') => [
   order.phone || '—',
   order.whatsappPhone || order.phone || '—',
   formatOrderSourceLabel(order, lang),
-  getOrderDisplayStatus(order, lang),
+  normalizeOrderStatus(order.status) || '—',
   getOrderExternalStatus(order) || '—',
+  getOrderDisplayStatus(order, lang),
+  getOrderDisplayStatus(order, lang),
   order.city || '—',
   order.district || '—',
   order.addressText || order.address || '—',
@@ -279,6 +289,7 @@ export const buildMonitoringDetailedOrderRow = (order = {}, lang = 'ar') => [
   getOrderWithinSLA(order) || '—',
   getOrderExceedSLA(order) || '—',
   getOrderReturnPhase(order) || '—',
+  getOrderReturnDeadline(order) || '—',
   formatOrderReturnSlaLabel(order, lang) || '—',
   order.serviceSummary || '—',
   order.notes || '—',
@@ -607,8 +618,8 @@ const exportMonitoringPdf = async (payload, lang) => {
   wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;`;
   wrapper.innerHTML = `
     <style>
-      table { width:100%; border-collapse:collapse; font-size:11px; margin-top:10px; }
-      th, td { border:1px solid #eadfcf; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; }
+      table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; margin-top:10px; }
+      th, td { border:1px solid #eadfcf; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; overflow-wrap:anywhere; word-break:break-word; }
       thead th { background:#f8f2e8; color:#6f4b25; font-weight:800; }
       h2 { margin:0 0 8px; font-size:18px; color:#2f2418; }
       section { margin-top:22px; }

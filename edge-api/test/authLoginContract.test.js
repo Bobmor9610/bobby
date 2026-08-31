@@ -12,6 +12,7 @@ describe("auth login response contract", () => {
       email: "ops@example.com",
       role: "operations_manager",
       workspaceRoles: ["operations_manager"],
+      systemAuthorities: ["system_owner"],
     },
   };
 
@@ -39,5 +40,15 @@ describe("auth login response contract", () => {
         user: providerPayload.user,
       }
     );
+  });
+
+  it("keeps the server-sanitized authority hint inside the user payload", () => {
+    const browserPayload = buildLoginResponsePayload(providerPayload, { browserSessionOnly: true });
+    const nativePayload = buildLoginResponsePayload(providerPayload, { nativeMobileSession: true });
+
+    assert.deepEqual(browserPayload.user.systemAuthorities, ["system_owner"]);
+    assert.deepEqual(nativePayload.user.systemAuthorities, ["system_owner"]);
+    assert.equal("systemAuthorities" in browserPayload, false);
+    assert.equal("systemAuthorities" in nativePayload, false);
   });
 });

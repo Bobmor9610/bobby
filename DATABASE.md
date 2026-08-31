@@ -29,6 +29,9 @@ The repository should remain linked to Staging during Staging work. Always verif
 ### Service-order operations
 
 - `service_orders`: primary operational aggregate.
+- `service_orders.closure_policy`: explicit server-owned policy constrained to `provider_otp` or
+  `internal_direct`. Legacy provider/ambiguous rows are conservatively backfilled to OTP; clear manual customer-service
+  rows use direct closure. Archives preserve the policy during restoration.
 - `service_orders.warehouse_received_at` and `warehouse_received_by_user_id`: optional manager-confirmed physical
   receipt state for an active ordinary service order. It is independent from order status and records the confirming
   application user; every change is also appended to the order and global audit trails.
@@ -36,6 +39,19 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
 - `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
+
+### Customer complaints
+
+- `complaint_cases`: independent complaint identity, customer snapshot, optional linked service order, operational
+  category/channel/urgency/follow-up fields, assignment pointers, strict status/stage pair, and optimistic `version`.
+- `complaint_events`: append-only complaint creation and workflow-transition history.
+
+Legacy `service_orders` whose source is `complaint` are copied without deletion and linked through
+`legacy_service_order_id`; new complaint intake never creates a service order. The active sequence is
+`open/customer_service -> assigned_to_manager/technician_manager`, followed by the existing field-handling sequence
+`assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed` as applicable.
+Manager assignment is not represented by a stage-only frontend update: it persists the exact top-level manager
+technician foreign key with optimistic concurrency and appends its event, audit row, and notification atomically.
 
 ### Project planning
 
@@ -93,6 +109,8 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 
 ## Database Functions
 
+`get_system_owner_order_date_health()` is a service-role-only aggregate used by the system-owner control page. It returns counts only, does not expose order rows, and is revoked from browser database roles.
+
 - `operations_summary()`: bounded dashboard summary read.
 - `apply_auto_assignment_batch(...)`: transactional assignment batch.
 - `list_assignment_candidate_orders(...)`: bounded effective-task-date read for unassigned, assigned, or all actionable orders; executable only by the backend role.
@@ -100,11 +118,20 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 - `apply_auto_unassignment_batch(...)`: guarded transactional removal of automatic assignments; it requires both the expected technician and exact latest automatic-assignment audit entry.
 - `restore_archived_service_order(...)`: locks one archive row and atomically restores its complete stored payload under the original order ID, clears terminal active-workflow timestamps, and deletes the archive only after insertion succeeds.
 - `replace_service_orders_for_date(...)`: service-role-only transactional cleanup for one operational date; it locks stale orders and removes dependent photos, notifications, and archive remnants with them.
+- `complete_internal_service_order(...)`: locks one active internal order, proves the exact active technician/user
+  assignment, completes it without a provider call, and writes order/global audit entries in the same transaction.
+- `create_complaint_case(...)`: creates one independent complaint, its initial event, and its global audit row in one
+  service-role-only transaction.
+- `transition_complaint_case(...)`: locks one complaint, checks the observed version and the exact next workflow
+  state, then updates it and appends the event and audit row atomically.
+- `assign_complaint_case_manager(...)`: locks one open complaint, checks the observed version, proves the target is
+  an active top-level regional technician manager, sets the manager-owned queue state, clears any stale field
+  technician pointer, and appends the event, global audit row, and manager notification in the same transaction.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
 - `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
 - `create_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` creation of the application user, workspace roles, and technician profile in one transaction.
-- `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally.
+- `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally. The Worker now rechecks `system_authority_grants` against the linked numeric application user before invoking this RPC or the paired Supabase Auth mutation from the technician update/delete routes, so the active owner technician cannot be changed or removed by a non-owner lifecycle caller.
 - `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
 - `save_project_configuration_catalog(...)`: admin-only full catalog upsert with a project-scoped optimistic version, stable ID allocation, no-delete completeness checks, bounded request-correlated auditing, and optional fingerprint-bound atomic idempotency replay. Default execution is revoked; only `service_role` may call it after Worker authorization.
 - `create_project_site_import_preview(jsonb, jsonb, jsonb)`: service-role-only, `SECURITY INVOKER` transaction that expires elapsed previews, verifies project/area ownership and hash uniqueness, persists the preview with immutable normalized rows/issues, derives authoritative classifications and area reconciliation from the complete project registry, and returns summary-only JSON.
@@ -116,6 +143,10 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   technician manager. It returns only that manager and directly linked active members with bounded ordinary-order,
   follow-up, and open project-school counts. `PUBLIC`, `anon`, and `authenticated` execution are revoked; only the
   Worker's backend `service_role` may execute it after route authorization.
+- `get_technician_workspace_summary(bigint, date)`: stable, `SECURITY INVOKER` aggregate for one technician user and
+  operational date. It derives self or top-level-manager/direct-team scope, includes the established imported-return
+  exception ownership rule, and returns exact task/device/receipt counters. `PUBLIC`, `anon`, and `authenticated`
+  execution are revoked; only the Worker backend role may execute it after route authorization.
 - `set_service_order_warehouse_receipt(bigint, bigint, boolean)`: service-role-only, `SECURITY INVOKER` atomic receipt update. It locks the order, proves that the actor is a top-level manager and that the current assignee is that manager or a direct active member, rejects terminal work, and appends the receipt event without a read-modify-write race.
 - `complete_user_password_change(bigint, uuid)` and `require_user_password_change(bigint, uuid)`: service-role-only, `SECURITY INVOKER` transitions for the persistent password-rotation state. Both bind the numeric application identity to the exact Supabase Auth UUID and increment `session_version`.
 - `execute_compat(text)`: temporary restricted bridge for the remaining SQL-shaped provider-integration and desktop-control paths. `ordersService` and the Excel import lifecycle are no longer consumers. The Worker creates its compatibility binding only when `SUPABASE_SQL_COMPAT_ENABLED=true`; remove the flag and function after the remaining callers are migrated.
@@ -125,15 +156,33 @@ Privileged functions must revoke default `PUBLIC` execution and grant only the i
 
 Archive rows include the provider identifiers and return-workflow fields present on active orders. Legacy references are backfilled from structured `SO ID`/`WO ID` note lines where available; bounded lookup and restore preserve the original operational identity.
 
+Order intake uses backend-owned reference catalogs: `operational_regions`, `operational_cities`, `order_sources`,
+`order_intake_channels`, and `order_import_methods`. `service_orders` stores the stable catalog codes separately as
+`city_code`, `order_source_code`, `intake_channel_code`, and `import_method_code`; the legacy `city`, `source`, and
+`import_source` fields remain temporarily for display and old-client compatibility. Catalog tables are RLS-enabled,
+backend-only, and changes are recorded in append-only `reference_catalog_audit_events`. Archive triggers preserve
+the four codes across archive and restore. Catalog rows are disabled instead of deleted once referenced.
+The manual-intake operations view uses partial `service_orders` indexes for each effective task-date branch
+(`scheduled_date`, then `preferred_date`, then `created_at`) where `import_method_code = 'manual'`. This keeps the
+dedicated customer-service queue bounded without adding a redundant order table or changing existing order identity.
+
 Managed account, technician, legacy identity-read, and Excel import lifecycle routes are not consumers of `execute_compat`. The `identity` adapter reads application users, workspace roles, and technician linkage for login/session/admin flows. Audit logging, audit-list reads, notification records, notification recipients, task summaries, push subscriptions, and service-order reads and mutations use explicit adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. This includes provider/mobile order matching, technician assignment, closure state, and order-photo metadata. The D1 SQL implementations remain behind the explicitly selected D1 provider.
 
 ## Access Model
 
 - Public-schema tables have RLS enabled.
+- `zamil_orders` is a legacy backend-only compatibility table. Its historical
+  anonymous read/write policies are removed and `PUBLIC`, `anon`, and
+  `authenticated` have no table privileges. Current Zamil ingestion is owned by
+  the Worker and writes operational records to `service_orders`; the backend
+  role retains only `SELECT`, `INSERT`, and `UPDATE` on the legacy table.
 - The four school-import tables have RLS enabled; `anon` and `authenticated` have no table privileges. After revoking inherited/default table access, the backend `service_role` receives `SELECT, INSERT, UPDATE` on `project_site_imports` and `project_site_equipment_targets`, but only `SELECT, INSERT` on immutable `project_site_import_rows` and `project_site_import_issues`. It receives sequence `USAGE` only for the two identity-backed tables. No school-import table grants `DELETE`; isolated Staging E2E cleanup uses an exact linked-database transaction after proving the live project prefix rather than broadening the Worker Data API role.
 - Both school-import RPCs revoke execution from `PUBLIC`, `anon`, and `authenticated` and grant it only to `service_role`.
 - The three planning tables have RLS enabled and no direct `anon` or `authenticated` privileges. Planning table access and both planning RPCs are backend-only; the Worker authorizes `admin` and `operations_manager` before using its Supabase secret role.
 - Direct browser table access is not part of the current application flow.
+- Complaint tables have RLS enabled with no `anon` or `authenticated` privileges. The Worker backend role has only
+  the table/sequence privileges needed for bounded reads and the three atomic RPCs; it receives no complaint delete
+  privilege, and all three RPCs revoke default `PUBLIC` execution.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
 - Storage buckets have their own policies and are separate from table RLS.
@@ -175,6 +224,11 @@ Staging has an isolated `rentit-files-staging` Supabase Storage bucket and an is
 
 Public object URLs are allowed only for content intentionally classified as public. Sensitive customer or technician evidence should use private objects and signed/proxied access.
 
+`service_order_photos.image_url` stores only an owned object-storage reference, never image bytes or a `data:` URL.
+The storage-reference check is initially `NOT VALID`: it blocks new inline rows while preserving legacy inline
+records for a separately approved, backup-backed object-storage backfill. Validate the constraint only after that
+backfill reports zero inline rows and every migrated object has passed a read-back check.
+
 ## Verification Commands
 
 Supabase CLI changes over time; confirm flags with `--help`. Typical Staging checks are:
@@ -188,3 +242,6 @@ npx supabase db advisors --linked --type performance --level warn
 ```
 
 The repository contains production database credentials in local ignored files. Never print these files. Rotate any credential that has appeared in logs or chat.
+## Central service-device catalog
+
+`service_device_types` is the shared source of truth for order-intake device choices. `service_device_catalog_state` supplies optimistic revision control, while changes are recorded in `reference_catalog_audit_events`. Browser roles have no direct table or function privileges; the Worker uses the backend service credential and the guarded `replace_service_device_catalog` RPC.

@@ -7,7 +7,7 @@ import {
   getOrderTaskDate,
   getOrderWoId,
 } from '../internalOrders';
-import { doesTechnicianCoverCity, getTechnicianCoverageOption, normalizeTechnicianCoverageKey } from '../technicianCoverage';
+import { doesTechnicianCoverCity, normalizeTechnicianCoverageKey } from '../technicianCoverage';
 
 export const technicianStatusOptions = [
   { value: 'available', ar: 'متاح', en: 'Available' },
@@ -180,23 +180,18 @@ export const suggestTechniciansForOrder = (order = {}, technicians = [], technic
 
 export const getOperationsOrderReference = (order) => getOrderWoId(order) || getOrderSoId(order) || '—';
 
-export const isRegionalLeadTechnician = (technician = {}, getCoverageOption) => {
-  const keys = Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone].filter(Boolean);
-  return keys.some((key) => getCoverageOption(key)?.type === 'region');
-};
+export const isOperationsAssignmentEligible = (technician = {}) => technician.assignmentEligible === true;
 
 export const buildAssignableTechniciansByCity = (orders = [], technicians = []) => {
   const result = new Map();
   orders.forEach((order) => {
     const cityKey = normalizeTechnicianCoverageKey(order.city) || String(order.city || '').trim();
     if (result.has(cityKey)) return;
-    const eligible = technicians.filter((technician) =>
-      doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city)
+    const eligibleRegionalManagers = technicians.filter((technician) =>
+      isOperationsAssignmentEligible(technician)
+      && doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city)
     );
-    const regionalLeads = eligible.filter((technician) =>
-      isRegionalLeadTechnician(technician, getTechnicianCoverageOption)
-    );
-    result.set(cityKey, regionalLeads.length ? regionalLeads : eligible);
+    result.set(cityKey, eligibleRegionalManagers);
   });
   return result;
 };
@@ -228,6 +223,17 @@ export const addDaysToDateString = (dateValue, days) => {
   if (Number.isNaN(baseDate.getTime())) return String(dateValue || '').slice(0, 10);
   baseDate.setDate(baseDate.getDate() + Number(days || 0));
   return baseDate.toISOString().slice(0, 10);
+};
+
+export const buildWorkspaceOrdersPageState = ({ pageSize, responsesByDate = {} } = {}) => {
+  const boundedPageSize = Math.min(100, Math.max(1, Number(pageSize) || 40));
+  const entries = Object.entries(responsesByDate || {});
+  return {
+    page: 1,
+    pageSize: boundedPageSize,
+    hasMore: entries.some(([, response]) => Boolean(response?.hasMore)),
+    nextCursorByDate: Object.fromEntries(entries.map(([date, response]) => [date, response?.nextCursor || null])),
+  };
 };
 
 export const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));

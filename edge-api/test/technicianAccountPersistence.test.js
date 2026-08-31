@@ -54,8 +54,33 @@ describe("technician account persistence contract", () => {
 
     assert.match(createSource, /managerTechnicianId: actingManager \? Number\(actingManager\.id\) : null/);
     assert.match(createSource, /teamRole: actingManager \? "member" : "manager"/);
+    assert.match(createSource, /targetType: "technician"/);
+    assert.match(createSource, /createdByRegionalManager: Boolean\(actingManager\)/);
     assert.match(updateSource, /Number\(existing\.manager_technician_id \|\| 0\) \|\| null/);
     assert.match(updateSource, /teamRole: existing\.team_role \|\| "manager"/);
     assert.match(updateSource, /You can only update technicians in your regional team/);
+  });
+
+  it("checks the linked numeric application user against system-owner authority before technician writes", async () => {
+    const source = await readFile(sourceUrl, "utf8");
+    const updateSource = functionSource(source, "updateTechnician", "deleteTechnician");
+    const deleteSource = functionSource(source, "deleteTechnician", "updateServiceOrder");
+
+    assert.match(updateSource, /managedTechnicianAuthorityGuard\.runUpdate\(/);
+    assert.match(deleteSource, /managedTechnicianAuthorityGuard\.runDelete\(/);
+    assert.match(updateSource, /existingAccount: existing/);
+    assert.match(deleteSource, /existingAccount: technician/);
+    assert.ok(
+      updateSource.indexOf("managedTechnicianAuthorityGuard.runUpdate(")
+        < updateSource.indexOf("identity.updateManagedTechnicianAccount"),
+    );
+    assert.ok(
+      deleteSource.indexOf("managedTechnicianAuthorityGuard.runDelete(")
+        < deleteSource.indexOf("identity.updateManagedProfile"),
+    );
+    assert.ok(
+      deleteSource.indexOf("managedTechnicianAuthorityGuard.runDelete(")
+        < deleteSource.indexOf("identity.deleteManagedUser"),
+    );
   });
 });

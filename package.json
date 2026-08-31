@@ -16,14 +16,20 @@
     "ops:staging-gate:remote": "npm --prefix edge-api run staging:gate:remote",
     "ops:staging-dry-run": "npm --prefix edge-api run staging:dry-run",
     "ops:assignment-gate": "node scripts/assignment-readiness-gate.mjs",
+    "test:assignment-contract": "npm run ops:assignment-gate",
+    "test:system-owner-authority": "node --test tests/system-owner-authority-script.test.js",
+    "ops:system-owner-authority": "node scripts/system-owner-authority.mjs",
+    "ops:performance:check": "node scripts/operations-performance-budget.mjs",
     "ops:preflight": "node scripts/production-preflight.mjs",
     "ops:smoke": "node scripts/production-smoke.mjs",
     "ops:backup": "node scripts/supabase-backup.mjs",
+    "ops:backfill-inline-photos": "node scripts/backfill-inline-order-photos.mjs",
     "seed:e2e:staging": "node scripts/seed-staging-e2e.mjs --confirm-staging",
     "seed:e2e:staging:dry-run": "node scripts/seed-staging-e2e.mjs --confirm-staging --dry-run",
     "staging:wait:enabled": "node scripts/wait-staging-state.mjs --state=enabled",
     "staging:wait:locked": "node scripts/wait-staging-state.mjs --state=disabled",
     "test:e2e": "playwright test --project=chromium",
+    "test:pdf-canvas": "node --test tests/pdfCanvasRegression.test.mjs",
     "test:e2e:seed": "node --test tests/seed-staging-e2e.test.js",
     "test:staging-state": "node --test tests/staging-state-gate.test.js",
     "test:staging-resources": "node --test tests/staging-cloudflare-readiness.test.js",
@@ -50,6 +56,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
-    "@types/node": "^26.1.2"
+    "@types/node": "^26.1.2",
+    "sharp": "^0.35.4"
   }
 }

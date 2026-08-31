@@ -12,15 +12,17 @@ const statusOptions = ['pending', 'scheduled', 'in_transit', 'completed', 'cance
 
 const readAreaValue = (area) => typeof area === 'string' ? area : area?.city || area?.name || area?.key || '';
 
-export const buildTaskCityOptions = (areas = [], lang = 'ar') => {
+export const buildTaskCityOptions = (areas = [], lang = 'ar', catalogCities = []) => {
   const byValue = new Map();
 
-  technicianCoverageOptions
+  const activeCatalogCities = Array.isArray(catalogCities) ? catalogCities : [];
+  (activeCatalogCities.length ? activeCatalogCities : technicianCoverageOptions
     .filter((option) => option.type === 'city')
-    .forEach((option) => {
-      byValue.set(option.key, {
-        value: option.key,
-        label: getTechnicianCoverageLabel(option.key, lang),
+  ).forEach((option) => {
+      const code = option.code || option.key;
+      byValue.set(code, {
+        value: code,
+        label: option.code ? (lang === 'ar' ? option.nameAr : option.nameEn) : getTechnicianCoverageLabel(code, lang),
       });
     });
 
@@ -42,14 +44,25 @@ export const buildTaskCityOptions = (areas = [], lang = 'ar') => {
   );
 };
 
-export default function OperationsTaskFilters({ areas = [], deferred = false, labels, lang = 'ar', onChange, onSubmit, technicians = [], value }) {
+export const buildTaskAcTypeOptions = (deviceTypes = [], lang = 'ar') => {
+  const catalogTypes = Array.from(new Set(
+    (Array.isArray(deviceTypes) ? deviceTypes : [])
+      .map((item) => String(item?.acType || '').trim().toLowerCase())
+      .filter(Boolean)
+  ));
+  const values = catalogTypes.length
+    ? catalogTypes
+    : ['split', 'window', 'duct', 'cassette', 'concealed', 'package', 'other'];
+  return values.map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
+};
+
+export default function OperationsTaskFilters({ areas = [], cities = [], deferred = false, deviceTypes = [], labels, lang = 'ar', onChange, onSubmit, orderSources = [], technicians = [], value }) {
   const externalSearch = value.search;
   const [searchDraft, setSearchDraft] = useState(externalSearch);
   const [filterDraft, setFilterDraft] = useState(value);
   const displayedValue = deferred ? filterDraft : value;
-  const cityOptions = buildTaskCityOptions(areas, lang);
-  const acTypeOptions = ['split', 'window', 'duct', 'cassette', 'concealed']
-    .map((value) => ({ value, label: getAcTypeLabel(value, lang) }));
+  const cityOptions = buildTaskCityOptions(areas, lang, cities);
+  const acTypeOptions = buildTaskAcTypeOptions(deviceTypes, lang);
   const technicianOptions = technicians.map((technician) => ({
     value: String(technician.id),
     label: technician.name || technician.email || technician.id,
@@ -124,6 +137,19 @@ export default function OperationsTaskFilters({ areas = [], deferred = false, la
           onChange={(next) => setField('cities', next)}
           options={cityOptions}
           value={displayedValue.cities}
+        />
+      </label>
+      <label>
+        <span>{labels.source}</span>
+        <MultiSelectFilter
+          allLabel={labels.allSources || labels.all}
+          label={labels.source}
+          onChange={(next) => setField('sources', next)}
+          options={(Array.isArray(orderSources) ? orderSources : []).map((source) => ({
+            value: source.code,
+            label: lang === 'ar' ? source.nameAr : source.nameEn,
+          }))}
+          value={displayedValue.sources || ''}
         />
       </label>
       <label>

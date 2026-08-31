@@ -76,6 +76,35 @@ begin
 
   if exists (
     select 1
+    from jsonb_array_elements(assignments_payload) assignment_item
+    where jsonb_typeof(assignment_item) <> 'object'
+       or nullif(btrim(assignment_item->>'orderId'), '') is null
+       or assignment_item->>'orderId' !~ '^[1-9][0-9]*$'
+       or nullif(btrim(assignment_item->>'technicianId'), '') is null
+       or assignment_item->>'technicianId' !~ '^[1-9][0-9]*$'
+       or jsonb_typeof(assignment_item->'auditEntry') is distinct from 'object'
+       or jsonb_typeof(assignment_item->'notification') is distinct from 'object'
+       or nullif(btrim(assignment_item#>>'{notification,userId}'), '') is null
+       or assignment_item#>>'{notification,userId}' !~ '^[1-9][0-9]*$'
+  ) then
+    raise exception 'assignment item requires orderId, technicianId, auditEntry, and notification.userId';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(reviews_payload) review_item
+    where jsonb_typeof(review_item) <> 'object'
+       or nullif(btrim(review_item->>'orderId'), '') is null
+       or review_item->>'orderId' !~ '^[1-9][0-9]*$'
+       or nullif(btrim(review_item->>'reviewFingerprint'), '') is null
+       or jsonb_typeof(review_item->'auditEntry') is distinct from 'object'
+       or review_item#>>'{auditEntry,type}' is distinct from 'assignment'
+  ) then
+    raise exception 'review item requires orderId, reviewFingerprint, and assignment auditEntry';
+  end if;
+
+  if exists (
+    select 1
     from (
       select (value->>'orderId')::bigint as candidate_order_id from jsonb_array_elements(assignments_payload)
       union all
@@ -161,6 +190,10 @@ begin
             'targetRole', coalesce(nullif(item#>>'{notification,targetRole}', ''), 'technician')
           )
         ) returning id into outbox_id;
+      end if;
+
+      if notification_id is null or outbox_id is null then
+        raise exception 'assignment notification and outbox are required';
       end if;
 
       assignments_result := assignments_result || jsonb_build_array(jsonb_build_object(
@@ -361,6 +394,10 @@ as $$
 declare claimed public.assignment_push_outbox%rowtype;
 declare current_row public.assignment_push_outbox%rowtype;
 begin
+  if p_lease_token is null then
+    raise exception 'assignment push lease token is required';
+  end if;
+
   update public.assignment_push_outbox
      set status = 'failed_permanent', lease_token = null, lease_expires_at = null,
          last_error = case when last_error = '' then 'attempt limit exhausted' else last_error end,
@@ -413,7 +450,10 @@ set search_path = ''
 as $$
 declare finished public.assignment_push_outbox%rowtype;
 begin
-  if p_outcome not in ('delivered', 'no_recipients', 'retry', 'permanent_failure') then
+  if p_lease_token is null then
+    raise exception 'assignment push lease token is required';
+  end if;
+  if p_outcome is null or p_outcome not in ('delivered', 'no_recipients', 'retry', 'permanent_failure') then
     raise exception 'invalid assignment push outcome';
   end if;
   if jsonb_typeof(coalesce(p_delivery_summary, '{}'::jsonb)) <> 'object' then

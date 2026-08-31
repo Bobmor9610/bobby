@@ -47,7 +47,7 @@ import {
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { createAsyncStateGuard } from '../utils/asyncStateGuard';
-import { buildDevicePayloadText, readStoredDeviceCatalog } from '../utils/deviceCatalog';
+import { buildDevicePayloadText } from '../utils/deviceCatalog';
 import { subscribeToOperationsUpdates } from '../utils/operations/events';
 import {
   buildCityInsights,
@@ -290,12 +290,12 @@ const copy = {
       deviceRules: 'Device rules', devicesFormat: 'Devices field format', oneDevicePerLine: 'Each line represents one device.',
       quantityRule: 'A line like 3 X Device Name counts as 3 devices.', cleanupRule: 'The parser strips leading * and trailing ( With Installation ) automatically.',
       statusChat: 'Status and Chat Log', sameImportRules: 'Same rules as the Excel import',
-      taskDateRule: 'The system uses Delivery date first as the task date. If Installation date exists, the request is classified as an installation task.',
+      taskDateRule: 'The system uses the Installation date first when available, then Delivery, Pickup, and finally the source creation date.',
       technicianRule: 'The last valid technician code found in Chat Log wins.',
       statusRule: 'Use statuses like Scheduled, Assigned, Shipped, Completed, Canceled, and the other Excel statuses as-is.',
       validRows: 'valid rows', issues: 'issues', duplicatesMerged: 'duplicates merged', completed: 'completed', lastSync: 'Last sync:',
       technicianExtraction: 'The technician code is extracted from Chat Log automatically, and the last valid code wins.',
-      effectiveTaskDate: 'The effective task date uses Delivery date first, while Installation date is used to classify the request as an installation when present.',
+      effectiveTaskDate: 'The effective task date uses Installation first, then Delivery, Pickup, and the source creation date. The stored basis explains which date was selected.',
     },
     successExcelUpload: (valid, invalid, deduplicated) =>
       `Excel file parsed successfully. ${valid} valid row${valid === 1 ? '' : 's'} ready${invalid ? `, ${invalid} row${invalid === 1 ? '' : 's'} need review` : ''}${deduplicated ? `, ${deduplicated} duplicate row${deduplicated === 1 ? '' : 's'} merged automatically` : ''}.`,
@@ -565,8 +565,16 @@ export default function Dashboard() {
   const [excelImportProgress, setExcelImportProgress] = useState(null);
   const [operationalDate, setOperationalDateState] = useState(() => getOperationalDate());
   const [form, setForm] = useState(() => createEmptyForm(getOperationalDate()));
-  const [deviceCatalog] = useState(() => readStoredDeviceCatalog());
+  const [deviceCatalog, setDeviceCatalog] = useState([]);
   const [deviceSelection, setDeviceSelection] = useState([{ id: 'device-0', name: '', quantity: 1 }]);
+  useEffect(() => {
+    let active = true;
+    coreRepository.orderIntake.getReferenceData().then((data) => {
+      if (!active) return;
+      setDeviceCatalog((data.deviceTypes || []).map((item) => ({ ...item, id: item.code, name: lang === 'ar' ? item.nameAr : item.nameEn })));
+    }).catch(() => { if (active) setDeviceCatalog([]); });
+    return () => { active = false; };
+  }, [lang]);
   const [complaintDraft, setComplaintDraft] = useState({
     phone: '',
     customerName: '',
@@ -811,6 +819,7 @@ export default function Dashboard() {
         ...form,
         sourceChannel: sourceValue,
         devices: buildDevicePayloadText(selectedDevices),
+        deviceItems: selectedDevices.map((item) => ({ code: item.deviceTypeCode, acType: item.acType, name: item.name, quantity: Number(item.quantity) || 1 })),
       };
       await coreRepository.orders.create(payload);
       setForm(createEmptyForm(operationalDate));
@@ -1758,16 +1767,17 @@ export default function Dashboard() {
                     <div>
                       <select
                         className="input"
-                        value={entry.name}
+                        value={entry.deviceTypeCode || ''}
                         onChange={(event) => {
                           const next = [...deviceSelection];
-                          next[index] = { ...entry, name: event.target.value, quantity: entry.quantity || 1 };
+                          const selected = deviceCatalog.find((item) => item.code === event.target.value);
+                          next[index] = { ...entry, deviceTypeCode: selected?.code || '', acType: selected?.acType || 'other', name: selected?.name || '', quantity: entry.quantity || 1 };
                           setDeviceSelection(next);
                         }}
                       >
                         <option value="">{lang === 'ar' ? 'اختر الجهاز' : 'Select device'}</option>
                         {deviceCatalog.map((item) => (
-                          <option key={item.id} value={item.name}>
+                          <option key={item.id} value={item.code}>
                             {item.name}
                           </option>
                         ))}

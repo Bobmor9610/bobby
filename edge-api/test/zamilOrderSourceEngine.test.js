@@ -10,6 +10,42 @@ import {
 } from "../src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
 describe("zamil order source engine", () => {
+  it("fetches and maps one work order for bounded reconciliation", async () => {
+    const paths = [];
+    const engine = createZamilOrderSourceEngine({
+      requestZamil: async (_env, path) => {
+        paths.push(path);
+        return {
+          body: {
+            workOrder: {
+              id: "52216241355",
+              salesOrder: { id: "12345" },
+              selectedInstallationDate: "2026-08-30",
+              createdAt: { format: "29-08-2026 09:00" },
+              statusText: "Completed",
+              customer: { name: "Customer", phoneNumber: "0500000000" },
+              shippingAddress: {
+                phoneNumber: "0500000000",
+                city: { name: "Riyadh" },
+                address: "District, Riyadh",
+              },
+              items: [{ quantity: 1, product: { name: "Split AC", category: { name: "split" } } }],
+            },
+          },
+        };
+      },
+    });
+
+    const order = await engine.fetchOrderById({}, "52216241355", {
+      scope: "task_reconciliation",
+    });
+
+    assert.deepEqual(paths, ["installation-teams/work-orders/52216241355"]);
+    assert.equal(order.woId, "52216241355");
+    assert.equal(order.externalStatus, "Completed");
+    assert.equal(order.importMeta.syncScope, "task_reconciliation");
+  });
+
   it("normalizes day-first, year-first, and object date values", () => {
     assert.equal(formatZamilSourceDate("15-07-2026 09:00"), "2026-07-15");
     assert.equal(formatZamilSourceDate("2026-07-15T08:00:00Z"), "2026-07-15");

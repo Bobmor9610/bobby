@@ -6,7 +6,6 @@ import apiClient, { footerService, homeService, notificationsService, orderSourc
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { assignmentDecisionOptionKeys, defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils/assignmentSettings';
-import { parseDeviceCatalogText, readStoredDeviceCatalog, writeStoredDeviceCatalog } from '../utils/deviceCatalog';
 
 const linesToLinks = (value, keyName = 'label') =>
   String(value || '')
@@ -34,6 +33,7 @@ const settingsSectionByHash = {
   '#admin-settings-connections': 'connections',
   '#admin-settings-system': 'system',
   '#admin-settings-content': 'content',
+  '#admin-settings-catalog': 'catalog',
   '#admin-settings-tools': 'tools',
   '#admin-settings-infra': 'infra',
 };
@@ -73,12 +73,14 @@ const copyMap = {
     manageRoleAccounts: 'إدارة الحسابات والربط',
     systemSection: 'صحة النظام',
     contentSection: 'محتوى الموقع',
+    catalogSection: 'كتالوج المكيفات',
     toolsSection: 'أدوات الإدارة',
     connectionsSection: 'الاتصالات',
     assignmentSection: 'التعيين الذكي',
     infraSection: 'البنية الحالية',
     systemHint: 'قراءة سريعة لأهم الخدمات قبل تعديل الإعدادات.',
     contentHint: 'الإعدادات العامة التي تظهر للزوار في الموقع.',
+    catalogHint: 'إدارة أنواع المكيفات المركزية المستخدمة في الطلبات والفلاتر.',
     toolsHint: 'اختصارات لأكثر مسارات الإدارة استخدامًا.',
     connectionsHint: 'مصادر الطلبات الخارجية التي تغذي لوحة العمليات وتطبيق الفنيين.',
     assignmentHint: 'تحكم مركزي في قرار التعيين التلقائي قبل تشغيل زر التعيين الذكي.',
@@ -175,7 +177,10 @@ const copyMap = {
     queueLastUpdated: 'آخر تحديث للطابور',
     queueProcessed: 'تمت معالجة الطابور.',
     queueProcessError: 'تعذرت معالجة الطابور.',
-    manualSync: 'مزامنة طلبات زامل الآن',
+    manualSync: 'تحديث ذكي الآن',
+    fullSync: 'مزامنة كاملة',
+    fullSyncConfirm: 'المزامنة الكاملة تفحص جميع طلبات زامل وقد تستغرق عدة دقائق. هل تريد المتابعة؟',
+    smartSyncHint: 'التحديث الذكي يجلب الجديد والحالات النشطة ويصالح طلبات اليوم والقريبة دون إعادة معالجة كامل السجل.',
     syncing: 'جارٍ المزامنة...',
     autoSync: 'المزامنة التلقائية كل 30 دقيقة',
     autoSyncOn: 'مفعلة',
@@ -266,12 +271,14 @@ const copyMap = {
     manageRoleAccounts: 'Manage accounts and links',
     systemSection: 'System health',
     contentSection: 'Site content',
+    catalogSection: 'AC catalog',
     toolsSection: 'Admin tools',
     connectionsSection: 'Connections',
     assignmentSection: 'Smart assignment',
     infraSection: 'Current infrastructure',
     systemHint: 'Quick service checks before changing settings.',
     contentHint: 'Public settings shown to visitors across the site.',
+    catalogHint: 'Manage the centralized AC types used by order forms and filters.',
     toolsHint: 'Shortcuts to the most used admin workflows.',
     connectionsHint: 'External order sources feeding operations and the technician app.',
     assignmentHint: 'Central control for automatic assignment before running smart assignment.',
@@ -368,7 +375,10 @@ const copyMap = {
     queueLastUpdated: 'Queue last updated',
     queueProcessed: 'Queue processed.',
     queueProcessError: 'Unable to process queue.',
-    manualSync: 'Sync Zamil orders now',
+    manualSync: 'Smart refresh now',
+    fullSync: 'Full sync',
+    fullSyncConfirm: 'A full sync scans every Zamil order and may take several minutes. Continue?',
+    smartSyncHint: 'Smart refresh fetches recent and active orders, then reconciles today and nearby tasks without reprocessing the full history.',
     syncing: 'Syncing...',
     autoSync: 'Auto sync every 30 minutes',
     autoSyncOn: 'Enabled',
@@ -451,7 +461,7 @@ export default function AdminSettings() {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [deviceCatalogText, setDeviceCatalogText] = useState('');
+  const [deviceCatalog, setDeviceCatalog] = useState({ revision: 1, deviceTypes: [], auditEvents: [] });
   const [savingDeviceCatalog, setSavingDeviceCatalog] = useState(false);
   const [syncingSourceId, setSyncingSourceId] = useState('');
   const [processingQueueSourceId, setProcessingQueueSourceId] = useState('');
@@ -464,7 +474,7 @@ export default function AdminSettings() {
       setLoading(true);
     }
     try {
-      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, assignmentSettingsResult] = await Promise.allSettled([
+      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, assignmentSettingsResult, deviceCatalogResult] = await Promise.allSettled([
         apiClient.get('/health'),
         notificationsService.getConfig(),
         coreRepository.operations.getSummary(),
@@ -472,6 +482,7 @@ export default function AdminSettings() {
         footerService.adminGet(),
         orderSourceService.list(),
         coreRepository.operations.getAssignmentSettings(),
+        coreRepository.orderIntake?.getAdminDeviceCatalog?.() || Promise.resolve(null),
       ]);
 
       const footer = footerResult.status === 'fulfilled' ? footerResult.value.data?.footer || {} : {};
@@ -479,6 +490,9 @@ export default function AdminSettings() {
         ? assignmentSettingsResult.value?.assignmentSettings || defaultAssignmentSettings
         : defaultAssignmentSettings;
       setAssignmentSettings(normalizeAssignmentSettings(nextAssignmentSettings));
+      if (deviceCatalogResult.status === 'fulfilled') {
+        setDeviceCatalog(deviceCatalogResult.value);
+      }
       setFooterForm({
         aboutText: footer.aboutText || '',
         copyrightText: footer.copyrightText || '',
@@ -504,7 +518,6 @@ export default function AdminSettings() {
 
   useEffect(() => {
     loadSettings();
-    setDeviceCatalogText(readStoredDeviceCatalog().map((item) => item.name).join('\n'));
   }, [loadSettings]);
 
   useEffect(() => {
@@ -654,6 +667,7 @@ export default function AdminSettings() {
     { key: 'connections', label: ui.connectionsSection, hint: ui.connectionsHint },
     { key: 'system', label: ui.systemSection, hint: ui.systemHint },
     { key: 'content', label: ui.contentSection, hint: ui.contentHint },
+    { key: 'catalog', label: ui.catalogSection, hint: ui.catalogHint },
     { key: 'tools', label: ui.toolsSection, hint: ui.toolsHint },
     { key: 'infra', label: ui.infraSection, hint: ui.infraHint },
   ];
@@ -769,10 +783,13 @@ export default function AdminSettings() {
     }
   };
 
-  const syncZamilSource = async () => {
+  const syncZamilSource = async (mode = 'smart') => {
+    if (mode === 'full' && !window.confirm(ui.fullSyncConfirm)) {
+      return;
+    }
     setSyncingSourceId('zamil');
     try {
-      const response = await orderSourceService.sync('zamil');
+      const response = await orderSourceService.sync('zamil', { mode });
       if (response.data?.source) {
         updateOrderSourceState(response.data.source);
       }
@@ -829,7 +846,11 @@ export default function AdminSettings() {
     event.preventDefault();
     setSavingDeviceCatalog(true);
     try {
-      writeStoredDeviceCatalog(parseDeviceCatalogText(deviceCatalogText));
+      const result = await coreRepository.orderIntake.updateAdminDeviceCatalog({
+        expectedRevision: deviceCatalog.revision,
+        items: deviceCatalog.deviceTypes,
+      });
+      setDeviceCatalog(result);
       toast.success(ui.deviceCatalogSaved);
     } catch (error) {
       toast.error(error?.message || ui.deviceCatalogError);
@@ -837,6 +858,16 @@ export default function AdminSettings() {
       setSavingDeviceCatalog(false);
     }
   };
+
+  const updateDeviceType = (index, patch) => setDeviceCatalog((current) => ({
+    ...current,
+    deviceTypes: current.deviceTypes.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item),
+  }));
+
+  const addDeviceType = () => setDeviceCatalog((current) => ({
+    ...current,
+    deviceTypes: [...current.deviceTypes, { code: `device_${current.deviceTypes.length + 1}`, nameAr: '', nameEn: '', acType: 'other', isActive: true, sortOrder: (current.deviceTypes.length + 1) * 10 }],
+  }));
 
   const saveFooter = async (event) => {
     event.preventDefault();
@@ -1181,19 +1212,23 @@ export default function AdminSettings() {
               >
                 {updatingSourceId === 'zamil' && zamilSource.autoSyncEnabled ? ui.saving : ui.disableAutoSync}
               </button>
-              <button className="btn-primary" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={syncZamilSource} type="button">
+              <button className="btn-primary" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={() => syncZamilSource('smart')} type="button">
                 <FiRefreshCw aria-hidden="true" />
                 {syncingSourceId === 'zamil' ? ui.syncing : (['failed', 'stale'].includes(zamilSyncHealthStatus) ? ui.retrySync : ui.manualSync)}
               </button>
+              <button className="btn-danger" disabled={Boolean(syncingSourceId || updatingSourceId)} onClick={() => syncZamilSource('full')} type="button">
+                {ui.fullSync}
+              </button>
             </div>
             <small className="muted">{ui.autoSync}: {zamilSource.syncIntervalMinutes || 30} min</small>
+            <small className="muted">{ui.smartSyncHint}</small>
           </article>
         </div>
       </section>
       ) : null}
 
       {activeSettingsSection === 'content' ? (
-      <div className="admin-settings-layout">
+      <div>
         <form className="panel form-panel admin-settings-footer-form" id="admin-settings-content" onSubmit={saveFooter}>
           <div className="panel-header">
             <div>
@@ -1233,33 +1268,41 @@ export default function AdminSettings() {
           </button>
         </form>
 
-        <aside className="admin-settings-side-stack">
-          <form className="panel form-panel" onSubmit={saveDeviceCatalog}>
-            <div className="panel-header">
-              <div>
-                <p className="eyebrow">{ui.operations}</p>
-                <h2>{ui.deviceCatalogTitle}</h2>
-                <p>{ui.deviceCatalogHint}</p>
-              </div>
-            </div>
-            <label className="admin-settings-field wide" htmlFor="settings-device-catalog">
-              <span>{ui.deviceCatalogTitle}</span>
-              <textarea
-                id="settings-device-catalog"
-                className="input textarea"
-                rows={8}
-                onChange={(event) => setDeviceCatalogText(event.target.value)}
-                placeholder={ui.deviceCatalogPlaceholder}
-                value={deviceCatalogText}
-              />
-            </label>
-            <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
-              <FiSave aria-hidden="true" />
-              {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
-            </button>
-          </form>
-        </aside>
       </div>
+      ) : null}
+
+      {activeSettingsSection === 'catalog' ? (
+      <form className="panel form-panel admin-settings-section" id="admin-settings-catalog" onSubmit={saveDeviceCatalog}>
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">{ui.catalogSection}</p>
+            <h2>{ui.deviceCatalogTitle}</h2>
+            <p>{ui.deviceCatalogHint}</p>
+          </div>
+        </div>
+        <div className="admin-device-catalog" id="settings-device-catalog">
+          <div className="admin-device-catalog-meta">
+            <strong>{lang === 'ar' ? `الإصدار ${deviceCatalog.revision}` : `Revision ${deviceCatalog.revision}`}</strong>
+            <button className="btn-light" type="button" onClick={addDeviceType}>{lang === 'ar' ? 'إضافة نوع' : 'Add type'}</button>
+          </div>
+          {deviceCatalog.deviceTypes.map((item, index) => (
+            <div className="admin-device-catalog-row" key={`${item.code}-${index}`}>
+              <input className="input" aria-label="Device code" value={item.code} disabled={Boolean(item.version)} onChange={(event) => updateDeviceType(index, { code: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} />
+              <input className="input" aria-label="Arabic device name" placeholder="الاسم العربي" value={item.nameAr} onChange={(event) => updateDeviceType(index, { nameAr: event.target.value })} />
+              <input className="input" aria-label="English device name" placeholder="English name" value={item.nameEn} onChange={(event) => updateDeviceType(index, { nameEn: event.target.value })} />
+              <select className="input" aria-label="AC type" value={item.acType} onChange={(event) => updateDeviceType(index, { acType: event.target.value })}>
+                {['split','window','concealed','package','duct','cassette','other'].map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+              <label className="admin-device-active"><input type="checkbox" checked={item.isActive !== false} onChange={(event) => updateDeviceType(index, { isActive: event.target.checked })} />{lang === 'ar' ? 'نشط' : 'Active'}</label>
+            </div>
+          ))}
+          {deviceCatalog.auditEvents?.length ? <small className="muted">{lang === 'ar' ? `آخر تعديل: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('ar-SA')}` : `Last change: ${new Date(deviceCatalog.auditEvents[0].occurredAt).toLocaleString('en')}`}</small> : null}
+        </div>
+        <button className="btn-primary" disabled={savingDeviceCatalog} type="submit">
+          <FiSave aria-hidden="true" />
+          {savingDeviceCatalog ? ui.saving : ui.deviceCatalogSave}
+        </button>
+      </form>
       ) : null}
 
       {activeSettingsSection === 'tools' ? (

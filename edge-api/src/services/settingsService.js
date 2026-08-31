@@ -29,12 +29,7 @@ export async function readHomeSettings(env, database = getDatabase(env)) {
 
   const defaults = getDefaultHomeSettings();
   const payload = parseHomeSettingsPayload(row.stats_json);
-  const isModern =
-    Number(payload.contentVersion || 0) >= 2 ||
-    payload.aboutTitle ||
-    payload.aboutText ||
-    Array.isArray(payload.services) ||
-    Array.isArray(payload.heroHighlights);
+  const isModern = Number(payload.contentVersion || 0) >= 4;
 
   if (!isModern) {
     return defaults;
@@ -67,7 +62,7 @@ export async function readHomeSettings(env, database = getDatabase(env)) {
     whatsappNumber: String(payload.whatsappNumber || payload.phone || defaults.whatsappNumber),
     coverageText: String(payload.coverageText || defaults.coverageText),
     hoursText: String(payload.hoursText || defaults.hoursText),
-    contentVersion: 3,
+    contentVersion: 4,
   };
 }
 
@@ -169,6 +164,69 @@ export function getVpsAutomaticAssignmentDueState(settings = {}, now = new Date(
   };
 }
 
+export function buildVpsAutomaticAssignmentPageRequest(settings = {}) {
+  const normalized = normalizeAssignmentSettings(settings);
+  const summary = normalized.lastAutomaticRunSummary;
+  const retryingFailedPage = normalized.lastAutomaticRunStatus === "failed" && summary?.retryPending === true;
+  const continuingPartialPage = normalized.lastAutomaticRunStatus === "partial"
+    && (summary?.hasMoreCandidates === true || summary?.failedCount > 0);
+  if (!summary || (!retryingFailedPage && !continuingPartialPage)) {
+    return {};
+  }
+  const afterOrderId = continuingPartialPage && summary.hasMoreCandidates === true
+    ? summary.nextAfterOrderId
+    : summary.afterOrderId;
+  if (!Number.isSafeInteger(afterOrderId) || afterOrderId < 0) {
+    return {};
+  }
+  return {
+    afterOrderId,
+    dateFrom: summary.dateFrom,
+    dateTo: summary.dateTo,
+    mode: summary.mode,
+  };
+}
+
+export function buildVpsAutomaticAssignmentRunSummary(succeeded, result = {}, previousSummary = null) {
+  if (succeeded) {
+    return { ...result, retryPending: false };
+  }
+  const afterOrderId = Number(result?.afterOrderId);
+  const dateFrom = String(result?.dateFrom || "").slice(0, 10);
+  const dateTo = String(result?.dateTo || "").slice(0, 10);
+  const mode = String(result?.mode || "").trim();
+  if (
+    !Number.isSafeInteger(afterOrderId)
+    || afterOrderId < 0
+    || !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(dateTo)
+    || !["excel_code", "excel_then_coverage", "coverage_only"].includes(mode)
+  ) {
+    return previousSummary;
+  }
+  return {
+    ...result,
+    afterOrderId,
+    dateFrom,
+    dateTo,
+    mode,
+    retryPending: true,
+  };
+}
+
+export function getVpsAutomaticAssignmentRunOutcome(succeeded, result = {}) {
+  if (!succeeded) {
+    return { status: "failed", error: String(result?.message || "Automatic assignment failed") };
+  }
+  if (result?.hasMoreCandidates === true || Number(result?.failedCount || 0) > 0) {
+    return {
+      status: "partial",
+      error: String(result?.errors?.[0]?.message || "More assignment candidates remain"),
+    };
+  }
+  return { status: "success", error: "" };
+}
+
 export async function readAssignmentSettings(env, database = getDatabase(env)) {
   try {
     const row = await database.settings.getAssignmentSettingsRow();
@@ -215,6 +273,17 @@ function normalizeAutomaticRunSummary(value) {
     failedCount: Math.max(0, Number(value.failedCount || 0)),
     dateFrom: String(value.dateFrom || "").slice(0, 10),
     dateTo: String(value.dateTo || "").slice(0, 10),
+    mode: ["excel_code", "excel_then_coverage", "coverage_only"].includes(String(value.mode || "").trim())
+      ? String(value.mode).trim()
+      : "excel_code",
+    afterOrderId: Number.isSafeInteger(Number(value.afterOrderId)) && Number(value.afterOrderId) >= 0
+      ? Number(value.afterOrderId)
+      : 0,
+    nextAfterOrderId: Number.isSafeInteger(Number(value.nextAfterOrderId)) && Number(value.nextAfterOrderId) > 0
+      ? Number(value.nextAfterOrderId)
+      : null,
+    hasMoreCandidates: value.hasMoreCandidates === true,
+    retryPending: value.retryPending === true,
   };
 }
 
@@ -252,41 +321,41 @@ function isLegacyFooterSettings(settings) {
 
 export function getDefaultHomeSettings() {
   return {
-    contentVersion: 2,
-    heroKicker: "خدمة عملاء احترافية",
-    heroTitle: "خدمة عملاء احترافية تنمو مع كل تجربة",
-    heroSubtitle: "Live Learn Grow | Dream Plan Do | Progress over perfection",
+    contentVersion: 4,
+    heroKicker: "نظام إدارة العمليات والطلبات",
+    heroTitle: "الوضوح لا يبطئ العمل. بل يمنحه اتجاهًا.",
+    heroSubtitle: "نظام داخلي يحوّل كل طلب إلى خطوة مفهومة، ومسؤولية معروفة، وأثر يمكن الرجوع إليه.",
     heroNote:
-      "نحوّل المتابعة اليومية إلى تجربة هادئة وواضحة: نفهم احتياج العميل، نرتب الأولويات، وننفذ الخطوة التالية بثقة.",
-    primaryButtonText: "ابدأ التواصل",
-    primaryButtonUrl: "#contact",
-    secondaryButtonText: "تواصل عبر واتساب",
-    secondaryButtonUrl: "https://wa.me/966558232644",
-    heroHighlights: ["Live Learn Grow", "Dream Plan Do", "Progress over perfection"],
+      "نبني التقدم كأثرٍ متصل، لا كمهام متفرقة: نفهم، نقرر، ننفذ، ثم نتعلم.",
+    primaryButtonText: "دخول النظام",
+    primaryButtonUrl: "/signin",
+    secondaryButtonText: "اكتشف المنهج",
+    secondaryButtonUrl: "#method",
+    heroHighlights: ["الوضوح قبل السرعة", "المسؤولية قبل الادعاء", "الأثر قبل الظهور"],
     stats: [
-      { value: "Live", label: "حضور يومي قريب من العميل" },
-      { value: "Learn", label: "تعلم مستمر من كل محادثة" },
-      { value: "Grow", label: "تحسين واضح في التجربة" },
+      { value: "وضوح", label: "نرى الواقع كما هو قبل اتخاذ القرار" },
+      { value: "مسؤولية", label: "لكل خطوة صاحب ووقت ونتيجة" },
+      { value: "أثر", label: "ما نتعلمه اليوم يحسّن عمل الغد" },
     ],
-    aboutTitle: "من نحن",
+    aboutTitle: "فلسفة النظام",
     aboutText:
-      "نحن مساحة خدمة عملاء احترافية تجمع الهدوء، التنظيم، والمتابعة الدقيقة. هدفنا أن يشعر العميل أن طلبه مفهوم، وأن الفريق يعرف الخطوة التالية دون ارتباك.",
-    servicesTitle: "ما نقدمه",
+      "العمل الجيد لا يحتاج إلى ضجيج. يحتاج إلى حقيقة واضحة، وشخص يتحمل الخطوة التالية، وسجل يحفظ ما حدث دون مبالغة أو نسيان.",
+    servicesTitle: "ما يحفظه النظام",
     services: [
-      "استقبال وتنظيم طلبات العملاء",
-      "متابعة الحالات من البداية إلى الإغلاق",
-      "توحيد التواصل بين الإدارة ومدير العمليات",
-      "إدارة البرامج والأجهزة المربوطة",
-      "تقارير واضحة للتقدم اليومي",
-      "تحسين مستمر للتجربة",
+      "سياق الطلب منذ لحظة وصوله",
+      "المسؤول عن الخطوة التالية",
+      "موعد التنفيذ ونوع المهمة الحقيقي",
+      "التواصل بين الإدارة والفريق الميداني",
+      "نتيجة التنفيذ وما يثبتها",
+      "الدروس التي تجعل العملية القادمة أوضح",
     ],
-    featuresTitle: "منهجيتنا",
-    features: ["Live • Learn • Grow", "Dream • Plan • Do", "Progress over perfection", "وضوح في المتابعة", "تحكم موحد"],
-    galleryTitle: "هوية ملهمة للعمل الهادئ",
+    featuresTitle: "مبادئ لا شعارات",
+    features: ["نفهم قبل أن نتحرك", "نسمّي المسؤولية بوضوح", "لا نخلط السرعة بالعجلة", "نوثّق كي نتعلم لا كي نراقب", "نتقدم باستمرار دون ادعاء الكمال"],
+    galleryTitle: "تفاصيل من رحلة العمل",
     galleryImages: [],
-    testimonialsTitle: "رسائلنا",
-    testimonials: ["كل محادثة فرصة للتعلم والنمو.", "التقدم المستمر أهم من انتظار الكمال."],
-    contactTitle: "تواصل معنا",
+    testimonialsTitle: "ما يبقى بعد كل مهمة",
+    testimonials: ["القيمة ليست في كثرة ما ننجزه، بل في وضوح ما تغيّر بعد الإنجاز.", "النظام الجيد لا يستبدل الإنسان؛ يمنحه مساحة أهدأ لاتخاذ القرار."],
+    contactTitle: "لسنا نبحث عن المزيد من العمل",
     phone: "0558232644",
     whatsappNumber: "0558232644",
     coverageText: "خدمة رقمية وتنظيم تشغيلي",

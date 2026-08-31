@@ -487,7 +487,7 @@ export const KNOWN_TECH_AREA_CODES = new Set([
 ]);
 export const KNOWN_TECH_SHORT_CODES = new Set(["A", "D", "E", "G", "H", "J", "M", "MUB", "Q", "R", "S", "W", "Y"]);
 const AREA_NAME_BY_CODE = new Map([
-  ["BUR", "Buraidah"],
+  ["BUR", "Buraydah"],
   ["D", "Dammam"],
   ["DH", "Dhahran"],
   ["H", "Al Ahsa"],

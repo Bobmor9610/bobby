@@ -25,7 +25,15 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import {
+  buildDailyOperationsReport,
+  createDailyOperationsReportEndpointService,
+  dailyReportToSnapshotStorage,
+} from "./dailyOperationsReportService.js";
+import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
+import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
+import { createComplaintsService } from "./complaintsService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
@@ -87,6 +95,10 @@ import {
 } from "./authService.js";
 import { createAuthRequestHelpers } from "../middleware/authRequest.js";
 import { createAuthSessionService } from "./authSessionService.js";
+import { createSystemAuthorityService } from "./systemAuthorityService.js";
+import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
+import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
+import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -143,12 +155,6 @@ import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
 const MAX_SUPABASE_IMPORT_STEP_ROW_LIMIT = 50;
-const PRIVILEGED_INTERNAL_EMAILS = new Map([
-  ["komeil9610@gmail.com", ["admin"]],
-  ["hashim@trkeebpro.com", ["operations_manager"]],
-  ["requests@trkeebpro.com", ["operations_manager"]],
-  ["kumeelalnahab@gmail.com", ["operations_manager"]],
-]);
 
 function resolveSupabaseImportStepRowLimit(env = {}) {
   const parsed = Number(env.SUPABASE_IMPORT_STEP_ROW_LIMIT);
@@ -252,7 +258,8 @@ export default {
             createRuntimeDatabaseEnv(env),
             null,
             message.body?.actor || { name: "System Queue", role: "system" },
-            message.body?.trigger || "automatic"
+            message.body?.trigger || "automatic",
+            message.body?.requestedMode || "",
           );
           message.ack();
         } catch (error) {
@@ -369,11 +376,15 @@ function createRouteHandlerDependencies() {
     getCustomerProject,
     getCustomerProjectEvidence,
     getOperationsDashboard,
+    getDailyOperationsReport,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     listServiceOrders,
     getOperationsAnalytics,
     getOperationsReferenceData,
+    getOrderIntakeReferenceData,
+    getAdminDeviceCatalog,
+    updateAdminDeviceCatalog,
     getOperationsOrderById,
     getOperationsSummary,
     getServiceTimeStandards,
@@ -393,6 +404,9 @@ function createRouteHandlerDependencies() {
     getCustomerServiceCustomerFile,
     getCustomerServiceComplaints,
     createCustomerServiceComplaint,
+    updateCustomerServiceComplaint,
+    assignComplaintManager,
+    getTechnicianComplaints,
     getOrderMessages,
     sendOrderMessage,
     getTechnicianZamilWorkOrder,
@@ -417,6 +431,7 @@ function createRouteHandlerDependencies() {
     getTechnicianOrderById,
     updateTechnicianWarehouseReceipt,
     getTechnicianTeamSummary,
+    getTechnicianWorkspaceSummary,
     listNotifications,
     registerFcmDeviceToken,
     getPushNotificationConfig,
@@ -428,6 +443,7 @@ function createRouteHandlerDependencies() {
     providerSyncOrders,
     requestServiceOrderClosure,
     submitServiceOrderClosureOtp,
+    completeInternalServiceOrder,
     approveServiceOrderClosure,
     cancelServiceOrder,
     updateTechnicianAvailability,
@@ -458,6 +474,7 @@ function createRouteHandlerDependencies() {
     getAdminAuditSummary,
     listAdminAuditLogs,
     getAdminMonitoringSummary,
+    getAdminSystemControlOverview,
     getKumeeltechAppStatus,
     getAdminKumeeltechAppControl,
     updateAdminKumeeltechAppControl,
@@ -487,7 +504,6 @@ function createRouteHandlerDependencies() {
 }
 
 const DEFAULT_EMAIL_ALERT_SUBJECT_PREFIX = "[Kumeel Al Nahab]";
-const KUMEELTECH_APP_OWNER_EMAIL = "komeil9610@gmail.com";
 const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤقتاً من الإدارة.";
 const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
 const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
@@ -606,7 +622,6 @@ const {
   requireAdmin,
   requireRoles,
 } = createAuthRequestHelpers({
-  getPrivilegedWorkspaceRolesForEmail,
   normalizeRoleList,
   normalizeServerRole,
   resolveRequestedWorkspaceRole,
@@ -703,9 +718,21 @@ const {
   requireRoles,
 });
 
+const systemAuthority = createSystemAuthorityService({ getDatabase });
+const managedAccountAuthority = createManagedAccountAuthorityService({ systemAuthority });
+const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
+  managedAccountAuthority,
+  json,
+});
+const managedTechnicianAuthorityGuard = createManagedTechnicianAuthorityGuard({
+  managedAccountAuthorityHandler,
+  readCurrentRoles: readAdminUserWorkspaceRoles,
+});
+
 const { getAuthSession } = createAuthSessionService({
   readActiveUser,
   readTechnicianForUser: readLegacyLoginTechnician,
+  readSystemAuthoritiesForUser: systemAuthority.listForUser,
   mapTechnician,
 });
 
@@ -1011,6 +1038,7 @@ async function loginWithLegacyAuth(
 
   const workspaceRoles = await readLegacyLoginWorkspaceRoles(env, user.id, user.role);
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const systemAuthorities = await systemAuthority.listForUser(env, user.id);
 
   const technician = await readMappedTechnicianAuthProfile({
     env,
@@ -1054,6 +1082,7 @@ async function loginWithLegacyAuth(
         email: user.email,
         role: activeRole,
         workspaceRoles,
+        systemAuthorities,
         status: user.status || "active",
         sessionVersion: Number(user.session_version || 1) || 1,
         mustChangePassword: Boolean(user.must_change_password),
@@ -1173,14 +1202,13 @@ async function loginWithSupabaseAuth(
     select: "role",
     user_id: `eq.${String(profile.id)}`,
   });
-  const privilegedRoles = getPrivilegedWorkspaceRolesForEmail(profile.email || email);
   const rawRoles = normalizeRoleList([
     profile.role,
     ...assignedRoles.map((item) => item.role),
-    ...privilegedRoles,
   ]);
   const workspaceRoles = normalizeRoleList(rawRoles.map((role) => role === "team_manager" ? "operations_manager" : role));
   const activeRole = resolveRequestedWorkspaceRole(requestedWorkspaceRole, workspaceRoles);
+  const systemAuthorities = await systemAuthority.listForUser(env, profile.id);
   const technician = await readMappedTechnicianAuthProfile({
     env,
     userId: profile.id,
@@ -1201,6 +1229,7 @@ async function loginWithSupabaseAuth(
         email: profile.email || email,
         role: activeRole,
         workspaceRoles,
+        systemAuthorities,
         status: "active",
         mustChangePassword: Boolean(profile.must_change_password),
         ...buildTechnicianAuthFields(technician),
@@ -1248,11 +1277,6 @@ function authJson(
 function normalizeLoginEmail(value) {
   const normalized = String(value || "").toLowerCase().trim();
   return LOGIN_EMAIL_ALIASES.get(normalized) || normalized;
-}
-
-function getPrivilegedWorkspaceRolesForEmail(value) {
-  const normalized = normalizeLoginEmail(value);
-  return PRIVILEGED_INTERNAL_EMAILS.get(normalized) || [];
 }
 
 async function listProducts(request, url, env) {
@@ -2370,9 +2394,9 @@ async function getKumeeltechAppStatus(request, url, env) {
 }
 
 async function getAdminKumeeltechAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const runtimeEnv = createRuntimeDatabaseEnv(env);
@@ -2385,9 +2409,9 @@ async function getAdminKumeeltechAppControl(request, env) {
 }
 
 async function updateAdminKumeeltechAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const body = await readJson(request);
@@ -2397,7 +2421,7 @@ async function updateAdminKumeeltechAppControl(request, env) {
     minVersionName: cleanString(body.minVersionName || "", 40),
     minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
     weeklyCheckIntervalDays: 7,
-    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    updatedByEmail: admin.email || "admin",
   });
 
   await writeAuditLog(env, request, {
@@ -2414,9 +2438,9 @@ async function updateAdminKumeeltechAppControl(request, env) {
 }
 
 async function listAdminKumeeltechDevices(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const devices = await readKumeeltechAppDevices(createRuntimeDatabaseEnv(env), {
@@ -2427,9 +2451,9 @@ async function listAdminKumeeltechDevices(request, url, env) {
 }
 
 async function updateAdminKumeeltechDevice(request, id, env) {
-  const admin = await requireAndroidAppOwner(request, env);
+  const admin = await requireAdmin(request, env);
   if (!admin) {
-    return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+    return json({ message: "Admin access required." }, 403, request, env);
   }
 
   const body = await readJson(request);
@@ -2444,7 +2468,7 @@ async function updateAdminKumeeltechDevice(request, id, env) {
       deviceId,
       allowed: body.allowed !== false,
       userLabel: cleanString(body.userLabel || "", 160),
-      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+      updatedByEmail: admin.email || "admin",
     });
   } catch (error) {
     return json({ message: error?.message || "Unable to update device" }, /not found/i.test(error?.message || "") ? 404 : 400, request, env);
@@ -2461,12 +2485,6 @@ async function updateAdminKumeeltechDevice(request, id, env) {
   });
 
   return json({ device }, 200, request, env);
-}
-
-async function requireAndroidAppOwner(request, env) {
-  const admin = await requireAdmin(request, env);
-  const email = String(admin?.email || "").trim().toLowerCase();
-  return email === KUMEELTECH_APP_OWNER_EMAIL ? admin : null;
 }
 
 function readKumeeltechDeviceFromRequest(request, url) {
@@ -2853,8 +2871,8 @@ async function getTarkibProAppStatus(request, url, env) {
 }
 
 async function getAdminTarkibProAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const runtimeEnv = createRuntimeDatabaseEnv(env);
   const [control, devices, logs] = await Promise.all([
     readTarkibProAppControl(runtimeEnv),
@@ -2865,8 +2883,8 @@ async function getAdminTarkibProAppControl(request, env) {
 }
 
 async function updateAdminTarkibProAppControl(request, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const previous = await readTarkibProAppControl(createRuntimeDatabaseEnv(env));
   const body = await readJson(request);
   const control = await writeTarkibProAppControl(createRuntimeDatabaseEnv(env), {
@@ -2875,7 +2893,7 @@ async function updateAdminTarkibProAppControl(request, env) {
     minVersionName: cleanString(body.minVersionName || "", 40),
     minVersionCode: Math.max(0, Number(body.minVersionCode || 0) || 0),
     checkIntervalMinutes: Math.max(15, Math.min(10080, Number(body.checkIntervalMinutes || 360) || 360)),
-    updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+    updatedByEmail: admin.email || "admin",
   });
   await Promise.all([
     writeAuditLog(env, request, {
@@ -2899,8 +2917,8 @@ async function updateAdminTarkibProAppControl(request, env) {
 }
 
 async function listAdminTarkibProDevices(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   return json({ devices: await readTarkibProAppDevices(createRuntimeDatabaseEnv(env), {
     limit: url.searchParams.get("limit"),
     q: url.searchParams.get("q"),
@@ -2908,8 +2926,8 @@ async function listAdminTarkibProDevices(request, url, env) {
 }
 
 async function updateAdminTarkibProDevice(request, id, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const body = await readJson(request);
   const deviceId = cleanString(decodeURIComponent(String(id || "")), 160);
   if (!deviceId) return json({ message: "Device id is required" }, 400, request, env);
@@ -2918,7 +2936,7 @@ async function updateAdminTarkibProDevice(request, id, env) {
       deviceId,
       allowed: body.allowed !== false,
       userLabel: cleanString(body.userLabel || "", 160),
-      updatedByEmail: admin.email || KUMEELTECH_APP_OWNER_EMAIL,
+      updatedByEmail: admin.email || "admin",
     });
     await writeTarkibProAppEvent(createRuntimeDatabaseEnv(env), {
       eventType: "device_updated",
@@ -2934,8 +2952,8 @@ async function updateAdminTarkibProDevice(request, id, env) {
 }
 
 async function listAdminTarkibProLogs(request, url, env) {
-  const admin = await requireAndroidAppOwner(request, env);
-  if (!admin) return json({ message: "This control panel is restricted to the owner account." }, 403, request, env);
+  const admin = await requireAdmin(request, env);
+  if (!admin) return json({ message: "Admin access required." }, 403, request, env);
   const logs = await readTarkibProAppEvents(createRuntimeDatabaseEnv(env), {
     limit: url.searchParams.get("limit"),
     q: url.searchParams.get("q"),
@@ -3223,6 +3241,74 @@ async function getAdminMonitoringSummary(request, env) {
   return json({ monitoring: await readMonitoringSummary(env) }, 200, request, env);
 }
 
+async function getAdminSystemControlOverview(request, env) {
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ message: "Admin access required", code: "admin_required" }, 403, request, env);
+  }
+
+  const owner = await systemAuthority.requireSystemOwner(env, admin);
+  if (!owner) {
+    return json({ message: "System owner access required", code: "system_owner_required" }, 403, request, env);
+  }
+
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  await ensureOrderSourceConnectionsTable(runtimeEnv);
+  const sources = await readOrderSourceConnections(runtimeEnv);
+  const activeZamilJob = await readLatestActiveZamilImportJob(runtimeEnv);
+  const activeZamilJobProgress = activeZamilJob
+    ? buildImportJobProgress(activeZamilJob, await readImportJobChunkProgress(runtimeEnv, activeZamilJob.id))
+    : null;
+  const zamilSyncHealth = await readZamilSyncHealth(runtimeEnv, activeZamilJobProgress);
+  const lastCompletedImportJob = zamilSyncHealth.lastCompletedRun?.importJobId
+    ? await readImportJobById(runtimeEnv, zamilSyncHealth.lastCompletedRun.importJobId)
+    : null;
+  const zamilSource = sources.find((source) => source.sourceId === "zamil") || null;
+  const dateHealth = await readSystemOwnerOrderDateHealth(runtimeEnv);
+
+  return json({
+    checkedAt: new Date().toISOString(),
+    authority: "system_owner",
+    monitoring: await readMonitoringSummary(env),
+    synchronization: {
+      source: zamilSource,
+      health: zamilSyncHealth,
+      activeImportJob: activeZamilJobProgress,
+      lastCompletedImportJob: lastCompletedImportJob ? buildImportJobProgress(lastCompletedImportJob) : null,
+    },
+    orderDates: dateHealth,
+  }, 200, request, env);
+}
+
+async function readSystemOwnerOrderDateHealth(env) {
+  if (shouldUseSupabaseRest(env)) {
+    const body = await supabaseRestRequest(env, "rpc/get_system_owner_order_date_health", {
+      method: "POST",
+      body: {},
+    });
+    return body && typeof body === "object" && !Array.isArray(body) ? body : {};
+  }
+
+  const row = await env.DB.prepare(`SELECT
+      COUNT(*) AS total_orders,
+      SUM(CASE WHEN preferred_date IS NULL OR TRIM(CAST(preferred_date AS TEXT)) = '' THEN 1 ELSE 0 END) AS missing_preferred_date,
+      SUM(CASE WHEN scheduled_date IS NULL OR TRIM(CAST(scheduled_date AS TEXT)) = '' THEN 1 ELSE 0 END) AS missing_scheduled_date,
+      SUM(CASE WHEN COALESCE(TRIM(CAST(preferred_date AS TEXT)), '') <> ''
+                    AND COALESCE(TRIM(CAST(scheduled_date AS TEXT)), '') <> ''
+                    AND CAST(preferred_date AS TEXT) <> CAST(scheduled_date AS TEXT) THEN 1 ELSE 0 END) AS preferred_scheduled_mismatch,
+      SUM(CASE WHEN status IN ('pending','scheduled','in_transit','suspended','rescheduled')
+                    AND COALESCE(NULLIF(CAST(scheduled_date AS TEXT), ''), NULLIF(CAST(preferred_date AS TEXT), ''), DATE(created_at)) < DATE('now')
+               THEN 1 ELSE 0 END) AS open_past_date
+    FROM service_orders`).first();
+  return {
+    totalOrders: Number(row?.total_orders || 0),
+    missingPreferredDate: Number(row?.missing_preferred_date || 0),
+    missingScheduledDate: Number(row?.missing_scheduled_date || 0),
+    preferredScheduledMismatch: Number(row?.preferred_scheduled_mismatch || 0),
+    openPastDate: Number(row?.open_past_date || 0),
+  };
+}
+
 async function listAdminAuditLogs(request, url, env) {
   const admin = await requireAdmin(request, env);
   if (!admin) {
@@ -3401,7 +3487,9 @@ function buildImportJobProgress(job = {}, chunkProgress = null) {
     totalRows,
     processedRows,
     importedCount: Math.max(0, Number(job.importedCount || 0) || 0),
+    createdCount: Math.max(0, Number(job.createdCount || 0) || 0),
     updatedCount: Math.max(0, Number(job.updatedCount || 0) || 0),
+    unchangedCount: Math.max(0, Number(job.unchangedCount || 0) || 0),
     skippedCount: Math.max(0, Number(job.skippedCount || 0) || 0),
     failedCount: Math.max(0, Number(job.failedCount || 0) || 0),
     remainingRows,
@@ -3667,11 +3755,20 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
     return json({ message: "Unsupported order source" }, 404, request, env);
   }
 
+  const body = await readJson(request);
+  const requestedMode = cleanString(body?.mode || "smart", 20).toLowerCase();
+  if (!new Set(["smart", "full"]).has(requestedMode)) {
+    return json({ message: "Sync mode must be smart or full" }, 400, request, env);
+  }
+  if (requestedMode === "full" && actor.role !== "admin") {
+    return json({ message: "Admin access required for a full sync" }, 403, request, env);
+  }
+
   await ensureOrderSourceConnectionsTable(env);
   const runtimeEnv = createRuntimeDatabaseEnv(env);
   const activeJob = await readLatestActiveZamilImportJob(runtimeEnv);
   if (activeJob) {
-    const result = await runZamilOrderSourceSync(runtimeEnv, request, actor, "manual");
+    const result = await runZamilOrderSourceSync(runtimeEnv, request, actor, "manual", requestedMode);
     const chunkProgress = result.sync?.importJobId
       ? await readImportJobChunkProgress(runtimeEnv, result.sync.importJobId)
       : null;
@@ -3688,6 +3785,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
 
   const queued = await enqueueZamilOrderSourceSyncIfSupported(env, {
     trigger: "manual",
+    requestedMode,
     actor: {
       name: actor.name || "",
       email: actor.email || "",
@@ -3705,7 +3803,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
     const source = await readOrderSourceConnection(env, "zamil");
     if (!queued) {
       executionContext.waitUntil(
-        runZamilOrderSourceSync(env, request, actor, "manual")
+        runZamilOrderSourceSync(env, request, actor, "manual", requestedMode)
           .catch((error) => console.error("Background Zamil source sync failed", { message: error?.message || String(error) }))
       );
     }
@@ -3713,6 +3811,7 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
       source,
       sync: {
         trigger: "manual",
+        syncMode: requestedMode,
         processed: 0,
         succeeded: 0,
         failed: 0,
@@ -3721,12 +3820,14 @@ async function syncAdminOrderSource(request, sourceId, env, executionContext = n
         totalRows: 0,
         validOrders: 0,
         backgroundQueued: true,
-        message: "تم بدء مزامنة زامل في الخلفية.",
+        message: requestedMode === "full"
+          ? "تم بدء المزامنة الكاملة لزامل في الخلفية."
+          : "تم بدء تحديث زامل الذكي ومصالحة طلبات اليوم في الخلفية.",
       },
     }, 200, request, env);
   }
 
-  const result = await runZamilOrderSourceSync(env, request, actor, "manual");
+  const result = await runZamilOrderSourceSync(env, request, actor, "manual", requestedMode);
   return json({ source: result.source, sync: result.sync }, 200, request, env);
 }
 
@@ -3739,6 +3840,7 @@ async function enqueueZamilOrderSourceSyncIfSupported(env, payload = {}) {
   await queue.send({
     type: "zamilOrderSourceSync",
     trigger: payload.trigger || "automatic",
+    requestedMode: payload.requestedMode || "",
     actor: payload.actor || { name: "System Queue", role: "system" },
     queuedAt: new Date().toISOString(),
   });
@@ -3779,7 +3881,7 @@ function createRuntimeDatabaseEnv(env = {}) {
   return runtimeEnv;
 }
 
-async function runZamilOrderSourceSync(env, request, actor, trigger) {
+async function runZamilOrderSourceSync(env, request, actor, trigger, requestedMode = "") {
   const before = await readOrderSourceConnection(env, "zamil");
   await expireStaleZamilSyncRunsIfSupported(env);
   const activeSyncRun = await readActiveZamilSyncRunIfSupported(env);
@@ -3795,6 +3897,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
       source: after,
       sync: {
         trigger,
+        syncMode: requestedMode,
         processed: 0,
         succeeded: 0,
         failed: 0,
@@ -3819,6 +3922,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
       status: "queued",
       startedAt,
       actor,
+      requestedMode,
       message,
     });
     await updateOrderSourceSyncStatus(env, "zamil", {
@@ -3829,6 +3933,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
     const after = await readOrderSourceConnection(env, "zamil");
     const sync = {
       trigger,
+      syncMode: requestedMode,
       processed: 0,
       succeeded: 0,
       failed: 0,
@@ -3862,6 +3967,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
     status: "running",
     startedAt,
     actor,
+    requestedMode,
     message: trigger === "automatic" ? "Automatic sync started." : "Manual sync started.",
   });
   await updateOrderSourceSyncStatus(env, "zamil", {
@@ -3872,6 +3978,7 @@ async function runZamilOrderSourceSync(env, request, actor, trigger) {
 
   let sync = {
     trigger,
+    syncMode: requestedMode,
     processed: 0,
     succeeded: 0,
     failed: 0,
@@ -4048,6 +4155,7 @@ async function createSyncRunIfSupported(env, run = {}) {
             email: cleanString(run.actor?.email || "", 200).trim(),
             role: cleanString(run.actor?.role || "", 80).trim(),
           },
+          requestedMode: cleanString(run.requestedMode || "", 20).toLowerCase(),
         },
       },
     });
@@ -4609,6 +4717,16 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
 
+  return managedAccountAuthorityHandler.runCreate({
+    request,
+    env,
+    actor: admin,
+    nextRoles: workspaceRoles,
+    onAuthorized: performAuthorizedCreate,
+  });
+
+  async function performAuthorizedCreate() {
+
   const existing = await readApplicationUserByEmail(env, email);
   if (existing) {
     return json({ message: "Email already exists" }, 409, request, env);
@@ -4753,6 +4871,7 @@ async function createAdminUser(request, env) {
       env
     );
   }
+  }
 }
 
 async function updateAdminUser(request, id, env) {
@@ -4789,6 +4908,25 @@ async function updateAdminUser(request, id, env) {
     return json({ message: "User not found" }, 404, request, env);
   }
 
+  const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
+  return managedAccountAuthorityHandler.runMutation({
+    request,
+    env,
+    actor: admin,
+    input: {
+      targetId: Number(id),
+      operation: "update",
+      currentRole: existing.role,
+      currentRoles: previousWorkspaceRoles,
+      nextRole: role,
+      nextRoles: workspaceRoles,
+      nextStatus: status,
+    },
+    onAuthorized: performAuthorizedUpdate,
+  });
+
+  async function performAuthorizedUpdate() {
+
   let technicianProfile = null;
   let previousTechnician = null;
   if (workspaceRoles.includes("technician")) {
@@ -4808,7 +4946,6 @@ async function updateAdminUser(request, id, env) {
     previousTechnician = technicianValidation.existing || null;
   }
 
-  const previousWorkspaceRoles = await readAdminUserWorkspaceRoles(env, Number(id), existing.role);
   const authUserId = String(existing.auth_user_id || "").trim();
   const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
   const passwordHash = password
@@ -4934,6 +5071,7 @@ async function updateAdminUser(request, id, env) {
     request,
     env
   );
+  }
 }
 
 async function readManagedUserForAdminUpdate(env, userId) {
@@ -4950,19 +5088,32 @@ async function deleteAdminUser(request, id, env) {
   }
 
   const userId = Number(id);
-  if (Number(admin.sub || admin.id || 0) === userId) {
-    return json({ message: "You cannot delete the account used for this session" }, 409, request, env);
+  const existing = await readManagedUserForAdminUpdate(env, userId);
+  if (!existing) {
+    return json({ message: "User not found" }, 404, request, env);
   }
+
+  const currentWorkspaceRoles = await readAdminUserWorkspaceRoles(env, userId, existing.role);
+  return managedAccountAuthorityHandler.runMutation({
+    request,
+    env,
+    actor: admin,
+    input: {
+      targetId: userId,
+      operation: "delete",
+      currentRole: existing.role,
+      currentRoles: currentWorkspaceRoles,
+    },
+    onAuthorized: performAuthorizedDelete,
+  });
+
+  async function performAuthorizedDelete() {
+
   if (!isManagedAuthLifecycleEnabled(env)) {
     return json({
       message: "Managed account deletion is not enabled in this environment",
       code: "auth_lifecycle_disabled",
     }, 503, request, env);
-  }
-
-  const existing = await readManagedUserForAdminUpdate(env, userId);
-  if (!existing) {
-    return json({ message: "User not found" }, 404, request, env);
   }
 
   const technician = await readTechnicianByUserId(env, userId);
@@ -5010,6 +5161,7 @@ async function deleteAdminUser(request, id, env) {
   });
 
   return json({ message: "User deleted" }, 200, request, env);
+  }
 }
 
 async function updateManagedUserAndRevokeSessions(
@@ -5607,6 +5759,7 @@ const {
   quickUpdateCompactOrderStatus,
   requestServiceOrderClosure,
   submitServiceOrderClosureOtp,
+  completeInternalServiceOrder,
   approveServiceOrderClosure,
   updateServiceOrderExtras,
   uploadServiceOrderPhoto,
@@ -5662,6 +5815,7 @@ const {
 const {
   getOperationsAnalytics,
   getOperationsReferenceData,
+  getOrderIntakeReferenceData,
   getOperationsOrderById,
 } = createOperationsReadService({
   json,
@@ -5677,6 +5831,23 @@ const { getTechnicianTeamSummary } = createTechnicianTeamSummaryService({
   json,
   requireRoles,
   getDatabase,
+});
+
+const { getTechnicianWorkspaceSummary } = createTechnicianWorkspaceSummaryService({
+  json,
+  requireRoles,
+  getDatabase,
+});
+
+const { getDailyOperationsReport } = createDailyOperationsReportEndpointService({
+  json,
+  requireRoles,
+  readActiveUser,
+  readOrdersForDate: readServiceOrdersForReportDate,
+});
+
+const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
+  json, requireRoles, readActiveUser, readJson, getDatabase,
 });
 
 const {
@@ -5764,9 +5935,15 @@ async function createEndOfDaySnapshot(request, env) {
   }
 
   const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  const snapshot = buildEndOfDaySnapshotForStorage({
+  const report = buildDailyOperationsReport({
     operationalDate,
     orders,
+    mode: "end_of_day",
+    limit: 100,
+    includeOrders: true,
+  });
+  const snapshot = dailyReportToSnapshotStorage({
+    report,
     title: String(body.title || "").trim() || `End of day report - ${operationalDate}`,
     user,
   });
@@ -5788,6 +5965,7 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
     const areaClusters = await readInternalAreaClusters(env);
     const orders = [];
     const pageSize = 500;
+    let hasMore = false;
     for (let offset = 0; offset < 5000; offset += pageSize) {
       const page = await database.operations.listServiceOrderRowsForApi({
         filters: {
@@ -5806,9 +5984,16 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
       });
       const rows = Array.isArray(page?.results) ? page.results : [];
       orders.push(...rows.map((row) => mapServiceOrderRow(row, areaClusters, [])));
-      if (!page?.hasMore || rows.length < pageSize) {
+      hasMore = Boolean(page?.hasMore && rows.length >= pageSize);
+      if (!hasMore) {
         break;
       }
+    }
+    if (hasMore) {
+      const error = new Error("Daily report exceeds the supported 5000-order limit");
+      error.status = 503;
+      error.code = "DAILY_REPORT_ORDER_LIMIT_EXCEEDED";
+      throw error;
     }
     return orders;
   }
@@ -5819,145 +6004,6 @@ async function readServiceOrdersForReportDate(env, operationalDate) {
 function normalizeReportDate(value) {
   const text = String(value || "").trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
-}
-
-function isTerminalSnapshotStatus(status) {
-  return ["completed", "canceled", "cancelled", "returned", "refunded"].includes(String(status || "").trim().toLowerCase());
-}
-
-function isOpenReturnSnapshotOrder(order = {}) {
-  const status = String(order.status || "").trim().toLowerCase();
-  const externalStatus = String(order.externalStatus || order.zamilStatus || "").trim().toLowerCase();
-  const returnPhase = String(order.returnPhase || "").trim().toLowerCase();
-  if (["completed", "canceled", "cancelled", "returned", "refunded"].includes(status)) return false;
-  if (status === "return_request" || returnPhase === "open") return true;
-  return externalStatus.includes("return") && !externalStatus.includes("completed");
-}
-
-function isOverdueReturnSnapshotOrder(order = {}, operationalDate = "") {
-  if (!isOpenReturnSnapshotOrder(order)) return false;
-  const deadline = normalizeReportDate(order.returnDeadline);
-  return Boolean(deadline && operationalDate && deadline < operationalDate);
-}
-
-function compactEndOfDayOrder(order = {}, operationalDate = "") {
-  const returnOpen = isOpenReturnSnapshotOrder(order);
-  const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-  return {
-    id: order.id,
-    numericId: order.numericId || null,
-    requestNumber: order.requestNumber || "",
-    soId: order.soId || "",
-    woId: order.woId || "",
-    customerName: order.customerName || "",
-    phone: order.phone || "",
-    city: order.city || "",
-    district: order.district || "",
-    status: order.status || "",
-    externalStatus: order.externalStatus || order.zamilStatus || "",
-    technicianId: order.technicianId || "",
-    technicianName: order.technicianName || "",
-    devices: Number(order.acCount || 0) || 0,
-    taskDate: order.taskDate || "",
-    returnOpen,
-    returnOverdue,
-    returnDeadline: order.returnDeadline || "",
-    completedAt: order.completedAt || "",
-    updatedAt: order.updatedAt || "",
-  };
-}
-
-function incrementSnapshotRow(map, key, order, operationalDate, fallbackLabel) {
-  const normalizedKey = String(key || fallbackLabel || "Unassigned").trim() || fallbackLabel || "Unassigned";
-  if (!map.has(normalizedKey)) {
-    map.set(normalizedKey, {
-      key: normalizedKey,
-      label: normalizedKey,
-      total: 0,
-      completed: 0,
-      open: 0,
-      canceled: 0,
-      returns: 0,
-      devices: 0,
-    });
-  }
-  const row = map.get(normalizedKey);
-  const status = String(order.status || "").trim().toLowerCase();
-  row.total += 1;
-  row.completed += status === "completed" ? 1 : 0;
-  row.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-  row.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-  row.returns += isOpenReturnSnapshotOrder(order) ? 1 : 0;
-  row.devices += Number(order.acCount || 0) || 0;
-  return row;
-}
-
-function buildEndOfDaySnapshotForStorage({ operationalDate, orders = [], title, user = {} } = {}) {
-  const technicianRows = new Map();
-  const cityRows = new Map();
-  const statusRows = new Map();
-  const compactOrders = orders.map((order) => compactEndOfDayOrder(order, operationalDate));
-  const attentionOrders = [];
-  const summary = {
-    total: orders.length,
-    completed: 0,
-    canceled: 0,
-    open: 0,
-    unassigned: 0,
-    returnOpen: 0,
-    returnOverdue: 0,
-    devices: 0,
-    completionRate: 0,
-  };
-
-  orders.forEach((order) => {
-    const status = String(order.status || "").trim().toLowerCase();
-    const returnOpen = isOpenReturnSnapshotOrder(order);
-    const returnOverdue = isOverdueReturnSnapshotOrder(order, operationalDate);
-    const isUnassigned = !String(order.technicianId || "").trim();
-    const devices = Number(order.acCount || 0) || 0;
-
-    summary.completed += status === "completed" ? 1 : 0;
-    summary.canceled += ["canceled", "cancelled"].includes(status) ? 1 : 0;
-    summary.open += !isTerminalSnapshotStatus(status) ? 1 : 0;
-    summary.unassigned += isUnassigned ? 1 : 0;
-    summary.returnOpen += returnOpen ? 1 : 0;
-    summary.returnOverdue += returnOverdue ? 1 : 0;
-    summary.devices += devices;
-
-    incrementSnapshotRow(technicianRows, isUnassigned ? "" : order.technicianName, order, operationalDate, "Unassigned");
-    incrementSnapshotRow(cityRows, order.city, order, operationalDate, "Unspecified city");
-    incrementSnapshotRow(statusRows, order.status || order.externalStatus, order, operationalDate, "Unknown status");
-
-    if (!isTerminalSnapshotStatus(status) || isUnassigned || returnOpen || returnOverdue) {
-      attentionOrders.push({
-        ...compactEndOfDayOrder(order, operationalDate),
-        reasons: [
-          !isTerminalSnapshotStatus(status) ? "open" : "",
-          isUnassigned ? "unassigned" : "",
-          returnOpen ? "open_return" : "",
-          returnOverdue ? "overdue_return" : "",
-        ].filter(Boolean),
-      });
-    }
-  });
-
-  summary.completionRate = summary.total ? Math.round((summary.completed / summary.total) * 100) : 0;
-  const sortRows = (rows) => rows.sort((left, right) => (right.open - left.open) || (right.total - left.total) || left.label.localeCompare(right.label));
-
-  return {
-    operationalDate,
-    title,
-    summaryJson: JSON.stringify(summary),
-    technicianRowsJson: JSON.stringify(sortRows(Array.from(technicianRows.values()))),
-    cityRowsJson: JSON.stringify(sortRows(Array.from(cityRows.values()))),
-    statusRowsJson: JSON.stringify(sortRows(Array.from(statusRows.values()))),
-    attentionOrdersJson: JSON.stringify(attentionOrders.slice(0, 100)),
-    ordersJson: JSON.stringify(compactOrders),
-    createdByUserId: user.id || user.sub || null,
-    createdByRole: user.role || "",
-    createdByEmail: user.email || "",
-  };
 }
 
 function parseSnapshotJson(value, fallback) {
@@ -6021,12 +6067,15 @@ async function getInternalAreaClusters(request, env) {
 }
 
 async function updateServiceTimeStandards(request, env) {
-  const admin = await requireRoles(request, env, ["operations_manager"]);
+  const admin = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!admin) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const [body, before] = await Promise.all([
+    readJson(request),
+    readServiceTimeStandards(env),
+  ]);
   const standards = normalizeServiceTimeStandards(body.standards);
   if (!standards.length) {
     return json({ message: "At least one time standard is required" }, 400, request, env);
@@ -6053,16 +6102,29 @@ async function updateServiceTimeStandards(request, env) {
   }
 
   const timeStandards = await readServiceTimeStandards(env);
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
+    actor: admin,
+    action: "service_time_standards_updated",
+    targetType: "operations_settings",
+    targetId: "service_time_standards",
+    targetLabel: "Service time standards",
+    before,
+    after: timeStandards,
+  });
   return json({ timeStandards }, 200, request, env);
 }
 
 async function updateInternalAreaClusters(request, env) {
-  const admin = await requireRoles(request, env, ["operations_manager"]);
+  const admin = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!admin) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const [body, before] = await Promise.all([
+    readJson(request),
+    readInternalAreaClusters(env),
+  ]);
   const clusters = normalizeInternalAreaClusters(body.clusters);
   if (!clusters.length) {
     return json({ message: "At least one internal area mapping is required" }, 400, request, env);
@@ -6080,6 +6142,16 @@ async function updateInternalAreaClusters(request, env) {
   }
 
   const areaClusters = await readInternalAreaClusters(env);
+  await writeAuditLog(env, request, {
+    eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
+    actor: admin,
+    action: "internal_area_clusters_updated",
+    targetType: "operations_settings",
+    targetId: "internal_area_clusters",
+    targetLabel: "Internal area clusters",
+    before,
+    after: areaClusters,
+  });
   return json({ areaClusters }, 200, request, env);
 }
 
@@ -6090,13 +6162,29 @@ async function createServiceOrder(request, env) {
   }
 
   const body = await readJson(request);
+  const normalizedActorRole = normalizeServerRole(actor.role);
+  if (
+    normalizedActorRole === "customer_service" &&
+    [body?.technicianId, body?.technician_id].some((value) => value !== undefined && value !== null && String(value).trim() !== "")
+  ) {
+    return json({ message: "Customer service orders must be assigned by operations" }, 422, request, env);
+  }
   const normalized = normalizeManualInstallationServiceOrderInput(body || {});
 
   if (normalized.error) {
     return json({ message: normalized.error }, 400, request, env);
   }
+  if (normalizedActorRole === "customer_service") normalized.technicianId = null;
+  normalized.closurePolicy = "internal_direct";
 
   const database = getDatabase(env);
+  if (normalized.deviceTypeCodes?.length && database.referenceCatalogs?.listActive) {
+    const catalogs = await database.referenceCatalogs.listActive();
+    const activeCodes = new Set((catalogs.deviceTypes || []).map((item) => item.code));
+    if (normalized.deviceTypeCodes.some((code) => !activeCodes.has(code))) {
+      return json({ message: "One or more selected device types are inactive or unknown" }, 422, request, env);
+    }
+  }
   if (database.provider !== "d1" && typeof database.operations.createOrder === "function") {
     try {
       const created = await database.operations.createOrder(normalized, {
@@ -6109,11 +6197,20 @@ async function createServiceOrder(request, env) {
       if (!created.order) {
         return json({ message: "Failed to create manual order" }, 500, request, env);
       }
+      try {
+        await notifyOperationsManagersAboutNewOrder(env, normalized, created.order.id);
+      } catch (notificationError) {
+        console.warn("Operations notification failed after manual order creation", {
+          orderId: Number(created.order.id || 0),
+          message: notificationError?.message || String(notificationError),
+        });
+      }
       const areaClusters = await readInternalAreaClusters(env);
       return json(
         {
           message: "Manual order created successfully",
           order: mapServiceOrderRow(created.order, areaClusters, []),
+          assignmentStatus: normalized.technicianId ? "assigned" : "awaiting_operations_assignment",
         },
         201,
         request,
@@ -6133,7 +6230,6 @@ async function createServiceOrder(request, env) {
     return json({ message: buildDuplicateOrderMessage(conflict) }, 409, request, env);
   }
 
-  const normalizedActorRole = normalizeServerRole(actor.role);
   const actorRole = normalizedActorRole === "admin" ? "admin" : "customer_service";
   const orderId = await insertServiceOrderRecord(env, normalized, Number(actor.sub), {
     actor: actorRole,
@@ -6154,6 +6250,7 @@ async function createServiceOrder(request, env) {
     {
       message: "Manual order created successfully",
       order,
+      assignmentStatus: normalized.technicianId ? "assigned" : "awaiting_operations_assignment",
     },
     201,
     request,
@@ -6177,9 +6274,12 @@ async function getCustomerServiceCustomerFile(request, url, env) {
     const linkedOrders = await readCustomerServiceOrdersByQueryFromSupabase(env, rawQuery);
     const seed = linkedOrders[0] || null;
     const resolvedPhone = normalizeSaudiPhoneNumber(seed?.phone || seed?.whatsappPhone || seed?.secondaryPhone || phone);
-    const linkedComplaints = resolvedPhone
-      ? await readCustomerServiceComplaintsFromSupabase(env, { phone: resolvedPhone, limit: 25 })
-      : [];
+    const database = getDatabase(env);
+    const linkedComplaints = resolvedPhone && database.complaints
+      ? await createComplaintsService({ store: database.complaints }).list({ phone: resolvedPhone, limit: 25 })
+      : resolvedPhone
+        ? await readCustomerServiceComplaintsFromSupabase(env, { phone: resolvedPhone, limit: 25 })
+        : [];
 
     return json(
       {
@@ -6250,7 +6350,10 @@ async function getCustomerServiceComplaints(request, env) {
   }
 
   if (shouldUseSupabaseRest(env)) {
-    const complaints = await readCustomerServiceComplaintsFromSupabase(env, { limit: 250 });
+    const database = getDatabase(env);
+    const complaints = database.complaints
+      ? await createComplaintsService({ store: database.complaints }).list({ limit: 250 })
+      : await readCustomerServiceComplaintsFromSupabase(env, { limit: 250 });
     return json({ data: complaints, complaints }, 200, request, env);
   }
 
@@ -6434,6 +6537,28 @@ async function createCustomerServiceComplaint(request, env) {
   }
 
   const database = getDatabase(env);
+  if (database.complaints) {
+    try {
+      const service = createComplaintsService({ store: database.complaints });
+      const result = await service.create({
+        caseData: normalized.complaintCase,
+        actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+      });
+      if (result?.outcome === "conflict") {
+        return json({ message: "A complaint with this reference already exists" }, 409, request, env);
+      }
+      if (result?.outcome !== "created" || !result.complaint) {
+        return json({ message: "Failed to create complaint" }, 500, request, env);
+      }
+      return json({
+        message: "Complaint created successfully",
+        complaint: result.complaint,
+        order: result.complaint,
+      }, 201, request, env);
+    } catch (error) {
+      return json({ message: "Unable to create complaint", error: error?.message || "Unknown error" }, 500, request, env);
+    }
+  }
   if (database.provider !== "d1" && typeof database.operations.createOrder === "function") {
     try {
       const created = await database.operations.createOrder(normalized, {
@@ -6483,6 +6608,114 @@ async function createCustomerServiceComplaint(request, env) {
     request,
     env
   );
+}
+
+async function updateCustomerServiceComplaint(request, complaintId, env) {
+  const actor = await requireRoles(request, env, ["admin", "customer_service", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "Customer service access required" }, 403, request, env);
+  }
+  const legacyRequest = request.clone();
+  const body = await readJson(request);
+  const allowedKeys = new Set(["complaintStatus", "complaintStage", "version", "note"]);
+  if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
+    return json({ message: "Only complaint workflow fields can be updated" }, 400, request, env);
+  }
+  const database = getDatabase(env);
+  if (!database.complaints) {
+    return updateServiceOrder(legacyRequest, complaintId, env);
+  }
+  try {
+    const result = await createComplaintsService({ store: database.complaints }).transition({
+      complaintId,
+      expectedVersion: body.version,
+      status: normalizeComplaintStatus(body.complaintStatus),
+      stage: normalizeComplaintStage(body.complaintStage),
+      note: body.note,
+      actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+    });
+    if (result?.outcome === "not_found") return json({ message: "Complaint not found" }, 404, request, env);
+    if (result?.outcome === "conflict") {
+      return json({ message: "Complaint changed concurrently; refresh and retry", currentVersion: result.currentVersion }, 409, request, env);
+    }
+    if (result?.outcome === "invalid_transition") {
+      return json({ message: "Complaint workflow transition is not allowed" }, 409, request, env);
+    }
+    if (result?.outcome !== "updated" || !result.complaint) {
+      return json({ message: "Unable to update complaint" }, 500, request, env);
+    }
+    return json({ complaint: result.complaint, order: result.complaint }, 200, request, env);
+  } catch (error) {
+    const message = error?.message || "Unable to update complaint";
+    return json({ message }, /required/i.test(message) ? 400 : 500, request, env);
+  }
+}
+
+async function assignComplaintManager(request, complaintId, env) {
+  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "Operations manager access required" }, 403, request, env);
+  }
+  const body = await readJson(request);
+  const allowedKeys = new Set(["managerTechnicianId", "version", "note"]);
+  if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
+    return json({ message: "Only manager assignment fields can be updated" }, 400, request, env);
+  }
+  const database = getDatabase(env);
+  if (!database.complaints?.assignManager) {
+    return json({ message: "Complaint manager assignment is unavailable" }, 503, request, env);
+  }
+  try {
+    const result = await createComplaintsService({ store: database.complaints }).assignManager({
+      complaintId,
+      expectedVersion: body.version,
+      managerTechnicianId: body.managerTechnicianId,
+      note: body.note,
+      actor: { id: actor.sub, role: normalizeServerRole(actor.role) },
+    });
+    if (result?.outcome === "not_found") return json({ message: "Complaint not found" }, 404, request, env);
+    if (result?.outcome === "manager_not_found" || result?.outcome === "invalid_manager") {
+      return json({ message: "The selected technician is not an active regional manager" }, 422, request, env);
+    }
+    if (result?.outcome === "conflict") {
+      return json({ message: "Complaint changed concurrently; refresh and retry", currentVersion: result.currentVersion }, 409, request, env);
+    }
+    if (result?.outcome === "invalid_state") {
+      return json({ message: "Complaint cannot be assigned from its current workflow state" }, 409, request, env);
+    }
+    if (result?.outcome !== "updated" || !result.complaint) {
+      return json({ message: "Unable to assign complaint" }, 500, request, env);
+    }
+    return json({ complaint: result.complaint }, 200, request, env);
+  } catch (error) {
+    const message = error?.message || "Unable to assign complaint";
+    return json({ message }, /required|valid complaint/i.test(message) ? 400 : 500, request, env);
+  }
+}
+
+async function getTechnicianComplaints(request, env) {
+  const actor = await requireRoles(request, env, ["technician"]);
+  if (!actor) {
+    return json({ message: "Regional technician manager access required" }, 403, request, env);
+  }
+  const manager = await readTechnicianByUserId(env, Number(actor.sub || 0));
+  const isTopLevelManager = Boolean(
+    manager
+      && String(manager.team_role || "manager") === "manager"
+      && !manager.manager_technician_id
+  );
+  if (!isTopLevelManager) {
+    return json({ message: "Regional technician manager access required" }, 403, request, env);
+  }
+  const complaintStore = getDatabase(env).complaints;
+  if (!complaintStore?.listManagerQueue) {
+    return json({ message: "Regional complaint queue is unavailable" }, 503, request, env);
+  }
+  const complaints = await createComplaintsService({ store: complaintStore }).listManagerQueue({
+    managerTechnicianId: Number(manager.id),
+    limit: 100,
+  });
+  return json({ complaints }, 200, request, env);
 }
 
 function resolveImportActorRole(actor = {}) {
@@ -8520,7 +8753,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     `INSERT INTO service_orders (
       customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
       landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority, delivery_type,
-      preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes, customer_action,
+      preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, closure_policy, notes, customer_action,
       reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters, base_included,
       extras_total, service_items_json, audit_log_json, created_by_user_id, import_source, external_order_id,
       external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source, updated_at
@@ -8552,6 +8785,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       scheduledTime,
       "",
       normalized.sourceChannel,
+      String(normalized.closurePolicy || "provider_otp"),
       normalized.notes,
       "none",
       "",
@@ -9104,6 +9338,24 @@ async function createTechnician(request, env) {
 
     const technician = await readTechnicianByUserId(env, userId);
 
+    await writeAuditLog(env, request, {
+      eventType: AUDIT_EVENT_TYPES.USER_CREATED,
+      actor: manager,
+      action: AUDIT_ACTIONS.USER_CREATED,
+      targetType: "technician",
+      targetId: String(technician?.id || userId),
+      targetLabel: userName,
+      after: {
+        userId,
+        technicianId: Number(technician?.id || 0) || null,
+        teamRole: actingManager ? "member" : "manager",
+        managerTechnicianId: actingManager ? Number(actingManager.id) : null,
+      },
+      metadata: {
+        createdByRegionalManager: Boolean(actingManager),
+      },
+    });
+
     return json(
       {
         user: {
@@ -9205,97 +9457,110 @@ async function updateTechnician(request, technicianId, env) {
     return json({ message: "Password must be at least 8 characters" }, 400, request, env);
   }
 
-  const duplicate = await readApplicationUserByEmail(env, email, existing.user_id);
-
-  if (duplicate) {
-    return json({ message: "This email is already registered" }, 409, request, env);
-  }
-
-  const duplicateCode = excelTechnicianCode
-    ? await findManagedTechnicianExcelCodeConflict(env, excelTechnicianCode, id)
-    : null;
-  if (duplicateCode) {
-    return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
-  }
-
-  const authUserId = String(existing.auth_user_id || "").trim();
-  const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
   const technicianWorkspaceRoles = await readAdminUserWorkspaceRoles(
     env,
     Number(existing.user_id),
     existing.role || "technician",
   );
-  if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
-    return json({
-      message: "A new password is required when changing email for an unlinked legacy account",
-      code: "password_required_for_auth_link",
-    }, 409, request, env);
-  }
 
-  const passwordHash = password
-    ? managedAuthLinked
-      ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
-      : await hashPassword(password, email)
-    : "";
-  await getDatabase(env).identity.updateManagedTechnicianAccount({
-    userId: Number(existing.user_id),
-    technicianId: id,
-    name,
-    email,
-    passwordHash,
-    role: existing.role || "technician",
-    userStatus: existing.user_status || "active",
-    workspaceRoles: technicianWorkspaceRoles,
-    phone,
-    zone: region,
-    coverageKeys,
-    technicianStatus: status,
-    notes,
-    excelTechnicianCode,
-    managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
-    teamRole: existing.team_role || "manager",
+  return managedTechnicianAuthorityGuard.runUpdate({
+    request,
+    env,
+    actor: manager,
+    existingAccount: existing,
+    currentRoles: technicianWorkspaceRoles,
+    nextStatus: existing.user_status || "active",
+    onAuthorized: performAuthorizedUpdate,
   });
 
-  if (managedAuthLinked) {
-    const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
-      email: email !== existing.email ? email : "",
-      password,
+  async function performAuthorizedUpdate() {
+    const duplicate = await readApplicationUserByEmail(env, email, existing.user_id);
+
+    if (duplicate) {
+      return json({ message: "This email is already registered" }, 409, request, env);
+    }
+
+    const duplicateCode = excelTechnicianCode
+      ? await findManagedTechnicianExcelCodeConflict(env, excelTechnicianCode, id)
+      : null;
+    if (duplicateCode) {
+      return json({ message: `Excel technician code ${duplicateCode.code} is already linked to another technician` }, 409, request, env);
+    }
+
+    const authUserId = String(existing.auth_user_id || "").trim();
+    const managedAuthLinked = isManagedAuthLifecycleEnabled(env) && Boolean(authUserId);
+    if (isManagedAuthLifecycleEnabled(env) && !authUserId && email !== existing.email && !password) {
+      return json({
+        message: "A new password is required when changing email for an unlinked legacy account",
+        code: "password_required_for_auth_link",
+      }, 409, request, env);
+    }
+
+    const passwordHash = password
+      ? managedAuthLinked
+        ? SUPABASE_AUTH_MANAGED_PASSWORD_HASH
+        : await hashPassword(password, email)
+      : "";
+    await getDatabase(env).identity.updateManagedTechnicianAccount({
+      userId: Number(existing.user_id),
+      technicianId: id,
+      name,
+      email,
+      passwordHash,
       role: existing.role || "technician",
+      userStatus: existing.user_status || "active",
       workspaceRoles: technicianWorkspaceRoles,
-      status: existing.user_status || "active",
+      phone,
+      zone: region,
+      coverageKeys,
+      technicianStatus: status,
+      notes,
+      excelTechnicianCode,
+      managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+      teamRole: existing.team_role || "manager",
     });
-    if (!authResult.ok) {
-      await getDatabase(env).identity.updateManagedTechnicianAccount({
-        userId: Number(existing.user_id),
-        technicianId: id,
-        name: existing.name,
-        email: existing.email,
-        passwordHash: existing.password_hash,
+
+    if (managedAuthLinked) {
+      const authResult = await supabaseAdminAuth.updateIdentity(env, authUserId, {
+        email: email !== existing.email ? email : "",
+        password,
         role: existing.role || "technician",
-        userStatus: existing.user_status || "active",
         workspaceRoles: technicianWorkspaceRoles,
-        phone: existing.phone,
-        zone: existing.zone,
-        coverageKeys: normalizeTechnicianCoverageKeys(existing.coverage_json || existing.zone || ""),
-        technicianStatus: existing.status,
-        notes: existing.notes,
-        excelTechnicianCode: existing.excel_technician_code,
-        managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
-        teamRole: existing.team_role || "manager",
+        status: existing.user_status || "active",
       });
-      return managedAuthFailureResponse(authResult, request, env);
+      if (!authResult.ok) {
+        await getDatabase(env).identity.updateManagedTechnicianAccount({
+          userId: Number(existing.user_id),
+          technicianId: id,
+          name: existing.name,
+          email: existing.email,
+          passwordHash: existing.password_hash,
+          role: existing.role || "technician",
+          userStatus: existing.user_status || "active",
+          workspaceRoles: technicianWorkspaceRoles,
+          phone: existing.phone,
+          zone: existing.zone,
+          coverageKeys: normalizeTechnicianCoverageKeys(existing.coverage_json || existing.zone || ""),
+          technicianStatus: existing.status,
+          notes: existing.notes,
+          excelTechnicianCode: existing.excel_technician_code,
+          managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
+          teamRole: existing.team_role || "manager",
+        });
+        return managedAuthFailureResponse(authResult, request, env);
+      }
+      if (password) {
+        await getDatabase(env).identity.requirePasswordChange({
+          userId: Number(existing.user_id),
+          authUserId,
+        });
+      }
     }
-    if (password) {
-      await getDatabase(env).identity.requirePasswordChange({
-        userId: Number(existing.user_id),
-        authUserId,
-      });
-    }
+
+    const technician = await readTechnicianAccountById(env, id);
+
+    return json({ technician: mapTechnician(technician) }, 200, request, env);
   }
-
-  const technician = await readTechnicianAccountById(env, id);
-
-  return json({ technician: mapTechnician(technician) }, 200, request, env);
 }
 
 async function deleteTechnician(request, technicianId, env) {
@@ -9330,39 +9595,56 @@ async function deleteTechnician(request, technicianId, env) {
     }
   }
 
-  const childTechnician = await readTechnicianChild(env, id);
-  if (childTechnician) {
-    return json({ message: "Cannot delete a technician manager with linked team members" }, 409, request, env);
-  }
+  const currentWorkspaceRoles = await readAdminUserWorkspaceRoles(
+    env,
+    Number(technician.user_id),
+    technician.role || "technician",
+  );
 
-  const activeOrder = await readActiveTechnicianOrder(env, id);
+  return managedTechnicianAuthorityGuard.runDelete({
+    request,
+    env,
+    actor: manager,
+    existingAccount: technician,
+    currentRoles: currentWorkspaceRoles,
+    onAuthorized: performAuthorizedDelete,
+  });
 
-  if (activeOrder) {
-    return json(
-      { message: "Cannot delete a technician with active assigned orders" },
-      409,
-      request,
-      env
-    );
-  }
-
-  const authUserId = String(technician.auth_user_id || "").trim();
-  if (isManagedAuthLifecycleEnabled(env) && authUserId) {
-    await getDatabase(env).identity.updateManagedProfile({
-      id: Number(technician.user_id),
-      name: technician.name,
-      role: technician.role || "technician",
-      status: "inactive",
-    });
-    const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
-    if (!authResult.ok && authResult.kind !== "not_found") {
-      return managedAuthFailureResponse(authResult, request, env);
+  async function performAuthorizedDelete() {
+    const childTechnician = await readTechnicianChild(env, id);
+    if (childTechnician) {
+      return json({ message: "Cannot delete a technician manager with linked team members" }, 409, request, env);
     }
+
+    const activeOrder = await readActiveTechnicianOrder(env, id);
+
+    if (activeOrder) {
+      return json(
+        { message: "Cannot delete a technician with active assigned orders" },
+        409,
+        request,
+        env
+      );
+    }
+
+    const authUserId = String(technician.auth_user_id || "").trim();
+    if (isManagedAuthLifecycleEnabled(env) && authUserId) {
+      await getDatabase(env).identity.updateManagedProfile({
+        id: Number(technician.user_id),
+        name: technician.name,
+        role: technician.role || "technician",
+        status: "inactive",
+      });
+      const authResult = await supabaseAdminAuth.deleteIdentity(env, authUserId);
+      if (!authResult.ok && authResult.kind !== "not_found") {
+        return managedAuthFailureResponse(authResult, request, env);
+      }
+    }
+
+    await getDatabase(env).identity.deleteManagedUser(technician.user_id);
+
+    return json({ message: "Technician deleted" }, 200, request, env);
   }
-
-  await getDatabase(env).identity.deleteManagedUser(technician.user_id);
-
-  return json({ message: "Technician deleted" }, 200, request, env);
 }
 
 async function updateServiceOrderAssignment({
@@ -11376,12 +11658,20 @@ function normalizeManualInstallationServiceOrderInput(body) {
   });
 
   const preferredDate = formatManualOrderDate(parsedOrder.deliveryDate || parsedOrder.instDate || parsedOrder.pickDate);
-  const acDetails = buildManualOrderAcDetails(parsedOrder.devList, parsedOrder.devCount);
+  const structuredDevices = (Array.isArray(body.deviceItems) ? body.deviceItems : [])
+    .map((item) => ({ deviceTypeCode: normalizeReferenceCode(item?.code), type: String(item?.acType || "other").trim().toLowerCase(),
+      label: String(item?.name || "").trim(), quantity: Math.max(1, Number(item?.quantity) || 1) }))
+    .filter((item) => item.deviceTypeCode && item.label);
+  const acDetails = structuredDevices.length ? structuredDevices : buildManualOrderAcDetails(parsedOrder.devList, parsedOrder.devCount);
   const explicitDistrict = String(body.district || body.area || "").trim();
   const district = explicitDistrict || extractManualOrderDistrict(parsedOrder.address, parsedOrder.city);
   const preferredTime = String(body.preferredTime || body.scheduledTime || "09:00").trim() || "09:00";
   const secondaryPhone = normalizeSaudiPhoneNumber(body.secondaryPhone || "");
   const whatsappPhone = normalizeSaudiPhoneNumber(body.whatsappPhone || parsedOrder.phone);
+  const cityCode = normalizeReferenceCode(body.cityCode);
+  const orderSourceCode = normalizeReferenceCode(body.orderSourceCode || "customer_service") || "customer_service";
+  const intakeChannelCode = normalizeReferenceCode(body.intakeChannelCode || body.sourceChannel || "phone") || "phone";
+  const importMethodCode = normalizeReferenceCode(body.importMethodCode || "manual") || "manual";
 
   if (!parsedOrder.soId || !parsedOrder.customer || !parsedOrder.phone || !preferredDate || !parsedOrder.city || !parsedOrder.address || !acDetails.length) {
     return {
@@ -11397,11 +11687,15 @@ function normalizeManualInstallationServiceOrderInput(body) {
     secondaryPhone,
     whatsappPhone,
     city: parsedOrder.city,
+    cityCode,
     district: district || parsedOrder.city,
     addressText: parsedOrder.address,
     landmark: String(body.landmark || "").trim(),
     mapLink: String(body.mapLink || "").trim() || buildManualOrderMapsLink(parsedOrder.address),
-    sourceChannel: String(body.sourceChannel || body.source || "manual").trim() || "manual",
+    sourceChannel: orderSourceCode,
+    orderSourceCode,
+    intakeChannelCode,
+    importMethodCode,
     serviceSummary: String(body.devices || "")
       .split(/\r?\n/)
       .map((line) => String(line || "").trim())
@@ -11416,6 +11710,7 @@ function normalizeManualInstallationServiceOrderInput(body) {
     soId: parsedOrder.soId,
     woId: parsedOrder.woId,
     acDetails,
+    deviceTypeCodes: structuredDevices.map((item) => item.deviceTypeCode),
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: Math.max(1, Number(parsedOrder.devCount) || acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)),
     technicianId: Number(body.technicianId || body.technician_id || 0) || null,
@@ -11451,6 +11746,7 @@ function normalizeCustomerServiceComplaintInput(body) {
   const preferredDate = followUpDate;
   const requestNumber = String(body.requestNumber || body.soId || `CMP-${Date.now()}`).trim();
   const linkedOrderId = String(body.linkedOrderId || body.relatedOrderId || "").trim();
+  const linkedOrderNumericId = Number(linkedOrderId.replace(/^ORD-/i, ""));
   const linkedOrderReference = String(body.linkedOrderReference || body.relatedOrderReference || "").trim();
   const complaintStatus = normalizeComplaintStatus(body.complaintStatus || "open");
   const complaintStage = normalizeComplaintStage(body.complaintStage || "customer_service");
@@ -11487,6 +11783,22 @@ function normalizeCustomerServiceComplaintInput(body) {
   );
 
   return {
+    complaintCase: {
+      reference: requestNumber,
+      linked_service_order_id: Number.isSafeInteger(linkedOrderNumericId) && linkedOrderNumericId > 0 ? linkedOrderNumericId : null,
+      linked_order_reference: linkedOrderReference,
+      customer_name: customerName,
+      customer_phone: phone,
+      city,
+      address_text: addressText,
+      category,
+      channel: complaintChannel,
+      urgency,
+      contact_preference: contactPreference,
+      preferred_resolution: preferredResolution,
+      details,
+      follow_up_date: preferredDate,
+    },
     requestNumber,
     idRef: requestNumber,
     customerName,
@@ -11569,11 +11881,15 @@ function normalizeServiceOrderInput(body) {
   const secondaryPhone = String(body.secondaryPhone || "").trim();
   const whatsappPhone = String(body.whatsappPhone || body.phone || "").trim();
   const city = String(body.city || "").trim();
+  const cityCode = normalizeReferenceCode(body.cityCode);
   const district = String(body.district || "").trim();
   const addressText = String(body.addressText || body.address || "").trim();
   const landmark = String(body.landmark || "").trim();
   const mapLink = String(body.mapLink || "").trim();
   const sourceChannel = String(body.sourceChannel || body.source || "الزامل").trim();
+  const orderSourceCode = normalizeReferenceCode(body.orderSourceCode);
+  const intakeChannelCode = normalizeReferenceCode(body.intakeChannelCode);
+  const importMethodCode = normalizeReferenceCode(body.importMethodCode);
   const importSource = String(body.importSource || sourceChannel).trim();
   const providerId = String(body.providerId || "").trim();
   const serviceSummary = String(body.serviceSummary || body.workType || "").trim();
@@ -11621,11 +11937,15 @@ function normalizeServiceOrderInput(body) {
     secondaryPhone,
     whatsappPhone,
     city,
+    cityCode,
     district,
     addressText,
     landmark,
     mapLink,
     sourceChannel,
+    orderSourceCode,
+    intakeChannelCode,
+    importMethodCode,
     importSource,
     providerId,
     serviceSummary,
@@ -11641,6 +11961,11 @@ function normalizeServiceOrderInput(body) {
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
   };
+}
+
+function normalizeReferenceCode(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_:-]{0,63}$/.test(normalized) ? normalized : "";
 }
 
 function calculateExtrasTotal(copperMeters, baseIncluded) {

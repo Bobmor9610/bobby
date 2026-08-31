@@ -8,11 +8,29 @@ create or replace function public.operations_dashboard_analytics(
   p_sla_risk boolean default false
 )
 returns jsonb
-language sql
+language plpgsql
 stable
 security invoker
 set search_path = public
 as $$
+declare
+  analytics_result jsonb;
+begin
+  if p_date_from is null or p_date_to is null then
+    raise exception 'Analytics date range is required'
+      using errcode = '22023';
+  end if;
+
+  if p_date_to < p_date_from then
+    raise exception 'Analytics date range is reversed'
+      using errcode = '22023';
+  end if;
+
+  if p_date_to - p_date_from > 30 then
+    raise exception 'Analytics date range cannot exceed 31 calendar days'
+      using errcode = '22023';
+  end if;
+
   with bounded as materialized (
     select
       so.id,
@@ -23,11 +41,7 @@ as $$
       coalesce(so.scheduled_date, so.preferred_date, (so.created_at at time zone 'UTC')::date) as effective_task_date,
       coalesce(nullif(btrim(so.city), ''), 'Unspecified') as normalized_city
     from public.service_orders as so
-    where p_date_from is not null
-      and p_date_to is not null
-      and p_date_to >= p_date_from
-      and not (p_date_to - p_date_from > 30)
-      and coalesce(so.scheduled_date, so.preferred_date, (so.created_at at time zone 'UTC')::date)
+    where coalesce(so.scheduled_date, so.preferred_date, (so.created_at at time zone 'UTC')::date)
         between p_date_from and p_date_to
       and (
         cardinality(coalesce(p_statuses, '{}'::text[])) = 0
@@ -120,8 +134,11 @@ as $$
       from area_rows
     ), '[]'::jsonb),
     'updatedAt', now()
-  )
+  ) into analytics_result
   from bounded;
+
+  return analytics_result;
+end;
 $$;
 
 revoke all on function public.operations_dashboard_analytics(date, date, text[], bigint, boolean, text[], boolean) from public;

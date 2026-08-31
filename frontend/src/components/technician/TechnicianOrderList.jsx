@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import coreRepository from '../../repositories/coreRepository';
 import {
+  getOrderDeviceCount,
+  getOrderDeviceSummary,
   getOrderDisplayStatus,
   getOrderMapsLink,
-  getOrderPrimaryReference,
+  getOrderSoId,
   getOrderServiceTypeLabel,
   getOrderTaskDate,
 } from '../../utils/internalOrders';
+
+const formatSoId = (value) => `SO ID: ${String(value || '—').trim().replace(/^SO(?:\s*ID)?\s*[:#]\s*/i, '')}`;
 
 export default function TechnicianOrderList({ isManager, labels, lang, onConflictRefresh, onOpenOrder, onReplaceOrder, orders, teamTechnicians = [] }) {
   const [alert, setAlert] = useState('');
@@ -41,10 +45,11 @@ export default function TechnicianOrderList({ isManager, labels, lang, onConflic
     {alert ? <div className="technician-order-alert" role="alert">{alert}{assignmentError ? <button className="btn-light" onClick={() => Promise.resolve(onConflictRefresh()).catch(() => {})} type="button">{labels.retry || 'Retry'}</button> : null}</div> : null}
     {(orders || []).slice(0, 50).map((order) => <article className="technician-order-row" key={order.id}>
       <button className="technician-order-open" onClick={() => onOpenOrder(order)} type="button">
-        <strong>{getOrderPrimaryReference(order)}</strong><span>{order.source || '—'}</span>
+        <strong>{formatSoId(getOrderSoId(order) || order.requestNumber || order.id)}</strong><span>{order.source || '—'}</span>
         <span>{order.customerName || '—'} · {order.phone || '—'}</span>
         <span>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</span>
         <span>{getOrderServiceTypeLabel(order, lang)} · {labels.installationDate}: {getOrderTaskDate(order) || '—'}</span>
+        {isManager ? <span className="technician-order-devices">{labels.devices}: {getOrderDeviceCount(order)} · {getOrderDeviceSummary(order, lang) || '—'}</span> : null}
         <span>{order.technicianName || labels.pendingDistribution}</span><span>{getOrderDisplayStatus(order, lang)}</span>
         {isManager ? <span className={order.warehouseReceivedAt ? 'warehouse-receipt received' : 'warehouse-receipt pending'}>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</span> : null}
       </button>

@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import OperationsTaskFilters from './OperationsTaskFilters';
+import OperationsTaskFilters, { buildTaskCityOptions } from './OperationsTaskFilters';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,6 +89,49 @@ test('keeps all-order filters as a draft until Apply filters is pressed', () => 
   expect(onSubmit).not.toHaveBeenCalled();
   act(() => Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Apply filters').click());
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dateFrom: '2026-08-01', search: 'SO-1', cursor: '' }));
+
+  act(() => root.unmount());
+  host.remove();
+});
+
+test('builds city filters from the centralized catalog with localized labels and no duplicates', () => {
+  const cities = [
+    { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' },
+    { code: 'jeddah', nameAr: 'جدة', nameEn: 'Jeddah' },
+  ];
+  const options = buildTaskCityOptions([{ city: 'Riyadh' }, { city: 'Al Khobar' }], 'ar', cities);
+  expect(options).toEqual(expect.arrayContaining([
+    { value: 'jeddah', label: 'جدة' },
+    { value: 'riyadh', label: 'الرياض' },
+    { value: 'Al Khobar', label: 'Al Khobar' },
+  ]));
+  expect(options.filter((option) => option.value === 'riyadh')).toHaveLength(1);
+});
+
+test('builds AC filters from active centralized device types', () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(
+    <OperationsTaskFilters
+      deviceTypes={[
+        { code: 'split_wall', acType: 'split', nameAr: 'سبليت', nameEn: 'Split' },
+        { code: 'package_roof', acType: 'package', nameAr: 'باكيج', nameEn: 'Package' },
+        { code: 'package_floor', acType: 'package', nameAr: 'دولابي', nameEn: 'Floor package' },
+      ]}
+      labels={labels}
+      lang="en"
+      onChange={jest.fn()}
+      onSubmit={jest.fn()}
+      value={{ activeDate: '2026-08-20', search: '', sortBy: 'scheduledDate', sortDir: 'asc', status: 'all', technician: 'all' }}
+    />
+  ));
+
+  const optionLabels = Array.from(host.querySelectorAll('.multi-select-filter input[type="checkbox"]'))
+    .map((input) => input.parentElement.textContent.trim());
+  expect(optionLabels).toContain('Split');
+  expect(optionLabels).toContain('Package');
+  expect(optionLabels.filter((value) => value === 'Package')).toHaveLength(1);
 
   act(() => root.unmount());
   host.remove();

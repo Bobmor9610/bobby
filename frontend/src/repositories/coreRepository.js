@@ -188,6 +188,26 @@ export const coreRepository = {
     },
   },
 
+  orderIntake: {
+    async getReferenceData(config = {}) {
+      const data = getPayloadData(await operationsService.getOrderIntakeReferenceData(config));
+      return {
+        ...data,
+        cities: Array.isArray(data.cities) ? data.cities : [],
+        orderSources: Array.isArray(data.orderSources) ? data.orderSources : [],
+        intakeChannels: Array.isArray(data.intakeChannels) ? data.intakeChannels : [],
+        importMethods: Array.isArray(data.importMethods) ? data.importMethods : [],
+        deviceTypes: Array.isArray(data.deviceTypes) ? data.deviceTypes : [],
+      };
+    },
+    async getAdminDeviceCatalog(config = {}) {
+      return getPayloadData(await operationsService.getAdminDeviceCatalog(config));
+    },
+    async updateAdminDeviceCatalog(payload, config = {}) {
+      return getPayloadData(await operationsService.updateAdminDeviceCatalog(payload, config));
+    },
+  },
+
   orders: {
     async list(params = {}) {
       const data = getPayloadData(await operationsService.getOrders(params));
@@ -235,11 +255,24 @@ export const coreRepository = {
     },
 
     async updateWorkflow(complaintId, patch) {
-      return coreRepository.orders.update(complaintId, patch);
+      return getPayloadData(await operationsService.updateComplaint(complaintId, patch));
+    },
+
+    async assignManager(complaintId, assignment) {
+      return getPayloadData(await operationsService.assignComplaintManager(complaintId, assignment));
+    },
+
+    async listAssignedToManager(config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianComplaints(config));
+      return Array.isArray(data.complaints) ? data.complaints : [];
     },
   },
 
   technicians: {
+    async getWorkspaceSummary(operationalDate, config = {}) {
+      const data = getPayloadData(await operationsService.getTechnicianWorkspaceSummary(operationalDate, config));
+      return data.summary || null;
+    },
     async getTeamSummary(config = {}) {
       const data = getPayloadData(await operationsService.getTechnicianTeamSummary(config));
       return { ...data, members: Array.isArray(data.members) ? data.members : [] };
@@ -292,6 +325,10 @@ export const coreRepository = {
     async submitClosureOtp(orderId, otpCode) {
       return getPayloadData(await operationsService.submitClosureOtp(orderId, otpCode));
     },
+
+    async completeInternal(orderId) {
+      return getPayloadData(await operationsService.completeInternal(orderId));
+    },
   },
 
   operations: {
@@ -312,6 +349,11 @@ export const coreRepository = {
         ...data,
         technicians: Array.isArray(data.technicians) ? data.technicians : [],
         areas: Array.isArray(data.areas) ? data.areas : [],
+        cities: Array.isArray(data.cities) ? data.cities : [],
+        orderSources: Array.isArray(data.orderSources) ? data.orderSources : [],
+        intakeChannels: Array.isArray(data.intakeChannels) ? data.intakeChannels : [],
+        importMethods: Array.isArray(data.importMethods) ? data.importMethods : [],
+        deviceTypes: Array.isArray(data.deviceTypes) ? data.deviceTypes : [],
       };
     },
 

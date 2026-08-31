@@ -141,6 +141,7 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 - `GET /api/customer/projects` and `GET /api/customer/projects/:id` require the `customer` workspace role and return only active explicit links. The project response contains persisted aggregate stages, reduced school identity, public event notes, and customer-visible evidence metadata; internal notes, contacts, team members, request metadata, object keys, and internal evidence are excluded. `GET /api/customer/projects/:id/evidence?evidenceId=` streams only evidence marked `client` when that link permits evidence.
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
+- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows.
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
 - Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
@@ -154,7 +155,7 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
 
 `GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, comma-separated
-`status`, `cities`, `technicianIds`, and `acTypes`, single `city`, `technicianId`, `source`, `warehouseReceipt`
+`status`, `cities`, `technicianIds`, `acTypes`, and `importMethods`, single `city`, `technicianId`, `source`, `warehouseReceipt`
 (`received|not_received`), `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
 references, customer name, phone, and city. Browser-wide search must use this endpoint instead of loading the full
 order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
@@ -162,6 +163,10 @@ supporting reads are `GET /api/operations/analytics`, `GET /api/operations/refer
 `GET /api/operations/orders/:id` detail route. Analytics and reference data are separate from the paginated row
 response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
 operator submits the form; a single result is never opened automatically.
+
+Order, technician-dispatch, warehouse, and PDF exports use `SO ID` as the only visible order number. `WO ID`
+remains searchable and available to backend provider integrations, but is not rendered as the order identity in
+operational reports.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
@@ -186,14 +191,31 @@ When an incoming business reference matches an archived order, restoration is in
 - Assigned orders: `GET /api/technician/orders`, scoped detail `GET /api/technician/orders/:id`, and the legacy alias `GET /api/operations/technician/orders`
 - Regional warehouse receipt: `PUT /api/technician/orders/:id/warehouse-receipt` with `{ "received": true|false }`
 - Top-level manager summary: `GET /api/technician/team-summary`
+- Exact workspace dashboard summary: `GET /api/technician/workspace-summary?operationalDate=YYYY-MM-DD`
 - Regional team lifecycle: the existing `POST /api/operations/technicians`, `PUT /api/operations/technicians/:id`, and `DELETE /api/operations/technicians/:id` routes accept a top-level technician-manager session only for direct members of that same team. New and administrator-reset passwords are temporary and require the member to choose a personal password on browser sign-in.
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
+- Internal-order completion: `POST /api/operations/orders/:id/complete-internal`
 - Operations management: `POST /api/operations/technicians`, `PUT|DELETE /api/operations/technicians/:id`
 - Availability: `PUT /api/operations/technicians/:id/status`
 
-Photo and closure flows validate order ownership before provider or storage actions.
+A top-level regional technician manager may create, update, or delete only direct member technicians linked to
+that manager. Operations managers can manage both regional managers and their members. New technician creation
+writes an audit event containing the acting account, resulting team role, and regional-manager relationship. The
+current team owner for existing members remains authoritative through `manager_technician_id`; historical creator
+identity is available only where a creation audit event exists. The update and delete routes recheck the active
+database-backed `system_owner` grant against the technician profile's numeric application user before any profile,
+workspace-role, session-version, or Supabase Auth mutation. A non-owner caller therefore receives stable
+`system_owner_protected` denials when targeting the active owner, authority lookup failure returns
+`503 system_authority_unavailable`, and non-owner technicians remain manageable through the existing admin and
+operations-manager flows.
+
+Photo and closure flows validate order ownership before provider or storage actions. Browser proof uploads use
+`multipart/form-data` with one `photo` file, accept image media up to 8 MiB, and persist photo metadata only after
+the Worker has received a canonical object-storage reference. JSON URLs, inline `data:` images, and storage-failure
+fallback writes are rejected. Authorized photo reads remain proxied through
+`GET /api/operations/order-photos/:id/view`; browser clients never receive backend storage credentials.
 The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
 `page`, `pageSize`, `search`, `source`, comma-separated `status`, `technicianIds`, `cities`, and `acTypes`, single
 `technicianId`, `assignmentState`, `city`, `district`, `warehouseReceipt`, `dateFrom`, `dateTo`, `workQueue`,
@@ -201,19 +223,47 @@ The technician order list defaults to 50 rows and caps a requested page size at 
 inside the authenticated manager/direct-team scope. A normal technician is always restricted to the resolved
 self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
 manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
-team aggregates, and project schools are separate route-owned domains and are not merged in one response. The old
+team aggregates, and project schools are separate route-owned domains and are not merged in one response.
+The workspace summary derives its technician or manager/direct-team scope from the authenticated user and never
+accepts a browser-provided technician ID. Global order search uses the assigned-order endpoint with an explicit
+`search` submission, includes completed work, remains inside that same scope, and never auto-opens a single result.
+Technician screens use SO ID as the primary visible order reference; WO ID remains supporting searchable data.
 `/technician/today`, `/technician/tomorrow`, and `/technician/week` URLs normalize to submitted inline date scopes.
-Installation photos are optional for the closure flow. Closing an assigned order requests the provider OTP by
-changing the provider work order to `installed`, then verifies the OTP through `/close-otp`; the successful OTP
-response closes the order in RentIT immediately. Direct technician status updates to `completed` return `409`; the
-OTP closure route is the only technician completion path. Only a top-level technician manager may update warehouse
+Installation photos are optional for the closure flow. A server-owned `closurePolicy` selects exactly one path.
+`provider_otp` orders change the provider work order to `installed`, then verify `/close-otp`; `internal_direct`
+orders use `/complete-internal` and never call the provider or accept an OTP. Both routes require the active assigned
+technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
 
 ## Customer Service, Products, and Bookings
 
 - Customer file: `GET /api/customer-service/customer-file`
+- Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
+  successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
+  and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
+- Manual intake list: the customer-service, operations-manager, and admin workspaces expose dedicated order-list
+  routes backed by `GET /api/operations/orders?importMethods=manual`. This technical-ingestion filter excludes Zamil
+  synchronization while preserving the independent business-source filter inside the list.
 - Complaints: `GET|POST /api/customer-service/complaints`
+- Order-intake references: `GET /api/order-intake/reference-data` is available to `admin`,
+  `operations_manager`, and `customer_service`. It returns only active cities, order sources, intake channels,
+  and import methods; it never exposes technician or assignment data. Manual customer-service orders send the
+  stable `cityCode`, fixed `orderSourceCode=customer_service`, selected `intakeChannelCode`, and
+  `importMethodCode=manual` alongside the legacy display fields during the compatibility window.
+- Complaint workflow: `PATCH /api/customer-service/complaints/:id`. The body contains
+  `complaintStatus`, `complaintStage`, and the last observed integer `version`; stale versions return `409`.
+  New complaints are persisted independently from service orders. The response retains the existing complaint DTO
+  shape during the frontend compatibility window.
+- Regional complaint assignment: `PUT /api/operations/complaints/:id/manager-assignment` requires `admin` or
+  `operations_manager` and accepts `{ managerTechnicianId, version, note }`. The selected technician must be an
+  active top-level regional manager. The non-blank note and last observed version are mandatory; stale writes return
+  `409`, an ineligible manager returns `422`, and the database commits the assignment, event, audit row, and manager
+  notification atomically.
+- Regional complaint queue: `GET /api/technician/complaints` is available only to an authenticated top-level
+  technician manager. It returns at most 100 complaints whose persisted `assigned_manager_technician_id` matches the
+  manager profile resolved from the session. The endpoint accepts no manager-id override; ordinary technicians and
+  linked team members receive `403`.
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`
 - Checkout: `POST /api/cart/checkout`
@@ -234,6 +284,10 @@ Web Push and FCM credentials are server secrets. Expired device tokens are disab
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
 
+`GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
+
+`POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
+
 Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.
 
 ### Tarkib Pro Android control
@@ -245,7 +299,7 @@ Tarkib Pro (`com.tarkibpro.operations`) is controlled independently from the old
 - `GET /api/admin/tarkib-pro/devices` and `PUT /api/admin/tarkib-pro/devices/:id` list, allow, or block individual installations.
 - `GET /api/admin/tarkib-pro/logs` returns a bounded application event log.
 
-The administrative endpoints require the authenticated owner account. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
+The administrative endpoints require an active authenticated `admin` workspace role. The Worker is the authorization boundary; hiding a link in React is never sufficient. Every global switch or device-allowlist mutation records the authenticated administrator in the audit/event feed. A failed runtime-control read is fail-closed and returns `503`; it must never silently enable the Android application.
 
 ## Desktop License Control
 
@@ -280,3 +334,8 @@ Clients should depend on HTTP status and a bounded JSON error message, not provi
 - `503`: application disabled or required runtime configuration unavailable.
 
 When adding a route, update `routeMatcher.js`, its tests, and this document in the same change.
+### Central device catalog
+
+- `GET /api/order-intake/reference-data` returns the active city, source, intake-channel, import-method, and device-type catalogs to authorized order-intake workspaces.
+- `GET /api/admin/order-intake/device-types` returns every device type, the current catalog revision, and recent audit events to administrators.
+- `PUT /api/admin/order-intake/device-types` atomically replaces the administrative view using `expectedRevision`; stale writes return `409` and omitted entries are deactivated rather than deleted.

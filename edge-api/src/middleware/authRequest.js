@@ -9,7 +9,6 @@ import {
 export function createAuthRequestHelpers(deps = {}) {
   const {
     fetchImpl = fetch,
-    getPrivilegedWorkspaceRolesForEmail = () => [],
     normalizeRoleList = defaultNormalizeRoleList,
     normalizeServerRole = defaultNormalizeServerRole,
     resolveRequestedWorkspaceRole = defaultResolveRequestedWorkspaceRole,
@@ -98,7 +97,6 @@ export function createAuthRequestHelpers(deps = {}) {
       payload.role,
       ...(Array.isArray(payload.roles) ? payload.roles : []),
       ...(Array.isArray(payload.workspaceRoles) ? payload.workspaceRoles : []),
-      ...getPrivilegedWorkspaceRolesForEmail(payload.email),
     ]);
     const requestedRole = resolveRequestedWorkspaceRole(request.headers.get("X-Workspace-Role"), availableRoles);
 

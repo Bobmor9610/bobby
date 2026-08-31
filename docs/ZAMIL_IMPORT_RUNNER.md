@@ -29,8 +29,8 @@ ZAMIL_IMPORT_RUNNER_POLL_MS=30000
 
 المشغل يدعم نمطين:
 
-- `full`: مزامنة كاملة لكل طلبات زامل. تستخدم يدوياً أو مرة نادرة حسب `ZAMIL_FULL_SYNC_INTERVAL_HOURS`، والافتراضي 24 ساعة.
-- `smart`: مزامنة متكررة خفيفة. تفحص الطلبات المنشأة حديثاً حسب `from/to`، ثم تفحص الحالات غير النهائية مثل `scheduled`, `readyToPickup`, `shipped`, `returnRequest`, `partiallyCompleted`.
+- `full`: تدقيق كامل لكل طلبات زامل. لا يبدأ من زر التحديث العادي؛ يتطلب اختياراً إدارياً صريحاً، ويعمل دورياً حسب `ZAMIL_FULL_SYNC_INTERVAL_HOURS` كشبكة أمان.
+- `smart`: نمط التشغيل العادي يدوياً وتلقائياً. يفحص الطلبات المنشأة حديثاً والحالات غير النهائية، ثم يجلب تفاصيل WO IDs المخزنة لطلبات أمس وحتى نافذة المهام القادمة. هذه المصالحة المحدودة تلتقط انتقال طلب اليوم إلى `Completed` أو `Cancelled` دون تنزيل كامل السجل.
 
 الإعدادات الافتراضية:
 
@@ -38,12 +38,17 @@ ZAMIL_IMPORT_RUNNER_POLL_MS=30000
 ZAMIL_FULL_SYNC_INTERVAL_HOURS=24
 ZAMIL_SMART_CREATED_LOOKBACK_DAYS=2
 ZAMIL_SMART_TASK_WINDOW_DAYS=14
+ZAMIL_SMART_RECONCILE_PAST_DAYS=1
+ZAMIL_SMART_RECONCILE_LIMIT=500
+ZAMIL_SMART_RECONCILE_CONCURRENCY=5
 ZAMIL_SYNC_TIME_ZONE=Asia/Riyadh
 TARKEEB_API_ORIGIN=https://api.kumeelalnahab.com
 VPS_AUTOMATION_TOKEN=...
 ```
 
 يمكن متابعة عمل المزامنة الذكية من `sync_runs.metadata_json`:
+
+قبل تحديث الطلب، يقارن المشغل الحقول المملوكة للمصدر بالقيمة المخزنة. الحمولة المطابقة تسجل ضمن `unchanged_count` ولا تعيد كتابة الطلب أو إضافة حدث تدقيق زائف.
 
 ```sql
 select id, status, fetched_count, valid_count,
@@ -147,3 +152,38 @@ ZAMIL_BEARER_TOKEN=...
 ssh root@187.127.225.41 'systemctl restart tarkeeb-zamil-runner.service'
 ssh root@187.127.225.41 'journalctl -u tarkeeb-zamil-runner.service -n 80 --no-pager'
 ```
+
+## مشغل Staging المعزول
+
+Staging لا يستخدم خدمة Production ولا بيانات اعتماد مزود زامل الحقيقية. مكوناته:
+
+```text
+app: /opt/tarkeeb-pro-staging
+env: /etc/tarkeeb-zamil-runner-staging/runner.env
+runner: tarkeeb-zamil-runner-staging.service
+fixture: tarkeeb-zamil-fixture-staging.service
+fixture endpoint: http://127.0.0.1:4317
+Supabase ref: dfxmvsydcjabmlkzmsru
+```
+
+المزود الاصطناعي يستمع على localhost فقط ويُنتج طلبًا وهميًا مميزًا. تبقى
+`auto_sync_enabled=false` في Staging حتى لا تتولد مهام دورية؛ زر التحديث اليدوي
+يختبر نفس Queue/Runner/Import lifecycle دون نسخ بيانات عملاء حقيقية.
+
+اعتماد قاعدة Staging ينتقل من GitHub Environment Secret مشفرًا بمفتاح عام، ولا
+يظهر كنص صريح أو في artifacts. المفتاح الخاص يبقى في
+`/etc/tarkeeb-zamil-runner-staging/credential-private.pem`. لتدوير الاعتماد، شغل
+`Staging Release Gate` مع `provision_staging_runner_credential=true` ثم نزّل
+الـartifact المشفر قصير العمر وفكّه داخل VPS فقط.
+
+اختبار المصالحة التركيبي:
+
+```bash
+ssh root@187.127.225.41
+set -a; . /etc/tarkeeb-zamil-runner-staging/runner.env; set +a
+cd /opt/tarkeeb-pro-staging
+node scripts/test-zamil-staging-reconciliation.mjs --confirm-staging
+```
+
+الاختبار يثبت: `Scheduled` ثم `Completed` عبر جلب WO المفرد، ثم replay مطابق
+يُسجل `unchanged` دون كتابة الطلب أو إضافة حدث تدقيق جديد.

@@ -18,29 +18,32 @@ function markMissing(missing, name, reason = "required") {
 
 const missing = [];
 const warnings = [];
+const checkCloudflare = String(process.env.PREFLIGHT_CHECK_CLOUDFLARE || "").trim().toLowerCase() === "true";
 
-for (const name of [
-  "INTERNAL_PROXY_SECRET",
-  "JWT_SECRET",
-  "TECHNICIAN_APP_API_KEY",
-  "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
-  "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
-]) {
-  markMissing(missing, name);
-}
+if (!checkCloudflare) {
+  for (const name of [
+    "INTERNAL_PROXY_SECRET",
+    "JWT_SECRET",
+    "TECHNICIAN_APP_API_KEY",
+    "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
+    "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
+  ]) {
+    markMissing(missing, name);
+  }
 
-if (!hasValue("SUPABASE_SECRET_KEY") && !hasValue("SUPABASE_SERVICE_ROLE_KEY")) {
-  missing.push({
-    name: "SUPABASE_SECRET_KEY",
-    reason: "required; SUPABASE_SERVICE_ROLE_KEY is accepted as an alias",
-  });
-}
+  if (!hasValue("SUPABASE_SECRET_KEY") && !hasValue("SUPABASE_SERVICE_ROLE_KEY")) {
+    missing.push({
+      name: "SUPABASE_SECRET_KEY",
+      reason: "required; SUPABASE_SERVICE_ROLE_KEY is accepted as an alias",
+    });
+  }
 
-if (!hasValue("SUPABASE_URL") && !hasValue("SUPABASE_PROJECT_URL")) {
-  missing.push({
-    name: "SUPABASE_URL",
-    reason: "required; SUPABASE_PROJECT_URL is accepted as an alias",
-  });
+  if (!hasValue("SUPABASE_URL") && !hasValue("SUPABASE_PROJECT_URL")) {
+    missing.push({
+      name: "SUPABASE_URL",
+      reason: "required; SUPABASE_PROJECT_URL is accepted as an alias",
+    });
+  }
 }
 
 const dbProvider = String(process.env.DB_PROVIDER || "supabase").trim().toLowerCase();
@@ -78,17 +81,21 @@ if (pushConfigured) {
 const requiredCloudflareSecrets = [
   "INTERNAL_PROXY_SECRET",
   "JWT_SECRET",
+  "SUPABASE_PUBLISHABLE_KEY",
   "TECHNICIAN_APP_API_KEY",
   "SUPABASE_SECRET_KEY",
+  "SYNC_TOKEN",
+  "VPS_AUTOMATION_TOKEN",
   "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
   "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
+  "FIREBASE_SERVICE_ACCOUNT_JSON",
 ];
 let cloudflareSecrets = {
   checked: false,
   missing: [],
 };
 
-if (String(process.env.PREFLIGHT_CHECK_CLOUDFLARE || "").trim().toLowerCase() === "true") {
+if (checkCloudflare) {
   cloudflareSecrets.checked = true;
   const result = spawnSync(
     "npm",
@@ -100,8 +107,6 @@ if (String(process.env.PREFLIGHT_CHECK_CLOUDFLARE || "").trim().toLowerCase() ==
       "wrangler",
       "secret",
       "list",
-      "--env",
-      "production",
       "--config",
       "edge-api/wrangler.toml",
       "--format",

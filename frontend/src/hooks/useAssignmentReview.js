@@ -4,7 +4,7 @@ import coreRepository from '../repositories/coreRepository';
 import { countAssignmentReviewAcceptEligible, getAssignmentReviewAcceptTarget } from '../utils/assignmentReview';
 import { defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils/assignmentSettings';
 import { doesTechnicianCoverCity } from '../utils/technicianCoverage';
-import { addDaysToDateString, compareTasksForMobile, wait } from '../utils/operations/workspace';
+import { addDaysToDateString, compareTasksForMobile, isOperationsAssignmentEligible, wait } from '../utils/operations/workspace';
 
 export default function useAssignmentReview({ assignmentReviewQueue, enabled = true, handleAssignOrder, lang, operationalDate, setRateLimitedFor, t, technicians, todayOrders, tomorrowOrders }) {
   const [showAllAssignmentReview, setShowAllAssignmentReview] = useState(false);
@@ -62,11 +62,13 @@ export default function useAssignmentReview({ assignmentReviewQueue, enabled = t
   }, [assignmentReviewQueue, todayOrders, tomorrowOrders]);
 
   const assignmentReviewAcceptEligibleCount = useMemo(() => countAssignmentReviewAcceptEligible(assignmentReviewOrders, technicians, {
-    canUseTechnician: (technician, code, order) => doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city),
+    canUseTechnician: (technician, code, order) => isOperationsAssignmentEligible(technician)
+      && doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city),
   }), [assignmentReviewOrders, technicians]);
 
   const handleAcceptReviewOrder = async (order) => {
-    const target = getAssignmentReviewAcceptTarget(order, technicians, { canUseTechnician: (technician) => doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city) });
+    const target = getAssignmentReviewAcceptTarget(order, technicians, { canUseTechnician: (technician) => isOperationsAssignmentEligible(technician)
+      && doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city) });
     if (!target.eligible || !target.technician?.id) {
       toast.error(target.blockReason === 'outside_coverage' ? t.assignmentReviewAcceptBlockedCoverage : t.assignmentReviewAcceptNoneEligible);
       return;

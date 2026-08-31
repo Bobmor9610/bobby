@@ -1,4 +1,5 @@
 import { normalizeSaudiPhoneNumber } from '../services/api';
+import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
 
 const OPERATIONAL_DATE_STORAGE_KEY = 'tarkeeb-pro-operational-date';
 const reportStatusSequence = ['pending', 'scheduled', 'in_transit', 'return_request', 'completed', 'canceled'];
@@ -23,6 +24,8 @@ const acTypeLabels = {
   duct: { ar: 'دكت', en: 'Duct' },
   cassette: { ar: 'كاسيت', en: 'Cassette' },
   concealed: { ar: 'مخفي', en: 'Concealed' },
+  package: { ar: 'دولابي / باكيج', en: 'Package' },
+  other: { ar: 'أخرى', en: 'Other' },
 };
 
 const inferAcTypeFromDeviceName = (value) => {
@@ -377,6 +380,12 @@ export const getOrderSoId = (order = {}) =>
 
 export const getOrderWoId = (order = {}) =>
   String(order?.woId || extractOrderImportReference(order, 'woId') || extractOrderImportReference(order, 'WO ID') || '').trim();
+
+// Reports use the customer-facing SO identity. WO remains searchable and
+// available to provider integrations, but it must not become the visible
+// order number in operational exports.
+export const getOrderReportReference = (order = {}) =>
+  getOrderSoId(order) || String(order?.requestNumber || order?.id || '').trim();
 
 export const getOrderEmail = (order = {}) => String(order?.email || extractOrderImportReference(order, 'Email') || '').trim();
 export const getOrderDeliveryDate = (order = {}) =>
@@ -1005,6 +1014,19 @@ export const getOrderDeviceLines = (order = {}, lang = 'ar') =>
     })
     .filter(Boolean);
 
+export const getOrderDeviceSummary = (order = {}, lang = 'ar') => {
+  const quantitiesByType = new Map();
+  resolveOrderAcDetails(order).forEach((item) => {
+    const type = String(item?.type || '').trim().toLowerCase() || 'other';
+    const quantity = Math.max(1, Number(item?.quantity) || 1);
+    quantitiesByType.set(type, (quantitiesByType.get(type) || 0) + quantity);
+  });
+
+  return [...quantitiesByType.entries()]
+    .map(([type, quantity]) => `${getAcTypeLabel(type, lang)} × ${quantity}`)
+    .join(' • ');
+};
+
 export const getOrderSearchMetaLines = (order = {}, lang = 'ar') => {
   const phone = normalizeSaudiPhoneNumber(order?.phone);
   const soId = getOrderSoId(order);
@@ -1194,7 +1216,7 @@ const compareOrdersForReport = (left, right, lang = 'ar') => {
     return scheduledDiff;
   }
 
-  const referenceDiff = `${getOrderPrimaryReference(left)}`.localeCompare(`${getOrderPrimaryReference(right)}`, 'ar');
+  const referenceDiff = `${getOrderReportReference(left)}`.localeCompare(`${getOrderReportReference(right)}`, 'ar');
   if (referenceDiff !== 0) {
     return referenceDiff;
   }
@@ -1217,15 +1239,15 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
   const excelHeader =
     lang === 'ar'
       ? [
-          'المرجع',
           'SO ID',
-          'WO ID',
           'اسم العميل',
           'الجوال',
           'واتساب',
           'البريد الإلكتروني',
           'مصدر الطلب',
+          'الحالة الداخلية',
           'الحالة الخارجية',
+          'حالة العرض',
           'المنطقة',
           'المدينة',
           'الحي',
@@ -1255,6 +1277,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
           'شركة الشحن',
           'رقم الشحنة',
           'حالة الاسترجاع',
+          'الموعد النهائي للاسترجاع',
           'مهلة الاسترجاع',
           'إجراء خدمة العملاء',
           'سبب إعادة الجدولة',
@@ -1265,15 +1288,15 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
           'آخر تحديث',
         ]
       : [
-          'Reference',
           'SO ID',
-          'WO ID',
           'Customer Name',
           'Phone',
           'WhatsApp',
           'Email',
           'Order Source',
+          'Internal Status',
           'External Status',
+          'Display Status',
           'Region',
           'City',
           'District',
@@ -1303,6 +1326,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
           'Courier',
           'Courier Number',
           'Return Phase',
+          'Return Deadline',
           'Return SLA',
           'CSR Action',
           'Reschedule Reason',
@@ -1314,15 +1338,15 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
         ];
 
   const excelRows = sortedOrders.map((order) => [
-    getOrderReferenceText(order, lang),
-    getOrderSoId(order) || '—',
-    getOrderWoId(order) || '—',
+    getOrderReportReference(order) || '—',
     order.customerName || '—',
     order.phone || '—',
     order.whatsappPhone || order.phone || '—',
     getOrderEmail(order) || '—',
     formatOrderSourceLabel(order, lang),
+    normalizeOrderStatus(order.status) || '—',
     getOrderExternalStatus(order) || '—',
+    getOrderDisplayStatus(order, lang),
     order.region || '—',
     order.city || '—',
     order.district || '—',
@@ -1330,7 +1354,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     getOrderMapsLink(order) || '—',
     getOrderDisplayStatus(order, lang),
     getOrderDeviceCount(order),
-    getOrderDeviceLines(order, lang).join(' • ') || '—',
+    getOrderDeviceSummary(order, lang) || '—',
     getPriorityLabel(order.priority, lang),
     getOrderServiceTypeLabel(order, lang),
     getDeliveryTypeLabel(order.deliveryType, lang),
@@ -1352,6 +1376,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     getOrderCourier(order) || '—',
     getOrderCourierNum(order) || '—',
     getOrderReturnPhase(order) || '—',
+    getOrderReturnDeadline(order) || '—',
     formatOrderReturnSlaLabel(order, lang) || '—',
     getCustomerActionLabel(order.customerAction, lang),
     order.rescheduleReason || '—',
@@ -1425,7 +1450,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     makeExcelSheet(
     'All Orders',
     [payload.excelHeader, ...payload.excelRows],
-    [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
+    [18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20]
     ),
   ];
 
@@ -1436,7 +1461,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     });
 
     sheets.push(
-      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [24, 18, 18, 22, 16, 16, 24, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
+      makeExcelSheet(bucket.label, [payload.excelHeader, ...bucketRows], [18, 22, 16, 16, 24, 20, 18, 20, 20, 16, 16, 16, 34, 36, 18, 12, 34, 14, 16, 18, 16, 16, 16, 22, 22, 22, 18, 16, 16, 18, 18, 34, 12, 12, 18, 18, 18, 18, 18, 20, 24, 24, 34, 44, 20, 20])
     );
   });
 
@@ -1462,7 +1487,7 @@ const buildPdfSections = (payload, lang) =>
         .map(
           (order) => `
             <tr>
-              <td>${escapeHtml(getOrderReferenceText(order, lang))}</td>
+              <td>${escapeHtml(getOrderReportReference(order))}</td>
               <td>${escapeHtml(order.customerName || '—')}</td>
               <td>${escapeHtml([order.phone, order.whatsappPhone].filter(Boolean).join(' / ') || '—')}</td>
               <td>${escapeHtml(formatOrderSourceLabel(order, lang))}</td>
@@ -1503,7 +1528,7 @@ const buildPdfSections = (payload, lang) =>
           <table style="width:100%;border-collapse:collapse;font-size:11px;">
             <thead>
               <tr>
-                <th> ${escapeHtml(lang === 'ar' ? 'المرجع' : 'Reference')} </th>
+                <th>SO ID</th>
                 <th> ${escapeHtml(lang === 'ar' ? 'العميل' : 'Customer')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'التواصل' : 'Contact')} </th>
                 <th> ${escapeHtml(lang === 'ar' ? 'المصدر' : 'Source')} </th>
@@ -1571,16 +1596,18 @@ const waitForPdfFonts = async () => {
 };
 
 const buildOrdersPdfElementFromPayload = (payload, lang) => {
-  const wrapper = document.createElement('div');
-  wrapper.setAttribute('data-pdf-export', 'true');
-  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
   const fontFamily =
     lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
-  wrapper.style.cssText = `position:relative;box-sizing:border-box;width:1120px;max-width:1122px;min-height:720px;overflow:visible;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;unicode-bidi:plaintext;`;
+  const wrapper = createPdfExportRoot({
+    direction: lang === 'ar' ? 'rtl' : 'ltr',
+    fontFamily,
+    minimumHeight: 720,
+  });
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0}
-      table th, table td{border:1px solid #eadfcf;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};}
+      table{table-layout:fixed;}
+      table th, table td{border:1px solid #eadfcf;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};overflow-wrap:anywhere;word-break:break-word;}
       table thead th{background:#f8f2e8;color:#6f4b25;font-weight:800;}
       table tbody tr:nth-child(even) td{background:#fcfaf7;}
     </style>
@@ -1651,22 +1678,8 @@ const exportOrdersPdf = async (payload, scopeLabel, lang) => {
           logging: false,
           scrollX: 0,
           scrollY: 0,
-          windowWidth: 1120,
-          onclone: (clonedDocument) => {
-            const clonedNode = clonedDocument.querySelector('[data-pdf-export="true"]');
-            if (!clonedNode) {
-              return;
-            }
-            clonedNode.style.position = 'relative';
-            clonedNode.style.left = '0';
-            clonedNode.style.top = '0';
-            clonedNode.style.width = '1120px';
-            clonedNode.style.maxHeight = 'none';
-            clonedNode.style.overflow = 'visible';
-            clonedNode.style.opacity = '1';
-            clonedNode.style.zIndex = '1';
-            clonedNode.style.pointerEvents = 'auto';
-          },
+          windowWidth: 1060,
+          onclone: preparePdfClone,
         },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
         pagebreak: { mode: ['css', 'legacy'] },

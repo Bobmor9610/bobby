@@ -45,6 +45,60 @@ describe("Supabase adapter", () => {
     assert.equal(captured.headers.Authorization, `Bearer ${legacyKey}`);
   });
 
+  it("reads active centralized order reference catalogs with bounded table requests", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      const rows = {
+        operational_cities: [{ code: "riyadh", region_code: "central", name_ar: "الرياض", name_en: "Riyadh", aliases: ["riy"] }],
+        order_sources: [{ code: "customer_service", name_ar: "خدمة العملاء", name_en: "Customer service" }],
+        order_intake_channels: [{ code: "phone", name_ar: "هاتف", name_en: "Phone" }],
+        order_import_methods: [{ code: "manual", name_ar: "يدوي", name_en: "Manual" }],
+        service_device_types: [{ code: "split", name_ar: "مكيف سبليت", name_en: "Split AC", ac_type: "split", aliases: [], sort_order: 10, version: 1 }],
+      }[url.pathname.split("/").pop()] || [];
+      return Response.json(rows);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const catalogs = await adapter.referenceCatalogs.listActive();
+
+    assert.equal(requests.length, 5);
+    assert(requests.every((url) => url.searchParams.get("is_active") === "eq.true"));
+    assert(requests.every((url) => url.searchParams.get("limit") === "500"));
+    assert.deepEqual(catalogs.cities, [{ code: "riyadh", regionCode: "central", nameAr: "الرياض", nameEn: "Riyadh", aliases: ["riy"] }]);
+    assert.deepEqual(catalogs.orderSources, [{ code: "customer_service", nameAr: "خدمة العملاء", nameEn: "Customer service" }]);
+    assert.equal(catalogs.deviceTypes[0].code, "split");
+  });
+
+  it("persists normalized location, source, channel, and import method codes on new orders", async () => {
+    let insertBody;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/service_orders") && init.method === "POST") {
+        insertBody = JSON.parse(init.body);
+        return Response.json([{ id: 81, ...insertBody }]);
+      }
+      if (url.pathname.endsWith("/service_orders")) return Response.json([]);
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.operations.createOrder({
+      requestNumber: "CS-81", customerName: "Customer", phone: "0500000081",
+      city: "الرياض", cityCode: "riyadh", district: "العليا", addressText: "العليا",
+      mapLink: "https://maps.example/81", primaryAcType: "split", serviceSummary: "Installation",
+      preferredDate: "2026-08-27", preferredTime: "09:00", totalQuantity: 1,
+      orderSourceCode: "customer_service", intakeChannelCode: "whatsapp", importMethodCode: "manual",
+    }, { id: 7, role: "customer_service" });
+
+    assert.equal(insertBody.city_code, "riyadh");
+    assert.equal(insertBody.order_source_code, "customer_service");
+    assert.equal(insertBody.intake_channel_code, "whatsapp");
+    assert.equal(insertBody.import_method_code, "manual");
+    assert.equal(insertBody.source, "customer_service");
+  });
+
   it("reads technician detail through one exact service-order ID request", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {
@@ -93,6 +147,99 @@ describe("Supabase adapter", () => {
     assert.equal(result.removed_count, 3);
     assert.equal(captured.url.pathname, "/rest/v1/rpc/replace_service_orders_for_date");
     assert.deepEqual(captured.payload, { p_date: "2026-08-20", p_retained_request_numbers: ["SO-1", "SO-2"] });
+  });
+
+  it("reads complaint cases from the independent bounded complaint table", async () => {
+    let captured;
+    globalThis.fetch = async (input) => {
+      captured = new URL(String(input));
+      return new Response(JSON.stringify([{ id: 4, reference: "CMP-4", status: "open", stage: "customer_service", version: 1, assigned_manager_technician: { name: "Regional Lead" }, assigned_technician: { name: "Field Tech" } }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.complaints.listCases({ phone: "966500000001", limit: 25 });
+
+    assert.equal(result.results[0].reference, "CMP-4");
+    assert.equal(result.results[0].assigned_technician_name, "Field Tech");
+    assert.equal(result.results[0].assigned_manager_technician_name, "Regional Lead");
+    assert.equal(captured.pathname, "/rest/v1/complaint_cases");
+    assert.equal(captured.searchParams.get("customer_phone"), "eq.966500000001");
+    assert.equal(captured.searchParams.get("limit"), "25");
+    assert.match(captured.searchParams.get("select"), /version/);
+    assert.match(captured.searchParams.get("select"), /assigned_technician:technicians/);
+    assert.match(captured.searchParams.get("select"), /assigned_manager_technician:technicians/);
+  });
+
+  it("scopes a regional manager queue and assigns through the dedicated atomic RPC", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: init.body ? JSON.parse(init.body) : null });
+      const body = url.pathname.endsWith("/assign_complaint_case_manager")
+        ? { outcome: "updated", complaint: { id: 4, reference: "CMP-4", version: 2 } }
+        : [{ id: 4, reference: "CMP-4", assigned_manager_technician_id: 31, version: 2 }];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.complaints.listCases({ managerTechnicianId: 31, limit: 50 });
+    await adapter.complaints.assignManager({
+      complaintId: 4,
+      expectedVersion: 1,
+      managerTechnicianId: 31,
+      note: "Escalated for regional field handling.",
+      actor: { id: 8, role: "operations_manager" },
+    });
+
+    assert.equal(requests[0].url.searchParams.get("assigned_manager_technician_id"), "eq.31");
+    assert.equal(requests[0].url.searchParams.get("limit"), "50");
+    assert.equal(requests[1].url.pathname, "/rest/v1/rpc/assign_complaint_case_manager");
+    assert.deepEqual(requests[1].payload, {
+      p_complaint_id: 4,
+      p_expected_version: 1,
+      p_manager_technician_id: 31,
+      p_note: "Escalated for regional field handling.",
+      p_actor_user_id: 8,
+      p_actor_role: "operations_manager",
+    });
+  });
+
+  it("creates and transitions complaints only through atomic RPCs", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: JSON.parse(init.body || "{}") });
+      const body = url.pathname.endsWith("/create_complaint_case")
+        ? { outcome: "created", complaint: { id: 4, reference: "CMP-4", version: 1 } }
+        : { outcome: "updated", complaint: { id: 4, reference: "CMP-4", version: 2 } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.complaints.createCase({ caseData: { reference: "CMP-4" }, actor: { id: 8, role: "customer_service" } });
+    await adapter.complaints.transitionCase({ complaintId: 4, expectedVersion: 1, status: "assigned_to_technician", stage: "technician", note: "Assigned", actor: { id: 8, role: "customer_service" } });
+
+    assert.deepEqual(requests.map(({ url }) => url.pathname), [
+      "/rest/v1/rpc/create_complaint_case",
+      "/rest/v1/rpc/transition_complaint_case",
+    ]);
+    assert.deepEqual(requests[0].payload, {
+      p_case: { reference: "CMP-4" },
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+    });
+    assert.deepEqual(requests[1].payload, {
+      p_complaint_id: 4,
+      p_expected_version: 1,
+      p_status: "assigned_to_technician",
+      p_stage: "technician",
+      p_note: "Assigned",
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+    });
   });
 
   it("reads project planning through bounded named PostgREST operations", async () => {
@@ -1470,6 +1617,8 @@ describe("Supabase adapter", () => {
     await adapter.operations.listServiceOrderRowsForApi({
       filters: {
         cityValues: ["Dammam", "الدمام", "Khobar", "الخبر"],
+        sources: ["zamil", "customer_service"],
+        importMethods: ["manual"],
         technicianId: "unassigned",
         dateFrom: "2026-08-09",
         dateTo: "2026-08-10",
@@ -1488,7 +1637,9 @@ describe("Supabase adapter", () => {
     assert.equal(url.searchParams.get("technician_id"), "is.null");
     const booleanFilters = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
     assert.match(booleanFilters, /city\.ilike\."Dammam"/);
+    assert.match(booleanFilters, /order_source_code\.in\.\("zamil","customer_service"\)/);
     assert.match(booleanFilters, /request_number\.ilike\."SO-42\*"/);
+    assert.equal(url.searchParams.get("import_method_code"), 'in.("manual")');
     assert.match(booleanFilters, /scheduled_date\.gte\.2026-08-09/);
     assert.match(booleanFilters, /status\.in\.\(delayed,suspended\)/);
     assert.match(booleanFilters, /customer_name\.gt/);
@@ -1563,8 +1714,11 @@ describe("Supabase adapter", () => {
     assert.equal(url.searchParams.get("offset"), "0");
     const predicates = `${url.searchParams.get("or") || ""} ${url.searchParams.get("and") || ""}`;
     assert.match(predicates, /request_number\.ilike\."05\*"/);
+    assert.match(predicates, /city_code\.in\.\("riyadh","jeddah"\)/);
     assert.match(predicates, /city\.ilike\."Riyadh"/);
+    assert.match(predicates, /city\.ilike\."الرياض"/);
     assert.match(predicates, /city\.ilike\."Jeddah"/);
+    assert.match(predicates, /city\.ilike\."جدة"/);
     assert.match(predicates, /return_phase\.eq\.open/);
     assert.match(predicates, /scheduled_date\.lte\.2026-08-20/);
     assert.match(predicates, /status\.in\.\(delayed,suspended\)/);
@@ -1645,6 +1799,9 @@ describe("Supabase adapter", () => {
       if (url.pathname.endsWith("/rpc/get_technician_manager_team_summary")) {
         return new Response(JSON.stringify([{ technician_id: 10 }]), { status: 200, headers: { "content-type": "application/json" } });
       }
+      if (url.pathname.endsWith("/rpc/get_technician_workspace_summary")) {
+        return new Response(JSON.stringify({ activeOrders: 12 }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (url.pathname.endsWith("/rpc/set_service_order_warehouse_receipt")) {
         return new Response(JSON.stringify({ orderId: 96, changed: true, received: true }), { status: 200, headers: { "content-type": "application/json" } });
       }
@@ -1659,6 +1816,7 @@ describe("Supabase adapter", () => {
       limit: 1000,
     });
     const summary = await adapter.operations.getTechnicianManagerTeamSummary(42);
+    const workspaceSummary = await adapter.operations.getTechnicianWorkspaceSummary({ userId: 42, operationalDate: "2026-08-28" });
     const receipt = await adapter.operations.setTechnicianWarehouseReceipt({ orderId: 96, managerUserId: 42, received: true });
     const exceptionUrl = requests[0].url;
     assert.equal(exceptionUrl.searchParams.get("technician_id"), "is.null");
@@ -1669,9 +1827,12 @@ describe("Supabase adapter", () => {
     assert.deepEqual(summary, { results: [{ technician_id: 10 }] });
     assert.equal(requests[1].url.pathname, "/rest/v1/rpc/get_technician_manager_team_summary");
     assert.deepEqual(requests[1].payload, { p_manager_user_id: 42 });
+    assert.deepEqual(workspaceSummary, { activeOrders: 12 });
+    assert.equal(requests[2].url.pathname, "/rest/v1/rpc/get_technician_workspace_summary");
+    assert.deepEqual(requests[2].payload, { p_user_id: 42, p_operational_date: "2026-08-28" });
     assert.deepEqual(receipt, { orderId: 96, changed: true, received: true });
-    assert.equal(requests[2].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
-    assert.deepEqual(requests[2].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
+    assert.equal(requests[3].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
+    assert.deepEqual(requests[3].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
   });
 
   it("reads authoritative project progress through one bounded RPC", async () => {
