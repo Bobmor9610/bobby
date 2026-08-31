@@ -123,6 +123,18 @@ describe("project execution service", () => {
       total: 3, unassigned: 1, assigned: 0, delivered: 0, installed: 1, correction_required: 0, inspected: 0, closed: 1,
       completionPercentage: 33,
     });
+    assert.deepEqual(response.data.sites[1].capabilities.actions, ["admin_override"]);
+  });
+
+  it("returns server-owned inspection capabilities and supports an exact school detail filter", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
+    const url = new URL("https://example.test/api/projects/7/execution?siteId=102");
+
+    const response = await service.getExecution(new Request(url), "7", url, {});
+
+    assert.equal(response.status, 200);
+    assert.equal(calls.find((call) => call.type === "dashboard").input.siteId, 102);
+    assert.deepEqual(response.data.sites[1].capabilities.actions, ["require_correction", "approve_inspection"]);
   });
 
   it("scopes a linked top-level manager read to project teams and linked technicians", async () => {
@@ -135,6 +147,7 @@ describe("project execution service", () => {
       teamIds: [20],
       eligibleUserIds: [14, 15],
       includeEligibleTechnicians: true,
+      siteId: null,
       areaId: null,
       teamId: null,
       stage: "",

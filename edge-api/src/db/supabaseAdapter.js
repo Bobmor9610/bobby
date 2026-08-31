@@ -1914,6 +1914,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         eligibleUserIds = null,
         includeEligibleTechnicians = false,
         areaId = null,
+        siteId = null,
         teamId = null,
         stage = "",
         query = "",
@@ -1931,7 +1932,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? (!scopedTeamIds || scopedTeamIds.includes(requestedTeamId) ? [requestedTeamId] : [])
           : scopedTeamIds;
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
-        const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status)";
+        const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version,project_equipment_types(code,name_ar,name_en,unit_name))";
 
         const buildSiteParams = ({ selectedStage = stage, details = false, paginated = false } = {}) => {
           const impossibleTeamScope = Array.isArray(effectiveTeamIds) && effectiveTeamIds.length === 0;
@@ -1945,9 +1946,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             : `project_site_executions(${details ? executionColumns : "id"})`;
           return {
             select: details
-              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_code,planned_unit_count),${executionSelect}`
+              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),${executionSelect}`
               : `id,${executionSelect}`,
             project_id: `eq.${normalizedProjectId}`,
+            ...(siteId ? { id: `eq.${Number(siteId)}` } : {}),
             status: "eq.active",
             source_presence_status: "eq.present",
             ...(impossibleTeamScope || (unassigned && Array.isArray(scopedTeamIds)) ? { id: "eq.0" } : {}),
@@ -2017,6 +2019,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           execution: Array.isArray(row.project_site_executions)
             ? row.project_site_executions[0] || null
             : row.project_site_executions || null,
+          equipment: (Array.isArray(row.project_site_executions)
+            ? row.project_site_executions[0]?.project_site_equipment_executions
+            : row.project_site_executions?.project_site_equipment_executions) || [],
         }));
         const stageCounts = Object.fromEntries(
           ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]

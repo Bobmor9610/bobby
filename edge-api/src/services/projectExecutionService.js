@@ -34,6 +34,7 @@ export function createProjectExecutionService(deps = {}) {
     const filters = executionFilters(url);
     let teamIds = null;
     let eligibleUserIds = null;
+    let isTechnicianManager = false;
     if (access.actor.role === "technician") {
       const userId = actorId(access.actor);
       const manager = await access.store.getTechnicianManagerContext(userId);
@@ -48,6 +49,7 @@ export function createProjectExecutionService(deps = {}) {
       }
       eligibleUserIds = (manager.memberUserIds || []).map(Number)
         .filter((id) => Number.isInteger(id) && id > 0);
+      isTechnicianManager = true;
     }
     const data = await access.store.getDashboard({
       projectId: access.projectId,
@@ -57,7 +59,10 @@ export function createProjectExecutionService(deps = {}) {
       ...filters,
     });
     if (!data?.project) return json({ message: "Project not found" }, 404, request, env);
-    return json(mapExecutionDashboard(data), 200, request, env);
+    return json(mapExecutionDashboard(data, {
+      role: access.actor.role,
+      isTechnicianManager,
+    }), 200, request, env);
   }
 
   async function listManagedProjects(request, env) {
@@ -508,6 +513,7 @@ function executionFilters(url) {
   };
   const stage = String(url.searchParams.get("stage") || "").trim();
   return {
+    siteId: positive("siteId"),
     areaId: positive("areaId"),
     teamId: positive("teamId"),
     stage: STAGES.includes(stage) ? stage : "",
@@ -517,7 +523,7 @@ function executionFilters(url) {
   };
 }
 
-function mapExecutionDashboard(data = {}) {
+function mapExecutionDashboard(data = {}, actor = {}) {
   const counts = Object.fromEntries(STAGES.map((stage) => [stage, 0]));
   if (data.stageCounts) {
     for (const stage of STAGES) counts[stage] = Math.max(0, Number(data.stageCounts[stage]) || 0);
@@ -531,7 +537,12 @@ function mapExecutionDashboard(data = {}) {
     areas: data.areas || [],
     teams: data.teams || [],
     eligibleTechnicians: data.eligibleTechnicians || [],
-    sites: data.sites || [],
+    sites: (data.sites || []).map((site) => ({
+      ...site,
+      capabilities: {
+        actions: executionActionsForSite(site, actor),
+      },
+    })),
     events: data.events || [],
     total: Number(data.filteredTotal ?? data.totalSites ?? total) || 0,
     summary: {
@@ -540,6 +551,21 @@ function mapExecutionDashboard(data = {}) {
       completionPercentage: total ? Math.round((counts.closed / total) * 100) : 0,
     },
   };
+}
+
+function executionActionsForSite(site = {}, actor = {}) {
+  const stage = String(site.execution?.stage || "unassigned");
+  if (!site.execution) return [];
+  if (actor.role === "admin") {
+    return [...(stage === "inspected" ? ["close_site"] : []), "admin_override"];
+  }
+  if (actor.role === "operations_manager") {
+    return stage === "inspected" ? ["close_site"] : [];
+  }
+  if (actor.role === "technician" && actor.isTechnicianManager && stage === "installed") {
+    return ["require_correction", "approve_inspection"];
+  }
+  return [];
 }
 
 function executionError(error, request, env, json) {

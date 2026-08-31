@@ -16,8 +16,8 @@ export function createRemoteProjectsApi(apiClient) {
     },
     commitSiteImport: (projectId, payload) =>
       apiClient.post(`/projects/${encodeURIComponent(String(projectId))}/site-imports/commit`, payload),
-    listSites: (projectId, params = {}) =>
-      apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/sites`, { params }),
+    listSites: (projectId, params = {}, config = {}) =>
+      apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/sites`, { ...config, params }),
     listSiteImports: (projectId, params = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-imports`, { params }),
     listSiteImportIssues: (projectId, params = {}) =>
@@ -56,6 +56,20 @@ export function createRemoteProjectsApi(apiClient) {
     assignExecutionSites: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/assign`, payload),
     assignExecutionTechnician: (projectId, payload) =>
       apiClient.post(`${projectPath(projectId)}/execution/assign-technician`, payload),
+    executeAction: (projectId, payload = {}) => {
+      const body = new FormData();
+      for (const field of ['siteId', 'expectedVersion', 'action', 'publicNote', 'internalNote', 'reason', 'visibility', 'targetStage', 'allowIncompleteClosure']) {
+        if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
+      }
+      body.append('quantities', JSON.stringify(Array.isArray(payload.quantities) ? payload.quantities : []));
+      for (const file of payload.evidence || []) body.append('evidence', file);
+      return apiClient.post(`${projectPath(projectId)}/execution/actions`, body, {
+        headers: {
+          'Content-Type': undefined,
+          'Idempotency-Key': payload.idempotencyKey,
+        },
+      });
+    },
     transitionExecutionSite: (projectId, payload = {}) => {
       const body = new FormData();
       for (const field of ['siteId', 'expectedVersion', 'nextStage', 'publicNote', 'internalNote', 'visibility', 'evidenceKind']) {

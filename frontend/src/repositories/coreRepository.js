@@ -25,8 +25,8 @@ export const coreRepository = {
       return getPayloadData(await projectsService.commitSiteImport(projectId, payload));
     },
 
-    async listSites(projectId, params = {}) {
-      return getPayloadData(await projectsService.listSites(projectId, params));
+    async listSites(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listSites(projectId, params, config));
     },
 
     async listSiteImports(projectId, params = {}) {
@@ -132,6 +132,10 @@ export const coreRepository = {
 
     async assignExecutionTechnician(projectId, payload) {
       return getPayloadData(await projectsService.assignExecutionTechnician(projectId, payload));
+    },
+
+    async executeAction(projectId, payload) {
+      return getPayloadData(await projectsService.executeAction(projectId, payload));
     },
 
     async transitionExecutionSite(projectId, payload) {

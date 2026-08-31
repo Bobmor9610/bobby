@@ -43,7 +43,7 @@ jest.mock('../repositories/coreRepository', () => ({
       getExecution: jest.fn(),
       upsertExecutionTeam: jest.fn(),
       assignExecutionSites: jest.fn(),
-      transitionExecutionSite: jest.fn(),
+      executeAction: jest.fn(),
       listCustomerAccess: jest.fn(),
       setCustomerAccess: jest.fn(),
       getConfiguration: jest.fn(),
@@ -204,7 +204,8 @@ describe('ProjectWorkspace', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(container.textContent).toContain('School execution control');
+    expect(container.textContent).toContain('School assignment queue');
+    expect(container.textContent).toContain('Inspection and closure queue');
     expect(container.textContent).toContain('0%');
     expect(container.textContent).not.toContain('100% closed');
     expect(coreRepository.projects.getExecution).toHaveBeenCalledWith(7, expect.objectContaining({ limit: 100 }));

@@ -269,8 +269,14 @@ describe("Supabase adapter", () => {
         project_area_id: 11,
         site_code: "SCH-1",
         name: "School One",
-        project_site_executions: [{ id: 30, team_id: 20, stage: "assigned", version: 1 }],
-        project_site_equipment_targets: [],
+        project_site_executions: [{
+          id: 30,
+          team_id: 20,
+          stage: "assigned",
+          version: 1,
+          project_site_equipment_executions: [{ equipment_type_id: 71, baseline_unit_count: 8, delivered_unit_count: 0, installed_unit_count: 0, accepted_unit_count: 0 }],
+        }],
+        project_site_equipment_targets: [{ equipment_type_id: 71, equipment_type_code: "window", baseline_unit_count: 8 }],
       }];
       if (resource === "users") body = [
         { id: 14, name: "Lead", email: "lead@example.test", status: "active", role: "technician" },
@@ -310,6 +316,7 @@ describe("Supabase adapter", () => {
       query: "School One",
       limit: 50,
       offset: 25,
+      siteId: 101,
     });
     const teamPayload = { p_project_id: 7, p_team_id: null, p_expected_version: 0 };
     const assignmentPayload = { p_project_id: 7, p_team_id: 20, p_assignments: [{ siteId: 101, expectedVersion: 0 }] };
@@ -328,11 +335,14 @@ describe("Supabase adapter", () => {
     assert.equal(siteRequest.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(siteRequest.url.searchParams.get("status"), "eq.active");
     assert.equal(siteRequest.url.searchParams.get("project_area_id"), "eq.11");
+    assert.equal(siteRequest.url.searchParams.get("id"), "eq.101");
     assert.equal(siteRequest.url.searchParams.get("project_site_executions.stage"), "eq.assigned");
     assert.match(siteRequest.url.searchParams.get("or"), /site_code\.ilike\.\*School One\*/);
     assert.equal(siteRequest.url.searchParams.get("limit"), "50");
     assert.equal(siteRequest.url.searchParams.get("offset"), "25");
     assert.match(siteRequest.url.searchParams.get("select"), /project_site_executions!inner/);
+    assert.match(siteRequest.url.searchParams.get("select"), /project_site_equipment_executions/);
+    assert.equal(dashboard.sites[0].equipment[0].equipment_type_id, 71);
     assert.equal(siteRequest.url.searchParams.get("project_site_executions.team_id"), "in.(20)");
     assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")
       && url.searchParams.get("limit") === "5000"), false);

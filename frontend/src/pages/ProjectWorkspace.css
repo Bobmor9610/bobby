@@ -372,7 +372,7 @@
 .project-execution-teams article span { color: #657a76; font-size: .8rem; }
 .project-execution-message { display: flex; align-items: center; gap: 7px; margin: 0; color: #14643d; font-weight: 800; }
 .project-execution-schools { margin: 0; padding: 0; overflow: hidden; }
-.project-execution-filters { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 10px; padding: 0 24px 16px; }
+.project-execution-filters { display: grid; grid-template-columns: 2fr repeat(3, 1fr) auto; gap: 10px; padding: 0 24px 16px; }
 .project-execution-assignment { display: flex; justify-content: flex-end; gap: 10px; padding: 0 24px 16px; }
 .project-execution-assignment select { width: min(300px, 100%); }
 .project-execution-schools td button { padding: 7px 10px; font-size: .78rem; }
@@ -380,6 +380,75 @@
 .project-execution-stage-closed { background: #e8f6ef; color: #14643d; }
 .project-execution-stage-inspected, .project-execution-stage-installed { background: #e9f1ff; color: #285c9b; }
 .project-execution-stage-delivered, .project-execution-stage-assigned { background: #fff5df; color: #8a5a12; }
+.project-execution-stage-correction_required { background: #fff0ee; color: #a52a20; }
+.project-row-link { display: inline-flex; min-height: 36px; align-items: center; border-radius: 9px; padding: 0 11px; background: #e7f3f0; color: #0f665a; font-weight: 850; text-decoration: none; }
+.project-execution-mobile-list { display: none; }
+.project-execution-school-card { display: grid; gap: 13px; padding: 16px; border: 1px solid #dce9e6; border-radius: 15px; background: #fff; }
+.project-execution-school-card header,
+.project-execution-school-card footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.project-execution-school-card header div { display: grid; gap: 4px; }
+.project-execution-school-card header small { color: #6a7e79; }
+.project-execution-school-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 0; }
+.project-execution-school-card dl div { display: grid; gap: 3px; padding: 9px; border-radius: 10px; background: #f5f9f8; }
+.project-execution-school-card dt { color: #687d79; font-size: .75rem; }
+.project-execution-school-card dd { margin: 0; font-weight: 800; }
+.project-execution-school-card footer a { color: #0f665a; font-weight: 850; }
+.project-execution-school-card footer span { color: #758783; font-size: .78rem; }
+.project-inspection { display: grid; gap: 16px; margin-top: 18px; }
+.project-inspection-header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.project-inspection-header h2 { margin: 4px 0 7px; }
+.project-inspection-header p { margin: 0; color: #177b6c; font-size: .78rem; font-weight: 900; text-transform: uppercase; }
+.project-inspection-header span { color: #627873; line-height: 1.6; }
+.project-inspection-header > svg { flex: 0 0 auto; padding: 13px; border-radius: 14px; background: #e8f6ef; color: #14643d; font-size: 1.5rem; }
+.project-inspection-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.project-inspection-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.project-inspection-filters input,
+.project-inspection-filters select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-inspection-filters button { border: 1px solid #9fc8c0; border-radius: 10px; padding: 10px 13px; background: #edf7f4; color: #155f54; font: inherit; font-weight: 850; cursor: pointer; }
+.project-inspection-card { display: grid; gap: 15px; }
+.project-inspection-card header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.project-inspection-card h3 { margin: 3px 0 0; }
+.project-inspection-card header small { color: #687d79; }
+.project-inspection-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
+.project-inspection-card dl div { padding: 10px; border-radius: 10px; background: #f5f9f8; }
+.project-inspection-card dt { color: #687d79; font-size: .77rem; }
+.project-inspection-card dd { margin: 4px 0 0; font-weight: 800; }
+.project-inspection-card footer { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-inspection-card footer button,
+.project-action-dialog button,
+.project-school-actions button { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 10px; padding: 9px 13px; background: #136f63; color: #fff; font: inherit; font-weight: 850; cursor: pointer; }
+.project-action-dialog { position: fixed; z-index: 80; inset-inline: max(20px, calc((100vw - 700px) / 2)); top: 7vh; display: grid; gap: 14px; max-height: 86vh; overflow: auto; margin: 0; box-shadow: 0 28px 100px rgba(7, 33, 29, .42); }
+.project-action-dialog header { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
+.project-action-dialog header h3 { margin: 4px 0 0; }
+.project-action-dialog header button { min-height: 36px; background: #edf4f2; color: #315b54; font-size: 1.2rem; }
+.project-action-dialog > label { display: grid; gap: 6px; color: #46625d; font-weight: 700; }
+.project-action-dialog textarea,
+.project-action-dialog select { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-action-dialog footer { position: sticky; bottom: -24px; display: flex; justify-content: flex-end; gap: 9px; margin: 2px -24px -24px; padding: 15px 24px; border-top: 1px solid #dfeae7; background: #fff; }
+.project-action-dialog footer button:first-child { background: #edf4f2; color: #315b54; }
+.project-school-page { display: grid; gap: 18px; width: min(1220px, calc(100% - 32px)); margin: 0 auto; padding: 26px 0 54px; }
+.project-school-hero { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.project-school-hero h1 { margin: 5px 0 9px; }
+.project-school-hero p { margin: 0; color: #177b6c; font-weight: 900; }
+.project-school-hero div > span { display: flex; align-items: center; gap: 6px; color: #627873; }
+.project-school-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(250px, 1fr); gap: 16px; }
+.project-school-grid h2,
+.project-school-equipment h2,
+.project-school-history h2 { display: flex; align-items: center; gap: 8px; margin-top: 0; }
+.project-school-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.project-school-facts div { padding: 12px; border-radius: 11px; background: #f5f9f8; }
+.project-school-facts dt { color: #687d79; font-size: .78rem; }
+.project-school-facts dd { margin: 5px 0 0; font-weight: 800; }
+.project-school-actions { align-content: start; }
+.project-school-actions button { width: 100%; margin-top: 8px; }
+.project-school-equipment { padding: 0; overflow: hidden; }
+.project-school-equipment h2 { padding: 24px 24px 8px; }
+.project-school-history { display: grid; gap: 12px; }
+.project-school-history > article { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 18px; padding: 15px; border: 1px solid #dfeae7; border-radius: 13px; }
+.project-school-history article h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: .9rem; }
+.project-school-history article time { display: block; margin-top: 5px; color: #687d79; font-size: .78rem; }
+.project-school-history article p { margin-bottom: 0; }
+.project-school-history article a { display: block; color: #0f665a; font-weight: 800; }
 .project-execution-transition { position: fixed; z-index: 50; inset-inline: max(24px, calc((100vw - 760px) / 2)); top: 12vh; max-height: 76vh; overflow: auto; display: grid; gap: 14px; margin: 0; box-shadow: 0 24px 80px rgba(20, 54, 48, .28); }
 .project-execution-transition .project-section-heading { padding: 0; }
 .project-execution-transition .project-section-heading button { background: #eef4f2; color: #294f48; font-size: 1.3rem; }
@@ -621,6 +690,14 @@
   .project-execution-header { align-items: flex-start; }
   .project-execution-layout { grid-template-columns: 1fr; }
   .project-execution-filters { grid-template-columns: 1fr 1fr; }
+  .project-execution-desktop-table { display: none; }
+  .project-execution-mobile-list { display: grid; gap: 12px; padding: 0 14px 16px; }
+  .project-inspection-header,
+  .project-school-hero { align-items: flex-start; }
+  .project-inspection-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-school-grid { grid-template-columns: 1fr; }
+  .project-school-history > article { grid-template-columns: 1fr; }
+  .project-action-dialog { inset-inline: 14px; top: 4vh; max-height: 92vh; }
   .project-execution-transition { inset-inline: 14px; top: 7vh; max-height: 86vh; }
   .project-customer-access > form { grid-template-columns: 1fr; align-items: stretch; }
   .project-form-grid { grid-template-columns: 1fr; }
@@ -644,6 +721,13 @@
   .project-execution-header { flex-direction: column; }
   .project-execution-kpis, .project-execution-filters { grid-template-columns: 1fr; }
   .project-execution-assignment { flex-direction: column; }
+  .project-execution-school-card dl,
+  .project-school-facts { grid-template-columns: 1fr; }
+  .project-inspection-filters { grid-template-columns: 1fr; }
+  .project-execution-school-card header,
+  .project-execution-school-card footer,
+  .project-inspection-header,
+  .project-school-hero { flex-direction: column; align-items: stretch; }
   .project-command-header { flex-direction: column; }
   .project-command-kpis { grid-template-columns: 1fr; }
   .project-planning-form { grid-template-columns: 1fr; }

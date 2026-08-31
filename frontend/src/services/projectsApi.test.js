@@ -86,11 +86,12 @@ describe('remote projects API school registry contract', () => {
     const api = createRemoteProjectsApi(client);
     const params = { page: 2, pageSize: 25 };
 
-    await api.listSites('north/7', params);
+    const signal = new AbortController().signal;
+    await api.listSites('north/7', params, { signal });
     await api.listSiteImports('north/7', params);
     await api.listSiteImportIssues('north/7', params);
 
-    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/sites', { params });
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/sites', { signal, params });
     expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/site-imports', { params });
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/site-import-issues', { params });
   });
@@ -144,7 +145,7 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/command-center');
   });
 
-  test('uses project execution endpoints and sends transition evidence as multipart', async () => {
+  test('uses project execution endpoints and sends explicit actions as idempotent multipart', async () => {
     const client = {
       get: jest.fn().mockResolvedValue({ data: {} }),
       post: jest.fn().mockResolvedValue({ data: {} }),
@@ -155,14 +156,16 @@ describe('remote projects API school registry contract', () => {
     await api.getExecution(7, { stage: 'assigned' });
     await api.upsertExecutionTeam(7, { teamCode: 'R-01', name: 'Riyadh 01' });
     await api.assignExecutionSites(7, { teamId: 3, assignments: [{ siteId: 9, expectedVersion: 0 }] });
-    await api.transitionExecutionSite(7, {
+    await api.executeAction(7, {
       siteId: 9,
       expectedVersion: 1,
-      nextStage: 'delivered',
+      action: 'record_installation',
+      quantities: [{ equipmentTypeId: 71, deliveredUnits: 2, installedUnits: 2 }],
       publicNote: 'Received',
       internalNote: '',
       visibility: 'client',
-      evidenceKind: 'stage_proof',
+      reason: 'Installed and photographed',
+      idempotencyKey: '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084',
       evidence: [evidence],
     });
 
@@ -174,12 +177,16 @@ describe('remote projects API school registry contract', () => {
     });
     expect(client.post).toHaveBeenNthCalledWith(
       3,
-      '/projects/7/execution/transition',
+      '/projects/7/execution/actions',
       expect.any(FormData),
-      { headers: { 'Content-Type': undefined } }
+      { headers: { 'Content-Type': undefined, 'Idempotency-Key': '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084' } }
     );
     expect(client.post.mock.calls[2][1].get('evidence')).toBe(evidence);
-    expect(client.post.mock.calls[2][1].get('nextStage')).toBe('delivered');
+    expect(client.post.mock.calls[2][1].get('action')).toBe('record_installation');
+    expect(client.post.mock.calls[2][1].get('nextStage')).toBeNull();
+    expect(JSON.parse(client.post.mock.calls[2][1].get('quantities'))).toEqual([
+      { equipmentTypeId: 71, deliveredUnits: 2, installedUnits: 2 },
+    ]);
   });
 
   test('forwards abort config on manager-owned project reads', async () => {

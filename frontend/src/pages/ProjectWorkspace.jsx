@@ -21,6 +21,7 @@ import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import ProjectPlanningPanel from './ProjectPlanningPanel';
 import ProjectCommandCenter from './ProjectCommandCenter';
 import ProjectExecutionPanel from './ProjectExecutionPanel';
+import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
 import ProjectConfigurationPanel from './ProjectConfigurationPanel';
 import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
@@ -621,7 +622,8 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, rol
 
       {section === 'execution' ? (
         <>
-          <ProjectExecutionPanel lang={lang} projectId={project.id} />
+          <ProjectExecutionPanel lang={lang} projectId={project.id} projectPath={projectPath} />
+          <ProjectInspectionPanel lang={lang} projectId={project.id} role={role} />
           <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
         </>
       ) : null}
