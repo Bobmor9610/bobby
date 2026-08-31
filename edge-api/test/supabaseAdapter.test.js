@@ -520,7 +520,18 @@ describe("Supabase adapter", () => {
           assigned_user_id: 15,
           stage: "delivered",
           version: 3,
-          project_sites: { id: 101, site_code: "SCH-1", name: "School One" },
+          project_sites: {
+            id: 101,
+            site_code: "SCH-1",
+            name: "School One",
+            projects: { id: 7, project_code: "SCH-7", name: "Schools" },
+            project_site_equipment_targets: [
+              { equipment_type_id: 8, baseline_unit_count: 2 },
+            ],
+            project_site_equipment_executions: [
+              { equipment_type_id: 8, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 0 },
+            ],
+          },
         }]), {
           status: 200,
           headers: { "content-type": "application/json", "content-range": "0-0/1" },
@@ -560,12 +571,16 @@ describe("Supabase adapter", () => {
     });
     assert.equal(tasks.total, 1);
     assert.equal(tasks.results[0].execution.stage, "delivered");
+    assert.equal(tasks.results[0].project.project_code, "SCH-7");
+    assert.equal(tasks.results[0].baseline[0].baseline_unit_count, 2);
+    assert.equal(tasks.results[0].equipment[0].delivered_unit_count, 2);
     const taskRequest = requests.filter((url) => url.pathname.endsWith("/project_site_executions")).at(-1);
     assert.equal(taskRequest.searchParams.get("assigned_user_id"), "eq.15");
     assert.equal(taskRequest.searchParams.get("stage"), "eq.delivered");
     assert.equal(taskRequest.searchParams.get("limit"), "50");
     assert.equal(taskRequest.searchParams.get("offset"), "25");
     assert.match(taskRequest.searchParams.get("project_sites.or"), /site_code\.ilike.*name\.ilike/);
+    assert.match(taskRequest.searchParams.get("select"), /projects!project_sites_project_fkey!inner/);
   });
 
   it("allows only the individual project assignee or its team lead to transition a distributed school", async () => {

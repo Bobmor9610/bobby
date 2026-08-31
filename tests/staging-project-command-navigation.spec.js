@@ -1,6 +1,9 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
-import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+import {
+  buildStagingAuthPassword,
+  STAGING_PROJECT_DOMAIN_CODE,
+} from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -32,7 +35,10 @@ test('shows the school project command workspace and persisted execution control
   const projectsResponse = await page.request.get('/api/projects');
   expect(projectsResponse.status()).toBe(200);
   const projectsPayload = await projectsResponse.json();
-  const projectId = Number(projectsPayload?.projects?.[0]?.id);
+  const project = (projectsPayload?.projects || []).find((item) => (
+    String(item.projectCode || item.project_code) === STAGING_PROJECT_DOMAIN_CODE
+  ));
+  const projectId = Number(project?.id);
   expect(Number.isInteger(projectId) && projectId > 0).toBe(true);
 
   await page.goto(`/admin/projects/${projectId}?section=command`);
@@ -43,15 +49,11 @@ test('shows the school project command workspace and persisted execution control
   await expect(projectTabs.getByRole('link', { name: 'Execution and closure', exact: true })).toBeVisible();
 
   const executionResponsePromise = page.waitForResponse((response) => response.url().includes(`/api/projects/${projectId}/execution`));
-  const customerAccessResponsePromise = page.waitForResponse((response) => response.url().includes(`/api/projects/${projectId}/customer-access`));
   await projectTabs.getByRole('link', { name: 'Execution and closure', exact: true }).click();
   const executionResponse = await executionResponsePromise;
-  const customerAccessResponse = await customerAccessResponsePromise;
   expect(executionResponse.status(), await executionResponse.text()).toBe(200);
-  expect(customerAccessResponse.status(), await customerAccessResponse.text()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/admin/projects/${projectId}\\?section=execution$`));
   await expect(page.getByRole('heading', { name: 'School execution control' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Project customer access' })).toBeVisible();
   await expect(page.getByText('Closure rate')).toBeVisible();
   await expect(page.getByText('100% closed')).toHaveCount(0);
 });

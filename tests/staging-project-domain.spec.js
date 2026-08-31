@@ -53,9 +53,17 @@ async function signIn(page, identity, expectedPrefix) {
 
 async function api(page, method, path, { data, expected = 200, headers = {}, multipart } = {}) {
   const response = await page.request.fetch(path, { method, data, headers, multipart });
-  expect(response.status(), `${method} ${path}`).toBe(expected);
   const type = response.headers()['content-type'] || '';
-  return type.includes('application/json') ? response.json() : response.body();
+  const rawBody = await response.text();
+  let payload = rawBody;
+  if (type.includes('application/json')) {
+    try { payload = JSON.parse(rawBody); } catch { payload = {}; }
+  }
+  const diagnostic = payload && typeof payload === 'object'
+    ? { code: payload.code || '', message: payload.message || '' }
+    : { message: String(payload || '').slice(0, 200) };
+  expect(response.status(), `${method} ${path} ${JSON.stringify(diagnostic)}`).toBe(expected);
+  return payload;
 }
 
 function equipmentLines(task = {}) {
@@ -79,6 +87,9 @@ async function executeAction(page, task, action, { evidence = false, reason = ''
     deliveredUnits: action === 'confirm_delivery' ? line.baseline : line.delivered,
     ...(['record_installation', 'resubmit_correction'].includes(action) ? { installedUnits: line.baseline } : {}),
   }));
+  if (['confirm_delivery', 'record_installation', 'resubmit_correction'].includes(action)) {
+    expect(quantities.length, `${action} requires the complete embedded equipment baseline`).toBeGreaterThan(0);
+  }
   const multipart = {
     siteId: String(task.siteId || task.id),
     expectedVersion: String(task.execution.version),
