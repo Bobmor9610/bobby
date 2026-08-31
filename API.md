@@ -140,6 +140,33 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 - `GET|POST /api/projects/:id/customer-access` lets a manager list eligible active customer accounts and explicitly grant, revoke, or restore one project link. The write accepts `{ userId, status: "active"|"revoked", canViewEvidence }` and is audited atomically.
 - `GET /api/customer/projects` and `GET /api/customer/projects/:id` require the `customer` workspace role and return only active explicit links. The project response contains persisted aggregate stages, reduced school identity, public event notes, and customer-visible evidence metadata; internal notes, contacts, team members, request metadata, object keys, and internal evidence are excluded. `GET /api/customer/projects/:id/evidence?evidenceId=` streams only evidence marked `client` when that link permits evidence.
 
+#### Unified project configuration, access, and execution contract
+
+| Capability | admin | operations_manager | technician manager | technician | customer | excel_uploader |
+|---|---:|---:|---:|---:|---:|---:|
+| Read/draft configuration | yes | yes | no | no | no | no |
+| Publish configuration and manage uploader access/audit | yes | no | no | no | no | no |
+| Assign project teams / close an inspected school | yes | yes | scoped inspection only | no | no | no |
+| Execute assigned field work | override only | no | led-team scope | assigned site only | no | no |
+| Read safe progress | yes | yes | no | no | linked project only | no |
+| Preview school XLSX | yes | yes | no | no | no | linked project only |
+
+Configuration routes accept and return JSON unless stated otherwise:
+
+- `GET /api/projects/:id/configuration[?configurationVersionId=]` returns `{ project, configuration, areas, equipmentTypes, targets, siteTargets }`. `PUT /api/projects/:id/configuration/catalog` is admin-only and accepts `{ expectedCatalogVersion, areas, equipmentTypes }` with `Idempotency-Key`; it allocates stable IDs and never deletes catalog rows.
+- `PUT /api/projects/:id/configuration/draft` and `POST /api/projects/:id/configuration/validate` accept a bounded snapshot `{ configurationVersionId, expectedVersion, sourceRevision, reason, impactSummary, areas, equipmentTypes, targets, siteTargets }`. Actual JSON bytes and declared length are capped at 5 MiB. Validation returns `{ valid, issues, draft }`; saving returns the version identity, lifecycle status, and optimistic token.
+- `POST /api/projects/:id/configuration/propose` accepts `{ configurationVersionId, expectedVersion }`. `POST /api/projects/:id/configuration/publish` accepts the same body, is admin-only, and requires `Idempotency-Key`. `GET /api/projects/:id/configuration/versions` is paginated; `GET /api/projects/:id/configuration/compare?baseVersionId=&targetVersionId=` returns immutable `{ before, after }` snapshots.
+- `GET|POST /api/projects/:id/change-requests`, `POST /api/projects/:id/change-requests/:requestId/propose`, `POST /api/projects/:id/change-requests/:requestId/decision`, and `POST /api/projects/:id/change-requests/:requestId/apply` implement draft, proposal, admin decision, and approved application. Decision/application commands use `Idempotency-Key`; applying an approved change publishes a new version without mutating the historical baseline.
+
+Execution and access routes are:
+
+- `GET /api/projects/:id/execution` returns bounded areas, teams, sites, stage totals, evidence/event summaries, and server-derived actions. `POST /api/projects/:id/execution/teams` accepts a versioned team plus member IDs. `POST /api/projects/:id/execution/assign` accepts `{ teamId, assignments: [{ siteId, expectedVersion }] }`; `POST /api/projects/:id/execution/assign-technician` accepts `{ siteId, technicianUserId, expectedVersion }` and is limited to the linked top-level manager.
+- `POST /api/projects/:id/execution/actions` accepts multipart fields `siteId`, `expectedVersion`, `action`, JSON `quantities`, optional reason/notes/visibility/override fields, up to five `evidence` files, and a UUID `Idempotency-Key`. Valid actions include field delivery/installation/resubmission, manager `require_correction`/inspection approval, operations closure, and audited admin override. The backend-only `execute_project_site_action` derives the next state; clients cannot select it.
+- `GET /api/projects/:id/execution/evidence?evidenceId=` streams an authorized private file. `GET /api/projects/:id/reports/progress` returns the shared read model; its `schools.percentage` and `equipment.percentage` drive the frontend `schoolPercentage` and `equipmentPercentage` values. Customer projections remove internal notes, identities, request metadata, and object keys.
+- `GET|POST /api/projects/:id/customer-access` manages explicit customer links. Admin-only `GET /api/projects/:id/uploader-access` and `PUT /api/projects/:id/uploader-access` list or atomically set `{ userId, status: "active"|"revoked", expectedVersion }`. Admin-only `GET /api/projects/:id/audit?page=1&pageSize=50&action=` filters by structured `metadata_json.projectId`; page size is capped at 100.
+
+Project error mapping is stable: malformed IDs/payloads are `400`, missing scoped entities are `404`, role/project/team denial is `403`, stale versions or `Idempotency-Key` reuse are `409`, unmet workflow/evidence prerequisites are `422`, unsupported evidence is `415`, and declared/actual size overflow is `413`. Database exception text and storage keys are never returned. `/api/projects/:id/execution/transition` is compatibility-only and advertises `/execution/actions` as its successor.
+
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
 - Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows.
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
@@ -235,6 +262,10 @@ orders use `/complete-internal` and never call the provider or accept an OTP. Bo
 technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
+The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
+image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
+raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they
+are never treated as external storage URLs.
 
 ## Customer Service, Products, and Bookings
 
