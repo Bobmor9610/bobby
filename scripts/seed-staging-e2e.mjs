@@ -543,7 +543,17 @@ function runLinkedStagingSql(sql, operation) {
     },
   );
   if (result.status !== 0) {
-    throw new Error(`${operation} failed with exit ${result.status ?? 'unknown'}.`);
+    const rawDiagnostic = String(result.stderr || '');
+    const domainError = rawDiagnostic.match(/ERROR:\s+([A-Z0-9]{5}):\s+([A-Z0-9_]+)/i);
+    const constraint = rawDiagnostic.match(/constraint\s+"([A-Za-z0-9_]+)"/i);
+    const diagnostic = [
+      domainError ? `${domainError[1]}:${domainError[2]}` : '',
+      constraint ? `constraint:${constraint[1]}` : '',
+    ].filter(Boolean).join(' ');
+    throw new Error(
+      `${operation} failed with exit ${result.status ?? 'unknown'}.`
+      + (diagnostic ? ` ${diagnostic}` : ''),
+    );
   }
 }
 
@@ -878,7 +888,7 @@ function stagingProjectDomainSummary() {
   };
 }
 
-async function seedStagingProjectDomain(client, accounts) {
+export async function seedStagingProjectDomain(client, accounts) {
   assertStagingTarget(client?.supabaseUrl);
   const accountId = (key) => {
     const value = Number(accounts.find((account) => account.key === key)?.id || 0);
@@ -1002,20 +1012,18 @@ async function seedStagingProjectDomain(client, accounts) {
 
     insert into public.project_configuration_versions (
       project_id, version_number, source_revision, status, reason, impact_summary,
-      created_by_user_id, proposed_by_user_id, published_by_user_id,
-      proposed_at, published_at
+      created_by_user_id
     ) values (
-      v_project_id, 1, 1, 'superseded', 'Initial approved baseline',
-      'Historical baseline retained for comparison.', ${adminId}, ${adminId}, ${adminId}, now(), now()
+      v_project_id, 1, 1, 'draft', 'Initial approved baseline',
+      'Historical baseline retained for comparison.', ${adminId}
     ) returning id into v_first_configuration_id;
 
     insert into public.project_configuration_versions (
       project_id, version_number, source_revision, status, reason, impact_summary,
-      created_by_user_id, proposed_by_user_id, published_by_user_id,
-      proposed_at, published_at
+      created_by_user_id
     ) values (
-      v_project_id, 2, 1, 'published', 'Approved execution baseline',
-      'Current immutable baseline for cross-role acceptance.', ${adminId}, ${adminId}, ${adminId}, now(), now()
+      v_project_id, 2, 1, 'draft', 'Approved execution baseline',
+      'Current immutable baseline for cross-role acceptance.', ${adminId}
     ) returning id into v_configuration_id;
 
     insert into public.project_configuration_areas (
@@ -1044,6 +1052,15 @@ async function seedStagingProjectDomain(client, accounts) {
       (v_project_id, v_first_configuration_id, v_area_id, v_site_id, v_split_id, 1, 1, v_import_id, 'present'),
       (v_project_id, v_configuration_id, v_area_id, v_site_id, v_window_id, 1, 1, v_import_id, 'present'),
       (v_project_id, v_configuration_id, v_area_id, v_site_id, v_split_id, 1, 1, v_import_id, 'present');
+
+    update public.project_configuration_versions
+    set status = 'superseded', proposed_by_user_id = ${adminId},
+        published_by_user_id = ${adminId}, proposed_at = now(), published_at = now()
+    where id = v_first_configuration_id and project_id = v_project_id;
+    update public.project_configuration_versions
+    set status = 'published', proposed_by_user_id = ${adminId},
+        published_by_user_id = ${adminId}, proposed_at = now(), published_at = now()
+    where id = v_configuration_id and project_id = v_project_id;
 
     insert into public.project_site_equipment_targets (
       project_id, project_site_id, equipment_type_id, equipment_type_code,
