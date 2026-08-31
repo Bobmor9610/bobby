@@ -934,31 +934,29 @@ export async function seedStagingProjectDomain(client, accounts) {
       delete from public.project_change_requests where project_id = v_old_project_id;
       delete from public.project_customer_access where project_id = v_old_project_id;
       delete from public.project_uploader_access where project_id = v_old_project_id;
-      delete from public.project_configuration_site_targets where project_id = v_old_project_id;
-      delete from public.project_configuration_targets where project_id = v_old_project_id;
-      delete from public.project_configuration_areas where project_id = v_old_project_id;
-      delete from public.project_configuration_versions where project_id = v_old_project_id;
       delete from public.project_command_receipts where project_id = v_old_project_id;
-      delete from public.project_area_plan_items where project_id = v_old_project_id;
-      delete from public.project_plan_versions where project_id = v_old_project_id;
-      delete from public.project_planning_profiles where project_id = v_old_project_id;
-      delete from public.project_site_equipment_targets where project_id = v_old_project_id;
-      delete from public.project_sites where project_id = v_old_project_id;
-      delete from public.project_site_imports where project_id = v_old_project_id;
-      delete from public.project_equipment_types where project_id = v_old_project_id;
-      delete from public.project_area_targets where project_id = v_old_project_id;
-      delete from public.project_areas where project_id = v_old_project_id;
-      delete from public.audit_logs
-      where metadata_json->>'projectId' = v_old_project_id::text
-         or (target_type = 'project' and target_id = v_old_project_id::text);
-      delete from public.projects
-      where id = v_old_project_id and project_code = ${quoteSqlLiteral(projectCode)};
-      if not found then
-        raise exception using errcode = '40001', message = 'E2E_PROJECT_DOMAIN_DELETE_CHANGED';
-      end if;
-    end if;
+      delete from public.project_site_imports
+      where project_id = v_old_project_id and id <> v_import_id;
 
-    insert into public.projects (
+      v_project_id := v_old_project_id;
+      select id into v_area_id from public.project_areas
+        where project_id = v_project_id and code = 'E2E-DOMAIN-RYD';
+      select id into v_site_id from public.project_sites
+        where project_id = v_project_id and site_code = 'E2E-DOMAIN-SCHOOL-1';
+      select id into v_window_id from public.project_equipment_types
+        where project_id = v_project_id and code = 'window';
+      select id into v_split_id from public.project_equipment_types
+        where project_id = v_project_id and code = 'split';
+      select id into v_first_configuration_id from public.project_configuration_versions
+        where project_id = v_project_id and version_number = 1 and status = 'superseded';
+      select id into v_configuration_id from public.project_configuration_versions
+        where project_id = v_project_id and version_number = 2 and status = 'published';
+      if v_area_id is null or v_site_id is null or v_window_id is null or v_split_id is null
+         or v_first_configuration_id is null or v_configuration_id is null then
+        raise exception using errcode = '23514', message = 'E2E_PROJECT_DOMAIN_FIXTURE_INCOMPLETE';
+      end if;
+    else
+      insert into public.projects (
       project_code, name, description, status, transport_methodology,
       installation_start_date, target_completion_date, created_by_user_id,
       source_revision
@@ -1069,6 +1067,7 @@ export async function seedStagingProjectDomain(client, accounts) {
     ) values
       (v_project_id, v_site_id, v_window_id, 'window', 1, v_import_id, v_configuration_id, 1, 'present'),
       (v_project_id, v_site_id, v_split_id, 'split', 1, v_import_id, v_configuration_id, 1, 'present');
+    end if;
 
     insert into public.project_uploader_access (
       project_id, user_id, status, granted_by_user_id

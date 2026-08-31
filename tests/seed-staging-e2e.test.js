@@ -125,6 +125,18 @@ test('guards command-center fixtures with exact Staging identifiers', () => {
   );
 });
 
+test('unified project reseeding preserves immutable published snapshots', async () => {
+  const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
+  const fixtureStart = source.indexOf('export async function seedStagingProjectDomain');
+  const fixtureEnd = source.indexOf('export async function seedStagingE2E', fixtureStart);
+  const fixture = source.slice(fixtureStart, fixtureEnd);
+
+  assert.ok(fixtureStart >= 0 && fixtureEnd > fixtureStart);
+  assert.doesNotMatch(fixture, /delete from public\.project_configuration_(?:versions|areas|targets|site_targets)/i);
+  assert.match(fixture, /version_number = 1 and status = 'superseded'/i);
+  assert.match(fixture, /version_number = 2 and status = 'published'/i);
+});
+
 test('command-center cleanup rejects a Production client before its first query', async () => {
   let fromCalls = 0;
   const productionClient = {
