@@ -18,7 +18,7 @@ async function login(request, email, password) {
   expect(response.status()).toBe(200);
 }
 
-test('customer service creates a catalog-backed order visible through city and source filters', async ({ request }) => {
+test('customer service creates an order, links its complaint to one customer file, and rejects a cross-customer link', async ({ page, request }) => {
   test.skip(!appEnabled, 'Authenticated Staging workflow runs only while the guarded window is open.');
   await login(request, customerServiceEmail, customerServicePassword);
 
@@ -42,6 +42,67 @@ test('customer service creates a catalog-backed order visible through city and s
     devices: `* 1 X ${device.nameEn}`, deviceItems: [{ code: device.code, acType: device.acType, name: device.nameEn, quantity: 1 }],
   } });
   expect(createResponse.status()).toBe(201);
+  const created = await createResponse.json();
+  const createdOrder = created.order;
+  expect(createdOrder?.id).toBeTruthy();
+
+  const otherSoId = `CS-E2E-OTHER-${unique}`;
+  const otherPhone = `05${String(Number(unique.slice(-8)) + 1).slice(-8).padStart(8, '6')}`;
+  const otherOrderResponse = await request.post('/api/operations/orders', { data: {
+    soId: otherSoId, woId: `WO-E2E-OTHER-${unique}`, customer: '[E2E] Other Customer', phone: otherPhone,
+    installationDate: new Date().toISOString().slice(0, 10), preferredTime: '10:00',
+    shippingCity: city.nameEn, cityCode: city.code, district: 'E2E Other District', shippingAddress: 'E2E Other District - Staging only',
+    orderSourceCode: 'customer_service', intakeChannelCode: 'phone', importMethodCode: 'manual',
+    devices: `* 1 X ${device.nameEn}`, deviceItems: [{ code: device.code, acType: device.acType, name: device.nameEn, quantity: 1 }],
+  } });
+  expect(otherOrderResponse.status()).toBe(201);
+  const otherCreated = await otherOrderResponse.json();
+
+  const complaintReference = `CS-E2E-CMP-${unique}`;
+  const complaintData = {
+    requestNumber: complaintReference,
+    customerName: '[E2E] Customer Service Intake',
+    phone,
+    city: city.nameEn,
+    addressText: 'E2E District - Staging only',
+    category: 'delay',
+    complaintChannel: 'phone',
+    urgency: 'normal',
+    contactPreference: 'phone',
+    preferredResolution: 'call_customer',
+    followUpDate: new Date().toISOString().slice(0, 10),
+    details: 'E2E linked complaint for the bounded customer file.',
+    linkedOrderId: String(createdOrder.id),
+    linkedOrderReference: 'BROWSER-SUPPLIED-REFERENCE-MUST-NOT-WIN',
+  };
+  const complaintResponse = await request.post('/api/customer-service/complaints', { data: complaintData });
+  expect(complaintResponse.status()).toBe(201);
+  const complaintPayload = await complaintResponse.json();
+  expect(complaintPayload.complaint.linkedOrderReference).toBe(soId);
+
+  const fileResponse = await request.get(`/api/customer-service/customer-file?phone=${encodeURIComponent(phone)}`);
+  expect(fileResponse.status()).toBe(200);
+  const customerFile = await fileResponse.json();
+  expect(customerFile.orders.some((order) => String(order.soId || order.requestNumber) === soId)).toBe(true);
+  expect(customerFile.orders.some((order) => String(order.soId || order.requestNumber) === otherSoId)).toBe(false);
+  expect(customerFile.complaints.some((complaint) => complaint.requestNumber === complaintReference && complaint.linkedOrderReference === soId)).toBe(true);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(`/customer-service/customer-file/${encodeURIComponent(phone)}`);
+  await expect(page.locator('.customer-context-workspace')).toBeVisible();
+  await expect(page.getByText(soId, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(complaintReference, { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.customer-linked-order').first()).toContainText(soId);
+  expect(await page.locator('.customer-context-workspace').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+
+  const crossCustomerResponse = await request.post('/api/customer-service/complaints', { data: {
+    ...complaintData,
+    requestNumber: `CS-E2E-CROSS-${unique}`,
+    linkedOrderId: String(otherCreated.order.id),
+    linkedOrderReference: otherSoId,
+  } });
+  expect(crossCustomerResponse.status()).toBe(409);
+  expect((await crossCustomerResponse.json()).message).toMatch(/different customer/i);
 
   await request.post('/api/auth/logout');
   await login(request, operationsEmail, operationsPassword);
