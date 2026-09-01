@@ -46,6 +46,10 @@ The repository should remain linked to Staging during Staging work. Always verif
   category/channel/urgency/follow-up fields, assignment pointers, strict status/stage pair, and optimistic `version`.
 - `complaint_events`: append-only complaint creation and workflow-transition history.
 
+`create_complaint_case` validates an optional `linked_service_order_id` against `service_orders`, compares normalized
+Saudi customer phones, and stores the database-owned SO/request reference. Missing and cross-customer links are
+rejected before the complaint, initial event, or audit row is written.
+
 Legacy `service_orders` whose source is `complaint` are copied without deletion and linked through
 `legacy_service_order_id`; new complaint intake never creates a service order. The active sequence is
 `open/customer_service -> assigned_to_manager/technician_manager`, followed by the existing field-handling sequence

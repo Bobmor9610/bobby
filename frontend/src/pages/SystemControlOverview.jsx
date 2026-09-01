@@ -14,6 +14,8 @@ const copy = {
     totalOrders: 'إجمالي الطلبات', missingPreferred: 'بلا تاريخ مفضل', missingScheduled: 'بلا تاريخ مجدول',
     mismatch: 'اختلاف التاريخين', overdue: 'طلبات مفتوحة بتاريخ ماضٍ', lastSync: 'آخر مزامنة', interval: 'دورية المزامنة',
     processed: 'معالج', inserted: 'جديد', updated: 'محدث', failed: 'فاشل', status: 'الحالة', noIncidents: 'لا توجد حوادث مسجلة اليوم.',
+    live: 'قراءة مباشرة', readOnly: 'مراقبة فقط', systemSignal: 'إشارة النظام', dataIntegrity: 'سلامة بيانات الطلبات', pipeline: 'مسار المزامنة',
+    healthySignal: 'مستقر', attentionSignal: 'يحتاج انتباه', lastCompleted: 'آخر تشغيل مكتمل', incidentSignal: 'إشارات الحوادث',
   },
   en: {
     eyebrow: 'System owner', title: 'System control overview',
@@ -23,6 +25,8 @@ const copy = {
     totalOrders: 'Total orders', missingPreferred: 'Missing preferred date', missingScheduled: 'Missing scheduled date',
     mismatch: 'Date mismatch', overdue: 'Open orders with a past date', lastSync: 'Last sync', interval: 'Sync interval',
     processed: 'Processed', inserted: 'Inserted', updated: 'Updated', failed: 'Failed', status: 'Status', noIncidents: 'No incidents recorded today.',
+    live: 'Live telemetry', readOnly: 'Observe only', systemSignal: 'System signal', dataIntegrity: 'Order data integrity', pipeline: 'Synchronization pipeline',
+    healthySignal: 'Stable', attentionSignal: 'Needs attention', lastCompleted: 'Last completed run', incidentSignal: 'Incident signals',
   },
 };
 
@@ -79,35 +83,50 @@ export default function SystemControlOverview() {
   const lastImport = sync.lastCompletedImportJob || {};
   const counters = data?.monitoring?.countersToday || {};
   const incidentRows = Object.entries(counters).filter(([, value]) => Number(value) > 0);
+  const dateIssueCount = cards.slice(1).reduce((sum, card) => sum + (Number(card.value) || 0), 0);
+  const failedCount = Number(lastImport.failedCount ?? lastRun.failedCount ?? 0);
+  const hasAttention = dateIssueCount > 0 || failedCount > 0 || incidentRows.length > 0 || String(health.status || '').toLowerCase() === 'unhealthy';
 
   return (
-    <section className="program-control-page admin-audit-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <div className="program-control-hero">
-        <div><p className="program-control-kicker">{ui.eyebrow}</p><h1>{ui.title}</h1><p>{ui.subtitle}</p></div>
-        <button className="admin-audit-refresh" type="button" onClick={load} disabled={loading}><FiRefreshCw /><span>{ui.refresh}</span></button>
+    <section className="owner-control-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      <header className="owner-control-hero">
+        <div className="owner-control-heading"><p>{ui.eyebrow}</p><h1>{ui.title}</h1><span>{ui.subtitle}</span></div>
+        <div className="owner-control-actions">
+          <span className={`owner-control-mode ${hasAttention ? 'attention' : 'stable'}`}><FiActivity /> {hasAttention ? ui.attentionSignal : ui.healthySignal}</span>
+          <span className="owner-control-readonly"><FiShield /> {ui.readOnly}</span>
+          <button type="button" onClick={load} disabled={loading}><FiRefreshCw className={loading ? 'is-spinning' : ''} /><span>{ui.refresh}</span></button>
+        </div>
+      </header>
+
+      <div className="owner-control-signal-grid">
+        <article><span>{ui.systemSignal}</span><strong>{health.status || sync.source?.status || '-'}</strong><small>{ui.live}</small></article>
+        <article><span>{ui.lastCompleted}</span><strong>{formatDate(sync.source?.lastSyncAt || lastRun.finishedAt, lang)}</strong><small>{ui.pipeline}</small></article>
+        <article className={dateIssueCount ? 'attention' : ''}><span>{ui.dataIntegrity}</span><strong>{dateIssueCount}</strong><small>{ui.dates}</small></article>
+        <article className={incidentRows.length ? 'attention' : ''}><span>{ui.incidentSignal}</span><strong>{incidentRows.length}</strong><small>{ui.incidents}</small></article>
       </div>
 
-      <section className="program-control-section">
-        <div className="program-control-section-head"><div><p className="program-control-kicker">{ui.dates}</p><h2>{ui.dates}</h2></div></div>
-        <div className="admin-settings-status-grid">{cards.map(({ icon: Icon, label, value }) => <article className={`admin-settings-status-card ${Number(value) === 0 ? 'good' : ''}`} key={label}><Icon /><span>{label}</span><strong>{value}</strong></article>)}</div>
-      </section>
+      <div className="owner-control-columns">
+        <section className="owner-control-panel owner-date-panel">
+          <div className="owner-control-panel-head"><div><FiDatabase /><span>{ui.dataIntegrity}</span></div><strong>{cards[0]?.value ?? '-'}</strong></div>
+          <div className="owner-date-matrix">{cards.slice(1).map(({ icon: Icon, label, value }) => <article className={Number(value) === 0 ? 'stable' : 'attention'} key={label}><Icon /><span>{label}</span><strong>{value}</strong></article>)}</div>
+        </section>
 
-      <section className="program-control-section">
-        <div className="program-control-section-head"><div><p className="program-control-kicker">{ui.sync}</p><h2>{ui.sync}</h2></div></div>
-        <div className="admin-audit-table-wrap"><table className="admin-audit-table compact"><tbody>
-          <tr><th>{ui.status}</th><td>{health.status || sync.source?.status || '-'}</td></tr>
-          <tr><th>{ui.lastSync}</th><td>{formatDate(sync.source?.lastSyncAt || lastRun.finishedAt, lang)}</td></tr>
-          <tr><th>{ui.interval}</th><td>{sync.source?.syncIntervalMinutes ? `${sync.source.syncIntervalMinutes} min` : '-'}</td></tr>
-          <tr><th>{ui.processed}</th><td>{lastImport.processedRows ?? lastRun.validCount ?? '-'}</td></tr>
-          <tr><th>{ui.inserted}</th><td>{lastImport.createdCount ?? lastRun.insertedCount ?? '-'}</td></tr>
-          <tr><th>{ui.updated}</th><td>{lastImport.updatedCount ?? lastRun.updatedCount ?? '-'}</td></tr>
-          <tr><th>{ui.failed}</th><td>{lastImport.failedCount ?? lastRun.failedCount ?? '-'}</td></tr>
-        </tbody></table></div>
-      </section>
+        <section className="owner-control-panel owner-sync-panel">
+          <div className="owner-control-panel-head"><div><FiRefreshCw /><span>{ui.pipeline}</span></div><strong>{sync.source?.syncIntervalMinutes ? `${sync.source.syncIntervalMinutes} min` : '-'}</strong></div>
+          <dl className="owner-sync-facts">
+            <div><dt>{ui.status}</dt><dd>{health.status || sync.source?.status || '-'}</dd></div>
+            <div><dt>{ui.lastSync}</dt><dd>{formatDate(sync.source?.lastSyncAt || lastRun.finishedAt, lang)}</dd></div>
+            <div><dt>{ui.processed}</dt><dd>{lastImport.processedRows ?? lastRun.validCount ?? '-'}</dd></div>
+            <div><dt>{ui.inserted}</dt><dd>{lastImport.createdCount ?? lastRun.insertedCount ?? '-'}</dd></div>
+            <div><dt>{ui.updated}</dt><dd>{lastImport.updatedCount ?? lastRun.updatedCount ?? '-'}</dd></div>
+            <div className={failedCount ? 'attention' : ''}><dt>{ui.failed}</dt><dd>{lastImport.failedCount ?? lastRun.failedCount ?? '-'}</dd></div>
+          </dl>
+        </section>
+      </div>
 
-      <section className="program-control-section">
-        <div className="program-control-section-head"><div><p className="program-control-kicker">{ui.incidents}</p><h2>{ui.incidents}</h2></div></div>
-        {incidentRows.length ? <div className="admin-settings-status-grid">{incidentRows.map(([name, value]) => <article className="admin-settings-status-card" key={name}><FiActivity /><span>{name}</span><strong>{value}</strong></article>)}</div> : <p className="muted">{ui.noIncidents}</p>}
+      <section className="owner-control-panel owner-incident-panel">
+        <div className="owner-control-panel-head"><div><FiActivity /><span>{ui.incidents}</span></div><strong>{incidentRows.length}</strong></div>
+        {incidentRows.length ? <div className="owner-incident-list">{incidentRows.map(([name, value]) => <article key={name}><span>{name}</span><strong>{value}</strong></article>)}</div> : <p>{ui.noIncidents}</p>}
       </section>
     </section>
   );

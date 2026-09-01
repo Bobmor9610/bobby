@@ -34,6 +34,7 @@ import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
 import { createComplaintsService } from "./complaintsService.js";
+import { buildCustomerFile } from "./customerFileService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
@@ -6286,40 +6287,16 @@ async function getCustomerServiceCustomerFile(request, url, env) {
   }
 
   if (shouldUseSupabaseRest(env)) {
-    const linkedOrders = await readCustomerServiceOrdersByQueryFromSupabase(env, rawQuery);
-    const seed = linkedOrders[0] || null;
-    const resolvedPhone = normalizeSaudiPhoneNumber(seed?.phone || seed?.whatsappPhone || seed?.secondaryPhone || phone);
     const database = getDatabase(env);
-    const linkedComplaints = resolvedPhone && database.complaints
-      ? await createComplaintsService({ store: database.complaints }).list({ phone: resolvedPhone, limit: 25 })
-      : resolvedPhone
-        ? await readCustomerServiceComplaintsFromSupabase(env, { phone: resolvedPhone, limit: 25 })
-        : [];
-
-    return json(
-      {
-        phone: resolvedPhone || phone,
-        query: rawQuery,
-        exists: linkedOrders.length > 0,
-        profile: seed
-          ? {
-              customerName: seed.customerName || "",
-              city: seed.city || "",
-              district: seed.district || "",
-              addressText: seed.addressText || seed.address || "",
-              email: seed.email || "",
-            }
-          : null,
-        orders: linkedOrders.slice(0, 25),
-        complaints: linkedComplaints.slice(0, 25),
-        openComplaints: linkedComplaints.filter((complaint) => complaint.complaintStage !== "closed" && complaint.complaintStatus !== "closed").length,
-        totalOrders: linkedOrders.length,
-        totalComplaints: linkedComplaints.length,
-      },
-      200,
-      request,
-      env
-    );
+    const payload = await buildCustomerFile({
+      query: rawQuery,
+      findOrdersByQuery: (value) => readCustomerServiceOrdersByQueryFromSupabase(env, value),
+      findOrdersByPhone: (value) => readCustomerServiceOrdersByPhoneFromSupabase(env, value),
+      findComplaintsByPhone: (value) => database.complaints
+        ? createComplaintsService({ store: database.complaints }).list({ phone: value, limit: 25 })
+        : readCustomerServiceComplaintsFromSupabase(env, { phone: value, limit: 25 }),
+    });
+    return json(payload, 200, request, env);
   }
 
   const orders = await readDashboardServiceOrders(env);
@@ -6461,6 +6438,14 @@ async function readCustomerServiceComplaintsFromSupabase(env, { phone = "", limi
 }
 
 function mapSupabaseServiceOrderRowForCustomerService(row = {}) {
+  let serviceItems = [];
+  try {
+    serviceItems = Array.isArray(row.service_items_json)
+      ? row.service_items_json
+      : JSON.parse(row.service_items_json || "[]");
+  } catch {
+    serviceItems = [];
+  }
   return {
     id: row.id,
     numericId: row.id,
@@ -6476,10 +6461,17 @@ function mapSupabaseServiceOrderRowForCustomerService(row = {}) {
     addressText: row.address_text || row.address || "",
     sourceChannel: row.source || "",
     source: row.source || "",
+    soId: row.external_order_id || row.request_number || "",
+    woId: row.external_work_order_id || "",
+    externalOrderId: row.external_order_id || "",
+    externalWorkOrderId: row.external_work_order_id || "",
     serviceSummary: row.work_type || "",
     workType: row.work_type || "",
     notes: row.notes || "",
     status: row.status || "",
+    acType: row.ac_type || "",
+    acCount: Math.max(0, Number(row.ac_count) || 0),
+    acDetails: serviceItems,
     technicianId: row.technician_id ? String(row.technician_id) : "",
     technicianName: row.technician_name || "",
     preferredDate: row.preferred_date || "",
@@ -6571,6 +6563,13 @@ async function createCustomerServiceComplaint(request, env) {
         order: result.complaint,
       }, 201, request, env);
     } catch (error) {
+      const complaintError = String(error?.message || "");
+      if (complaintError.toLowerCase().includes("linked service order was not found")) {
+        return json({ message: "The linked order no longer exists; refresh the customer file" }, 409, request, env);
+      }
+      if (complaintError.toLowerCase().includes("linked service order belongs to a different customer")) {
+        return json({ message: "The linked order belongs to a different customer" }, 409, request, env);
+      }
       return json({ message: "Unable to create complaint", error: error?.message || "Unknown error" }, 500, request, env);
     }
   }

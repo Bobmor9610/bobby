@@ -44,5 +44,8 @@ describe('SystemControlOverview', () => {
     expect(node.textContent).toContain('9386');
     expect(node.textContent).toContain('healthy');
     expect(node.textContent).toContain('67');
+    expect(node.querySelector('.owner-control-shell')).not.toBeNull();
+    expect(node.querySelector('.program-control-section')).toBeNull();
+    expect(node.textContent).toContain('Observe only');
   });
 });

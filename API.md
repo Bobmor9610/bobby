@@ -269,7 +269,9 @@ are never treated as external storage URLs.
 
 ## Customer Service, Products, and Bookings
 
-- Customer file: `GET /api/customer-service/customer-file`
+- Customer file: `GET /api/customer-service/customer-file`. Phone searches return only that phone's bounded order and
+  complaint context. Name or order-reference searches resolve one matching customer first, then reload that
+  customer's orders and complaints by normalized phone; the browser does not load global lists and filter them.
 - Manual order intake: `POST /api/operations/orders`. A customer-service session cannot submit `technicianId`;
   successful intake returns `assignmentStatus: "awaiting_operations_assignment"`, notifies operations managers,
   and persists `closurePolicy: "internal_direct"` for later assignment and direct closure.
@@ -277,6 +279,8 @@ are never treated as external storage URLs.
   routes backed by `GET /api/operations/orders?importMethods=manual`. This technical-ingestion filter excludes Zamil
   synchronization while preserving the independent business-source filter inside the list.
 - Complaints: `GET|POST /api/customer-service/complaints`
+  Complaint creation may include `linkedOrderId`; the database rejects missing or cross-customer order links and
+  replaces any browser-supplied linked reference with the order's canonical SO/request reference.
 - Order-intake references: `GET /api/order-intake/reference-data` is available to `admin`,
   `operations_manager`, and `customer_service`. It returns only active cities, order sources, intake channels,
   and import methods; it never exposes technician or assignment data. Manual customer-service orders send the
