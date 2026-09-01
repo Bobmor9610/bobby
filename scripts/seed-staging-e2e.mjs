@@ -581,6 +581,7 @@ async function deleteVerifiedStagingProjectGraph(client, project) {
     delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects
@@ -713,6 +714,7 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
     delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects

@@ -9,7 +9,7 @@ function fixture(overrides = {}) {
     phone: '0500000000',
     profile: { customerName: 'Client', city: 'Riyadh' },
     totalOrders: 1,
-    orders: [{ id: 91, requestNumber: 'CS-100', soId: 'CS-100', phone: '0500000000', source: 'customer_service', status: 'scheduled', acCount: 2 }],
+    orders: [{ id: 91, requestNumber: 'CS-100', soId: 'CS-100', woId: 'WO-100', phone: '0500000000', source: 'customer_service', status: 'scheduled', acCount: 2 }],
     complaints: [{ id: 'CMP-7', requestNumber: 'CMP-7', phone: '0500000000', category: 'delay', details: 'Installation was delayed', status: 'open', linkedOrderId: '91', linkedOrderReference: 'CS-100' }],
     ...overrides,
   };
@@ -22,6 +22,7 @@ it('shows a linked manual request inside the customer complaint context', async 
 
   expect(container.textContent).toContain('Customer service');
   expect(container.textContent).toContain('CS-100');
+  expect(container.textContent).not.toContain('WO-100');
   expect(container.textContent).toContain('Installation was delayed');
   expect(container.textContent).toContain('Devices: 2');
   const linkedButton = container.querySelector('.customer-linked-order');

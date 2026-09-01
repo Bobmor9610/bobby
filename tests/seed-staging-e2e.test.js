@@ -298,6 +298,12 @@ test('school import cleanup delegates the exact audit rows and complete project 
   assert.deepEqual(result, { removedProjectIds: [41], removedAuditLogCount: 2 });
 });
 
+test('project fixture cleanup removes project-owned equipment catalogs before deleting projects', async () => {
+  const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
+  const catalogDeletes = source.match(/delete from public\.project_equipment_types where project_id/g) || [];
+  assert.equal(catalogDeletes.length, 2);
+});
+
 test('school import cleanup can retry safely after an atomic transaction failure', async () => {
   const project = {
     id: 42,

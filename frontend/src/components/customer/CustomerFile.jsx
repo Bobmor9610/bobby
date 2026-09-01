@@ -6,6 +6,7 @@ import {
   getOrderDeviceCount,
   getOrderDeviceSummary,
   getOrderPrimaryReference,
+  getOrderSoId,
   isOrderOpenReturn,
 } from '../../utils/internalOrders';
 
@@ -48,9 +49,10 @@ const customerFileProjectSummary = (project = {}) => ({
 const orderPhones = (order = {}) => [order.phone, order.secondaryPhone, order.whatsappPhone, order.customerPhone].filter(Boolean);
 const isComplaintOpen = (complaint = {}) => !closedStatuses.has(String(complaint.complaintStage || complaint.stage || complaint.complaintStatus || complaint.status || '').toLowerCase());
 const isOrderActive = (order = {}) => !closedStatuses.has(String(order.status || '').toLowerCase());
+const getCustomerOrderReference = (order = {}) => getOrderSoId(order) || getOrderPrimaryReference(order);
 const isManualOrder = (order = {}) => {
   const source = String(order.sourceChannel || order.source || '').toLowerCase();
-  return source.includes('customer_service') || source === 'manual' || String(getOrderPrimaryReference(order)).startsWith('CS-');
+  return source.includes('customer_service') || source === 'manual' || String(getCustomerOrderReference(order)).startsWith('CS-');
 };
 
 function collectCustomerNotes(orders = [], complaints = []) {
@@ -94,7 +96,7 @@ export default function CustomerFile({
     .filter((project) => !project.status || project.status === 'active')
     .map(customerFileProjectSummary);
   const ordersById = new Map(orders.map((order) => [String(order.id || order.numericId), order]));
-  const ordersByReference = new Map(orders.map((order) => [String(getOrderPrimaryReference(order)), order]));
+  const ordersByReference = new Map(orders.map((order) => [String(getCustomerOrderReference(order)), order]));
 
   React.useEffect(() => setView('overview'), [normalizedPhone]);
 
@@ -102,7 +104,7 @@ export default function CustomerFile({
   if (!normalizedPhone && !customerFile) return <section className="customer-context-state"><FiUser /><p>{t.noFile}</p></section>;
 
   const renderOrder = (order) => {
-    const reference = getOrderPrimaryReference(order) || '—';
+    const reference = getCustomerOrderReference(order) || '—';
     const deviceCount = getOrderDeviceCount(order);
     const OrderCard = onSelectOrder ? 'button' : 'article';
     return (
@@ -131,8 +133,8 @@ export default function CustomerFile({
         <h3>{complaint.category || 'Complaint'}</h3>
         <p>{complaint.details || '—'}</p>
         {(linkedOrder || complaint.linkedOrderReference) ? (onSelectOrder && linkedOrder ?
-          <button className="customer-linked-order" onClick={() => onSelectOrder(linkedOrder.id)} type="button"><FiFileText /><span>{t.linkedOrder}</span><strong>{getOrderPrimaryReference(linkedOrder)}</strong></button>
-          : <div className="customer-linked-order"><FiFileText /><span>{t.linkedOrder}</span><strong>{linkedOrder ? getOrderPrimaryReference(linkedOrder) : complaint.linkedOrderReference}</strong></div>
+          <button className="customer-linked-order" onClick={() => onSelectOrder(linkedOrder.id)} type="button"><FiFileText /><span>{t.linkedOrder}</span><strong>{getCustomerOrderReference(linkedOrder)}</strong></button>
+          : <div className="customer-linked-order"><FiFileText /><span>{t.linkedOrder}</span><strong>{linkedOrder ? getCustomerOrderReference(linkedOrder) : complaint.linkedOrderReference}</strong></div>
         ) : null}
       </article>
     );
@@ -183,7 +185,7 @@ export default function CustomerFile({
       {view === 'complaints' ? <div className="customer-complaint-list customer-complaint-list-wide">{scopedComplaints.length ? scopedComplaints.map(renderComplaint) : <p className="customer-empty-state">{t.noComplaints}</p>}</div> : null}
 
       {view === 'context' ? <div className="customer-history-grid">
-        <section><h3>{t.returns}</h3>{customerReturns.length ? customerReturns.map((order) => <article className="customer-history-card" key={order.id}><strong>{getOrderPrimaryReference(order)}</strong><span>{order.status || '—'}</span><small>{t.returnSla}: {formatOrderReturnSlaLabel(order, lang)}</small></article>) : <p className="customer-empty-state">{t.noReturns}</p>}</section>
+        <section><h3>{t.returns}</h3>{customerReturns.length ? customerReturns.map((order) => <article className="customer-history-card" key={order.id}><strong>{getCustomerOrderReference(order)}</strong><span>{order.status || '—'}</span><small>{t.returnSla}: {formatOrderReturnSlaLabel(order, lang)}</small></article>) : <p className="customer-empty-state">{t.noReturns}</p>}</section>
         <section><h3>{t.linkedProjects}</h3>{linkedProjects.length ? linkedProjects.map((project) => <article className="customer-history-card" key={project.id || project.projectCode}><strong>{project.projectCode} · {project.name || '—'}</strong><span>{t.schoolProgress}: {project.schoolPercentage}%</span><small>{t.equipmentProgress}: {project.equipmentPercentage}%</small></article>) : <p className="customer-empty-state">{t.noLinkedProjects}</p>}</section>
         <section className="customer-notes-panel"><h3>{t.notes}</h3>{notes.length ? notes.map((note, index) => <p key={`customer-note-${index}`}>{note}</p>) : <p className="customer-empty-state">{t.noNotes}</p>}</section>
       </div> : null}
