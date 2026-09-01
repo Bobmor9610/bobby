@@ -87,6 +87,9 @@ test('customer service creates an order, links its complaint to one customer fil
   expect(customerFile.orders.some((order) => String(order.soId || order.requestNumber) === otherSoId)).toBe(false);
   expect(customerFile.complaints.some((complaint) => complaint.requestNumber === complaintReference && complaint.linkedOrderReference === soId)).toBe(true);
 
+  // The standalone API request fixture has its own cookie jar. Authenticate the
+  // browser context explicitly before proving the deployed visual workspace.
+  await login(page.context().request, customerServiceEmail, customerServicePassword);
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto(`/customer-service/customer-file/${encodeURIComponent(phone)}`);
   await expect(page.locator('.customer-context-workspace')).toBeVisible();
