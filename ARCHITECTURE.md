@@ -86,6 +86,10 @@ intake does not manufacture a split-AC service order. `complaint_cases` owns the
 version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
 its event and global audit row commit atomically through service-role-only RPCs. The migration copies legacy
 `source='complaint'` service orders into the new lifecycle while retaining and linking the original rows.
+When intake links a complaint to a service order, the creation RPC resolves the authoritative order reference and
+requires the complaint phone to match one of that order's normalized customer phones. Browser-supplied references
+cannot attach a complaint to another customer. Customer-file searches first resolve one matching order/customer and
+then rebuild the bounded file by that customer's phone, rather than mixing broad name/reference search results.
 Operations assigns an open complaint to one active top-level regional technician manager through a dedicated atomic
 command; the database verifies the target hierarchy, observed version, and current state before writing the manager
 pointer, manager-queue state, append-only event, global audit row, and notification together. The regional queue
