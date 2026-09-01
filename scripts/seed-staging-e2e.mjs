@@ -375,11 +375,16 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
 
 export async function cleanupStagingCustomerServiceOrders(client) {
   assertStagingTarget(client?.supabaseUrl);
-  const { error } = await client
+  const { error: complaintError } = await client
+    .from('complaint_cases')
+    .delete()
+    .like('reference', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
+  failOn(complaintError, 'clean isolated customer service E2E complaints');
+  const { error: orderError } = await client
     .from('service_orders')
     .delete()
     .like('request_number', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
-  failOn(error, 'clean isolated customer service E2E orders');
+  failOn(orderError, 'clean isolated customer service E2E orders');
 }
 
 async function findAuthIdentity(client, account) {

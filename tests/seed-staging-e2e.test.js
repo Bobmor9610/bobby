@@ -61,18 +61,19 @@ test('customer service intake cleanup is restricted to its isolated Staging pref
   const client = {
     supabaseUrl: STAGING_SUPABASE_URL,
     from(table) {
-      assert.equal(table, 'service_orders');
       return {
-        delete() { calls.push(['delete']); return this; },
-        like(column, value) { calls.push(['like', column, value]); return Promise.resolve({ error: null }); },
+        delete() { calls.push([table, 'delete']); return this; },
+        like(column, value) { calls.push([table, 'like', column, value]); return Promise.resolve({ error: null }); },
       };
     },
   };
 
   await stagingSeed.cleanupStagingCustomerServiceOrders(client);
   assert.deepEqual(calls, [
-    ['delete'],
-    ['like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
+    ['complaint_cases', 'delete'],
+    ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
+    ['service_orders', 'delete'],
+    ['service_orders', 'like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
   ]);
 });
 
