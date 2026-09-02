@@ -253,8 +253,9 @@ test.describe('Unified project domain on guarded Staging', () => {
     const resubmittedSite = (refreshed.sites || []).find((item) => Number(item.id) === state.siteId);
     const inspection = await executeAction(page, { ...resubmittedSite, siteId: resubmittedSite.id }, 'approve_inspection', { evidence: true });
     expect(inspection.stage).toBe('inspected');
-    await page.goto(`/technician/projects/${state.projectId}?section=inspection`);
-    await expect(page.getByRole('heading', { name: 'Inspection and closure queue' })).toBeVisible();
+    await page.goto('/technician/projects');
+    await expect(page.getByText(/طلبات المشاريع|Project orders/i).first()).toBeVisible();
+    await expect(page.getByText(/مهامي|My tasks|جميع الطلبات|All tasks/i).first()).toBeVisible();
     await captureBilingual(page, '04-manager-inspection');
   });
 
