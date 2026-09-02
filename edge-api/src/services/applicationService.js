@@ -35,7 +35,11 @@ import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
 import { createComplaintsService } from "./complaintsService.js";
-import { buildCustomerFile } from "./customerFileService.js";
+import {
+  buildCustomerFile,
+  buildCustomerOrderSearch,
+  customerPhoneCandidates,
+} from "./customerFileService.js";
 import { createProjectsService } from "./projectsService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
@@ -6375,9 +6379,13 @@ async function getCustomerServiceComplaints(request, env) {
 }
 
 async function readCustomerServiceOrdersByPhoneFromSupabase(env, phone) {
+  const candidates = customerPhoneCandidates(phone);
+  if (!candidates.length) return [];
   const rows = await supabaseRestRows(env, "service_orders", {
     select: "*",
-    or: `(phone.eq.${phone},secondary_phone.eq.${phone},whatsapp_phone.eq.${phone})`,
+    or: `(${["phone", "secondary_phone", "whatsapp_phone"]
+      .flatMap((column) => candidates.map((candidate) => `${column}.eq.${candidate}`))
+      .join(",")})`,
     order: "updated_at.desc.nullslast,created_at.desc",
     limit: "25",
   });
@@ -6386,28 +6394,13 @@ async function readCustomerServiceOrdersByPhoneFromSupabase(env, phone) {
 
 async function readCustomerServiceOrdersByQueryFromSupabase(env, query) {
   const text = String(query || "").trim();
-  const phone = normalizeSaudiPhoneNumber(text);
   if (!text) {
     return [];
   }
-  if (phone && phone.length >= 8) {
-    return readCustomerServiceOrdersByPhoneFromSupabase(env, phone);
-  }
-
-  const search = text
-    .replace(/[,*()]/g, " ")
-    .replace(/\s+/g, " ")
-    .slice(0, 80);
-  const pattern = `*${search.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}*`;
+  const search = buildCustomerOrderSearch(text);
   const rows = await supabaseRestRows(env, "service_orders", {
     select: "*",
-    or: `(${[
-      `request_number.ilike.${pattern}`,
-      `external_order_id.ilike.${pattern}`,
-      `external_work_order_id.ilike.${pattern}`,
-      `customer_name.ilike.${pattern}`,
-      `notes.ilike.${pattern}`,
-    ].join(",")})`,
+    or: search.or,
     order: "updated_at.desc.nullslast,created_at.desc",
     limit: "25",
   });
@@ -6416,14 +6409,8 @@ async function readCustomerServiceOrdersByQueryFromSupabase(env, query) {
 
 function customerServiceOrderMatchesQuery(order = {}, query = "") {
   const text = String(query || "").trim().toLowerCase();
-  const phone = normalizeSaudiPhoneNumber(query);
   if (!text) return false;
-  if (phone) {
-    return [order.phone, order.secondaryPhone, order.whatsappPhone, order.customerPhone].some(
-      (value) => normalizeSaudiPhoneNumber(value) === phone
-    );
-  }
-  return [
+  const referenceMatch = [
     order.requestNumber,
     order.soId,
     order.woId,
@@ -6434,6 +6421,10 @@ function customerServiceOrderMatchesQuery(order = {}, query = "") {
   ]
     .map((value) => String(value || "").toLowerCase())
     .some((value) => value.includes(text));
+  if (referenceMatch) return true;
+  const candidates = new Set(customerPhoneCandidates(query));
+  return candidates.size > 0 && [order.phone, order.secondaryPhone, order.whatsappPhone, order.customerPhone]
+    .some((value) => customerPhoneCandidates(value).some((candidate) => candidates.has(candidate)));
 }
 
 async function readCustomerServiceComplaintsFromSupabase(env, { phone = "", limit = 250 } = {}) {
@@ -6444,7 +6435,8 @@ async function readCustomerServiceComplaintsFromSupabase(env, { phone = "", limi
     limit: String(Math.max(1, Math.min(250, Number(limit) || 250))),
   };
   if (phone) {
-    params.phone = `eq.${phone}`;
+    const candidates = customerPhoneCandidates(phone);
+    if (candidates.length) params.or = `(${candidates.map((candidate) => `phone.eq.${candidate}`).join(",")})`;
   }
   const rows = await supabaseRestRows(env, "service_orders", params);
   return rows

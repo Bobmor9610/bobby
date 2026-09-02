@@ -32,7 +32,9 @@ test('customer service creates an order, links its complaint to one customer fil
   expect(references.orderSources.some((item) => item.code === 'customer_service')).toBe(true);
 
   const unique = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  const soId = `CS-E2E-${unique}`;
+  // Keep this reference numeric to guard against classifying every long digit
+  // sequence as a phone before checking the order identity columns.
+  const soId = unique;
   const phone = `05${unique.slice(-8).padStart(8, '7')}`;
   const createResponse = await request.post('/api/operations/orders', { data: {
     soId, woId: `WO-E2E-${unique}`, customer: '[E2E] Customer Service Intake', phone,
@@ -87,10 +89,26 @@ test('customer service creates an order, links its complaint to one customer fil
   expect(customerFile.orders.some((order) => String(order.soId || order.requestNumber) === otherSoId)).toBe(false);
   expect(customerFile.complaints.some((complaint) => complaint.requestNumber === complaintReference && complaint.linkedOrderReference === soId)).toBe(true);
 
+  const referenceFileResponse = await request.get(`/api/customer-service/customer-file?q=${encodeURIComponent(soId)}`);
+  expect(referenceFileResponse.status()).toBe(200);
+  const referenceFile = await referenceFileResponse.json();
+  expect(referenceFile.orders.some((order) => String(order.soId || order.requestNumber) === soId)).toBe(true);
+
+  const internationalPhone = `+966${phone.slice(1)}`;
+  const internationalPhoneResponse = await request.get(`/api/customer-service/customer-file?q=${encodeURIComponent(internationalPhone)}`);
+  expect(internationalPhoneResponse.status()).toBe(200);
+  const internationalPhoneFile = await internationalPhoneResponse.json();
+  expect(internationalPhoneFile.orders.some((order) => String(order.soId || order.requestNumber) === soId)).toBe(true);
+
   // The standalone API request fixture has its own cookie jar. Authenticate the
   // browser context explicitly before proving the deployed visual workspace.
   await login(page.context().request, customerServiceEmail, customerServicePassword);
   await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/customer-service/complaints/new');
+  await page.locator('#customer-service-global-search').fill(soId);
+  await page.locator('.cs-search-entry-form button[type="submit"]').click();
+  await expect(page.getByText(soId, { exact: true }).first()).toBeVisible();
+
   await page.goto(`/customer-service/customer-file/${encodeURIComponent(phone)}`);
   await expect(page.locator('.customer-context-workspace')).toBeVisible();
   await expect(page.getByText(soId, { exact: true }).first()).toBeVisible();

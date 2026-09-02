@@ -1,4 +1,4 @@
-function normalizeSaudiPhoneNumber(value) {
+export function normalizeSaudiPhoneNumber(value) {
   const digits = String(value || "")
     .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -9,6 +9,39 @@ function normalizeSaudiPhoneNumber(value) {
   if (digits.startsWith("5") && digits.length === 9) return `0${digits}`;
   if (digits.startsWith("0")) return digits;
   return digits.length === 9 ? `0${digits}` : digits;
+}
+
+export function customerPhoneCandidates(value) {
+  const normalized = normalizeSaudiPhoneNumber(value);
+  if (!/^05\d{8}$/.test(normalized)) return [];
+  const national = normalized.slice(1);
+  return [normalized, national, `966${national}`, `+966${national}`];
+}
+
+export function buildCustomerOrderSearch(value) {
+  const text = String(value || "")
+    .trim()
+    .replace(/[,*()]/g, " ")
+    .replace(/\s+/g, " ")
+    .slice(0, 80);
+  if (!text) return { or: "", phoneCandidates: [] };
+
+  const escaped = text.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const pattern = `*${escaped}*`;
+  const phoneCandidates = customerPhoneCandidates(text);
+  const clauses = [
+    "request_number",
+    "external_order_id",
+    "external_work_order_id",
+    "customer_name",
+    "notes",
+  ].map((column) => `${column}.ilike.${pattern}`);
+
+  for (const column of ["phone", "secondary_phone", "whatsapp_phone"]) {
+    for (const phone of phoneCandidates) clauses.push(`${column}.eq.${phone}`);
+  }
+
+  return { or: `(${clauses.join(",")})`, phoneCandidates };
 }
 
 function latestFirst(left = {}, right = {}) {

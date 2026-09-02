@@ -1,6 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCustomerFile } from "../src/services/customerFileService.js";
+import {
+  buildCustomerFile,
+  buildCustomerOrderSearch,
+  customerPhoneCandidates,
+} from "../src/services/customerFileService.js";
+
+test("keeps a numeric SO ID in reference search instead of treating it as a phone", () => {
+  const search = buildCustomerOrderSearch("65915767731");
+
+  assert.match(search.or, /request_number\.ilike\.\*65915767731\*/);
+  assert.match(search.or, /external_order_id\.ilike\.\*65915767731\*/);
+  assert.deepEqual(search.phoneCandidates, []);
+});
+
+test("searches Saudi mobiles across normalized and legacy stored formats", () => {
+  assert.deepEqual(customerPhoneCandidates("+966 50 123 4567"), [
+    "0501234567",
+    "501234567",
+    "966501234567",
+    "+966501234567",
+  ]);
+
+  const search = buildCustomerOrderSearch("0501234567");
+  assert.match(search.or, /phone\.eq\.0501234567/);
+  assert.match(search.or, /phone\.eq\.966501234567/);
+  assert.match(search.or, /whatsapp_phone\.eq\.\+966501234567/);
+});
 
 test("rebuilds an order-reference search from one resolved customer phone", async () => {
   const phoneCalls = [];

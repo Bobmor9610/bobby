@@ -49,12 +49,7 @@ export function createLocalOperationsReads({
       const state = readState();
       const queryKey = query.toLowerCase();
       const orders = sortOrders(state.orders || []).filter((order) => {
-        if (phone) {
-          return [order.phone, order.whatsappPhone, order.secondaryPhone].some(
-            (value) => normalizeSaudiPhoneNumber(value) === phone
-          );
-        }
-        return [
+        const referenceMatch = [
           order.requestNumber,
           order.soId,
           order.woId,
@@ -63,6 +58,10 @@ export function createLocalOperationsReads({
           order.customerName,
           order.notes,
         ].some((value) => String(value || '').toLowerCase().includes(queryKey));
+        if (referenceMatch) return true;
+        return /^05\d{8}$/.test(phone) && [order.phone, order.whatsappPhone, order.secondaryPhone].some(
+          (value) => normalizeSaudiPhoneNumber(value) === phone
+        );
       });
       const seed = orders[0] || null;
       const resolvedPhone = normalizeSaudiPhoneNumber(seed?.phone || seed?.whatsappPhone || seed?.secondaryPhone || phone);
