@@ -122,9 +122,6 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
   if (role === 'admin') {
     const isSystemOwner = Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner');
     const systemItems = [
-      ...(isSystemOwner
-        ? [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'activity')]
-        : []),
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
       item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'),
@@ -135,6 +132,12 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
     ];
 
     return [
+      ...(isSystemOwner ? [{
+        id: 'system-owner',
+        title: labels.systemOwner || labels.system,
+        grouped: true,
+        items: [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield')],
+      }] : []),
       {
         id: 'administration',
         title: labels.administration,

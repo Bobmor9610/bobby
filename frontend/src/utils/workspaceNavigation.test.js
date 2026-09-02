@@ -35,6 +35,8 @@ const labels = {
   followUpLog: 'Follow-up log',
   appControl: 'Kumeeltech',
   tarkibProControl: 'Tarkib Pro',
+  systemOwner: 'Executive control',
+  systemControl: 'System owner control',
 };
 
 const flattenItems = (sections) => sections.flatMap((section) => section.items || []);
@@ -206,6 +208,23 @@ describe('project workspace navigation', () => {
       end: true,
     }));
     expect(ordinaryEntry.label).toBe('Projects');
+  });
+
+  it('places system-owner control first and never exposes it to an ordinary admin', () => {
+    const ownerSections = getWorkspaceNavSections('admin', labels, '/admin', {
+      systemAuthorities: ['system_owner'],
+    });
+    const ordinarySections = getWorkspaceNavSections('admin', labels, '/admin', {
+      systemAuthorities: [],
+    });
+
+    expect(ownerSections[0]).toEqual(expect.objectContaining({
+      id: 'system-owner',
+      title: 'Executive control',
+    }));
+    expect(ownerSections[0].items.map((item) => item.to)).toEqual(['/admin/system-control']);
+    expect(flattenItems(ownerSections).filter((item) => item.to === '/admin/system-control')).toHaveLength(1);
+    expect(flattenItems(ordinarySections).some((item) => item.to === '/admin/system-control')).toBe(false);
   });
 
   it('shows every school project destination while a project is open', () => {

@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiAlertTriangle, FiCamera, FiCheckCircle, FiRefreshCw, FiX } from 'react-icons/fi';
 
 import OperationsOrderDetails from './OperationsOrderDetails';
+import coreRepository from '../../../repositories/coreRepository';
 import {
   formatOrderReturnSlaLabel,
   getOrderDeviceCount,
@@ -90,6 +91,7 @@ export default function OperationsOrderDrawer({
   canManageAssignment = false,
   isRTL = false,
   lang = 'en',
+  loadOrder = coreRepository?.operations?.getOrderById,
   onClose,
   onMutationOrigin,
   onOrderUpdated,
@@ -98,18 +100,33 @@ export default function OperationsOrderDrawer({
   order,
   updating = false,
 }) {
+  const [displayOrder, setDisplayOrder] = useState(order);
   const t = copy[lang] || copy.en;
   const isOpen = Boolean(open && order?.id);
-  const photosCount = Array.isArray(order?.photos) ? order.photos.length : 0;
-  const providerOtpOrder = isProviderOtpOrder(order);
-  const zamilStatus = providerOtpOrder ? getOrderExternalStatus(order) || order?.zamilStatus || '' : '';
-  const siteStatus = String(order?.status || '').trim();
+  const activeOrder = displayOrder || order;
+  const photosCount = Array.isArray(activeOrder?.photos) ? activeOrder.photos.length : 0;
+  const providerOtpOrder = isProviderOtpOrder(activeOrder);
+  const zamilStatus = providerOtpOrder ? getOrderExternalStatus(activeOrder) || activeOrder?.zamilStatus || '' : '';
+  const siteStatus = String(activeOrder?.status || '').trim();
   const zamilNormalized = normalizeStatusText(zamilStatus);
   const statusMismatch = providerOtpOrder && Boolean(zamilStatus) && zamilNormalized && zamilNormalized !== normalizeStatusText(siteStatus);
-  const hasOpenReturn = isOrderOpenReturn(order);
+  const hasOpenReturn = isOrderOpenReturn(activeOrder);
   const missingProof = ['completed', 'return_request'].includes(siteStatus) && photosCount === 0;
-  const soId = getOrderSoId(order);
-  const woId = getOrderWoId(order);
+  const soId = getOrderSoId(activeOrder);
+  const woId = getOrderWoId(activeOrder);
+
+  useEffect(() => {
+    setDisplayOrder(order);
+    if (!isOpen || typeof loadOrder !== 'function') return undefined;
+    const controller = new AbortController();
+    Promise.resolve(loadOrder(order.id, { signal: controller.signal })).then(
+      (freshOrder) => {
+        if (freshOrder) setDisplayOrder(freshOrder);
+      },
+      () => {}
+    );
+    return () => controller.abort();
+  }, [isOpen, loadOrder, order]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined;
@@ -129,7 +146,7 @@ export default function OperationsOrderDrawer({
 
   const handleReturnPhase = (returnPhase) => {
     onReturnPhaseChange?.(
-      order.id,
+      activeOrder.id,
       returnPhase,
       returnPhase === 'resolved' ? t.reasonResolved : t.reasonCanceled
     );
@@ -147,10 +164,10 @@ export default function OperationsOrderDrawer({
         <div className="drawer-head">
           <div>
             <p className="task-region">{t.drawerTitle}</p>
-            <h2>{getOperationsOrderReference(order)} - {order.customerName || '—'}</h2>
+            <h2>{getOperationsOrderReference(activeOrder)} - {activeOrder.customerName || '—'}</h2>
           </div>
           <div className="drawer-head-actions">
-            <span className={`status-badge ${siteStatus}`}>{getOrderDisplayStatus(order, lang)}</span>
+            <span className={`status-badge ${siteStatus}`}>{getOrderDisplayStatus(activeOrder, lang)}</span>
             <button className="btn-light drawer-close" type="button" onClick={onClose}>
               <FiX aria-hidden="true" /> {t.close}
             </button>
@@ -163,10 +180,10 @@ export default function OperationsOrderDrawer({
             <div><span>{t.wo}</span><strong>{woId || '—'}</strong></div>
             <div><span>{t.siteStatus}</span><strong>{getOrderDisplayStatus(order, lang)}</strong></div>
             <div><span>{t.zamilStatus}</span><strong>{providerOtpOrder ? zamilStatus || t.noZamil : t.internalOrder}</strong></div>
-            <div><span>{t.returnState}</span><strong>{formatOrderReturnSlaLabel(order, lang) || '—'}</strong></div>
+            <div><span>{t.returnState}</span><strong>{formatOrderReturnSlaLabel(activeOrder, lang) || '—'}</strong></div>
             <div><span>{t.proofPhotos}</span><strong>{photosCount}</strong></div>
-            <div><span>{t.devices}</span><strong>{getOrderDeviceCount(order)}</strong></div>
-            <div><span>{t.technician}</span><strong>{order.technicianName || t.unassigned}</strong></div>
+            <div><span>{t.devices}</span><strong>{getOrderDeviceCount(activeOrder)}</strong></div>
+            <div><span>{t.technician}</span><strong>{activeOrder.technicianName || t.unassigned}</strong></div>
           </div>
 
           <div className="ops-intel-alert-strip">
@@ -192,7 +209,7 @@ export default function OperationsOrderDrawer({
             lang={lang}
             onMutationOrigin={onMutationOrigin}
             onOrderUpdated={onOrderUpdated}
-            order={order}
+            order={activeOrder}
           />
         </div>
       </aside>

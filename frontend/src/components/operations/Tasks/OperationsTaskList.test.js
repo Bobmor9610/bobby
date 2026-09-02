@@ -10,6 +10,10 @@ jest.mock('../../../repositories/coreRepository', () => ({
   __esModule: true,
   default: {
     chats: { getInternal: jest.fn(async () => ({ messages: [] })) },
+    operations: {
+      executeOrderControl: jest.fn(),
+      getReferenceData: jest.fn(async () => ({})),
+    },
   },
 }));
 
@@ -215,5 +219,31 @@ describe('Operations task surface interactions', () => {
 
     const zamilValue = document.querySelector('.ops-intel-reference-grid > div:nth-child(4) strong');
     expect(zamilValue.textContent).toBe('Internal order — no Zamil OTP');
+  });
+
+  it('refreshes a list snapshot when the drawer opens so privileged order controls can render', async () => {
+    const loadOrder = jest.fn(async () => ({
+      ...order(11),
+      orderControl: {
+        capabilities: ['order.cancel'],
+        confirmationReference: 'SO-11',
+      },
+    }));
+
+    await act(async () => {
+      root.render(
+        <OperationsOrderDrawer
+          lang="en"
+          loadOrder={loadOrder}
+          onClose={() => {}}
+          open
+          order={order(11)}
+        />
+      );
+      await Promise.resolve();
+    });
+
+    expect(loadOrder).toHaveBeenCalledWith(11, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(document.body.textContent).toContain('Cancel order');
   });
 });
