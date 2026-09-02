@@ -226,7 +226,7 @@ test.describe('Unified project domain on guarded Staging', () => {
     expect(deliveredTask?.capabilities?.actions || []).toContain('record_installation');
     const installation = await executeAction(page, deliveredTask, 'record_installation', { evidence: true });
     expect(installation.stage).toBe('installed');
-    await page.goto('/technician?section=project-orders');
+    await page.goto('/technician/project-tasks');
     await expect(page.getByRole('heading', { name: 'Project tasks' })).toBeVisible();
     await expect(page.getByText(task.siteCode, { exact: false }).first()).toBeVisible();
     await captureBilingual(page, '03-technician-execution');
