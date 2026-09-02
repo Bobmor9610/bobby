@@ -298,7 +298,7 @@ test.describe('Unified project domain on guarded Staging', () => {
     expect(state.historicalBaseline).toBeTruthy();
     expect(comparison.after?.siteTargets).toBeTruthy();
     await page.goto(`/admin/projects/${state.projectId}?section=changes`);
-    await expect(page.getByRole('heading', { name: 'Controlled change requests' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Change requests', exact: true })).toBeVisible();
   });
 
   test('project roles survive session reload', async ({ page }) => {
