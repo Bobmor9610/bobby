@@ -32,7 +32,7 @@ test('system owner sees the school project control entry and every administrativ
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
   const sidebar = page.locator('aside.workspace-sidebar');
-  await expect(sidebar.locator('.workspace-nav-section').first()).toContainText('Executive control');
+  await expect(sidebar.locator('.workspace-sidebar-section').first()).toContainText('Executive control');
   const systemControlEntry = sidebar.getByRole('link', { name: 'System owner control', exact: true });
   await expect(systemControlEntry).toBeVisible();
   await expect(systemControlEntry).toHaveAttribute('href', '/admin/system-control');
