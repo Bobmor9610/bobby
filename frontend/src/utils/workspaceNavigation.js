@@ -57,6 +57,14 @@ function item(to, label, iconKey, options = {}) {
   };
 }
 
+const PROJECT_SECTIONS = Object.freeze({
+  admin: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']),
+  operations_manager: Object.freeze(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']),
+  customer: Object.freeze(['overview', 'reports']),
+  excel_uploader: Object.freeze(['registry']),
+});
+
+export const projectSections = (role) => [...(PROJECT_SECTIONS[role] || [])];
 export const isTechnicianOrderPath = (pathname) => /^\/technician\/orders\/[^/]+\/?$/.test(String(pathname || ''));
 
 const canManageTechnicianTeam = (user = {}) => {
@@ -67,23 +75,39 @@ const canManageTechnicianTeam = (user = {}) => {
   );
 };
 
-function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
+function getSchoolProjectSection(role, labels, workspaceBasePath, navigation = {}, options = {}) {
   const pathname = String(navigation.pathname || '');
   const projectMatch = pathname.match(new RegExp(`^${workspaceBasePath}/projects/([^/]+?)/?$`));
   const projectId = projectMatch?.[1] && projectMatch[1] !== 'new' ? projectMatch[1] : '';
   const projectPath = projectId ? `${workspaceBasePath}/projects/${projectId}` : '';
   const items = [
-    item(`${workspaceBasePath}/projects`, labels.projects, 'clipboard', { end: true }),
-    item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'),
+    item(
+      `${workspaceBasePath}/projects`,
+      options.isSystemOwner ? labels.schoolProjectDashboard : labels.projects,
+      'clipboard',
+      { end: true }
+    ),
   ];
+  if (role !== 'excel_uploader') items.push(item(`${workspaceBasePath}/projects/new`, labels.projectSetup, 'plus'));
 
   if (projectPath) {
-    items.push(
-      item(`${projectPath}?section=command`, labels.projectCommandCenter, 'grid', { activeSearch: '?section=command' }),
-      item(`${projectPath}?section=planning`, labels.projectPlanning, 'barChart', { activeSearch: '?section=planning' }),
-      item(`${projectPath}?section=schools`, labels.schoolRegistry, 'search', { activeSearch: '?section=schools' }),
-      item(`${projectPath}?section=execution`, labels.projectExecution, 'activity', { activeSearch: '?section=execution' }),
-    );
+    const definitions = {
+      overview: [labels.projectOverview, 'grid'],
+      configuration: [labels.projectConfiguration, 'settings'],
+      registry: [labels.schoolRegistry, 'search'],
+      execution: [labels.projectExecution, 'activity'],
+      inspection: [labels.projectInspection, 'shield'],
+      changes: [labels.projectChanges, 'refresh'],
+      reports: [labels.projectReports, 'barChart'],
+      'customers-audit': [labels.projectCustomersAudit, 'users'],
+    };
+    items.push(...projectSections(role).map((section) => {
+      const [label, iconKey] = definitions[section];
+      return item(`${projectPath}?section=${section}`, label, iconKey, {
+        activeSearch: `?section=${section}`,
+        activeWhenSearchEmpty: section === 'overview',
+      });
+    }));
   }
 
   return {
@@ -96,8 +120,9 @@ function getSchoolProjectSection(labels, workspaceBasePath, navigation = {}) {
 
 export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = {}, navigation = {}) {
   if (role === 'admin') {
+    const isSystemOwner = Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner');
     const systemItems = [
-      ...(Array.isArray(user?.systemAuthorities) && user.systemAuthorities.includes('system_owner')
+      ...(isSystemOwner
         ? [item(`${workspaceBasePath}/system-control`, labels.systemControl, 'activity')]
         : []),
       item(`${workspaceBasePath}/settings`, labels.settings, 'settings'),
@@ -120,7 +145,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/programs`, labels.programsControl, 'tool'),
         ],
       },
-      getSchoolProjectSection(labels, workspaceBasePath, navigation),
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation, { isSystemOwner }),
       {
         id: 'customer-service',
         title: labels.customerServiceOverview || labels.customerService || labels.workspace,
@@ -175,7 +200,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
-      getSchoolProjectSection(labels, workspaceBasePath, navigation),
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
       {
         id: 'reports',
         title: labels.reports,
@@ -218,6 +243,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       taskItems.push(item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle'));
       taskItems.push(item(`${workspaceBasePath}/projects`, labels.projectOrders, 'clipboard'));
       taskItems.push(item(`${workspaceBasePath}/team`, labels.installationTeams, 'users'));
+    } else {
+      taskItems.push(item(`${workspaceBasePath}/project-tasks`, labels.projectTasks, 'clipboard'));
     }
 
     return [
@@ -263,6 +290,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.workspace,
         items: [item(workspaceBasePath, labels.excelUploaderOverview, 'upload', { end: true })],
       },
+      getSchoolProjectSection(role, labels, workspaceBasePath, navigation),
     ];
   }
 

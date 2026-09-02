@@ -1,6 +1,7 @@
 import { parseProjectSiteWorkbook } from "./projectSiteImportParser.js";
 
-const PROJECT_ROLES = Object.freeze(["admin", "operations_manager"]);
+const PREVIEW_ROLES = Object.freeze(["admin", "operations_manager", "excel_uploader"]);
+const COMMIT_ROLES = Object.freeze(["admin", "operations_manager"]);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_MULTIPART_REQUEST_BYTES = MAX_FILE_BYTES + 256 * 1024;
 const MAX_PAGE = 100000;
@@ -19,11 +20,12 @@ export function createProjectSiteImportService(deps = {}) {
   } = deps;
 
   async function previewImport(request, projectId, env) {
-    const actor = await requireRoles(request, env, PROJECT_ROLES);
+    const actor = await requireRoles(request, env, PREVIEW_ROLES);
     if (!actor) return forbidden(request, env);
 
     const id = normalizeProjectId(projectId);
     if (!id) return json({ message: "Valid project id is required" }, 400, request, env);
+    if (!(await canPreviewProject(actor, id, env))) return forbidden(request, env);
 
     const contentLength = Number(request?.headers?.get?.("content-length") || 0);
     if (contentLength > MAX_MULTIPART_REQUEST_BYTES) return fileTooLarge(request, env);
@@ -113,7 +115,7 @@ export function createProjectSiteImportService(deps = {}) {
   }
 
   async function commitImport(request, projectId, env) {
-    const actor = await requireRoles(request, env, PROJECT_ROLES);
+    const actor = await requireRoles(request, env, COMMIT_ROLES);
     if (!actor) return forbidden(request, env);
 
     const id = normalizeProjectId(projectId);
@@ -156,7 +158,7 @@ export function createProjectSiteImportService(deps = {}) {
   }
 
   async function listSites(request, projectId, url, env) {
-    const actor = await requireRoles(request, env, PROJECT_ROLES);
+    const actor = await requireRoles(request, env, COMMIT_ROLES);
     if (!actor) return forbidden(request, env);
 
     const id = normalizeProjectId(projectId);
@@ -172,6 +174,10 @@ export function createProjectSiteImportService(deps = {}) {
     if (presence && !SOURCE_PRESENCE_VALUES.has(presence)) {
       return json({ message: "Source presence must be present or missing_from_latest" }, 400, request, env);
     }
+    const status = String(parsedUrl.searchParams.get("status") || "").trim();
+    if (status && !new Set(["active", "inactive"]).has(status)) {
+      return json({ message: "Site status must be active or inactive" }, 400, request, env);
+    }
     const query = String(parsedUrl.searchParams.get("q") || "").trim().slice(0, 200);
     const result = normalizeListResult(await getProjectImportStore(env).listSites({
       projectId: id,
@@ -179,6 +185,7 @@ export function createProjectSiteImportService(deps = {}) {
       offset: pagination.offset,
       areaId,
       presence,
+      status,
       query,
     }));
     const sites = result.results.map(mapSiteDto);
@@ -186,7 +193,7 @@ export function createProjectSiteImportService(deps = {}) {
   }
 
   async function listImports(request, projectId, url, env) {
-    const actor = await requireRoles(request, env, PROJECT_ROLES);
+    const actor = await requireRoles(request, env, COMMIT_ROLES);
     if (!actor) return forbidden(request, env);
 
     const id = normalizeProjectId(projectId);
@@ -202,11 +209,12 @@ export function createProjectSiteImportService(deps = {}) {
   }
 
   async function listImportIssues(request, projectId, url, env) {
-    const actor = await requireRoles(request, env, PROJECT_ROLES);
+    const actor = await requireRoles(request, env, PREVIEW_ROLES);
     if (!actor) return forbidden(request, env);
 
     const id = normalizeProjectId(projectId);
     if (!id) return json({ message: "Valid project id is required" }, 400, request, env);
+    if (!(await canPreviewProject(actor, id, env))) return forbidden(request, env);
     const parsedUrl = normalizeUrl(url, request);
     const importId = String(parsedUrl.searchParams.get("importId") || "").trim();
     if (!IMPORT_ID_PATTERN.test(importId)) {
@@ -237,6 +245,14 @@ export function createProjectSiteImportService(deps = {}) {
       throw new Error("Project site import storage is unavailable for the selected database provider");
     }
     return store;
+  }
+
+  async function canPreviewProject(actor, projectId, env) {
+    if (String(actor?.role || "").trim() !== "excel_uploader") return true;
+    return Boolean(await getProjectImportStore(env).hasUploaderAccess({
+      projectId,
+      userId: actorUserId(actor),
+    }));
   }
 
   function mapParserError(error, request, env) {
@@ -390,8 +406,12 @@ function mapSiteDto(row = {}) {
   const targets = (Array.isArray(row.project_site_equipment_targets)
     ? row.project_site_equipment_targets
     : []).map((target) => ({
+    equipmentTypeId: Number(target?.equipment_type_id || 0),
     equipmentTypeCode: String(target?.equipment_type_code || ""),
     plannedUnitCount: nonNegativeInteger(target?.planned_unit_count),
+    baselineUnitCount: nonNegativeInteger(target?.baseline_unit_count),
+    sourceImportId: target?.source_import_id || null,
+    sourcePresenceStatus: String(target?.source_presence_status || ""),
   }));
   const targetCount = (code) => targets.find((target) => target.equipmentTypeCode === code)?.plannedUnitCount || 0;
   return {
@@ -403,6 +423,7 @@ function mapSiteDto(row = {}) {
     status: String(row.status || ""),
     sourcePresenceStatus: String(row.source_presence_status || ""),
     sourceRevision: nonNegativeInteger(row.source_revision),
+    lastSeenImportId: row.last_seen_import_id || null,
     equipmentTargets: targets,
     windowUnitCount: targetCount("window"),
     splitUnitCount: targetCount("split"),

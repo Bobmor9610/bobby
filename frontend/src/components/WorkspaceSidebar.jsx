@@ -7,17 +7,17 @@ import { getOperationalDate } from '../utils/internalOrders';
 import { getWorkspaceNavSections } from '../utils/workspaceNavigation';
 import { getWorkspaceBasePath, getWorkspaceRoleLabel } from '../utils/workspaceRoles';
 
-const MOBILE_WORKSPACE_QUERY = '(max-width: 820px)';
+const COMPACT_WORKSPACE_QUERY = '(max-width: 1100px)';
 
 export default function WorkspaceSidebar() {
   const { user, logout } = useAuth();
   const { lang, toggleLang, t } = useLang();
   const location = useLocation();
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia(MOBILE_WORKSPACE_QUERY).matches : false
+    typeof window !== 'undefined' ? window.matchMedia(COMPACT_WORKSPACE_QUERY).matches : false
   );
   const [isExpanded, setIsExpanded] = useState(() =>
-    typeof window !== 'undefined' ? !window.matchMedia(MOBILE_WORKSPACE_QUERY).matches : true
+    typeof window !== 'undefined' ? !window.matchMedia(COMPACT_WORKSPACE_QUERY).matches : true
   );
 
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
@@ -77,14 +77,21 @@ export default function WorkspaceSidebar() {
             accountControl: 'الحسابات والصلاحيات',
             programsControl: 'البرامج والأجهزة',
             projects: 'المشاريع',
+            schoolProjectDashboard: 'لوحة تحكم مشروع المدارس',
             schoolProject: 'مشروع المدارس',
             projectOverview: 'نظرة عامة على المشروع',
             projectCommandCenter: 'مركز قيادة المشروع',
             projectSetup: 'إعداد مشروع مدارس',
             projectPlanning: 'التخطيط والإصدارات',
+            projectConfiguration: 'الإعدادات والإصدارات',
             schoolRegistry: 'سجل المدارس',
             projectExecution: 'التنفيذ والإغلاق',
+            projectInspection: 'الفحص والإغلاق',
+            projectChanges: 'طلبات التغيير',
+            projectReports: 'تقارير المشروع',
+            projectCustomersAudit: 'العملاء والتدقيق',
             projectOrders: 'طلبات المشاريع',
+            projectTasks: 'مهام المشروع',
             logout: t('logout'),
           }
         : {
@@ -140,14 +147,21 @@ export default function WorkspaceSidebar() {
             accountControl: 'Accounts and permissions',
             programsControl: 'Programs and devices',
             projects: 'Projects',
+            schoolProjectDashboard: 'School project control',
             schoolProject: 'School project',
             projectOverview: 'Project overview',
             projectCommandCenter: 'Project command center',
             projectSetup: 'Set up school project',
             projectPlanning: 'Planning and versions',
+            projectConfiguration: 'Configuration and versions',
             schoolRegistry: 'School registry',
             projectExecution: 'Execution and closure',
+            projectInspection: 'Inspection and closure',
+            projectChanges: 'Change requests',
+            projectReports: 'Project reports',
+            projectCustomersAudit: 'Customers and audit',
             projectOrders: 'Project orders',
+            projectTasks: 'Project tasks',
             logout: t('logout'),
           },
     [lang, t, user?.role]
@@ -163,7 +177,7 @@ export default function WorkspaceSidebar() {
       return undefined;
     }
 
-    const mediaQuery = window.matchMedia(MOBILE_WORKSPACE_QUERY);
+    const mediaQuery = window.matchMedia(COMPACT_WORKSPACE_QUERY);
     const syncViewport = () => {
       const nextIsMobile = mediaQuery.matches;
       setIsMobile(nextIsMobile);
@@ -256,7 +270,11 @@ export default function WorkspaceSidebar() {
                   <NavLink
                     className={({ isActive }) => {
                       const active = item.activeSearch
-                        ? location.pathname + location.search === item.to
+                        ? location.pathname + location.search === item.to || (
+                            item.activeWhenSearchEmpty &&
+                            !location.search &&
+                            location.pathname === String(item.to).split('?')[0]
+                          )
                         : item.activeHash
                           ? location.pathname + location.hash === item.to
                           : isActive;

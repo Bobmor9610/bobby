@@ -4,6 +4,7 @@ import process from "node:process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { loadEnvFiles } from "./load-env.mjs";
+import { securePgConnection } from "./supabase-backup-connection.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(new URL("..", import.meta.url).pathname);
@@ -32,14 +33,19 @@ function redactConnectionDetails(value) {
 }
 
 try {
+  const pgConnection = securePgConnection(connectionString);
   await execFileAsync("pg_dump", [
     "--format=custom",
     "--no-owner",
     "--no-privileges",
     "--file",
     outputPath,
-    connectionString,
+    pgConnection.connectionString,
   ], {
+    env: {
+      ...process.env,
+      ...(pgConnection.password ? { PGPASSWORD: pgConnection.password } : {}),
+    },
     timeout: Number(process.env.BACKUP_TIMEOUT_MS || 10 * 60 * 1000),
     maxBuffer: 1024 * 1024,
   });

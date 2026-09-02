@@ -10,6 +10,54 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards the authoritative project report with query context", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/reports/progress?format=csv");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      getProjectProgressReport: async (...args) => (
+        assert.deepEqual(args, [request, "42", url, env]),
+        "report-response"
+      ),
+    });
+    assert.equal(await handlers.projectProgressReport({ request, id: "42", url, env }), "report-response");
+  });
+
+  it("forwards project uploader access and scoped audit routes", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/audit?page=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      listProjectUploaderAccess: async (...args) => (calls.push(["list", ...args]), "list-response"),
+      setProjectUploaderAccess: async (...args) => (calls.push(["set", ...args]), "set-response"),
+      listProjectAudit: async (...args) => (calls.push(["audit", ...args]), "audit-response"),
+    });
+
+    assert.equal(await handlers.projectUploaderAccessList({ request, id: "42", env }), "list-response");
+    assert.equal(await handlers.projectUploaderAccessSet({ request, id: "42", env }), "set-response");
+    assert.equal(await handlers.projectAuditList({ request, id: "42", url, env }), "audit-response");
+    assert.deepEqual(calls, [
+      ["list", request, "42", env],
+      ["set", request, "42", env],
+      ["audit", request, "42", url, env],
+    ]);
+  });
+
+  it("forwards explicit project actions and technician project tasks", async () => {
+    const actionRequest = new Request("https://api.example.test/api/projects/42/execution/actions", { method: "POST" });
+    const tasksRequest = new Request("https://api.example.test/api/technician/project-tasks?stage=delivered");
+    const tasksUrl = new URL(tasksRequest.url);
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      executeProjectExecutionAction: async (...args) => (assert.deepEqual(args, [actionRequest, "42", env]), "action-response"),
+      getTechnicianProjectTasks: async (...args) => (assert.deepEqual(args, [tasksRequest, tasksUrl, env]), "tasks-response"),
+    });
+
+    assert.equal(await handlers.projectExecutionAction({ request: actionRequest, id: "42", env }), "action-response");
+    assert.equal(await handlers.technicianProjectTasks({ request: tasksRequest, url: tasksUrl, env }), "tasks-response");
+  });
+
   it("forwards scoped technician order detail reads", async () => {
     const request = new Request("https://api.example.test/api/technician/orders/42");
     const env = { name: "env" };
@@ -159,6 +207,49 @@ describe("route handlers", () => {
       ["plans", request, "42", url, env],
       ["approve", request, "42", env],
       ["command", request, "42", url, env],
+    ]);
+  });
+
+  it("forwards project configuration and change-request contracts without changing context", async () => {
+    const request = new Request("https://api.example.test/api/projects/5/configuration/compare?baseVersionId=1&targetVersionId=2");
+    const url = new URL(request.url);
+    const env = { name: "env" };
+    const calls = [];
+    const forwarding = (name) => async (...args) => (calls.push([name, ...args]), name);
+    const handlers = createRouteHandlers({
+      getProjectConfiguration: forwarding("get"),
+      saveProjectConfigurationCatalog: forwarding("catalog-save"),
+      saveProjectConfigurationDraft: forwarding("save"),
+      validateProjectConfigurationDraft: forwarding("validate"),
+      proposeProjectConfigurationDraft: forwarding("propose"),
+      publishProjectConfigurationVersion: forwarding("publish"),
+      listProjectConfigurationVersions: forwarding("versions"),
+      compareProjectConfigurationVersions: forwarding("compare"),
+      listProjectChangeRequests: forwarding("requests"),
+      saveProjectChangeRequest: forwarding("request-save"),
+      proposeProjectChangeRequest: forwarding("request-propose"),
+      decideProjectChangeRequest: forwarding("request-decision"),
+      applyProjectChangeRequest: forwarding("request-apply"),
+    });
+
+    assert.equal(await handlers.projectConfigurationGet({ request, id: "5", env }), "get");
+    assert.equal(await handlers.projectConfigurationCatalogSave({ request, id: "5", env }), "catalog-save");
+    assert.equal(await handlers.projectConfigurationDraftSave({ request, id: "5", env }), "save");
+    assert.equal(await handlers.projectConfigurationValidate({ request, id: "5", env }), "validate");
+    assert.equal(await handlers.projectConfigurationPropose({ request, id: "5", env }), "propose");
+    assert.equal(await handlers.projectConfigurationPublish({ request, id: "5", env }), "publish");
+    assert.equal(await handlers.projectConfigurationVersions({ request, id: "5", url, env }), "versions");
+    assert.equal(await handlers.projectConfigurationCompare({ request, id: "5", url, env }), "compare");
+    assert.equal(await handlers.projectChangeRequestsList({ request, id: "5", url, env }), "requests");
+    assert.equal(await handlers.projectChangeRequestSave({ request, id: "5", env }), "request-save");
+    assert.equal(await handlers.projectChangeRequestPropose({ request, id: "5", requestId: "9", env }), "request-propose");
+    assert.equal(await handlers.projectChangeRequestDecision({ request, id: "5", requestId: "9", env }), "request-decision");
+    assert.equal(await handlers.projectChangeRequestApply({ request, id: "5", requestId: "9", env }), "request-apply");
+    assert.deepEqual(calls, [
+      ["get", request, "5", env], ["catalog-save", request, "5", env], ["save", request, "5", env], ["validate", request, "5", env],
+      ["propose", request, "5", env], ["publish", request, "5", env], ["versions", request, "5", url, env],
+      ["compare", request, "5", url, env], ["requests", request, "5", url, env], ["request-save", request, "5", env],
+      ["request-propose", request, "5", "9", env], ["request-decision", request, "5", "9", env], ["request-apply", request, "5", "9", env],
     ]);
   });
 

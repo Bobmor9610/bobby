@@ -212,6 +212,90 @@ describe("project site import service", () => {
     }
   });
 
+  it("lets a linked excel uploader preview only the granted project before reading multipart bytes", async () => {
+    let fileRead = false;
+    const { service, calls } = createService({
+      actor: { sub: "51", role: "excel_uploader" },
+      storeOverrides: {
+        hasUploaderAccess: async ({ projectId, userId }) => {
+          calls.push({ type: "uploader-access", projectId, userId });
+          return projectId === 7 && userId === 51;
+        },
+      },
+    });
+
+    const response = await service.previewImport(
+      fileRequest(workbookFile({ onRead: () => { fileRead = true; } })),
+      "7",
+      {},
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(fileRead, true);
+    assert.deepEqual(calls.find((call) => call.type === "roles")?.roles, [
+      "admin",
+      "operations_manager",
+      "excel_uploader",
+    ]);
+    assert.deepEqual(calls.find((call) => call.type === "uploader-access"), {
+      type: "uploader-access",
+      projectId: 7,
+      userId: 51,
+    });
+  });
+
+  it("rejects an excel uploader outside the granted project before reading multipart bytes", async () => {
+    let fileRead = false;
+    const { service } = createService({
+      actor: { sub: "51", role: "excel_uploader" },
+      storeOverrides: { hasUploaderAccess: async () => false },
+    });
+
+    const response = await service.previewImport(
+      fileRequest(workbookFile({ onRead: () => { fileRead = true; } })),
+      "6",
+      {},
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(fileRead, false);
+  });
+
+  it("allows a linked excel uploader to read preview issues but never commit", async () => {
+    const { service, calls } = createService({
+      actor: { sub: "51", role: "excel_uploader" },
+      requireRoles: async (_request, _env, roles) => {
+        calls.push({ type: "roles", roles });
+        return roles.includes("excel_uploader")
+          ? { sub: "51", role: "excel_uploader" }
+          : null;
+      },
+      storeOverrides: {
+        hasUploaderAccess: async ({ projectId, userId }) => projectId === 7 && userId === 51,
+      },
+    });
+    const issuesUrl = new URL(`https://example.test/api/projects/7/site-import-issues?importId=${IMPORT_ID}`);
+
+    const issuesResponse = await service.listImportIssues(
+      new Request(issuesUrl),
+      "7",
+      issuesUrl,
+      {},
+    );
+    const commitResponse = await service.commitImport(
+      jsonRequest({ importId: IMPORT_ID, expectedSourceRevision: 2 }),
+      "7",
+      {},
+    );
+
+    assert.equal(issuesResponse.status, 200);
+    assert.equal(commitResponse.status, 403);
+    assert.deepEqual(calls.filter((call) => call.type === "roles").map((call) => call.roles), [
+      ["admin", "operations_manager", "excel_uploader"],
+      ["admin", "operations_manager"],
+    ]);
+  });
+
   it("allows bounded multipart overhead beyond the 5 MiB file ceiling", async () => {
     const { service } = createService();
     const response = await service.previewImport(
@@ -641,9 +725,10 @@ describe("project site import service", () => {
               status: "active",
               source_presence_status: "present",
               source_revision: 2,
+              last_seen_import_id: "00000000-0000-0000-0000-000000000002",
               project_site_equipment_targets: [
-                { equipment_type_code: "window", planned_unit_count: 8 },
-                { equipment_type_code: "split", planned_unit_count: 5 },
+                { equipment_type_id: 71, equipment_type_code: "window", planned_unit_count: 8, baseline_unit_count: 8, source_import_id: "00000000-0000-0000-0000-000000000002", source_presence_status: "present" },
+                { equipment_type_id: 72, equipment_type_code: "split", planned_unit_count: 5, baseline_unit_count: 5, source_import_id: "00000000-0000-0000-0000-000000000002", source_presence_status: "present" },
               ],
             }],
           };
@@ -651,7 +736,7 @@ describe("project site import service", () => {
       },
     });
     const url = new URL(
-      "https://example.test/api/projects/7/sites?page=0&pageSize=999&areaId=11&presence=present&q=School",
+      "https://example.test/api/projects/7/sites?page=0&pageSize=999&areaId=11&presence=present&status=active&q=School",
     );
 
     const response = await service.listSites(new Request(url), "7", url, {});
@@ -662,6 +747,7 @@ describe("project site import service", () => {
       offset: 0,
       areaId: 11,
       presence: "present",
+      status: "active",
       query: "School",
     });
     assert.equal(response.status, 200);
@@ -678,9 +764,10 @@ describe("project site import service", () => {
       status: "active",
       sourcePresenceStatus: "present",
       sourceRevision: 2,
+      lastSeenImportId: "00000000-0000-0000-0000-000000000002",
       equipmentTargets: [
-        { equipmentTypeCode: "window", plannedUnitCount: 8 },
-        { equipmentTypeCode: "split", plannedUnitCount: 5 },
+        { equipmentTypeId: 71, equipmentTypeCode: "window", plannedUnitCount: 8, baselineUnitCount: 8, sourceImportId: "00000000-0000-0000-0000-000000000002", sourcePresenceStatus: "present" },
+        { equipmentTypeId: 72, equipmentTypeCode: "split", plannedUnitCount: 5, baselineUnitCount: 5, sourceImportId: "00000000-0000-0000-0000-000000000002", sourcePresenceStatus: "present" },
       ],
       windowUnitCount: 8,
       splitUnitCount: 5,
@@ -778,6 +865,24 @@ describe("project site import service", () => {
 });
 
 describe("project import Supabase adapter", () => {
+  it("checks uploader access through an exact project-user-status predicate", async () => {
+    let captured;
+    globalThis.fetch = async (input) => {
+      captured = new URL(String(input));
+      return Response.json([{ id: 3 }]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    assert.equal(await adapter.projectImports.hasUploaderAccess({ projectId: 7, userId: 51 }), true);
+    assert.equal(captured.pathname, "/rest/v1/project_uploader_access");
+    assert.equal(captured.searchParams.get("project_id"), "eq.7");
+    assert.equal(captured.searchParams.get("user_id"), "eq.51");
+    assert.equal(captured.searchParams.get("status"), "eq.active");
+    assert.equal(captured.searchParams.get("limit"), "1");
+  });
   it("loads only project and area parser context without a capped registry snapshot", async () => {
     const originalFetch = globalThis.fetch;
     const requests = [];
@@ -839,6 +944,7 @@ describe("project import Supabase adapter", () => {
         offset: 100,
         areaId: 11,
         presence: "present",
+        status: "active",
         query: "School, unsafe(*)",
       });
 
@@ -847,6 +953,11 @@ describe("project import Supabase adapter", () => {
       assert.equal(requests[0].url.searchParams.get("project_id"), "eq.7");
       assert.equal(requests[0].url.searchParams.get("project_area_id"), "eq.11");
       assert.equal(requests[0].url.searchParams.get("source_presence_status"), "eq.present");
+      assert.equal(requests[0].url.searchParams.get("status"), "eq.active");
+      assert.match(requests[0].url.searchParams.get("select"), /last_seen_import_id/);
+      assert.match(requests[0].url.searchParams.get("select"), /equipment_type_id/);
+      assert.match(requests[0].url.searchParams.get("select"), /baseline_unit_count/);
+      assert.match(requests[0].url.searchParams.get("select"), /source_import_id/);
       assert.equal(
         requests[0].url.searchParams.get("or"),
         "(site_code.ilike.*School  unsafe*,name.ilike.*School  unsafe*)",

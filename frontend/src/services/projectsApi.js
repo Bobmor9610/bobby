@@ -1,9 +1,10 @@
 export function createRemoteProjectsApi(apiClient) {
   const projectPath = (projectId) => `/projects/${encodeURIComponent(String(projectId))}`;
+  const commandConfig = (idempotencyKey) => ({ headers: { 'Idempotency-Key': idempotencyKey } });
   return {
     list: () => apiClient.get('/projects'),
     create: (payload) => apiClient.post('/projects', payload),
-    getWorkspace: (projectId) => apiClient.get(projectPath(projectId)),
+    getWorkspace: (projectId, config = {}) => apiClient.get(projectPath(projectId), config),
     previewSiteImport: (projectId, file) => {
       const body = new FormData();
       body.append('file', file);
@@ -15,24 +16,72 @@ export function createRemoteProjectsApi(apiClient) {
     },
     commitSiteImport: (projectId, payload) =>
       apiClient.post(`/projects/${encodeURIComponent(String(projectId))}/site-imports/commit`, payload),
-    listSites: (projectId, params = {}) =>
-      apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/sites`, { params }),
+    listSites: (projectId, params = {}, config = {}) =>
+      apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/sites`, { ...config, params }),
     listSiteImports: (projectId, params = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-imports`, { params }),
     listSiteImportIssues: (projectId, params = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-import-issues`, { params }),
+    listUploaderAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/uploader-access`),
+    setUploaderAccess: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/uploader-access`, payload),
+    listProjectAudit: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/audit`, { params }),
     getPlanningProfile: (projectId) => apiClient.get(`${projectPath(projectId)}/planning-profile`),
     updatePlanningProfile: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/planning-profile`, payload),
     proposePlan: (projectId) => apiClient.post(`${projectPath(projectId)}/plans/propose`, {}),
     listPlans: (projectId, params = {}) => apiClient.get(`${projectPath(projectId)}/plans`, { params }),
     approvePlan: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/plans/approve`, payload),
     getCommandCenter: (projectId) => apiClient.get(`${projectPath(projectId)}/command-center`),
+    getProgress: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/reports/progress`, { ...config, params }),
+    exportProgress: (projectId, params = {}) =>
+      apiClient.get(`${projectPath(projectId)}/reports/progress`, {
+        params: { ...params, format: 'csv' },
+        responseType: 'blob',
+      }),
+    getConfiguration: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/configuration`, { ...config, params }),
+    saveCatalog: (projectId, payload, idempotencyKey) =>
+      apiClient.put(`${projectPath(projectId)}/configuration/catalog`, payload, commandConfig(idempotencyKey)),
+    saveDraft: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/configuration/draft`, payload),
+    validateDraft: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/configuration/validate`, payload),
+    proposeDraft: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/configuration/propose`, payload),
+    publishVersion: (projectId, payload, idempotencyKey) =>
+      apiClient.post(`${projectPath(projectId)}/configuration/publish`, payload, commandConfig(idempotencyKey)),
+    listVersions: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/configuration/versions`, { ...config, params }),
+    compareVersions: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/configuration/compare`, { ...config, params }),
+    listChangeRequests: (projectId, params = {}, config = {}) =>
+      apiClient.get(`${projectPath(projectId)}/change-requests`, { ...config, params }),
+    saveChangeRequest: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/change-requests`, payload),
+    proposeChangeRequest: (projectId, requestId, payload, idempotencyKey) =>
+      apiClient.post(`${projectPath(projectId)}/change-requests/${encodeURIComponent(String(requestId))}/propose`, payload, commandConfig(idempotencyKey)),
+    decideChangeRequest: (projectId, requestId, payload, idempotencyKey) =>
+      apiClient.post(`${projectPath(projectId)}/change-requests/${encodeURIComponent(String(requestId))}/decision`, payload, commandConfig(idempotencyKey)),
+    applyChangeRequest: (projectId, requestId, payload, idempotencyKey) =>
+      apiClient.post(`${projectPath(projectId)}/change-requests/${encodeURIComponent(String(requestId))}/apply`, payload, commandConfig(idempotencyKey)),
     getExecution: (projectId, params = {}, config = {}) => apiClient.get(`${projectPath(projectId)}/execution`, { ...config, params }),
     listTechnicianManaged: (config = {}) => apiClient.get('/technician/projects', { ...config }),
+    listTechnicianTasks: (params = {}, config = {}) =>
+      apiClient.get('/technician/project-tasks', { ...config, params }),
     upsertExecutionTeam: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/teams`, payload),
     assignExecutionSites: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/assign`, payload),
     assignExecutionTechnician: (projectId, payload) =>
       apiClient.post(`${projectPath(projectId)}/execution/assign-technician`, payload),
+    executeAction: (projectId, payload = {}) => {
+      const body = new FormData();
+      for (const field of ['siteId', 'expectedVersion', 'action', 'publicNote', 'internalNote', 'reason', 'visibility', 'targetStage', 'allowIncompleteClosure']) {
+        if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
+      }
+      body.append('quantities', JSON.stringify(Array.isArray(payload.quantities) ? payload.quantities : []));
+      for (const file of payload.evidence || []) body.append('evidence', file);
+      return apiClient.post(`${projectPath(projectId)}/execution/actions`, body, {
+        headers: {
+          'Content-Type': undefined,
+          'Idempotency-Key': payload.idempotencyKey,
+        },
+      });
+    },
     transitionExecutionSite: (projectId, payload = {}) => {
       const body = new FormData();
       for (const field of ['siteId', 'expectedVersion', 'nextStage', 'publicNote', 'internalNote', 'visibility', 'evidenceKind']) {

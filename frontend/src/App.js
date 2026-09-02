@@ -21,6 +21,7 @@ import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
 import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
 import OperationsManagerWorkspace from './pages/OperationsManagerWorkspace';
 import ProjectWorkspace from './pages/ProjectWorkspace';
+import ProjectSchoolPage from './pages/ProjectSchoolPage';
 import CustomerComplaints from './pages/CustomerComplaints';
 import CustomerFilePage from './pages/CustomerFilePage';
 import InternalDailyTasks from './pages/InternalDailyTasks';
@@ -204,8 +205,11 @@ function AppChrome() {
             <Route path="/admin/accounts" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="accounts" /></ProtectedRoute>} />
             <Route path="/admin/programs" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="programs" /></ProtectedRoute>} />
             <Route path="/admin/projects" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
+            <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/excel-uploader/projects/:projectId" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
@@ -230,6 +234,7 @@ function AppChrome() {
             <Route path="/operations-manager" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/orders/:orderId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations/orders/:orderId"><OperationsOrderPage /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/projects" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
+            <Route path="/operations-manager/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectSchoolPage /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/projects/:projectId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/daily" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily"><InternalDailyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/complaints" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/complaints"><CustomerComplaints /></OperationsWorkspaceRoute></ProtectedRoute>} />
@@ -251,6 +256,7 @@ function AppChrome() {
             <Route path="/customer-service/*" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/technician/orders/:orderId" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
+            <Route path="/technician/project-tasks" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace forcedViewKey="project-tasks" /></ProtectedRoute>} />
             <Route path="/technician/:viewKey" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/customer" element={<ProtectedRoute allowedRoles={['customer']}><CustomerPortal /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceRedirect /></ProtectedRoute>} />

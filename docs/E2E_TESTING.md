@@ -28,7 +28,7 @@ may use `E2E_STAGING_EMAIL` / `E2E_STAGING_PASSWORD` (preferred) or the shorter
 
 The application currently authenticates its operational users from
 `public.users`, with workspace roles in `public.user_workspace_roles` and the
-technician identity in `public.technicians`. Recreate all five deterministic
+technician identity in `public.technicians`. Recreate all six deterministic
 E2E identities in one idempotent operation:
 
 ```bash
@@ -38,9 +38,9 @@ SUPABASE_STAGING_SECRET_KEY='set-in-a-secure-shell-or-secret-store' \
 ```
 
 The seed creates or updates an admin, operations manager, technician manager,
-ordinary technician, and customer. It uses each configured password exactly as
+ordinary technician, customer, and scoped Excel uploader. It uses each configured password exactly as
 written, rotates its hash on every run, and repairs roles and the technician
-profile. By default all five identities share `E2E_STAGING_PASSWORD`;
+profile. By default all six identities share `E2E_STAGING_PASSWORD`;
 role-specific password variables can override it. Each role has a deterministic
 Staging-only default email, while `E2E_STAGING_EMAIL` remains the admin fallback. The
 safety gate accepts only Supabase project `dfxmvsydcjabmlkzmsru`; Production and
@@ -90,6 +90,10 @@ reads, lazy manager project/team endpoints, ordinary-technician isolation,
 session restoration after reload, and Arabic RTL/English LTR direction. The
 school import, command center, contextual navigation, planning readiness, and
 smoke specifications remain in the same enabled-window orchestration.
+
+`tests/staging-project-domain.spec.js` is the unified cross-role acceptance contract. It lists without credentials, but its enabled run is fail-closed and requires the real role identities. The serial journey verifies configuration publication, preview-only uploader scope, technician delivery/installation, manager correction/inspection, operations closure, customer-safe `schoolPercentage` and `equipmentPercentage`, immutable historical baselines after an approved change, and session/role restoration after reload. It captures English LTR at 1366x768 and Arabic RTL at 390x844 under ignored `artifacts/project-domain/`; screenshots contain operational fixture data only and must never contain credential forms or network traces.
+
+The uploader identity uses `E2E_EXCEL_UPLOADER_EMAIL` and `E2E_EXCEL_UPLOADER_PASSWORD`; the password may fall back to the existing shared `E2E_STAGING_PASSWORD`, while the email remains an explicit Staging-only identity. The guarded seed recreates the exact `E2E-PROJECT-DOMAIN-STAGING` graph, including two immutable baselines, uploader/customer grants, one led installation team, and one technician-assigned school; the acceptance suite selects that code by default instead of the first visible project. `E2E_PROJECT_DOMAIN_CODE` may override it only for another explicitly isolated fixture. Production is prohibited for this specification: the Playwright origin gate accepts only `staging.kumeelalnahab.com`, the Supabase setup key must resolve to `dfxmvsydcjabmlkzmsru`, and the suite never opens, migrates, seeds, or cleans Production.
 
 ## Local browser dependencies
 
@@ -163,6 +167,8 @@ The protected GitHub `staging` Environment must provide these secrets:
 It must also provide the public environment variable
 `SUPABASE_STAGING_PUBLISHABLE_KEY`. None of these values belong in repository
 files or workflow command arguments.
+
+`E2E_EXCEL_UPLOADER_EMAIL` and `E2E_EXCEL_UPLOADER_PASSWORD` are optional uploader-specific overrides. When omitted, the seed and acceptance specification share the deterministic Staging-only uploader identity and the protected shared `E2E_STAGING_PASSWORD`; neither fallback is valid outside Staging.
 
 The modern-workspace gate deliberately requires explicit role credentials and
 fails before deployment when one is absent; it never substitutes an admin

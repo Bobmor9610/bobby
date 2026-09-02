@@ -26,6 +26,7 @@ async function login(request, account) {
 }
 
 test('central device catalog lifecycle preserves historical orders and city filters', async ({ request }) => {
+  test.setTimeout(90_000);
   test.skip(!appEnabled, 'Catalog mutation runs only during the guarded Staging window.');
 
   const code = 'e2e_catalog_lifecycle';

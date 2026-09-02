@@ -19,8 +19,30 @@ function transitionRequest(fields = {}, files = []) {
   return new Request("https://example.test/api/projects/7/execution/transition", { method: "POST", body });
 }
 
-function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, overrides = {} } = {}) {
+function actionRequest(fields = {}, files = []) {
+  const body = new FormData();
+  const values = {
+    siteId: 102,
+    expectedVersion: 3,
+    action: "record_installation",
+    quantities: JSON.stringify([{ equipmentTypeId: 8, deliveredUnits: 2, installedUnits: 2 }]),
+    reason: "Installed and photographed",
+    ...fields,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== null) body.set(key, String(value));
+  }
+  for (const file of files) body.append("evidence", file);
+  return new Request("https://example.test/api/projects/7/execution/actions", {
+    method: "POST",
+    headers: { "idempotency-key": "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084" },
+    body,
+  });
+}
+
+function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, overrides = {}, storageOverrides = {} } = {}) {
   const calls = [];
+  const storedKeys = new Set();
   const store = {
     getDashboard: async (input) => {
       calls.push({ type: "dashboard", input });
@@ -47,6 +69,18 @@ function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, ove
       { id: 7, project_code: "SCH-7", name: "Schools", status: "active", teamIds: [20] },
     ]),
     isUserAssignedToSite: async () => true,
+    getSiteActionScope: async () => ({
+      executionId: 30,
+      teamId: 20,
+      assignedUserId: 15,
+      stage: "delivered",
+      version: 3,
+      membershipRole: "member",
+    }),
+    listTechnicianTasks: async (input) => {
+      calls.push({ type: "projectTasks", input });
+      return { results: [{ siteId: 102, execution: { stage: "delivered" } }], total: 1 };
+    },
     upsertTeam: async (input) => { calls.push({ type: "upsertTeam", input }); return { teamId: 20, version: 1 }; },
     assignSites: async (input) => { calls.push({ type: "assignSites", input }); return { assignments: input.p_assignments }; },
     assignSiteTechnician: async (input) => {
@@ -54,13 +88,19 @@ function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, ove
       return { siteId: 101, assignedUserId: input.p_assigned_user_id, version: 2 };
     },
     transitionSite: async (input) => { calls.push({ type: "transitionSite", input }); return { siteId: 102, stage: input.p_next_stage, version: 4 }; },
+    executeAction: async (input) => {
+      calls.push({ type: "executeAction", input });
+      return { siteId: 102, action: input.p_action, stage: "installed", version: 4 };
+    },
     getEvidenceById: async () => ({ id: 88, project_id: 7, project_site_id: 102, object_key: "project-execution/7/102/proof.png", file_name: "proof.png", content_type: "image/png" }),
     ...overrides,
   };
   const storage = {
-    uploadFile: async (_bytes, key, contentType) => { calls.push({ type: "upload", key, contentType }); return { fileName: key }; },
-    deleteFile: async (key) => { calls.push({ type: "delete", key }); },
+    fileExists: async (key) => storedKeys.has(key),
+    uploadFile: async (_bytes, key, contentType) => { storedKeys.add(key); calls.push({ type: "upload", key, contentType }); return { fileName: key }; },
+    deleteFile: async (key) => { storedKeys.delete(key); calls.push({ type: "delete", key }); },
     getFileResponse: async (key) => { calls.push({ type: "readFile", key }); return new Response("proof", { headers: { "content-type": "image/png" } }); },
+    ...storageOverrides,
   };
   const service = createProjectExecutionService({
     json,
@@ -80,9 +120,21 @@ describe("project execution service", () => {
 
     assert.equal(response.status, 200);
     assert.deepEqual(response.data.summary, {
-      total: 3, unassigned: 1, assigned: 0, delivered: 0, installed: 1, inspected: 0, closed: 1,
+      total: 3, unassigned: 1, assigned: 0, delivered: 0, installed: 1, correction_required: 0, inspected: 0, closed: 1,
       completionPercentage: 33,
     });
+    assert.deepEqual(response.data.sites[1].capabilities.actions, ["admin_override"]);
+  });
+
+  it("returns server-owned inspection capabilities and supports an exact school detail filter", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
+    const url = new URL("https://example.test/api/projects/7/execution?siteId=102");
+
+    const response = await service.getExecution(new Request(url), "7", url, {});
+
+    assert.equal(response.status, 200);
+    assert.equal(calls.find((call) => call.type === "dashboard").input.siteId, 102);
+    assert.deepEqual(response.data.sites[1].capabilities.actions, ["require_correction", "approve_inspection"]);
   });
 
   it("scopes a linked top-level manager read to project teams and linked technicians", async () => {
@@ -95,6 +147,7 @@ describe("project execution service", () => {
       teamIds: [20],
       eligibleUserIds: [14, 15],
       includeEligibleTechnicians: true,
+      siteId: null,
       areaId: null,
       teamId: null,
       stage: "",
@@ -347,6 +400,203 @@ describe("project execution service", () => {
 
     assert.equal(response.status, 403);
     assert.equal(calls.some((call) => call.type === "readFile"), false);
+  });
+
+  it("executes an assigned technician action with normalized quantities and private evidence", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "15", role: "technician", name: "Field" } });
+    const file = new File([new Uint8Array([1, 2, 3])], "install.jpg", { type: "image/jpeg" });
+
+    const response = await service.executeSiteAction(actionRequest({}, [file]), "7", {});
+
+    assert.equal(response.status, 200);
+    const saved = calls.find((call) => call.type === "executeAction").input;
+    assert.equal(saved.p_action, "record_installation");
+    assert.equal(saved.p_actor_role, "technician");
+    assert.equal(saved.p_idempotency_key, "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084");
+    assert.deepEqual(saved.p_quantities, [{
+      equipmentTypeId: 8,
+      deliveredUnitCount: 2,
+      installedUnitCount: 2,
+    }]);
+    assert.equal(saved.p_evidence[0].evidenceKind, "stage_proof");
+    assert.match(saved.p_evidence[0].objectKey, /^project-execution\/7\/102\//);
+  });
+
+  it("rejects missing required action evidence before persistence", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
+    const response = await service.executeSiteAction(actionRequest(), "7", {});
+
+    assert.equal(response.status, 422);
+    assert.equal(response.data.code, "PROJECT_EXECUTION_EVIDENCE_REQUIRED");
+    assert.equal(calls.some((call) => call.type === "executeAction"), false);
+  });
+
+  it("rejects a declared oversized request before parsing multipart data", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
+    const request = {
+      headers: new Headers({ "content-length": String(26 * 1024 * 1024) }),
+      formData: async () => { throw new Error("multipart must not be parsed"); },
+    };
+
+    const response = await service.executeSiteAction(request, "7", {});
+
+    assert.equal(response.status, 413);
+    assert.equal(response.data.code, "PROJECT_EXECUTION_REQUEST_TOO_LARGE");
+    assert.equal(calls.some((call) => call.type === "executeAction"), false);
+  });
+
+  it("reuses a content-addressed evidence key for an exact idempotent retry", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
+    const makeRequest = () => actionRequest({}, [
+      new File([new Uint8Array([1, 2, 3])], "install.jpg", { type: "image/jpeg" }),
+    ]);
+
+    assert.equal((await service.executeSiteAction(makeRequest(), "7", {})).status, 200);
+    assert.equal((await service.executeSiteAction(makeRequest(), "7", {})).status, 200);
+
+    const uploads = calls.filter((call) => call.type === "upload");
+    assert.equal(uploads.length, 1);
+    assert.match(uploads[0].key, /4d8e1d20-3ad4-4ae2-a46d-39ff251ba084\/0-[0-9a-f]{64}-install\.jpg$/);
+    assert.equal(calls.filter((call) => call.type === "delete").length, 0);
+  });
+
+  it("cleans only the new content-addressed object when an idempotency key is reused", async () => {
+    let attempts = 0;
+    const conflict = Object.assign(new Error("PROJECT_IDEMPOTENCY_KEY_REUSED"), { code: "P0001" });
+    const { calls, service } = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: { executeAction: async () => { attempts += 1; if (attempts === 2) throw conflict; return { stage: "installed" }; } },
+    });
+    const makeRequest = (bytes) => actionRequest({}, [
+      new File([new Uint8Array(bytes)], "install.jpg", { type: "image/jpeg" }),
+    ]);
+
+    assert.equal((await service.executeSiteAction(makeRequest([1]), "7", {})).status, 200);
+    assert.equal((await service.executeSiteAction(makeRequest([2]), "7", {})).status, 409);
+
+    const uploadKeys = calls.filter((call) => call.type === "upload").map((call) => call.key);
+    const deletedKeys = calls.filter((call) => call.type === "delete").map((call) => call.key);
+    assert.equal(uploadKeys.length, 2);
+    assert.notEqual(uploadKeys[0], uploadKeys[1]);
+    assert.deepEqual(deletedKeys, [uploadKeys[1]]);
+  });
+
+  it("never deletes prior evidence when the same key reuses a file with different command fields", async () => {
+    let attempts = 0;
+    const conflict = Object.assign(new Error("PROJECT_IDEMPOTENCY_KEY_REUSED"), { code: "P0001" });
+    const { calls, service } = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: {
+        executeAction: async () => {
+          attempts += 1;
+          if (attempts === 2) throw conflict;
+          return { stage: "installed" };
+        },
+      },
+    });
+    const evidence = () => new File([new Uint8Array([1, 2, 3])], "install.jpg", { type: "image/jpeg" });
+
+    assert.equal((await service.executeSiteAction(actionRequest({ reason: "Initial installation" }, [evidence()]), "7", {})).status, 200);
+    assert.equal((await service.executeSiteAction(actionRequest({ reason: "Changed installation details" }, [evidence()]), "7", {})).status, 409);
+
+    assert.equal(calls.filter((call) => call.type === "upload").length, 1);
+    assert.equal(calls.filter((call) => call.type === "delete").length, 0);
+  });
+
+  it("prevents an ordinary technician from inspecting or closing a school", async () => {
+    for (const action of ["approve_inspection", "close_site"]) {
+      const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
+      const file = new File([new Uint8Array([1])], "proof.pdf", { type: "application/pdf" });
+      const response = await service.executeSiteAction(actionRequest({ action }, [file]), "7", {});
+
+      assert.equal(response.status, 403);
+      assert.equal(calls.some((call) => call.type === "upload"), false);
+      assert.equal(calls.some((call) => call.type === "executeAction"), false);
+    }
+  });
+
+  it("allows a top-level team lead to inspect its team and rejects another team", async () => {
+    const file = new File([new Uint8Array([1])], "inspection.pdf", { type: "application/pdf" });
+    const allowed = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: {
+        getSiteActionScope: async () => ({ teamId: 20, assignedUserId: 15, membershipRole: "lead", stage: "installed", version: 3 }),
+      },
+    });
+    const accepted = await allowed.service.executeSiteAction(actionRequest({ action: "approve_inspection" }, [file]), "7", {});
+    assert.equal(accepted.status, 200);
+
+    const denied = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: {
+        getSiteActionScope: async () => ({ teamId: 99, assignedUserId: 18, membershipRole: null, stage: "installed", version: 3 }),
+      },
+    });
+    const rejected = await denied.service.executeSiteAction(actionRequest({ action: "approve_inspection" }, [file]), "7", {});
+    assert.equal(rejected.status, 403);
+    assert.equal(denied.calls.some((call) => call.type === "executeAction"), false);
+  });
+
+  it("keeps inspection and closure duties separated by role", async () => {
+    const file = new File([new Uint8Array([1])], "proof.pdf", { type: "application/pdf" });
+    const operations = createHarness({ actor: { sub: "19", role: "operations_manager" } });
+    assert.equal(
+      (await operations.service.executeSiteAction(actionRequest({ action: "approve_inspection" }, [file]), "7", {})).status,
+      403,
+    );
+
+    const manager = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: { getSiteActionScope: async () => ({ teamId: 20, membershipRole: "lead", stage: "inspected" }) },
+    });
+    assert.equal(
+      (await manager.service.executeSiteAction(actionRequest({ action: "close_site" }, [file]), "7", {})).status,
+      403,
+    );
+  });
+
+  it("maps database action failures and deletes every newly uploaded object", async () => {
+    const cases = [
+      [Object.assign(new Error("PROJECT_ACTION_ROLE_DENIED"), { code: "42501" }), 403],
+      [Object.assign(new Error("EXECUTION_VERSION_CONFLICT"), { code: "40001" }), 409],
+      [Object.assign(new Error("PROJECT_INSPECTION_EVIDENCE_REQUIRED"), { code: "23514" }), 422],
+    ];
+    for (const [failure, expectedStatus] of cases) {
+      const { calls, service } = createHarness({
+        actor: { sub: "14", role: "technician" },
+        overrides: {
+          getSiteActionScope: async () => ({ teamId: 20, membershipRole: "lead", stage: "installed" }),
+          executeAction: async () => { throw failure; },
+        },
+      });
+      const file = new File([new Uint8Array([1])], "inspection.pdf", { type: "application/pdf" });
+      const response = await service.executeSiteAction(actionRequest({ action: "approve_inspection" }, [file]), "7", {});
+      assert.equal(response.status, expectedStatus);
+      assert.equal(calls.filter((call) => call.type === "delete").length, 1);
+    }
+  });
+
+  it("returns only assigned tasks to an ordinary technician and team tasks to a manager", async () => {
+    const ordinary = createHarness({
+      actor: { sub: "15", role: "technician" },
+      overrides: { getTechnicianManagerContext: async () => ({ isManager: false, memberUserIds: [15] }) },
+    });
+    const ordinaryUrl = new URL("https://example.test/api/technician/project-tasks?stage=delivered");
+    const ordinaryResponse = await ordinary.service.getTechnicianTasks(new Request(ordinaryUrl), ordinaryUrl, {});
+    assert.equal(ordinaryResponse.status, 200);
+    assert.equal(ordinary.calls.find((call) => call.type === "projectTasks").input.assignedUserId, 15);
+    assert.equal(ordinary.calls.find((call) => call.type === "projectTasks").input.teamIds, null);
+    assert.deepEqual(ordinaryResponse.data.tasks[0].capabilities.actions, ["record_installation"]);
+    assert.equal("teams" in ordinaryResponse.data, false);
+    assert.equal("members" in ordinaryResponse.data, false);
+
+    const manager = createHarness({ actor: { sub: "14", role: "technician" } });
+    const managerUrl = new URL("https://example.test/api/technician/project-tasks");
+    const managerResponse = await manager.service.getTechnicianTasks(new Request(managerUrl), managerUrl, {});
+    assert.equal(managerResponse.status, 200);
+    assert.deepEqual(manager.calls.find((call) => call.type === "projectTasks").input.teamIds, [20]);
+    assert.equal(manager.calls.find((call) => call.type === "projectTasks").input.assignedUserId, null);
+    assert.deepEqual(managerResponse.data.tasks[0].capabilities.actions, []);
   });
 
   it("streams an authorized private evidence object without exposing its R2 key", async () => {

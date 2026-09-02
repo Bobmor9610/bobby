@@ -13,8 +13,8 @@ export const coreRepository = {
       return getPayloadData(await projectsService.create(payload));
     },
 
-    async getWorkspace(projectId) {
-      return getPayloadData(await projectsService.getWorkspace(projectId));
+    async getWorkspace(projectId, config = {}) {
+      return getPayloadData(await projectsService.getWorkspace(projectId, config));
     },
 
     async previewSiteImport(projectId, file) {
@@ -25,8 +25,8 @@ export const coreRepository = {
       return getPayloadData(await projectsService.commitSiteImport(projectId, payload));
     },
 
-    async listSites(projectId, params = {}) {
-      return getPayloadData(await projectsService.listSites(projectId, params));
+    async listSites(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listSites(projectId, params, config));
     },
 
     async listSiteImports(projectId, params = {}) {
@@ -61,6 +61,67 @@ export const coreRepository = {
       return getPayloadData(await projectsService.getCommandCenter(projectId));
     },
 
+    async getProgress(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getProgress(projectId, params, config));
+    },
+
+    async exportProgress(projectId, params = {}) {
+      const response = await projectsService.exportProgress(projectId, params);
+      return response?.data;
+    },
+
+    async getConfiguration(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getConfiguration(projectId, params, config));
+    },
+
+    async saveCatalog(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.saveCatalog(projectId, payload, idempotencyKey));
+    },
+
+    async saveDraft(projectId, payload) {
+      return getPayloadData(await projectsService.saveDraft(projectId, payload));
+    },
+
+    async validateDraft(projectId, payload) {
+      return getPayloadData(await projectsService.validateDraft(projectId, payload));
+    },
+
+    async proposeDraft(projectId, payload) {
+      return getPayloadData(await projectsService.proposeDraft(projectId, payload));
+    },
+
+    async publishVersion(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.publishVersion(projectId, payload, idempotencyKey));
+    },
+
+    async listVersions(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listVersions(projectId, params, config));
+    },
+
+    async compareVersions(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.compareVersions(projectId, params, config));
+    },
+
+    async listChangeRequests(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.listChangeRequests(projectId, params, config));
+    },
+
+    async saveChangeRequest(projectId, payload) {
+      return getPayloadData(await projectsService.saveChangeRequest(projectId, payload));
+    },
+
+    async proposeChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.proposeChangeRequest(projectId, requestId, payload, idempotencyKey));
+    },
+
+    async decideChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.decideChangeRequest(projectId, requestId, payload, idempotencyKey));
+    },
+
+    async applyChangeRequest(projectId, requestId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.applyChangeRequest(projectId, requestId, payload, idempotencyKey));
+    },
+
     async getExecution(projectId, params = {}, config = {}) {
       return getPayloadData(await projectsService.getExecution(projectId, params, config));
     },
@@ -68,6 +129,15 @@ export const coreRepository = {
     async listTechnicianManaged(config = {}) {
       const data = getPayloadData(await projectsService.listTechnicianManaged(config));
       return Array.isArray(data.projects) ? data.projects : [];
+    },
+
+    async listTechnicianTasks(params = {}, config = {}) {
+      const data = getPayloadData(await projectsService.listTechnicianTasks(params, config));
+      return {
+        tasks: Array.isArray(data.tasks) ? data.tasks : [],
+        total: Math.max(0, Number(data.total) || 0),
+        scope: String(data.scope || ''),
+      };
     },
 
     async upsertExecutionTeam(projectId, payload) {
@@ -80,6 +150,10 @@ export const coreRepository = {
 
     async assignExecutionTechnician(projectId, payload) {
       return getPayloadData(await projectsService.assignExecutionTechnician(projectId, payload));
+    },
+
+    async executeAction(projectId, payload) {
+      return getPayloadData(await projectsService.executeAction(projectId, payload));
     },
 
     async transitionExecutionSite(projectId, payload) {

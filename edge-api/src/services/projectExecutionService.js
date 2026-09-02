@@ -1,12 +1,31 @@
 import { createR2BindingClient } from "./r2StorageService.js";
+import {
+  ProjectExecutionContractError,
+  actionRequiresEvidence,
+  databaseEvidenceKind,
+  parseProjectExecutionAction,
+  toDatabaseQuantities,
+  validateProjectExecutionRequestHeaders,
+} from "./projectExecutionContract.js";
 
 const MANAGER_ROLES = Object.freeze(["admin", "operations_manager"]);
 const OPERATION_ROLES = Object.freeze(["admin", "operations_manager", "technician"]);
-const STAGES = Object.freeze(["unassigned", "assigned", "delivered", "installed", "inspected", "closed"]);
+const STAGES = Object.freeze(["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]);
 const CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
 const MAX_FILES = 5;
+const FIELD_ACTIONS = new Set(["confirm_delivery", "record_installation", "resubmit_correction"]);
+const MANAGER_ACTIONS = new Set(["require_correction", "approve_inspection"]);
+
+function technicianTaskActions(task, isManager) {
+  const stage = String(task?.execution?.stage || "");
+  if (isManager) return stage === "installed" ? [...MANAGER_ACTIONS] : [];
+  if (stage === "assigned") return ["confirm_delivery"];
+  if (stage === "delivered") return ["record_installation"];
+  if (stage === "correction_required") return ["resubmit_correction"];
+  return [];
+}
 
 export function createProjectExecutionService(deps = {}) {
   const {
@@ -24,6 +43,7 @@ export function createProjectExecutionService(deps = {}) {
     const filters = executionFilters(url);
     let teamIds = null;
     let eligibleUserIds = null;
+    let isTechnicianManager = false;
     if (access.actor.role === "technician") {
       const userId = actorId(access.actor);
       const manager = await access.store.getTechnicianManagerContext(userId);
@@ -38,6 +58,7 @@ export function createProjectExecutionService(deps = {}) {
       }
       eligibleUserIds = (manager.memberUserIds || []).map(Number)
         .filter((id) => Number.isInteger(id) && id > 0);
+      isTechnicianManager = true;
     }
     const data = await access.store.getDashboard({
       projectId: access.projectId,
@@ -47,7 +68,10 @@ export function createProjectExecutionService(deps = {}) {
       ...filters,
     });
     if (!data?.project) return json({ message: "Project not found" }, 404, request, env);
-    return json(mapExecutionDashboard(data), 200, request, env);
+    return json(mapExecutionDashboard(data, {
+      role: access.actor.role,
+      isTechnicianManager,
+    }), 200, request, env);
   }
 
   async function listManagedProjects(request, env) {
@@ -239,11 +263,159 @@ export function createProjectExecutionService(deps = {}) {
         p_actor_user_id: actorId(access.actor),
         p_actor: auditActor(access.actor, request),
       });
-      return json(result, 200, request, env);
+      return deprecatedResponse(json(result, 200, request, env));
     } catch (error) {
       await Promise.allSettled(uploaded.map((item) => storage.deleteFile(item.objectKey)));
       return executionError(error, request, env, json);
     }
+  }
+
+  async function executeSiteAction(request, projectId, env) {
+    const access = await authorize(request, env, projectId, OPERATION_ROLES);
+    if (access.response) return access.response;
+
+    try {
+      validateProjectExecutionRequestHeaders(request.headers);
+    } catch (error) {
+      if (error instanceof ProjectExecutionContractError) {
+        return json({ message: error.message, code: error.code }, error.status, request, env);
+      }
+      throw error;
+    }
+
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return json({
+        message: "multipart/form-data action request required",
+        code: "PROJECT_EXECUTION_MULTIPART_REQUIRED",
+      }, 422, request, env);
+    }
+
+    let command;
+    try {
+      command = parseProjectExecutionAction(form, request.headers);
+    } catch (error) {
+      if (error instanceof ProjectExecutionContractError) {
+        return json({ message: error.message, code: error.code }, error.status, request, env);
+      }
+      throw error;
+    }
+
+    const userId = actorId(access.actor);
+    const scope = await access.store.getSiteActionScope(access.projectId, command.siteId, userId);
+    if (!scope) {
+      return json({ message: "Project execution entity not found", code: "PROJECT_SITE_EXECUTION_NOT_FOUND" }, 404, request, env);
+    }
+
+    const allowed = await actionAllowedForActor({
+      action: command.action,
+      actor: access.actor,
+      projectId: access.projectId,
+      scope,
+      store: access.store,
+      userId,
+    });
+    if (!allowed) {
+      return json({ message: "Project action is not permitted for this role or team", code: "PROJECT_ACTION_ROLE_DENIED" }, 403, request, env);
+    }
+    if (command.action === "require_correction" && command.reason.length < 10) {
+      return json({ message: "A correction reason is required", code: "PROJECT_CORRECTION_REASON_REQUIRED" }, 422, request, env);
+    }
+    if (actionRequiresEvidence(command.action, command.reason) && !command.files.length) {
+      return json({ message: "Evidence is required for this action", code: "PROJECT_EXECUTION_EVIDENCE_REQUIRED" }, 422, request, env);
+    }
+
+    const storage = createStorage(env);
+    const uploaded = [];
+    const createdObjectKeys = [];
+    try {
+      for (const [index, file] of command.files.entries()) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const safeName = safeFileName(file.name);
+        const sha256 = await sha256Hex(bytes);
+        const key = `project-execution/${access.projectId}/${command.siteId}/${command.idempotencyKey}/${index}-${sha256}-${safeName}`;
+        const exists = typeof storage.fileExists === "function" && await storage.fileExists(key);
+        if (!exists) {
+          await storage.uploadFile(bytes, key, file.type);
+          createdObjectKeys.push(key);
+        }
+        uploaded.push({
+          objectKey: key,
+          fileName: safeName,
+          contentType: String(file.type || "").toLowerCase(),
+          sizeBytes: bytes.byteLength,
+          sha256,
+          evidenceKind: databaseEvidenceKind(command.action),
+          visibility: command.visibility,
+        });
+      }
+
+      const normalizedQuantities = toDatabaseQuantities(command.quantities);
+      const quantities = command.action === "admin_override"
+        ? {
+            targetStage: command.targetStage,
+            allowIncompleteClosure: command.allowIncompleteClosure,
+            lines: normalizedQuantities,
+          }
+        : normalizedQuantities;
+      const result = await access.store.executeAction({
+        p_project_id: access.projectId,
+        p_project_site_id: command.siteId,
+        p_action: command.action,
+        p_expected_version: command.expectedVersion,
+        p_quantities: quantities,
+        p_evidence: uploaded,
+        p_public_note: command.publicNote,
+        p_internal_note: command.internalNote,
+        p_reason: command.reason,
+        p_idempotency_key: command.idempotencyKey,
+        p_actor_user_id: userId,
+        p_actor_role: access.actor.role,
+        p_actor: auditActor(access.actor, request),
+      });
+      return json(result, 200, request, env);
+    } catch (error) {
+      await Promise.allSettled(createdObjectKeys.map((key) => storage.deleteFile(key)));
+      return actionError(error, request, env, json);
+    }
+  }
+
+  async function getTechnicianTasks(request, url, env) {
+    const actor = await requireRoles(request, env, ["technician"]);
+    if (!actor) return json({ message: "Technician access required" }, 403, request, env);
+    const store = getDatabase(env)?.projectExecution;
+    if (!store) throw new Error("Project execution storage is unavailable for the selected database provider");
+    const userId = actorId(actor);
+    const manager = await store.getTechnicianManagerContext(userId);
+    const filters = executionFilters(url);
+    let teamIds = null;
+    let assignedUserId = userId;
+    if (manager?.isManager) {
+      const projects = await store.listManagedProjects(userId);
+      teamIds = [...new Set((projects || []).flatMap((project) => project.teamIds || []).map(Number))]
+        .filter((id) => Number.isInteger(id) && id > 0);
+      assignedUserId = null;
+    }
+    const data = await store.listTechnicianTasks({
+      userId,
+      assignedUserId,
+      teamIds,
+      stage: filters.stage,
+      query: filters.query,
+      limit: filters.limit,
+      offset: filters.offset,
+    });
+    const tasks = (Array.isArray(data?.results) ? data.results : []).map((task) => ({
+      ...task,
+      capabilities: { actions: technicianTaskActions(task, Boolean(manager?.isManager)) },
+    }));
+    return json({
+      tasks,
+      total: Math.max(0, Number(data?.total) || 0),
+      scope: manager?.isManager ? "managed_teams" : "assigned",
+    }, 200, request, env);
   }
 
   async function getEvidence(request, projectId, url, env) {
@@ -291,10 +463,60 @@ export function createProjectExecutionService(deps = {}) {
     assignTechnician,
     getEvidence,
     getExecution,
+    getTechnicianTasks,
     listManagedProjects,
     transitionSite,
+    executeSiteAction,
     upsertTeam,
   };
+}
+
+async function actionAllowedForActor({ action, actor, projectId, scope, store, userId }) {
+  if (actor.role === "admin") return action === "close_site" || action === "admin_override";
+  if (actor.role === "operations_manager") return action === "close_site";
+  if (actor.role !== "technician") return false;
+  if (FIELD_ACTIONS.has(action)) return Number(scope.assignedUserId) === Number(userId);
+  if (!MANAGER_ACTIONS.has(action) || String(scope.membershipRole || "") !== "lead") return false;
+  const manager = await store.getTechnicianManagerContext(userId);
+  if (!manager?.isManager) return false;
+  const projects = await store.listManagedProjects(userId);
+  return (projects || []).some((project) => Number(project.id) === Number(projectId)
+    && (project.teamIds || []).map(Number).includes(Number(scope.teamId)));
+}
+
+function actionError(error, request, env, json) {
+  const message = String(error?.message || "Project execution action failed");
+  const code = message.match(/[A-Z][A-Z0-9_]{4,}/)?.[0] || String(error?.code || "PROJECT_ACTION_FAILED");
+  const databaseCode = String(error?.code || "");
+  if (databaseCode === "42501" || /ROLE_DENIED|ASSIGNMENT_REQUIRED|ACCESS_REQUIRED|ACTOR_MISMATCH/.test(code)) {
+    return json({ message: "Project action access denied", code }, 403, request, env);
+  }
+  if (databaseCode === "40001" || /VERSION_CONFLICT|IDEMPOTENCY_KEY_REUSED/.test(code)) {
+    return json({ message: "Project execution changed; refresh and retry", code }, 409, request, env);
+  }
+  if (databaseCode === "P0002" || /NOT_FOUND/.test(code)) {
+    return json({ message: "Project execution entity not found", code }, 404, request, env);
+  }
+  if (["22023", "23514"].includes(databaseCode)
+      || /REQUIRED|NOT_COMPLETE|BASELINE_EXCEEDED|STAGE_INVALID|QUANTITIES_INVALID/.test(code)) {
+    return json({ message: "Project action prerequisites are not satisfied", code }, 422, request, env);
+  }
+  throw error;
+}
+
+function deprecatedResponse(response) {
+  if (response?.headers && typeof response.headers.set === "function") {
+    response.headers.set("deprecation", "true");
+    response.headers.set("sunset", "Tue, 01 Dec 2026 00:00:00 GMT");
+    response.headers.set("link", '</api/projects/{id}/execution/actions>; rel="successor-version"');
+  } else if (response && typeof response === "object") {
+    response.headers = {
+      deprecation: "true",
+      sunset: "Tue, 01 Dec 2026 00:00:00 GMT",
+      link: '</api/projects/{id}/execution/actions>; rel="successor-version"',
+    };
+  }
+  return response;
 }
 
 function executionFilters(url) {
@@ -304,6 +526,7 @@ function executionFilters(url) {
   };
   const stage = String(url.searchParams.get("stage") || "").trim();
   return {
+    siteId: positive("siteId"),
     areaId: positive("areaId"),
     teamId: positive("teamId"),
     stage: STAGES.includes(stage) ? stage : "",
@@ -313,7 +536,7 @@ function executionFilters(url) {
   };
 }
 
-function mapExecutionDashboard(data = {}) {
+function mapExecutionDashboard(data = {}, actor = {}) {
   const counts = Object.fromEntries(STAGES.map((stage) => [stage, 0]));
   if (data.stageCounts) {
     for (const stage of STAGES) counts[stage] = Math.max(0, Number(data.stageCounts[stage]) || 0);
@@ -327,7 +550,12 @@ function mapExecutionDashboard(data = {}) {
     areas: data.areas || [],
     teams: data.teams || [],
     eligibleTechnicians: data.eligibleTechnicians || [],
-    sites: data.sites || [],
+    sites: (data.sites || []).map((site) => ({
+      ...site,
+      capabilities: {
+        actions: executionActionsForSite(site, actor),
+      },
+    })),
     events: data.events || [],
     total: Number(data.filteredTotal ?? data.totalSites ?? total) || 0,
     summary: {
@@ -336,6 +564,21 @@ function mapExecutionDashboard(data = {}) {
       completionPercentage: total ? Math.round((counts.closed / total) * 100) : 0,
     },
   };
+}
+
+function executionActionsForSite(site = {}, actor = {}) {
+  const stage = String(site.execution?.stage || "unassigned");
+  if (!site.execution) return [];
+  if (actor.role === "admin") {
+    return [...(stage === "inspected" ? ["close_site"] : []), "admin_override"];
+  }
+  if (actor.role === "operations_manager") {
+    return stage === "inspected" ? ["close_site"] : [];
+  }
+  if (actor.role === "technician" && actor.isTechnicianManager && stage === "installed") {
+    return ["require_correction", "approve_inspection"];
+  }
+  return [];
 }
 
 function executionError(error, request, env, json) {

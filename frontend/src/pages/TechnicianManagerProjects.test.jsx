@@ -33,6 +33,7 @@ const dashboard = {
       name: 'مدرسة المستقبل',
       site_code: 'SCH-102',
       execution: { team_id: 20, assigned_user_id: 15, stage: 'installed', version: 3 },
+      capabilities: { actions: ['require_correction', 'approve_inspection'] },
     },
   ],
 };
@@ -62,6 +63,8 @@ describe('TechnicianManagerProjects', () => {
     expect(container.textContent).toContain('مشروع مدارس الرياض');
     expect(container.textContent).toContain('مدرسة النور');
     expect(container.textContent).toContain('فني الرياض');
+    expect(container.textContent).toContain('غير مسند لفني');
+    expect(container.textContent).toContain('الفحص');
     expect(container.textContent).not.toContain('إنشاء فريق');
 
     const select = container.querySelector('select[aria-label="إسناد مدرسة النور"]');
@@ -81,6 +84,27 @@ describe('TechnicianManagerProjects', () => {
     container.remove();
   });
 
+  it('bulk assignment offers only linked members and applies selected unassigned schools', async () => {
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianManagerProjects lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    const school = container.querySelector('input[aria-label="Select مدرسة النور"]');
+    await act(async () => { school.click(); });
+    const technician = container.querySelector('select[aria-label="Bulk technician"]');
+    expect([...technician.options].map((option) => option.textContent)).toEqual(['Choose technician', 'مدير الرياض', 'فني الرياض']);
+    await act(async () => {
+      technician.value = '15';
+      technician.dispatchEvent(new Event('change', { bubbles: true }));
+      container.querySelector('button[aria-label="Assign selected schools"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(coreRepository.projects.assignExecutionTechnician).toHaveBeenCalledWith(7, {
+      siteId: 101, technicianUserId: 15, expectedVersion: 1,
+    });
+    await act(async () => root.unmount()); container.remove();
+  });
+
   it('keeps row-scoped conflict feedback and refreshes the execution page once', async () => {
     coreRepository.projects.assignExecutionTechnician.mockRejectedValue({ response: { status: 409 } });
     const container = document.createElement('div'); document.body.appendChild(container);
@@ -91,6 +115,7 @@ describe('TechnicianManagerProjects', () => {
     await act(async () => { select.value = '15'; select.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(coreRepository.projects.getExecution).toHaveBeenCalledTimes(initialReads + 1);
     expect(container.querySelector('.tech-manager-project-row-error').textContent).toContain('changed');
+    await act(async () => { [...container.querySelectorAll('[role="tab"]')].find((button) => button.textContent.includes('Inspection')).click(); });
     expect(container.textContent).toContain('مدرسة المستقبل');
     await act(async () => root.unmount()); container.remove();
   });

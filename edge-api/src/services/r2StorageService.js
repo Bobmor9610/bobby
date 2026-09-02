@@ -108,6 +108,12 @@ function createR2BindingClient(env) {
   }
 
   return {
+    async fileExists(fileName) {
+      if (typeof binding.head !== "function") {
+        throw new Error("FILES_BUCKET R2 head capability is required");
+      }
+      return Boolean(await binding.head(fileName));
+    },
     async uploadFile(fileBuffer, fileName, contentType = "application/octet-stream") {
       await binding.put(fileName, fileBuffer, {
         httpMetadata: { contentType },

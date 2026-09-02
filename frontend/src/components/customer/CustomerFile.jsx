@@ -9,6 +9,7 @@ import {
   getOrderSoId,
   isOrderOpenReturn,
 } from '../../utils/internalOrders';
+import { customerFileProjectSummary } from '../../utils/projectProgress';
 
 const copy = {
   ar: {
@@ -35,17 +36,6 @@ const copy = {
 
 const closedStatuses = new Set(['completed', 'canceled', 'cancelled', 'returned', 'refunded', 'closed']);
 const uniqueValues = (values = []) => [...new Set(values.map((value) => String(value || '').trim()).filter(Boolean))];
-const finiteNonNegative = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) && number > 0 ? number : 0;
-};
-const customerFileProjectSummary = (project = {}) => ({
-  id: project.id,
-  projectCode: String(project.projectCode || project.project_code || project.code || ''),
-  name: String(project.name || ''),
-  schoolPercentage: Math.min(100, finiteNonNegative(project.schoolPercentage)),
-  equipmentPercentage: Math.min(100, finiteNonNegative(project.equipmentPercentage)),
-});
 const orderPhones = (order = {}) => [order.phone, order.secondaryPhone, order.whatsappPhone, order.customerPhone].filter(Boolean);
 const isComplaintOpen = (complaint = {}) => !closedStatuses.has(String(complaint.complaintStage || complaint.stage || complaint.complaintStatus || complaint.status || '').toLowerCase());
 const isOrderActive = (order = {}) => !closedStatuses.has(String(order.status || '').toLowerCase());

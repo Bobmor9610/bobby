@@ -1,7 +1,77 @@
 import { createRemoteProjectsApi } from './projectsApi';
 import { createApiClients } from './apiClient';
+import fs from 'fs';
+import path from 'path';
 
 describe('remote projects API school registry contract', () => {
+  test('uses one progress endpoint for JSON and CSV with the same filters', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const filters = { areaId: 2, teamId: 4, equipmentTypeId: 9, pageSize: 50, offset: 0 };
+    const signal = new AbortController().signal;
+
+    await api.getProgress('north/7', filters, { signal });
+    await api.exportProgress('north/7', filters);
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/reports/progress', { signal, params: filters });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/reports/progress', {
+      params: { ...filters, format: 'csv' },
+      responseType: 'blob',
+    });
+  });
+
+  test('keeps project task and action methods exposed through the shared projects service', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
+    expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');
+    expect(source).toContain('executeAction: (projectId, payload) => remoteProjectsService.executeAction(projectId, payload)');
+  });
+  test('passes an abort signal through the project workspace read', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.getWorkspace(5, { signal });
+    expect(client.get).toHaveBeenCalledWith('/projects/5', { signal });
+  });
+
+  test('uses every project configuration and change-request route with exact bodies and headers', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      post: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    const draft = { configurationVersionId: 3, expectedVersion: 2, areas: [] };
+
+    await api.getConfiguration('north/7', { configurationVersionId: 3 }, { signal });
+    await api.saveCatalog('north/7', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, 'catalog-key');
+    await api.saveDraft('north/7', draft);
+    await api.validateDraft('north/7', draft);
+    await api.proposeDraft('north/7', { configurationVersionId: 3, expectedVersion: 2 });
+    await api.publishVersion('north/7', { configurationVersionId: 3, expectedVersion: 3 }, 'publish-key');
+    await api.listVersions('north/7', { page: 2, pageSize: 25 }, { signal });
+    await api.compareVersions('north/7', { baseVersionId: 2, targetVersionId: 3 }, { signal });
+    await api.listChangeRequests('north/7', { status: 'proposed' }, { signal });
+    await api.saveChangeRequest('north/7', { expectedVersion: 0, requestType: 'quantity' });
+    await api.proposeChangeRequest('north/7', 9, { expectedVersion: 1 }, 'request-key');
+    await api.decideChangeRequest('north/7', 9, { expectedVersion: 2, decision: 'approved' }, 'decision-key');
+    await api.applyChangeRequest('north/7', 9, { expectedVersion: 3, expectedConfigurationVersion: 4 }, 'apply-key');
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration', { signal, params: { configurationVersionId: 3 } });
+    expect(client.put).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/catalog', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, { headers: { 'Idempotency-Key': 'catalog-key' } });
+    expect(client.put).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/draft', draft);
+    expect(client.post).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/validate', draft);
+    expect(client.post).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/propose', { configurationVersionId: 3, expectedVersion: 2 });
+    expect(client.post).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/publish', { configurationVersionId: 3, expectedVersion: 3 }, { headers: { 'Idempotency-Key': 'publish-key' } });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/versions', { signal, params: { page: 2, pageSize: 25 } });
+    expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/compare', { signal, params: { baseVersionId: 2, targetVersionId: 3 } });
+    expect(client.get).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { signal, params: { status: 'proposed' } });
+    expect(client.post).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { expectedVersion: 0, requestType: 'quantity' });
+    expect(client.post).toHaveBeenNthCalledWith(5, '/projects/north%2F7/change-requests/9/propose', { expectedVersion: 1 }, { headers: { 'Idempotency-Key': 'request-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(6, '/projects/north%2F7/change-requests/9/decision', { expectedVersion: 2, decision: 'approved' }, { headers: { 'Idempotency-Key': 'decision-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(7, '/projects/north%2F7/change-requests/9/apply', { expectedVersion: 3, expectedConfigurationVersion: 4 }, { headers: { 'Idempotency-Key': 'apply-key' } });
+  });
+
   test('sends school preview as multipart and keeps commit JSON explicit', async () => {
     const client = {
       get: jest.fn().mockResolvedValue({ data: {} }),
@@ -39,13 +109,36 @@ describe('remote projects API school registry contract', () => {
     const api = createRemoteProjectsApi(client);
     const params = { page: 2, pageSize: 25 };
 
-    await api.listSites('north/7', params);
+    const signal = new AbortController().signal;
+    await api.listSites('north/7', params, { signal });
     await api.listSiteImports('north/7', params);
     await api.listSiteImportIssues('north/7', params);
 
-    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/sites', { params });
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/sites', { signal, params });
     expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/site-imports', { params });
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/site-import-issues', { params });
+  });
+
+  test('uses exact project uploader-access and structured audit endpoints', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+
+    await api.listUploaderAccess('north/7');
+    await api.setUploaderAccess('north/7', { userId: 51, status: 'active', expectedVersion: 0 });
+    await api.listProjectAudit('north/7', { page: 2, pageSize: 50, action: 'publish' });
+
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/uploader-access');
+    expect(client.put).toHaveBeenCalledWith('/projects/north%2F7/uploader-access', {
+      userId: 51,
+      status: 'active',
+      expectedVersion: 0,
+    });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/audit', {
+      params: { page: 2, pageSize: 50, action: 'publish' },
+    });
   });
 
   test('clears the shared JSON content type before sending the preview FormData', async () => {
@@ -97,7 +190,7 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/command-center');
   });
 
-  test('uses project execution endpoints and sends transition evidence as multipart', async () => {
+  test('uses project execution endpoints and sends explicit actions as idempotent multipart', async () => {
     const client = {
       get: jest.fn().mockResolvedValue({ data: {} }),
       post: jest.fn().mockResolvedValue({ data: {} }),
@@ -108,14 +201,16 @@ describe('remote projects API school registry contract', () => {
     await api.getExecution(7, { stage: 'assigned' });
     await api.upsertExecutionTeam(7, { teamCode: 'R-01', name: 'Riyadh 01' });
     await api.assignExecutionSites(7, { teamId: 3, assignments: [{ siteId: 9, expectedVersion: 0 }] });
-    await api.transitionExecutionSite(7, {
+    await api.executeAction(7, {
       siteId: 9,
       expectedVersion: 1,
-      nextStage: 'delivered',
+      action: 'record_installation',
+      quantities: [{ equipmentTypeId: 71, deliveredUnits: 2, installedUnits: 2 }],
       publicNote: 'Received',
       internalNote: '',
       visibility: 'client',
-      evidenceKind: 'stage_proof',
+      reason: 'Installed and photographed',
+      idempotencyKey: '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084',
       evidence: [evidence],
     });
 
@@ -127,12 +222,16 @@ describe('remote projects API school registry contract', () => {
     });
     expect(client.post).toHaveBeenNthCalledWith(
       3,
-      '/projects/7/execution/transition',
+      '/projects/7/execution/actions',
       expect.any(FormData),
-      { headers: { 'Content-Type': undefined } }
+      { headers: { 'Content-Type': undefined, 'Idempotency-Key': '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084' } }
     );
     expect(client.post.mock.calls[2][1].get('evidence')).toBe(evidence);
-    expect(client.post.mock.calls[2][1].get('nextStage')).toBe('delivered');
+    expect(client.post.mock.calls[2][1].get('action')).toBe('record_installation');
+    expect(client.post.mock.calls[2][1].get('nextStage')).toBeNull();
+    expect(JSON.parse(client.post.mock.calls[2][1].get('quantities'))).toEqual([
+      { equipmentTypeId: 71, deliveredUnits: 2, installedUnits: 2 },
+    ]);
   });
 
   test('forwards abort config on manager-owned project reads', async () => {
@@ -141,7 +240,9 @@ describe('remote projects API school registry contract', () => {
     const signal = new AbortController().signal;
     await api.listTechnicianManaged({ signal });
     await api.getExecution(7, { limit: 100 }, { signal });
+    await api.listTechnicianTasks({ q: 'SCH-1', stage: 'delivered' }, { signal });
     expect(client.get).toHaveBeenNthCalledWith(1, '/technician/projects', { signal });
     expect(client.get).toHaveBeenNthCalledWith(2, '/projects/7/execution', { signal, params: { limit: 100 } });
+    expect(client.get).toHaveBeenNthCalledWith(3, '/technician/project-tasks', { signal, params: { q: 'SCH-1', stage: 'delivered' } });
   });
 });

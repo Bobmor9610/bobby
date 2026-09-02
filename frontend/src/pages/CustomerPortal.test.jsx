@@ -5,22 +5,38 @@ import CustomerPortal from './CustomerPortal';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'client@example.test' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn() } } }));
+jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getProgress: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 it('shows real linked project progress and public stage evidence', async () => {
-  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'School AC 2026', project_code: 'SCH-26' }]);
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([
+    { id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' },
+    { id: 8, name: 'Revoked project', project_code: 'OLD', status: 'revoked' },
+  ]);
   coreRepository.projects.getCustomerProject.mockResolvedValue({
     project: { id: 7, name: 'School AC 2026' }, summary: { total: 2, closed: 1, completionPercentage: 50 },
     sites: [{ id: 1, school_name: 'School 101', execution: { stage: 'closed' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
   });
+  coreRepository.projects.getProgress.mockResolvedValue({
+    project: { id: 7, code: 'SCH-26', name: 'School AC 2026' },
+    schools: { baseline: 3, closed: 1 }, equipment: { baseline: 8, accepted: 3 },
+    breakdowns: { areas: [], teams: [], equipmentTypes: [] }, milestones: [], blockers: [], rows: [], page: { total: 0 },
+    internalNote: 'private', actorUserId: 9, technicianName: 'private', objectKey: 'private/key',
+  });
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
   const button = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026'));
+  expect(container.textContent).not.toContain('Revoked project');
   await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(container.textContent).toContain('50%');
+  expect(container.textContent).toContain('School closure');
+  expect(container.textContent).toContain('33.3%');
+  expect(container.textContent).toContain('Accepted equipment');
+  expect(container.textContent).toContain('37.5%');
   expect(container.textContent).toContain('School 101');
   expect(container.textContent).toContain('closure.pdf');
   expect(container.textContent).not.toContain('internal');
+  expect(container.textContent).not.toContain('private');
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7);
+  expect(coreRepository.projects.getProgress).toHaveBeenCalledWith(7);
   await act(async () => root.unmount()); container.remove();
 });

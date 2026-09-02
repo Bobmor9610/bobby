@@ -1,4 +1,4 @@
-import { getWorkspaceNavSections, isTechnicianOrderPath } from './workspaceNavigation';
+import { getWorkspaceNavSections, isTechnicianOrderPath, projectSections } from './workspaceNavigation';
 
 const labels = {
   account: 'Account',
@@ -8,6 +8,7 @@ const labels = {
   installationTeams: 'Installation teams',
   myAccount: 'My account',
   projects: 'Projects',
+  schoolProjectDashboard: 'School project control',
   schoolProject: 'School project',
   projectOverview: 'Project overview',
   projectCommandCenter: 'Project command center',
@@ -22,6 +23,7 @@ const labels = {
   weekly: 'Weekly',
   completedOrders: 'Completed orders',
   projectOrders: 'Project orders',
+  projectTasks: 'Project tasks',
   complaints: 'Complaints',
   technicianOverview: 'Technician dashboard',
   customerFile: 'Customer file',
@@ -63,7 +65,7 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/account'];
+    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
     const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
@@ -151,6 +153,27 @@ describe('admin customer-service control', () => {
 });
 
 describe('project workspace navigation', () => {
+  it('uses one exact role-based project section registry', () => {
+    expect(projectSections('admin')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports', 'customers-audit']);
+    expect(projectSections('operations_manager')).toEqual(['overview', 'configuration', 'registry', 'execution', 'inspection', 'changes', 'reports']);
+    expect(projectSections('customer')).toEqual(['overview', 'reports']);
+    expect(projectSections('excel_uploader')).toEqual(['registry']);
+    expect(projectSections('technician')).toEqual([]);
+  });
+
+  it('links the excel uploader only to its scoped project list and registry section', () => {
+    const sections = getWorkspaceNavSections('excel_uploader', {
+      ...labels,
+      workspace: 'Workspace',
+      excelUploaderOverview: 'Order spreadsheet upload',
+    }, '/excel-uploader', {}, { pathname: '/excel-uploader/projects/7' });
+    const items = flattenItems(sections);
+
+    expect(items.map((entry) => entry.to)).toContain('/excel-uploader/projects');
+    expect(items.map((entry) => entry.to)).toContain('/excel-uploader/projects/7?section=registry');
+    expect(items.some((entry) => entry.to.includes('configuration'))).toBe(false);
+  });
+
   it('shows a dedicated school project section to admin and operations manager only', () => {
     const adminItems = flattenItems(getWorkspaceNavSections('admin', labels, '/admin', {}));
     const operationsItems = flattenItems(
@@ -167,6 +190,24 @@ describe('project workspace navigation', () => {
     expect(technicianSections.some((section) => section.id === 'school-project')).toBe(false);
   });
 
+  it('gives the system owner a permanent explicit school-project control entry', () => {
+    const ownerSections = getWorkspaceNavSections('admin', labels, '/admin', {
+      systemAuthorities: ['system_owner'],
+    });
+    const ordinarySections = getWorkspaceNavSections('admin', labels, '/admin', {
+      systemAuthorities: [],
+    });
+    const ownerEntry = ownerSections.find((section) => section.id === 'school-project').items[0];
+    const ordinaryEntry = ordinarySections.find((section) => section.id === 'school-project').items[0];
+
+    expect(ownerEntry).toEqual(expect.objectContaining({
+      to: '/admin/projects',
+      label: 'School project control',
+      end: true,
+    }));
+    expect(ordinaryEntry.label).toBe('Projects');
+  });
+
   it('shows every school project destination while a project is open', () => {
     const sections = getWorkspaceNavSections('admin', labels, '/admin', {}, {
       pathname: '/admin/projects/7',
@@ -176,10 +217,24 @@ describe('project workspace navigation', () => {
     expect(projectSection.items.map((item) => item.to)).toEqual([
       '/admin/projects',
       '/admin/projects/new',
-      '/admin/projects/7?section=command',
-      '/admin/projects/7?section=planning',
-      '/admin/projects/7?section=schools',
+      '/admin/projects/7?section=overview',
+      '/admin/projects/7?section=configuration',
+      '/admin/projects/7?section=registry',
       '/admin/projects/7?section=execution',
+      '/admin/projects/7?section=inspection',
+      '/admin/projects/7?section=changes',
+      '/admin/projects/7?section=reports',
+      '/admin/projects/7?section=customers-audit',
     ]);
+  });
+
+  it('omits admin-only customer audit from operations project deep links', () => {
+    const sections = getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {}, {
+      pathname: '/operations-manager/projects/7',
+    });
+    const links = sections.find((section) => section.id === 'school-project').items.map((entry) => entry.to);
+    expect(links).toContain('/operations-manager/projects/7?section=inspection');
+    expect(links).toContain('/operations-manager/projects/7?section=reports');
+    expect(links).not.toContain('/operations-manager/projects/7?section=customers-audit');
   });
 });

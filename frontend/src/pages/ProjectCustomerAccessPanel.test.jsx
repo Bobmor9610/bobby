@@ -13,5 +13,8 @@ it('lists customer accounts and current project links', async () => {
   expect(container.textContent).toContain('Project customer access');
   expect(container.textContent).toContain('Client Owner');
   expect(container.textContent).toContain('Active');
+  expect(container.querySelector('input[type="email"]')).toBeNull();
+  expect(container.querySelector('input[type="password"]')).toBeNull();
+  expect(container.textContent).not.toContain('Create account');
   await act(async () => root.unmount()); container.remove();
 });

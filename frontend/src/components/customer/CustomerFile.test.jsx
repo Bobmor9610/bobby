@@ -59,6 +59,7 @@ it('shows a read-only safe linked-project summary without account or project act
   await act(async () => contextTab.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(container.textContent).toContain('Schools');
   expect(container.textContent).toContain('33.3%');
+  expect(container.textContent).toContain('37.5%');
   expect(container.textContent).not.toContain('private');
   expect(container.textContent).not.toContain('Revoked project');
   expect(container.textContent).not.toContain('Create account');

@@ -37,10 +37,13 @@ import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSu
 import { createComplaintsService } from "./complaintsService.js";
 import { buildCustomerFile } from "./customerFileService.js";
 import { createProjectsService } from "./projectsService.js";
+import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
+import { createProjectAccessService } from "./projectAccessService.js";
 import {
   ORDER_ARCHIVE_MANAGEMENT_ROLES,
   canManageOrderArchive,
@@ -337,6 +340,19 @@ function createRouteHandlerDependencies() {
     listProjects,
     createProjectWorkspace,
     getProjectWorkspace,
+    getProjectConfiguration,
+    saveProjectConfigurationCatalog,
+    saveProjectConfigurationDraft,
+    validateProjectConfigurationDraft,
+    proposeProjectConfigurationDraft,
+    publishProjectConfigurationVersion,
+    listProjectConfigurationVersions,
+    compareProjectConfigurationVersions,
+    listProjectChangeRequests,
+    saveProjectChangeRequest,
+    proposeProjectChangeRequest,
+    decideProjectChangeRequest,
+    applyProjectChangeRequest,
     previewProjectSiteImport,
     commitProjectSiteImport,
     listProjectSiteImports,
@@ -350,13 +366,19 @@ function createRouteHandlerDependencies() {
     getProjectCommandCenter,
     getProjectExecution,
     listTechnicianProjects,
+    getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
     assignProjectExecutionSites,
     assignProjectExecutionTechnician,
     transitionProjectExecutionSite,
+    executeProjectExecutionAction,
     getProjectExecutionEvidence,
+    getProjectProgressReport,
     listProjectCustomerAccess,
     setProjectCustomerAccess,
+    listProjectUploaderAccess,
+    setProjectUploaderAccess,
+    listProjectAudit,
     listCustomerProjects,
     getCustomerProject,
     getCustomerProjectEvidence,
@@ -621,6 +643,27 @@ const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProj
 });
 
 const {
+  getConfiguration: getProjectConfiguration,
+  saveCatalog: saveProjectConfigurationCatalog,
+  saveDraft: saveProjectConfigurationDraft,
+  validateDraft: validateProjectConfigurationDraft,
+  proposeDraft: proposeProjectConfigurationDraft,
+  publishVersion: publishProjectConfigurationVersion,
+  listVersions: listProjectConfigurationVersions,
+  compareVersions: compareProjectConfigurationVersions,
+  listChangeRequests: listProjectChangeRequests,
+  saveChangeRequest: saveProjectChangeRequest,
+  proposeChangeRequest: proposeProjectChangeRequest,
+  decideChangeRequest: decideProjectChangeRequest,
+  applyChangeRequest: applyProjectChangeRequest,
+} = createProjectConfigurationService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
   getProfile: getProjectPlanningProfile,
   updateProfile: updateProjectPlanningProfile,
   createProposal: createProjectPlanProposal,
@@ -650,15 +693,23 @@ const {
 const {
   getExecution: getProjectExecution,
   listManagedProjects: listTechnicianProjects,
+  getTechnicianTasks: getTechnicianProjectTasks,
   upsertTeam: upsertProjectExecutionTeam,
   assignSites: assignProjectExecutionSites,
   assignTechnician: assignProjectExecutionTechnician,
   transitionSite: transitionProjectExecutionSite,
+  executeSiteAction: executeProjectExecutionAction,
   getEvidence: getProjectExecutionEvidence,
 } = createProjectExecutionService({
   getDatabase,
   json,
   readJson,
+  requireRoles,
+});
+
+const { getProgress: getProjectProgressReport } = createProjectReportingService({
+  getDatabase,
+  json,
   requireRoles,
 });
 
@@ -684,6 +735,17 @@ const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
 const managedTechnicianAuthorityGuard = createManagedTechnicianAuthorityGuard({
   managedAccountAuthorityHandler,
   readCurrentRoles: readAdminUserWorkspaceRoles,
+});
+
+const {
+  listUploaderAccess: listProjectUploaderAccess,
+  setUploaderAccess: setProjectUploaderAccess,
+  listProjectAudit,
+} = createProjectAccessService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
 });
 
 const { getAuthSession } = createAuthSessionService({
@@ -6684,7 +6746,6 @@ async function getTechnicianComplaints(request, env) {
   });
   return json({ complaints }, 200, request, env);
 }
-
 function resolveImportActorRole(actor = {}) {
   const normalizedActorRole = normalizeServerRole(actor.role);
   return normalizedActorRole === "admin"

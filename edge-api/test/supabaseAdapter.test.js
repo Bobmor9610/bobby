@@ -360,6 +360,80 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("uses bounded configuration reads, baseline quantities, and exact command RPCs", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      const payload = init.body ? JSON.parse(init.body) : null;
+      requests.push({ url, payload });
+      const resource = url.pathname.split("/").at(-1);
+      let body = [];
+      if (resource === "projects") body = [{ id: 5, source_revision: 8, configuration_catalog_version: 3 }];
+      if (resource === "project_configuration_versions") body = [{ id: 17, project_id: 5, version_number: 3, status: "draft", version: 3 }];
+      if (resource === "project_equipment_types") body = [{ id: 7, project_id: 5, code: "cassette" }];
+      if (resource === "project_configuration_areas") body = [{ id: 12, project_id: 5, configuration_version_id: 17 }];
+      if (resource === "project_configuration_targets") body = [{ id: 20, project_id: 5, configuration_version_id: 17 }];
+      if (resource === "project_configuration_site_targets") body = [{ id: 30, baseline_unit_count: 8 }];
+      if (/^(save|propose|publish|decide|apply)_project_/.test(resource)) body = { status: "ok" };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "content-range": "0-0/1" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const configuration = await adapter.projectConfiguration.getConfiguration({ projectId: 5, configurationVersionId: 17 });
+    const validationContext = await adapter.projectConfiguration.getValidationContext({ projectId: 5 });
+    const payloads = [["saveCatalog", { p_project_id: 5, p_expected_catalog_version: 3, p_command_fingerprint: "a".repeat(64), p_actor: { requestId: "req-catalog-5" } }], ["saveDraft", { p_project_id: 5 }], ["proposeDraft", { p_project_id: 5 }], ["publishVersion", { p_project_id: 5 }], ["saveChangeRequest", { p_project_id: 5 }], ["proposeChangeRequest", { p_project_id: 5 }], ["decideChangeRequest", { p_project_id: 5 }], ["applyChangeRequest", { p_project_id: 5 }]];
+    for (const [method, payload] of payloads) await adapter.projectConfiguration[method](payload);
+
+    assert.equal(configuration.siteTargets[0].baseline_unit_count, 8);
+    assert.equal(configuration.project.configuration_catalog_version, 3);
+    assert.match(requests.find(({ url }) => url.pathname.endsWith("/projects")).url.searchParams.get("select"), /configuration_catalog_version/);
+    assert.equal(requests.find(({ url }) => url.pathname.endsWith("/project_equipment_types")).url.searchParams.get("status"), null);
+    assert.equal(validationContext.project.source_revision, 8);
+    assert.equal(validationContext.sites.length, 0);
+    const validationSiteRead = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("limit") === "1000");
+    assert.equal(validationSiteRead.url.searchParams.get("status"), "eq.active");
+    assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
+    const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
+    assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
+    assert.equal(siteRead.url.searchParams.get("limit"), "1000");
+    assert.deepEqual(requests.filter(({ url }) => url.pathname.includes("/rpc/")).map(({ url, payload }) => [url.pathname, payload]), [
+      ["/rest/v1/rpc/save_project_configuration_catalog", { p_project_id: 5, p_expected_catalog_version: 3, p_command_fingerprint: "a".repeat(64), p_actor: { requestId: "req-catalog-5" } }],
+      ["/rest/v1/rpc/save_project_configuration_draft", { p_project_id: 5 }], ["/rest/v1/rpc/propose_project_configuration", { p_project_id: 5 }],
+      ["/rest/v1/rpc/publish_project_configuration", { p_project_id: 5 }], ["/rest/v1/rpc/save_project_change_request_draft", { p_project_id: 5 }],
+      ["/rest/v1/rpc/propose_project_change_request", { p_project_id: 5 }], ["/rest/v1/rpc/decide_project_change_request", { p_project_id: 5 }],
+      ["/rest/v1/rpc/apply_project_change_request", { p_project_id: 5 }],
+    ]);
+  });
+
+  it("detects authoritative area and equipment overflow before bounded configuration validation reads", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split("/").at(-1);
+      const body = resource === "projects" ? [{ id: 5, source_revision: 8 }] : [];
+      const total = resource === "project_areas" || resource === "project_equipment_types" ? 201 : 0;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", "content-range": `0-0/${total}` } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const context = await adapter.projectConfiguration.getValidationContext({ projectId: 5 });
+
+    assert.equal(context.areasOverflow, true);
+    assert.equal(context.equipmentTypesOverflow, true);
+    assert.deepEqual(context.areas, []);
+    assert.deepEqual(context.equipmentTypes, []);
+    for (const resource of ["project_areas", "project_equipment_types"]) {
+      const reads = requests.filter(({ url }) => url.pathname.endsWith(`/${resource}`));
+      assert.equal(reads.length, 1);
+      assert.equal(reads[0].url.searchParams.get("limit"), "1");
+      assert.equal(reads[0].init.headers.Prefer, "count=exact");
+    }
+  });
+
   it("reads bounded project execution data and preserves exact atomic RPC payloads", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
@@ -377,8 +451,14 @@ describe("Supabase adapter", () => {
         project_area_id: 11,
         site_code: "SCH-1",
         name: "School One",
-        project_site_executions: [{ id: 30, team_id: 20, stage: "assigned", version: 1 }],
-        project_site_equipment_targets: [],
+        project_site_executions: [{
+          id: 30,
+          team_id: 20,
+          stage: "assigned",
+          version: 1,
+          project_site_equipment_executions: [{ equipment_type_id: 71, baseline_unit_count: 8, delivered_unit_count: 0, installed_unit_count: 0, accepted_unit_count: 0 }],
+        }],
+        project_site_equipment_targets: [{ equipment_type_id: 71, equipment_type_code: "window", baseline_unit_count: 8 }],
       }];
       if (resource === "users") body = [
         { id: 14, name: "Lead", email: "lead@example.test", status: "active", role: "technician" },
@@ -388,6 +468,7 @@ describe("Supabase adapter", () => {
       if (resource === "upsert_project_execution_team") body = { teamId: 20, version: 1 };
       if (resource === "assign_project_sites_to_team") body = { assignments: [{ siteId: 101, version: 1 }] };
       if (resource === "transition_project_site_execution") body = { siteId: 101, stage: "delivered", version: 2 };
+      if (resource === "execute_project_site_action") body = { siteId: 101, action: "confirm_delivery", stage: "delivered", version: 2 };
       const siteCount = resource === "project_sites"
         ? ((url.searchParams.get("select") || "").includes("site_code")
             ? 1426
@@ -417,13 +498,16 @@ describe("Supabase adapter", () => {
       query: "School One",
       limit: 50,
       offset: 25,
+      siteId: 101,
     });
     const teamPayload = { p_project_id: 7, p_team_id: null, p_expected_version: 0 };
     const assignmentPayload = { p_project_id: 7, p_team_id: 20, p_assignments: [{ siteId: 101, expectedVersion: 0 }] };
     const transitionPayload = { p_project_id: 7, p_project_site_id: 101, p_next_stage: "delivered" };
+    const actionPayload = { p_project_id: 7, p_project_site_id: 101, p_action: "confirm_delivery" };
     await adapter.projectExecution.upsertTeam(teamPayload);
     await adapter.projectExecution.assignSites(assignmentPayload);
     await adapter.projectExecution.transitionSite(transitionPayload);
+    await adapter.projectExecution.executeAction(actionPayload);
 
     assert.equal(dashboard.totalSites, 1);
     assert.equal(dashboard.sites[0].execution.stage, "assigned");
@@ -433,11 +517,14 @@ describe("Supabase adapter", () => {
     assert.equal(siteRequest.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(siteRequest.url.searchParams.get("status"), "eq.active");
     assert.equal(siteRequest.url.searchParams.get("project_area_id"), "eq.11");
+    assert.equal(siteRequest.url.searchParams.get("id"), "eq.101");
     assert.equal(siteRequest.url.searchParams.get("project_site_executions.stage"), "eq.assigned");
     assert.match(siteRequest.url.searchParams.get("or"), /site_code\.ilike\.\*School One\*/);
     assert.equal(siteRequest.url.searchParams.get("limit"), "50");
     assert.equal(siteRequest.url.searchParams.get("offset"), "25");
     assert.match(siteRequest.url.searchParams.get("select"), /project_site_executions!inner/);
+    assert.match(siteRequest.url.searchParams.get("select"), /project_site_equipment_executions/);
+    assert.equal(dashboard.sites[0].equipment[0].equipment_type_id, 71);
     assert.equal(siteRequest.url.searchParams.get("project_site_executions.team_id"), "in.(20)");
     assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")
       && url.searchParams.get("limit") === "5000"), false);
@@ -446,11 +533,89 @@ describe("Supabase adapter", () => {
     const eligibleRequest = requests.find(({ url }) => url.pathname.endsWith("/users"));
     assert.equal(eligibleRequest.url.searchParams.get("id"), "in.(14,15)");
     assert.equal(dashboard.filteredTotal, 1426);
-    assert.deepEqual(requests.slice(-3).map(({ url, payload }) => [url.pathname, payload]), [
+    assert.deepEqual(requests.slice(-4).map(({ url, payload }) => [url.pathname, payload]), [
       ["/rest/v1/rpc/upsert_project_execution_team", teamPayload],
       ["/rest/v1/rpc/assign_project_sites_to_team", assignmentPayload],
       ["/rest/v1/rpc/transition_project_site_execution", transitionPayload],
+      ["/rest/v1/rpc/execute_project_site_action", actionPayload],
     ]);
+  });
+
+  it("reads one action scope and bounded technician project tasks at the database boundary", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/project_site_executions")) {
+        return new Response(JSON.stringify([{
+          id: 30,
+          project_id: 7,
+          project_site_id: 101,
+          team_id: 20,
+          assigned_user_id: 15,
+          stage: "delivered",
+          version: 3,
+          project_sites: {
+            id: 101,
+            site_code: "SCH-1",
+            name: "School One",
+            projects: { id: 7, project_code: "SCH-7", name: "Schools" },
+            project_site_equipment_targets: [
+              { equipment_type_id: 8, baseline_unit_count: 2 },
+            ],
+            project_site_equipment_executions: [
+              { equipment_type_id: 8, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 0 },
+            ],
+          },
+        }]), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-range": "0-0/1" },
+        });
+      }
+      if (url.pathname.endsWith("/project_execution_team_members")) {
+        return new Response(JSON.stringify([{ member_role: "member" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected Supabase request: ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+
+    const scope = await adapter.projectExecution.getSiteActionScope(7, 101, 15);
+    const tasks = await adapter.projectExecution.listTechnicianTasks({
+      userId: 15,
+      assignedUserId: 15,
+      teamIds: null,
+      stage: "delivered",
+      query: "School One",
+      limit: 50,
+      offset: 25,
+    });
+
+    assert.deepEqual(scope, {
+      executionId: 30,
+      teamId: 20,
+      assignedUserId: 15,
+      stage: "delivered",
+      version: 3,
+      membershipRole: "member",
+    });
+    assert.equal(tasks.total, 1);
+    assert.equal(tasks.results[0].execution.stage, "delivered");
+    assert.equal(tasks.results[0].project.project_code, "SCH-7");
+    assert.equal(tasks.results[0].baseline[0].baseline_unit_count, 2);
+    assert.equal(tasks.results[0].equipment[0].delivered_unit_count, 2);
+    const taskRequest = requests.filter((url) => url.pathname.endsWith("/project_site_executions")).at(-1);
+    assert.equal(taskRequest.searchParams.get("assigned_user_id"), "eq.15");
+    assert.equal(taskRequest.searchParams.get("stage"), "eq.delivered");
+    assert.equal(taskRequest.searchParams.get("limit"), "50");
+    assert.equal(taskRequest.searchParams.get("offset"), "25");
+    assert.match(taskRequest.searchParams.get("project_sites.or"), /site_code\.ilike.*name\.ilike/);
+    assert.match(taskRequest.searchParams.get("select"), /projects!project_sites_project_fkey!inner/);
   });
 
   it("allows only the individual project assignee or its team lead to transition a distributed school", async () => {
@@ -1718,5 +1883,67 @@ describe("Supabase adapter", () => {
     assert.deepEqual(receipt, { orderId: 96, changed: true, received: true });
     assert.equal(requests[3].url.pathname, "/rest/v1/rpc/set_service_order_warehouse_receipt");
     assert.deepEqual(requests[3].payload, { p_order_id: 96, p_manager_user_id: 42, p_received: true });
+  });
+
+  it("reads authoritative project progress through one bounded RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), init, payload: JSON.parse(init.body) };
+      return Response.json({ scope: { projectId: 5 }, rows: [] });
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const result = await adapter.projectReporting.readProgress({
+      projectId: 5,
+      scope: { areaId: 2, teamId: 3, equipmentTypeId: 4, customerUserId: 17, limit: 900, offset: -5 },
+    });
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/read_project_progress");
+    assert.equal(captured.init.method, "POST");
+    assert.deepEqual(captured.payload, {
+      p_project_id: 5,
+      p_scope: { areaId: 2, teamId: 3, equipmentTypeId: 4, customerUserId: 17, limit: 100, offset: 0 },
+    });
+    assert.deepEqual(result, { scope: { projectId: 5 }, rows: [] });
+  });
+
+  it("uses atomic uploader access and filters audit rows by structured project metadata", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: init.body ? JSON.parse(init.body) : null });
+      if (url.pathname.endsWith("/rpc/set_project_uploader_access")) {
+        return Response.json({ id: 4, projectId: 5, version: 2 });
+      }
+      if (url.pathname.endsWith("/audit_logs")) {
+        return new Response(JSON.stringify([{ id: 8, action: "publish" }]), {
+          headers: { "content-type": "application/json", "content-range": "0-0/1" },
+        });
+      }
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "secret",
+    });
+    const command = { p_project_id: 5, p_user_id: 51, p_status: "active", p_expected_version: 1 };
+
+    const updated = await adapter.projectAccess.setUploaderAccess(command);
+    const audit = await adapter.projectAccess.listProjectAudit({
+      projectId: 5,
+      action: "publish",
+      limit: 100,
+      offset: 0,
+    });
+
+    assert.deepEqual(updated, { body: { id: 4, projectId: 5, version: 2 } });
+    assert.equal(requests[0].url.pathname, "/rest/v1/rpc/set_project_uploader_access");
+    assert.deepEqual(requests[0].payload, command);
+    assert.equal(requests[1].url.pathname, "/rest/v1/audit_logs");
+    assert.equal(requests[1].url.searchParams.get("metadata_json->>projectId"), "eq.5");
+    assert.equal(requests[1].url.searchParams.get("action"), "eq.publish");
+    assert.equal(requests[1].url.searchParams.has("or"), false);
+    assert.deepEqual(audit, { results: [{ id: 8, action: "publish" }], total: 1 });
   });
 });

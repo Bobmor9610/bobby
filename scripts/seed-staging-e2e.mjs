@@ -17,6 +17,9 @@ export const STAGING_PROJECT_CODE_PREFIX = 'E2E-SCHOOL-IMPORT-';
 export const STAGING_PROJECT_CODE = 'E2E-SCHOOL-IMPORT-STAGING';
 export const STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX = 'E2E-COMMAND-CENTER-';
 export const STAGING_COMMAND_CENTER_PROJECT_CODE = 'E2E-COMMAND-CENTER-STAGING';
+export const STAGING_PROJECT_DOMAIN_CODE_PREFIX = 'E2E-PROJECT-DOMAIN-';
+export const STAGING_PROJECT_DOMAIN_CODE = 'E2E-PROJECT-DOMAIN-STAGING';
+export const STAGING_EXCEL_UPLOADER_EMAIL = 'e2e.excel-uploader@staging.kumeelalnahab.com';
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
 export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
@@ -194,6 +197,18 @@ export function buildSeedAccounts(env = process.env) {
         : sharedPassword,
       role: 'customer_service',
       workspaceRoles: ['customer_service'],
+    },
+    {
+      key: 'excelUploader',
+      name: '[E2E] Staging Excel Uploader',
+      email: normalizeEmail(
+        env.E2E_EXCEL_UPLOADER_EMAIL || STAGING_EXCEL_UPLOADER_EMAIL,
+      ),
+      password: env.E2E_EXCEL_UPLOADER_PASSWORD
+        ? buildStagingAuthPassword(env.E2E_EXCEL_UPLOADER_PASSWORD)
+        : sharedPassword,
+      role: 'excel_uploader',
+      workspaceRoles: ['excel_uploader'],
     },
     {
       key: 'technicianManager',
@@ -516,6 +531,34 @@ function assertLinkedStagingProjectRef() {
   const linkedRef = fs.existsSync(linkedRefPath) ? fs.readFileSync(linkedRefPath, 'utf8').trim() : '';
   if (linkedRef !== STAGING_SUPABASE_REF) {
     throw new Error('Audit cleanup requires the exact linked Staging project ref.');
+  }
+}
+
+function runLinkedStagingSql(sql, operation) {
+  assertLinkedStagingProjectRef();
+  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const result = spawnSync(
+    executable,
+    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
+    {
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
+      encoding: 'utf8',
+      env: process.env,
+      maxBuffer: 4 * 1024 * 1024,
+    },
+  );
+  if (result.status !== 0) {
+    const rawDiagnostic = String(result.stderr || '');
+    const domainError = rawDiagnostic.match(/ERROR:\s+([A-Z0-9]{5}):\s+([A-Z0-9_]+)/i);
+    const constraint = rawDiagnostic.match(/constraint\s+"([A-Za-z0-9_]+)"/i);
+    const diagnostic = [
+      domainError ? `${domainError[1]}:${domainError[2]}` : '',
+      constraint ? `constraint:${constraint[1]}` : '',
+    ].filter(Boolean).join(' ');
+    throw new Error(
+      `${operation} failed with exit ${result.status ?? 'unknown'}.`
+      + (diagnostic ? ` ${diagnostic}` : ''),
+    );
   }
 }
 
@@ -842,6 +885,242 @@ function stagingCommandCenterProjectSummary() {
   };
 }
 
+function stagingProjectDomainSummary() {
+  return {
+    projectCode: STAGING_PROJECT_DOMAIN_CODE,
+    areaCode: 'E2E-DOMAIN-RYD',
+    siteCode: 'E2E-DOMAIN-SCHOOL-1',
+  };
+}
+
+export async function seedStagingProjectDomain(client, accounts) {
+  assertStagingTarget(client?.supabaseUrl);
+  const accountId = (key) => {
+    const value = Number(accounts.find((account) => account.key === key)?.id || 0);
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new Error(`Unified project fixture requires a valid ${key} account id.`);
+    }
+    return value;
+  };
+  const adminId = accountId('admin');
+  const uploaderId = accountId('excelUploader');
+  const managerId = accountId('technicianManager');
+  const technicianId = accountId('technician');
+  const customerId = accountId('customer');
+  const projectCode = STAGING_PROJECT_DOMAIN_CODE;
+  const projectName = '[E2E] Unified Project Domain';
+  const sql = `begin;
+  do $e2e_project_domain$
+  declare
+    v_old_project_id bigint;
+    v_project_id bigint;
+    v_area_id bigint;
+    v_site_id bigint;
+    v_window_id bigint;
+    v_split_id bigint;
+    v_first_configuration_id bigint;
+    v_configuration_id bigint;
+    v_team_id bigint;
+    v_execution_id bigint;
+    v_import_id uuid := 'e2e00000-0000-4000-8000-000000000014';
+  begin
+    select id into v_old_project_id
+    from public.projects
+    where project_code = ${quoteSqlLiteral(projectCode)}
+    for update;
+
+    if v_old_project_id is not null then
+      delete from public.project_execution_evidence where project_id = v_old_project_id;
+      delete from public.project_site_equipment_executions where project_id = v_old_project_id;
+      delete from public.project_execution_events where project_id = v_old_project_id;
+      delete from public.project_site_executions where project_id = v_old_project_id;
+      delete from public.project_execution_team_members where project_id = v_old_project_id;
+      delete from public.project_execution_teams where project_id = v_old_project_id;
+      delete from public.project_change_requests where project_id = v_old_project_id;
+      delete from public.project_customer_access where project_id = v_old_project_id;
+      delete from public.project_uploader_access where project_id = v_old_project_id;
+      delete from public.project_command_receipts where project_id = v_old_project_id;
+      delete from public.project_site_imports
+      where project_id = v_old_project_id and id <> v_import_id;
+
+      v_project_id := v_old_project_id;
+      select id into v_area_id from public.project_areas
+        where project_id = v_project_id and code = 'E2E-DOMAIN-RYD';
+      select id into v_site_id from public.project_sites
+        where project_id = v_project_id and site_code = 'E2E-DOMAIN-SCHOOL-1';
+      select id into v_window_id from public.project_equipment_types
+        where project_id = v_project_id and code = 'window';
+      select id into v_split_id from public.project_equipment_types
+        where project_id = v_project_id and code = 'split';
+      select id into v_first_configuration_id from public.project_configuration_versions
+        where project_id = v_project_id and version_number = 1 and status = 'superseded';
+      select id into v_configuration_id from public.project_configuration_versions
+        where project_id = v_project_id and version_number = 2 and status = 'published';
+      if v_area_id is null or v_site_id is null or v_window_id is null or v_split_id is null
+         or v_first_configuration_id is null or v_configuration_id is null then
+        raise exception using errcode = '23514', message = 'E2E_PROJECT_DOMAIN_FIXTURE_INCOMPLETE';
+      end if;
+    else
+      insert into public.projects (
+      project_code, name, description, status, transport_methodology,
+      installation_start_date, target_completion_date, created_by_user_id,
+      source_revision
+    ) values (
+      ${quoteSqlLiteral(projectCode)}, ${quoteSqlLiteral(projectName)},
+      'Isolated Staging fixture for the unified cross-role project domain.',
+      'active', 'Synthetic Staging delivery only', '2026-09-01', '2026-09-30',
+      ${adminId}, 1
+    ) returning id into v_project_id;
+
+    select id into v_window_id from public.project_equipment_types
+      where project_id = v_project_id and code = 'window';
+    select id into v_split_id from public.project_equipment_types
+      where project_id = v_project_id and code = 'split';
+    if v_window_id is null or v_split_id is null then
+      raise exception using errcode = '23514', message = 'E2E_PROJECT_DEFAULT_CATALOG_REQUIRED';
+    end if;
+
+    insert into public.project_areas (
+      project_id, code, name, status, planned_start_date,
+      target_completion_date, allocated_team_count, parallel_group_code, sort_order
+    ) values (
+      v_project_id, 'E2E-DOMAIN-RYD', 'E2E Domain Riyadh', 'active',
+      '2026-09-01', '2026-09-30', 1, 'E2E-DOMAIN-WAVE', 1
+    ) returning id into v_area_id;
+
+    insert into public.project_area_targets (
+      project_id, project_area_id, equipment_type_code, equipment_type_name,
+      unit_count, site_allocation_count
+    ) values
+      (v_project_id, v_area_id, 'window', 'Window AC', 1, 1),
+      (v_project_id, v_area_id, 'split', 'Split AC', 1, 1);
+
+    insert into public.project_site_imports (
+      id, project_id, file_name, content_sha256, status, source_revision,
+      row_count, valid_row_count, unique_school_count, window_unit_count,
+      split_unit_count, added_count, previewed_by_user_id, committed_by_user_id,
+      committed_at
+    ) values (
+      v_import_id, v_project_id, 'e2e-project-domain.xlsx', repeat('1', 64),
+      'committed', 1, 1, 1, 1, 1, 1, 1, ${adminId}, ${adminId}, now()
+    );
+
+    insert into public.project_sites (
+      project_id, project_area_id, site_code, name, address, status,
+      last_seen_import_id, source_presence_status, source_fingerprint, source_revision
+    ) values (
+      v_project_id, v_area_id, 'E2E-DOMAIN-SCHOOL-1', 'E2E Domain School',
+      'Synthetic Staging school', 'active', v_import_id, 'present', repeat('2', 64), 1
+    ) returning id into v_site_id;
+
+    insert into public.project_configuration_versions (
+      project_id, version_number, source_revision, status, reason, impact_summary,
+      created_by_user_id
+    ) values (
+      v_project_id, 1, 1, 'draft', 'Initial approved baseline',
+      'Historical baseline retained for comparison.', ${adminId}
+    ) returning id into v_first_configuration_id;
+
+    insert into public.project_configuration_versions (
+      project_id, version_number, source_revision, status, reason, impact_summary,
+      created_by_user_id
+    ) values (
+      v_project_id, 2, 1, 'draft', 'Approved execution baseline',
+      'Current immutable baseline for cross-role acceptance.', ${adminId}
+    ) returning id into v_configuration_id;
+
+    insert into public.project_configuration_areas (
+      project_id, configuration_version_id, project_area_id, code, name, status,
+      start_date, target_completion_date, team_count, daily_capacity,
+      parallel_group_code, sort_order, change_status
+    ) values
+      (v_project_id, v_first_configuration_id, v_area_id, 'E2E-DOMAIN-RYD', 'E2E Domain Riyadh', 'active', '2026-09-01', '2026-09-30', 1, 11, 'E2E-DOMAIN-WAVE', 1, 'unchanged'),
+      (v_project_id, v_configuration_id, v_area_id, 'E2E-DOMAIN-RYD', 'E2E Domain Riyadh', 'active', '2026-09-01', '2026-09-30', 1, 11, 'E2E-DOMAIN-WAVE', 1, 'unchanged');
+
+    insert into public.project_configuration_targets (
+      project_id, configuration_version_id, project_area_id, equipment_type_id,
+      target_unit_count, target_school_count, units_per_team_day, risk_buffer_percent
+    ) values
+      (v_project_id, v_first_configuration_id, v_area_id, v_window_id, 1, 1, 7, 0),
+      (v_project_id, v_first_configuration_id, v_area_id, v_split_id, 1, 1, 4, 0),
+      (v_project_id, v_configuration_id, v_area_id, v_window_id, 1, 1, 7, 0),
+      (v_project_id, v_configuration_id, v_area_id, v_split_id, 1, 1, 4, 0);
+
+    insert into public.project_configuration_site_targets (
+      project_id, configuration_version_id, project_area_id, project_site_id,
+      equipment_type_id, baseline_unit_count, source_revision, source_import_id,
+      source_presence_status
+    ) values
+      (v_project_id, v_first_configuration_id, v_area_id, v_site_id, v_window_id, 1, 1, v_import_id, 'present'),
+      (v_project_id, v_first_configuration_id, v_area_id, v_site_id, v_split_id, 1, 1, v_import_id, 'present'),
+      (v_project_id, v_configuration_id, v_area_id, v_site_id, v_window_id, 1, 1, v_import_id, 'present'),
+      (v_project_id, v_configuration_id, v_area_id, v_site_id, v_split_id, 1, 1, v_import_id, 'present');
+
+    update public.project_configuration_versions
+    set status = 'superseded', proposed_by_user_id = ${adminId},
+        published_by_user_id = ${adminId}, proposed_at = now(), published_at = now()
+    where id = v_first_configuration_id and project_id = v_project_id;
+    update public.project_configuration_versions
+    set status = 'published', proposed_by_user_id = ${adminId},
+        published_by_user_id = ${adminId}, proposed_at = now(), published_at = now()
+    where id = v_configuration_id and project_id = v_project_id;
+
+    insert into public.project_site_equipment_targets (
+      project_id, project_site_id, equipment_type_id, equipment_type_code,
+      planned_unit_count, source_import_id, configuration_version_id,
+      baseline_unit_count, source_presence_status
+    ) values
+      (v_project_id, v_site_id, v_window_id, 'window', 1, v_import_id, v_configuration_id, 1, 'present'),
+      (v_project_id, v_site_id, v_split_id, 'split', 1, v_import_id, v_configuration_id, 1, 'present');
+    end if;
+
+    insert into public.project_uploader_access (
+      project_id, user_id, status, granted_by_user_id
+    ) values (v_project_id, ${uploaderId}, 'active', ${adminId});
+    insert into public.project_customer_access (
+      project_id, user_id, status, can_view_evidence, created_by_user_id, updated_by_user_id
+    ) values (v_project_id, ${customerId}, 'active', true, ${adminId}, ${adminId});
+
+    insert into public.project_execution_teams (
+      project_id, project_area_id, team_code, name, status,
+      created_by_user_id, updated_by_user_id
+    ) values (
+      v_project_id, v_area_id, 'E2E-DOMAIN-TEAM', 'E2E Domain Installation Team',
+      'active', ${adminId}, ${adminId}
+    ) returning id into v_team_id;
+    insert into public.project_execution_team_members (
+      project_id, team_id, user_id, member_role, status, created_by_user_id
+    ) values
+      (v_project_id, v_team_id, ${managerId}, 'lead', 'active', ${adminId}),
+      (v_project_id, v_team_id, ${technicianId}, 'member', 'active', ${adminId});
+
+    insert into public.project_site_executions (
+      project_id, project_area_id, project_site_id, team_id, stage, version,
+      assigned_user_id, assigned_by_user_id, assigned_at, updated_by_user_id
+    ) values (
+      v_project_id, v_area_id, v_site_id, v_team_id, 'assigned', 1,
+      ${technicianId}, ${adminId}, now(), ${adminId}
+    ) returning id into v_execution_id;
+    insert into public.project_execution_events (
+      project_id, project_area_id, project_site_id, execution_id, team_id,
+      event_type, from_stage, to_stage, public_note, actor_user_id
+    ) values (
+      v_project_id, v_area_id, v_site_id, v_execution_id, v_team_id,
+      'technician_assigned', 'assigned', 'assigned', 'Deterministic Staging assignment', ${adminId}
+    );
+    insert into public.project_site_equipment_executions (
+      project_id, execution_id, project_site_id, configuration_version_id,
+      equipment_type_id, baseline_unit_count
+    ) values
+      (v_project_id, v_execution_id, v_site_id, v_configuration_id, v_window_id, 1),
+      (v_project_id, v_execution_id, v_site_id, v_configuration_id, v_split_id, 1);
+  end
+  $e2e_project_domain$;
+  commit;`;
+  runLinkedStagingSql(sql, 'Atomic unified project Staging fixture');
+  return stagingProjectDomainSummary();
+}
+
 export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [] } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const allAccounts = buildSeedAccounts(env);
@@ -861,6 +1140,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
       ...(requestedKeys.length ? { accountOnly: true } : {
         project: stagingSchoolImportProjectSummary(),
         commandCenterProject: stagingCommandCenterProjectSummary(),
+        projectDomain: stagingProjectDomainSummary(),
         operationsOrder: stagingOperationsOrderSummary(),
       }),
     };
@@ -908,6 +1188,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
+  const projectDomain = await seedStagingProjectDomain(client, seeded);
   return {
     ok: true,
     dryRun: false,
@@ -915,6 +1196,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     accounts: seeded,
     project,
     commandCenterProject,
+    projectDomain,
     operationsOrder,
   };
 }

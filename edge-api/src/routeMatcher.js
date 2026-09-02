@@ -22,6 +22,19 @@ const routeDefinitions = [
   { id: "logout", method: "POST", path: "/api/auth/logout" },
   { id: "projectsList", method: "GET", path: "/api/projects" },
   { id: "projectCreate", method: "POST", path: "/api/projects" },
+  { id: "projectConfigurationGet", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration$/ },
+  { id: "projectConfigurationCatalogSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/catalog$/ },
+  { id: "projectConfigurationDraftSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/draft$/ },
+  { id: "projectConfigurationValidate", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/validate$/ },
+  { id: "projectConfigurationPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/propose$/ },
+  { id: "projectConfigurationPublish", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/publish$/ },
+  { id: "projectConfigurationVersions", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration\/versions$/ },
+  { id: "projectConfigurationCompare", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration\/compare$/ },
+  { id: "projectChangeRequestsList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/change-requests$/ },
+  { id: "projectChangeRequestSave", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests$/ },
+  { id: "projectChangeRequestPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/propose$/, paramNames: ["id", "requestId"] },
+  { id: "projectChangeRequestDecision", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/decision$/, paramNames: ["id", "requestId"] },
+  { id: "projectChangeRequestApply", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/change-requests\/([^/]+)\/apply$/, paramNames: ["id", "requestId"] },
   { id: "projectSiteImportPreview", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/site-imports\/preview$/ },
   { id: "projectSiteImportCommit", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/site-imports\/commit$/ },
   { id: "projectSiteImportsList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/site-imports$/ },
@@ -35,13 +48,19 @@ const routeDefinitions = [
   { id: "projectCommandCenter", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/command-center$/ },
   { id: "projectExecutionGet", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/execution$/ },
   { id: "technicianProjectsList", method: "GET", path: "/api/technician/projects" },
+  { id: "technicianProjectTasks", method: "GET", path: "/api/technician/project-tasks" },
   { id: "projectExecutionTeamUpsert", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/teams$/ },
   { id: "projectExecutionAssign", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/assign$/ },
   { id: "projectExecutionTechnicianAssign", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/assign-technician$/ },
   { id: "projectExecutionTransition", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/transition$/ },
+  { id: "projectExecutionAction", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/actions$/ },
   { id: "projectExecutionEvidence", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/execution\/evidence$/ },
+  { id: "projectProgressReport", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/reports\/progress$/ },
   { id: "projectCustomerAccessList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/customer-access$/ },
   { id: "projectCustomerAccessSet", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/customer-access$/ },
+  { id: "projectUploaderAccessList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/uploader-access$/ },
+  { id: "projectUploaderAccessSet", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/uploader-access$/ },
+  { id: "projectAuditList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/audit$/ },
   { id: "projectWorkspace", method: "GET", pattern: /^\/api\/projects\/([^/]+)$/ },
   { id: "customerProjectsList", method: "GET", path: "/api/customer/projects" },
   { id: "customerProjectEvidence", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/evidence$/ },
@@ -195,7 +214,11 @@ export function matchRoute(path, method) {
     if (route.pattern) {
       const match = path.match(route.pattern);
       if (match) {
-        return { id: route.id, params: { id: match[1] } };
+        const paramNames = route.paramNames || ["id"];
+        return {
+          id: route.id,
+          params: Object.fromEntries(paramNames.map((name, index) => [name, match[index + 1]])),
+        };
       }
     }
   }

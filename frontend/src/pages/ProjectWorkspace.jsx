@@ -17,11 +17,18 @@ import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { buildSchoolAcProjectDraft, summarizeProjectAreas } from '../data/schoolAcProjectTemplate';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import { projectSections } from '../utils/workspaceNavigation';
 import ProjectSchoolRegistry from './ProjectSchoolRegistry';
 import ProjectPlanningPanel from './ProjectPlanningPanel';
 import ProjectCommandCenter from './ProjectCommandCenter';
 import ProjectExecutionPanel from './ProjectExecutionPanel';
+import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
+import ProjectAccessAuditPanel from './ProjectAccessAuditPanel';
+import ProjectConfigurationPanel from './ProjectConfigurationPanel';
+import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
+import ProjectOverviewPanel from './ProjectOverviewPanel';
+import ProjectReportsPanel from './ProjectReportsPanel';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -31,8 +38,15 @@ const copy = {
     listSubtitle: 'نقطة الدخول إلى خطط النقل والتركيب وتوزيع المناطق والفرق.',
     detailSubtitle: 'ملخص تخطيطي مبني على البيانات المحفوظة للمشروع.',
     commandCenter: 'مركز قيادة المشروع',
+    overviewTab: 'نظرة عامة',
+    reportsTab: 'التقارير',
+    inspectionTab: 'الفحص والإغلاق',
+    customersAuditTab: 'العملاء والتدقيق',
+    workspaceSections: 'أقسام مساحة المشروع',
     commandCenterHint: 'ملخص تنفيذي للبيانات المحفوظة حاليًا، دون احتساب تقدم تنفيذي غير مسجل.',
     planningTab: 'التخطيط والإصدارات',
+    configurationTab: 'الإعدادات والإصدارات',
+    changesTab: 'طلبات التغيير',
     schoolsTab: 'سجل المدارس',
     executionTab: 'التنفيذ والإغلاق',
     sourceRevision: 'نسخة مصدر المدارس',
@@ -103,8 +117,15 @@ const copy = {
     listSubtitle: 'The entry point for transport, installation, area, and team planning.',
     detailSubtitle: 'A planning summary built only from persisted project data.',
     commandCenter: 'Project command center',
+    overviewTab: 'Overview',
+    reportsTab: 'Reports',
+    inspectionTab: 'Inspection and closure',
+    customersAuditTab: 'Customers and audit',
+    workspaceSections: 'Project workspace sections',
     commandCenterHint: 'An executive summary of currently persisted data, without calculating unrecorded execution progress.',
     planningTab: 'Planning and versions',
+    configurationTab: 'Configuration and versions',
+    changesTab: 'Change requests',
     schoolsTab: 'School registry',
     executionTab: 'Execution and closure',
     sourceRevision: 'School source revision',
@@ -253,6 +274,7 @@ export default function ProjectWorkspace() {
 
   if (!activeProjectId) {
     const projects = Array.isArray(data) ? data : [];
+    const canCreateProjects = user?.role !== 'excel_uploader';
     const createProject = async (payload) => {
       const result = await coreRepository.projects.create(payload);
       navigate(`${basePath}/projects/${result.projectId}`);
@@ -264,12 +286,12 @@ export default function ProjectWorkspace() {
           <h1>{ui.listTitle}</h1>
           <span>{ui.listSubtitle}</span>
         </header>
-        <div className="project-list-actions">
+        {canCreateProjects ? <div className="project-list-actions">
           <button type="button" onClick={() => setShowSetup((visible) => !visible)}>
             <FiPlusCircle /> {showSetup ? ui.cancelSetup : ui.newProject}
           </button>
-        </div>
-        {showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
+        </div> : null}
+        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
         {projects.length ? (
           <section className="project-list-grid">
             {projects.map((project) => (
@@ -304,8 +326,10 @@ export default function ProjectWorkspace() {
     <ProjectDetail
       areas={areas}
       basePath={basePath}
+      capabilities={data?.capabilities}
       lang={lang}
       project={project}
+      role={user?.role}
       section={new URLSearchParams(location.search).get('section')}
       onWorkspaceRefresh={refreshDetail}
       summary={summary}
@@ -464,7 +488,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
   const equipmentTypes = useMemo(() => {
     const result = new Map();
     for (const area of areas) {
@@ -477,9 +501,22 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
     return Array.from(result, ([code, name]) => ({ code, name }));
   }, [areas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
-  const section = ['command', 'planning', 'schools', 'execution'].includes(requestedSection)
-    ? requestedSection
-    : 'command';
+  const legacySections = { command: 'overview', planning: 'configuration', schools: 'registry' };
+  const normalizedRequestedSection = legacySections[requestedSection] || requestedSection;
+  const availableSections = projectSections(role);
+  const section = availableSections.includes(normalizedRequestedSection)
+    ? normalizedRequestedSection
+    : (availableSections[0] || 'overview');
+  const sectionLabels = {
+    overview: ui.overviewTab,
+    configuration: ui.configurationTab,
+    registry: ui.schoolsTab,
+    execution: ui.executionTab,
+    inspection: ui.inspectionTab,
+    changes: ui.changesTab,
+    reports: ui.reportsTab,
+    'customers-audit': ui.customersAuditTab,
+  };
   const projectPath = `${basePath}/projects/${project.id}`;
   const areaPlanSection = (
     <section className="project-panel project-area-panel" id="project-area-plan">
@@ -546,14 +583,9 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
         </div>
       </header>
 
-      <nav className="project-workspace-tabs" aria-label={ui.commandCenter}>
-        {[
-          ['command', ui.commandCenter],
-          ['planning', ui.planningTab],
-          ['schools', ui.schoolsTab],
-          ['execution', ui.executionTab],
-        ].map(([key, label]) => (
-          <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{label}</Link>
+      <nav className="project-workspace-tabs" aria-label={ui.workspaceSections}>
+        {availableSections.map((key) => (
+          <Link aria-current={section === key ? 'page' : undefined} className={section === key ? 'active' : ''} key={key} to={`${projectPath}?section=${key}`}>{sectionLabels[key]}</Link>
         ))}
       </nav>
 
@@ -566,14 +598,15 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
         <Metric icon={FiRefreshCw} label={ui.parallelGroups} value={formatNumber(summary.parallelGroupCount, lang)} />
       </section>
 
-      {section === 'command' ? (
+      {section === 'overview' ? (
         <>
+          <ProjectOverviewPanel lang={lang} projectId={project.id} />
           <ProjectCommandCenter lang={lang} projectId={project.id} />
           {areaPlanSection}
         </>
       ) : null}
 
-      {section === 'planning' ? (
+      {section === 'configuration' ? (
       <>
       <ProjectPlanningPanel
         lang={lang}
@@ -596,12 +629,14 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
         </article>
       </section>
       {areaPlanSection}
+      <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} />
       </>
       ) : null}
 
-      {section === 'schools' ? (
+      {section === 'registry' ? (
       <ProjectSchoolRegistry
         areas={areas}
+        capabilities={capabilities}
         lang={lang}
         onWorkspaceRefresh={onWorkspaceRefresh}
         projectId={project.id}
@@ -610,11 +645,18 @@ function ProjectDetail({ areas, basePath, lang, onWorkspaceRefresh, project, sec
       ) : null}
 
       {section === 'execution' ? (
-        <>
-          <ProjectExecutionPanel lang={lang} projectId={project.id} />
-          <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
-        </>
+        <ProjectExecutionPanel lang={lang} projectId={project.id} projectPath={projectPath} />
       ) : null}
+
+      {section === 'inspection' ? <ProjectInspectionPanel lang={lang} projectId={project.id} role={role} /> : null}
+
+      {section === 'reports' ? <ProjectReportsPanel lang={lang} projectId={project.id} /> : null}
+
+      {section === 'changes' ? <ProjectChangeRequestsPanel lang={lang} projectId={project.id} role={role} /> : null}
+      {section === 'customers-audit' ? <>
+        <ProjectCustomerAccessPanel lang={lang} projectId={project.id} />
+        <ProjectAccessAuditPanel lang={lang} projectId={project.id} />
+      </> : null}
     </main>
   );
 }
