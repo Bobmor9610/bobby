@@ -8,8 +8,17 @@ import {
 test.use({ trace: 'off', video: 'off' });
 
 const appEnabled = process.env.E2E_APP_ENABLED === 'true';
-const ownerEmail = String(process.env.E2E_SYSTEM_OWNER_EMAIL || '').trim();
-const rawOwnerPassword = String(process.env.E2E_SYSTEM_OWNER_PASSWORD || '').trim();
+const ownerExpected = process.env.E2E_EXPECT_SYSTEM_OWNER === 'true';
+const ownerEmail = String(
+  process.env.E2E_SYSTEM_OWNER_EMAIL
+    || (ownerExpected ? process.env.E2E_ADMIN_EMAIL : '')
+    || '',
+).trim();
+const rawOwnerPassword = String(
+  process.env.E2E_SYSTEM_OWNER_PASSWORD
+    || (ownerExpected ? process.env.E2E_ADMIN_PASSWORD : '')
+    || '',
+).trim();
 const ownerPassword = rawOwnerPassword ? buildStagingAuthPassword(rawOwnerPassword) : '';
 
 test('system owner sees the school project control entry and every administrative destination', async ({ page }) => {
