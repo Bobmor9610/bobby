@@ -32,6 +32,14 @@ test('shows the school project command workspace and persisted execution control
   await page.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
+  const workspaceSidebar = page.locator('aside.workspace-sidebar');
+  const ownerProjectEntry = workspaceSidebar.getByRole('link', {
+    name: 'School project control',
+    exact: true,
+  });
+  await expect(ownerProjectEntry).toBeVisible();
+  await expect(ownerProjectEntry).toHaveAttribute('href', '/admin/projects');
+
   const projectsResponse = await page.request.get('/api/projects');
   expect(projectsResponse.status()).toBe(200);
   const projectsPayload = await projectsResponse.json();
@@ -43,6 +51,18 @@ test('shows the school project command workspace and persisted execution control
 
   await page.goto(`/admin/projects/${projectId}?section=command`);
   await expect(page.getByRole('heading', { name: 'Project command center' })).toBeVisible({ timeout: 30_000 });
+  for (const destination of [
+    'overview',
+    'configuration',
+    'registry',
+    'execution',
+    'inspection',
+    'changes',
+    'reports',
+    'customers-audit',
+  ]) {
+    await expect(workspaceSidebar.locator(`a[href="/admin/projects/${projectId}?section=${destination}"]`)).toHaveCount(1);
+  }
   const projectTabs = page.getByRole('navigation', { name: 'Project workspace sections' });
   await expect(projectTabs.getByRole('link', { name: 'Configuration and versions', exact: true })).toBeVisible();
   await expect(projectTabs.getByRole('link', { name: 'School registry', exact: true })).toBeVisible();
