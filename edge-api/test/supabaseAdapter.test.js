@@ -136,6 +136,41 @@ describe("Supabase adapter", () => {
     assert.deepEqual(requests[1].payload, { p_archive_id: 9 });
   });
 
+  it("executes a system-owner order command only through the atomic RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), payload: JSON.parse(init.body || "{}") };
+      return Response.json({ outcome: "updated", order_id: 42, control_version: 4, event_id: 9 });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.orderControl.applyCommand({
+      orderId: 42,
+      action: "order.cancel",
+      expectedVersion: 3,
+      actorUserId: 52,
+      reason: "Customer cancellation approved by owner",
+      confirmationReference: "SO-42",
+      payload: {},
+      actor: { id: 52, name: "Owner", email: "owner@example.test", role: "admin" },
+      requestMetadata: { requestId: "ray-1" },
+    });
+
+    assert.deepEqual(result, { outcome: "updated", order_id: 42, control_version: 4, event_id: 9 });
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/apply_system_owner_order_command");
+    assert.deepEqual(captured.payload, {
+      p_order_id: 42,
+      p_action: "order.cancel",
+      p_expected_version: 3,
+      p_actor_user_id: 52,
+      p_reason: "Customer cancellation approved by owner",
+      p_confirmation_reference: "SO-42",
+      p_payload: {},
+      p_actor: { id: 52, name: "Owner", email: "owner@example.test", role: "admin" },
+      p_request_metadata: { requestId: "ray-1" },
+    });
+  });
+
   it("replaces one operational date through a bounded atomic RPC", async () => {
     let captured;
     globalThis.fetch = async (input, init = {}) => {

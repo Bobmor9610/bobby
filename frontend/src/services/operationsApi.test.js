@@ -87,6 +87,41 @@ describe('focused operations API client', () => {
     expect(calls).toEqual([['/operations/orders/42/complete-internal']]);
   });
 
+  test('uses the dedicated cancellation command with its required reason', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      post: async (...args) => {
+        calls.push(args);
+        return { data: {} };
+      },
+    });
+
+    await api.cancelOrder('ORD-42', 'Customer requested cancellation');
+
+    expect(calls).toEqual([['/operations/orders/42/cancel', { reason: 'Customer requested cancellation' }]]);
+  });
+
+  test('sends a system-owner command through the dedicated control endpoint', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      post: async (...args) => {
+        calls.push(args);
+        return { data: {} };
+      },
+    });
+    const command = {
+      action: 'order.cancel',
+      reason: 'Customer cancellation approved by owner',
+      confirmationReference: 'SO-42',
+      expectedVersion: 3,
+      payload: {},
+    };
+
+    await api.executeOrderControl('ORD-42', command);
+
+    expect(calls).toEqual([['/admin/orders/42/control-actions', command]]);
+  });
+
   test('sends proof photos as multipart without the shared JSON content type', async () => {
     const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
     const api = createRemoteOperationsApi(client);

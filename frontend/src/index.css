@@ -15459,6 +15459,354 @@ textarea:focus {
   width: 100%;
 }
 
+/* System-owner order control: deliberately distinct from ordinary operations tools. */
+.owner-order-control {
+  background: #0d3b32;
+  border: 1px solid rgba(173, 222, 205, 0.35);
+  border-radius: 20px;
+  box-shadow: 0 18px 45px rgba(4, 37, 31, 0.16);
+  color: #f5fbf8;
+  display: grid;
+  gap: 0;
+  margin-top: 18px;
+  overflow: hidden;
+}
+
+.owner-order-control-head {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 20px 22px;
+}
+
+.owner-order-control-head h3,
+.owner-order-control-head p,
+.owner-order-control-group h4 {
+  margin: 0;
+}
+
+.owner-order-control-head h3 {
+  color: #fff;
+  font-size: 1.12rem;
+}
+
+.owner-order-control-head p {
+  color: #a9c9bf;
+  font-size: 0.8rem;
+  margin-top: 3px;
+}
+
+.owner-order-control-mark {
+  align-items: center;
+  background: rgba(221, 243, 235, 0.1);
+  border: 1px solid rgba(221, 243, 235, 0.17);
+  border-radius: 14px;
+  color: #bce4d7;
+  display: flex;
+  font-size: 1.45rem;
+  height: 44px;
+  justify-content: center;
+  width: 44px;
+}
+
+.owner-order-control-version {
+  color: #c5ded6;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.owner-order-control-group {
+  border-top: 1px solid rgba(198, 226, 217, 0.17);
+  padding: 17px 22px 20px;
+}
+
+.owner-order-control-group h4 {
+  color: #c5ded6;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  margin-bottom: 11px;
+}
+
+.owner-order-control-actions {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.owner-order-control-action {
+  align-items: center;
+  background: #f7f5ee;
+  border: 1px solid #e6e0d4;
+  border-radius: 11px;
+  color: #173b34;
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  font-weight: 800;
+  gap: 9px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 52px;
+  padding: 10px 13px;
+  text-align: start;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.owner-order-control-action:hover,
+.owner-order-control-action:focus-visible {
+  border-color: #75a99a;
+  box-shadow: 0 7px 18px rgba(0, 0, 0, 0.17);
+  outline: 3px solid rgba(174, 229, 211, 0.28);
+  transform: translateY(-1px);
+}
+
+.owner-order-control-action > svg {
+  font-size: 1.15rem;
+}
+
+.owner-order-control-action.danger {
+  color: #a22121;
+}
+
+.owner-order-control-action.warning {
+  color: #80580d;
+}
+
+.owner-order-control-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+  transform: none;
+}
+
+.owner-order-control-conflict {
+  align-items: center;
+  background: #fff3d6;
+  border-block: 1px solid #e8c76e;
+  color: #65460c;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: 13px 22px;
+}
+
+.owner-order-control-conflict > svg {
+  font-size: 1.25rem;
+}
+
+.owner-order-control-conflict div {
+  display: grid;
+  gap: 2px;
+}
+
+.owner-order-control-conflict span {
+  font-size: 0.78rem;
+}
+
+.owner-control-dialog-backdrop {
+  align-items: center;
+  background: rgba(3, 24, 20, 0.72);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 20px;
+  position: fixed;
+  z-index: 1400;
+}
+
+.owner-control-dialog {
+  background: #fff;
+  border: 1px solid #dce6e1;
+  border-radius: 18px;
+  box-shadow: 0 30px 90px rgba(2, 23, 19, 0.38);
+  color: #17352f;
+  display: grid;
+  gap: 16px;
+  max-height: calc(100vh - 40px);
+  max-width: 640px;
+  overflow-y: auto;
+  padding: 22px;
+  width: 100%;
+}
+
+.owner-control-dialog > header {
+  align-items: flex-start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.owner-control-dialog h2,
+.owner-control-dialog p {
+  margin: 0;
+}
+
+.owner-control-dialog h2 {
+  font-size: 1.2rem;
+}
+
+.owner-control-dialog.danger h2 {
+  color: #b42318;
+}
+
+.owner-control-dialog header p {
+  background: #f7faf8;
+  border-inline-start: 3px solid #6a998b;
+  color: #5f716c;
+  font-size: 0.82rem;
+  line-height: 1.7;
+  margin-top: 10px;
+  padding: 9px 11px;
+}
+
+.owner-control-dialog.danger header p {
+  background: #fff2f1;
+  border-inline-start-color: #d9433a;
+  color: #7e312b;
+}
+
+.owner-control-dialog.warning header p {
+  background: #fff7e2;
+  border-inline-start-color: #c28a1c;
+  color: #75510e;
+}
+
+.owner-control-dialog-close {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #6e807b;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 1.25rem;
+  justify-content: center;
+  min-height: 36px;
+  min-width: 36px;
+}
+
+.owner-control-dialog-close:focus-visible {
+  outline: 3px solid rgba(19, 121, 96, 0.22);
+}
+
+.owner-control-reference {
+  align-items: center;
+  background: #f1f6f4;
+  border: 1px solid #d6e4df;
+  border-radius: 11px;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 11px 13px;
+}
+
+.owner-control-reference span {
+  color: #6e807b;
+  font-size: 0.76rem;
+}
+
+.owner-control-reference strong {
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+}
+
+.owner-control-payload-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.owner-control-field {
+  display: grid;
+  gap: 7px;
+}
+
+.owner-control-field > span {
+  color: #385a52;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.owner-control-field b {
+  color: #bb2b23;
+}
+
+.owner-control-field small {
+  color: #788983;
+  font-size: 0.7rem;
+}
+
+.owner-control-dialog-error {
+  background: #fff1f0;
+  border: 1px solid #f2c7c4;
+  border-radius: 9px;
+  color: #9e261f;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.owner-control-dialog > footer {
+  align-items: center;
+  border-top: 1px solid #e2ebe7;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding-top: 15px;
+}
+
+.owner-control-dialog > footer > span {
+  color: #6e807b;
+  font-size: 0.78rem;
+}
+
+.owner-control-dialog > footer > div {
+  display: flex;
+  gap: 9px;
+}
+
+@media (max-width: 720px) {
+  .owner-order-control-actions,
+  .owner-control-payload-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .owner-order-control-head,
+  .owner-order-control-group {
+    padding-inline: 15px;
+  }
+
+  .owner-order-control-conflict {
+    grid-template-columns: auto 1fr;
+    padding-inline: 15px;
+  }
+
+  .owner-order-control-conflict button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .owner-control-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .owner-control-dialog {
+    border-radius: 18px 18px 0 0;
+    max-height: 92vh;
+    padding: 18px;
+  }
+
+  .owner-control-dialog > footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .owner-control-dialog > footer > div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .operations-order-route-state {
   padding: 28px;
   text-align: center;

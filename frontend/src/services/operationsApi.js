@@ -10,6 +10,7 @@ export function createRemoteOperationsApi(apiClient) {
     getAdminDeviceCatalog: (config = {}) => apiClient.get('/admin/order-intake/device-types', { ...config }),
     updateAdminDeviceCatalog: (data, config = {}) => apiClient.put('/admin/order-intake/device-types', data, { ...config }),
     getOrderById: (orderId, config = {}) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}`, { ...config }),
+    executeOrderControl: (orderId, data) => apiClient.post(`/admin/orders/${compactOrderId(orderId)}/control-actions`, data),
     listTaskPage: (params = {}, config = {}) => apiClient.get('/operations/orders', { ...config, params }),
     getAssignmentSettings: () => apiClient.get('/operations/assignment-settings'),
     updateAssignmentSettings: (data = {}) => apiClient.put('/operations/assignment-settings', data),
@@ -67,6 +68,7 @@ export function createRemoteOperationsApi(apiClient) {
     requestClosure: (orderId, data) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-request`, data),
     submitClosureOtp: (orderId, otpCode) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-otp`, { otpCode }),
     completeInternal: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/complete-internal`),
+    cancelOrder: (orderId, reason) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/cancel`, { reason }),
     approveClosure: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-approve`),
     getSummary: () => apiClient.get('/operations/summary'),
   };

@@ -1021,7 +1021,7 @@ export default function Dashboard() {
         scheduledDate: draft.scheduledDate,
         scheduledTime: draft.scheduledTime,
         coordinationNote: draft.coordinationNote,
-        status: order.status === 'pending' ? 'scheduled' : order.status,
+        ...(order.status === 'pending' ? { status: 'scheduled' } : {}),
         customerAction: 'none',
       });
       setExpandedScheduleId('');
@@ -1055,7 +1055,7 @@ export default function Dashboard() {
         await coreRepository.orders.update(order.id, { customerAction: 'reschedule_requested', rescheduleReason: reason });
         toast.success(t.successStatus);
       } else if (type === 'cancel') {
-        await coreRepository.orders.update(order.id, { status: 'canceled', cancellationReason: reason });
+        await coreRepository.orders.cancel(order.id, reason);
         toast.success(t.successStatus);
       }
       closeActionDialog();

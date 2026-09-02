@@ -73,4 +73,33 @@ describe("service-order cancellation audit", () => {
     assert.equal(response.status, 422);
     assert.equal(wrote, false);
   });
+
+  it("allows customer service to use the dedicated cancellation command", async () => {
+    let requiredRoles;
+    let readCount = 0;
+    const service = createServiceOrdersService({
+      requireRoles: async (_request, _env, roles) => {
+        requiredRoles = roles;
+        return { role: "customer_service", sub: "9" };
+      },
+      readJson: async () => ({ reason: "Customer confirmed cancellation" }),
+      json: (data, status) => ({ data, status }),
+      parseJsonArray: () => [],
+      normalizeAuditLogEntries: (entries) => entries,
+      readInternalAreaClusters: async () => [],
+      mapServiceOrderRow: (row) => row,
+      notifyOperationsManagersAboutStatusChange: async () => {},
+      writeAuditLog: async () => {},
+      getDatabase: () => ({
+        operations: { listServiceOrderPhotoRows: async () => ({ results: [] }) },
+        serviceOrders: {
+          getById: async () => (++readCount === 1 ? { id: 14098, request_number: "CS-1", status: "scheduled", audit_log_json: [] } : null),
+          updateById: async () => {},
+        },
+      }),
+    });
+
+    assert.equal((await service.cancelServiceOrder(createRequest(), "14098", {})).status, 200);
+    assert.deepEqual(requiredRoles, ["admin", "customer_service", "technician"]);
+  });
 });

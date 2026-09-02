@@ -157,6 +157,10 @@ export const coreRepository = {
       return getPayloadData(await operationsService.updateOrderStatus(orderId, status));
     },
 
+    async cancel(orderId, reason) {
+      return getPayloadData(await operationsService.cancelOrder(orderId, reason));
+    },
+
     async updateReturnPhase(orderId, returnPhase, reason = '', options = {}) {
       return getPayloadData(await operationsService.updateTechnicianStatus(orderId, {
         returnPhase,
@@ -285,7 +289,21 @@ export const coreRepository = {
 
     async getOrderById(orderId, config = {}) {
       const data = getPayloadData(await operationsService.getOrderById(orderId, config));
-      return data.order || null;
+      if (!data.order) return null;
+      const capabilities = (Array.isArray(data.orderControl?.capabilities) ? data.orderControl.capabilities : [])
+        .map((capability) => typeof capability === 'string' ? capability.trim() : '')
+        .filter(Boolean);
+      return {
+        ...data.order,
+        orderControl: {
+          capabilities: [...new Set(capabilities)],
+          confirmationReference: String(data.orderControl?.confirmationReference || '').trim(),
+        },
+      };
+    },
+
+    async executeOrderControl(orderId, command) {
+      return getPayloadData(await operationsService.executeOrderControl(orderId, command));
     },
 
     async listTaskPage(params = {}, config = {}) {

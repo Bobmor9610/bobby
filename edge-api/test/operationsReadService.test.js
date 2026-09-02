@@ -43,6 +43,7 @@ function createService(overrides = {}) {
       city: "Riyadh", district: "Central", internal: "private",
     }]),
     readServiceOrderById: overrides.readServiceOrderById || (async (_env, id) => ({ id: `ORD-${id}`, numericId: id })),
+    readOrderControlCapabilities: overrides.readOrderControlCapabilities,
     now: () => "2026-08-09T13:00:00.000Z",
   });
   return { service, calls };
@@ -160,5 +161,32 @@ describe("operations read service", () => {
     assert.equal((await service.getOperationsOrderById(request, "ORD-42", {})).status, 200);
     assert.equal(requestedId, 42);
     await assert.rejects(() => service.getOperationsOrderById(request, "import-jobs", {}), /Invalid order id/);
+  });
+
+  it("projects backend-derived owner controls with the order detail", async () => {
+    const actor = { id: 52, role: "admin" };
+    const order = { id: "ORD-42", requestNumber: "", externalOrderId: "SO-42", closurePolicy: "provider_otp", status: "scheduled" };
+    const { service } = createService({
+      requireRoles: async () => actor,
+      readServiceOrderById: async () => order,
+      readOrderControlCapabilities: async (_env, receivedActor, receivedOrder) => {
+        assert.equal(receivedActor, actor);
+        assert.equal(receivedOrder, order);
+        return ["order.cancel", "order.override_closure"];
+      },
+    });
+
+    const response = await service.getOperationsOrderById(
+      new Request("https://example.test/api/operations/orders/42"),
+      "42",
+      {}
+    );
+    assert.deepEqual(response.data, {
+      order,
+      orderControl: {
+        capabilities: ["order.cancel", "order.override_closure"],
+        confirmationReference: "SO-42",
+      },
+    });
   });
 });

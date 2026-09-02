@@ -888,7 +888,7 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function cancelServiceOrder(request, id, env) {
-    const user = await requireRoles(request, env, ["admin", "technician"]);
+    const user = await requireRoles(request, env, ["admin", "customer_service", "technician"]);
     if (!user) {
       return json({ message: "Unauthorized" }, 401, request, env);
     }
@@ -4060,6 +4060,7 @@ export function createServiceOrdersService(deps = {}) {
       areaName: importMeta.areaName,
       techShortName: importMeta.techShortName,
       importMeta,
+      controlVersion: Math.max(0, Number(row.control_version) || 0),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       acDetails: parseAcDetails(row),

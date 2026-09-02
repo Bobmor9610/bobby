@@ -89,6 +89,7 @@ describe("route matcher smoke coverage", () => {
     ["PUT", "/api/notifications/88/read", "notificationRead", { id: "88" }],
     ["DELETE", "/api/admin/users/42", "adminUserDelete", { id: "42" }],
     ["GET", "/api/admin/audit-logs", "adminAuditLogs", {}],
+    ["POST", "/api/admin/orders/42/control-actions", "adminOrderControlCommand", { id: "42" }],
     ["GET", "/api/admin/tarkib-pro/app-control", "adminTarkibProAppControlGet", {}],
     ["PUT", "/api/admin/tarkib-pro/app-control", "adminTarkibProAppControlUpdate", {}],
     ["GET", "/api/admin/tarkib-pro/devices", "adminTarkibProDevicesList", {}],

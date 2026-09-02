@@ -14,6 +14,7 @@ jest.mock('../services/api', () => ({
     listTaskPage: jest.fn(),
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
+    executeOrderControl: jest.fn(),
   },
 }));
 
@@ -24,6 +25,7 @@ const mockGetOrderById = operationsService.getOrderById;
 const mockListTaskPage = operationsService.listTaskPage;
 const mockUpdateOrder = operationsService.updateOrder;
 const mockUpdateTechnicianStatus = operationsService.updateTechnicianStatus;
+const mockExecuteOrderControl = operationsService.executeOrderControl;
 const mockGetTechnicianOrders = operationsService.getTechnicianOrders;
 const mockGetTechnicianOrderById = operationsService.getTechnicianOrderById;
 const mockGetTechnicianTeamSummary = operationsService.getTechnicianTeamSummary;
@@ -38,7 +40,7 @@ describe('focused operations repository clients', () => {
     mockListTaskPage.mockResolvedValue({ data: { orders: 'bad', hasMore: false, nextCursor: null, total: null, totalExact: false } });
     mockGetReferenceData.mockResolvedValue({ data: { technicians: null, areas: 'bad', updatedAt: null } });
     mockGetAnalytics.mockResolvedValue({ data: { totals: { orders: 5 }, byDate: null } });
-    mockGetOrderById.mockResolvedValue({ data: { order: { id: 8 } } });
+    mockGetOrderById.mockResolvedValue({ data: { order: { id: 8 }, orderControl: { capabilities: ['order.cancel'], confirmationReference: 'SO-8' } } });
 
     await expect(coreRepository.operations.listTaskPage({ pageSize: 50 }, { signal })).resolves.toEqual({
       orders: [],
@@ -58,7 +60,29 @@ describe('focused operations repository clients', () => {
       byTechnician: [],
       byArea: [],
     });
-    await expect(coreRepository.operations.getOrderById('8', { signal })).resolves.toEqual({ id: 8 });
+    await expect(coreRepository.operations.getOrderById('8', { signal })).resolves.toEqual({
+      id: 8,
+      orderControl: { capabilities: ['order.cancel'], confirmationReference: 'SO-8' },
+    });
+  });
+
+  test('preserves only normalized server capabilities and forwards owner commands', async () => {
+    mockGetOrderById.mockResolvedValue({
+      data: { order: { id: 8 }, orderControl: { capabilities: ['order.cancel', '', 7, 'order.edit_core'], confirmationReference: ' SO-8 ' } },
+    });
+    mockExecuteOrderControl.mockResolvedValue({ data: { order: { id: 8, controlVersion: 4 }, controlEventId: 91 } });
+    const command = {
+      action: 'order.cancel', reason: 'Customer cancellation approved', confirmationReference: 'SO-8', expectedVersion: 3, payload: {},
+    };
+
+    await expect(coreRepository.operations.getOrderById('8')).resolves.toEqual({
+      id: 8,
+      orderControl: { capabilities: ['order.cancel', 'order.edit_core'], confirmationReference: 'SO-8' },
+    });
+    await expect(coreRepository.operations.executeOrderControl('8', command)).resolves.toEqual({
+      order: { id: 8, controlVersion: 4 }, controlEventId: 91,
+    });
+    expect(mockExecuteOrderControl).toHaveBeenCalledWith('8', command);
   });
 
   test('forwards the dashboard mutation origin without adding it to order data', async () => {

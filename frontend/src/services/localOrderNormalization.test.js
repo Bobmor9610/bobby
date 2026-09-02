@@ -21,6 +21,11 @@ const normalization = createLocalOrderNormalization({
 });
 
 describe('local order normalization', () => {
+  it('preserves the server control version used by atomic owner commands', () => {
+    expect(normalization.mapRemoteOrder({ id: 'ORD-42', controlVersion: 7 }).controlVersion).toBe(7);
+    expect(normalization.mapRemoteOrder({ id: 'ORD-43', control_version: 8 }).controlVersion).toBe(8);
+  });
+
   it('prefers structured import metadata over note parsing for imported fields', () => {
     const mapped = normalization.mapRemoteOrder({
       id: 'ORD-10',

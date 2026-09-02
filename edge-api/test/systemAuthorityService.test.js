@@ -48,6 +48,31 @@ describe("system authority service", () => {
     assert.equal(await service.requireSystemOwner({}, { sub: "53", role: "admin" }), null);
   });
 
+  it("derives order capabilities from the database-backed owner grant and server order state", async () => {
+    const service = createService();
+    const owner = { sub: "52", role: "admin" };
+    const ordinaryAdmin = { sub: "53", role: "admin" };
+    const order = { closure_policy: "provider_otp", status: "scheduled" };
+
+    assert.equal((await service.listOrderCapabilities({}, owner, order)).includes("order.override_closure"), true);
+    assert.deepEqual(await service.listOrderCapabilities({}, ordinaryAdmin, order), []);
+    assert.deepEqual(await service.listOrderCapabilities({}, owner, { ...order, project_id: 9 }), []);
+  });
+
+  it("fails closed when requiring an unavailable order capability", async () => {
+    const service = createService();
+    const owner = { sub: "52", role: "admin" };
+
+    assert.equal(
+      await service.requireOrderCapability({}, owner, { closure_policy: "provider_otp", status: "scheduled" }, "order.cancel"),
+      owner
+    );
+    assert.equal(
+      await service.requireOrderCapability({}, owner, { closure_policy: "internal_direct", status: "scheduled" }, "order.override_closure"),
+      null
+    );
+  });
+
   it("fails closed for invalid user IDs without querying the adapter", async () => {
     let calls = 0;
     const service = createService({

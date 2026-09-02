@@ -3,12 +3,17 @@ import CopySoIdButton from '../../CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
 import OrderInternalChatPanel from '../../OrderInternalChatPanel';
 import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
+import OrderControlCenter from './OrderControlCenter';
+import coreRepository from '../../../repositories/coreRepository';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
 import { getOrderSoId } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 
 export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onMutationOrigin, onOrderUpdated, order }) {
   const [displayOrder, setDisplayOrder] = useState(order);
+  const ownerCapabilities = Array.isArray(displayOrder?.orderControl?.capabilities)
+    ? displayOrder.orderControl.capabilities
+    : [];
   const isArabic = lang === 'ar';
   const labels = useMemo(() => ({
     call: isArabic ? 'اتصال' : 'Call',
@@ -57,13 +62,27 @@ export default function OperationsOrderDetails({ canManageAssignment = false, la
         lang={lang}
         order={displayOrder}
       />
-      {canManageAssignment ? (
+      {canManageAssignment && !ownerCapabilities.includes('order.assign') ? (
         <OperationsOrderAssignmentPanel
           lang={lang}
           onLocalOrderChange={setDisplayOrder}
           onMutationOrigin={onMutationOrigin}
           onOrderUpdated={onOrderUpdated}
           order={displayOrder}
+        />
+      ) : null}
+      {ownerCapabilities.length ? (
+        <OrderControlCenter
+          capabilities={ownerCapabilities}
+          executeCommand={coreRepository.operations.executeOrderControl}
+          lang={lang}
+          loadReferenceData={coreRepository.operations.getReferenceData}
+          onOrderRefreshed={(freshOrder) => {
+            setDisplayOrder(freshOrder);
+            onOrderUpdated?.(freshOrder, displayOrder);
+          }}
+          order={displayOrder}
+          refreshOrder={coreRepository.operations.getOrderById}
         />
       ) : null}
       <OrderInternalChatPanel lang={lang} order={displayOrder} />

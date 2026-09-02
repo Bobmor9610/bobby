@@ -977,6 +977,7 @@ export const operationsService = {
       },
       async () => ({ data: { order: null } })
     ),
+  executeOrderControl: (orderId, payload) => remoteOperationsService.executeOrderControl(orderId, payload),
   listTaskPage: (params = {}, config = {}) =>
     withFallback(
       async () => {
@@ -1363,6 +1364,18 @@ export const operationsService = {
         return response;
       },
       () => localOperationsService.updateOrderStatus(orderId, status)
+    ),
+  cancelOrder: (orderId, reason) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.cancelOrder(orderId, reason);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      () => localOperationsService.updateOrder(orderId, {
+        status: 'canceled',
+        cancellationReason: String(reason || '').trim(),
+      })
     ),
   quickUpdateOrderStatus: (orderId, status) =>
     withFallback(

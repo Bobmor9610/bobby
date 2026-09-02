@@ -152,6 +152,7 @@ const routeDefinitions = [
   { id: "adminAuditLogs", method: "GET", path: "/api/admin/audit-logs" },
   { id: "adminMonitoringSummary", method: "GET", path: "/api/admin/monitoring/summary" },
   { id: "adminSystemControlOverview", method: "GET", path: "/api/admin/system-control/overview" },
+  { id: "adminOrderControlCommand", method: "POST", pattern: /^\/api\/admin\/orders\/([1-9]\d{0,15})\/control-actions$/ },
   { id: "adminKumeeltechAppControlGet", method: "GET", path: "/api/admin/kumeeltech/app-control" },
   { id: "adminKumeeltechAppControlUpdate", method: "PUT", path: "/api/admin/kumeeltech/app-control" },
   { id: "adminKumeeltechDevicesList", method: "GET", path: "/api/admin/kumeeltech/devices" },

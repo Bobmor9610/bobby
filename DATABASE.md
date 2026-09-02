@@ -244,3 +244,21 @@ The repository contains production database credentials in local ignored files. 
 ## Central service-device catalog
 
 `service_device_types` is the shared source of truth for order-intake device choices. `service_device_catalog_state` supplies optimistic revision control, while changes are recorded in `reference_catalog_audit_events`. Browser roles have no direct table or function privileges; the Worker uses the backend service credential and the guarded `replace_service_device_catalog` RPC.
+
+## System-owner order control foundation
+
+`service_orders.control_version` is a non-negative server-owned optimistic token. A `BEFORE UPDATE` trigger advances
+it for every mutation, so provider synchronization and ordinary operational writes invalidate stale privileged
+dialogs as well as concurrent owner commands. `service_order_archives` carries the same field for the future
+lossless archive/restore command contract.
+
+`service_order_control_events` is the append-only before/after trail for the nine approved system-owner actions. It
+stores the stable order identity without a lifecycle foreign key so its history survives archival. RLS is enabled;
+`PUBLIC`, `anon`, and `authenticated` have no privileges, and `service_role` receives only `SELECT`, `INSERT`, and
+sequence usage. No update or delete privilege is granted to the application backend.
+
+`apply_system_owner_order_command` is an invoker-rights RPC executable only by `service_role`. It rechecks the active
+admin identity and `system_owner` grant inside the transaction, locks the order, compares `control_version`, validates
+the exact confirmation reference and action payload, and writes the order mutation plus both audit records atomically.
+It supports seven dependency-safe actions. Archive and restore fail closed until all order-owned records and files have
+a lossless transaction/outbox contract.

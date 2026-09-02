@@ -218,3 +218,16 @@ Cloudflare Workers Builds is intentionally disconnected from all four applicatio
 
 Rollback uses a prior Worker version plus a compatible database migration strategy. Destructive database rollback must never be assumed.
 The administration and order-intake workspaces share device types through the Worker-backed central catalog. React does not persist administrative device definitions in local storage; revision-guarded updates and audit history are owned by Supabase.
+
+System-owner order control is an additive authority layer rather than a broader `admin` role. Focused order detail
+reads return only backend-derived capabilities. Provider/Zamil, manual customer-service, and project-school
+lifecycles are classified separately; the general order control policy cannot act on project execution rows. The
+generic order update route rejects server-owned workflow, proof, closure, reference, source, and audit fields. A
+server-owned `control_version` advances on every service-order update so future privileged commands can detect races
+with operators, technicians, and provider synchronization before committing.
+
+Privileged writes enter through `POST /api/admin/orders/:id/control-actions` and
+`apply_system_owner_order_command`. Authorization is checked independently at the Worker and transaction layers.
+The transaction locks the current row, rejects stale versions, enforces source-specific action rules, applies exactly
+one mutation, and appends immutable control history plus the global audit. The current phase intentionally excludes
+archive/restore and UI buttons; no fallback to the generic update route is permitted.

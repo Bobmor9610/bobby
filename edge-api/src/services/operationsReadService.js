@@ -1,4 +1,5 @@
 import { readAnalyticsQuery } from "./operationsReadContract.js";
+import { getOrderConfirmationReference } from "./orderControlPolicy.js";
 
 const OPERATIONS_ROLES = ["admin", "operations_manager"];
 const ORDER_INTAKE_ROLES = ["admin", "operations_manager", "customer_service"];
@@ -111,6 +112,7 @@ function readOrderId(value) {
 
 export function createOperationsReadService({
   json, requireRoles, readActiveUser, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
+  readOrderControlCapabilities,
   now = () => new Date().toISOString(),
 }) {
   async function requireOperationsAccess(request, env) {
@@ -200,7 +202,17 @@ export function createOperationsReadService({
     if (!access.user) return accessDenied(access, request, env);
     const order = await readServiceOrderById(env, readOrderId(id));
     if (!order) return json({ message: "Order not found" }, 404, request, env);
-    return json({ order }, 200, request, env);
+    if (typeof readOrderControlCapabilities !== "function") {
+      return json({ order }, 200, request, env);
+    }
+    const capabilities = await readOrderControlCapabilities(env, access.user, order);
+    return json({
+      order,
+      orderControl: {
+        capabilities,
+        confirmationReference: getOrderConfirmationReference(order),
+      },
+    }, 200, request, env);
   }
 
   return { getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };

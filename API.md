@@ -280,6 +280,24 @@ Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrat
 
 `GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
 
+`GET /api/operations/orders/:id` includes `orderControl.capabilities`. The list is derived by the Worker from the
+authenticated actor's active database authority and the current order lifecycle; it is empty for ordinary admins and
+for project execution context. The order DTO includes the server-owned `controlVersion`.
+
+`POST /api/admin/orders/:id/control-actions` executes one system-owner command. Its body is
+`{ action, reason, confirmationReference, expectedVersion, payload }`. The Worker rechecks `admin` plus the active
+database authority and validates an action-specific payload; the Postgres RPC repeats the authority check, locks the
+order, compares `control_version`, mutates it, and writes both before/after control history and the global audit in one
+transaction. Supported commands are core-field edit, top-level regional-manager assignment, non-terminal status
+change, cancellation, proof approval, provider-closure override, and reference correction. Project orders are denied.
+Archive and restore remain in the approved registry but are not advertised or executable until dependent rows and
+files can be preserved losslessly.
+
+The legacy `PUT /api/operations/orders/:id` rejects workflow, proof, provider-closure, reference, source, and audit
+fields with `403` and `code: "ORDER_CONTROL_ROUTE_REQUIRED"`. Assignment-only writes retain the existing dedicated
+assignment transaction, status uses `/status`, and cancellation uses `POST /cancel` with a required reason. Customer
+service is authorized to use that dedicated cancellation route for its manual-order workflow.
+
 `POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
 
 Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.

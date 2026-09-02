@@ -2370,6 +2370,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return body || { outcome: "not_found" };
       },
     },
+    orderControl: {
+      applyCommand: async ({
+        orderId,
+        action,
+        expectedVersion,
+        actorUserId,
+        reason,
+        confirmationReference,
+        payload = {},
+        actor = {},
+        requestMetadata = {},
+      } = {}) => {
+        const { body } = await request("rpc/apply_system_owner_order_command", {
+          method: "POST",
+          body: {
+            p_order_id: Number(orderId),
+            p_action: String(action || ""),
+            p_expected_version: Number(expectedVersion),
+            p_actor_user_id: Number(actorUserId),
+            p_reason: String(reason || ""),
+            p_confirmation_reference: String(confirmationReference || ""),
+            p_payload: payload,
+            p_actor: actor,
+            p_request_metadata: requestMetadata,
+          },
+        });
+        return body;
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {

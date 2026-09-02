@@ -671,6 +671,7 @@ export function createLocalOrderNormalization({
       delayReason: order.delayReason || order.delay_reason || '',
       delayNote: order.delayNote || order.delay_note || '',
       status: order.status || 'pending',
+      controlVersion: Math.max(0, Number(order.controlVersion ?? order.control_version ?? 0) || 0),
       externalStatus: importMeta.excelStatus || '',
       exportCount: Math.max(0, Number(order.exportCount || order.export_count || 0)),
       lastExportedAt: order.lastExportedAt || order.last_exported_at || '',

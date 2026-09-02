@@ -25,6 +25,7 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
   createDailyOperationsReportEndpointService,
@@ -98,6 +99,7 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
+import { isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -366,6 +368,7 @@ function createRouteHandlerDependencies() {
     getOperationsAnalytics,
     getOperationsReferenceData,
     getOrderIntakeReferenceData,
+    executeOrderControlCommand,
     getAdminDeviceCatalog,
     updateAdminDeviceCatalog,
     getOperationsOrderById,
@@ -5779,6 +5782,18 @@ const {
   readTechnicians,
   readInternalAreaClusters,
   readServiceOrderById,
+  readOrderControlCapabilities: (env, actor, order) =>
+    systemAuthority.listOrderCapabilities(env, actor, order),
+});
+
+const { executeOrderControlCommand } = createOrderControlService({
+  json,
+  readJson,
+  requireRoles,
+  readActiveUser,
+  getDatabase,
+  systemAuthority,
+  readServiceOrderById,
 });
 
 const { getTechnicianTeamSummary } = createTechnicianTeamSummaryService({
@@ -9801,6 +9816,18 @@ async function updateServiceOrder(request, id, env) {
     });
   }
 
+  const schedulingUpdate = isOperationsManager && isDedicatedSchedulingUpdate(body);
+  const legacyBoundary = validateLegacyOrderUpdateKeys(
+    schedulingUpdate ? touchedKeys.filter((key) => key !== "status") : touchedKeys
+  );
+  if (legacyBoundary.rejectedKeys.length) {
+    return json({
+      message: "This change must use a dedicated authorized order command",
+      code: "ORDER_CONTROL_ROUTE_REQUIRED",
+      fields: legacyBoundary.rejectedKeys,
+    }, 403, request, env);
+  }
+
   const existing = await env.DB.prepare(
     `SELECT
       id, technician_id, status, customer_name, request_number, phone, secondary_phone, whatsapp_phone, notes, district, city, address,
@@ -9818,6 +9845,10 @@ async function updateServiceOrder(request, id, env) {
 
   if (!existing) {
     return json({ message: "Order not found" }, 404, request, env);
+  }
+
+  if (schedulingUpdate && ["completed", "canceled"].includes(String(existing.status || "").trim())) {
+    return json({ message: "Closed orders cannot be rescheduled" }, 409, request, env);
   }
 
   const previousTechnician =

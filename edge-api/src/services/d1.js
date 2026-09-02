@@ -697,6 +697,12 @@ export function createD1DatabaseAdapter(env = {}) {
         return { outcome: "restored", order_id: originalOrderId };
       },
     },
+    orderControl: {
+      applyCommand: async () => ({
+        outcome: "rejected",
+        code: "ORDER_CONTROL_SUPABASE_REQUIRED",
+      }),
+    },
     settings: {
       getFooterSettingsRow: () =>
         first(
