@@ -32,6 +32,11 @@ test('system owner sees the school project control entry and every administrativ
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
   const sidebar = page.locator('aside.workspace-sidebar');
+  await expect(sidebar.locator('.workspace-nav-section').first()).toContainText('Executive control');
+  const systemControlEntry = sidebar.getByRole('link', { name: 'System owner control', exact: true });
+  await expect(systemControlEntry).toBeVisible();
+  await expect(systemControlEntry).toHaveAttribute('href', '/admin/system-control');
+
   const projectEntry = sidebar.getByRole('link', { name: 'School project control', exact: true });
   await expect(projectEntry).toBeVisible();
   await expect(projectEntry).toHaveAttribute('href', '/admin/projects');
@@ -58,4 +63,19 @@ test('system owner sees the school project control entry and every administrativ
   ]) {
     await expect(sidebar.locator(`a[href="/admin/projects/${projectId}?section=${destination}"]`)).toHaveCount(1);
   }
+
+  await page.goto(`/admin/projects/${projectId}?section=configuration`);
+  await expect(page.getByRole('heading', { name: 'Configuration and versions' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add area', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Area equipment targets', exact: true })).toBeVisible();
+  await expect(page.getByText('Immutable version history', { exact: true })).toBeVisible();
+
+  await page.goto('/admin/operations/orders');
+  const firstOrder = page.locator('[data-order-row]').first();
+  await expect(firstOrder).toBeVisible({ timeout: 20_000 });
+  await firstOrder.click();
+  const drawer = page.getByRole('dialog', { name: 'Order intelligence' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('heading', { name: 'Order control center' })).toBeVisible({ timeout: 20_000 });
+  await expect(drawer.locator('.owner-order-control-action').first()).toBeVisible();
 });

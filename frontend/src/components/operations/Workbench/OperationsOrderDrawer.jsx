@@ -178,7 +178,7 @@ export default function OperationsOrderDrawer({
           <div className="ops-intel-reference-grid">
             <div><span>{t.so}</span><strong>{soId || '—'}</strong></div>
             <div><span>{t.wo}</span><strong>{woId || '—'}</strong></div>
-            <div><span>{t.siteStatus}</span><strong>{getOrderDisplayStatus(order, lang)}</strong></div>
+            <div><span>{t.siteStatus}</span><strong>{getOrderDisplayStatus(activeOrder, lang)}</strong></div>
             <div><span>{t.zamilStatus}</span><strong>{providerOtpOrder ? zamilStatus || t.noZamil : t.internalOrder}</strong></div>
             <div><span>{t.returnState}</span><strong>{formatOrderReturnSlaLabel(activeOrder, lang) || '—'}</strong></div>
             <div><span>{t.proofPhotos}</span><strong>{photosCount}</strong></div>
