@@ -201,6 +201,7 @@ function buildUpstreamHeaders(request, env) {
     "Authorization",
     "Content-Type",
     "Cookie",
+    "Idempotency-Key",
     "Origin",
     "Referer",
     "User-Agent",

@@ -53,7 +53,7 @@ test('shows the school project command workspace and persisted execution control
   const executionResponse = await executionResponsePromise;
   expect(executionResponse.status(), await executionResponse.text()).toBe(200);
   await expect(page).toHaveURL(new RegExp(`/admin/projects/${projectId}\\?section=execution$`));
-  await expect(page.getByRole('heading', { name: 'School execution control' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'School assignment queue' })).toBeVisible();
   await expect(page.getByText('Closure rate')).toBeVisible();
   await expect(page.getByText('100% closed')).toHaveCount(0);
 });

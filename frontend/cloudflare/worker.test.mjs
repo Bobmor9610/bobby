@@ -25,6 +25,33 @@ describe("frontend staging proxy", () => {
     assert.equal(upstreamRequest.headers.get("X-Tarkeeb-Pro-Proxy-Secret"), "staging-proxy-secret");
   });
 
+  it("preserves the idempotency key for audited multipart project commands", async () => {
+    let upstreamRequest;
+    const body = new FormData();
+    body.set("siteId", "42");
+    body.set("action", "confirm_delivery");
+    const response = await worker.fetch(
+      new Request("https://staging.kumeelalnahab.com/api/projects/7/execution/actions", {
+        method: "POST",
+        headers: { "Idempotency-Key": "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084" },
+        body,
+      }),
+      {
+        INTERNAL_PROXY_SECRET: "staging-proxy-secret",
+        EDGE_API: {
+          fetch: async (request) => {
+            upstreamRequest = request;
+            return Response.json({ accepted: true });
+          },
+        },
+      }
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(upstreamRequest.headers.get("Idempotency-Key"), "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084");
+    assert.match(upstreamRequest.headers.get("Content-Type") || "", /^multipart\/form-data; boundary=/);
+  });
+
   it("preserves rotated access and refresh cookies from the API Worker", async () => {
     const upstreamHeaders = new Headers();
     upstreamHeaders.append("Set-Cookie", "tarkeeb_session=access; Path=/; HttpOnly");
