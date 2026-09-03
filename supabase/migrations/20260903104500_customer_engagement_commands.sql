@@ -87,16 +87,6 @@ begin
     raise exception using errcode = '22023', message = 'CUSTOMER_INTERACTION_FOLLOW_UP_INVALID';
   end if;
 
-  if p_next_follow_up_due_at is not null
-     and (
-       p_next_follow_up_due_at <= now()
-       or btrim(coalesce(p_next_follow_up_reason, '')) = ''
-       or char_length(btrim(coalesce(p_next_follow_up_reason, ''))) > 2000
-       or lower(btrim(coalesce(p_next_follow_up_priority, ''))) not in ('normal', 'urgent')
-     ) then
-    raise exception using errcode = '22023', message = 'CUSTOMER_INTERACTION_NEXT_FOLLOW_UP_INVALID';
-  end if;
-
   select actor.* into v_actor
   from public.users actor
   where actor.id = p_actor_user_id
@@ -181,6 +171,16 @@ begin
       'completed_follow_up_id', nullif(v_replay_metadata->>'completedFollowUpId', '')::bigint,
       'next_follow_up_id', nullif(v_replay_metadata->>'nextFollowUpId', '')::bigint
     );
+  end if;
+
+  if p_next_follow_up_due_at is not null
+     and (
+       p_next_follow_up_due_at <= now()
+       or btrim(coalesce(p_next_follow_up_reason, '')) = ''
+       or char_length(btrim(coalesce(p_next_follow_up_reason, ''))) > 2000
+       or lower(btrim(coalesce(p_next_follow_up_priority, ''))) not in ('normal', 'urgent')
+     ) then
+    raise exception using errcode = '22023', message = 'CUSTOMER_INTERACTION_NEXT_FOLLOW_UP_INVALID';
   end if;
 
   if p_complete_follow_up_id is not null then
@@ -349,20 +349,10 @@ begin
   if coalesce(p_follow_up_id, 0) <= 0
      or coalesce(p_expected_version, -1) < 0
      or coalesce(p_actor_user_id, 0) <= 0
-     or coalesce(p_assigned_user_id, 0) <= 0
      or v_actor_role not in ('admin', 'customer_service')
-     or v_status not in ('open', 'completed', 'canceled')
-     or v_priority not in ('normal', 'urgent')
-     or v_reason = ''
-     or char_length(v_reason) > 2000
-     or p_due_at is null
      or jsonb_typeof(v_request_metadata) <> 'object'
      or octet_length(v_request_metadata::text) > 4096 then
     raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_REQUEST_INVALID';
-  end if;
-
-  if v_status = 'open' and p_due_at <= now() then
-    raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_DUE_AT_INVALID';
   end if;
 
   select actor.* into v_actor
@@ -384,15 +374,6 @@ begin
     raise exception using errcode = '42501', message = 'CUSTOMER_ENGAGEMENT_ACCESS_DENIED';
   end if;
 
-  if not exists (
-    select 1
-    from public.users assignee
-    where assignee.id = p_assigned_user_id
-      and assignee.status = 'active'
-  ) then
-    raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_ASSIGNEE_INVALID';
-  end if;
-
   select follow_up.* into v_follow_up
   from public.customer_follow_ups follow_up
   where follow_up.id = p_follow_up_id
@@ -409,6 +390,28 @@ begin
       'follow_up_id', v_follow_up.id,
       'version', v_follow_up.version
     );
+  end if;
+
+  if coalesce(p_assigned_user_id, 0) <= 0
+     or v_status not in ('open', 'completed', 'canceled')
+     or v_priority not in ('normal', 'urgent')
+     or v_reason = ''
+     or char_length(v_reason) > 2000
+     or p_due_at is null then
+    raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_REQUEST_INVALID';
+  end if;
+
+  if v_status = 'open' and p_due_at <= now() then
+    raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_DUE_AT_INVALID';
+  end if;
+
+  if not exists (
+    select 1
+    from public.users assignee
+    where assignee.id = p_assigned_user_id
+      and assignee.status = 'active'
+  ) then
+    raise exception using errcode = '22023', message = 'CUSTOMER_FOLLOW_UP_ASSIGNEE_INVALID';
   end if;
 
   if v_follow_up.status <> 'open' then
