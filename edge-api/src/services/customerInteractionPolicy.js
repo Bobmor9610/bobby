@@ -65,12 +65,21 @@ export function encodeInteractionCursor(row) {
 
 export function decodeInteractionCursor(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw invalid("cursor is invalid");
+  let decoded;
   try {
-    return normalizeCursorRow(JSON.parse(fromBase64Url(value)));
-  } catch (error) {
-    if (error?.message?.includes("occurredAt") || error?.message?.includes("id")) throw error;
+    decoded = fromBase64Url(value);
+  } catch {
     throw invalid("cursor is invalid");
   }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(decoded);
+  } catch {
+    throw invalid("cursor is invalid");
+  }
+
+  return normalizeCursorRow(parsed);
 }
 
 export function buildInteractionFingerprintInput(command) {
@@ -115,9 +124,9 @@ function normalizedEnum(value, allowed, name) {
 }
 
 function boundedText(value, maximum, name) {
-  const normalized = String(value ?? "").trim();
-  if (normalized.length > maximum) throw invalid(`${name} is too long`);
-  return normalized;
+  const raw = String(value ?? "");
+  if (raw.length > maximum) throw invalid(`${name} is too long`);
+  return raw.trim();
 }
 
 function boundedRequiredText(value, minimum, maximum, name) {

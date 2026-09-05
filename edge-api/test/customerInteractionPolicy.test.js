@@ -78,6 +78,10 @@ test("interaction normalization rejects values outside migration allowlists and 
   assert.throws(() => normalizeInteractionCommand({ ...interaction, direction: "sideways" }), /direction/i);
   assert.throws(() => normalizeInteractionCommand({ ...interaction, outcome: "opened" }), /outcome/i);
   assert.throws(() => normalizeInteractionCommand({ ...interaction, contactPhone: "123" }), /phone/i);
+  assert.throws(() => normalizeInteractionCommand({
+    ...interaction,
+    contactPersonName: `${"a".repeat(200)} `,
+  }), /contactPersonName/i);
   assert.throws(() => normalizeInteractionCommand({ ...interaction, internalNote: "a".repeat(4001) }), /internalNote/i);
   assert.throws(() => normalizeInteractionCommand({ ...interaction, publicNote: "a".repeat(2001) }), /publicNote/i);
   assert.throws(() => normalizeInteractionCommand({ ...interaction, idempotencyKey: "too-short" }), /idempotencyKey/i);
@@ -129,8 +133,12 @@ test("history cursors reject malformed and unsafe values", () => {
   assert.throws(() => encodeInteractionCursor({ occurredAt: "bad", id: 44 }), /occurredAt/i);
   assert.throws(() => encodeInteractionCursor({ occurredAt: "2026-09-03T09:00:00.000Z", id: 0 }), /id/i);
   assert.throws(() => decodeInteractionCursor("not/base64"), /cursor/i);
+  assert.throws(() => decodeInteractionCursor("a"), /cursor/i);
+  assert.throws(() => decodeInteractionCursor("AAAAA"), /cursor/i);
   const missingId = Buffer.from(JSON.stringify({ occurredAt: "2026-09-03T09:00:00.000Z" })).toString("base64url");
   assert.throws(() => decodeInteractionCursor(missingId), /id/i);
+  const badOccurredAt = Buffer.from(JSON.stringify({ occurredAt: "bad", id: 44 })).toString("base64url");
+  assert.throws(() => decodeInteractionCursor(badOccurredAt), /occurredAt/i);
 });
 
 test("fingerprint input uses a fixed key order without hashing", () => {
