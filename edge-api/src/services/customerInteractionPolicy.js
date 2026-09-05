@@ -14,7 +14,7 @@ const OUTCOMES = new Set([
 const FOLLOW_UP_PRIORITIES = new Set(["normal", "urgent"]);
 const FOLLOW_UP_STATUSES = new Set(["open", "completed", "canceled"]);
 const SUBJECT_KINDS = new Set(["order", "complaint", "project-site"]);
-const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const POSTGRES_ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/;
 
 export function normalizeEngagementSubject(kind, id, projectId) {
   const normalizedKind = normalizedEnum(kind, SUBJECT_KINDS, "kind");
@@ -39,7 +39,7 @@ export function normalizeInteractionCommand(body) {
     contactPhoneLast4: phoneLast4(input.contactPhone),
     internalNote: boundedText(input.internalNote, 4000, "internalNote"),
     publicNote: boundedText(input.publicNote, 2000, "publicNote"),
-    occurredAt: isoInstant(input.occurredAt, "occurredAt"),
+    occurredAt: normalizeClientInstant(input.occurredAt, "occurredAt"),
     idempotencyKey: boundedRequiredText(input.idempotencyKey, 16, 160, "idempotencyKey"),
     completeFollowUpId,
     completeFollowUpVersion,
@@ -52,7 +52,7 @@ export function normalizeFollowUpCommand(body) {
   return {
     expectedVersion: nonNegativeInteger(input.expectedVersion, "expectedVersion"),
     status: normalizedEnum(input.status, FOLLOW_UP_STATUSES, "status"),
-    dueAt: isoInstant(input.dueAt, "dueAt"),
+    dueAt: normalizeClientInstant(input.dueAt, "dueAt"),
     reason: boundedRequiredText(input.reason, 1, 2000, "reason"),
     priority: normalizedEnum(input.priority, FOLLOW_UP_PRIORITIES, "priority"),
     assignedUserId: positiveInteger(input.assignedUserId, "assignedUserId"),
@@ -103,7 +103,7 @@ function normalizeNextFollowUp(value) {
   if (value === undefined || value === null) return null;
   const input = objectInput(value, "nextFollowUp");
   return {
-    dueAt: isoInstant(input.dueAt, "dueAt"),
+    dueAt: normalizeClientInstant(input.dueAt, "dueAt"),
     reason: boundedRequiredText(input.reason, 1, 2000, "reason"),
     priority: normalizedEnum(input.priority, FOLLOW_UP_PRIORITIES, "priority"),
   };
@@ -112,7 +112,7 @@ function normalizeNextFollowUp(value) {
 function normalizeCursorRow(row) {
   const input = objectInput(row, "cursor");
   return {
-    occurredAt: isoInstant(input.occurredAt, "occurredAt"),
+    occurredAt: validateDatabaseInstant(input.occurredAt, "occurredAt"),
     id: positiveInteger(input.id, "id"),
   };
 }
@@ -142,13 +142,29 @@ function phoneLast4(value) {
   return digits.slice(-4);
 }
 
-function isoInstant(value, name) {
-  const input = String(value ?? "").trim();
-  const match = input.match(ISO_INSTANT);
+function normalizeClientInstant(value, name) {
+  const { match, date } = parseInstant(value, name);
+  const fraction = match[4] || "";
+  let normalizedFraction = fraction ? fraction.padEnd(3, "0") : "000";
+  while (normalizedFraction.length > 3 && normalizedFraction.endsWith("0")) {
+    normalizedFraction = normalizedFraction.slice(0, -1);
+  }
+  return `${date.toISOString().slice(0, 19)}.${normalizedFraction}Z`;
+}
+
+export function validateDatabaseInstant(value, name = "instant") {
+  return parseInstant(value, name, true).input;
+}
+
+function parseInstant(value, name, requireExactString = false) {
+  const raw = typeof value === "string" ? value : String(value ?? "");
+  const input = raw.trim();
+  if (requireExactString && (typeof value !== "string" || input !== raw)) throw invalid(`${name} is invalid`);
+  const match = input.match(POSTGRES_ISO_INSTANT);
   if (!match || !validCalendarDate(match[1], match[2], match[3])) throw invalid(`${name} is invalid`);
   const date = new Date(input);
   if (Number.isNaN(date.getTime())) throw invalid(`${name} is invalid`);
-  return date.toISOString();
+  return { input, match, date };
 }
 
 function validCalendarDate(year, month, day) {

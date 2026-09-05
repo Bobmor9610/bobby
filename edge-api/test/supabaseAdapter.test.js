@@ -187,7 +187,7 @@ describe("Supabase adapter", () => {
 
     const orderPage = await adapter.customerEngagement.listInteractions({
       subject: { kind: "order", id: 42 },
-      before: { occurredAt: "2026-09-03T09:00:00.000Z", id: 90 },
+      before: { occurredAt: "2026-09-03T09:00:00.123456+00:00", id: 90 },
       limit: 25,
     });
     const projectSitePage = await adapter.customerEngagement.listInteractions({
@@ -203,7 +203,7 @@ describe("Supabase adapter", () => {
     assert.equal(requests[0].searchParams.get("order"), "occurred_at.desc,id.desc");
     assert.equal(
       requests[0].searchParams.get("or"),
-      "(occurred_at.lt.2026-09-03T09:00:00.000Z,and(occurred_at.eq.2026-09-03T09:00:00.000Z,id.lt.90))"
+      "(occurred_at.lt.2026-09-03T09:00:00.123456+00:00,and(occurred_at.eq.2026-09-03T09:00:00.123456+00:00,id.lt.90))"
     );
     assert.deepEqual(projectSitePage.results, [{ id: 11, project_id: 7, project_site_id: 18, occurred_at: "2026-09-03T07:30:00.000Z" }]);
     assert.equal(projectSitePage.hasMore, false);
@@ -213,6 +213,19 @@ describe("Supabase adapter", () => {
     assert.equal(requests[1].searchParams.get("limit"), "2");
     assert.equal(requests[1].searchParams.get("order"), "occurred_at.desc,id.desc");
     assert.equal(requests[1].searchParams.get("or"), null);
+  });
+
+  it("rejects malformed successful customer engagement list bodies", async () => {
+    const malformedBodies = [null, {}, "not-an-array"];
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    for (const body of malformedBodies) {
+      globalThis.fetch = async () => Response.json(body);
+      await assert.rejects(
+        adapter.customerEngagement.listInteractions({ subject: { kind: "order", id: 42 } }),
+        (error) => error?.code === "CUSTOMER_ENGAGEMENT_PROVIDER_CONTRACT_INVALID",
+      );
+    }
   });
 
   it("translates customer interaction commands into the exact record RPC payload", async () => {

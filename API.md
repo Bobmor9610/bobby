@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-09-03
+Last reviewed: 2026-09-06
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -324,6 +324,11 @@ only after a real attempt has an outcome and the POST command succeeds.
 These routes are Supabase-only behind the Worker. The legacy D1 provider has no customer-engagement adapter or
 fallback; all three routes fail closed with `503 { "message": "Customer engagement storage is unavailable" }`
 instead of appearing to save or update communication data locally.
+
+Customer-engagement POST and PUT bodies have a conservative 16 KiB actual UTF-8 JSON limit. The Worker rejects an oversized
+declared `Content-Length` before parsing and enforces the same byte ceiling while streaming when the header is
+absent, invalid, or understated. Oversized input returns `413 CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE`; malformed
+bounded JSON returns a safe `400 CUSTOMER_ENGAGEMENT_REQUEST_INVALID` and never reaches persistence.
 
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`

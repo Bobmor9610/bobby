@@ -5,6 +5,7 @@ import {
   normalizeEngagementSubject,
   normalizeFollowUpCommand,
   normalizeInteractionCommand,
+  validateDatabaseInstant,
 } from "./customerInteractionPolicy.js";
 
 const READ_ROLES = Object.freeze(["admin", "customer_service", "operations_manager"]);
@@ -12,6 +13,7 @@ const WRITE_ROLES = Object.freeze(["admin", "customer_service"]);
 const DEFAULT_LIST_LIMIT = 25;
 const MAX_LIST_LIMIT = 100;
 const MAX_CURSOR_LENGTH = 512;
+export const CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES = 16 * 1024;
 const CHANNELS = new Set(["call", "whatsapp", "sms", "email", "onsite", "other"]);
 const DIRECTIONS = new Set(["outbound", "inbound"]);
 const OUTCOMES = new Set([
@@ -73,7 +75,7 @@ const ERROR_PREFIX_BY_OPERATION = Object.freeze({
 });
 
 export function createCustomerInteractionService(deps = {}) {
-  const { json, readJson, requireRoles, readActiveUser, getDatabase } = deps;
+  const { json, parseJson = JSON.parse, requireRoles, readActiveUser, getDatabase } = deps;
 
   async function listInteractions(request, subjectKind, subjectId, url, env) {
     const access = await authorize(request, env, READ_ROLES, requireRoles, readActiveUser, json);
@@ -109,7 +111,7 @@ export function createCustomerInteractionService(deps = {}) {
     try {
       const parsedUrl = normalizedUrl(url, request);
       subject = readSubject(subjectKind, subjectId, parsedUrl);
-      command = normalizeInteractionCommand(await readRequestJson(request, readJson));
+      command = normalizeInteractionCommand(await readRequestJson(request, parseJson));
     } catch (error) {
       return requestValidationResponse(error, request, env, json);
     }
@@ -160,7 +162,7 @@ export function createCustomerInteractionService(deps = {}) {
     let command;
     try {
       numericFollowUpId = positiveInteger(followUpId, "followUpId");
-      command = normalizeFollowUpCommand(await readRequestJson(request, readJson));
+      command = normalizeFollowUpCommand(await readRequestJson(request, parseJson));
     } catch (error) {
       return requestValidationResponse(error, request, env, json);
     }
@@ -226,8 +228,48 @@ async function authorize(request, env, roles, requireRoles, readActiveUser, json
   };
 }
 
-async function readRequestJson(request, readJson) {
-  return typeof readJson === "function" ? await readJson(request) : await request.json();
+async function readRequestJson(request, parseJson) {
+  const declaredHeader = request?.headers?.get?.("content-length");
+  const declaredText = typeof declaredHeader === "string" ? declaredHeader.trim() : "";
+  if (/^\d+$/.test(declaredText)
+    && BigInt(declaredText) > BigInt(CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES)) {
+    throw payloadTooLarge();
+  }
+
+  const reader = request?.body?.getReader?.();
+  if (!reader) throw malformedJson();
+  const chunks = [];
+  let byteLength = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      byteLength += chunk.byteLength;
+      if (byteLength > CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw payloadTooLarge();
+      }
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    if (error?.code === "CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE") throw error;
+    throw malformedJson();
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return await parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    throw malformedJson();
+  }
 }
 
 function readSubject(subjectKind, subjectId, url) {
@@ -321,8 +363,8 @@ function mapInteractionDto(row) {
     internalNote: providerText(row.internal_note, 4000),
     publicNote: providerText(row.public_note, 2000),
     actorUserId: providerPositiveInteger(row.actor_user_id, "actor_user_id"),
-    occurredAt: providerInstant(row.occurred_at),
-    createdAt: providerInstant(row.created_at),
+    occurredAt: providerInstant(row.occurred_at, "occurredAt"),
+    createdAt: providerInstant(row.created_at, "createdAt"),
   };
 }
 
@@ -416,6 +458,18 @@ function accessDeniedResponse(request, env, json, code = "CUSTOMER_ENGAGEMENT_AC
 }
 
 function requestValidationResponse(error, request, env, json) {
+  if (error?.code === "CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE" || error?.status === 413) {
+    return json({
+      message: "Customer engagement request is too large",
+      code: "CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE",
+    }, 413, request, env);
+  }
+  if (error?.code === "CUSTOMER_ENGAGEMENT_MALFORMED_JSON") {
+    return json({
+      message: "Customer engagement request is invalid",
+      code: "CUSTOMER_ENGAGEMENT_REQUEST_INVALID",
+    }, 400, request, env);
+  }
   return json({
     message: error ? String(error.message || "Customer engagement request is invalid") : "Customer engagement request is invalid",
     code: "CUSTOMER_ENGAGEMENT_REQUEST_INVALID",
@@ -499,11 +553,10 @@ function providerPhoneLast4(value) {
   return value;
 }
 
-function providerInstant(value) {
+function providerInstant(value, name) {
   if (typeof value !== "string" || !value.trim()) throw providerContractError();
   try {
-    const cursor = encodeInteractionCursor({ occurredAt: value, id: 1 });
-    return decodeInteractionCursor(cursor).occurredAt;
+    return validateDatabaseInstant(value, name);
   } catch {
     throw providerContractError();
   }
@@ -538,6 +591,20 @@ function unavailable() {
   const error = new Error("Customer engagement storage is unavailable");
   error.code = "CUSTOMER_ENGAGEMENT_STORAGE_UNAVAILABLE";
   error.status = 503;
+  return error;
+}
+
+function payloadTooLarge() {
+  const error = new Error("Customer engagement request is too large");
+  error.code = "CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE";
+  error.status = 413;
+  return error;
+}
+
+function malformedJson() {
+  const error = new Error("Customer engagement request is invalid");
+  error.code = "CUSTOMER_ENGAGEMENT_MALFORMED_JSON";
+  error.status = 400;
   return error;
 }
 

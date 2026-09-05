@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildInteractionFingerprintInput, decodeInteractionCursor, normalizeEngagementSubject, normalizeInteractionCommand } from "../src/services/customerInteractionPolicy.js";
-import { createCustomerInteractionService } from "../src/services/customerInteractionService.js";
+import {
+  CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES,
+  createCustomerInteractionService,
+} from "../src/services/customerInteractionService.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -18,6 +21,36 @@ function makeRequest(path, { method = "GET", body, headers = {} } = {}) {
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+function makeStreamingRequest(path, chunks, { method = "POST", headers = {} } = {}) {
+  const encodedChunks = chunks.map((chunk) => (
+    chunk instanceof Uint8Array ? chunk : new TextEncoder().encode(String(chunk))
+  ));
+  let index = 0;
+  let canceled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (index >= encodedChunks.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(encodedChunks[index]);
+      index += 1;
+    },
+    cancel() {
+      canceled = true;
+    },
+  });
+  return {
+    request: new Request(`https://api.example.test${path}`, {
+      method,
+      headers,
+      body,
+      duplex: "half",
+    }),
+    wasCanceled: () => canceled,
+  };
 }
 
 async function sha256Hex(value) {
@@ -99,15 +132,14 @@ function setupService(overrides = {}) {
     ...(overrides.store || {}),
   };
 
-  const service = createCustomerInteractionService({
+  const deps = {
     json,
-    readJson: overrides.readJson ?? (overrides.body === undefined
-      ? (async (request) => JSON.parse(await request.text()))
-      : (async () => overrides.body)),
     requireRoles: overrides.requireRoles ?? (async (_request, _env, roles) => (roles.includes(actor.role) ? actor : null)),
     readActiveUser: overrides.readActiveUser ?? (async () => overrides.activeUser ?? actor),
     getDatabase: overrides.getDatabase ?? (() => ({ customerEngagement: store })),
-  });
+  };
+  if (overrides.parseJson) deps.parseJson = overrides.parseJson;
+  const service = createCustomerInteractionService(deps);
 
   return { service, calls, actor, store };
 }
@@ -265,7 +297,6 @@ describe("customer interaction service", () => {
       },
     };
     const { service, calls } = setupService({
-      body,
       store: {
         listInteractions: async () => ({ results: [interactionRow({ id: 7 })], hasMore: false }),
       },
@@ -317,7 +348,6 @@ describe("customer interaction service", () => {
   it("returns 400 for malformed interaction bodies without calling the adapter", async () => {
     let called = false;
     const { service } = setupService({
-      readJson: async () => ({ channel: "call" }),
       store: {
         recordInteraction: async () => {
           called = true;
@@ -339,6 +369,93 @@ describe("customer interaction service", () => {
 
     assert.equal(response.status, 400);
     assert.equal(called, false);
+  });
+
+  it("rejects oversized declared POST and PUT JSON bodies with 413 before persistence", async () => {
+    const { service, calls } = setupService();
+    const recordResponse = await service.recordInteraction(
+      makeRequest("/api/customer-service/subjects/order/42/interactions", {
+        method: "POST",
+        body: {},
+        headers: { "content-length": String(CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES + 1) },
+      }),
+      "order",
+      "42",
+      new URL("https://api.example.test/api/customer-service/subjects/order/42/interactions"),
+      {},
+    );
+    const updateResponse = await service.updateFollowUp(
+      makeRequest("/api/customer-service/follow-ups/77", {
+        method: "PUT",
+        body: {},
+        headers: { "content-length": String(CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES + 1) },
+      }),
+      "77",
+      {},
+    );
+
+    for (const response of [recordResponse, updateResponse]) {
+      assert.equal(response.status, 413);
+      assert.deepEqual(await response.json(), {
+        message: "Customer engagement request is too large",
+        code: "CUSTOMER_ENGAGEMENT_REQUEST_TOO_LARGE",
+      });
+    }
+    assert.equal(calls.record.length, 0);
+    assert.equal(calls.update.length, 0);
+  });
+
+  it("enforces the actual JSON byte limit without a trustworthy Content-Length", async () => {
+    for (const headers of [{}, { "content-length": "false" }, { "content-length": "2" }]) {
+      const streamed = makeStreamingRequest(
+        "/api/customer-service/subjects/order/42/interactions",
+        ["{\"padding\":\"", "x".repeat(CUSTOMER_ENGAGEMENT_MAX_JSON_BYTES), "\"}"],
+        { headers },
+      );
+      const { service, calls } = setupService();
+      const response = await service.recordInteraction(
+        streamed.request,
+        "order",
+        "42",
+        new URL("https://api.example.test/api/customer-service/subjects/order/42/interactions"),
+        {},
+      );
+
+      assert.equal(response.status, 413);
+      assert.equal(streamed.wasCanceled(), true);
+      assert.equal(calls.record.length, 0);
+    }
+  });
+
+  it("returns a safe 400 for malformed bounded JSON", async () => {
+    const { service, calls } = setupService();
+    const response = await service.updateFollowUp(
+      makeStreamingRequest("/api/customer-service/follow-ups/77", ["{not-json"], { method: "PUT" }).request,
+      "77",
+      {},
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      message: "Customer engagement request is invalid",
+      code: "CUSTOMER_ENGAGEMENT_REQUEST_INVALID",
+    });
+    assert.equal(calls.update.length, 0);
+  });
+
+  it("reads a valid bounded JSON body once and keeps parsing injectable", async () => {
+    let parseCount = 0;
+    const { service, calls } = setupService({
+      parseJson: (text) => {
+        parseCount += 1;
+        return JSON.parse(text);
+      },
+    });
+    const response = await recordRequest(service);
+
+    assert.equal(response.status, 201);
+    assert.equal(parseCount, 1);
+    assert.equal(calls.record.length, 1);
   });
 
   it("fails closed with 503 when the database provider has no customer engagement adapter", async () => {
@@ -638,6 +755,62 @@ describe("customer interaction service", () => {
     assert.ok(cursorBody.nextCursor.length <= 512);
   });
 
+  it("preserves PostgreSQL microseconds in DTOs and the next-page cursor", async () => {
+    const occurredAt = "2026-09-03T08:30:00.123456+00:00";
+    const createdAt = "2026-09-03T08:31:00.654321+00:00";
+    const { service } = setupService({
+      listResult: {
+        results: [interactionRow({ occurred_at: occurredAt, created_at: createdAt })],
+        hasMore: true,
+      },
+    });
+
+    const response = await listRequest(service);
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.results[0].occurredAt, occurredAt);
+    assert.equal(body.results[0].createdAt, createdAt);
+    assert.deepEqual(decodeInteractionCursor(body.nextCursor), { occurredAt, id: 11 });
+  });
+
+  it("lets an ordinary admin use all engagement operations with one database resolution each", async () => {
+    const resolutions = [];
+    const methodCalls = [];
+    const customerEngagement = {
+      listInteractions: async () => {
+        methodCalls.push("list");
+        return { results: [], hasMore: false };
+      },
+      recordInteraction: async (payload) => {
+        methodCalls.push(["record", payload.actorRole]);
+        return { outcome: "created", interaction_id: 31, completed_follow_up_id: null, next_follow_up_id: null };
+      },
+      updateFollowUp: async (payload) => {
+        methodCalls.push(["update", payload.actorRole]);
+        return { outcome: "updated", follow_up_id: 77, version: 4 };
+      },
+    };
+    const { service } = setupService({
+      actor: { id: 8, sub: "8", role: "admin", name: "Ordinary Admin", email: "admin@example.test" },
+      getDatabase: () => {
+        resolutions.push("resolved");
+        return { customerEngagement };
+      },
+    });
+
+    const listResponse = await listRequest(service);
+    assert.equal(resolutions.length, 1);
+    const recordResponse = await recordRequest(service);
+    assert.equal(resolutions.length, 2);
+    const updateResponse = await followUpRequest(service);
+    assert.equal(resolutions.length, 3);
+
+    assert.deepEqual([listResponse.status, recordResponse.status, updateResponse.status], [200, 201, 200]);
+    assert.deepEqual(methodCalls, ["list", ["record", "admin"], ["update", "admin"]]);
+    assert.deepEqual(await updateResponse.json(), { outcome: "updated", follow_up_id: 77, version: 4 });
+  });
+
   it("maps every list row to a validated allowlisted interaction DTO", async () => {
     const { service } = setupService({
       listResult: {
@@ -895,6 +1068,24 @@ describe("customer interaction service", () => {
     assert.deepEqual(await validationResponse.json(), {
       message: "Customer engagement request is invalid",
       code: "CUSTOMER_FOLLOW_UP_REQUEST_INVALID",
+    });
+  });
+
+  it("maps a malformed successful adapter body to a safe 500", async () => {
+    const { service } = setupService({
+      listInteractions: async () => {
+        const error = new Error("provider response contained a private malformed payload");
+        error.code = "CUSTOMER_ENGAGEMENT_PROVIDER_CONTRACT_INVALID";
+        throw error;
+      },
+    });
+
+    const response = await listRequest(service);
+
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      message: "Unable to process customer engagement",
+      code: "CUSTOMER_ENGAGEMENT_ERROR",
     });
   });
 

@@ -7,6 +7,7 @@ import {
   normalizeEngagementSubject,
   normalizeFollowUpCommand,
   normalizeInteractionCommand,
+  validateDatabaseInstant,
 } from "../src/services/customerInteractionPolicy.js";
 
 const interaction = {
@@ -36,6 +37,22 @@ test("subject normalization rejects unknown kinds and unsafe IDs", () => {
 test("interaction input never infers success from opening a channel", () => {
   assert.throws(() => normalizeInteractionCommand({ channel: "whatsapp" }), /outcome/i);
   assert.equal(normalizeInteractionCommand(interaction).outcome, "no_answer");
+});
+
+test("client instants preserve PostgreSQL microseconds while normalizing offsets", () => {
+  assert.equal(normalizeInteractionCommand({
+    ...interaction,
+    occurredAt: "2026-09-03T09:00:00.123456+00:00",
+  }).occurredAt, "2026-09-03T09:00:00.123456Z");
+
+  assert.equal(normalizeFollowUpCommand({
+    expectedVersion: 0,
+    status: "open",
+    dueAt: "2026-09-03T12:00:00+03:00",
+    reason: "Retry call",
+    priority: "normal",
+    assignedUserId: 6,
+  }).dueAt, "2026-09-03T09:00:00.000Z");
 });
 
 test("interaction normalization returns bounded camelCase fields", () => {
@@ -127,6 +144,30 @@ test("history cursors round-trip occurrence time and id", () => {
   const cursor = encodeInteractionCursor({ occurredAt: "2026-09-03T09:00:00.000Z", id: 44 });
   assert.match(cursor, /^[A-Za-z0-9_-]+$/);
   assert.deepEqual(decodeInteractionCursor(cursor), { occurredAt: "2026-09-03T09:00:00.000Z", id: 44 });
+});
+
+test("history cursors preserve the exact PostgreSQL instant used for ordering", () => {
+  const occurredAt = "2026-09-03T09:00:00.123456+00:00";
+  const cursor = encodeInteractionCursor({ occurredAt, id: 44 });
+  assert.deepEqual(decodeInteractionCursor(cursor), { occurredAt, id: 44 });
+});
+
+test("database instants accept PostgreSQL precision and offsets without rewriting", () => {
+  const instants = [
+    "2026-09-03T09:00:00+00:00",
+    "2026-09-03T09:00:00.1+03:00",
+    "2026-09-03T09:00:00.12-04:30",
+    "2026-09-03T09:00:00.123Z",
+    "2026-09-03T09:00:00.1234+00:00",
+    "2026-09-03T09:00:00.12345+00:00",
+    "2026-09-03T09:00:00.123456+00:00",
+  ];
+
+  for (const instant of instants) {
+    assert.equal(validateDatabaseInstant(instant), instant);
+  }
+  assert.throws(() => validateDatabaseInstant("2026-09-03T09:00:00.1234567+00:00"), /instant/i);
+  assert.throws(() => validateDatabaseInstant(" 2026-09-03T09:00:00+00:00"), /instant/i);
 });
 
 test("history cursors reject malformed and unsafe values", () => {

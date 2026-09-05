@@ -2811,7 +2811,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           params.or = cursorFilter;
         }
         const { body } = await request("customer_interactions", { params });
-        const rows = Array.isArray(body) ? body : [];
+        if (!Array.isArray(body)) throw customerEngagementProviderContractError();
+        const rows = body;
         const results = rows.slice(0, pageSize);
         return {
           results,
@@ -3806,6 +3807,12 @@ function safeJsonParse(text) {
   } catch {
     return text;
   }
+}
+
+function customerEngagementProviderContractError() {
+  const error = new Error("Customer engagement provider contract is invalid");
+  error.code = "CUSTOMER_ENGAGEMENT_PROVIDER_CONTRACT_INVALID";
+  return error;
 }
 
 function isMissingRelationError(error) {

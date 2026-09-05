@@ -1,6 +1,6 @@
 # Database Design and Operations
 
-Last reviewed: 2026-09-03
+Last reviewed: 2026-09-06
 
 ## Authority and Environments
 
@@ -83,6 +83,9 @@ cover that exact order separately for service orders, complaints, and `(project_
 adapter reads one extra row to derive `hasMore` without an unbounded scan. Follow-up indexes cover each subject plus
 the current open-assignee/team due queues. Feedback history and project coordination have corresponding subject,
 recorded-time, next-follow-up, and escalation indexes.
+The service-order history index retains the stable `customer_interactions_subject_history` name; redundant composite
+indexes spanning every nullable subject column are removed. Database `timestamptz` text, including six-digit
+fractional precision and its offset, is preserved exactly in the interaction DTO and keyset cursor.
 
 All four tables have RLS enabled. `PUBLIC`, `anon`, and `authenticated` have no table or sequence privileges. The
 backend `service_role` receives `SELECT, INSERT` only for append-only `customer_interactions` and `customer_feedback`,
@@ -181,7 +184,11 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 - `apply_manual_order_assignment(...)`: optimistic manual/regional assignment transaction that requires the expected current technician and atomically writes the order audit entry, global audit row, notifications, and assignment push outbox.
 - `apply_auto_unassignment_batch(...)`: guarded transactional removal of automatic assignments; it requires both the expected technician and exact latest automatic-assignment audit entry.
 - `restore_archived_service_order(...)`: locks one archive row and atomically restores its complete stored payload under the original order ID, clears terminal active-workflow timestamps, and deletes the archive only after insertion succeeds.
-- `replace_service_orders_for_date(...)`: service-role-only transactional cleanup for one operational date; it locks stale orders and removes dependent photos, notifications, and archive remnants with them.
+- `replace_service_orders_for_date(...)`: service-role-only transactional cleanup for one operational date; it locks
+  stale orders and removes dependent photos, notifications, and archive remnants with them. Before any delete, it
+  rejects an omitted order referenced by interaction, follow-up, or feedback history with
+  `SERVICE_ORDER_REPLACEMENT_ENGAGEMENT_CONFLICT`, preserving the all-or-nothing refresh contract and restrictive
+  engagement foreign keys.
 - `complete_internal_service_order(...)`: locks one active internal order, proves the exact active technician/user
   assignment, completes it without a provider call, and writes order/global audit entries in the same transaction.
 - `create_complaint_case(...)`: creates one independent complaint, its initial event, and its global audit row in one

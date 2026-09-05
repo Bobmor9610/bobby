@@ -649,7 +649,6 @@ const {
   updateFollowUp: updateCustomerFollowUp,
 } = createCustomerInteractionService({
   json,
-  readJson,
   requireRoles,
   readActiveUser,
   getDatabase,
