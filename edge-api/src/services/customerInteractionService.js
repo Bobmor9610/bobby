@@ -12,22 +12,18 @@ const WRITE_ROLES = Object.freeze(["admin", "customer_service"]);
 const DEFAULT_LIST_LIMIT = 25;
 const MAX_LIST_LIMIT = 100;
 const MAX_CURSOR_LENGTH = 512;
-
-const DOMAIN_CODES = Object.freeze([
-  "INTERACTION_IDEMPOTENCY_CONFLICT",
-  "FOLLOW_UP_VERSION_CONFLICT",
-  "CUSTOMER_ENGAGEMENT_SUBJECT_NOT_FOUND",
-  "CUSTOMER_FOLLOW_UP_NOT_FOUND",
-  "CUSTOMER_FOLLOW_UP_SUBJECT_MISMATCH",
-  "CUSTOMER_ENGAGEMENT_ACCESS_DENIED",
-  "CUSTOMER_INTERACTION_REQUEST_INVALID",
-  "CUSTOMER_INTERACTION_SUBJECT_INVALID",
-  "CUSTOMER_INTERACTION_FOLLOW_UP_INVALID",
-  "CUSTOMER_INTERACTION_NEXT_FOLLOW_UP_INVALID",
-  "CUSTOMER_FOLLOW_UP_REQUEST_INVALID",
-  "CUSTOMER_FOLLOW_UP_DUE_AT_INVALID",
-  "CUSTOMER_FOLLOW_UP_ASSIGNEE_INVALID",
-  "FOLLOW_UP_STATUS_TRANSITION_INVALID",
+const CHANNELS = new Set(["call", "whatsapp", "sms", "email", "onsite", "other"]);
+const DIRECTIONS = new Set(["outbound", "inbound"]);
+const OUTCOMES = new Set([
+  "answered",
+  "no_answer",
+  "busy",
+  "wrong_number",
+  "confirmed",
+  "reschedule_requested",
+  "information_provided",
+  "escalated",
+  "other",
 ]);
 
 const VALIDATION_CODES = new Set([
@@ -40,6 +36,41 @@ const VALIDATION_CODES = new Set([
   "CUSTOMER_FOLLOW_UP_ASSIGNEE_INVALID",
   "FOLLOW_UP_STATUS_TRANSITION_INVALID",
 ]);
+
+const RECORD_ERROR_CODES = new Set([
+  "INTERACTION_IDEMPOTENCY_CONFLICT",
+  "FOLLOW_UP_VERSION_CONFLICT",
+  "CUSTOMER_ENGAGEMENT_SUBJECT_NOT_FOUND",
+  "CUSTOMER_FOLLOW_UP_NOT_FOUND",
+  "CUSTOMER_FOLLOW_UP_SUBJECT_MISMATCH",
+  "CUSTOMER_ENGAGEMENT_ACCESS_DENIED",
+  "CUSTOMER_INTERACTION_REQUEST_INVALID",
+  "CUSTOMER_INTERACTION_SUBJECT_INVALID",
+  "CUSTOMER_INTERACTION_FOLLOW_UP_INVALID",
+  "CUSTOMER_INTERACTION_NEXT_FOLLOW_UP_INVALID",
+  "FOLLOW_UP_STATUS_TRANSITION_INVALID",
+]);
+
+const UPDATE_ERROR_CODES = new Set([
+  "FOLLOW_UP_VERSION_CONFLICT",
+  "CUSTOMER_FOLLOW_UP_NOT_FOUND",
+  "CUSTOMER_ENGAGEMENT_ACCESS_DENIED",
+  "CUSTOMER_FOLLOW_UP_REQUEST_INVALID",
+  "CUSTOMER_FOLLOW_UP_DUE_AT_INVALID",
+  "CUSTOMER_FOLLOW_UP_ASSIGNEE_INVALID",
+  "FOLLOW_UP_STATUS_TRANSITION_INVALID",
+]);
+
+const ERROR_CODES_BY_OPERATION = Object.freeze({
+  list: new Set(),
+  record: RECORD_ERROR_CODES,
+  update: UPDATE_ERROR_CODES,
+});
+
+const ERROR_PREFIX_BY_OPERATION = Object.freeze({
+  record: "Supabase rpc/record_customer_interaction read failed: ",
+  update: "Supabase rpc/update_customer_follow_up read failed: ",
+});
 
 export function createCustomerInteractionService(deps = {}) {
   const { json, readJson, requireRoles, readActiveUser, getDatabase } = deps;
@@ -65,7 +96,7 @@ export function createCustomerInteractionService(deps = {}) {
       const result = await store.listInteractions({ subject, before: cursor, limit });
       return json(normalizeListResult(result, limit), 200, request, env);
     } catch (error) {
-      return providerErrorResponse(error, request, env, json);
+      return providerErrorResponse(error, "list", request, env, json);
     }
   }
 
@@ -107,7 +138,7 @@ export function createCustomerInteractionService(deps = {}) {
         requestMetadata: trustedRequestMetadata(request),
       });
 
-      const knownError = rpcResultErrorResponse(result, "interaction", request, env, json);
+      const knownError = rpcResultErrorResponse(result, "interaction", "record", request, env, json);
       if (knownError) return knownError;
       if (result?.outcome === "replayed") {
         return json(normalizeInteractionResult(result, "replayed"), 200, request, env);
@@ -117,7 +148,7 @@ export function createCustomerInteractionService(deps = {}) {
       }
       return internalErrorResponse(request, env, json);
     } catch (error) {
-      return providerErrorResponse(error, request, env, json);
+      return providerErrorResponse(error, "record", request, env, json);
     }
   }
 
@@ -152,17 +183,17 @@ export function createCustomerInteractionService(deps = {}) {
       if (result?.outcome === "not_found") {
         return notFoundResponse("follow-up", request, env, json);
       }
-      if (result?.outcome === "version_conflict" || domainCode(result) === "FOLLOW_UP_VERSION_CONFLICT") {
+      if (result?.outcome === "version_conflict" || rpcDomainCode(result, "update") === "FOLLOW_UP_VERSION_CONFLICT") {
         return versionConflictResultResponse(result, numericFollowUpId, request, env, json);
       }
-      const knownError = rpcResultErrorResponse(result, "follow-up", request, env, json);
+      const knownError = rpcResultErrorResponse(result, "follow-up", "update", request, env, json);
       if (knownError) return knownError;
       if (result?.outcome === "updated") {
         return json(normalizeFollowUpResult(result), 200, request, env);
       }
       return internalErrorResponse(request, env, json);
     } catch (error) {
-      return providerErrorResponse(error, request, env, json);
+      return providerErrorResponse(error, "update", request, env, json);
     }
   }
 
@@ -225,9 +256,10 @@ function normalizeListResult(result, limit) {
     throw providerContractError();
   }
 
-  const response = { results: result.results, hasMore: result.hasMore };
+  const results = result.results.map(mapInteractionDto);
+  const response = { results, hasMore: result.hasMore };
   if (result.hasMore) {
-    const nextCursor = encodeInteractionCursor(cursorRow(result.results[result.results.length - 1]));
+    const nextCursor = encodeInteractionCursor(cursorRow(results[results.length - 1]));
     if (nextCursor.length > MAX_CURSOR_LENGTH) throw providerContractError();
     response.nextCursor = nextCursor;
   }
@@ -238,9 +270,9 @@ function normalizeInteractionResult(result, outcome) {
   if (!plainObject(result)) throw providerContractError();
   return {
     outcome,
-    interaction_id: positiveInteger(result.interaction_id, "interaction_id"),
-    completed_follow_up_id: optionalPositiveInteger(result.completed_follow_up_id, "completed_follow_up_id"),
-    next_follow_up_id: optionalPositiveInteger(result.next_follow_up_id, "next_follow_up_id"),
+    interaction_id: providerPositiveInteger(result.interaction_id, "interaction_id"),
+    completed_follow_up_id: optionalProviderPositiveInteger(result.completed_follow_up_id, "completed_follow_up_id"),
+    next_follow_up_id: optionalProviderPositiveInteger(result.next_follow_up_id, "next_follow_up_id"),
   };
 }
 
@@ -248,22 +280,55 @@ function normalizeFollowUpResult(result) {
   if (!plainObject(result)) throw providerContractError();
   return {
     outcome: "updated",
-    follow_up_id: positiveInteger(result.follow_up_id, "follow_up_id"),
-    version: nonNegativeInteger(result.version, "version"),
+    follow_up_id: providerPositiveInteger(result.follow_up_id, "follow_up_id"),
+    version: providerNonNegativeInteger(result.version, "version"),
   };
 }
 
 function cursorRow(row) {
   if (!plainObject(row)) throw providerContractError();
   return {
-    occurredAt: String(row.occurredAt || row.occurred_at || "").trim(),
+    occurredAt: row.occurredAt,
     id: row.id,
   };
 }
 
-function rpcResultErrorResponse(result, target, request, env, json) {
+function mapInteractionDto(row) {
+  if (!plainObject(row)) throw providerContractError();
+  const serviceOrderId = optionalProviderPositiveInteger(row.service_order_id, "service_order_id");
+  const complaintCaseId = optionalProviderPositiveInteger(row.complaint_case_id, "complaint_case_id");
+  const projectId = optionalProviderPositiveInteger(row.project_id, "project_id");
+  const projectSiteId = optionalProviderPositiveInteger(row.project_site_id, "project_site_id");
+  const subjectCount = Number(serviceOrderId !== null)
+    + Number(complaintCaseId !== null)
+    + Number(projectSiteId !== null);
+  if (subjectCount !== 1 || (projectId === null) !== (projectSiteId === null)) {
+    throw providerContractError();
+  }
+  if (row.project_site_type !== "school") throw providerContractError();
+
+  return {
+    id: providerPositiveInteger(row.id, "id"),
+    serviceOrderId,
+    complaintCaseId,
+    projectId,
+    projectSiteId,
+    channel: providerEnum(row.channel, CHANNELS),
+    direction: providerEnum(row.direction, DIRECTIONS),
+    outcome: providerEnum(row.outcome, OUTCOMES),
+    contactPersonName: providerText(row.contact_person_name, 200),
+    contactPhoneLast4: providerPhoneLast4(row.contact_phone_last4),
+    internalNote: providerText(row.internal_note, 4000),
+    publicNote: providerText(row.public_note, 2000),
+    actorUserId: providerPositiveInteger(row.actor_user_id, "actor_user_id"),
+    occurredAt: providerInstant(row.occurred_at),
+    createdAt: providerInstant(row.created_at),
+  };
+}
+
+function rpcResultErrorResponse(result, target, operation, request, env, json) {
   if (!plainObject(result)) return null;
-  const code = domainCode(result);
+  const code = rpcDomainCode(result, operation);
   if (result.outcome === "not_found") return notFoundResponse(target, request, env, json);
   if (result.outcome === "idempotency_conflict" || code === "INTERACTION_IDEMPOTENCY_CONFLICT") {
     return idempotencyConflictResponse(request, env, json);
@@ -273,36 +338,32 @@ function rpcResultErrorResponse(result, target, request, env, json) {
 
 function versionConflictResultResponse(result, followUpId, request, env, json) {
   try {
-    const currentVersion = nonNegativeInteger(
-      result?.version ?? result?.currentVersion ?? result?.current_version,
-      "version",
-    );
-    return json({
+    if (!plainObject(result)) throw providerContractError();
+    const response = {
       outcome: "version_conflict",
       code: "FOLLOW_UP_VERSION_CONFLICT",
-      follow_up_id: optionalResultId(result?.follow_up_id, followUpId),
-      version: currentVersion,
-      currentVersion,
-    }, 409, request, env);
+      follow_up_id: optionalProviderResultId(result.follow_up_id, followUpId),
+    };
+    const suppliedVersions = [result.version, result.currentVersion, result.current_version]
+      .filter((value) => value !== undefined && value !== null)
+      .map((value) => providerNonNegativeInteger(value, "version"));
+    if (suppliedVersions.some((version) => version !== suppliedVersions[0])) {
+      throw providerContractError();
+    }
+    if (suppliedVersions.length) response.currentVersion = suppliedVersions[0];
+    return json(response, 409, request, env);
   } catch {
     return internalErrorResponse(request, env, json);
   }
 }
 
-function providerErrorResponse(error, request, env, json) {
-  if (error?.code === "CUSTOMER_ENGAGEMENT_STORAGE_UNAVAILABLE" || Number(error?.status) === 503) {
+function providerErrorResponse(error, operation, request, env, json) {
+  if (error?.code === "CUSTOMER_ENGAGEMENT_STORAGE_UNAVAILABLE" || error?.status === 503) {
     return json({ message: "Customer engagement storage is unavailable" }, 503, request, env);
   }
 
-  const code = domainCode(error);
+  const code = exactProviderDomainCode(error, operation);
   if (code) return domainErrorResponse(code, request, env, json);
-
-  const sqlState = String(error?.code || "").trim().toUpperCase();
-  if (sqlState === "40001") return versionConflictErrorResponse(request, env, json);
-  if (sqlState === "42501") return accessDeniedResponse(request, env, json);
-  if (sqlState === "22023" || sqlState === "23514") {
-    return requestValidationResponse(null, request, env, json);
-  }
   return internalErrorResponse(request, env, json);
 }
 
@@ -397,31 +458,80 @@ function positiveInteger(value, name) {
   return number;
 }
 
-function optionalPositiveInteger(value, name) {
-  return value === undefined || value === null ? null : positiveInteger(value, name);
+function providerPositiveInteger(value, name) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    throw providerContractError(`${name} is invalid`);
+  }
+  return value;
 }
 
-function optionalResultId(value, fallback) {
-  return value === undefined || value === null
+function optionalProviderPositiveInteger(value, name) {
+  return value === null ? null : providerPositiveInteger(value, name);
+}
+
+function optionalProviderResultId(value, fallback) {
+  return value === undefined
     ? positiveInteger(fallback, "follow_up_id")
-    : positiveInteger(value, "follow_up_id");
+    : providerPositiveInteger(value, "follow_up_id");
 }
 
-function nonNegativeInteger(value, name) {
-  const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 0) throw invalid(`${name} is invalid`);
-  return number;
+function providerNonNegativeInteger(value, name) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw providerContractError(`${name} is invalid`);
+  }
+  return value;
+}
+
+function providerEnum(value, allowed) {
+  if (typeof value !== "string" || !allowed.has(value)) throw providerContractError();
+  return value;
+}
+
+function providerText(value, maximum) {
+  if (typeof value !== "string" || value.length > maximum) throw providerContractError();
+  return value;
+}
+
+function providerPhoneLast4(value) {
+  if (typeof value !== "string" || (value !== "" && !/^\d{4}$/.test(value))) {
+    throw providerContractError();
+  }
+  return value;
+}
+
+function providerInstant(value) {
+  if (typeof value !== "string" || !value.trim()) throw providerContractError();
+  try {
+    const cursor = encodeInteractionCursor({ occurredAt: value, id: 1 });
+    return decodeInteractionCursor(cursor).occurredAt;
+  } catch {
+    throw providerContractError();
+  }
 }
 
 function normalizedUrl(url, request) {
   return url instanceof URL ? url : new URL(String(url || request.url));
 }
 
-function domainCode(value) {
-  const explicit = String(value?.code || "").trim().toUpperCase();
-  if (DOMAIN_CODES.includes(explicit)) return explicit;
-  const message = String(value?.message || "").toUpperCase();
-  return DOMAIN_CODES.find((code) => message.includes(code)) || "";
+function rpcDomainCode(value, operation) {
+  const allowed = ERROR_CODES_BY_OPERATION[operation];
+  if (!allowed) return "";
+  const explicit = typeof value?.code === "string" ? value.code.trim().toUpperCase() : "";
+  return allowed.has(explicit) ? explicit : "";
+}
+
+function exactProviderDomainCode(error, operation) {
+  const allowed = ERROR_CODES_BY_OPERATION[operation];
+  if (!allowed) return "";
+  const explicit = typeof error?.code === "string" ? error.code.trim().toUpperCase() : "";
+  if (allowed.has(explicit)) return explicit;
+
+  const message = typeof error?.message === "string" ? error.message.trim() : "";
+  const prefix = ERROR_PREFIX_BY_OPERATION[operation] || "";
+  for (const code of allowed) {
+    if (message === code || (prefix && message === `${prefix}${code}`)) return code;
+  }
+  return "";
 }
 
 function unavailable() {
@@ -431,8 +541,8 @@ function unavailable() {
   return error;
 }
 
-function providerContractError() {
-  const error = new Error("Customer engagement provider contract is invalid");
+function providerContractError(detail = "") {
+  const error = new Error(detail || "Customer engagement provider contract is invalid");
   error.code = "CUSTOMER_ENGAGEMENT_PROVIDER_CONTRACT_INVALID";
   return error;
 }

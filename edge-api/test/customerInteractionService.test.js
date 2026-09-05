@@ -25,6 +25,51 @@ async function sha256Hex(value) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function interactionRow(overrides = {}) {
+  return {
+    id: 11,
+    service_order_id: 42,
+    complaint_case_id: null,
+    project_id: null,
+    project_site_id: null,
+    project_site_type: "school",
+    channel: "call",
+    direction: "outbound",
+    outcome: "answered",
+    contact_person_name: "Mona",
+    contact_phone_last4: "4567",
+    internal_note: "Internal note",
+    public_note: "Public note",
+    actor_user_id: 8,
+    idempotency_key: "engagement-attempt-0001",
+    request_fingerprint: "a".repeat(64),
+    occurred_at: "2026-09-03T08:30:00.000Z",
+    created_at: "2026-09-03T08:31:00.000Z",
+    ...overrides,
+  };
+}
+
+function expectedInteractionDto(overrides = {}) {
+  return {
+    id: 11,
+    serviceOrderId: 42,
+    complaintCaseId: null,
+    projectId: null,
+    projectSiteId: null,
+    channel: "call",
+    direction: "outbound",
+    outcome: "answered",
+    contactPersonName: "Mona",
+    contactPhoneLast4: "4567",
+    internalNote: "Internal note",
+    publicNote: "Public note",
+    actorUserId: 8,
+    occurredAt: "2026-09-03T08:30:00.000Z",
+    createdAt: "2026-09-03T08:31:00.000Z",
+    ...overrides,
+  };
+}
+
 function setupService(overrides = {}) {
   const calls = { list: [], record: [], update: [] };
   const actor = overrides.actor ?? {
@@ -65,6 +110,53 @@ function setupService(overrides = {}) {
   });
 
   return { service, calls, actor, store };
+}
+
+function recordRequest(service) {
+  return service.recordInteraction(
+    makeRequest("/api/customer-service/subjects/order/42/interactions", {
+      method: "POST",
+      body: {
+        channel: "call",
+        direction: "outbound",
+        outcome: "no_answer",
+        occurredAt: "2026-09-03T09:00:00.000Z",
+        idempotencyKey: "engagement-attempt-0001",
+      },
+    }),
+    "order",
+    "42",
+    new URL("https://api.example.test/api/customer-service/subjects/order/42/interactions"),
+    {},
+  );
+}
+
+function followUpRequest(service) {
+  return service.updateFollowUp(
+    makeRequest("/api/customer-service/follow-ups/77", {
+      method: "PUT",
+      body: {
+        expectedVersion: 3,
+        status: "open",
+        dueAt: "2026-09-04T06:00:00.000Z",
+        reason: "Retry call",
+        priority: "normal",
+        assignedUserId: 8,
+      },
+    }),
+    "77",
+    {},
+  );
+}
+
+function listRequest(service) {
+  return service.listInteractions(
+    makeRequest("/api/customer-service/subjects/order/42/interactions"),
+    "order",
+    "42",
+    new URL("https://api.example.test/api/customer-service/subjects/order/42/interactions"),
+    {},
+  );
 }
 
 describe("customer interaction service", () => {
@@ -175,7 +267,7 @@ describe("customer interaction service", () => {
     const { service, calls } = setupService({
       body,
       store: {
-        listInteractions: async () => ({ results: [{ id: 7, occurred_at: "2026-09-03T08:30:00.000Z" }], hasMore: false }),
+        listInteractions: async () => ({ results: [interactionRow({ id: 7 })], hasMore: false }),
       },
     });
     const listResponse = await service.listInteractions(
@@ -348,7 +440,7 @@ describe("customer interaction service", () => {
   it("maps missing interaction subjects and follow-ups to 404", async () => {
     const subjectService = setupService({
       recordInteraction: async () => {
-        const error = new Error("Supabase RPC failed: CUSTOMER_ENGAGEMENT_SUBJECT_NOT_FOUND");
+        const error = new Error("Supabase rpc/record_customer_interaction read failed: CUSTOMER_ENGAGEMENT_SUBJECT_NOT_FOUND");
         error.code = "P0002";
         throw error;
       },
@@ -439,7 +531,6 @@ describe("customer interaction service", () => {
       outcome: "version_conflict",
       code: "FOLLOW_UP_VERSION_CONFLICT",
       follow_up_id: 77,
-      version: 4,
       currentVersion: 4,
     });
     assert.equal(payload.actorRole, "customer_service");
@@ -451,7 +542,14 @@ describe("customer interaction service", () => {
       store: {
         listInteractions: async (payload) => {
           calls.list.push(payload);
-          return { results: [{ id: 11, occurred_at: "2026-09-03T08:30:00.000Z" }], hasMore: false };
+          return {
+            results: [interactionRow({
+              service_order_id: null,
+              project_id: 7,
+              project_site_id: 18,
+            })],
+            hasMore: false,
+          };
         },
       },
     });
@@ -501,7 +599,7 @@ describe("customer interaction service", () => {
   });
 
   it("returns a next cursor only when list results report more pages", async () => {
-    const rows = [{ id: 11, occurred_at: "2026-09-03T08:30:00.000Z" }];
+    const rows = [interactionRow()];
     const noCursorService = setupService({
       store: {
         listInteractions: async () => ({ results: rows, hasMore: false }),
@@ -538,6 +636,102 @@ describe("customer interaction service", () => {
       id: 11,
     });
     assert.ok(cursorBody.nextCursor.length <= 512);
+  });
+
+  it("maps every list row to a validated allowlisted interaction DTO", async () => {
+    const { service } = setupService({
+      listResult: {
+        results: [interactionRow({
+          provider_secret: "must not cross the service boundary",
+          arbitrary_nested_value: { debug: true },
+        })],
+        hasMore: false,
+      },
+    });
+
+    const response = await listRequest(service);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      results: [expectedInteractionDto()],
+      hasMore: false,
+    });
+  });
+
+  it("fails closed for malformed list rows even when no next cursor is needed", async () => {
+    const malformedRows = [
+      interactionRow({ id: true }),
+      interactionRow({ id: [11] }),
+      interactionRow({ id: "11" }),
+      interactionRow({ actor_user_id: false }),
+      interactionRow({ occurred_at: "not-an-instant" }),
+    ];
+
+    for (const row of malformedRows) {
+      const service = setupService({ listResult: { results: [row], hasMore: false } }).service;
+      const response = await listRequest(service);
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), {
+        message: "Unable to process customer engagement",
+        code: "CUSTOMER_ENGAGEMENT_ERROR",
+      });
+    }
+  });
+
+  it("rejects boolean, array, and numeric-lookalike RPC result ids and versions", async () => {
+    const malformedInteractionResults = [
+      { outcome: "created", interaction_id: true, completed_follow_up_id: null, next_follow_up_id: null },
+      { outcome: "created", interaction_id: [31], completed_follow_up_id: null, next_follow_up_id: null },
+      { outcome: "created", interaction_id: "31", completed_follow_up_id: null, next_follow_up_id: null },
+      { outcome: "created", interaction_id: 31, completed_follow_up_id: false, next_follow_up_id: null },
+    ];
+    const malformedFollowUpResults = [
+      { outcome: "updated", follow_up_id: true, version: 4 },
+      { outcome: "updated", follow_up_id: [77], version: 4 },
+      { outcome: "updated", follow_up_id: "77", version: 4 },
+      { outcome: "updated", follow_up_id: 77, version: false },
+      { outcome: "updated", follow_up_id: 77, version: [4] },
+      { outcome: "updated", follow_up_id: 77, version: "4" },
+    ];
+    const malformedConflictResults = [
+      { outcome: "version_conflict", follow_up_id: null, version: 4 },
+      { outcome: "version_conflict", follow_up_id: true, version: 4 },
+      { outcome: "version_conflict", follow_up_id: 77, version: false },
+      { outcome: "version_conflict", follow_up_id: 77, version: [4] },
+      { outcome: "version_conflict", follow_up_id: 77, version: "4" },
+    ];
+
+    for (const recordResult of malformedInteractionResults) {
+      const response = await recordRequest(setupService({ recordResult }).service);
+      assert.equal(response.status, 500);
+    }
+    for (const updateResult of malformedFollowUpResults) {
+      const response = await followUpRequest(setupService({ updateResult }).service);
+      assert.equal(response.status, 500);
+    }
+    for (const updateResult of malformedConflictResults) {
+      const response = await followUpRequest(setupService({ updateResult }).service);
+      assert.equal(response.status, 500);
+    }
+  });
+
+  it("returns 409 for a recognized version conflict without inventing a current version", async () => {
+    const { service } = setupService({
+      updateResult: {
+        outcome: "version_conflict",
+        code: "FOLLOW_UP_VERSION_CONFLICT",
+        follow_up_id: 77,
+      },
+    });
+
+    const response = await followUpRequest(service);
+
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), {
+      outcome: "version_conflict",
+      code: "FOLLOW_UP_VERSION_CONFLICT",
+      follow_up_id: 77,
+    });
   });
 
   it("rejects oversized cursors without calling the adapter", async () => {
@@ -663,7 +857,7 @@ describe("customer interaction service", () => {
     }).service;
     const validationService = setupService({
       updateFollowUp: async () => {
-        const error = new Error("Supabase update failed: CUSTOMER_FOLLOW_UP_REQUEST_INVALID private detail");
+        const error = new Error("Supabase rpc/update_customer_follow_up read failed: CUSTOMER_FOLLOW_UP_REQUEST_INVALID");
         error.code = "22023";
         throw error;
       },
@@ -702,5 +896,41 @@ describe("customer interaction service", () => {
       message: "Customer engagement request is invalid",
       code: "CUSTOMER_FOLLOW_UP_REQUEST_INVALID",
     });
+  });
+
+  it("does not misclassify generic 40001 or near-match provider errors", async () => {
+    const genericSerializationService = setupService({
+      updateFollowUp: async () => {
+        const error = new Error("could not serialize access due to concurrent update: private provider detail");
+        error.code = "40001";
+        throw error;
+      },
+    }).service;
+    const nearMatchService = setupService({
+      recordInteraction: async () => {
+        const error = new Error("Supabase RPC failed: INTERACTION_IDEMPOTENCY_CONFLICT_DETAIL");
+        error.code = "P0001";
+        throw error;
+      },
+    }).service;
+    const wrongOperationService = setupService({
+      listInteractions: async () => {
+        const error = new Error("INTERACTION_IDEMPOTENCY_CONFLICT");
+        error.code = "P0001";
+        throw error;
+      },
+    }).service;
+
+    for (const response of [
+      await followUpRequest(genericSerializationService),
+      await recordRequest(nearMatchService),
+      await listRequest(wrongOperationService),
+    ]) {
+      assert.equal(response.status, 500);
+      assert.deepEqual(await response.json(), {
+        message: "Unable to process customer engagement",
+        code: "CUSTOMER_ENGAGEMENT_ERROR",
+      });
+    }
   });
 });
