@@ -1,0 +1,159 @@
+import React from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import {
+  FiAlertCircle,
+  FiCalendar,
+  FiCheckCircle,
+  FiClock,
+  FiMessageCircle,
+  FiPlusCircle,
+  FiRefreshCw,
+  FiSearch,
+  FiUsers,
+} from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
+import { useLang } from '../context/LangContext';
+import customerEngagementRepository from '../repositories/customerEngagementRepository';
+import '../styles/customer-service-workspace.css';
+
+const copy = {
+  ar: {
+    eyebrow: 'مركز علاقات العملاء', title: 'متابعة اليوم', subtitle: 'قائمة عمل حقيقية مبنية على المواعيد ونتائج التواصل المسجلة.',
+    ready: 'متصل بسجل المتابعة', refresh: 'تحديث', myWork: 'متابعاتي', workspace: 'فريق خدمة العملاء',
+    overdue: 'متأخرة', today: 'اليوم', tomorrow: 'غدًا', upcoming: 'قادمة', urgent: 'عاجلة', total: 'الإجمالي',
+    queueTitle: 'قائمة التواصل', queueHint: 'رتبت حسب أقرب موعد. لا يعد فتح الاتصال أو واتساب نتيجة مسجلة.',
+    empty: 'لا توجد متابعات ضمن هذا النطاق.', error: 'تعذر تحميل مركز التواصل.', retry: 'إعادة المحاولة',
+    filters: 'تصفية المتابعات', all: 'الكل', phone: 'آخر أرقام الجوال', assignee: 'المسؤول',
+    customerFile: 'فتح ملف العميل', newOrder: 'طلب خدمة عملاء', newComplaint: 'تسجيل شكوى', communicationLog: 'سجل التواصل',
+    quickActions: 'إجراءات سريعة', dueAt: 'موعد المتابعة', scopeMine: 'المسندة لي', scopeWorkspace: 'مساحة الفريق',
+  },
+  en: {
+    eyebrow: 'Customer relationship center', title: 'Today follow-up', subtitle: 'A real work queue driven by due dates and recorded contact outcomes.',
+    ready: 'Connected to follow-up records', refresh: 'Refresh', myWork: 'My follow-ups', workspace: 'Customer service team',
+    overdue: 'Overdue', today: 'Today', tomorrow: 'Tomorrow', upcoming: 'Upcoming', urgent: 'Urgent', total: 'Total',
+    queueTitle: 'Contact queue', queueHint: 'Sorted by next due time. Opening call or WhatsApp is not a recorded outcome.',
+    empty: 'No follow-ups in this scope.', error: 'Unable to load the engagement center.', retry: 'Retry',
+    filters: 'Follow-up filters', all: 'All', phone: 'Phone ending', assignee: 'Owner',
+    customerFile: 'Open customer file', newOrder: 'Customer service order', newComplaint: 'New complaint', communicationLog: 'Communication log',
+    quickActions: 'Quick actions', dueAt: 'Follow-up due', scopeMine: 'Assigned to me', scopeWorkspace: 'Team workspace',
+  },
+};
+const dueFilters = new Set(['all', 'overdue', 'today', 'tomorrow', 'upcoming']);
+
+export default function CustomerEngagementWorkspace() {
+  const { user } = useAuth();
+  const { lang } = useLang();
+  const location = useLocation();
+  const t = copy[lang] || copy.en;
+  const basePath = user?.role === 'admin' ? '/admin/customer-service' : '/customer-service';
+  const [scope, setScope] = React.useState('mine');
+  const [due, setDue] = React.useState(() => {
+    const requested = new URLSearchParams(location.search).get('due') || 'today';
+    return dueFilters.has(requested) ? requested : 'today';
+  });
+  const [summary, setSummary] = React.useState(null);
+  const [followUps, setFollowUps] = React.useState([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState('');
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [summaryResult, followUpResult] = await Promise.all([
+        customerEngagementRepository.getSummary(),
+        customerEngagementRepository.listFollowUps({ scope, due, limit: 50 }),
+      ]);
+      setSummary(summaryResult);
+      setFollowUps(Array.isArray(followUpResult.results) ? followUpResult.results : []);
+    } catch (loadError) {
+      setError(loadError?.response?.data?.message || loadError.message || t.error);
+    } finally {
+      setLoading(false);
+    }
+  }, [due, scope, t.error]);
+
+  React.useEffect(() => { load(); }, [load]);
+
+  const counts = summary?.[scope] || { overdue: 0, today: 0, tomorrow: 0, upcoming: 0, urgent: 0, total: 0 };
+  const metricKeys = ['overdue', 'today', 'tomorrow', 'upcoming', 'urgent', 'total'];
+  const quickActions = [
+    { label: t.customerFile, to: `${basePath}/customer-file`, icon: FiSearch },
+    { label: t.newOrder, to: user?.role === 'admin' ? '/admin/new-order' : `${basePath}/new-order`, icon: FiPlusCircle },
+    { label: t.newComplaint, to: user?.role === 'admin' ? '/admin/complaints/new' : `${basePath}/complaints/new`, icon: FiAlertCircle },
+    { label: t.communicationLog, to: `${basePath}/interactions`, icon: FiMessageCircle },
+  ];
+
+  return (
+    <main className="customer-service-shell" data-testid="customer-engagement-workspace">
+      <header className="ces-hero">
+        <div>
+          <p className="ces-eyebrow">{t.eyebrow}</p>
+          <h1>{t.title}</h1>
+          <p>{t.subtitle}</p>
+        </div>
+        <div className="ces-hero-status">
+          <span><FiCheckCircle aria-hidden="true" /> {t.ready}</span>
+          <button type="button" onClick={load} disabled={loading}><FiRefreshCw aria-hidden="true" /> {t.refresh}</button>
+        </div>
+      </header>
+
+      <section className="ces-scope-bar" aria-label={t.filters}>
+        <div className="ces-segmented">
+          <button className={scope === 'mine' ? 'is-active' : ''} onClick={() => setScope('mine')} type="button"><FiClock aria-hidden="true" /> {t.scopeMine}</button>
+          <button className={scope === 'workspace' ? 'is-active' : ''} onClick={() => setScope('workspace')} type="button"><FiUsers aria-hidden="true" /> {t.scopeWorkspace}</button>
+        </div>
+        <div className="ces-date-note"><FiCalendar aria-hidden="true" /> {summary?.operationalDate || '—'}</div>
+      </section>
+
+      <section className="ces-metrics" aria-label={scope === 'mine' ? t.myWork : t.workspace}>
+        {metricKeys.map((key) => {
+          const className = `${due === key ? 'is-selected' : ''}${key === 'overdue' || key === 'urgent' ? ' is-risk' : ''}`;
+          const content = <><span>{t[key]}</span><strong>{counts[key] || 0}</strong></>;
+          if (['overdue', 'today', 'tomorrow', 'upcoming'].includes(key)) {
+            return <button className={className} key={key} onClick={() => setDue(key)} type="button">{content}</button>;
+          }
+          return <article className={className} key={key}>{content}</article>;
+        })}
+      </section>
+
+      <div className="ces-work-grid">
+        <section className="ces-queue-panel">
+          <div className="ces-section-heading">
+            <div><h2>{t.queueTitle}</h2><p>{t.queueHint}</p></div>
+            <select aria-label={t.filters} value={due} onChange={(event) => setDue(event.target.value)}>
+              <option value="all">{t.all}</option><option value="overdue">{t.overdue}</option><option value="today">{t.today}</option>
+              <option value="tomorrow">{t.tomorrow}</option><option value="upcoming">{t.upcoming}</option>
+            </select>
+          </div>
+          {error ? <div className="ces-state is-error"><FiAlertCircle /><p>{error}</p><button onClick={load} type="button">{t.retry}</button></div> : null}
+          {!error && loading ? <div className="ces-state"><span className="ces-loader" /> <p>{t.refresh}...</p></div> : null}
+          {!error && !loading && !followUps.length ? <div className="ces-state"><FiCheckCircle /><p>{t.empty}</p></div> : null}
+          {!error && !loading && followUps.length ? (
+            <div className="ces-followup-list">
+              {followUps.map((item) => <FollowUpCard item={item} key={item.id} lang={lang} t={t} />)}
+            </div>
+          ) : null}
+        </section>
+
+        <aside className="ces-actions-panel">
+          <div className="ces-section-heading"><div><h2>{t.quickActions}</h2><p>{t.subtitle}</p></div></div>
+          <nav>{quickActions.map(({ icon: Icon, label, to }) => <Link key={to} to={to}><Icon aria-hidden="true" /><span>{label}</span></Link>)}</nav>
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+function FollowUpCard({ item, lang, t }) {
+  const dueLabel = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(item.dueAt));
+  return (
+    <article className={`ces-followup-card${item.priority === 'urgent' ? ' is-urgent' : ''}`}>
+      <div className="ces-card-main">
+        <div className="ces-card-title"><span>{item.subjectReference}</span>{item.priority === 'urgent' ? <b>{t.urgent}</b> : null}</div>
+        <h3>{item.subjectName}</h3><p>{item.reason}</p>
+      </div>
+      <dl><div><dt>{t.dueAt}</dt><dd>{dueLabel}</dd></div><div><dt>{t.assignee}</dt><dd>{item.assigneeName}</dd></div><div><dt>{t.phone}</dt><dd>{item.contactPhoneLast4 ? `•••• ${item.contactPhoneLast4}` : '—'}</dd></div></dl>
+    </article>
+  );
+}

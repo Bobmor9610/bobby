@@ -10,6 +10,29 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards customer engagement workspace reads with query context", async () => {
+    const summaryRequest = new Request("https://api.example.test/api/customer-service/engagement/summary");
+    const followUpRequest = new Request("https://api.example.test/api/customer-service/engagement/follow-ups?due=today");
+    const timelineRequest = new Request("https://api.example.test/api/customer-service/engagement/interactions?limit=10");
+    const followUpUrl = new URL(followUpRequest.url);
+    const timelineUrl = new URL(timelineRequest.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      getCustomerEngagementSummary: async (...args) => (calls.push(["summary", ...args]), "summary-response"),
+      listCustomerEngagementFollowUps: async (...args) => (calls.push(["follow-ups", ...args]), "follow-up-response"),
+      listCustomerEngagementTimeline: async (...args) => (calls.push(["timeline", ...args]), "timeline-response"),
+    });
+    assert.equal(await handlers.customerEngagementSummary({ request: summaryRequest, env }), "summary-response");
+    assert.equal(await handlers.customerEngagementFollowUps({ request: followUpRequest, url: followUpUrl, env }), "follow-up-response");
+    assert.equal(await handlers.customerEngagementTimeline({ request: timelineRequest, url: timelineUrl, env }), "timeline-response");
+    assert.deepEqual(calls, [
+      ["summary", summaryRequest, env],
+      ["follow-ups", followUpRequest, followUpUrl, env],
+      ["timeline", timelineRequest, timelineUrl, env],
+    ]);
+  });
+
   it("forwards customer interaction and follow-up routes without changing context", async () => {
     const listRequest = new Request("https://api.example.test/api/customer-service/subjects/order/42/interactions?limit=10");
     const createRequest = new Request("https://api.example.test/api/customer-service/subjects/project-site/18/interactions?projectId=5", { method: "POST" });

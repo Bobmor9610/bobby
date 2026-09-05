@@ -971,6 +971,12 @@ export const systemControlService = {
 };
 
 export const operationsService = {
+  getCustomerEngagementSummary: (config = {}) => remoteOperationsService.getCustomerEngagementSummary(config),
+  listCustomerEngagementFollowUps: (params = {}, config = {}) => remoteOperationsService.listCustomerEngagementFollowUps(params, config),
+  listCustomerEngagementTimeline: (params = {}, config = {}) => remoteOperationsService.listCustomerEngagementTimeline(params, config),
+  listCustomerSubjectInteractions: (kind, id, params = {}, config = {}) => remoteOperationsService.listCustomerSubjectInteractions(kind, id, params, config),
+  recordCustomerInteraction: (kind, id, payload, config = {}) => remoteOperationsService.recordCustomerInteraction(kind, id, payload, config),
+  updateCustomerFollowUp: (followUpId, payload, config = {}) => remoteOperationsService.updateCustomerFollowUp(followUpId, payload, config),
   getTechnicianTeamSummary: (config = {}) => remoteOperationsService.getTechnicianTeamSummary(config),
   getTechnicianWorkspaceSummary: (operationalDate, config = {}) => remoteOperationsService.getTechnicianWorkspaceSummary(operationalDate, config),
   getOrderIntakeReferenceData: (config = {}) => remoteOperationsService.getOrderIntakeReferenceData(config),

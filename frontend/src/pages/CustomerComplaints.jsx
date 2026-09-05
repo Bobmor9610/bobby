@@ -15,7 +15,6 @@ import CustomerFile from "../components/customer/CustomerFile";
 import ComplaintIntakeForm from "../components/customerService/ComplaintIntakeForm";
 import ComplaintQueuePanel from "../components/customerService/ComplaintQueuePanel";
 import CustomerSearchEntry from "../components/customerService/CustomerSearchEntry";
-import CustomerServiceHome from "../components/customerService/CustomerServiceHome";
 import OrderIntakeForm from "../components/customerService/OrderIntakeForm";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
@@ -32,10 +31,8 @@ import {
   getComplaintWorkflowState,
 } from "../utils/complaintWorkflow";
 import {
-  buildComplaintQueue,
   doesCustomerServiceTabRequireContext,
   resolveCustomerServiceWorkspaceTab,
-  summarizeComplaintQueue,
 } from "../utils/complaintQueue";
 import useCustomerServiceViewModel from "../hooks/useCustomerServiceViewModel";
 import { technicianCoverageOptions } from "../utils/technicianCoverage";
@@ -435,19 +432,6 @@ export default function CustomerComplaints() {
   const activeCustomerComplaints = customerComplaints.filter(
     (complaint) => getComplaintWorkflowState(complaint).stage !== "closed"
   );
-  const operationalToday = todayString();
-  const complaintQueue = React.useMemo(
-    () => buildComplaintQueue(complaints, { today: operationalToday }),
-    [complaints, operationalToday]
-  );
-  const complaintSummary = React.useMemo(
-    () => summarizeComplaintQueue(complaintQueue),
-    [complaintQueue]
-  );
-  const complaintAttentionCount = React.useMemo(
-    () => complaintQueue.filter((item) => item.dueState === "overdue" || ["urgent", "critical"].includes(item.urgency)).length,
-    [complaintQueue]
-  );
   const openCustomerReturns = React.useMemo(
     () =>
       customerFilePhone
@@ -724,23 +708,6 @@ export default function CustomerComplaints() {
   );
 
   const requiresCustomerContext = doesCustomerServiceTabRequireContext(activeTab);
-
-  if (!hasSearched && activeTab === "profile" && isCustomerServiceRoute) {
-    return (
-      <section className="workspace-page customer-service-workspace">
-        <CustomerServiceHome
-          attentionCount={complaintAttentionCount}
-          basePath={workspaceBasePath}
-          complaintSummary={complaintSummary}
-          loading={loading || lookupLoading}
-          query={searchQuery}
-          t={t}
-          onQueryChange={setSearchQuery}
-          onSearch={onSearchCustomerFile}
-        />
-      </section>
-    );
-  }
 
   if (!hasSearched && requiresCustomerContext) {
     return (

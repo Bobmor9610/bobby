@@ -23,6 +23,8 @@ import OperationsManagerWorkspace from './pages/OperationsManagerWorkspace';
 import ProjectWorkspace from './pages/ProjectWorkspace';
 import ProjectSchoolPage from './pages/ProjectSchoolPage';
 import CustomerComplaints from './pages/CustomerComplaints';
+import CustomerEngagementWorkspace from './pages/CustomerEngagementWorkspace';
+import CustomerEngagementTimeline from './pages/CustomerEngagementTimeline';
 import CustomerFilePage from './pages/CustomerFilePage';
 import InternalDailyTasks from './pages/InternalDailyTasks';
 import InternalWeeklyTasks from './pages/InternalWeeklyTasks';
@@ -215,9 +217,12 @@ function AppChrome() {
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/complaints/new" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
-            <Route path="/admin/customer-service" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/customer-service" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/customer-service/customer-file" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/customer-service/follow-ups" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/customer-service/interactions" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementTimeline /></ProtectedRoute>} />
             <Route path="/admin/new-order" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
-            <Route path="/admin/follow-up" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/admin/follow-up" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/customer-service/follow-ups" replace /></ProtectedRoute>} />
             <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
             <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
             <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
@@ -243,16 +248,19 @@ function AppChrome() {
             <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
             <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
-            <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
-            <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
+            <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service" replace /></ProtectedRoute>} />
+            <Route path="/customer-service/customer-file" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/complaints/new" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/new-order" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/orders" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/customer-service/returns" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
-            <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-ups" replace /></ProtectedRoute>} />
+            <Route path="/customer-service/follow-ups" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/customer-service/interactions" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementTimeline /></ProtectedRoute>} />
             <Route path="/customer-service/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerFilePage /></ProtectedRoute>} />
-            <Route path="/customer-service/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-up" replace /></ProtectedRoute>} />
+            <Route path="/customer-service/operations-date" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service" replace /></ProtectedRoute>} />
             <Route path="/customer-service/*" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/technician/orders/:orderId" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />

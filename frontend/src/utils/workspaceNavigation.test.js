@@ -113,12 +113,14 @@ describe('compact operations navigation', () => {
 
     expect(customerServiceItems.map((entry) => entry.to)).toEqual([
       '/customer-service',
+      '/customer-service/customer-file',
       '/customer-service/complaints',
       '/customer-service/complaints/new',
       '/customer-service/new-order',
       '/customer-service/orders',
       '/customer-service/returns',
-      '/customer-service/follow-up',
+      '/customer-service/follow-ups',
+      '/customer-service/interactions',
     ]);
     expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints').label).toBe('Complaints');
     expect(customerServiceItems.find((entry) => entry.to === '/customer-service/complaints/new').label).toBe('New complaint');
@@ -144,12 +146,14 @@ describe('admin customer-service control', () => {
 
     expect(customerService.items.map((entry) => entry.to)).toEqual([
       '/admin/customer-service',
+      '/admin/customer-service/customer-file',
       '/admin/complaints',
       '/admin/complaints/new',
       '/admin/new-order',
       '/admin/operations/customer-service-orders',
       '/admin/operations/returns',
-      '/admin/follow-up',
+      '/admin/customer-service/follow-ups',
+      '/admin/customer-service/interactions',
     ]);
   });
 });

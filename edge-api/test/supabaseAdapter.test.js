@@ -215,6 +215,42 @@ describe("Supabase adapter", () => {
     assert.equal(requests[1].searchParams.get("or"), null);
   });
 
+  it("uses bounded customer engagement workspace read RPCs", async () => {
+    const calls = [];
+    const responses = [
+      { generated_at: "2026-09-06T09:00:00.000Z" },
+      { results: [], has_more: false },
+      { results: [], has_more: false },
+    ];
+    globalThis.fetch = async (input, init = {}) => {
+      calls.push({ path: new URL(String(input)).pathname, body: JSON.parse(init.body || "{}") });
+      return Response.json(responses.shift());
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.customerEngagement.getSummary({ actorUserId: 8, actorRole: "customer_service" });
+    await adapter.customerEngagement.listFollowUps({
+      actorUserId: 8, actorRole: "customer_service", scope: "workspace", due: "today",
+      before: { timestamp: "2026-09-06T10:00:00.000Z", id: 41 }, limit: 25,
+    });
+    await adapter.customerEngagement.listTimeline({
+      actorUserId: 8, actorRole: "customer_service",
+      before: { timestamp: "2026-09-06T09:00:00.000Z", id: 40 }, limit: 10,
+    });
+
+    assert.deepEqual(calls, [
+      { path: "/rest/v1/rpc/read_customer_engagement_summary", body: { p_actor_user_id: 8, p_actor_role: "customer_service" } },
+      { path: "/rest/v1/rpc/list_customer_engagement_follow_ups", body: {
+        p_actor_user_id: 8, p_actor_role: "customer_service", p_scope: "workspace", p_due: "today",
+        p_before_due_at: "2026-09-06T10:00:00.000Z", p_before_id: 41, p_limit: 25,
+      } },
+      { path: "/rest/v1/rpc/list_customer_engagement_timeline", body: {
+        p_actor_user_id: 8, p_actor_role: "customer_service",
+        p_before_occurred_at: "2026-09-06T09:00:00.000Z", p_before_id: 40, p_limit: 10,
+      } },
+    ]);
+  });
+
   it("rejects malformed successful customer engagement list bodies", async () => {
     const malformedBodies = [null, {}, "not-an-array"];
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });

@@ -202,6 +202,14 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   replace follow-up state for the same subject and writes one customer-engagement audit record.
 - `update_customer_follow_up(...)`: service-role-only optimistic update of one open current-state follow-up with an
   atomic customer-engagement audit record.
+- `read_customer_engagement_summary(actor_user_id, actor_role)`: service-role-only stable aggregate of open
+  follow-ups using `Asia/Riyadh` day boundaries. It returns independent actor and workspace counts without exposing
+  customer rows.
+- `list_customer_engagement_follow_ups(...)` and `list_customer_engagement_timeline(...)`: service-role-only bounded
+  read models using `(due_at,id)` and `(occurred_at,id)` keyset cursors. Their list records contain masked phone
+  suffixes and subject labels; no deep `OFFSET` pagination or browser table access is used.
+- `guard_customer_follow_up_assignee()`: trigger guard that rejects inactive identities and roles outside active
+  administration/customer-service workspaces before any follow-up insert or reassignment.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
 - `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.

@@ -57,6 +57,27 @@ describe('focused operations API client', () => {
     ]]);
   });
 
+  test('keeps customer engagement reads and commands on their dedicated API boundary', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      get: async (...args) => { calls.push(['get', ...args]); return { data: {} }; },
+      post: async (...args) => { calls.push(['post', ...args]); return { data: {} }; },
+      put: async (...args) => { calls.push(['put', ...args]); return { data: {} }; },
+    });
+    await api.getCustomerEngagementSummary({ signal: 'summary-signal' });
+    await api.listCustomerEngagementFollowUps({ scope: 'mine', due: 'today' }, { signal: 'queue-signal' });
+    await api.listCustomerEngagementTimeline({ limit: 25 }, { signal: 'timeline-signal' });
+    await api.recordCustomerInteraction('order', 42, { outcome: 'confirmed' });
+    await api.updateCustomerFollowUp(9, { expectedVersion: 2, status: 'completed' });
+    expect(calls).toEqual([
+      ['get', '/customer-service/engagement/summary', { signal: 'summary-signal' }],
+      ['get', '/customer-service/engagement/follow-ups', { signal: 'queue-signal', params: { scope: 'mine', due: 'today' } }],
+      ['get', '/customer-service/engagement/interactions', { signal: 'timeline-signal', params: { limit: 25 } }],
+      ['post', '/customer-service/subjects/order/42/interactions', { outcome: 'confirmed' }, {}],
+      ['put', '/customer-service/follow-ups/9', { expectedVersion: 2, status: 'completed' }, {}],
+    ]);
+  });
+
   test('uses separate contracts for manager assignment and the regional complaint queue', async () => {
     const calls = [];
     const api = createRemoteOperationsApi({

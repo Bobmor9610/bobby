@@ -109,6 +109,13 @@ There is deliberately no legacy D1 implementation for customer engagement. If th
 not expose `customerEngagement`, the service fails closed with `503`; it never acknowledges communication data that
 was not persisted to Supabase.
 
+The customer-service workspace reads its daily summary, open follow-up queue, and global interaction timeline from
+purpose-built database RPCs through `customerEngagementReadService`. These reads use Riyadh calendar boundaries and
+bounded keyset pagination; React never calculates complete workload totals from complaint or order pages. List DTOs
+contain masked contact details. Full customer contact continues to come only from an explicitly opened, authorized
+customer file. The visible workspace exposes only backed workflows; Zamil attention, school coordination, and
+feedback tabs are added only with their dedicated read and command contracts.
+
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
 
 Project catalog mutation is a separate backend-only command, never an implicit side effect of saving a configuration draft and never a direct browser table write. The Worker admits only admins, reads catalog/draft/validation JSON through an actual-byte 5 MiB stream cap, applies bounded parsing, fingerprints the normalized project/version/catalog command with SHA-256, and calls `save_project_configuration_catalog`; the database locks the project catalog version, preserves stable area/equipment identities, rejects omissions and cross-project IDs, binds any idempotency receipt to that fingerprint, records the bounded request ID in audit metadata, and commits the complete upsert atomically. Reusing a command key for another fingerprint is a conflict rather than a stale successful replay. Areas are retired explicitly as `canceled` and equipment types as `inactive`; neither catalog is deleted. Published configuration rows own their area labels and planning attributes as immutable snapshot data. Once equipment is referenced, its code, bilingual labels, unit, and semantic metadata cannot drift; only audited current status and sort order remain mutable. Historical version inclusion is derived from snapshot targets rather than current catalog status. Draft `equipmentTypes` remain reference context for matrix validation rather than a catalog persistence channel.

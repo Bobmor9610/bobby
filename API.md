@@ -314,6 +314,14 @@ are never treated as external storage URLs.
 - `PUT /api/customer-service/follow-ups/:id` is available to `admin` and `customer_service` and updates one still-open
   follow-up using `expectedVersion`, `status`, `dueAt`, `reason`, `priority`, and `assignedUserId`. A stale version
   returns `409 FOLLOW_UP_VERSION_CONFLICT`; clients must refresh before retrying.
+- `GET /api/customer-service/engagement/summary` returns server-derived `mine` and `workspace` counts for overdue,
+  today, tomorrow, upcoming, urgent, and total open follow-ups. Day boundaries are calculated in `Asia/Riyadh`.
+- `GET /api/customer-service/engagement/follow-ups?scope=mine|workspace&due=all|overdue|today|tomorrow|upcoming&cursor=&limit=`
+  returns at most 100 open follow-ups ordered by `(due_at,id)` with an opaque keyset cursor. List rows expose only
+  the last four contact digits, never a complete phone number.
+- `GET /api/customer-service/engagement/interactions?cursor=&limit=` returns the immutable cross-subject communication
+  timeline ordered by `(occurred_at,id)` with an opaque keyset cursor. It exposes the public note and bounded subject
+  label but never the internal note.
 
 For a `project-site` subject, the query string must contain its positive parent `projectId` on both GET and POST;
 the database verifies the composite project/site identity and restricts engagement to school sites. Order and

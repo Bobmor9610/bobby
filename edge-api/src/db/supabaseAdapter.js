@@ -2797,6 +2797,44 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     customerEngagement: {
+      getSummary: async ({ actorUserId, actorRole } = {}) => {
+        const { body } = await request("rpc/read_customer_engagement_summary", {
+          method: "POST",
+          body: {
+            p_actor_user_id: Number(actorUserId),
+            p_actor_role: String(actorRole || ""),
+          },
+        });
+        return body;
+      },
+      listFollowUps: async ({ actorUserId, actorRole, scope = "mine", due = "all", before = null, limit = 25 } = {}) => {
+        const { body } = await request("rpc/list_customer_engagement_follow_ups", {
+          method: "POST",
+          body: {
+            p_actor_user_id: Number(actorUserId),
+            p_actor_role: String(actorRole || ""),
+            p_scope: String(scope || "mine"),
+            p_due: String(due || "all"),
+            p_before_due_at: before?.timestamp ? String(before.timestamp) : null,
+            p_before_id: before?.id ? Number(before.id) : null,
+            p_limit: Number(limit),
+          },
+        });
+        return body;
+      },
+      listTimeline: async ({ actorUserId, actorRole, before = null, limit = 25 } = {}) => {
+        const { body } = await request("rpc/list_customer_engagement_timeline", {
+          method: "POST",
+          body: {
+            p_actor_user_id: Number(actorUserId),
+            p_actor_role: String(actorRole || ""),
+            p_before_occurred_at: before?.timestamp ? String(before.timestamp) : null,
+            p_before_id: before?.id ? Number(before.id) : null,
+            p_limit: Number(limit),
+          },
+        });
+        return body;
+      },
       listInteractions: async ({ subject, before = null, limit = 25 } = {}) => {
         const { queryParams } = buildCustomerEngagementSubjectContext(subject);
         const normalizedLimit = Number(limit);
