@@ -78,6 +78,9 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/customer-service/complaints", "customerServiceComplaintsList", {}],
     ["POST", "/api/customer-service/complaints", "customerServiceComplaintCreate", {}],
     ["PATCH", "/api/customer-service/complaints/42", "customerServiceComplaintUpdate", { id: "42" }],
+    ["GET", "/api/customer-service/subjects/order/42/interactions", "customerInteractionsList", { kind: "order", id: "42" }],
+    ["POST", "/api/customer-service/subjects/project-site/18/interactions", "customerInteractionCreate", { kind: "project-site", id: "18" }],
+    ["PUT", "/api/customer-service/follow-ups/9", "customerFollowUpUpdate", { id: "9" }],
     ["PUT", "/api/operations/complaints/42/manager-assignment", "operationsComplaintManagerAssign", { id: "42" }],
     ["POST", "/api/provider-sync/orders", "providerSyncOrders", {}],
     ["GET", "/api/technician/runtime", "technicianRuntime", {}],
@@ -131,6 +134,18 @@ describe("route matcher smoke coverage", () => {
   it("does not match the removed direct Zamil chat route", () => {
     assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "GET"), { id: "notFound", params: {} });
     assert.deepEqual(matchRoute("/api/operations/orders/123/zamil-chat", "POST"), { id: "notFound", params: {} });
+  });
+
+  it("rejects unbounded customer interaction subjects and follow-up paths", () => {
+    for (const [method, path] of [
+      ["GET", "/api/customer-service/subjects/customer/42/interactions"],
+      ["POST", "/api/customer-service/subjects/order/0/interactions"],
+      ["PUT", "/api/customer-service/follow-ups/0"],
+      ["GET", "/api/customer-service/subjects/complaint/42/interactions/extra"],
+      ["PUT", "/api/customer-service/follow-ups/9/extra"],
+    ]) {
+      assert.deepEqual(matchRoute(path, method), { id: "notFound", params: {} });
+    }
   });
 
   it("never captures named operations subroutes as numeric order details", () => {

@@ -35,6 +35,7 @@ import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
 import { createComplaintsService } from "./complaintsService.js";
+import { createCustomerInteractionService } from "./customerInteractionService.js";
 import {
   buildCustomerFile,
   buildCustomerOrderSearch,
@@ -417,6 +418,9 @@ function createRouteHandlerDependencies() {
     getCustomerServiceComplaints,
     createCustomerServiceComplaint,
     updateCustomerServiceComplaint,
+    listCustomerInteractions,
+    recordCustomerInteraction,
+    updateCustomerFollowUp,
     assignComplaintManager,
     getTechnicianComplaints,
     getOrderMessages,
@@ -637,6 +641,18 @@ const {
   normalizeRoleList,
   normalizeServerRole,
   resolveRequestedWorkspaceRole,
+});
+
+const {
+  listInteractions: listCustomerInteractions,
+  recordInteraction: recordCustomerInteraction,
+  updateFollowUp: updateCustomerFollowUp,
+} = createCustomerInteractionService({
+  json,
+  readJson,
+  requireRoles,
+  readActiveUser,
+  getDatabase,
 });
 
 const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProjectsService({

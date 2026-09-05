@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-08-18
+Last reviewed: 2026-09-03
 
 ## Purpose
 
@@ -96,6 +96,19 @@ pointer, manager-queue state, append-only event, global audit row, and notificat
 derives its manager filter from the authenticated user's technician profile in the Worker, never from a browser
 supplied manager identifier. Ordinary technicians cannot open that queue.
 
+Customer communication is a separate Worker-mediated domain boundary. The bounded subject routes enter through
+`routeMatcher.js` and `routeHandlers.js`, delegate to `customerInteractionService`, and persist only through the named
+Supabase `db.customerEngagement` adapter. The Worker authorizes the selected workspace, validates the order,
+complaint, or project-school subject, and owns the public DTO; React never writes engagement tables directly.
+Opening a call, WhatsApp, SMS, email, onsite, or other channel is not a database event. Only a completed attempt with
+an outcome becomes an append-only interaction. Interaction/follow-up commands may atomically complete or replace a
+follow-up, but they do not mutate `service_orders` status, complaint workflow status/stage, or project execution
+stage. Those operational lifecycles remain behind their existing dedicated commands and concurrency rules.
+
+There is deliberately no legacy D1 implementation for customer engagement. If the selected database provider does
+not expose `customerEngagement`, the service fails closed with `503`; it never acknowledges communication data that
+was not persisted to Supabase.
+
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.
 
 Project catalog mutation is a separate backend-only command, never an implicit side effect of saving a configuration draft and never a direct browser table write. The Worker admits only admins, reads catalog/draft/validation JSON through an actual-byte 5 MiB stream cap, applies bounded parsing, fingerprints the normalized project/version/catalog command with SHA-256, and calls `save_project_configuration_catalog`; the database locks the project catalog version, preserves stable area/equipment identities, rejects omissions and cross-project IDs, binds any idempotency receipt to that fingerprint, records the bounded request ID in audit metadata, and commits the complete upsert atomically. Reusing a command key for another fingerprint is a conflict rather than a stale successful replay. Areas are retired explicitly as `canceled` and equipment types as `inactive`; neither catalog is deleted. Published configuration rows own their area labels and planning attributes as immutable snapshot data. Once equipment is referenced, its code, bilingual labels, unit, and semantic metadata cannot drift; only audited current status and sort order remain mutable. Historical version inclusion is derived from snapshot targets rather than current catalog status. Draft `equipmentTypes` remain reference context for matrix validation rather than a catalog persistence channel.
@@ -149,6 +162,10 @@ warehouse Excel exports page through the same authorized list contract with a ha
 loading global order history.
 
 Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Before any technician update or delete DB/Auth mutation, the Worker rechecks the database-backed `system_owner` grant against the numeric application user linked to that technician profile. Non-owners therefore cannot rename, re-email, password-reset, deactivate, or delete the active owner through the technician lifecycle, while non-owner technicians remain manageable by admin and operations-manager routes. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
+
+Customer engagement also lives outside the SQL-text compatibility boundary. Unlike the older provider-neutral domains,
+it has no equivalent SQL in the explicitly selected D1 adapter; absence of the Supabase adapter is a `503`, not a
+fallback write.
 
 ## Request Flow
 

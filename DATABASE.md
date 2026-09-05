@@ -1,6 +1,6 @@
 # Database Design and Operations
 
-Last reviewed: 2026-08-18
+Last reviewed: 2026-09-03
 
 ## Authority and Environments
 
@@ -56,6 +56,49 @@ Legacy `service_orders` whose source is `complaint` are copied without deletion 
 `assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed` as applicable.
 Manager assignment is not represented by a stage-only frontend update: it persists the exact top-level manager
 technician foreign key with optimistic concurrency and appends its event, audit row, and notification atomically.
+
+### Customer engagement
+
+The customer-engagement foundation owns four Supabase tables:
+
+- `customer_interactions` is append-only history for an actual completed contact attempt. It records channel,
+  direction, outcome, bounded public/internal notes, the acting user, occurred time, and a per-actor idempotency key
+  plus canonical request fingerprint. It is not written when a client merely opens a communication channel.
+- `customer_follow_ups` is current workflow state. It owns due time, reason, priority, assignee, open/completed/canceled
+  status, completion actor/time, and an optimistic `version`. Partial unique indexes permit at most one open follow-up
+  for each order, complaint, or project school.
+- `customer_feedback` is append-only rating history. Corrections append another row through
+  `supersedes_feedback_id`; prior feedback is not updated or deleted.
+- `project_site_coordination` is one mutable, optimistic-versioned current coordination record per project school,
+  including appointment/readiness facts, obstacles, escalation, and next follow-up time.
+
+The shared subject fields enforce exactly one subject: a service order, a complaint case, or a project-site
+pair. Project subject columns must both be null or both be present, and composite foreign keys prove that the site
+belongs to that project. The fixed `project_site_type='school'` value plus the composite school foreign key prevents
+other project-site types from entering this domain. All subject and actor/assignee links use restrictive deletion so
+engagement history cannot be orphaned by deleting its operational identity.
+
+Interaction history is read with a keyset cursor ordered by `occurred_at DESC, id DESC`. Dedicated partial indexes
+cover that exact order separately for service orders, complaints, and `(project_id, project_site_id)` schools; the
+adapter reads one extra row to derive `hasMore` without an unbounded scan. Follow-up indexes cover each subject plus
+the current open-assignee/team due queues. Feedback history and project coordination have corresponding subject,
+recorded-time, next-follow-up, and escalation indexes.
+
+All four tables have RLS enabled. `PUBLIC`, `anon`, and `authenticated` have no table or sequence privileges. The
+backend `service_role` receives `SELECT, INSERT` only for append-only `customer_interactions` and `customer_feedback`,
+and `SELECT, INSERT, UPDATE` for current-state `customer_follow_ups` and `project_site_coordination`; none receives
+`DELETE`. Identity-sequence usage is backend-only. The Worker performs application authorization before using these
+grants, so direct browser Data API access is not part of the contract.
+
+`record_customer_interaction(...)` owns the atomic interaction command: it rechecks the active actor and role,
+validates and locks the subject/idempotency scope, replays only an identical fingerprint, optionally completes one
+observed follow-up, cancels/replaces the subject's prior open follow-up, inserts the append-only interaction, and
+writes the audit entry in one transaction. `update_customer_follow_up(...)` locks an open follow-up, compares its
+version, validates the assignee and transition, updates current state, and audits it atomically. Both functions are
+`SECURITY INVOKER`; execution is revoked from `PUBLIC`, `anon`, and `authenticated` and granted only to
+`service_role`. The named `customerEngagement` Supabase adapter is their only application persistence boundary.
+The legacy D1 provider intentionally has no equivalent adapter or storage fallback, so the Worker returns `503`
+instead of reporting a successful interaction or follow-up update without Supabase persistence.
 
 ### Project planning
 
@@ -148,6 +191,10 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
 - `assign_complaint_case_manager(...)`: locks one open complaint, checks the observed version, proves the target is
   an active top-level regional technician manager, sets the manager-owned queue state, clears any stale field
   technician pointer, and appends the event, global audit row, and manager notification in the same transaction.
+- `record_customer_interaction(...)`: service-role-only atomic append/idempotent replay command that may complete and
+  replace follow-up state for the same subject and writes one customer-engagement audit record.
+- `update_customer_follow_up(...)`: service-role-only optimistic update of one open current-state follow-up with an
+  atomic customer-engagement audit record.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
 - `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
@@ -210,6 +257,9 @@ Managed account, technician, legacy identity-read, and Excel import lifecycle ro
 - Complaint tables have RLS enabled with no `anon` or `authenticated` privileges. The Worker backend role has only
   the table/sequence privileges needed for bounded reads and the three atomic RPCs; it receives no complaint delete
   privilege, and all three RPCs revoke default `PUBLIC` execution.
+- Customer-engagement tables have RLS enabled and no `PUBLIC`, `anon`, or `authenticated` privileges. Append-only
+  interaction/feedback tables grant the backend no update or delete privilege; mutable follow-up/coordination tables
+  grant only the update access their current-state role requires. Both engagement RPCs are backend-only.
 - The API Worker uses the modern backend-only Supabase secret key and performs application authorization before persistence. New deployments do not use legacy `service_role` keys.
 - If direct authenticated Data API access is introduced, add table-specific ownership policies; `TO authenticated` alone is insufficient authorization.
 - Storage buckets have their own policies and are separate from table RLS.

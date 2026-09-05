@@ -10,6 +10,30 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards customer interaction and follow-up routes without changing context", async () => {
+    const listRequest = new Request("https://api.example.test/api/customer-service/subjects/order/42/interactions?limit=10");
+    const createRequest = new Request("https://api.example.test/api/customer-service/subjects/project-site/18/interactions?projectId=5", { method: "POST" });
+    const followUpRequest = new Request("https://api.example.test/api/customer-service/follow-ups/9", { method: "PUT" });
+    const listUrl = new URL(listRequest.url);
+    const createUrl = new URL(createRequest.url);
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      listCustomerInteractions: async (...args) => (calls.push(["list", ...args]), "list-response"),
+      recordCustomerInteraction: async (...args) => (calls.push(["create", ...args]), "create-response"),
+      updateCustomerFollowUp: async (...args) => (calls.push(["follow-up", ...args]), "follow-up-response"),
+    });
+
+    assert.equal(await handlers.customerInteractionsList({ request: listRequest, params: { kind: "order", id: "42" }, id: "42", url: listUrl, env }), "list-response");
+    assert.equal(await handlers.customerInteractionCreate({ request: createRequest, params: { kind: "project-site", id: "18" }, id: "18", url: createUrl, env }), "create-response");
+    assert.equal(await handlers.customerFollowUpUpdate({ request: followUpRequest, id: "9", env }), "follow-up-response");
+    assert.deepEqual(calls, [
+      ["list", listRequest, "order", "42", listUrl, env],
+      ["create", createRequest, "project-site", "18", createUrl, env],
+      ["follow-up", followUpRequest, "9", env],
+    ]);
+  });
+
   it("forwards the authoritative project report with query context", async () => {
     const request = new Request("https://api.example.test/api/projects/42/reports/progress?format=csv");
     const url = new URL(request.url);

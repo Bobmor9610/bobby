@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-08-18
+Last reviewed: 2026-09-03
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -299,6 +299,32 @@ are never treated as external storage URLs.
   technician manager. It returns at most 100 complaints whose persisted `assigned_manager_technician_id` matches the
   manager profile resolved from the session. The endpoint accepts no manager-id override; ordinary technicians and
   linked team members receive `403`.
+
+### Customer engagement
+
+- `GET /api/customer-service/subjects/:kind/:id/interactions` returns cursor-paginated interaction history for
+  `kind=order|complaint|project-site`. Authenticated `admin`, `customer_service`, and `operations_manager` roles may
+  read; the operations-manager role is intentionally read-only for this domain. `limit` defaults to 25 and is capped
+  at 100; `cursor` is the opaque value returned as `nextCursor` when `hasMore` is true.
+- `POST /api/customer-service/subjects/:kind/:id/interactions` records one completed customer interaction for
+  `admin` or `customer_service`. The command includes `channel`, `direction`, `outcome`, `occurredAt`, a 16-160
+  character `idempotencyKey`, optional contact/internal/public notes, and optional atomic completion/replacement of a
+  follow-up. Repeating the same actor/key and normalized command replays the original result with `200`; reusing that
+  key for different content returns `409 INTERACTION_IDEMPOTENCY_CONFLICT`. A new record returns `201`.
+- `PUT /api/customer-service/follow-ups/:id` is available to `admin` and `customer_service` and updates one still-open
+  follow-up using `expectedVersion`, `status`, `dueAt`, `reason`, `priority`, and `assignedUserId`. A stale version
+  returns `409 FOLLOW_UP_VERSION_CONFLICT`; clients must refresh before retrying.
+
+For a `project-site` subject, the query string must contain its positive parent `projectId` on both GET and POST;
+the database verifies the composite project/site identity and restricts engagement to school sites. Order and
+complaint subjects do not accept a substitute project identity. Opening a telephone, WhatsApp, SMS, email, onsite,
+or other channel is a client action only: it is not persisted as an interaction. The client records an interaction
+only after a real attempt has an outcome and the POST command succeeds.
+
+These routes are Supabase-only behind the Worker. The legacy D1 provider has no customer-engagement adapter or
+fallback; all three routes fail closed with `503 { "message": "Customer engagement storage is unavailable" }`
+instead of appearing to save or update communication data locally.
+
 - Products: `GET|POST /api/products`, `GET|PUT|DELETE /api/products/:id`
 - Bookings: `GET|POST /api/bookings`, `GET /api/bookings/:id`, `PUT /api/bookings/:id/cancel`
 - Checkout: `POST /api/cart/checkout`
