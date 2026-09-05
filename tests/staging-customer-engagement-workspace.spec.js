@@ -27,7 +27,7 @@ async function assertNoHorizontalOverflow(page) {
   expect(overflow.document).toBeLessThanOrEqual(1);
 }
 
-test('customer service opens the real engagement workspace and communication log responsively', async ({ page }) => {
+test('customer service completes a real contact outcome from the responsive follow-up workspace', async ({ page }) => {
   test.skip(!appEnabled, 'Authenticated Staging workflow runs only while the guarded window is open.');
 
   const consoleErrors = [];
@@ -36,8 +36,32 @@ test('customer service opens the real engagement workspace and communication log
   });
 
   await login(page.context().request);
+  const referencesResponse = await page.context().request.get('/api/order-intake/reference-data');
+  expect(referencesResponse.status()).toBe(200);
+  const references = await referencesResponse.json();
+  const city = references.cities.find((item) => item.code === 'riyadh') || references.cities[0];
+  const device = references.deviceTypes.find((item) => item.code === 'split') || references.deviceTypes[0];
+  const unique = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  const soId = `CS-CONTACT-${unique}`;
+  const phone = `05${unique.slice(-8).padStart(8, '7')}`;
+  const createOrderResponse = await page.context().request.post('/api/operations/orders', { data: {
+    soId, woId: `WO-CONTACT-${unique}`, customer: '[E2E] Contact Outcome', phone,
+    installationDate: new Date().toISOString().slice(0, 10), preferredTime: '09:00',
+    shippingCity: city.nameEn, cityCode: city.code, district: 'E2E Contact', shippingAddress: 'E2E Contact - Staging only',
+    orderSourceCode: 'customer_service', intakeChannelCode: 'phone', importMethodCode: 'manual',
+    devices: `* 1 X ${device.nameEn}`, deviceItems: [{ code: device.code, acType: device.acType, name: device.nameEn, quantity: 1 }],
+  } });
+  expect(createOrderResponse.status()).toBe(201);
+  const createdOrder = (await createOrderResponse.json()).order;
+  const bootstrapResponse = await page.context().request.post(`/api/customer-service/subjects/order/${createdOrder.id}/interactions`, { data: {
+    channel: 'call', direction: 'outbound', outcome: 'information_provided', occurredAt: new Date().toISOString(),
+    idempotencyKey: `contact-bootstrap-${unique}`, publicNote: 'E2E follow-up created for UI verification.',
+    nextFollowUp: { dueAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(), reason: 'E2E verify customer contact', priority: 'normal' },
+  } });
+  expect(bootstrapResponse.status()).toBe(201);
+
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/customer-service');
+  await page.goto('/customer-service?due=all');
 
   const workspace = page.getByTestId('customer-engagement-workspace');
   await expect(workspace).toBeVisible();
@@ -48,19 +72,32 @@ test('customer service opens the real engagement workspace and communication log
   await expect(page.getByText('بحث ملف العميل', { exact: true })).toHaveCount(0);
   await assertNoHorizontalOverflow(page);
 
-  const summary = await page.context().request.get('/api/customer-service/engagement/summary');
-  expect(summary.status()).toBe(200);
-  const followUps = await page.context().request.get('/api/customer-service/engagement/follow-ups?scope=mine&due=today&limit=5');
-  expect(followUps.status()).toBe(200);
+  const card = page.locator('.ces-followup-card').filter({ hasText: soId });
+  await expect(card).toBeVisible();
+  await card.locator('.ces-contact-button').click();
+  const dialog = page.locator('.ces-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(phone);
+  await expect(dialog.locator(`a[href="tel:${phone}"]`)).toBeVisible();
+  await expect(dialog.locator(`a[href="https://wa.me/966${phone.slice(1)}"]`)).toBeVisible();
+  await dialog.locator('select').nth(1).selectOption('no_answer');
+  await dialog.locator('textarea').first().fill('E2E customer did not answer; current follow-up completed.');
+  const saveResponse = page.waitForResponse((response) => response.request().method() === 'POST'
+    && response.url().includes(`/api/customer-service/subjects/order/${createdOrder.id}/interactions`));
+  await dialog.locator('.ces-dialog-submit').click();
+  expect((await saveResponse).status()).toBe(201);
+  await expect(page.locator('.ces-success-notice')).toBeVisible();
+  await expect(card).toHaveCount(0);
 
   await page.locator(`a[href="/customer-service/interactions"]`).first().click();
   await expect(page).toHaveURL(/\/customer-service\/interactions$/);
   await expect(page.locator('.ces-timeline-shell')).toBeVisible();
   await expect(page.locator('.ces-timeline-panel')).toBeVisible();
+  await expect(page.locator('.ces-timeline-list')).toContainText('E2E customer did not answer');
   await assertNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/customer-service');
+  await page.goto('/customer-service?due=all');
   await expect(workspace).toBeVisible();
   await expect(page.locator('.ces-actions-panel')).toBeVisible();
   await assertNoHorizontalOverflow(page);

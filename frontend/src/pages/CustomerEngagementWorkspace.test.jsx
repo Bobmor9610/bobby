@@ -4,11 +4,15 @@ import CustomerEngagementWorkspace from './CustomerEngagementWorkspace';
 
 const mockGetSummary = jest.fn();
 const mockListFollowUps = jest.fn();
+const mockGetSubjectContact = jest.fn();
+const mockRecordInteraction = jest.fn();
 jest.mock('../repositories/customerEngagementRepository', () => ({
   __esModule: true,
   default: {
     getSummary: (...args) => mockGetSummary(...args),
     listFollowUps: (...args) => mockListFollowUps(...args),
+    getSubjectContact: (...args) => mockGetSubjectContact(...args),
+    recordInteraction: (...args) => mockRecordInteraction(...args),
   },
 }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'customer_service' } }) }));
@@ -25,6 +29,8 @@ describe('CustomerEngagementWorkspace', () => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     mockGetSummary.mockReset();
     mockListFollowUps.mockReset();
+    mockGetSubjectContact.mockReset();
+    mockRecordInteraction.mockReset();
     node = document.createElement('div');
     document.body.appendChild(node);
     root = createRoot(node);
@@ -61,5 +67,44 @@ describe('CustomerEngagementWorkspace', () => {
     await act(async () => { root.render(<CustomerEngagementWorkspace />); });
     expect(node.textContent).toContain('No follow-ups in this scope.');
     expect(node.querySelectorAll('.ces-followup-card')).toHaveLength(0);
+  });
+
+  it('reveals contact on demand and atomically records the outcome against the current follow-up', async () => {
+    const followUp = {
+      id: 41, version: 2, dueAt: '2026-09-06T12:00:00.000Z', reason: 'Confirm visit', priority: 'urgent',
+      assigneeName: 'Agent', subjectReference: '65910042', subjectName: 'Customer', contactPhoneLast4: '4567',
+      subject: { kind: 'order', id: 42 },
+    };
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-09-06', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValue({ results: [followUp] });
+    mockGetSubjectContact.mockResolvedValue({
+      subject: followUp.subject, subjectReference: '65910042', subjectName: 'Customer', contactName: 'Customer',
+      contactPhone: '0500004567', contactPhoneE164: '966500004567', whatsappPhoneE164: '966500004567', contactPhoneLast4: '4567',
+    });
+    mockRecordInteraction.mockResolvedValue({ outcome: 'created', interaction_id: 90, completed_follow_up_id: 41, next_follow_up_id: null });
+
+    await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+    expect(node.textContent).not.toContain('0500004567');
+    await act(async () => {
+      node.querySelector('.ces-contact-button').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(node.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(node.textContent).toContain('0500004567');
+    expect(node.querySelector('a[href="tel:0500004567"]')).not.toBeNull();
+    expect(node.querySelector('a[href="https://wa.me/966500004567"]')).not.toBeNull();
+
+    await act(async () => {
+      node.querySelector('.ces-dialog form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(mockRecordInteraction).toHaveBeenCalledTimes(1);
+    const [kind, id, payload] = mockRecordInteraction.mock.calls[0];
+    expect({ kind, id }).toEqual({ kind: 'order', id: 42 });
+    expect(payload).toEqual(expect.objectContaining({
+      channel: 'call', outcome: 'answered', completeFollowUpId: 41, completeFollowUpVersion: 2, nextFollowUp: null,
+    }));
+    expect(payload.idempotencyKey.length).toBeGreaterThanOrEqual(16);
+    expect(node.textContent).toContain('The contact outcome was saved');
   });
 });

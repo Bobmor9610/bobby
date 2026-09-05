@@ -113,7 +113,10 @@ The customer-service workspace reads its daily summary, open follow-up queue, an
 purpose-built database RPCs through `customerEngagementReadService`. These reads use Riyadh calendar boundaries and
 bounded keyset pagination; React never calculates complete workload totals from complaint or order pages. List DTOs
 contain masked contact details. Full customer contact continues to come only from an explicitly opened, authorized
-customer file. The visible workspace exposes only backed workflows; Zamil attention, school coordination, and
+on-demand subject lookup when the contact dialog opens; it never enters the queue or timeline payload. The dialog
+opens the external call or WhatsApp channel without claiming success, then commits the reported outcome, current
+follow-up completion, and optional next follow-up through one idempotent interaction command. The visible workspace
+exposes only backed workflows; Zamil attention, school coordination, and
 feedback tabs are added only with their dedicated read and command contracts.
 
 The project-planning flow follows this boundary through a focused `projectsService`, named `db.projects` adapter operations, and a shared React project workspace for admin and operations-manager routes. It treats projects as operational context inside the existing workspaces, not as new authentication tenants or workspace roles. Creation validates at the Worker boundary and commits the project, areas, and allocation targets through one service-role-only transaction.

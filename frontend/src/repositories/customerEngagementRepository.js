@@ -12,6 +12,10 @@ export const customerEngagementRepository = {
   async listTimeline(params = {}, config = {}) {
     return dataOf(await operationsService.listCustomerEngagementTimeline(params, config));
   },
+  async getSubjectContact(subject, config = {}) {
+    const params = subject?.kind === 'project-site' ? { projectId: subject.projectId } : {};
+    return dataOf(await operationsService.getCustomerSubjectContact(subject?.kind, subject?.id, params, config));
+  },
   async listSubjectInteractions(kind, id, params = {}, config = {}) {
     return dataOf(await operationsService.listCustomerSubjectInteractions(kind, id, params, config));
   },

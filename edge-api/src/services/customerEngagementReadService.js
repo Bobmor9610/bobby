@@ -1,6 +1,8 @@
 import { encodeEngagementCursor, readEngagementListQuery } from "./customerEngagementReadPolicy.js";
+import { normalizeEngagementSubject } from "./customerInteractionPolicy.js";
 
 const READ_ROLES = Object.freeze(["admin", "customer_service", "operations_manager"]);
+const CONTACT_ROLES = Object.freeze(["admin", "customer_service"]);
 
 export function createCustomerEngagementReadService(deps = {}) {
   const { json, requireRoles, readActiveUser, getDatabase } = deps;
@@ -9,7 +11,7 @@ export function createCustomerEngagementReadService(deps = {}) {
     const access = await authorize(request, env, requireRoles, readActiveUser, json);
     if (access.response) return access.response;
     try {
-      const result = await storeFor(env, getDatabase).getSummary(actorInput(access.actor));
+      const result = await storeFor(env, getDatabase, "getSummary").getSummary(actorInput(access.actor));
       return json(mapSummary(result), 200, request, env);
     } catch (error) {
       return errorResponse(error, request, env, json);
@@ -26,7 +28,7 @@ export function createCustomerEngagementReadService(deps = {}) {
       return json({ message: error.message, code: "CUSTOMER_ENGAGEMENT_READ_INVALID" }, 400, request, env);
     }
     try {
-      const result = await storeFor(env, getDatabase).listFollowUps({
+      const result = await storeFor(env, getDatabase, "listFollowUps").listFollowUps({
         ...actorInput(access.actor),
         scope: query.scope,
         due: query.due,
@@ -49,7 +51,7 @@ export function createCustomerEngagementReadService(deps = {}) {
       return json({ message: error.message, code: "CUSTOMER_ENGAGEMENT_READ_INVALID" }, 400, request, env);
     }
     try {
-      const result = await storeFor(env, getDatabase).listTimeline({
+      const result = await storeFor(env, getDatabase, "listTimeline").listTimeline({
         ...actorInput(access.actor),
         before: query.cursor,
         limit: query.limit,
@@ -60,11 +62,35 @@ export function createCustomerEngagementReadService(deps = {}) {
     }
   }
 
-  return { getSummary, listFollowUps, listTimeline };
+  async function getContact(request, subjectKind, subjectId, url, env) {
+    const access = await authorize(request, env, requireRoles, readActiveUser, json, CONTACT_ROLES);
+    if (access.response) return access.response;
+    let subject;
+    try {
+      const parsedUrl = normalizedUrl(url, request);
+      subject = normalizeEngagementSubject(subjectKind, subjectId, parsedUrl.searchParams.get("projectId"));
+    } catch (error) {
+      return json({ message: error.message, code: "CUSTOMER_ENGAGEMENT_SUBJECT_INVALID" }, 400, request, env);
+    }
+    try {
+      const result = await storeFor(env, getDatabase, "getContact").getContact({
+        ...actorInput(access.actor, CONTACT_ROLES),
+        subject,
+      });
+      if (result === null || result === undefined) {
+        return json({ message: "Customer engagement subject was not found" }, 404, request, env);
+      }
+      return json(mapContact(result, subject), 200, request, env);
+    } catch (error) {
+      return errorResponse(error, request, env, json);
+    }
+  }
+
+  return { getSummary, listFollowUps, listTimeline, getContact };
 }
 
-async function authorize(request, env, requireRoles, readActiveUser, json) {
-  const actor = typeof requireRoles === "function" ? await requireRoles(request, env, READ_ROLES) : null;
+async function authorize(request, env, requireRoles, readActiveUser, json, roles = READ_ROLES) {
+  const actor = typeof requireRoles === "function" ? await requireRoles(request, env, roles) : null;
   if (actor) return { actor };
   const activeUser = typeof readActiveUser === "function" ? await readActiveUser(request, env) : null;
   return {
@@ -77,23 +103,39 @@ async function authorize(request, env, requireRoles, readActiveUser, json) {
   };
 }
 
-function actorInput(actor) {
+function actorInput(actor, roles = READ_ROLES) {
   const actorUserId = Number(actor?.sub ?? actor?.id);
   const actorRole = String(actor?.role || "").trim().toLowerCase();
-  if (!Number.isSafeInteger(actorUserId) || actorUserId <= 0 || !READ_ROLES.includes(actorRole)) {
+  if (!Number.isSafeInteger(actorUserId) || actorUserId <= 0 || !roles.includes(actorRole)) {
     throw contractError();
   }
   return { actorUserId, actorRole };
 }
 
-function storeFor(env, getDatabase) {
+function storeFor(env, getDatabase, method) {
   const store = typeof getDatabase === "function" ? getDatabase(env)?.customerEngagement : null;
-  if (!store || typeof store.getSummary !== "function" || typeof store.listFollowUps !== "function" || typeof store.listTimeline !== "function") {
+  if (!store || typeof store[method] !== "function") {
     const error = new Error("Customer engagement storage is unavailable");
     error.code = "CUSTOMER_ENGAGEMENT_STORAGE_UNAVAILABLE";
     throw error;
   }
   return store;
+}
+
+function mapContact(result, subject) {
+  if (!plainObject(result)) throw contractError();
+  const contactPhone = normalizedPhone(result.contact_phone);
+  const whatsappPhone = normalizedPhone(result.whatsapp_phone || result.contact_phone);
+  return {
+    subject,
+    subjectReference: text(result.subject_reference, 300),
+    subjectName: text(result.subject_name, 300),
+    contactName: text(result.contact_name, 200),
+    contactPhone,
+    contactPhoneE164: e164Digits(contactPhone),
+    whatsappPhoneE164: e164Digits(whatsappPhone),
+    contactPhoneLast4: contactPhone ? contactPhone.slice(-4) : "",
+  };
 }
 
 function mapSummary(result) {
@@ -197,4 +239,18 @@ function instant(value) { if (typeof value !== "string" || !Number.isFinite(Date
 function dateValue(value) { const textValue = String(value || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(textValue)) throw contractError(); return textValue; }
 function text(value, max) { if (typeof value !== "string" || value.length > max) throw contractError(); return value; }
 function phoneLast4(value) { const result = text(value, 4); if (result && !/^\d{4}$/.test(result)) throw contractError(); return result; }
+function normalizedPhone(value) {
+  if (typeof value !== "string") throw contractError();
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length < 7 || digits.length > 15) throw contractError();
+  return digits;
+}
+function e164Digits(value) {
+  if (!value) return "";
+  if (value.startsWith("00")) return value.slice(2);
+  if (/^05\d{8}$/.test(value)) return `966${value.slice(1)}`;
+  if (/^5\d{8}$/.test(value)) return `966${value}`;
+  return value;
+}
 function enumValue(value, allowed) { const result = String(value || ""); if (!allowed.includes(result)) throw contractError(); return result; }

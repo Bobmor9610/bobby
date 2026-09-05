@@ -100,6 +100,9 @@ writes the audit entry in one transaction. `update_customer_follow_up(...)` lock
 version, validates the assignee and transition, updates current state, and audits it atomically. Both functions are
 `SECURITY INVOKER`; execution is revoked from `PUBLIC`, `anon`, and `authenticated` and granted only to
 `service_role`. The named `customerEngagement` Supabase adapter is their only application persistence boundary.
+`read_customer_engagement_contact(...)` is a separate backend-only on-demand lookup for active `admin` and
+`customer_service` actors. It resolves the currently stored call and WhatsApp numbers for one validated subject;
+global timelines and follow-up lists remain masked.
 The legacy D1 provider intentionally has no equivalent adapter or storage fallback, so the Worker returns `503`
 instead of reporting a successful interaction or follow-up update without Supabase persistence.
 

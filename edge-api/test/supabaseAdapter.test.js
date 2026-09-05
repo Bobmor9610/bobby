@@ -251,6 +251,32 @@ describe("Supabase adapter", () => {
     ]);
   });
 
+  it("loads full customer contact only through the scoped contact RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { path: new URL(String(input)).pathname, body: JSON.parse(init.body || "{}") };
+      return Response.json({ subject_reference: "65910042", contact_phone: "0500004567" });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const result = await adapter.customerEngagement.getContact({
+      actorUserId: 8,
+      actorRole: "customer_service",
+      subject: { kind: "project-site", id: 18, projectId: 7 },
+    });
+    assert.equal(result.subject_reference, "65910042");
+    assert.deepEqual(captured, {
+      path: "/rest/v1/rpc/read_customer_engagement_contact",
+      body: {
+        p_actor_user_id: 8,
+        p_actor_role: "customer_service",
+        p_service_order_id: null,
+        p_complaint_case_id: null,
+        p_project_id: 7,
+        p_project_site_id: 18,
+      },
+    });
+  });
+
   it("rejects malformed successful customer engagement list bodies", async () => {
     const malformedBodies = [null, {}, "not-an-array"];
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });

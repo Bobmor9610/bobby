@@ -83,4 +83,47 @@ describe("customer engagement read service", () => {
     assert.equal((await unauthenticated.getSummary(request("/api/customer-service/engagement/summary"), {})).status, 401);
     assert.equal((await forbidden.getSummary(request("/api/customer-service/engagement/summary"), {})).status, 403);
   });
+
+  it("reveals a normalized contact only on demand to customer-service writers", async () => {
+    let captured;
+    const service = serviceWith({
+      getSummary: async () => ({}),
+      listFollowUps: async () => ({ results: [], has_more: false }),
+      listTimeline: async () => ({ results: [], has_more: false }),
+      getContact: async (input) => {
+        captured = input;
+        return {
+          subject_reference: "65910042",
+          subject_name: "Customer",
+          contact_name: "Customer",
+          contact_phone: "050 000 4567",
+          whatsapp_phone: "+966 50 000 4567",
+        };
+      },
+    });
+    const target = new URL("https://api.example.test/api/customer-service/subjects/order/42/contact");
+    const response = await service.getContact(request(target.pathname), "order", "42", target, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.subjectReference, "65910042");
+    assert.equal(response.data.contactPhone, "0500004567");
+    assert.equal(response.data.contactPhoneE164, "966500004567");
+    assert.equal(response.data.whatsappPhoneE164, "966500004567");
+    assert.deepEqual(captured, {
+      actorUserId: 8,
+      actorRole: "customer_service",
+      subject: { kind: "order", id: 42 },
+    });
+  });
+
+  it("blocks operations managers from the on-demand contact lookup", async () => {
+    const service = createCustomerEngagementReadService({
+      json,
+      requireRoles: async () => null,
+      readActiveUser: async () => ({ id: 12, role: "operations_manager" }),
+      getDatabase: () => ({ customerEngagement: { getContact: async () => { throw new Error("must not run"); } } }),
+    });
+    const target = new URL("https://api.example.test/api/customer-service/subjects/order/42/contact");
+    const response = await service.getContact(request(target.pathname), "order", "42", target, {});
+    assert.equal(response.status, 403);
+  });
 });

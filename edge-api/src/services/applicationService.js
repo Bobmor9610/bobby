@@ -422,6 +422,7 @@ function createRouteHandlerDependencies() {
     getCustomerEngagementSummary,
     listCustomerEngagementFollowUps,
     listCustomerEngagementTimeline,
+    getCustomerEngagementContact,
     listCustomerInteractions,
     recordCustomerInteraction,
     updateCustomerFollowUp,
@@ -662,6 +663,7 @@ const {
   getSummary: getCustomerEngagementSummary,
   listFollowUps: listCustomerEngagementFollowUps,
   listTimeline: listCustomerEngagementTimeline,
+  getContact: getCustomerEngagementContact,
 } = createCustomerEngagementReadService({
   json,
   requireRoles,

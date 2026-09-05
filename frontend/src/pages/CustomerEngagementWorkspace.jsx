@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
+import CustomerInteractionDialog from '../components/customerService/CustomerInteractionDialog';
 import customerEngagementRepository from '../repositories/customerEngagementRepository';
 import '../styles/customer-service-workspace.css';
 
@@ -25,7 +26,8 @@ const copy = {
     empty: 'لا توجد متابعات ضمن هذا النطاق.', error: 'تعذر تحميل مركز التواصل.', retry: 'إعادة المحاولة',
     filters: 'تصفية المتابعات', all: 'الكل', phone: 'آخر أرقام الجوال', assignee: 'المسؤول',
     customerFile: 'فتح ملف العميل', newOrder: 'طلب خدمة عملاء', newComplaint: 'تسجيل شكوى', communicationLog: 'سجل التواصل',
-    quickActions: 'إجراءات سريعة', dueAt: 'موعد المتابعة', scopeMine: 'المسندة لي', scopeWorkspace: 'مساحة الفريق',
+    quickActions: 'إجراءات سريعة', dueAt: 'موعد المتابعة', scopeMine: 'المسندة لي', scopeWorkspace: 'مساحة الفريق', contact: 'بدء التواصل',
+    saved: 'تم حفظ نتيجة التواصل وتحديث قائمة المتابعة.',
   },
   en: {
     eyebrow: 'Customer relationship center', title: 'Today follow-up', subtitle: 'A real work queue driven by due dates and recorded contact outcomes.',
@@ -35,7 +37,8 @@ const copy = {
     empty: 'No follow-ups in this scope.', error: 'Unable to load the engagement center.', retry: 'Retry',
     filters: 'Follow-up filters', all: 'All', phone: 'Phone ending', assignee: 'Owner',
     customerFile: 'Open customer file', newOrder: 'Customer service order', newComplaint: 'New complaint', communicationLog: 'Communication log',
-    quickActions: 'Quick actions', dueAt: 'Follow-up due', scopeMine: 'Assigned to me', scopeWorkspace: 'Team workspace',
+    quickActions: 'Quick actions', dueAt: 'Follow-up due', scopeMine: 'Assigned to me', scopeWorkspace: 'Team workspace', contact: 'Start contact',
+    saved: 'The contact outcome was saved and the follow-up queue was refreshed.',
   },
 };
 const dueFilters = new Set(['all', 'overdue', 'today', 'tomorrow', 'upcoming']);
@@ -55,6 +58,8 @@ export default function CustomerEngagementWorkspace() {
   const [followUps, setFollowUps] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
+  const [notice, setNotice] = React.useState('');
+  const [activeFollowUp, setActiveFollowUp] = React.useState(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -72,6 +77,12 @@ export default function CustomerEngagementWorkspace() {
       setLoading(false);
     }
   }, [due, scope, t.error]);
+
+  const interactionSaved = React.useCallback(async () => {
+    setActiveFollowUp(null);
+    setNotice(t.saved);
+    await load();
+  }, [load, t.saved]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -106,6 +117,8 @@ export default function CustomerEngagementWorkspace() {
         <div className="ces-date-note"><FiCalendar aria-hidden="true" /> {summary?.operationalDate || '—'}</div>
       </section>
 
+      {notice ? <div className="ces-success-notice" role="status"><FiCheckCircle aria-hidden="true" /> {notice}<button aria-label="Dismiss" onClick={() => setNotice('')} type="button">×</button></div> : null}
+
       <section className="ces-metrics" aria-label={scope === 'mine' ? t.myWork : t.workspace}>
         {metricKeys.map((key) => {
           const className = `${due === key ? 'is-selected' : ''}${key === 'overdue' || key === 'urgent' ? ' is-risk' : ''}`;
@@ -131,7 +144,7 @@ export default function CustomerEngagementWorkspace() {
           {!error && !loading && !followUps.length ? <div className="ces-state"><FiCheckCircle /><p>{t.empty}</p></div> : null}
           {!error && !loading && followUps.length ? (
             <div className="ces-followup-list">
-              {followUps.map((item) => <FollowUpCard item={item} key={item.id} lang={lang} t={t} />)}
+              {followUps.map((item) => <FollowUpCard item={item} key={item.id} lang={lang} onContact={() => setActiveFollowUp(item)} t={t} />)}
             </div>
           ) : null}
         </section>
@@ -141,11 +154,12 @@ export default function CustomerEngagementWorkspace() {
           <nav>{quickActions.map(({ icon: Icon, label, to }) => <Link key={to} to={to}><Icon aria-hidden="true" /><span>{label}</span></Link>)}</nav>
         </aside>
       </div>
+      {activeFollowUp ? <CustomerInteractionDialog followUp={activeFollowUp} lang={lang} onClose={() => setActiveFollowUp(null)} onSaved={interactionSaved} /> : null}
     </main>
   );
 }
 
-function FollowUpCard({ item, lang, t }) {
+function FollowUpCard({ item, lang, onContact, t }) {
   const dueLabel = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(item.dueAt));
   return (
     <article className={`ces-followup-card${item.priority === 'urgent' ? ' is-urgent' : ''}`}>
@@ -153,7 +167,7 @@ function FollowUpCard({ item, lang, t }) {
         <div className="ces-card-title"><span>{item.subjectReference}</span>{item.priority === 'urgent' ? <b>{t.urgent}</b> : null}</div>
         <h3>{item.subjectName}</h3><p>{item.reason}</p>
       </div>
-      <dl><div><dt>{t.dueAt}</dt><dd>{dueLabel}</dd></div><div><dt>{t.assignee}</dt><dd>{item.assigneeName}</dd></div><div><dt>{t.phone}</dt><dd>{item.contactPhoneLast4 ? `•••• ${item.contactPhoneLast4}` : '—'}</dd></div></dl>
+      <div className="ces-card-side"><dl><div><dt>{t.dueAt}</dt><dd>{dueLabel}</dd></div><div><dt>{t.assignee}</dt><dd>{item.assigneeName}</dd></div><div><dt>{t.phone}</dt><dd>{item.contactPhoneLast4 ? `•••• ${item.contactPhoneLast4}` : '—'}</dd></div></dl><button className="ces-contact-button" onClick={onContact} type="button"><FiMessageCircle aria-hidden="true" /> {t.contact}</button></div>
     </article>
   );
 }

@@ -58,9 +58,12 @@
 .ces-followup-card h3 { margin-top: 5px; font-size: 1rem; }
 .ces-followup-card p { margin-top: 7px; color: var(--ces-muted); line-height: 1.55; }
 .ces-followup-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.ces-card-side { display: grid; gap: 10px; min-width: 0; }
 .ces-followup-card dl div { min-width: 0; padding: 9px; border-radius: 10px; background: var(--ces-canvas); }
 .ces-followup-card dt { color: var(--ces-muted); font-size: .68rem; font-weight: 800; }
 .ces-followup-card dd { overflow: hidden; margin: 4px 0 0; font-size: .76rem; font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
+.ces-contact-button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 42px; padding: 9px 14px; border: 0; border-radius: 11px; background: var(--ces-primary); color: #fff; font-weight: 900; cursor: pointer; }
+.ces-contact-button:hover { background: #185345; }
 .ces-actions-panel nav { display: grid; gap: 9px; }
 .ces-actions-panel a { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: center; min-height: 54px; padding: 9px 11px; border: 1px solid rgba(31, 70, 59, .11); border-radius: 12px; background: #f8fbf9; color: var(--ces-ink); font-weight: 850; text-decoration: none; }
 .ces-actions-panel a:hover { border-color: rgba(35, 106, 88, .35); background: var(--ces-primary-soft); color: var(--ces-primary); }
@@ -85,6 +88,41 @@
 .ces-timeline-list time, .ces-timeline-list footer { color: var(--ces-muted); font-size: .73rem; }
 .ces-timeline-list footer { justify-content: flex-start; margin-top: 11px; }
 .ces-load-more { justify-self: center; }
+.ces-success-notice { display: flex; gap: 9px; align-items: center; padding: 12px 14px; border: 1px solid rgba(35, 106, 88, .2); border-radius: 13px; background: #e7f5ee; color: var(--ces-primary); font-weight: 850; }
+.ces-success-notice button { margin-inline-start: auto; border: 0; background: transparent; color: inherit; font-size: 1.3rem; cursor: pointer; }
+
+.ces-dialog-backdrop { position: fixed; z-index: 1200; inset: 0; display: grid; align-items: center; justify-items: center; overflow-y: auto; padding: 24px; background: rgba(5, 31, 25, .7); backdrop-filter: blur(6px); }
+.ces-dialog { width: min(760px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid rgba(255, 255, 255, .5); border-radius: 22px; background: var(--ces-surface); box-shadow: 0 28px 80px rgba(3, 24, 19, .34); }
+.ces-dialog > header { position: sticky; z-index: 2; top: 0; display: flex; gap: 16px; align-items: start; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid rgba(31, 70, 59, .12); background: rgba(255, 253, 248, .96); backdrop-filter: blur(12px); }
+.ces-dialog h2, .ces-dialog header p { margin: 0; }
+.ces-dialog h2 { margin-block: 4px; font-size: 1.5rem; outline: none; }
+.ces-dialog header span { color: var(--ces-muted); font-size: .8rem; font-weight: 800; }
+.ces-dialog-close { display: grid; flex: 0 0 40px; width: 40px; height: 40px; border: 1px solid rgba(31, 70, 59, .13); border-radius: 12px; background: #fff; color: var(--ces-ink); cursor: pointer; place-items: center; }
+.ces-contact-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 16px; align-items: center; padding: 16px 22px; background: linear-gradient(110deg, var(--ces-primary-soft), #f7f4e9); }
+.ces-contact-strip p, .ces-contact-strip strong, .ces-contact-strip small { margin: 0; }
+.ces-contact-strip strong { display: grid; gap: 2px; }
+.ces-contact-strip strong span { color: var(--ces-primary); direction: ltr; font-size: .86rem; }
+.ces-contact-strip small { grid-column: 1 / -1; color: var(--ces-muted); }
+.ces-contact-strip .is-warning { display: inline-flex; gap: 7px; align-items: center; color: #8d4d19; }
+.ces-contact-actions { display: flex; gap: 8px; }
+.ces-contact-actions a, .ces-contact-actions span { display: inline-flex; gap: 7px; align-items: center; justify-content: center; min-height: 42px; padding: 8px 12px; border-radius: 11px; font-weight: 900; text-decoration: none; }
+.ces-contact-actions a { background: var(--ces-primary); color: #fff; }
+.ces-contact-actions span[aria-disabled='true'] { background: rgba(100, 120, 112, .12); color: #819088; }
+.ces-dialog form { display: grid; gap: 16px; padding: 20px 22px 24px; }
+.ces-dialog-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ces-dialog-grid label { display: grid; gap: 7px; min-width: 0; color: var(--ces-muted); font-size: .78rem; font-weight: 850; }
+.ces-dialog-grid label.is-wide { grid-column: 1 / -1; }
+.ces-dialog-grid input, .ces-dialog-grid select, .ces-dialog-grid textarea { width: 100%; min-width: 0; border: 1px solid rgba(31, 70, 59, .18); border-radius: 11px; background: #fff; color: var(--ces-ink); font: inherit; }
+.ces-dialog-grid input, .ces-dialog-grid select { min-height: 44px; padding: 9px 11px; }
+.ces-dialog-grid textarea { resize: vertical; padding: 11px; line-height: 1.55; }
+.ces-dialog-grid input:focus, .ces-dialog-grid select:focus, .ces-dialog-grid textarea:focus { border-color: var(--ces-primary); outline: 3px solid rgba(35, 106, 88, .12); }
+.ces-next-toggle { display: flex; gap: 10px; align-items: center; padding: 13px; border: 1px solid rgba(31, 70, 59, .13); border-radius: 12px; background: #f8fbf9; color: var(--ces-ink); font-weight: 900; cursor: pointer; }
+.ces-next-toggle span { display: inline-flex; gap: 7px; align-items: center; }
+.ces-next-fields { padding: 15px; border-radius: 13px; background: var(--ces-canvas); }
+.ces-dialog-error { display: flex; gap: 8px; align-items: flex-start; padding: 12px; border-radius: 11px; background: #fff0ec; color: var(--ces-danger); font-weight: 800; }
+.ces-dialog form > footer { display: flex; justify-content: flex-end; }
+.ces-dialog-submit { display: inline-flex; gap: 8px; align-items: center; justify-content: center; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; background: var(--ces-primary); color: #fff; font-weight: 900; cursor: pointer; }
+.ces-dialog-submit:disabled { opacity: .55; cursor: wait; }
 
 @media (max-width: 1100px) {
   .ces-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -103,4 +141,12 @@
   .ces-followup-card { grid-template-columns: minmax(0, 1fr); }
   .ces-followup-card dl { grid-template-columns: minmax(0, 1fr); }
   .ces-actions-panel nav { grid-template-columns: minmax(0, 1fr); }
+  .ces-dialog-backdrop { align-items: end; padding: 0; }
+  .ces-dialog { width: 100%; max-height: 92vh; border-radius: 20px 20px 0 0; }
+  .ces-dialog > header, .ces-dialog form { padding-inline: 16px; }
+  .ces-contact-strip { grid-template-columns: minmax(0, 1fr); padding-inline: 16px; }
+  .ces-contact-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ces-dialog-grid { grid-template-columns: minmax(0, 1fr); }
+  .ces-dialog-grid label.is-wide { grid-column: auto; }
+  .ces-dialog form > footer, .ces-dialog-submit { width: 100%; }
 }

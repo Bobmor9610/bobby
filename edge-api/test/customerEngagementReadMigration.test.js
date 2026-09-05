@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 const sql = readFileSync(new URL("../../supabase/migrations/20260906113000_customer_engagement_read_backbone.sql", import.meta.url), "utf8");
+const contactSql = readFileSync(new URL("../../supabase/migrations/20260906150000_customer_engagement_contact_lookup.sql", import.meta.url), "utf8");
 
 function postgresBin() {
   const candidates = [];
@@ -43,6 +44,16 @@ test("follow-up assignees are limited to active customer-service or admin identi
   assert.match(sql, /before insert or update of assigned_user_id/i);
 });
 
+test("full contact details are available only through a backend-only on-demand lookup", () => {
+  assert.match(contactSql, /create or replace function public\.read_customer_engagement_contact/i);
+  assert.match(contactSql, /array\['admin', 'customer_service'\]/i);
+  assert.match(contactSql, /CUSTOMER_ENGAGEMENT_SUBJECT_INVALID/i);
+  assert.match(contactSql, /external_order_id/i);
+  assert.match(contactSql, /whatsapp_phone/i);
+  assert.match(contactSql, /revoke all on function public\.read_customer_engagement_contact[\s\S]*from public, anon, authenticated/i);
+  assert.match(contactSql, /grant execute on function public\.read_customer_engagement_contact[\s\S]*to service_role/i);
+});
+
 test("read backbone compiles and returns bounded data in PostgreSQL", { timeout: 30_000 }, () => {
   const bin = postgresBin();
   const root = mkdtempSync(join(tmpdir(), "rentit-engagement-read-"));
@@ -61,9 +72,9 @@ test("read backbone compiles and returns bounded data in PostgreSQL", { timeout:
       create role anon; create role authenticated; create role service_role;
       create table public.users (id bigint primary key, name text not null, email text not null, role text not null, status text not null);
       create table public.user_workspace_roles (user_id bigint not null references public.users(id), role text not null);
-      create table public.service_orders (id bigint primary key, request_number text, external_order_id text, external_work_order_id text, customer_name text, phone text);
+      create table public.service_orders (id bigint primary key, request_number text, external_order_id text, external_work_order_id text, customer_name text, phone text, whatsapp_phone text);
       create table public.complaint_cases (id bigint primary key, reference text, customer_name text, customer_phone text);
-      create table public.project_sites (id bigint, project_id bigint, site_code text, name text, contact_phone text, site_type text, primary key(project_id,id));
+      create table public.project_sites (id bigint, project_id bigint, site_code text, name text, contact_name text, contact_phone text, site_type text, primary key(project_id,id));
       create table public.customer_interactions (
         id bigint primary key, service_order_id bigint, complaint_case_id bigint, project_id bigint, project_site_id bigint,
         channel text, direction text, outcome text, contact_person_name text, contact_phone_last4 text, internal_note text,
@@ -77,10 +88,11 @@ test("read backbone compiles and returns bounded data in PostgreSQL", { timeout:
       grant select on all tables in schema public to service_role;
     `);
     psql(sql);
+    psql(contactSql);
     psql(`
       insert into public.users values (8,'Agent','agent@example.test','customer_service','active');
       insert into public.user_workspace_roles values (8,'customer_service');
-      insert into public.service_orders values (42,'SO-42','','','Customer','0500004567');
+      insert into public.service_orders values (42,'SO-42','65910042','','Customer','0500004567','966500004567');
       insert into public.customer_follow_ups values (9,42,null,null,null,current_timestamp,'Confirm visit','urgent','open',8,8,null,0,current_timestamp,current_timestamp,null);
       insert into public.customer_interactions values (10,42,null,null,null,'call','outbound','confirmed','Customer','4567','private','confirmed',8,current_timestamp,current_timestamp);
     `);
@@ -89,8 +101,9 @@ test("read backbone compiles and returns bounded data in PostgreSQL", { timeout:
       select (public.read_customer_engagement_summary(8,'customer_service')->'mine'->>'total')::int;
       select jsonb_array_length(public.list_customer_engagement_follow_ups(8,'customer_service','mine','all',null,null,25)->'results');
       select jsonb_array_length(public.list_customer_engagement_timeline(8,'customer_service',null,null,25)->'results');
+      select (public.read_customer_engagement_contact(8,'customer_service',42,null,null,null)->>'subject_reference') = '65910042';
     `).trim().split(/\s+/);
-    assert.deepEqual(output, ["1", "1", "1"]);
+    assert.deepEqual(output, ["1", "1", "1", "t"]);
   } finally {
     if (started) run("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"], { stdio: "ignore" });
     rmSync(root, { recursive: true, force: true });

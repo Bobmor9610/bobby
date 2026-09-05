@@ -322,6 +322,9 @@ are never treated as external storage URLs.
 - `GET /api/customer-service/engagement/interactions?cursor=&limit=` returns the immutable cross-subject communication
   timeline ordered by `(occurred_at,id)` with an opaque keyset cursor. It exposes the public note and bounded subject
   label but never the internal note.
+- `GET /api/customer-service/subjects/:kind/:id/contact` resolves the full call and WhatsApp numbers only when an
+  authenticated `admin` or `customer_service` user explicitly opens the contact dialog. Full numbers never enter
+  follow-up list or global-timeline payloads. Project-school lookup requires its positive `projectId`.
 
 For a `project-site` subject, the query string must contain its positive parent `projectId` on both GET and POST;
 the database verifies the composite project/site identity and restricts engagement to school sites. Order and
@@ -330,7 +333,7 @@ or other channel is a client action only: it is not persisted as an interaction.
 only after a real attempt has an outcome and the POST command succeeds.
 
 These routes are Supabase-only behind the Worker. The legacy D1 provider has no customer-engagement adapter or
-fallback; all three routes fail closed with `503 { "message": "Customer engagement storage is unavailable" }`
+fallback; all customer-engagement routes fail closed with `503 { "message": "Customer engagement storage is unavailable" }`
 instead of appearing to save or update communication data locally.
 
 Customer-engagement POST and PUT bodies have a conservative 16 KiB actual UTF-8 JSON limit. The Worker rejects an oversized

@@ -67,12 +67,14 @@ describe('focused operations API client', () => {
     await api.getCustomerEngagementSummary({ signal: 'summary-signal' });
     await api.listCustomerEngagementFollowUps({ scope: 'mine', due: 'today' }, { signal: 'queue-signal' });
     await api.listCustomerEngagementTimeline({ limit: 25 }, { signal: 'timeline-signal' });
+    await api.getCustomerSubjectContact('project-site', 18, { projectId: 7 }, { signal: 'contact-signal' });
     await api.recordCustomerInteraction('order', 42, { outcome: 'confirmed' });
     await api.updateCustomerFollowUp(9, { expectedVersion: 2, status: 'completed' });
     expect(calls).toEqual([
       ['get', '/customer-service/engagement/summary', { signal: 'summary-signal' }],
       ['get', '/customer-service/engagement/follow-ups', { signal: 'queue-signal', params: { scope: 'mine', due: 'today' } }],
       ['get', '/customer-service/engagement/interactions', { signal: 'timeline-signal', params: { limit: 25 } }],
+      ['get', '/customer-service/subjects/project-site/18/contact', { signal: 'contact-signal', params: { projectId: 7 } }],
       ['post', '/customer-service/subjects/order/42/interactions', { outcome: 'confirmed' }, {}],
       ['put', '/customer-service/follow-ups/9', { expectedVersion: 2, status: 'completed' }, {}],
     ]);
