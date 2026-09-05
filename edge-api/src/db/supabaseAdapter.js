@@ -1354,6 +1354,69 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     return Array.isArray(body) ? body[0] || null : body;
   }
 
+  function buildCustomerEngagementSubjectContext(subject = {}) {
+    const kind = String(subject.kind || "").trim();
+    const subjectId = Number(subject.id);
+    if (!Number.isInteger(subjectId) || subjectId <= 0) {
+      throw new Error("Customer engagement subject is invalid");
+    }
+
+    if (kind === "order") {
+      return {
+        queryParams: { service_order_id: `eq.${subjectId}` },
+        rpcParams: {
+          p_service_order_id: subjectId,
+          p_complaint_case_id: null,
+          p_project_id: null,
+          p_project_site_id: null,
+        },
+      };
+    }
+
+    if (kind === "complaint") {
+      return {
+        queryParams: { complaint_case_id: `eq.${subjectId}` },
+        rpcParams: {
+          p_service_order_id: null,
+          p_complaint_case_id: subjectId,
+          p_project_id: null,
+          p_project_site_id: null,
+        },
+      };
+    }
+
+    if (kind === "project-site") {
+      const projectId = Number(subject.projectId);
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        throw new Error("Customer engagement subject is invalid");
+      }
+      return {
+        queryParams: {
+          project_id: `eq.${projectId}`,
+          project_site_id: `eq.${subjectId}`,
+        },
+        rpcParams: {
+          p_service_order_id: null,
+          p_complaint_case_id: null,
+          p_project_id: projectId,
+          p_project_site_id: subjectId,
+        },
+      };
+    }
+
+    throw new Error("Customer engagement subject is invalid");
+  }
+
+  function buildCustomerEngagementCursorFilter(before = null) {
+    if (!before) return null;
+    const occurredAt = String(before.occurredAt || "").trim();
+    const id = Number(before.id);
+    if (!occurredAt || !Number.isInteger(id) || id <= 0) {
+      throw new Error("Customer engagement cursor is invalid");
+    }
+    return `(occurred_at.lt.${occurredAt},and(occurred_at.eq.${occurredAt},id.lt.${id}))`;
+  }
+
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
@@ -2731,6 +2794,88 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           body: { p_archive_id: Number(archiveId || 0) },
         });
         return body || { outcome: "not_found" };
+      },
+    },
+    customerEngagement: {
+      listInteractions: async ({ subject, before = null, limit = 25 } = {}) => {
+        const { queryParams } = buildCustomerEngagementSubjectContext(subject);
+        const normalizedLimit = Number(limit);
+        const pageSize = Number.isInteger(normalizedLimit) && normalizedLimit > 0 ? normalizedLimit : 25;
+        const params = {
+          ...queryParams,
+          limit: String(pageSize + 1),
+          order: "occurred_at.desc,id.desc",
+        };
+        const cursorFilter = buildCustomerEngagementCursorFilter(before);
+        if (cursorFilter) {
+          params.or = cursorFilter;
+        }
+        const { body } = await request("customer_interactions", { params });
+        const rows = Array.isArray(body) ? body : [];
+        const results = rows.slice(0, pageSize);
+        return {
+          results,
+          hasMore: rows.length > pageSize,
+        };
+      },
+      recordInteraction: async (payload = {}) => {
+        const { rpcParams } = buildCustomerEngagementSubjectContext(payload.subject);
+        const nextFollowUp = payload.nextFollowUp || null;
+        const { body } = await request("rpc/record_customer_interaction", {
+          method: "POST",
+          body: {
+            ...rpcParams,
+            p_channel: String(payload.channel || ""),
+            p_direction: String(payload.direction || ""),
+            p_outcome: String(payload.outcome || ""),
+            p_contact_person_name: String(payload.contactPersonName || ""),
+            p_contact_phone_last4: String(payload.contactPhoneLast4 || ""),
+            p_internal_note: String(payload.internalNote || ""),
+            p_public_note: String(payload.publicNote || ""),
+            p_occurred_at: String(payload.occurredAt || ""),
+            p_actor_user_id: Number(payload.actorUserId),
+            p_actor_role: String(payload.actorRole || ""),
+            p_idempotency_key: String(payload.idempotencyKey || ""),
+            p_request_fingerprint: String(payload.requestFingerprint || ""),
+            p_complete_follow_up_id:
+              payload.completeFollowUpId === undefined || payload.completeFollowUpId === null
+                ? null
+                : Number(payload.completeFollowUpId),
+            p_complete_follow_up_version:
+              payload.completeFollowUpVersion === undefined || payload.completeFollowUpVersion === null
+                ? null
+                : Number(payload.completeFollowUpVersion),
+            p_next_follow_up_due_at: nextFollowUp?.dueAt ? String(nextFollowUp.dueAt) : null,
+            p_next_follow_up_reason:
+              nextFollowUp?.reason === undefined || nextFollowUp?.reason === null
+                ? null
+                : String(nextFollowUp.reason),
+            p_next_follow_up_priority:
+              nextFollowUp?.priority === undefined || nextFollowUp?.priority === null
+                ? null
+                : String(nextFollowUp.priority),
+            p_request_metadata: payload.requestMetadata,
+          },
+        });
+        return body;
+      },
+      updateFollowUp: async (payload = {}) => {
+        const { body } = await request("rpc/update_customer_follow_up", {
+          method: "POST",
+          body: {
+            p_follow_up_id: Number(payload.followUpId),
+            p_expected_version: Number(payload.expectedVersion),
+            p_status: String(payload.status || ""),
+            p_due_at: String(payload.dueAt || ""),
+            p_reason: String(payload.reason || ""),
+            p_priority: String(payload.priority || ""),
+            p_assigned_user_id: Number(payload.assignedUserId),
+            p_actor_user_id: Number(payload.actorUserId),
+            p_actor_role: String(payload.actorRole || ""),
+            p_request_metadata: payload.requestMetadata,
+          },
+        });
+        return body;
       },
     },
     orderControl: {

@@ -171,6 +171,149 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("lists customer engagement history with strict subject filters and lookahead pagination", async () => {
+    const requests = [];
+    const responses = [
+      [{ id: 7, service_order_id: 42, occurred_at: "2026-09-03T08:30:00.000Z" }],
+      [{ id: 11, project_id: 7, project_site_id: 18, occurred_at: "2026-09-03T07:30:00.000Z" }],
+    ];
+    let responseIndex = 0;
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      return Response.json(responses[responseIndex++] || []);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const orderPage = await adapter.customerEngagement.listInteractions({
+      subject: { kind: "order", id: 42 },
+      before: { occurredAt: "2026-09-03T09:00:00.000Z", id: 90 },
+      limit: 25,
+    });
+    const projectSitePage = await adapter.customerEngagement.listInteractions({
+      subject: { kind: "project-site", id: 18, projectId: 7 },
+      limit: 1,
+    });
+
+    assert.deepEqual(orderPage.results, [{ id: 7, service_order_id: 42, occurred_at: "2026-09-03T08:30:00.000Z" }]);
+    assert.equal(orderPage.hasMore, false);
+    assert.equal(requests[0].pathname, "/rest/v1/customer_interactions");
+    assert.equal(requests[0].searchParams.get("service_order_id"), "eq.42");
+    assert.equal(requests[0].searchParams.get("limit"), "26");
+    assert.equal(requests[0].searchParams.get("order"), "occurred_at.desc,id.desc");
+    assert.equal(
+      requests[0].searchParams.get("or"),
+      "(occurred_at.lt.2026-09-03T09:00:00.000Z,and(occurred_at.eq.2026-09-03T09:00:00.000Z,id.lt.90))"
+    );
+    assert.deepEqual(projectSitePage.results, [{ id: 11, project_id: 7, project_site_id: 18, occurred_at: "2026-09-03T07:30:00.000Z" }]);
+    assert.equal(projectSitePage.hasMore, false);
+    assert.equal(requests[1].pathname, "/rest/v1/customer_interactions");
+    assert.equal(requests[1].searchParams.get("project_id"), "eq.7");
+    assert.equal(requests[1].searchParams.get("project_site_id"), "eq.18");
+    assert.equal(requests[1].searchParams.get("limit"), "2");
+    assert.equal(requests[1].searchParams.get("order"), "occurred_at.desc,id.desc");
+    assert.equal(requests[1].searchParams.get("or"), null);
+  });
+
+  it("translates customer interaction commands into the exact record RPC payload", async () => {
+    let captured;
+    const response = { outcome: "created", interaction_id: 31, completed_follow_up_id: 77, next_follow_up_id: 88 };
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), payload: JSON.parse(init.body || "{}") };
+      return Response.json(response);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.customerEngagement.recordInteraction({
+      subject: { kind: "order", id: 42 },
+      channel: "whatsapp",
+      direction: "outbound",
+      outcome: "answered",
+      contactPersonName: "Mona",
+      contactPhoneLast4: "4567",
+      internalNote: "Internal note",
+      publicNote: "Public note",
+      occurredAt: "2026-09-03T09:00:00.000Z",
+      idempotencyKey: "engagement-attempt-0001",
+      requestFingerprint: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      completeFollowUpId: 77,
+      completeFollowUpVersion: 2,
+      nextFollowUp: {
+        dueAt: "2026-09-04T09:00:00.000Z",
+        reason: "Retry call",
+        priority: "urgent",
+      },
+      actorUserId: 8,
+      actorRole: "customer_service",
+      requestMetadata: { requestId: "ray-2", source: "ui" },
+    });
+
+    assert.deepEqual(result, response);
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/record_customer_interaction");
+    assert.deepEqual(captured.payload, {
+      p_service_order_id: 42,
+      p_complaint_case_id: null,
+      p_project_id: null,
+      p_project_site_id: null,
+      p_channel: "whatsapp",
+      p_direction: "outbound",
+      p_outcome: "answered",
+      p_contact_person_name: "Mona",
+      p_contact_phone_last4: "4567",
+      p_internal_note: "Internal note",
+      p_public_note: "Public note",
+      p_occurred_at: "2026-09-03T09:00:00.000Z",
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+      p_idempotency_key: "engagement-attempt-0001",
+      p_request_fingerprint: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      p_complete_follow_up_id: 77,
+      p_complete_follow_up_version: 2,
+      p_next_follow_up_due_at: "2026-09-04T09:00:00.000Z",
+      p_next_follow_up_reason: "Retry call",
+      p_next_follow_up_priority: "urgent",
+      p_request_metadata: { requestId: "ray-2", source: "ui" },
+    });
+  });
+
+  it("translates follow-up commands into the exact update RPC payload", async () => {
+    let captured;
+    const response = { outcome: "updated", follow_up_id: 77, version: 4 };
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { url: new URL(String(input)), payload: JSON.parse(init.body || "{}") };
+      return Response.json(response);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.customerEngagement.updateFollowUp({
+      followUpId: 77,
+      expectedVersion: 3,
+      status: "open",
+      dueAt: "2026-09-04T09:00:00.000Z",
+      reason: "Retry call",
+      priority: "normal",
+      assignedUserId: 8,
+      actorUserId: 8,
+      actorRole: "customer_service",
+      requestMetadata: { requestId: "ray-3" },
+    });
+
+    assert.deepEqual(result, response);
+    assert.equal(captured.url.pathname, "/rest/v1/rpc/update_customer_follow_up");
+    assert.deepEqual(captured.payload, {
+      p_follow_up_id: 77,
+      p_expected_version: 3,
+      p_status: "open",
+      p_due_at: "2026-09-04T09:00:00.000Z",
+      p_reason: "Retry call",
+      p_priority: "normal",
+      p_assigned_user_id: 8,
+      p_actor_user_id: 8,
+      p_actor_role: "customer_service",
+      p_request_metadata: { requestId: "ray-3" },
+    });
+  });
+
   it("replaces one operational date through a bounded atomic RPC", async () => {
     let captured;
     globalThis.fetch = async (input, init = {}) => {
