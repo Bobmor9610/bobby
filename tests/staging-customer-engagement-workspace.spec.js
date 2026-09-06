@@ -41,6 +41,8 @@ test('customer service completes a real contact outcome from the responsive foll
   const references = await referencesResponse.json();
   const city = references.cities.find((item) => item.code === 'riyadh') || references.cities[0];
   const device = references.deviceTypes.find((item) => item.code === 'split') || references.deviceTypes[0];
+  expect(city?.code).toBeTruthy();
+  expect(device?.code).toBeTruthy();
   const unique = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
   const soId = `CS-CONTACT-${unique}`;
   const phone = `05${unique.slice(-8).padStart(8, '7')}`;
@@ -53,7 +55,9 @@ test('customer service completes a real contact outcome from the responsive foll
   } });
   expect(createOrderResponse.status()).toBe(201);
   const createdOrder = (await createOrderResponse.json()).order;
-  const bootstrapResponse = await page.context().request.post(`/api/customer-service/subjects/order/${createdOrder.id}/interactions`, { data: {
+  const createdOrderId = Number(createdOrder?.numericId);
+  expect(createdOrderId).toBeGreaterThan(0);
+  const bootstrapResponse = await page.context().request.post(`/api/customer-service/subjects/order/${createdOrderId}/interactions`, { data: {
     channel: 'call', direction: 'outbound', outcome: 'information_provided', occurredAt: new Date().toISOString(),
     idempotencyKey: `contact-bootstrap-${unique}`, publicNote: 'E2E follow-up created for UI verification.',
     nextFollowUp: { dueAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(), reason: 'E2E verify customer contact', priority: 'normal' },
@@ -83,7 +87,7 @@ test('customer service completes a real contact outcome from the responsive foll
   await dialog.locator('select').nth(1).selectOption('no_answer');
   await dialog.locator('textarea').first().fill('E2E customer did not answer; current follow-up completed.');
   const saveResponse = page.waitForResponse((response) => response.request().method() === 'POST'
-    && response.url().includes(`/api/customer-service/subjects/order/${createdOrder.id}/interactions`));
+    && response.url().includes(`/api/customer-service/subjects/order/${createdOrderId}/interactions`));
   await dialog.locator('.ces-dialog-submit').click();
   expect((await saveResponse).status()).toBe(201);
   await expect(page.locator('.ces-success-notice')).toBeVisible();
