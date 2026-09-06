@@ -104,7 +104,7 @@ test('customer service completes a real contact outcome from the responsive foll
   await page.locator('.ces-segmented button').nth(1).click();
   const automatedCard = page.locator('.ces-followup-card').filter({ hasText: automatedComplaintReference });
   await expect(automatedCard).toBeVisible();
-  await expect(automatedCard).toContainText('Automatic');
+  await expect(automatedCard.locator('.is-automatic')).toBeVisible();
   await page.locator('.ces-segmented button').first().click();
 
   const card = page.locator('.ces-followup-card').filter({ hasText: soId });
