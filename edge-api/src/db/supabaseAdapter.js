@@ -2797,6 +2797,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     customerEngagement: {
+      materializeFollowUps: async ({ requestedByUserId = null, requestedByRole = "system", limit = 100 } = {}) => {
+        const { body } = await request("rpc/materialize_customer_engagement_follow_ups", {
+          method: "POST",
+          body: {
+            p_requested_by_user_id: requestedByUserId === null ? null : Number(requestedByUserId),
+            p_requested_by_role: String(requestedByRole || ""),
+            p_limit: Number(limit),
+          },
+        });
+        return body;
+      },
       getContact: async ({ actorUserId, actorRole, subject } = {}) => {
         const context = buildCustomerEngagementSubjectContext(subject);
         const { body } = await request("rpc/read_customer_engagement_contact", {

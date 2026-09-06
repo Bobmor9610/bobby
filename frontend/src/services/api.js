@@ -973,6 +973,7 @@ export const systemControlService = {
 export const operationsService = {
   getCustomerEngagementSummary: (config = {}) => remoteOperationsService.getCustomerEngagementSummary(config),
   listCustomerEngagementFollowUps: (params = {}, config = {}) => remoteOperationsService.listCustomerEngagementFollowUps(params, config),
+  materializeCustomerEngagementFollowUps: (config = {}) => remoteOperationsService.materializeCustomerEngagementFollowUps(config),
   listCustomerEngagementTimeline: (params = {}, config = {}) => remoteOperationsService.listCustomerEngagementTimeline(params, config),
   getCustomerSubjectContact: (kind, id, params = {}, config = {}) => remoteOperationsService.getCustomerSubjectContact(kind, id, params, config),
   listCustomerSubjectInteractions: (kind, id, params = {}, config = {}) => remoteOperationsService.listCustomerSubjectInteractions(kind, id, params, config),

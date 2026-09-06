@@ -9,6 +9,9 @@ export const customerEngagementRepository = {
   async listFollowUps(params = {}, config = {}) {
     return dataOf(await operationsService.listCustomerEngagementFollowUps(params, config));
   },
+  async materializeFollowUps(config = {}) {
+    return dataOf(await operationsService.materializeCustomerEngagementFollowUps(config));
+  },
   async listTimeline(params = {}, config = {}) {
     return dataOf(await operationsService.listCustomerEngagementTimeline(params, config));
   },

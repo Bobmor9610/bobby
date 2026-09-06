@@ -251,6 +251,30 @@ describe("Supabase adapter", () => {
     ]);
   });
 
+  it("materializes customer follow-ups through the backend-only RPC", async () => {
+    let captured;
+    globalThis.fetch = async (input, init = {}) => {
+      captured = { path: new URL(String(input)).pathname, body: JSON.parse(init.body || "{}") };
+      return Response.json({ outcome: "materialized", created_count: 2 });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    await adapter.customerEngagement.materializeFollowUps({
+      requestedByUserId: 8,
+      requestedByRole: "customer_service",
+      limit: 100,
+    });
+
+    assert.deepEqual(captured, {
+      path: "/rest/v1/rpc/materialize_customer_engagement_follow_ups",
+      body: {
+        p_requested_by_user_id: 8,
+        p_requested_by_role: "customer_service",
+        p_limit: 100,
+      },
+    });
+  });
+
   it("loads full customer contact only through the scoped contact RPC", async () => {
     let captured;
     globalThis.fetch = async (input, init = {}) => {

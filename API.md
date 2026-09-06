@@ -318,7 +318,12 @@ are never treated as external storage URLs.
   today, tomorrow, upcoming, urgent, and total open follow-ups. Day boundaries are calculated in `Asia/Riyadh`.
 - `GET /api/customer-service/engagement/follow-ups?scope=mine|workspace&due=all|overdue|today|tomorrow|upcoming&cursor=&limit=`
   returns at most 100 open follow-ups ordered by `(due_at,id)` with an opaque keyset cursor. List rows expose only
-  the last four contact digits, never a complete phone number.
+  the last four contact digits, never a complete phone number. Automatically generated rows also expose their
+  bounded `automationRule` so the UI can distinguish them from manually created work.
+- `POST /api/customer-service/engagement/follow-ups/materialize` is available only to authenticated `admin` and
+  `customer_service` workspaces. It atomically scans a bounded set of due Zamil appointments, complaint follow-up
+  dates, and project-school coordination dates, creates only missing tasks, and returns creation/skip counts. The
+  same materializer runs from the Worker cron as the `system` actor with a maximum batch of 250.
 - `GET /api/customer-service/engagement/interactions?cursor=&limit=` returns the immutable cross-subject communication
   timeline ordered by `(occurred_at,id)` with an opaque keyset cursor. It exposes the public note and bounded subject
   label but never the internal note.

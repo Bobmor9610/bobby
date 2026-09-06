@@ -66,7 +66,8 @@ The customer-engagement foundation owns four Supabase tables:
   plus canonical request fingerprint. It is not written when a client merely opens a communication channel.
 - `customer_follow_ups` is current workflow state. It owns due time, reason, priority, assignee, open/completed/canceled
   status, completion actor/time, and an optimistic `version`. Partial unique indexes permit at most one open follow-up
-  for each order, complaint, or project school.
+  for each order, complaint, or project school. Automatic tasks also carry a stable `automation_rule` and unique
+  `automation_key`, preserving provenance and making cron/manual retries idempotent.
 - `customer_feedback` is append-only rating history. Corrections append another row through
   `supersedes_feedback_id`; prior feedback is not updated or deleted.
 - `project_site_coordination` is one mutable, optimistic-versioned current coordination record per project school,
@@ -103,6 +104,10 @@ version, validates the assignee and transition, updates current state, and audit
 `read_customer_engagement_contact(...)` is a separate backend-only on-demand lookup for active `admin` and
 `customer_service` actors. It resolves the currently stored call and WhatsApp numbers for one validated subject;
 global timelines and follow-up lists remain masked.
+`materialize_customer_engagement_follow_ups(...)` takes a transaction advisory lock, inspects only bounded real
+Zamil schedule, complaint follow-up, and school-coordination signals, selects the least-loaded active customer-service
+identity for each new task, and appends an audit event. Its stable source fingerprint plus existing open-subject
+constraints prevent duplicate tasks across cron and manual retries. Execution remains `service_role` only.
 The legacy D1 provider intentionally has no equivalent adapter or storage fallback, so the Worker returns `503`
 instead of reporting a successful interaction or follow-up update without Supabase persistence.
 

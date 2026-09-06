@@ -95,6 +95,7 @@ const routeDefinitions = [
   { id: "customerServiceComplaintCreate", method: "POST", path: "/api/customer-service/complaints" },
   { id: "customerEngagementSummary", method: "GET", path: "/api/customer-service/engagement/summary" },
   { id: "customerEngagementFollowUps", method: "GET", path: "/api/customer-service/engagement/follow-ups" },
+  { id: "customerEngagementFollowUpsMaterialize", method: "POST", path: "/api/customer-service/engagement/follow-ups/materialize" },
   { id: "customerEngagementTimeline", method: "GET", path: "/api/customer-service/engagement/interactions" },
   { id: "customerEngagementContact", method: "GET", pattern: /^\/api\/customer-service\/subjects\/(order|complaint|project-site)\/([1-9]\d{0,15})\/contact$/, paramNames: ["kind", "id"] },
   { id: "customerInteractionsList", method: "GET", pattern: /^\/api\/customer-service\/subjects\/(order|complaint|project-site)\/([1-9]\d{0,15})\/interactions$/, paramNames: ["kind", "id"] },

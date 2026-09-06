@@ -170,6 +170,7 @@ function mapFollowUp(row) {
     version: nonNegative(row.version),
     dueAt: instant(row.due_at),
     reason: text(row.reason, 2000),
+    automationRule: optionalText(row.automation_rule, 80),
     priority: enumValue(row.priority, ["normal", "urgent"]),
     assignedUserId: positive(row.assigned_user_id),
     assigneeName: text(row.assignee_name, 200),
@@ -238,6 +239,7 @@ function optionalPositive(value) { return value === null || value === undefined 
 function instant(value) { if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw contractError(); return value; }
 function dateValue(value) { const textValue = String(value || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(textValue)) throw contractError(); return textValue; }
 function text(value, max) { if (typeof value !== "string" || value.length > max) throw contractError(); return value; }
+function optionalText(value, max) { return value === null || value === undefined ? null : text(value, max); }
 function phoneLast4(value) { const result = text(value, 4); if (result && !/^\d{4}$/.test(result)) throw contractError(); return result; }
 function normalizedPhone(value) {
   if (typeof value !== "string") throw contractError();

@@ -57,6 +57,31 @@ test('customer service completes a real contact outcome from the responsive foll
   const createdOrder = (await createOrderResponse.json()).order;
   const createdOrderId = Number(createdOrder?.numericId);
   expect(createdOrderId).toBeGreaterThan(0);
+  const automatedComplaintReference = `CS-AUTO-CMP-${unique}`;
+  const automatedComplaintResponse = await page.context().request.post('/api/customer-service/complaints', { data: {
+    requestNumber: automatedComplaintReference,
+    customerName: '[E2E] Automated Follow-up',
+    phone,
+    city: city.nameEn,
+    addressText: 'E2E automated follow-up - Staging only',
+    category: 'delay',
+    complaintChannel: 'phone',
+    urgency: 'normal',
+    contactPreference: 'phone',
+    preferredResolution: 'call_customer',
+    followUpDate: new Date().toISOString().slice(0, 10),
+    details: 'E2E complaint proving automatic follow-up materialization.',
+    linkedOrderId: String(createdOrder.id),
+  } });
+  expect(automatedComplaintResponse.status()).toBe(201);
+  const materializeResponse = await page.context().request.post('/api/customer-service/engagement/follow-ups/materialize');
+  expect(materializeResponse.status()).toBe(200);
+  expect((await materializeResponse.json()).outcome).toBe('materialized');
+  const automatedQueueResponse = await page.context().request.get('/api/customer-service/engagement/follow-ups?scope=workspace&due=all&limit=100');
+  expect(automatedQueueResponse.status()).toBe(200);
+  const automatedQueue = await automatedQueueResponse.json();
+  expect(automatedQueue.results.some((item) => item.subjectReference === automatedComplaintReference
+    && item.automationRule === 'complaint_due')).toBe(true);
   const bootstrapResponse = await page.context().request.post(`/api/customer-service/subjects/order/${createdOrderId}/interactions`, { data: {
     channel: 'call', direction: 'outbound', outcome: 'information_provided', occurredAt: new Date().toISOString(),
     idempotencyKey: `contact-bootstrap-${unique}`, publicNote: 'E2E follow-up created for UI verification.',
@@ -75,6 +100,12 @@ test('customer service completes a real contact outcome from the responsive foll
   await expect(page.getByText('Customer file search', { exact: true })).toHaveCount(0);
   await expect(page.getByText('بحث ملف العميل', { exact: true })).toHaveCount(0);
   await assertNoHorizontalOverflow(page);
+
+  await page.locator('.ces-segmented button').nth(1).click();
+  const automatedCard = page.locator('.ces-followup-card').filter({ hasText: automatedComplaintReference });
+  await expect(automatedCard).toBeVisible();
+  await expect(automatedCard).toContainText('Automatic');
+  await page.locator('.ces-segmented button').first().click();
 
   const card = page.locator('.ces-followup-card').filter({ hasText: soId });
   await expect(card).toBeVisible();

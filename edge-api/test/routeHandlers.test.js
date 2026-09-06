@@ -22,14 +22,17 @@ describe("route handlers", () => {
       getCustomerEngagementSummary: async (...args) => (calls.push(["summary", ...args]), "summary-response"),
       listCustomerEngagementFollowUps: async (...args) => (calls.push(["follow-ups", ...args]), "follow-up-response"),
       listCustomerEngagementTimeline: async (...args) => (calls.push(["timeline", ...args]), "timeline-response"),
+      materializeCustomerEngagementFollowUps: async (...args) => (calls.push(["materialize", ...args]), "materialize-response"),
     });
     assert.equal(await handlers.customerEngagementSummary({ request: summaryRequest, env }), "summary-response");
     assert.equal(await handlers.customerEngagementFollowUps({ request: followUpRequest, url: followUpUrl, env }), "follow-up-response");
     assert.equal(await handlers.customerEngagementTimeline({ request: timelineRequest, url: timelineUrl, env }), "timeline-response");
+    assert.equal(await handlers.customerEngagementFollowUpsMaterialize({ request: followUpRequest, env }), "materialize-response");
     assert.deepEqual(calls, [
       ["summary", summaryRequest, env],
       ["follow-ups", followUpRequest, followUpUrl, env],
       ["timeline", timelineRequest, timelineUrl, env],
+      ["materialize", followUpRequest, env],
     ]);
   });
 

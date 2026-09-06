@@ -54,6 +54,7 @@
 .ces-card-title { display: flex; gap: 8px; align-items: center; }
 .ces-card-title span { color: var(--ces-primary); font-size: .78rem; font-weight: 900; }
 .ces-card-title b { padding: 3px 7px; border-radius: 999px; background: #f8ddd6; color: var(--ces-danger); font-size: .66rem; }
+.ces-card-title b.is-automatic { background: #e3f2ed; color: #17634f; }
 .ces-followup-card h3, .ces-followup-card p { margin: 0; }
 .ces-followup-card h3 { margin-top: 5px; font-size: 1rem; }
 .ces-followup-card p { margin-top: 7px; color: var(--ces-muted); line-height: 1.55; }

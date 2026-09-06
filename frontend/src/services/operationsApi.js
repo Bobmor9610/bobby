@@ -29,6 +29,7 @@ export function createRemoteOperationsApi(apiClient) {
     updateComplaint: (complaintId, data) => apiClient.patch(`/customer-service/complaints/${String(complaintId)}`, data),
     getCustomerEngagementSummary: (config = {}) => apiClient.get('/customer-service/engagement/summary', { ...config }),
     listCustomerEngagementFollowUps: (params = {}, config = {}) => apiClient.get('/customer-service/engagement/follow-ups', { ...config, params }),
+    materializeCustomerEngagementFollowUps: (config = {}) => apiClient.post('/customer-service/engagement/follow-ups/materialize', {}, { ...config }),
     listCustomerEngagementTimeline: (params = {}, config = {}) => apiClient.get('/customer-service/engagement/interactions', { ...config, params }),
     getCustomerSubjectContact: (kind, id, params = {}, config = {}) => apiClient.get(`/customer-service/subjects/${String(kind)}/${String(id)}/contact`, { ...config, params }),
     listCustomerSubjectInteractions: (kind, id, params = {}, config = {}) => apiClient.get(`/customer-service/subjects/${String(kind)}/${String(id)}/interactions`, { ...config, params }),

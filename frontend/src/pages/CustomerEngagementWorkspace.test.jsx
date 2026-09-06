@@ -6,6 +6,7 @@ const mockGetSummary = jest.fn();
 const mockListFollowUps = jest.fn();
 const mockGetSubjectContact = jest.fn();
 const mockRecordInteraction = jest.fn();
+const mockMaterializeFollowUps = jest.fn();
 jest.mock('../repositories/customerEngagementRepository', () => ({
   __esModule: true,
   default: {
@@ -13,6 +14,7 @@ jest.mock('../repositories/customerEngagementRepository', () => ({
     listFollowUps: (...args) => mockListFollowUps(...args),
     getSubjectContact: (...args) => mockGetSubjectContact(...args),
     recordInteraction: (...args) => mockRecordInteraction(...args),
+    materializeFollowUps: (...args) => mockMaterializeFollowUps(...args),
   },
 }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'customer_service' } }) }));
@@ -31,6 +33,8 @@ describe('CustomerEngagementWorkspace', () => {
     mockListFollowUps.mockReset();
     mockGetSubjectContact.mockReset();
     mockRecordInteraction.mockReset();
+    mockMaterializeFollowUps.mockReset();
+    mockMaterializeFollowUps.mockResolvedValue({ outcome: 'materialized', createdCount: 0 });
     node = document.createElement('div');
     document.body.appendChild(node);
     root = createRoot(node);
@@ -49,7 +53,7 @@ describe('CustomerEngagementWorkspace', () => {
     });
     mockListFollowUps.mockResolvedValue({ results: [{
       id: 41, version: 2, dueAt: '2026-09-06T12:00:00.000Z', reason: 'Confirm visit', priority: 'urgent',
-      assigneeName: 'Agent', subjectReference: 'SO-90', subjectName: 'Customer', contactPhoneLast4: '6789',
+      automationRule: 'zamil_schedule_confirmation', assigneeName: 'Agent', subjectReference: 'SO-90', subjectName: 'Customer', contactPhoneLast4: '6789',
     }] });
 
     await act(async () => { root.render(<CustomerEngagementWorkspace />); });
@@ -57,6 +61,7 @@ describe('CustomerEngagementWorkspace', () => {
     expect(node.textContent).toContain('Today follow-up');
     expect(node.textContent).toContain('SO-90');
     expect(node.textContent).toContain('•••• 6789');
+    expect(node.textContent).toContain('Automatic');
     expect(node.textContent).not.toContain('050');
     expect(mockListFollowUps).toHaveBeenCalledWith({ scope: 'mine', due: 'today', limit: 50 });
   });
@@ -67,6 +72,22 @@ describe('CustomerEngagementWorkspace', () => {
     await act(async () => { root.render(<CustomerEngagementWorkspace />); });
     expect(node.textContent).toContain('No follow-ups in this scope.');
     expect(node.querySelectorAll('.ces-followup-card')).toHaveLength(0);
+  });
+
+  it('refreshes real source signals before reloading the queue', async () => {
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-09-06', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValue({ results: [] });
+    mockMaterializeFollowUps.mockResolvedValue({ outcome: 'materialized', createdCount: 2 });
+    await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+
+    await act(async () => {
+      node.querySelector('.ces-hero-status button').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+
+    expect(mockMaterializeFollowUps).toHaveBeenCalledTimes(1);
+    expect(mockListFollowUps).toHaveBeenCalledTimes(2);
+    expect(node.textContent).toContain('2 new follow-ups were created');
   });
 
   it('reveals contact on demand and atomically records the outcome against the current follow-up', async () => {

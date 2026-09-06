@@ -37,6 +37,7 @@ import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSu
 import { createComplaintsService } from "./complaintsService.js";
 import { createCustomerInteractionService } from "./customerInteractionService.js";
 import { createCustomerEngagementReadService } from "./customerEngagementReadService.js";
+import { createCustomerEngagementAutomationService } from "./customerEngagementAutomationService.js";
 import {
   buildCustomerFile,
   buildCustomerOrderSearch,
@@ -306,8 +307,12 @@ export default {
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
-      processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
-        .catch((error) => console.error("Automatic order source sync failed", { error: String(error?.message || error || "") }))
+      Promise.all([
+        processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
+          .catch((error) => console.error("Automatic order source sync failed", { error: String(error?.message || error || "") })),
+        materializeAutomaticCustomerFollowUps(env)
+          .catch((error) => console.error("Automatic customer follow-up refresh failed", { error: String(error?.message || error || "") })),
+      ])
     );
   },
 };
@@ -423,6 +428,7 @@ function createRouteHandlerDependencies() {
     listCustomerEngagementFollowUps,
     listCustomerEngagementTimeline,
     getCustomerEngagementContact,
+    materializeCustomerEngagementFollowUps,
     listCustomerInteractions,
     recordCustomerInteraction,
     updateCustomerFollowUp,
@@ -665,6 +671,16 @@ const {
   listTimeline: listCustomerEngagementTimeline,
   getContact: getCustomerEngagementContact,
 } = createCustomerEngagementReadService({
+  json,
+  requireRoles,
+  readActiveUser,
+  getDatabase,
+});
+
+const {
+  materialize: materializeCustomerEngagementFollowUps,
+  materializeScheduled: materializeAutomaticCustomerFollowUps,
+} = createCustomerEngagementAutomationService({
   json,
   requireRoles,
   readActiveUser,

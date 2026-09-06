@@ -79,6 +79,7 @@ describe("route matcher smoke coverage", () => {
     ["POST", "/api/customer-service/complaints", "customerServiceComplaintCreate", {}],
     ["GET", "/api/customer-service/engagement/summary", "customerEngagementSummary", {}],
     ["GET", "/api/customer-service/engagement/follow-ups", "customerEngagementFollowUps", {}],
+    ["POST", "/api/customer-service/engagement/follow-ups/materialize", "customerEngagementFollowUpsMaterialize", {}],
     ["GET", "/api/customer-service/engagement/interactions", "customerEngagementTimeline", {}],
     ["GET", "/api/customer-service/subjects/order/42/contact", "customerEngagementContact", { kind: "order", id: "42" }],
     ["PATCH", "/api/customer-service/complaints/42", "customerServiceComplaintUpdate", { id: "42" }],

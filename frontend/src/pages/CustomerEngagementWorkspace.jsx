@@ -28,6 +28,8 @@ const copy = {
     customerFile: 'فتح ملف العميل', newOrder: 'طلب خدمة عملاء', newComplaint: 'تسجيل شكوى', communicationLog: 'سجل التواصل',
     quickActions: 'إجراءات سريعة', dueAt: 'موعد المتابعة', scopeMine: 'المسندة لي', scopeWorkspace: 'مساحة الفريق', contact: 'بدء التواصل',
     saved: 'تم حفظ نتيجة التواصل وتحديث قائمة المتابعة.',
+    refreshed: (count) => count ? `تم إنشاء ${count} متابعة جديدة من المواعيد والشكاوى والمدارس.` : 'قائمة المتابعة محدثة ولا توجد مهام جديدة.',
+    automatic: 'تلقائية',
   },
   en: {
     eyebrow: 'Customer relationship center', title: 'Today follow-up', subtitle: 'A real work queue driven by due dates and recorded contact outcomes.',
@@ -39,6 +41,8 @@ const copy = {
     customerFile: 'Open customer file', newOrder: 'Customer service order', newComplaint: 'New complaint', communicationLog: 'Communication log',
     quickActions: 'Quick actions', dueAt: 'Follow-up due', scopeMine: 'Assigned to me', scopeWorkspace: 'Team workspace', contact: 'Start contact',
     saved: 'The contact outcome was saved and the follow-up queue was refreshed.',
+    refreshed: (count) => count ? `${count} new follow-ups were created from appointments, complaints, and schools.` : 'The queue is current; no new follow-ups were needed.',
+    automatic: 'Automatic',
   },
 };
 const dueFilters = new Set(['all', 'overdue', 'today', 'tomorrow', 'upcoming']);
@@ -84,6 +88,19 @@ export default function CustomerEngagementWorkspace() {
     await load();
   }, [load, t.saved]);
 
+  const refreshFromSources = React.useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await customerEngagementRepository.materializeFollowUps();
+      setNotice(t.refreshed(Number(result.createdCount || 0)));
+      await load();
+    } catch (refreshError) {
+      setError(refreshError?.response?.data?.message || refreshError.message || t.error);
+      setLoading(false);
+    }
+  }, [load, t]);
+
   React.useEffect(() => { load(); }, [load]);
 
   const counts = summary?.[scope] || { overdue: 0, today: 0, tomorrow: 0, upcoming: 0, urgent: 0, total: 0 };
@@ -105,7 +122,7 @@ export default function CustomerEngagementWorkspace() {
         </div>
         <div className="ces-hero-status">
           <span><FiCheckCircle aria-hidden="true" /> {t.ready}</span>
-          <button type="button" onClick={load} disabled={loading}><FiRefreshCw aria-hidden="true" /> {t.refresh}</button>
+          <button type="button" onClick={refreshFromSources} disabled={loading}><FiRefreshCw aria-hidden="true" /> {t.refresh}</button>
         </div>
       </header>
 
@@ -164,7 +181,7 @@ function FollowUpCard({ item, lang, onContact, t }) {
   return (
     <article className={`ces-followup-card${item.priority === 'urgent' ? ' is-urgent' : ''}`}>
       <div className="ces-card-main">
-        <div className="ces-card-title"><span>{item.subjectReference}</span>{item.priority === 'urgent' ? <b>{t.urgent}</b> : null}</div>
+        <div className="ces-card-title"><span>{item.subjectReference}</span>{item.automationRule ? <b className="is-automatic">{t.automatic}</b> : null}{item.priority === 'urgent' ? <b>{t.urgent}</b> : null}</div>
         <h3>{item.subjectName}</h3><p>{item.reason}</p>
       </div>
       <div className="ces-card-side"><dl><div><dt>{t.dueAt}</dt><dd>{dueLabel}</dd></div><div><dt>{t.assignee}</dt><dd>{item.assigneeName}</dd></div><div><dt>{t.phone}</dt><dd>{item.contactPhoneLast4 ? `•••• ${item.contactPhoneLast4}` : '—'}</dd></div></dl><button className="ces-contact-button" onClick={onContact} type="button"><FiMessageCircle aria-hidden="true" /> {t.contact}</button></div>

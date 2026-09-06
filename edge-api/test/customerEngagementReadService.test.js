@@ -43,7 +43,7 @@ describe("customer engagement read service", () => {
       listFollowUps: async (input) => {
         captured = input;
         return { results: [{
-          id: 41, version: 2, due_at: "2026-09-06T12:00:00.000Z", reason: "Confirm visit", priority: "urgent",
+          id: 41, version: 2, due_at: "2026-09-06T12:00:00.000Z", reason: "Confirm visit", automation_rule: "zamil_schedule_confirmation", priority: "urgent",
           assigned_user_id: 8, assignee_name: "Agent", service_order_id: 90, complaint_case_id: null,
           project_id: null, project_site_id: null, subject_reference: "SO-90", subject_name: "Customer",
           contact_phone_last4: "6789",
@@ -59,6 +59,7 @@ describe("customer engagement read service", () => {
     assert.equal(response.status, 200);
     assert.equal(response.data.results[0].subject.kind, "order");
     assert.equal(response.data.results[0].contactPhoneLast4, "6789");
+    assert.equal(response.data.results[0].automationRule, "zamil_schedule_confirmation");
     assert.ok(response.data.nextCursor);
     assert.deepEqual(captured, { actorUserId: 8, actorRole: "customer_service", scope: "workspace", due: "today", before: null, limit: 1 });
   });
