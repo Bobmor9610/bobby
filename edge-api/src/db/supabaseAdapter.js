@@ -1,4 +1,5 @@
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
+import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 
 const DEFAULT_PAGE_SIZE = 1000;
 
@@ -4192,7 +4193,7 @@ const SUPABASE_CITY_OPTIONS = [
   { key: "hafr_al_batin", ar: "حفر الباطن", en: "Hafar Al Batin", aliases: ["hafr", "hafr al batin", "hafr_al_batin", "حفر الباطن"] },
   { key: "khafji", ar: "الخفجي", en: "Khafji", aliases: ["khafji", "الخفجي"] },
   { key: "bqaiq", ar: "بقيق", en: "Bqaiq", aliases: ["b", "bqaiq", "buqayq", "buqyq", "بقيق"] },
-  { key: "ras_tanura", ar: "رأس تنورة", en: "Ras Tanura", aliases: ["rs", "ras", "ras_tanura", "rastanura", "رأس تنورة"] },
+  { key: "ras_tanura", ar: "رأس تنورة", en: "Ras Tanura", aliases: ["rs", "ras", "ras_tanura", "ras tanura", "ras tanurah", "rastanura", "راس تنورة", "رأس تنورة", "رأس تنوره"] },
   { key: "abha", ar: "أبها", en: "Abha", aliases: ["abha", "أبها"] },
   { key: "khamis_mushait", ar: "خميس مشيط", en: "Khamis Mushait", aliases: ["km", "khamis", "khamis mushait", "khamis_mushait", "خميس مشيط"] },
   { key: "najran", ar: "نجران", en: "Najran", aliases: ["najran", "نجران"] },
@@ -4221,7 +4222,7 @@ const SUPABASE_CITY_LOOKUP = new Map(
 );
 
 function normalizeSupabaseCityText(value) {
-  return String(value || "").trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  return normalizeTechnicianCoverageAlias(String(value || "").trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " "));
 }
 
 function normalizeSupabaseCityKey(value) {

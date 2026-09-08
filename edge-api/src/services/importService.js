@@ -57,7 +57,10 @@ const CITY_ALIASES = new Map(
     ["bqaiq", "بقيق"],
     ["بقيق", "بقيق"],
     ["ras tanura", "رأس تنورة"],
+    ["ras tanurah", "رأس تنورة"],
     ["rastanura", "رأس تنورة"],
+    ["راس تنورة", "رأس تنورة"],
+    ["رأس تنوره", "رأس تنورة"],
     ["رأس تنورة", "رأس تنورة"],
   ].map(([key, value]) => [String(key).trim().toLowerCase(), value])
 );

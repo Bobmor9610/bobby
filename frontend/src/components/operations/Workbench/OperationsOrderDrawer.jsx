@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiAlertTriangle, FiCamera, FiCheckCircle, FiRefreshCw, FiX } from 'react-icons/fi';
+import { FiAlertTriangle, FiCheckCircle, FiRefreshCw, FiX } from 'react-icons/fi';
 
 import OperationsOrderDetails from './OperationsOrderDetails';
 import coreRepository from '../../../repositories/coreRepository';
@@ -35,7 +35,6 @@ const copy = {
     noZamil: 'No Zamil status',
     internalOrder: 'Internal order — no Zamil OTP',
     activeReturn: 'Active return',
-    missingPhotos: 'Missing proof photos',
     mismatch: 'Zamil signal differs from site status',
     resolveReturn: 'Resolve return',
     cancelReturn: 'Cancel return',
@@ -68,7 +67,6 @@ const copy = {
     noZamil: 'لا توجد حالة زامل',
     internalOrder: 'طلب داخلي — لا يحتاج OTP من زامل',
     activeReturn: 'استرجاع مفتوح',
-    missingPhotos: 'صور الإثبات ناقصة',
     mismatch: 'إشارة زامل مختلفة عن حالة الموقع',
     resolveReturn: 'إغلاق الاسترجاع',
     cancelReturn: 'إلغاء الاسترجاع',
@@ -111,12 +109,16 @@ export default function OperationsOrderDrawer({
   const zamilNormalized = normalizeStatusText(zamilStatus);
   const statusMismatch = providerOtpOrder && Boolean(zamilStatus) && zamilNormalized && zamilNormalized !== normalizeStatusText(siteStatus);
   const hasOpenReturn = isOrderOpenReturn(activeOrder);
-  const missingProof = ['completed', 'return_request'].includes(siteStatus) && photosCount === 0;
   const soId = getOrderSoId(activeOrder);
   const woId = getOrderWoId(activeOrder);
 
   useEffect(() => {
-    setDisplayOrder(order);
+    setDisplayOrder((current) => String(current?.id || '') === String(order?.id || '')
+      ? { ...(current || {}), ...(order || {}) }
+      : order);
+  }, [order]);
+
+  useEffect(() => {
     if (!isOpen || typeof loadOrder !== 'function') return undefined;
     const controller = new AbortController();
     Promise.resolve(loadOrder(order.id, { signal: controller.signal })).then(
@@ -126,7 +128,7 @@ export default function OperationsOrderDrawer({
       () => {}
     );
     return () => controller.abort();
-  }, [isOpen, loadOrder, order]);
+  }, [isOpen, loadOrder, order?.id]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined;
@@ -188,9 +190,8 @@ export default function OperationsOrderDrawer({
 
           <div className="ops-intel-alert-strip">
             {hasOpenReturn ? <span className="warning"><FiRefreshCw aria-hidden="true" /> {t.activeReturn}</span> : null}
-            {missingProof ? <span className="warning"><FiCamera aria-hidden="true" /> {t.missingPhotos}</span> : null}
             {statusMismatch ? <span className="warning"><FiAlertTriangle aria-hidden="true" /> {t.mismatch}</span> : null}
-            {!hasOpenReturn && !missingProof && !statusMismatch ? <span className="ok"><FiCheckCircle aria-hidden="true" /> OK</span> : null}
+            {!hasOpenReturn && !statusMismatch ? <span className="ok"><FiCheckCircle aria-hidden="true" /> OK</span> : null}
           </div>
 
           {hasOpenReturn ? (

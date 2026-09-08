@@ -258,6 +258,8 @@ Order intake uses backend-owned reference catalogs: `operational_regions`, `oper
 `import_source` fields remain temporarily for display and old-client compatibility. Catalog tables are RLS-enabled,
 backend-only, and changes are recorded in append-only `reference_catalog_audit_events`. Archive triggers preserve
 the four codes across archive and restore. Catalog rows are disabled instead of deleted once referenced.
+Provider spelling variants remain aliases of one stable city code (for example, `Ras Tanurah` maps to
+`ras_tanura`) so technician coverage, filters, and assignment eligibility use the same operational identity.
 The manual-intake operations view uses partial `service_orders` indexes for each effective task-date branch
 (`scheduled_date`, then `preferred_date`, then `created_at`) where `import_method_code = 'manual'`. This keeps the
 dedicated customer-service queue bounded without adding a redundant order table or changing existing order identity.

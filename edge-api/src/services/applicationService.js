@@ -34,6 +34,7 @@ import {
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
+import { normalizeTechnicianCoverageAlias } from "./technicianCoverageService.js";
 import { createComplaintsService } from "./complaintsService.js";
 import { createCustomerInteractionService } from "./customerInteractionService.js";
 import { createCustomerEngagementReadService } from "./customerEngagementReadService.js";
@@ -5728,7 +5729,7 @@ const TECHNICIAN_COVERAGE_OPTIONS = [
   { key: "hafr_al_batin", type: "city", ar: "حفر الباطن", en: "Hafar Al Batin", aliases: ["hafr", "hafr al batin", "hafr_al_batin", "حفر الباطن"] },
   { key: "khafji", type: "city", ar: "الخفجي", en: "Khafji", aliases: ["khafji", "الخفجي"] },
   { key: "bqaiq", type: "city", ar: "بقيق", en: "Bqaiq", aliases: ["b", "bqaiq", "buqayq", "buqyq", "بقيق"] },
-  { key: "ras_tanura", type: "city", ar: "رأس تنورة", en: "Ras Tanura", aliases: ["rs", "ras", "ras_tanura", "rastanura", "رأس تنورة"] },
+  { key: "ras_tanura", type: "city", ar: "رأس تنورة", en: "Ras Tanura", aliases: ["rs", "ras", "ras_tanura", "ras tanura", "ras tanurah", "rastanura", "راس تنورة", "رأس تنورة", "رأس تنوره"] },
   { key: "abha", type: "city", ar: "أبها", en: "Abha", aliases: ["abha", "أبها"] },
   { key: "khamis_mushait", type: "city", ar: "خميس مشيط", en: "Khamis Mushait", aliases: ["km", "khamis", "khamis mushait", "khamis_mushait", "خميس مشيط"] },
   { key: "najran", type: "city", ar: "نجران", en: "Najran", aliases: ["najran", "نجران"] },
@@ -5771,11 +5772,11 @@ const TECHNICIAN_COVERAGE_REGION_MEMBERS = {
 };
 
 function normalizeRegionKey(value) {
-  return String(value || "")
+  return normalizeTechnicianCoverageAlias(String(value || "")
     .trim()
     .toLowerCase()
     .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " "));
 }
 
 function normalizeTechnicianCoverageKey(value) {

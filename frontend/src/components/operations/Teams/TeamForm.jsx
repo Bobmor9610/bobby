@@ -1,5 +1,5 @@
 import React from 'react';
-import { technicianCoverageOptions } from '../../../utils/technicianCoverage';
+import { coverageRegionMembers, technicianCoverageOptions } from '../../../utils/technicianCoverage';
 import { normalizeTeamCapacityValue, technicianStatusOptions } from '../../../utils/operations/workspace';
 
 export default function TeamForm({
@@ -17,6 +17,20 @@ export default function TeamForm({
   const field = (key, value) => onChange((current) => ({ ...current, [key]: value }));
   const coverageKeys = Array.isArray(form.coverageKeys) ? form.coverageKeys : [];
   const availabilityByCoverage = form.availabilityByCoverage || {};
+  const coverageCopy = lang === 'ar' ? {
+    scope: 'نطاق التغطية التشغيلي',
+    scopeHint: 'اختر منطقة كاملة أو مدنًا محددة منها. اختيار مدينة يلغي المنطقة الكاملة تلقائيًا لتبقى قواعد التعيين دقيقة.',
+    entireRegion: 'المنطقة كاملة',
+    selected: `${coverageKeys.length} نطاق محدد`,
+    required: 'اختر مدينة واحدة أو منطقة واحدة على الأقل قبل الحفظ.',
+  } : {
+    scope: 'Operational coverage scope',
+    scopeHint: 'Choose a whole region or specific cities. Selecting a city removes the whole-region choice so assignment rules stay precise.',
+    entireRegion: 'Whole region',
+    selected: `${coverageKeys.length} selected`,
+    required: 'Choose at least one city or region before saving.',
+  };
+  const coverageRegions = technicianCoverageOptions.filter((item) => item.type === 'region');
 
   return (
     <form className="ops-team-form" onSubmit={onSubmit}>
@@ -37,17 +51,40 @@ export default function TeamForm({
 
       <p className="muted">{t.excelTechnicianCodeHint}</p>
       <p className="muted">{editingId ? t.passwordEditHint : t.coverageHelp}</p>
-      <div className="ops-coverage-grid">
-        {technicianCoverageOptions.map((item) => {
-          const checked = coverageKeys.includes(item.key);
-          return (
-            <label className={`ops-coverage-option${checked ? ' active' : ''}`} key={item.key}>
-              <input checked={checked} onChange={() => onToggleCoverage(item.key)} type="checkbox" />
-              <span>{lang === 'ar' ? item.ar : item.en}</span>
-            </label>
-          );
-        })}
-      </div>
+      <fieldset className="ops-coverage-scope">
+        <legend>{coverageCopy.scope}</legend>
+        <div className="ops-coverage-scope-head">
+          <p>{coverageCopy.scopeHint}</p>
+          <span className="ops-coverage-selected-count">{coverageCopy.selected}</span>
+        </div>
+        <div className="ops-coverage-regions">
+          {coverageRegions.map((region) => {
+            const cityKeys = coverageRegionMembers[region.key] || [];
+            const cities = cityKeys.map((cityKey) => technicianCoverageOptions.find((item) => item.key === cityKey)).filter(Boolean);
+            const regionChecked = coverageKeys.includes(region.key);
+            return (
+              <section className={`ops-coverage-region${regionChecked ? ' is-selected' : ''}`} key={region.key}>
+                <label className="ops-coverage-region-toggle">
+                  <input checked={regionChecked} onChange={() => onToggleCoverage(region.key)} type="checkbox" />
+                  <span><strong>{lang === 'ar' ? region.ar : region.en}</strong><small>{coverageCopy.entireRegion}</small></span>
+                </label>
+                <div className="ops-coverage-city-grid">
+                  {cities.map((city) => {
+                    const checked = coverageKeys.includes(city.key);
+                    return (
+                      <label className={`ops-coverage-option${checked ? ' active' : ''}`} key={city.key}>
+                        <input checked={checked} onChange={() => onToggleCoverage(city.key)} type="checkbox" />
+                        <span>{lang === 'ar' ? city.ar : city.en}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+        {!coverageKeys.length ? <p className="ops-coverage-warning" role="alert">{coverageCopy.required}</p> : null}
+      </fieldset>
 
       <p className="muted">{t.teamCapacityHint}</p>
       {coverageKeys.length ? (
@@ -70,7 +107,7 @@ export default function TeamForm({
       ) : null}
 
       <label className="field"><span className="field-label">{t.notes}</span><textarea className="input" rows="3" value={form.notes} onChange={(event) => field('notes', event.target.value)} /></label>
-      <button className="btn-primary" disabled={creating} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
+      <button className="btn-primary" disabled={creating || !coverageKeys.length} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
     </form>
   );
 }

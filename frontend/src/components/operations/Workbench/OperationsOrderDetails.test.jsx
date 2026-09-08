@@ -17,6 +17,7 @@ jest.mock('../../../repositories/coreRepository', () => ({
           { id: '11', name: 'Riyadh Team', assignmentEligible: true, coverageKeys: ['riyadh'] },
           { id: '12', name: 'Team Member', assignmentEligible: false },
           { id: '13', name: 'Jeddah Team', assignmentEligible: true, coverageKeys: ['jeddah'] },
+          { id: '14', name: 'Mohsin Mohsin', assignmentEligible: true, coverageKeys: ['ras_tanura'] },
         ],
         areas: [],
       })),
@@ -128,4 +129,24 @@ it('excludes and rejects an assignment-eligible team outside the order city cove
   click(saveButton);
   expect(coreRepository.orders.update).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]').textContent).toContain('cover');
+});
+
+it('allows assigning a Ras Tanura team when the imported order uses Ras Tanurah', async () => {
+  coreRepository.operations.getReferenceData.mockResolvedValueOnce({
+    technicians: [{ id: '14', name: 'Mohsin Mohsin', assignmentEligible: true, coverageKeys: ['ras_tanura'] }],
+    areas: [],
+  });
+  await act(async () => {
+    root.render(
+      <OperationsOrderDetails
+        canManageAssignment
+        lang="en"
+        order={{ id: 77, city: 'Ras Tanurah', customerName: 'Customer', status: 'scheduled' }}
+      />
+    );
+  });
+  const changeButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Change assignment'));
+  await act(async () => changeButton.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  const select = host.querySelector('[data-assignment-select]');
+  expect(Array.from(select.options).map((option) => option.textContent)).toContain('Mohsin Mohsin');
 });

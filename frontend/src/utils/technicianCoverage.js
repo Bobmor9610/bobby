@@ -17,7 +17,7 @@ export const technicianCoverageOptions = [
   { key: 'hafr_al_batin', type: 'city', ar: 'حفر الباطن', en: 'Hafar Al Batin', aliases: ['hafr', 'hafr al batin', 'hafr_al_batin', 'حفر الباطن'] },
   { key: 'khafji', type: 'city', ar: 'الخفجي', en: 'Khafji', aliases: ['khafji', 'الخفجي'] },
   { key: 'bqaiq', type: 'city', ar: 'بقيق', en: 'Bqaiq', aliases: ['b', 'bqaiq', 'buqayq', 'buqyq', 'بقيق'] },
-  { key: 'ras_tanura', type: 'city', ar: 'رأس تنورة', en: 'Ras Tanura', aliases: ['rs', 'ras', 'ras_tanura', 'rastanura', 'رأس تنورة'] },
+  { key: 'ras_tanura', type: 'city', ar: 'رأس تنورة', en: 'Ras Tanura', aliases: ['rs', 'ras', 'ras_tanura', 'ras tanura', 'ras tanurah', 'rastanura', 'راس تنورة', 'رأس تنورة', 'رأس تنوره'] },
   { key: 'abha', type: 'city', ar: 'أبها', en: 'Abha', aliases: ['abha', 'أبها'] },
   { key: 'khamis_mushait', type: 'city', ar: 'خميس مشيط', en: 'Khamis Mushait', aliases: ['km', 'khamis', 'khamis mushait', 'khamis_mushait', 'خميس مشيط'] },
   { key: 'najran', type: 'city', ar: 'نجران', en: 'Najran', aliases: ['najran', 'نجران'] },
@@ -121,6 +121,26 @@ export const getTechnicianCoverageCityKeys = (values = []) => Array.from(new Set
 ));
 
 export const getTechnicianCoverageType = (value) => getTechnicianCoverageOption(value)?.type || 'custom';
+
+export const toggleTechnicianCoverageSelection = (values = [], rawKey = '') => {
+  const key = normalizeTechnicianCoverageKey(rawKey);
+  const current = Array.from(new Set((Array.isArray(values) ? values : [values])
+    .map(normalizeTechnicianCoverageKey)
+    .filter(Boolean)));
+  if (!key) return current;
+  if (current.includes(key)) return current.filter((item) => item !== key);
+
+  const option = getTechnicianCoverageOption(key);
+  if (option?.type === 'region') {
+    const memberSet = new Set(coverageRegionMembers[key] || []);
+    return [...current.filter((item) => !memberSet.has(item)), key];
+  }
+
+  const parentRegions = Object.entries(coverageRegionMembers)
+    .filter(([, members]) => members.includes(key))
+    .map(([regionKey]) => regionKey);
+  return [...current.filter((item) => !parentRegions.includes(item)), key];
+};
 
 export const getOrderRegionLabel = (order = {}, lang = 'ar') => {
   const directLabel = String(lang === 'ar' ? order.regionAr || order.region : order.regionEn || order.region || '').trim();

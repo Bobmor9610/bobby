@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { technicianCoverageOptions } from '../../../utils/technicianCoverage';
 import TeamCard from './TeamCard';
 import TeamForm from './TeamForm';
+import InstallationTeamGroup from './InstallationTeamGroup';
 
 export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, teams }) {
   const [formOpen, setFormOpen] = useState(false);
+  const formShellRef = useRef(null);
   const beginEdit = (technician) => {
     teams.startEditingTechnician(technician);
     setFormOpen(true);
@@ -13,8 +15,17 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
     teams.cancelEditing();
     setFormOpen(false);
   };
+  const submitTeam = async (event) => {
+    const saved = await teams.handleCreateTeam(event);
+    if (saved) setFormOpen(false);
+  };
+  useEffect(() => {
+    if (!formOpen || typeof formShellRef.current?.scrollIntoView !== 'function') return;
+    formShellRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [formOpen, teams.editingTechnicianId]);
   const summaryItems = [
-    [t.totalTeams, teams.teamSummary.total],
+    [t.regionalTeamsSummary, teams.teamSummary.regionalManagers],
+    [t.fieldTechniciansSummary, teams.teamSummary.teamMembers],
     [t.availableTeamsSummary, teams.teamSummary.available],
     [t.busyTeamsSummary, teams.teamSummary.busy],
     [t.todayOrdersSummary, teams.teamSummary.todayOrders],
@@ -52,6 +63,14 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
               </select>
             </label>
             <label className="ops-filter-select">
+              <span>{t.filterTeamRole}</span>
+              <select className="input compact-input" value={teams.teamRoleFilter} onChange={(event) => teams.setTeamRoleFilter(event.target.value)}>
+                <option value="all">{t.allTeamRoles}</option>
+                <option value="managers">{t.managersOnly}</option>
+                <option value="members">{t.membersOnly}</option>
+              </select>
+            </label>
+            <label className="ops-filter-select">
               <span>{t.filterCoverage}</span>
               <select className="input compact-input" value={teams.teamCoverageFilter} onChange={(event) => teams.setTeamCoverageFilter(event.target.value)}>
                 <option value="all">{t.allCoverage}</option>
@@ -60,8 +79,45 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
             </label>
           </div>
 
+          {canManage ? (
+            <section className="ops-team-form-shell" ref={formShellRef}>
+              <button className="btn-secondary ops-team-form-toggle" onClick={() => formOpen ? closeForm() : setFormOpen(true)} type="button">
+                {formOpen ? t.hideTeamForm : t.addTeam}
+              </button>
+              {formOpen ? (
+                <TeamForm
+                  creating={teams.creatingTeam}
+                  editingId={teams.editingTechnicianId}
+                  form={teams.teamForm}
+                  lang={lang}
+                  onCancel={closeForm}
+                  onChange={teams.setTeamForm}
+                  onSubmit={submitTeam}
+                  onToggleCoverage={teams.toggleCoverage}
+                  onUpdateCapacity={teams.updateTeamCapacity}
+                  t={t}
+                />
+              ) : null}
+            </section>
+          ) : null}
+
           <div className="ops-team-list">
-            {teams.filteredTechnicianWorkloads.length ? teams.filteredTechnicianWorkloads.map((technician) => (
+            {Array.isArray(teams.groupedTechnicianWorkloads) ? (
+              teams.groupedTechnicianWorkloads.length ? teams.groupedTechnicianWorkloads.map((group) => (
+                <InstallationTeamGroup
+                  canManage={canManage}
+                  deletingId={teams.deletingTechnicianId}
+                  group={group}
+                  key={group.id}
+                  lang={lang}
+                  onAvailability={teams.handleAvailability}
+                  onDelete={teams.handleDeleteTechnician}
+                  onEdit={beginEdit}
+                  t={t}
+                  updatingId={teams.updatingTechnicianId}
+                />
+              )) : <p className="muted ops-team-empty-state">{t.noTeams}</p>
+            ) : teams.filteredTechnicianWorkloads.length ? teams.filteredTechnicianWorkloads.map((technician) => (
               <TeamCard
                 canManage={canManage}
                 deletingId={teams.deletingTechnicianId}
@@ -77,28 +133,6 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
             )) : <p className="muted ops-team-empty-state">{t.noTeams}</p>}
           </div>
         </section>
-
-        {canManage ? (
-          <section className="ops-team-form-shell">
-            <button className="btn-secondary ops-team-form-toggle" onClick={() => formOpen ? closeForm() : setFormOpen(true)} type="button">
-              {formOpen ? t.hideTeamForm : t.addTeam}
-            </button>
-            {formOpen ? (
-              <TeamForm
-                creating={teams.creatingTeam}
-                editingId={teams.editingTechnicianId}
-                form={teams.teamForm}
-                lang={lang}
-                onCancel={closeForm}
-                onChange={teams.setTeamForm}
-                onSubmit={teams.handleCreateTeam}
-                onToggleCoverage={teams.toggleCoverage}
-                onUpdateCapacity={teams.updateTeamCapacity}
-                t={t}
-              />
-            ) : null}
-          </section>
-        ) : null}
       </section>
     </div>
   );

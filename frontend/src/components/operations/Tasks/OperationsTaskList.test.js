@@ -221,6 +221,22 @@ describe('Operations task surface interactions', () => {
     expect(zamilValue.textContent).toBe('Internal order — no Zamil OTP');
   });
 
+  it('does not label optional proof photos as missing on a provider-completed order', async () => {
+    await act(async () => {
+      root.render(<OperationsOrderDrawer
+        lang="ar"
+        loadOrder={() => Promise.resolve(null)}
+        onClose={() => {}}
+        open
+        order={{ ...order(12), status: 'completed', externalStatus: 'Completed', photos: [] }}
+      />);
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).not.toContain('صور الإثبات ناقصة');
+    expect(document.querySelector('.ops-intel-reference-grid').textContent).toContain('صور الإثبات0');
+  });
+
   it('refreshes a list snapshot when the drawer opens so privileged order controls can render', async () => {
     const loadOrder = jest.fn(async () => ({
       ...order(11),
@@ -245,5 +261,19 @@ describe('Operations task surface interactions', () => {
 
     expect(loadOrder).toHaveBeenCalledWith(11, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(document.body.textContent).toContain('Cancel order');
+  });
+
+  it('does not refetch drawer details when a list refresh replaces the same order object', async () => {
+    const loadOrder = jest.fn(async () => ({ ...order(13), photos: [] }));
+    await act(async () => {
+      root.render(<OperationsOrderDrawer lang="en" loadOrder={loadOrder} onClose={() => {}} open order={order(13)} />);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      root.render(<OperationsOrderDrawer lang="en" loadOrder={loadOrder} onClose={() => {}} open order={{ ...order(13) }} />);
+      await Promise.resolve();
+    });
+
+    expect(loadOrder).toHaveBeenCalledTimes(1);
   });
 });

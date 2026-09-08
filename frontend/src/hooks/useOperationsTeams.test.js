@@ -1,4 +1,9 @@
-import { enrichTechnicianTeamOwnership, filterTeamWorkloads, summarizeTeamWorkloads } from './useOperationsTeams';
+import {
+  enrichTechnicianTeamOwnership,
+  filterTeamWorkloads,
+  groupTechnicianWorkloads,
+  summarizeTeamWorkloads,
+} from './useOperationsTeams';
 
 const technicians = [
   {
@@ -41,6 +46,8 @@ test('filters installation teams by independent search, status, and coverage con
 test('summarizes operational team capacity without double-counting orders or devices', () => {
   expect(summarizeTeamWorkloads(technicians)).toEqual({
     total: 2,
+    regionalManagers: 2,
+    teamMembers: 0,
     available: 1,
     busy: 1,
     todayOrders: 3,
@@ -49,6 +56,23 @@ test('summarizes operational team capacity without double-counting orders or dev
     tomorrowDevices: 2,
     activeOrders: 7,
   });
+});
+
+test('groups regional managers with their technicians and aggregates the operational load', () => {
+  const grouped = groupTechnicianWorkloads([
+    { ...technicians[0], id: 10, name: 'Regional Manager', teamRole: 'manager', managerTechnicianId: null },
+    { ...technicians[1], id: 11, name: 'Field Technician', teamRole: 'member', managerTechnicianId: '10', todayOrdersCount: 3, todayDevicesCount: 7, activeOrdersCount: 5 },
+  ]);
+
+  expect(grouped).toHaveLength(1);
+  expect(grouped[0]).toMatchObject({
+    id: '10',
+    manager: { id: 10, name: 'Regional Manager' },
+    todayOrdersCount: 5,
+    todayDevicesCount: 12,
+    activeOrdersCount: 8,
+  });
+  expect(grouped[0].members.map((member) => member.id)).toEqual([11]);
 });
 
 test('resolves each member to the regional manager that owns the team relationship', () => {
