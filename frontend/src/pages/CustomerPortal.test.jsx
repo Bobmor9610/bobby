@@ -7,15 +7,20 @@ jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'c
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
 jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getProgress: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
+beforeEach(() => {
+  jest.resetAllMocks();
+  coreRepository.projects.getProgress.mockResolvedValue({ schools: {}, equipment: {} });
+});
 
 it('shows real linked project progress and public stage evidence', async () => {
   coreRepository.projects.listCustomerProjects.mockResolvedValue([
     { id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' },
     { id: 8, name: 'Revoked project', project_code: 'OLD', status: 'revoked' },
+    { id: 9, name: 'Completed project', status: 'completed' },
   ]);
   coreRepository.projects.getCustomerProject.mockResolvedValue({
     project: { id: 7, name: 'School AC 2026' }, summary: { total: 2, closed: 1, completionPercentage: 50 },
-    sites: [{ id: 1, school_name: 'School 101', execution: { stage: 'closed' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
+    sites: [{ id: 1, school_name: 'School 101', execution: { stage: 'closed' } }, { id: 2, school_name: 'School 102', execution: { stage: 'correction_required' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
   });
   coreRepository.projects.getProgress.mockResolvedValue({
     project: { id: 7, code: 'SCH-26', name: 'School AC 2026' },
@@ -27,16 +32,41 @@ it('shows real linked project progress and public stage evidence', async () => {
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
   const button = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026'));
   expect(container.textContent).not.toContain('Revoked project');
+  expect(container.textContent).toContain('Completed project');
   await act(async () => { button.dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(container.textContent).toContain('School closure');
   expect(container.textContent).toContain('33.3%');
   expect(container.textContent).toContain('Accepted equipment');
   expect(container.textContent).toContain('37.5%');
+  expect(container.querySelectorAll('progress')).toHaveLength(2);
+  expect(container.querySelector('progress').value).toBe(33.3);
   expect(container.textContent).toContain('School 101');
   expect(container.textContent).toContain('closure.pdf');
   expect(container.textContent).not.toContain('internal');
   expect(container.textContent).not.toContain('private');
   expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7);
   expect(coreRepository.projects.getProgress).toHaveBeenCalledWith(7);
+  await act(async () => {
+    const filter = container.querySelector('select');
+    filter.value = 'correction_required';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
+  expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('retries the requested project after its first load fails', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'Retry project' }]);
+  coreRepository.projects.getCustomerProject.mockRejectedValueOnce(new Error('private provider detail'));
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); });
+  await act(async () => { container.querySelector('.customer-project-button').click(); });
+  expect(container.textContent).not.toContain('private provider detail');
+  coreRepository.projects.getCustomerProject.mockResolvedValue({ project: { id: 7, name: 'Recovered project' }, sites: [], evidence: [] });
+  await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Retry')).click(); });
+  expect(container.textContent).toContain('Recovered project');
+  expect(container.textContent).toContain('No baseline is available');
+  expect(container.textContent).not.toContain('0%');
   await act(async () => root.unmount()); container.remove();
 });

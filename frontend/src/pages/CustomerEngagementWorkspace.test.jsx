@@ -59,6 +59,8 @@ describe('CustomerEngagementWorkspace', () => {
     await act(async () => { root.render(<CustomerEngagementWorkspace />); });
     expect(node.querySelector('[data-testid="customer-engagement-workspace"]')).not.toBeNull();
     expect(node.textContent).toContain('Today follow-up');
+    expect(node.querySelector('.ces-kpi-panel').textContent).toContain('Follow-up KPI dashboard');
+    expect(node.querySelector('.ces-kpi-panel progress').value).toBe(10);
     expect(node.textContent).toContain('SO-90');
     expect(node.textContent).toContain('•••• 6789');
     expect(node.textContent).toContain('Automatic');

@@ -170,7 +170,7 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
 
       {notice ? <div className="ces-success-notice" role="status"><FiCheckCircle aria-hidden="true" /> {notice}<button aria-label="Dismiss" onClick={() => setNotice('')} type="button">×</button></div> : null}
 
-      {subjectType === 'all' ? (
+      {subjectType === 'all' && !loading && !error && summary ? (
         <section className="ces-metrics" aria-label={scope === 'mine' ? t.myWork : t.workspace}>
           {metricKeys.map((key) => {
             const className = `${due === key ? 'is-selected' : ''}${key === 'overdue' || key === 'urgent' ? ' is-risk' : ''}`;
@@ -182,6 +182,17 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
           })}
         </section>
       ) : null}
+
+      {subjectType === 'all' && !loading && !error && summary ? <section className="ces-kpi-panel">
+        <h2>{lang === 'ar' ? 'مؤشرات أداء المتابعة' : 'Follow-up KPI dashboard'}</h2>
+        <p>{lang === 'ar' ? 'توزيع المتابعات المفتوحة في النطاق المختار، وليس تقييمًا لرضا العملاء أو نسبة إنجاز.' : 'Open follow-ups in the selected scope. These are workload indicators, not satisfaction or completion rates.'}</p>
+        {['overdue', 'today', 'tomorrow', 'upcoming'].map((key) => {
+          const total = Number(counts.total) || 0;
+          const value = Number(counts[key]) || 0;
+          const rate = total > 0 ? Math.min(100, Math.max(0, value / total * 100)) : null;
+          return <article key={key}><span>{t[key]}</span><progress aria-label={t[key]} value={rate || 0} max="100" /><strong>{rate === null ? '—' : `${new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en', { maximumFractionDigits: 1 }).format(rate)}%`}</strong><small>{value} / {total}</small></article>;
+        })}
+      </section> : null}
 
       <div className="ces-work-grid">
         <section className="ces-queue-panel">

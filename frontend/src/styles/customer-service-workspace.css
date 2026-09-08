@@ -47,6 +47,12 @@
 .ces-metrics .is-risk strong { color: var(--ces-danger); }
 .ces-metrics span { overflow: hidden; color: var(--ces-muted); font-size: .76rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .ces-metrics strong { font-size: 1.8rem; line-height: 1; }
+.ces-kpi-panel { padding: 22px; border: 1px solid #d8e5df; border-radius: 20px; background: var(--ces-surface); }
+.ces-kpi-panel h2 { margin: 0; font-size: 1.2rem; }
+.ces-kpi-panel > p { color: var(--ces-muted); line-height: 1.7; }
+.ces-kpi-panel article { display: grid; grid-template-columns: minmax(75px, 1fr) minmax(60px, 3fr) 65px 65px; gap: 12px; align-items: center; padding-block: 10px; }
+.ces-kpi-panel progress { width: 100%; accent-color: var(--ces-primary); }
+@media (max-width: 600px) { .ces-kpi-panel article { grid-template-columns: 1fr 2fr 60px; } .ces-kpi-panel small { grid-column: 1 / -1; } }
 
 .ces-work-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, .34fr); gap: 16px; align-items: start; }
 .ces-queue-panel, .ces-actions-panel, .ces-timeline-panel { min-width: 0; padding: 20px; border: 1px solid rgba(31, 70, 59, .12); border-radius: 20px; background: var(--ces-surface); box-shadow: 0 12px 34px rgba(12, 49, 39, .06); }

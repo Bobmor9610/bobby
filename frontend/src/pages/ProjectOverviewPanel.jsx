@@ -69,8 +69,8 @@ export default function ProjectOverviewPanel({ lang = 'en', projectId, report: p
         <div><p>{report?.project?.code}</p><h2>{ui.title}</h2></div><span>{ui.hint}</span>
       </div>
       <div className="project-progress-dual">
-        <article><FiCheckCircle /><div><span>{ui.school}</span><strong>{number(progress.schoolPercentage, lang)}%</strong><small>{number(report?.schools?.closed, lang)} {ui.of} {number(report?.schools?.baseline, lang)} {ui.schools}</small></div></article>
-        <article><FiPackage /><div><span>{ui.equipment}</span><strong>{number(progress.equipmentPercentage, lang)}%</strong><small>{number(report?.equipment?.accepted, lang)} {ui.of} {number(report?.equipment?.baseline, lang)} {ui.units}</small></div></article>
+        <article><FiCheckCircle /><div><span>{ui.school}</span><strong>{Number(report?.schools?.baseline) > 0 ? `${number(progress.schoolPercentage, lang)}%` : '—'}</strong><small>{number(report?.schools?.closed, lang)} {ui.of} {number(report?.schools?.baseline, lang)} {ui.schools}</small></div></article>
+        <article><FiPackage /><div><span>{ui.equipment}</span><strong>{Number(report?.equipment?.baseline) > 0 ? `${number(progress.equipmentPercentage, lang)}%` : '—'}</strong><small>{number(report?.equipment?.accepted, lang)} {ui.of} {number(report?.equipment?.baseline, lang)} {ui.units}</small></div></article>
       </div>
       {!compact ? <div className="project-overview-grid">
         <section className="project-panel"><h3>{ui.areas}</h3>{areas.length ? <div className="project-area-progress-list">{areas.map((area) => {
