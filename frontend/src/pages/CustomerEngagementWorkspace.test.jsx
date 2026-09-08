@@ -63,7 +63,7 @@ describe('CustomerEngagementWorkspace', () => {
     expect(node.textContent).toContain('•••• 6789');
     expect(node.textContent).toContain('Automatic');
     expect(node.textContent).not.toContain('050');
-    expect(mockListFollowUps).toHaveBeenCalledWith({ scope: 'mine', due: 'today', limit: 50 });
+    expect(mockListFollowUps).toHaveBeenCalledWith({ scope: 'mine', due: 'today', subjectType: 'all', search: '', limit: 50 });
   });
 
   it('shows a real empty state without fabricated cards', async () => {
@@ -72,6 +72,48 @@ describe('CustomerEngagementWorkspace', () => {
     await act(async () => { root.render(<CustomerEngagementWorkspace />); });
     expect(node.textContent).toContain('No follow-ups in this scope.');
     expect(node.querySelectorAll('.ces-followup-card')).toHaveLength(0);
+  });
+
+  it('opens a dedicated Zamil queue with a server-side source filter', async () => {
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-09-06', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValue({ results: [] });
+    await act(async () => { root.render(<CustomerEngagementWorkspace view="zamil" />); });
+    expect(node.textContent).toContain('Zamil customer follow-up');
+    expect(node.querySelector('input[type="search"]')).not.toBeNull();
+    expect(node.querySelector('.ces-metrics')).toBeNull();
+    expect(mockListFollowUps).toHaveBeenCalledWith({
+      scope: 'mine', due: 'today', subjectType: 'zamil', search: '', limit: 50,
+    });
+  });
+
+  it('opens school coordination as an isolated project-school queue', async () => {
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-09-06', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValue({ results: [] });
+    await act(async () => { root.render(<CustomerEngagementWorkspace view="school" />); });
+    expect(node.textContent).toContain('School coordination');
+    expect(mockListFollowUps).toHaveBeenCalledWith({
+      scope: 'mine', due: 'today', subjectType: 'school', search: '', limit: 50,
+    });
+  });
+
+  it('runs queue search only after the explicit search action', async () => {
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-09-06', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValue({ results: [] });
+    await act(async () => { root.render(<CustomerEngagementWorkspace view="zamil" />); });
+    const input = node.querySelector('input[type="search"]');
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await act(async () => {
+      valueSetter.call(input, ' 65910042 ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(mockListFollowUps).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      node.querySelector('form[role="search"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(mockListFollowUps).toHaveBeenLastCalledWith({
+      scope: 'mine', due: 'today', subjectType: 'zamil', search: '65910042', limit: 50,
+    });
   });
 
   it('refreshes real source signals before reloading the queue', async () => {

@@ -32,6 +32,8 @@ export function createCustomerEngagementReadService(deps = {}) {
         ...actorInput(access.actor),
         scope: query.scope,
         due: query.due,
+        subjectType: query.subjectType,
+        search: query.search,
         before: query.cursor,
         limit: query.limit,
       });

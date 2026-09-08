@@ -231,6 +231,7 @@ describe("Supabase adapter", () => {
     await adapter.customerEngagement.getSummary({ actorUserId: 8, actorRole: "customer_service" });
     await adapter.customerEngagement.listFollowUps({
       actorUserId: 8, actorRole: "customer_service", scope: "workspace", due: "today",
+      subjectType: "zamil", search: "65910042",
       before: { timestamp: "2026-09-06T10:00:00.000Z", id: 41 }, limit: 25,
     });
     await adapter.customerEngagement.listTimeline({
@@ -242,6 +243,7 @@ describe("Supabase adapter", () => {
       { path: "/rest/v1/rpc/read_customer_engagement_summary", body: { p_actor_user_id: 8, p_actor_role: "customer_service" } },
       { path: "/rest/v1/rpc/list_customer_engagement_follow_ups", body: {
         p_actor_user_id: 8, p_actor_role: "customer_service", p_scope: "workspace", p_due: "today",
+        p_subject_type: "zamil", p_search: "65910042",
         p_before_due_at: "2026-09-06T10:00:00.000Z", p_before_id: 41, p_limit: 25,
       } },
       { path: "/rest/v1/rpc/list_customer_engagement_timeline", body: {

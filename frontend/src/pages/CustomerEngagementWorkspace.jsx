@@ -30,6 +30,9 @@ const copy = {
     saved: 'تم حفظ نتيجة التواصل وتحديث قائمة المتابعة.',
     refreshed: (count) => count ? `تم إنشاء ${count} متابعة جديدة من المواعيد والشكاوى والمدارس.` : 'قائمة المتابعة محدثة ولا توجد مهام جديدة.',
     automatic: 'تلقائية',
+    zamilTitle: 'متابعة عملاء زامل', zamilSubtitle: 'طلبات زامل التي تحتاج تواصلًا أو تأكيد موعد أو متابعة نتيجة.',
+    schoolTitle: 'تنسيق المدارس', schoolSubtitle: 'متابعات المدارس ومواعيد التنسيق المرتبطة بمشروع المدارس.',
+    search: 'بحث', searchPlaceholder: 'SO ID أو الجوال أو اسم العميل أو المدرسة', clearSearch: 'مسح البحث',
   },
   en: {
     eyebrow: 'Customer relationship center', title: 'Today follow-up', subtitle: 'A real work queue driven by due dates and recorded contact outcomes.',
@@ -43,11 +46,14 @@ const copy = {
     saved: 'The contact outcome was saved and the follow-up queue was refreshed.',
     refreshed: (count) => count ? `${count} new follow-ups were created from appointments, complaints, and schools.` : 'The queue is current; no new follow-ups were needed.',
     automatic: 'Automatic',
+    zamilTitle: 'Zamil customer follow-up', zamilSubtitle: 'Zamil orders that need contact, appointment confirmation, or an outcome follow-up.',
+    schoolTitle: 'School coordination', schoolSubtitle: 'School contacts and coordination dates linked to the school project.',
+    search: 'Search', searchPlaceholder: 'SO ID, phone, customer, or school', clearSearch: 'Clear search',
   },
 };
 const dueFilters = new Set(['all', 'overdue', 'today', 'tomorrow', 'upcoming']);
 
-export default function CustomerEngagementWorkspace() {
+export default function CustomerEngagementWorkspace({ view = 'all' }) {
   const { user } = useAuth();
   const { lang } = useLang();
   const location = useLocation();
@@ -64,6 +70,14 @@ export default function CustomerEngagementWorkspace() {
   const [error, setError] = React.useState('');
   const [notice, setNotice] = React.useState('');
   const [activeFollowUp, setActiveFollowUp] = React.useState(null);
+  const [searchDraft, setSearchDraft] = React.useState('');
+  const [search, setSearch] = React.useState('');
+  const subjectType = view === 'zamil' || view === 'school' ? view : 'all';
+  const heading = view === 'zamil'
+    ? { title: t.zamilTitle, subtitle: t.zamilSubtitle }
+    : view === 'school'
+      ? { title: t.schoolTitle, subtitle: t.schoolSubtitle }
+      : { title: t.title, subtitle: t.subtitle };
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -71,7 +85,7 @@ export default function CustomerEngagementWorkspace() {
     try {
       const [summaryResult, followUpResult] = await Promise.all([
         customerEngagementRepository.getSummary(),
-        customerEngagementRepository.listFollowUps({ scope, due, limit: 50 }),
+        customerEngagementRepository.listFollowUps({ scope, due, subjectType, search, limit: 50 }),
       ]);
       setSummary(summaryResult);
       setFollowUps(Array.isArray(followUpResult.results) ? followUpResult.results : []);
@@ -80,7 +94,17 @@ export default function CustomerEngagementWorkspace() {
     } finally {
       setLoading(false);
     }
-  }, [due, scope, t.error]);
+  }, [due, scope, search, subjectType, t.error]);
+
+  const submitSearch = React.useCallback((event) => {
+    event.preventDefault();
+    setSearch(searchDraft.trim());
+  }, [searchDraft]);
+
+  const clearSearch = React.useCallback(() => {
+    setSearchDraft('');
+    setSearch('');
+  }, []);
 
   const interactionSaved = React.useCallback(async () => {
     setActiveFollowUp(null);
@@ -117,8 +141,8 @@ export default function CustomerEngagementWorkspace() {
       <header className="ces-hero">
         <div>
           <p className="ces-eyebrow">{t.eyebrow}</p>
-          <h1>{t.title}</h1>
-          <p>{t.subtitle}</p>
+          <h1>{heading.title}</h1>
+          <p>{heading.subtitle}</p>
         </div>
         <div className="ces-hero-status">
           <span><FiCheckCircle aria-hidden="true" /> {t.ready}</span>
@@ -134,18 +158,30 @@ export default function CustomerEngagementWorkspace() {
         <div className="ces-date-note"><FiCalendar aria-hidden="true" /> {summary?.operationalDate || '—'}</div>
       </section>
 
+      <form className="ces-search-bar" onSubmit={submitSearch} role="search">
+        <label htmlFor="customer-engagement-search">{t.search}</label>
+        <div>
+          <FiSearch aria-hidden="true" />
+          <input id="customer-engagement-search" type="search" value={searchDraft} placeholder={t.searchPlaceholder} maxLength={120} onChange={(event) => setSearchDraft(event.target.value)} />
+        </div>
+        <button type="submit">{t.search}</button>
+        {search ? <button className="is-secondary" type="button" onClick={clearSearch}>{t.clearSearch}</button> : null}
+      </form>
+
       {notice ? <div className="ces-success-notice" role="status"><FiCheckCircle aria-hidden="true" /> {notice}<button aria-label="Dismiss" onClick={() => setNotice('')} type="button">×</button></div> : null}
 
-      <section className="ces-metrics" aria-label={scope === 'mine' ? t.myWork : t.workspace}>
-        {metricKeys.map((key) => {
-          const className = `${due === key ? 'is-selected' : ''}${key === 'overdue' || key === 'urgent' ? ' is-risk' : ''}`;
-          const content = <><span>{t[key]}</span><strong>{counts[key] || 0}</strong></>;
-          if (['overdue', 'today', 'tomorrow', 'upcoming'].includes(key)) {
-            return <button className={className} key={key} onClick={() => setDue(key)} type="button">{content}</button>;
-          }
-          return <article className={className} key={key}>{content}</article>;
-        })}
-      </section>
+      {subjectType === 'all' ? (
+        <section className="ces-metrics" aria-label={scope === 'mine' ? t.myWork : t.workspace}>
+          {metricKeys.map((key) => {
+            const className = `${due === key ? 'is-selected' : ''}${key === 'overdue' || key === 'urgent' ? ' is-risk' : ''}`;
+            const content = <><span>{t[key]}</span><strong>{counts[key] || 0}</strong></>;
+            if (['overdue', 'today', 'tomorrow', 'upcoming'].includes(key)) {
+              return <button className={className} key={key} onClick={() => setDue(key)} type="button">{content}</button>;
+            }
+            return <article className={className} key={key}>{content}</article>;
+          })}
+        </section>
+      ) : null}
 
       <div className="ces-work-grid">
         <section className="ces-queue-panel">

@@ -37,6 +37,7 @@ const ICONS = {
   home: FiHome,
   list: FiList,
   message: FiMessageSquare,
+  phone: FiMessageSquare,
   plus: FiPlusCircle,
   refresh: FiRefreshCw,
   rotate: FiRotateCcw,
@@ -157,6 +158,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(`${workspaceBasePath}/customer-service`, labels.todayFollowUp || labels.customerServiceOverview || labels.overview, 'activity', { end: true }),
+          item(`${workspaceBasePath}/customer-service/zamil`, labels.zamilFollowUp, 'phone'),
+          item(`${workspaceBasePath}/customer-service/schools`, labels.schoolCoordination, 'calendar'),
           item(`${workspaceBasePath}/customer-service/customer-file`, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),
@@ -228,6 +231,8 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.todayFollowUp || labels.customerServiceOverview || labels.overview, 'activity', { end: true }),
+          item(`${workspaceBasePath}/zamil`, labels.zamilFollowUp, 'phone'),
+          item(`${workspaceBasePath}/schools`, labels.schoolCoordination, 'calendar'),
           item(`${workspaceBasePath}/customer-file`, labels.customerFile || labels.customerServiceOverview || labels.overview, 'search', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/complaints/new`, labels.newComplaint, 'message'),

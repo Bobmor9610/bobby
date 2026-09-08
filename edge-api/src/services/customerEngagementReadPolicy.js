@@ -3,6 +3,8 @@ const MAX_LIMIT = 100;
 const MAX_CURSOR_LENGTH = 512;
 const SCOPES = new Set(["mine", "workspace"]);
 const DUE_FILTERS = new Set(["all", "overdue", "today", "tomorrow", "upcoming"]);
+const SUBJECT_TYPES = new Set(["all", "zamil", "school", "complaint"]);
+const MAX_SEARCH_LENGTH = 120;
 
 export function readEngagementListQuery(url, { timeline = false } = {}) {
   const limit = readLimit(url.searchParams.get("limit"));
@@ -11,8 +13,10 @@ export function readEngagementListQuery(url, { timeline = false } = {}) {
 
   const scope = String(url.searchParams.get("scope") || "mine").trim().toLowerCase();
   const due = String(url.searchParams.get("due") || "all").trim().toLowerCase();
-  if (!SCOPES.has(scope) || !DUE_FILTERS.has(due)) throw invalid();
-  return { limit, cursor, scope, due };
+  const subjectType = String(url.searchParams.get("subjectType") || "all").trim().toLowerCase();
+  const search = String(url.searchParams.get("search") || "").trim();
+  if (!SCOPES.has(scope) || !DUE_FILTERS.has(due) || !SUBJECT_TYPES.has(subjectType) || search.length > MAX_SEARCH_LENGTH) throw invalid();
+  return { limit, cursor, scope, due, subjectType, search };
 }
 
 export function encodeEngagementCursor(kind, row) {

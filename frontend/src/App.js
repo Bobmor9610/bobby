@@ -218,6 +218,8 @@ function AppChrome() {
             <Route path="/admin/complaints" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/complaints/new" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/customer-service" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/customer-service/zamil" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace view="zamil" /></ProtectedRoute>} />
+            <Route path="/admin/customer-service/schools" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace view="school" /></ProtectedRoute>} />
             <Route path="/admin/customer-service/customer-file" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/customer-service/follow-ups" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
             <Route path="/admin/customer-service/interactions" element={<ProtectedRoute allowedRoles={['admin']}><CustomerEngagementTimeline /></ProtectedRoute>} />
@@ -249,6 +251,8 @@ function AppChrome() {
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
             <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
+            <Route path="/customer-service/zamil" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace view="zamil" /></ProtectedRoute>} />
+            <Route path="/customer-service/schools" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace view="school" /></ProtectedRoute>} />
             <Route path="/customer-service/daily" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service" replace /></ProtectedRoute>} />
             <Route path="/customer-service/customer-file" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />

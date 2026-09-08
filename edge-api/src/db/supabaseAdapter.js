@@ -2831,7 +2831,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return body;
       },
-      listFollowUps: async ({ actorUserId, actorRole, scope = "mine", due = "all", before = null, limit = 25 } = {}) => {
+      listFollowUps: async ({ actorUserId, actorRole, scope = "mine", due = "all", subjectType = "all", search = "", before = null, limit = 25 } = {}) => {
         const { body } = await request("rpc/list_customer_engagement_follow_ups", {
           method: "POST",
           body: {
@@ -2839,6 +2839,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_actor_role: String(actorRole || ""),
             p_scope: String(scope || "mine"),
             p_due: String(due || "all"),
+            p_subject_type: String(subjectType || "all"),
+            p_search: String(search || ""),
             p_before_due_at: before?.timestamp ? String(before.timestamp) : null,
             p_before_id: before?.id ? Number(before.id) : null,
             p_limit: Number(limit),

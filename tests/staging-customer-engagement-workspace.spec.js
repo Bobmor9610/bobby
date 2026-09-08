@@ -101,6 +101,27 @@ test('customer service completes a real contact outcome from the responsive foll
   await expect(page.getByText('بحث ملف العميل', { exact: true })).toHaveCount(0);
   await assertNoHorizontalOverflow(page);
 
+  const zamilQueueResponse = page.waitForResponse((response) => response.request().method() === 'GET'
+    && response.url().includes('/api/customer-service/engagement/follow-ups')
+    && response.url().includes('subjectType=zamil'));
+  await page.goto('/customer-service/zamil?due=all');
+  expect((await zamilQueueResponse).status()).toBe(200);
+  await expect(page.getByTestId('customer-engagement-workspace')).toBeVisible();
+  await expect(page.locator('.ces-search-bar')).toBeVisible();
+  await expect(page.locator('.ces-metrics')).toHaveCount(0);
+  await assertNoHorizontalOverflow(page);
+
+  const schoolQueueResponse = page.waitForResponse((response) => response.request().method() === 'GET'
+    && response.url().includes('/api/customer-service/engagement/follow-ups')
+    && response.url().includes('subjectType=school'));
+  await page.goto('/customer-service/schools?due=all');
+  expect((await schoolQueueResponse).status()).toBe(200);
+  await expect(page.locator('.ces-search-bar')).toBeVisible();
+  await expect(page.locator('.ces-metrics')).toHaveCount(0);
+  await assertNoHorizontalOverflow(page);
+
+  await page.goto('/customer-service?due=all');
+
   await page.locator('.ces-segmented button').nth(1).click();
   const automatedCard = page.locator('.ces-followup-card').filter({ hasText: automatedComplaintReference });
   await expect(automatedCard).toBeVisible();

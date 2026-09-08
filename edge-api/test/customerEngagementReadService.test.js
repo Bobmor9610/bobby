@@ -61,7 +61,35 @@ describe("customer engagement read service", () => {
     assert.equal(response.data.results[0].contactPhoneLast4, "6789");
     assert.equal(response.data.results[0].automationRule, "zamil_schedule_confirmation");
     assert.ok(response.data.nextCursor);
-    assert.deepEqual(captured, { actorUserId: 8, actorRole: "customer_service", scope: "workspace", due: "today", before: null, limit: 1 });
+    assert.deepEqual(captured, {
+      actorUserId: 8, actorRole: "customer_service", scope: "workspace", due: "today",
+      subjectType: "all", search: "", before: null, limit: 1,
+    });
+  });
+
+  it("keeps Zamil and school work queues filtered inside the database", async () => {
+    let captured;
+    const service = serviceWith({
+      getSummary: async () => ({}),
+      listFollowUps: async (input) => {
+        captured = input;
+        return { results: [], has_more: false };
+      },
+      listTimeline: async () => ({ results: [], has_more: false }),
+    });
+    const target = new URL("https://api.example.test/api/customer-service/engagement/follow-ups?scope=workspace&due=all&subjectType=zamil&search=65910042");
+    const response = await service.listFollowUps(request(target.pathname + target.search), target, {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(captured, {
+      actorUserId: 8,
+      actorRole: "customer_service",
+      scope: "workspace",
+      due: "all",
+      subjectType: "zamil",
+      search: "65910042",
+      before: null,
+      limit: 25,
+    });
   });
 
   it("rejects invalid filters before database access", async () => {
@@ -74,6 +102,21 @@ describe("customer engagement read service", () => {
     const target = new URL("https://api.example.test/api/customer-service/engagement/follow-ups?scope=everyone");
     const response = await service.listFollowUps(request(target.pathname + target.search), target, {});
     assert.equal(response.status, 400);
+    assert.equal(called, false);
+  });
+
+  it("rejects unknown work queues and oversized search before database access", async () => {
+    let called = false;
+    const service = serviceWith({
+      getSummary: async () => ({}),
+      listFollowUps: async () => { called = true; },
+      listTimeline: async () => ({ results: [], has_more: false }),
+    });
+    for (const query of ["subjectType=technician", `subjectType=zamil&search=${"x".repeat(121)}`]) {
+      const target = new URL(`https://api.example.test/api/customer-service/engagement/follow-ups?${query}`);
+      const response = await service.listFollowUps(request(target.pathname + target.search), target, {});
+      assert.equal(response.status, 400);
+    }
     assert.equal(called, false);
   });
 

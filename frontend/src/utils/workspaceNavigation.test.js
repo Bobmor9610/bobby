@@ -113,6 +113,8 @@ describe('compact operations navigation', () => {
 
     expect(customerServiceItems.map((entry) => entry.to)).toEqual([
       '/customer-service',
+      '/customer-service/zamil',
+      '/customer-service/schools',
       '/customer-service/customer-file',
       '/customer-service/complaints',
       '/customer-service/complaints/new',
@@ -146,6 +148,8 @@ describe('admin customer-service control', () => {
 
     expect(customerService.items.map((entry) => entry.to)).toEqual([
       '/admin/customer-service',
+      '/admin/customer-service/zamil',
+      '/admin/customer-service/schools',
       '/admin/customer-service/customer-file',
       '/admin/complaints',
       '/admin/complaints/new',

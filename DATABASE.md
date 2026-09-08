@@ -215,7 +215,9 @@ The school execution lifecycle adds `project_execution_teams`, `project_executio
   customer rows.
 - `list_customer_engagement_follow_ups(...)` and `list_customer_engagement_timeline(...)`: service-role-only bounded
   read models using `(due_at,id)` and `(occurred_at,id)` keyset cursors. Their list records contain masked phone
-  suffixes and subject labels; no deep `OFFSET` pagination or browser table access is used.
+  suffixes and subject labels; no deep `OFFSET` pagination or browser table access is used. Follow-up work queues
+  apply bounded `zamil`, `school`, or `complaint` subject filters plus literal reference/name/phone search inside
+  the database before keyset pagination.
 - `guard_customer_follow_up_assignee()`: trigger guard that rejects inactive identities and roles outside active
   administration/customer-service workspaces before any follow-up insert or reassignment.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.

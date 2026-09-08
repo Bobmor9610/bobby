@@ -316,10 +316,12 @@ are never treated as external storage URLs.
   returns `409 FOLLOW_UP_VERSION_CONFLICT`; clients must refresh before retrying.
 - `GET /api/customer-service/engagement/summary` returns server-derived `mine` and `workspace` counts for overdue,
   today, tomorrow, upcoming, urgent, and total open follow-ups. Day boundaries are calculated in `Asia/Riyadh`.
-- `GET /api/customer-service/engagement/follow-ups?scope=mine|workspace&due=all|overdue|today|tomorrow|upcoming&cursor=&limit=`
+- `GET /api/customer-service/engagement/follow-ups?scope=mine|workspace&due=all|overdue|today|tomorrow|upcoming&subjectType=all|zamil|school|complaint&search=&cursor=&limit=`
   returns at most 100 open follow-ups ordered by `(due_at,id)` with an opaque keyset cursor. List rows expose only
   the last four contact digits, never a complete phone number. Automatically generated rows also expose their
-  bounded `automationRule` so the UI can distinguish them from manually created work.
+  bounded `automationRule` so the UI can distinguish them from manually created work. The bounded search and
+  subject filter run inside Postgres before pagination; Zamil is derived from the provider-OTP closure policy and
+  school coordination from an attached school project site.
 - `POST /api/customer-service/engagement/follow-ups/materialize` is available only to authenticated `admin` and
   `customer_service` workspaces. It atomically scans a bounded set of due Zamil appointments, complaint follow-up
   dates, and project-school coordination dates, creates only missing tasks, and returns creation/skip counts. The
