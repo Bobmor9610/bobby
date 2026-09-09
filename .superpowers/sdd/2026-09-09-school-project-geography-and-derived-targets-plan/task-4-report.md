@@ -11,7 +11,7 @@
 
 - RED: newly added parser and builder contract tests failed before implementation (`undefined` stable city IDs and missing `easternCityForOffice` export); the initial focused run reported 5 failures.
 - GREEN: focused Task 4 run passed 79/79 tests across parser, service, geography, migration contract, and builder suites.
-- Full Edge API suite passed 1,011/1,011 tests across 104 suites.
+- Full Edge API suite passed 1,016/1,016 tests across 105 suites from the `edge-api` working directory.
 - Root affected Node test suites passed 126/126 tests. The Playwright `.spec.js` file was not run through `node --test` because it requires the Playwright runner/configuration.
 - Edge lint passed with Node 24. `git diff --check` passed.
 
@@ -21,7 +21,13 @@
 - Added deterministic `city_conflict` blocking for explicit `city_code` and `city_name` values that resolve to different active project cities.
 - Added additive migration `20260909160000_project_site_city_import_concurrency.sql`. It locks the owning project first, locks matching preview city rows in ascending ID order, revalidates area/city/status ownership, and delegates to the existing validated commit wrapper. This serializes with `save_project_geography`, which takes the same project lock before changing city status.
 - Added disposable PostgreSQL runtime coverage that applies both city-import migrations and proves valid wrapper success, foreign/inactive ownership rejection, and the concurrent save/commit handoff (commit waits and then rejects the newly inactive city).
-- Focused affected suites passed 84/84. The full Edge API matrix passed 1,015/1,015 after excluding one unrelated pre-existing path-resolution failure in `systemOwnerOperationalHealthMigration.test.js`; the unfiltered run was 1,015 passing and 1 failing for that missing `/home/bob/rentit/.worktrees/supabase/...` path. Root affected tests passed 126/126. `npm` is not installed in this environment, so the repository npm wrappers were run by their equivalent Node/eslint commands.
+- Focused affected suites passed 84/84. Root affected Node test suites passed 126/126. Edge lint passed with Node 24. `git diff --check` passed.
+
+## Fix round 2 — explicit city identity validation
+
+- Explicit `city_code` and `city_name` are now resolved independently against active in-scope project cities. A valid value cannot mask a bogus, out-of-scope, or otherwise invalid companion value; differing valid identities remain a blocking `city_conflict`.
+- Added regressions for bogus code plus valid name, valid code plus bogus name, valid code plus out-of-scope Jazan name, and two valid but different cities. Focused affected suites passed 84/84.
+- Full Edge API passed 1,016/1,016 tests across 105 suites from the correct `edge-api` cwd (equivalent direct Node invocation because `npm` is unavailable in this environment). Root affected tests remain 126/126; lint and `git diff --check` passed.
 
 ## External workbook evidence
 

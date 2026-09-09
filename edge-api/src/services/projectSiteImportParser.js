@@ -294,7 +294,6 @@ const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, project
     || APPROVED_CITY_ALIASES.get(suppliedName)
     || APPROVED_CITY_ALIASES.get(officeLookup)
     || "";
-  const requestedCode = suppliedCode || aliasCode;
 
   if (!suppliedCode && !suppliedName) {
     if (UNRESOLVED_CITY_LABELS.has(officeLookup)) {
@@ -315,18 +314,39 @@ const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, project
     return { projectAreaCityId: null, cityCode: "" };
   }
 
-  const codeMatch = activeCities.find((city) => {
-    const code = projectCityCode(city);
-    return suppliedCode && (code === suppliedCode || code === APPROVED_CITY_ALIASES.get(suppliedCode));
-  });
-  const nameMatch = activeCities.find((city) => {
-    const nameCode = APPROVED_CITY_ALIASES.get(suppliedName);
-    return suppliedName && (
-      projectCityName(city) === suppliedName
-      || (nameCode && projectCityCode(city) === nameCode)
-    );
-  });
-  if (suppliedCode && suppliedName && codeMatch && nameMatch && codeMatch.id !== nameMatch.id) {
+  const resolveExplicitIdentity = (value, kind) => {
+    const lookup = kind === "code" ? normalizeLookup(value) : normalizeCityLookup(value);
+    const alias = APPROVED_CITY_ALIASES.get(lookup) || "";
+    const match = activeCities.find((city) => kind === "code"
+      ? projectCityCode(city) === lookup || (alias && projectCityCode(city) === alias)
+      : projectCityName(city) === lookup || (alias && projectCityCode(city) === alias));
+    return {
+      match,
+      outside: alias === "jazan" || lookup === "jazan",
+    };
+  };
+  const issueForIdentity = (identity, fieldName, value) => {
+    const code = identity.outside ? "city_outside_project_scope" : "unknown_city";
+    issues.push(makeIssue({
+      rowNumber,
+      code,
+      fieldName,
+      message: code === "unknown_city" ? "city must match an active project city" : "city is outside the project scope",
+      safeValue: normalizeText(value),
+    }));
+  };
+  const codeIdentity = suppliedCode ? resolveExplicitIdentity(cityCode, "code") : null;
+  const nameIdentity = suppliedName ? resolveExplicitIdentity(cityName, "name") : null;
+
+  if (codeIdentity && !codeIdentity.match) {
+    issueForIdentity(codeIdentity, "cityCode", cityCode);
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+  if (nameIdentity && !nameIdentity.match) {
+    issueForIdentity(nameIdentity, "cityName", cityName);
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+  if (codeIdentity && nameIdentity && codeIdentity.match.id !== nameIdentity.match.id) {
     issues.push(makeIssue({
       rowNumber,
       code: "city_conflict",
@@ -337,22 +357,8 @@ const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, project
     return { projectAreaCityId: null, cityCode: "" };
   }
 
-  const resolved = activeCities.find((city) => {
-    const code = projectCityCode(city);
-    return (requestedCode && code === requestedCode)
-      || (!requestedCode && suppliedName && projectCityName(city) === suppliedName)
-      || (requestedCode && projectCityName(city) === suppliedName && suppliedName !== "");
-  });
+  const resolved = codeIdentity?.match || nameIdentity?.match;
   if (resolved) return { projectAreaCityId: resolved.id, cityCode: projectCityCode(resolved) };
-
-  const code = requestedCode === "jazan" ? "city_outside_project_scope" : "unknown_city";
-  issues.push(makeIssue({
-    rowNumber,
-    code,
-    fieldName: suppliedCode ? "cityCode" : "cityName",
-    message: code === "unknown_city" ? "city must match an active project city" : "city is outside the project scope",
-    safeValue: normalizeText(cityName || cityCode),
-  }));
   return { projectAreaCityId: null, cityCode: "" };
 };
 

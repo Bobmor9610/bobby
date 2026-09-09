@@ -156,6 +156,22 @@ describe("project school workbook parser", () => {
     assert.deepEqual(result.issues.map((issue) => issue.code), ["city_conflict"]);
     assert.equal(result.issues[0].fieldName, "cityCode");
     assert.equal(result.issues[0].safeValue, "dammam / الأحساء");
+    for (const testCase of [
+      { schoolCode: "CITY-BOGUS-CODE", cityCode: "bogus", cityName: "الدمام", issueCode: "unknown_city", fieldName: "cityCode" },
+      { schoolCode: "CITY-BOGUS-NAME", cityCode: "dammam", cityName: "bogus", issueCode: "unknown_city", fieldName: "cityName" },
+      { schoolCode: "CITY-OUTSIDE-NAME", cityCode: "dammam", cityName: "جازان", issueCode: "city_outside_project_scope", fieldName: "cityName" },
+    ]) {
+      const invalid = await normalizeProjectSiteRows({
+        rows: [{ school_code: testCase.schoolCode, school_name: testCase.schoolCode, area_code: "EST", city_code: testCase.cityCode, city_name: testCase.cityName, window_units: 1, split_units: 0 }],
+        areas: easternAreas,
+        projectCities: easternProjectCities,
+        existingSites: [],
+      });
+      assert.equal(invalid.rows.length, 0);
+      assert.deepEqual(invalid.issues.map((issue) => ({ code: issue.code, fieldName: issue.fieldName })), [
+        { code: testCase.issueCode, fieldName: testCase.fieldName },
+      ]);
+    }
   });
 
   it("normalizes one Arabic school row with both equipment quantities", async () => {
