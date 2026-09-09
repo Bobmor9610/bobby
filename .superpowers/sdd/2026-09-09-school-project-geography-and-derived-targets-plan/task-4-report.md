@@ -15,6 +15,14 @@
 - Root affected Node test suites passed 126/126 tests. The Playwright `.spec.js` file was not run through `node --test` because it requires the Playwright runner/configuration.
 - Edge lint passed with Node 24. `git diff --check` passed.
 
+## Fix round 1 — reviewer findings
+
+- Added a parser regression proving a legacy row with only `شرق الدمام` in `education_office` is blocked with `city_required` when both Dammam and Ahsa are active; office aliases no longer select a city in that ambiguous case.
+- Added deterministic `city_conflict` blocking for explicit `city_code` and `city_name` values that resolve to different active project cities.
+- Added additive migration `20260909160000_project_site_city_import_concurrency.sql`. It locks the owning project first, locks matching preview city rows in ascending ID order, revalidates area/city/status ownership, and delegates to the existing validated commit wrapper. This serializes with `save_project_geography`, which takes the same project lock before changing city status.
+- Added disposable PostgreSQL runtime coverage that applies both city-import migrations and proves valid wrapper success, foreign/inactive ownership rejection, and the concurrent save/commit handoff (commit waits and then rejects the newly inactive city).
+- Focused affected suites passed 84/84. The full Edge API matrix passed 1,015/1,015 after excluding one unrelated pre-existing path-resolution failure in `systemOwnerOperationalHealthMigration.test.js`; the unfiltered run was 1,015 passing and 1 failing for that missing `/home/bob/rentit/.worktrees/supabase/...` path. Root affected tests passed 126/126. `npm` is not installed in this environment, so the repository npm wrappers were run by their equivalent Node/eslint commands.
+
 ## External workbook evidence
 
 Generated only at `/home/bob/rentit-output/eastern-school-registry-2026.xlsx` and inspected with the workbook reader:
@@ -29,6 +37,5 @@ Re-parsing the generated workbook against the eight active Eastern project citie
 
 ## Residual risks
 
-- The additive migration has not been applied to any remote environment. Staging migration parity, Supabase advisors, deployment, and five-gate release verification remain required by the repository release process.
-- Ownership protection is covered by a strong SQL contract test; a disposable PostgreSQL execution of the new wrapper migration remains a follow-up if migration runtime infrastructure is available.
+- The corrective migration is additive and has not been applied to any remote environment. Staging migration parity, Supabase advisors, deployment, and five-gate release verification remain required by the repository release process.
 - The adapter computes exact bounded aggregates from at most the import ceiling of 5,000 current sites. Projects exceeding that bound require a database aggregate RPC before the ceiling is raised.

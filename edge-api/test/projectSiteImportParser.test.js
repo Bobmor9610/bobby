@@ -117,6 +117,47 @@ describe("project school workbook parser", () => {
     assert.equal(legacy.rows[0].cityCode, "dammam");
   });
 
+  it("does not infer a legacy city from an education-office alias when multiple cities are active", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [{
+        school_code: "OFFICE-AMB",
+        school_name: "Office-labelled legacy row",
+        area_code: "EST",
+        education_office: "شرق الدمام",
+        window_units: 1,
+        split_units: 0,
+      }],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["city_required"]);
+  });
+
+  it("blocks conflicting explicit city code and city name deterministically", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [{
+        school_code: "CITY-CONFLICT",
+        school_name: "Conflicting city",
+        area_code: "EST",
+        city_code: "dammam",
+        city_name: "الأحساء",
+        window_units: 1,
+        split_units: 0,
+      }],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["city_conflict"]);
+    assert.equal(result.issues[0].fieldName, "cityCode");
+    assert.equal(result.issues[0].safeValue, "dammam / الأحساء");
+  });
+
   it("normalizes one Arabic school row with both equipment quantities", async () => {
     const result = await normalizeProjectSiteRows({
       rows: [

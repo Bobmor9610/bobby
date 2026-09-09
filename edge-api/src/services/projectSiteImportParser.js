@@ -301,13 +301,9 @@ const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, project
       issues.push(makeIssue({ rowNumber, code: "unknown_city", fieldName: "educationOffice", message: "city must be confirmed before import", safeValue: educationOffice }));
       return { projectAreaCityId: null, cityCode: "" };
     }
-    if (aliasCode) {
-      const resolvedFromOffice = activeCities.find((city) => projectCityCode(city) === aliasCode);
-      if (resolvedFromOffice) return { projectAreaCityId: resolvedFromOffice.id, cityCode: projectCityCode(resolvedFromOffice) };
-      if (aliasCode === "jazan") {
-        issues.push(makeIssue({ rowNumber, code: "city_outside_project_scope", fieldName: "educationOffice", message: "city is outside the project scope", safeValue: educationOffice }));
-        return { projectAreaCityId: null, cityCode: "" };
-      }
+    if (aliasCode === "jazan") {
+      issues.push(makeIssue({ rowNumber, code: "city_outside_project_scope", fieldName: "educationOffice", message: "city is outside the project scope", safeValue: educationOffice }));
+      return { projectAreaCityId: null, cityCode: "" };
     }
     if (activeCities.length === 1) {
       const only = activeCities[0];
@@ -316,6 +312,28 @@ const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, project
     if (activeCities.length !== 1) {
       issues.push(makeIssue({ rowNumber, code: "city_required", fieldName: "cityCode", message: "cityCode is required unless the area has exactly one active project city" }));
     }
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+
+  const codeMatch = activeCities.find((city) => {
+    const code = projectCityCode(city);
+    return suppliedCode && (code === suppliedCode || code === APPROVED_CITY_ALIASES.get(suppliedCode));
+  });
+  const nameMatch = activeCities.find((city) => {
+    const nameCode = APPROVED_CITY_ALIASES.get(suppliedName);
+    return suppliedName && (
+      projectCityName(city) === suppliedName
+      || (nameCode && projectCityCode(city) === nameCode)
+    );
+  });
+  if (suppliedCode && suppliedName && codeMatch && nameMatch && codeMatch.id !== nameMatch.id) {
+    issues.push(makeIssue({
+      rowNumber,
+      code: "city_conflict",
+      fieldName: "cityCode",
+      message: "cityCode and cityName must identify the same project city",
+      safeValue: `${normalizeText(cityCode)} / ${normalizeText(cityName)}`,
+    }));
     return { projectAreaCityId: null, cityCode: "" };
   }
 

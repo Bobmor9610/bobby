@@ -9,11 +9,16 @@ const migrationPath = path.resolve(
   testDirectory,
   "../../supabase/migrations/20260909153000_project_site_city_import.sql",
 );
+const concurrencyMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260909160000_project_site_city_import_concurrency.sql",
+);
 const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
 const sql = [legacyPath, migrationPath]
   .filter((file) => fs.existsSync(file))
   .map((file) => fs.readFileSync(file, "utf8"))
   .join("\n");
+const concurrencySql = fs.readFileSync(concurrencyMigrationPath, "utf8");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -145,5 +150,14 @@ describe("project school import RPC migration", () => {
     assert.match(sql, /update public\.project_site_import_rows persisted/i);
     assert.match(sql, /project_area_city_id = row_data\."projectAreaCityId"/i);
     assert.match(sql, /set project_area_city_id = row_data\.project_area_city_id/i);
+  });
+
+  it("serializes commits with geography saves before validating active city ownership", () => {
+    assert.match(concurrencySql, /alter function public\.commit_project_site_import\([\s\S]+rename to commit_project_site_import_city_validated/i);
+    assert.match(concurrencySql, /from public\.projects[\s\S]+where id = p_project_id[\s\S]+for update/i);
+    assert.match(concurrencySql, /join public\.project_area_cities project_city[\s\S]+order by project_city\.id[\s\S]+for update/i);
+    assert.match(concurrencySql, /project_city\.status = 'active'/i);
+    assert.match(concurrencySql, /public\.commit_project_site_import_city_validated\(/i);
+    assert.match(concurrencySql, /save_project_geography takes this lock/i);
   });
 });
