@@ -357,6 +357,20 @@ describe("projects service", () => {
     assert.equal(calls.some((call) => call.type === "create"), false);
   });
 
+  it("rejects null, arrays, and scalar JSON bodies before normalization", async () => {
+    for (const body of [null, [], "project", 42, true]) {
+      const { calls, service } = createService();
+      const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json", "Idempotency-Key": `invalid-body-${String(body)}` },
+        body: JSON.stringify(body),
+      }), {});
+      assert.equal(response.status, 400, `body ${JSON.stringify(body)} should be rejected`);
+      assert.equal(response.data.code, "PROJECT_CREATION_PAYLOAD_INVALID");
+      assert.equal(calls.some((call) => call.type === "create"), false);
+    }
+  });
+
   it("rejects incomplete, duplicate, and inconsistent project plans before storage", async () => {
     const { calls, service } = createService();
     const request = new Request("https://example.test/api/projects", {

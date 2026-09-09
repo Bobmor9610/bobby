@@ -23,7 +23,11 @@ export function createProjectsService(deps = {}) {
       const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
       if (!idempotencyKey) throw new ProjectCreationContractError("Idempotency-Key is required", "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
       if (idempotencyKey.length > 200) throw new ProjectCreationContractError("Idempotency-Key is too long");
-      const normalized = normalizeProjectWorkspaceInput(await readBoundedJson(request, readJson));
+      const body = await readBoundedJson(request, readJson);
+      if (!isPlainObject(body)) {
+        throw new ProjectCreationContractError("Project creation body must be a JSON object");
+      }
+      const normalized = normalizeProjectWorkspaceInput(body);
       if (normalized.errors.length) {
         return json(
           { message: "Project plan validation failed", errors: normalized.errors },
@@ -162,6 +166,12 @@ async function readBoundedJson(request, fallback) {
   } catch {
     throw new ProjectCreationContractError("Project creation body must be valid JSON");
   }
+}
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 async function projectCreationFingerprint(command) {

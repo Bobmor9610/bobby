@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-09-06
+Last reviewed: 2026-09-10
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -90,10 +90,11 @@ The React application initializes authentication through `GET /api/auth/session`
 ### Project workspace
 
 - `GET /api/projects`: bounded project list for `admin` and `operations_manager` workspaces.
-- `POST /api/projects`: validates and atomically creates one project, its areas, and all equipment allocation targets for `admin` and `operations_manager`. Duplicate project codes return `409`; invalid dates, counts, or duplicate area/target codes return `400` without partial writes.
+- `POST /api/projects`: requires an authenticated `admin` or `operations_manager` workspace role and a non-empty `Idempotency-Key` of at most 200 characters. The JSON body is bounded at 256 KiB by both declared and actual UTF-8 size before parsing; malformed, non-object, invalid, or duplicate area/target input returns `400` (oversize returns `413`) without partial writes. The Worker normalizes the command, fingerprints the project and areas, and passes server-derived actor/request metadata to the backend-only atomic creation RPC. An exact retry returns the original project identity; reusing a key for a different normalized command returns `409 PROJECT_IDEMPOTENCY_KEY_REUSED`, and duplicate project codes return `409`.
+- New project creation is source-neutral: `scopeType` defaults to `national`, `countryCode` defaults to `SA`, and the setup page builds areas only from active canonical Saudi regions returned by `GET /api/projects/geography/reference-data`. National creation may select all or a subset of those regions; `regional` creation requires exactly its selected canonical region. Every generated area has a stable uppercase code, `regionCode`, and zero `window`/`split` equipment target placeholders and zero team allocation; source quantities are introduced only by a later committed source import. Unknown or inactive regions and regional ownership mismatches are rejected atomically.
 - `GET /api/projects/:id`: project overview including `project.sourceRevision`, area plans, equipment-type targets, team allocation, parallel-work groups, and separately reported planned school allocations versus registered sites.
 
-The React setup workflow starts from the supplied nine-area school plan (6,899 units and 1,426 planned school allocations). The source quantities are presented for review; installation dates, team counts, parallel groups, and transport methodology remain explicit operational inputs. Project editing and service-order linkage remain deferred.
+The React setup workflow loads canonical reference data through the established frontend service/repository layer before rendering the form. Loading and reference-data failures are bounded and fail closed; installation dates, team counts, parallel groups, and transport methodology remain explicit operational inputs. Project editing and service-order linkage remain deferred.
 
 #### Project geography
 
