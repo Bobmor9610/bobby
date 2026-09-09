@@ -26,6 +26,7 @@ import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
 import ProjectAccessAuditPanel from './ProjectAccessAuditPanel';
 import ProjectConfigurationPanel from './ProjectConfigurationPanel';
+import ProjectGeographyPanel from './ProjectGeographyPanel';
 import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
 import ProjectReportsPanel from './ProjectReportsPanel';
@@ -253,14 +254,30 @@ export default function ProjectWorkspace() {
 
   const refreshDetail = useCallback(async () => {
     if (!activeProjectId) return;
-    setData(await coreRepository.projects.getWorkspace(activeProjectId));
-  }, [activeProjectId]);
+    const workspace = await coreRepository.projects.getWorkspace(activeProjectId);
+    const geography = typeof coreRepository.projects.getProjectGeography === 'function'
+      ? await coreRepository.projects.getProjectGeography(activeProjectId).catch(() => data?.geography || null)
+      : data?.geography || null;
+    setData({ ...workspace, geography });
+  }, [activeProjectId, data?.geography]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(activeProjectId ? await coreRepository.projects.getWorkspace(activeProjectId) : await coreRepository.projects.list());
+      if (activeProjectId) {
+        const workspacePromise = coreRepository.projects.getWorkspace(activeProjectId);
+        const geographyPromise = typeof coreRepository.projects.getProjectGeography === 'function'
+          ? coreRepository.projects.getProjectGeography(activeProjectId)
+          : Promise.resolve(null);
+        const [workspaceResult, geographyResult] = await Promise.allSettled([workspacePromise, geographyPromise]);
+        if (workspaceResult.status === 'rejected') throw workspaceResult.reason;
+        const workspace = workspaceResult.value;
+        const geography = geographyResult.status === 'fulfilled' ? geographyResult.value : null;
+        setData({ ...workspace, geography });
+      } else {
+        setData(await coreRepository.projects.list());
+      }
     } catch (nextError) {
       setError(nextError?.response?.data?.message || ui.loadFailed);
     } finally {
@@ -368,6 +385,7 @@ export default function ProjectWorkspace() {
       areas={areas}
       basePath={basePath}
       capabilities={data?.capabilities}
+      initialGeography={data?.geography}
       lang={lang}
       project={project}
       role={user?.role}
@@ -612,10 +630,11 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData
   );
 }
 
-function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, capabilities, geography, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+  const activeAreas = useMemo(() => areas.filter((area) => !['canceled', 'inactive'].includes(area.status)), [areas]);
   const equipmentTypes = useMemo(() => {
     const result = new Map();
-    for (const area of areas) {
+    for (const area of activeAreas) {
       for (const target of area.targets || []) {
         if (!result.has(target.equipmentTypeCode)) {
           result.set(target.equipmentTypeCode, target.equipmentTypeName);
@@ -623,7 +642,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
       }
     }
     return Array.from(result, ([code, name]) => ({ code, name }));
-  }, [areas]);
+  }, [activeAreas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
   const legacySections = { command: 'overview', planning: 'configuration', schools: 'registry' };
   const normalizedRequestedSection = legacySections[requestedSection] || requestedSection;
@@ -648,7 +667,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
         <div><p>{ui.areas}</p><h2>{ui.areaPlan}</h2></div>
         <span>{ui.areaPlanHint}</span>
       </div>
-      {areas.length ? (
+      {activeAreas.length ? (
         <div className="project-table-wrap">
           <table className="project-plan-table">
             <thead>
@@ -661,7 +680,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
               </tr>
             </thead>
             <tbody>
-              {areas.map((area) => {
+          {activeAreas.map((area) => {
                 const targets = new Map((area.targets || []).map((target) => [target.equipmentTypeCode, target]));
                 return (
                   <tr key={area.id}>
@@ -714,7 +733,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
       </nav>
 
       <section className="project-metrics" aria-label={ui.detailSubtitle}>
-        <Metric icon={FiMapPin} label={ui.areas} value={formatNumber(summary.areaCount, lang)} />
+        <Metric icon={FiMapPin} label={ui.areas} value={formatNumber(areas.length ? activeAreas.length : summary.areaCount, lang)} />
         <Metric icon={FiPackage} label={ui.plannedUnits} value={formatNumber(summary.targetUnitCount, lang)} />
         <Metric icon={FiLayers} label={ui.plannedSchools} value={formatNumber(summary.siteAllocationCount, lang)} />
         <Metric icon={FiMapPin} label={ui.registeredSchools} value={formatNumber(summary.registeredSiteCount, lang)} />
@@ -732,6 +751,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
 
       {section === 'configuration' ? (
       <>
+      <ProjectGeographyPanel initialGeography={geography} lang={lang} onSaved={onWorkspaceRefresh} projectId={project.id} role={role} />
       <ProjectPlanningPanel
         lang={lang}
         onPlanChanged={onWorkspaceRefresh}
@@ -753,14 +773,15 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
         </article>
       </section>
       {areaPlanSection}
-      <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} />
+      <ProjectConfigurationPanel catalogAreas={activeAreas} lang={lang} projectId={project.id} role={role} />
       </>
       ) : null}
 
       {section === 'registry' ? (
       <ProjectSchoolRegistry
-        areas={areas}
+        areas={activeAreas}
         capabilities={capabilities}
+        projectGeography={geography}
         lang={lang}
         onWorkspaceRefresh={onWorkspaceRefresh}
         projectId={project.id}

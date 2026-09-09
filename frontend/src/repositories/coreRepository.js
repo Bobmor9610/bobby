@@ -18,6 +18,20 @@ export const coreRepository = {
       return { ...data, regions: Array.isArray(data.regions) ? data.regions : [] };
     },
 
+    async getProjectGeographyReferenceData(config = {}) {
+      const method = projectsService.getProjectGeographyReferenceData || projectsService.getGeographyReferenceData;
+      const data = getPayloadData(await method(config));
+      return { ...data, regions: Array.isArray(data.regions) ? data.regions : [] };
+    },
+
+    async getProjectGeography(projectId, config = {}) {
+      return getPayloadData(await projectsService.getProjectGeography(projectId, config));
+    },
+
+    async saveProjectGeography(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.saveProjectGeography(projectId, payload, idempotencyKey));
+    },
+
     async getWorkspace(projectId, config = {}) {
       return getPayloadData(await projectsService.getWorkspace(projectId, config));
     },

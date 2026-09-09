@@ -48,7 +48,7 @@ const copy = {
     title: 'Configuration and versions', subtitle: 'Manage a reviewable baseline without rewriting published history.',
     loading: 'Loading project configuration...', retry: 'Retry', saveDraft: 'Save draft', validate: 'Validate draft', propose: 'Propose for approval', publish: 'Publish version',
     saveCatalog: 'Save catalog', catalog: 'Project catalog', areas: 'Configuration areas', equipment: 'Equipment types', targets: 'Area equipment targets', sites: 'School equipment targets',
-    reason: 'Version reason', name: 'Name', code: 'Code', status: 'Status', teams: 'Teams', capacity: 'Daily capacity', parallelGroup: 'Parallel group', start: 'Start date', targetDate: 'Target date',
+    reason: 'Version reason', name: 'Name', code: 'Code', status: 'Status', teams: 'Teams', capacity: 'Daily capacity', parallelGroup: 'Parallel group', start: 'Start date', targetDate: 'Target date', devicesFromRegistry: 'devices from committed registry', schoolsWithThisEquipment: 'schools with this equipment', derivedHint: 'Registry-derived quantities are read-only source facts.', overlapHint: 'A school may appear in both equipment metrics but counts once as a unique school.',
     nameAr: 'Arabic name', nameEn: 'English name', unit: 'Unit', order: 'Order', units: 'Target units', schools: 'Target schools', productivity: 'Units / team / day', risk: 'Risk buffer %', baseline: 'Baseline units',
     history: 'Immutable version history', version: 'Version', published: 'Published', noVersions: 'No versions yet.', issues: 'Validation issues', valid: 'Draft is ready.',
     conflict: 'The configuration changed on the server. Your edits are preserved; review the comparison before retrying.', before: 'Before', after: 'After', changes: 'Changed targets',
@@ -60,7 +60,7 @@ const copy = {
     title: 'الإعدادات والإصدارات', subtitle: 'إدارة خط أساس قابل للمراجعة دون تغيير التاريخ المنشور.',
     loading: 'جارٍ تحميل إعدادات المشروع...', retry: 'إعادة المحاولة', saveDraft: 'حفظ المسودة', validate: 'التحقق من المسودة', propose: 'إرسال للاعتماد', publish: 'نشر الإصدار',
     saveCatalog: 'حفظ الكتالوج', catalog: 'كتالوج المشروع', areas: 'مناطق الإعداد', equipment: 'أنواع المعدات', targets: 'أهداف المناطق والمعدات', sites: 'أهداف معدات المدارس',
-    reason: 'سبب الإصدار', name: 'الاسم', code: 'الكود', status: 'الحالة', teams: 'الفرق', capacity: 'الطاقة اليومية', parallelGroup: 'مجموعة التنفيذ المتوازي', start: 'تاريخ البداية', targetDate: 'تاريخ الإنجاز',
+    reason: 'سبب الإصدار', name: 'الاسم', code: 'الكود', status: 'الحالة', teams: 'الفرق', capacity: 'الطاقة اليومية', parallelGroup: 'مجموعة التنفيذ المتوازي', start: 'تاريخ البداية', targetDate: 'تاريخ الإنجاز', devicesFromRegistry: 'أجهزة من سجل المدارس المعتمد', schoolsWithThisEquipment: 'مدارس بها هذا النوع', derivedHint: 'الكميات المحسوبة من السجل حقائق مصدر غير قابلة للتحرير.', overlapHint: 'قد تظهر المدرسة في مؤشري المعدات، لكنها تُحتسب مرة واحدة كمدرسة فريدة.',
     nameAr: 'الاسم العربي', nameEn: 'الاسم الإنجليزي', unit: 'الوحدة', order: 'الترتيب', units: 'الوحدات المستهدفة', schools: 'المدارس المستهدفة', productivity: 'وحدات / فريق / يوم', risk: 'هامش المخاطر %', baseline: 'كمية خط الأساس',
     history: 'سجل الإصدارات الثابت', version: 'الإصدار', published: 'منشور', noVersions: 'لا توجد إصدارات بعد.', issues: 'مشكلات التحقق', valid: 'المسودة جاهزة.',
     conflict: 'تغيرت الإعدادات في الخادم. احتفظنا بتعديلاتك؛ راجع المقارنة قبل المحاولة.', before: 'قبل', after: 'بعد', changes: 'الأهداف المتغيرة',
@@ -69,6 +69,15 @@ const copy = {
     startDraft: 'بدء مسودة جديدة', confirmStartDraft: 'هل تريد إنشاء مسودة جديدة من هذا الإصدار الثابت؟', rebase: 'إعادة بناء التعديلات على أحدث مسودة', confirmRebase: 'هل تريد استخدام نسخة المسودة الحالية مع الاحتفاظ بتعديلاتك المحلية؟',
   },
 };
+
+function DerivedTarget({ label, value, detail, lang }) {
+  return (
+    <div className="project-derived-target" aria-label={`${label}: ${value}`}>
+      <span>{label}</span>
+      <output><strong>{new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(value || 0))}</strong><small>{detail}</small></output>
+    </div>
+  );
+}
 
 export default function ProjectConfigurationPanel({ projectId, role, lang = 'en', catalogAreas: providedCatalogAreas }) {
   const ui = copy[lang] || copy.en;
@@ -161,11 +170,12 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         </div>
 
         <h3 id="targets">{ui.targets}</h3>
+        <p className="project-derived-hint">{ui.derivedHint} {ui.overlapHint}</p>
         <div className="project-configuration-grid">
           {state.draft.targets.map((target) => <article className="project-configuration-row" key={`${target.projectAreaId}:${target.equipmentTypeId}`}>
             <strong>{labelForTarget(target, state.draft, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
-            <label>{ui.units}<input type="number" min="0" value={target.targetUnits} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { targetUnits: numberValue(event) })} /></label>
-            <label>{ui.schools}<input type="number" min="0" value={target.targetSchools} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { targetSchools: numberValue(event) })} /></label>
+            <DerivedTarget label={ui.units} value={target.targetUnits} detail={ui.devicesFromRegistry} lang={lang} />
+            <DerivedTarget label={ui.schools} value={target.targetSchools} detail={ui.schoolsWithThisEquipment} lang={lang} />
             <label>{ui.productivity}<input type="number" min="0" value={target.unitsPerTeamDay} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { unitsPerTeamDay: numberValue(event) })} /></label>
             <label>{ui.risk}<input type="number" min="0" value={target.riskBufferPercent} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { riskBufferPercent: numberValue(event) })} /></label>
           </article>)}
@@ -175,7 +185,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <div className="project-configuration-grid project-site-target-list">
           {visibleSiteTargets.map((target) => <article className="project-configuration-row project-long-row" key={`${target.siteId}:${target.equipmentTypeId}`}>
             <strong>#{target.siteId} · {equipmentName(state.draft, target.equipmentTypeId, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
-            <label>{ui.baseline}<input type="number" min="0" value={target.baselineUnits} onChange={(event) => editCollection('siteTargets', stableKey(target, 'siteTargets'), { baselineUnits: numberValue(event) })} /></label>
+            <DerivedTarget label={ui.baseline} value={target.baselineUnits} detail={ui.devicesFromRegistry} lang={lang} />
           </article>)}
         </div>
         <div className="project-configuration-pagination"><button type="button" disabled={sitePage <= 1} onClick={() => setSitePage((page) => page - 1)}>{ui.previous}</button><span>{ui.page} {sitePage} {ui.of} {siteTotalPages}</span><button type="button" disabled={sitePage >= siteTotalPages} onClick={() => setSitePage((page) => page + 1)}>{ui.next}</button></div>

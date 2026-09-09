@@ -6,6 +6,12 @@ export function createRemoteProjectsApi(apiClient) {
     list: () => apiClient.get('/projects'),
     create: (payload, idempotencyKey = createKey()) => apiClient.post('/projects', payload, commandConfig(idempotencyKey)),
     getGeographyReferenceData: (config = {}) => apiClient.get('/projects/geography/reference-data', config),
+    // Geography reads and writes deliberately stay on the Worker boundary. The
+    // command carries the optimistic version and is audited server-side.
+    getProjectGeographyReferenceData: (config = {}) => apiClient.get('/projects/geography/reference-data', config),
+    getProjectGeography: (projectId, config = {}) => apiClient.get(`${projectPath(projectId)}/geography`, config),
+    saveProjectGeography: (projectId, payload, idempotencyKey = createKey()) =>
+      apiClient.put(`${projectPath(projectId)}/geography`, payload, commandConfig(idempotencyKey)),
     getWorkspace: (projectId, config = {}) => apiClient.get(projectPath(projectId), config),
     previewSiteImport: (projectId, file) => {
       const body = new FormData();
