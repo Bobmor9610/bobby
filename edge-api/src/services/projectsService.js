@@ -144,6 +144,18 @@ function normalizeProjectWorkspaceInput(body = {}) {
     errors.push("targetCompletionDate must be on or after installationStartDate");
   }
 
+  const scopeType = String(body.scopeType || "national").trim().toLowerCase();
+  const countryCode = String(body.countryCode || "SA").trim().toUpperCase();
+  const scopeRegionCode = optionalCode(body.scopeRegionCode);
+  if (body.scopeRegionCode !== null && body.scopeRegionCode !== undefined
+      && String(body.scopeRegionCode).trim() && !scopeRegionCode) {
+    errors.push("scopeRegionCode must be a canonical region code");
+  }
+  if (!["national", "regional"].includes(scopeType)) errors.push("scopeType must be national or regional");
+  if (!/^[A-Z]{2}$/.test(countryCode)) errors.push("countryCode must be a two-letter uppercase code");
+  if (scopeType === "regional" && !scopeRegionCode) errors.push("scopeRegionCode is required for regional projects");
+  if (scopeType === "national" && scopeRegionCode) errors.push("scopeRegionCode must be empty for national projects");
+
   const sourceAreas = Array.isArray(body.areas) ? body.areas : [];
   if (!sourceAreas.length || sourceAreas.length > 50) errors.push("areas must contain between 1 and 50 entries");
   const areaCodes = new Set();
@@ -152,6 +164,10 @@ function normalizeProjectWorkspaceInput(body = {}) {
     const prefix = `areas[${areaIndex}]`;
     const code = requiredText(area?.code, `${prefix}.code`, 40, errors);
     const areaName = requiredText(area?.name, `${prefix}.name`, 160, errors);
+    const regionCode = requiredCode(area?.regionCode, `${prefix}.regionCode`, errors);
+    if (scopeType === "regional" && regionCode && regionCode !== scopeRegionCode) {
+      errors.push(`${prefix}.regionCode must match scopeRegionCode`);
+    }
     registerUnique(code, areaCodes, `${prefix}.code`, errors);
     registerUnique(areaName, areaNames, `${prefix}.name`, errors);
     const allocatedTeamCount = boundedInteger(
@@ -186,6 +202,16 @@ function normalizeProjectWorkspaceInput(body = {}) {
         errors
       );
       registerUnique(equipmentTypeCode, targetCodes, `${targetPrefix}.equipmentTypeCode`, errors);
+      const unitCount = boundedInteger(target?.unitCount, `${targetPrefix}.unitCount`, 0, 1000000, errors);
+      const siteAllocationCount = boundedInteger(
+        target?.siteAllocationCount,
+        `${targetPrefix}.siteAllocationCount`,
+        0,
+        1000000,
+        errors
+      );
+      if (unitCount !== 0) errors.push(`${targetPrefix}.unitCount must be zero until a source import is committed`);
+      if (siteAllocationCount !== 0) errors.push(`${targetPrefix}.siteAllocationCount must be zero until a source import is committed`);
       return {
         equipmentTypeCode,
         equipmentTypeName: requiredText(
@@ -194,20 +220,15 @@ function normalizeProjectWorkspaceInput(body = {}) {
           120,
           errors
         ),
-        unitCount: boundedInteger(target?.unitCount, `${targetPrefix}.unitCount`, 0, 1000000, errors),
-        siteAllocationCount: boundedInteger(
-          target?.siteAllocationCount,
-          `${targetPrefix}.siteAllocationCount`,
-          0,
-          1000000,
-          errors
-        ),
+        unitCount,
+        siteAllocationCount,
       };
     });
 
     return {
       code,
       name: areaName,
+      regionCode,
       status: "planned",
       plannedStartDate,
       targetCompletionDate: areaCompletionDate,
@@ -229,10 +250,25 @@ function normalizeProjectWorkspaceInput(body = {}) {
         transportMethodology,
         installationStartDate,
         targetCompletionDate,
+        scopeType,
+        countryCode,
+        scopeRegionCode,
       },
       areas,
     },
   };
+}
+
+function optionalCode(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const normalized = String(value).trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_:-]{0,63}$/.test(normalized) ? normalized : null;
+}
+
+function requiredCode(value, field, errors) {
+  const normalized = optionalCode(value);
+  if (!normalized) errors.push(`${field} must be a canonical region code`);
+  return normalized || "";
 }
 
 function requiredText(value, field, maxLength, errors) {

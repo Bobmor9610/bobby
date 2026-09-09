@@ -71,6 +71,12 @@ const copy = {
     projectName: 'اسم المشروع',
     description: 'الوصف',
     projectStatus: 'حالة الخطة',
+    scopeType: 'نطاق المشروع',
+    nationalScope: 'مشروع وطني',
+    regionalScope: 'مشروع إقليمي',
+    scopeRegion: 'المنطقة الإقليمية',
+    selectedRegions: 'المناطق المحددة',
+    noReferenceRegions: 'تعذر تحميل المناطق المرجعية النشطة.',
     draft: 'مسودة',
     planned: 'مخطط',
     optional: 'اختياري',
@@ -150,6 +156,12 @@ const copy = {
     projectName: 'Project name',
     description: 'Description',
     projectStatus: 'Plan status',
+    scopeType: 'Project scope',
+    nationalScope: 'National project',
+    regionalScope: 'Regional project',
+    scopeRegion: 'Regional scope',
+    selectedRegions: 'Selected regions',
+    noReferenceRegions: 'Active canonical regions are not available.',
     draft: 'Draft',
     planned: 'Planned',
     optional: 'Optional',
@@ -291,7 +303,7 @@ export default function ProjectWorkspace() {
             <FiPlusCircle /> {showSetup ? ui.cancelSetup : ui.newProject}
           </button>
         </div> : null}
-        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
+        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} referenceData={data?.referenceData} /> : null}
         {projects.length ? (
           <section className="project-list-grid">
             {projects.map((project) => (
@@ -338,9 +350,11 @@ export default function ProjectWorkspace() {
   );
 }
 
-export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
+export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData }) {
   const ui = providedUi || copy[lang] || copy.en;
-  const [draft, setDraft] = useState(buildSchoolAcProjectDraft);
+  const regions = (Array.isArray(referenceData?.regions) ? referenceData.regions : [])
+    .filter((region) => region?.isActive !== false && region?.is_active !== false);
+  const [draft, setDraft] = useState(() => buildSchoolAcProjectDraft(referenceData));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const summary = useMemo(() => summarizeProjectAreas(draft.areas), [draft.areas]);
@@ -355,6 +369,32 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
       areas: current.areas.map((area, areaIndex) => (
         areaIndex === index ? { ...area, [field]: value } : area
       )),
+    }));
+  };
+
+  const changeScope = (nextScopeType, selectedRegionCodes) => {
+    const nextDraft = buildSchoolAcProjectDraft(referenceData, {
+      scopeType: nextScopeType,
+      scopeRegionCode: nextScopeType === 'regional' ? selectedRegionCodes[0] : '',
+      selectedRegionCodes,
+    });
+    setDraft((current) => ({
+      ...nextDraft,
+      projectCode: current.projectCode,
+      name: current.name,
+      description: current.description,
+      status: current.status,
+      transportMethodology: current.transportMethodology,
+      installationStartDate: current.installationStartDate,
+      targetCompletionDate: current.targetCompletionDate,
+      areas: nextDraft.areas.map((area) => ({
+        ...area,
+        ...(current.areas.find((existing) => existing.regionCode === area.regionCode) || {}),
+        regionCode: area.regionCode,
+        code: area.code,
+        name: area.name,
+        targets: area.targets,
+      })),
     }));
   };
 
@@ -376,6 +416,10 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
     ));
     if (invalidAreaDate) {
       setFormError(ui.invalidDates);
+      return;
+    }
+    if (!draft.areas.length || (draft.scopeType === 'regional' && draft.areas.length !== 1)) {
+      setFormError(ui.noReferenceRegions);
       return;
     }
     setSaving(true);
@@ -419,6 +463,32 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
           </select>
         </label>
         <label>
+          <span>{ui.scopeType}</span>
+          <select
+            value={draft.scopeType}
+            onChange={(event) => {
+              const nextType = event.target.value;
+              const selected = draft.areas.map((area) => area.regionCode);
+              changeScope(nextType, nextType === 'regional' ? [selected[0] || regions[0]?.code || ''] : (selected.length ? selected : regions.map((region) => region.code)));
+            }}
+          >
+            <option value="national">{ui.nationalScope}</option>
+            <option value="regional">{ui.regionalScope}</option>
+          </select>
+        </label>
+        {draft.scopeType === 'regional' ? (
+          <label>
+            <span>{ui.scopeRegion}</span>
+            <select
+              value={draft.scopeRegionCode || ''}
+              onChange={(event) => changeScope('regional', [event.target.value])}
+            >
+              <option value="">{ui.noReferenceRegions}</option>
+              {regions.map((region) => <option key={region.code} value={region.code}>{region.nameEn || region.name_en || region.nameAr || region.name_ar || region.code}</option>)}
+            </select>
+          </label>
+        ) : null}
+        <label>
           <span>{ui.startDate} ({ui.optional})</span>
           <input type="date" value={draft.installationStartDate} onChange={(event) => updateProject('installationStartDate', event.target.value)} />
         </label>
@@ -435,6 +505,31 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
           <textarea maxLength="10000" rows="4" placeholder={ui.methodologyPlaceholder} value={draft.transportMethodology} onChange={(event) => updateProject('transportMethodology', event.target.value)} />
         </label>
       </div>
+
+      {draft.scopeType === 'national' ? (
+        <fieldset className="project-form-wide">
+          <legend>{ui.selectedRegions}</legend>
+          <div className="project-region-options">
+            {regions.map((region) => {
+              const selected = draft.areas.some((area) => area.regionCode === region.code);
+              return (
+                <label key={region.code}>
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() => {
+                      const selectedCodes = draft.areas.map((area) => area.regionCode);
+                      const next = selected ? selectedCodes.filter((code) => code !== region.code) : [...selectedCodes, region.code];
+                      changeScope('national', next);
+                    }}
+                  />
+                  {region.nameEn || region.name_en || region.nameAr || region.name_ar || region.code}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
 
       <div className="project-source-summary" aria-label={ui.sourcePlan}>
         <strong>{ui.sourcePlan}</strong>

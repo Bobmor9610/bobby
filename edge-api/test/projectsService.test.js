@@ -223,13 +223,14 @@ describe("projects service", () => {
       {
         code: "JED",
         name: "جدة",
+        regionCode: "eastern",
         allocatedTeamCount: 3,
         parallelGroupCode: "WAVE-1",
         plannedStartDate: "2026-09-01",
         targetCompletionDate: "2026-09-30",
         targets: [
-          { equipmentTypeCode: "window", equipmentTypeName: "شباك", unitCount: 800, siteAllocationCount: 95 },
-          { equipmentTypeCode: "split", equipmentTypeName: "إسبليت", unitCount: 1200, siteAllocationCount: 195 },
+          { equipmentTypeCode: "window", equipmentTypeName: "شباك", unitCount: 0, siteAllocationCount: 0 },
+          { equipmentTypeCode: "split", equipmentTypeName: "إسبليت", unitCount: 0, siteAllocationCount: 0 },
         ],
       },
     ];
@@ -244,6 +245,9 @@ describe("projects service", () => {
         installationStartDate: "2026-09-01",
         targetCompletionDate: "2026-12-31",
         transportMethodology: "التسليم عبر مستودعات المناطق.",
+        scopeType: "regional",
+        countryCode: "SA",
+        scopeRegionCode: "eastern",
         areas,
       }),
     });
@@ -254,8 +258,65 @@ describe("projects service", () => {
     assert.equal(response.data.projectId, 7);
     const createCall = calls.find((call) => call.type === "create");
     assert.equal(createCall.input.createdByUserId, 1);
+    assert.deepEqual(createCall.input.project, {
+      projectCode: "SCHOOL-AC-2026",
+      name: "مشروع مكيفات المدارس",
+      description: "",
+      status: "planned",
+      transportMethodology: "التسليم عبر مستودعات المناطق.",
+      installationStartDate: "2026-09-01",
+      targetCompletionDate: "2026-12-31",
+      scopeType: "regional",
+      countryCode: "SA",
+      scopeRegionCode: "eastern",
+    });
     assert.equal(createCall.input.areas[0].targets.length, 2);
     assert.equal(createCall.input.areas[0].allocatedTeamCount, 3);
+    assert.equal(createCall.input.areas[0].regionCode, "eastern");
+  });
+
+  it("defaults creation to national SA and rejects legacy nonzero planning quantities", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        projectCode: "NATIONAL-1",
+        name: "National project",
+        areas: [{
+          code: "RIYADH",
+          name: "Riyadh Region",
+          regionCode: "riyadh",
+          targets: [
+            { equipmentTypeCode: "window", equipmentTypeName: "Window", unitCount: 1, siteAllocationCount: 0 },
+          ],
+        }],
+      }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.ok(response.data.errors.some((error) => /unitCount.*zero/i.test(error)));
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("requires exactly the selected region for regional creation", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        projectCode: "REGIONAL-1",
+        name: "Regional project",
+        scopeType: "regional",
+        countryCode: "SA",
+        scopeRegionCode: "eastern",
+        areas: [{ code: "RIYADH", name: "Riyadh", regionCode: "riyadh", targets: [
+          { equipmentTypeCode: "window", equipmentTypeName: "Window", unitCount: 0, siteAllocationCount: 0 },
+        ] }],
+      }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.ok(response.data.errors.some((error) => /scopeRegionCode|regionCode.*scope/i.test(error)));
+    assert.equal(calls.some((call) => call.type === "create"), false);
   });
 
   it("rejects incomplete, duplicate, and inconsistent project plans before storage", async () => {
