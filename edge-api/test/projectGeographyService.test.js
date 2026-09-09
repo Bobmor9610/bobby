@@ -91,6 +91,8 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       areas: [{ id: 12, project_id: 7, code: "EST", name: "Eastern", status: "active", region_code: "eastern", sort_order: 1 }],
       cities: [{ id: 81, project_id: 7, project_area_id: 12, city_code: "dammam", status: "active", sort_order: 1, version: 1,
         operational_cities: { code: "dammam", region_code: "eastern", name_ar: "الدمام", name_en: "Dammam", is_active: true } }],
+      registrySummary: { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 },
+      cityBreakdown: [{ cityCode: "dammam", cityName: "الدمام", educationOffice: "شرق الدمام", uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 }],
     }),
     save: async (input) => (calls.push(["save", input]), {
       projectId: 7,
@@ -139,6 +141,8 @@ describe("project geography service", () => {
       assert.equal(response.status, 200, role);
       assert.equal(response.data.project.geographyVersion, 2);
       assert.equal(response.data.areas[0].cities[0].cityCode, "dammam");
+      assert.deepEqual(response.data.registrySummary, { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 });
+      assert.equal(response.data.cityBreakdown[0].educationOffice, "شرق الدمام");
     }
 
     const denied = createHarness({ actor: { sub: "3", role: "excel_uploader" } });
@@ -312,6 +316,7 @@ describe("project geography Supabase adapter", () => {
       if (url.pathname.endsWith("/projects")) return Response.json([{ id: 7, geography_version: 2 }]);
       if (url.pathname.endsWith("/project_areas")) return Response.json([{ id: 12, project_id: 7 }]);
       if (url.pathname.endsWith("/project_area_cities")) return Response.json([{ id: 81, project_id: 7, project_area_id: 12, city_code: "dammam" }]);
+      if (url.pathname.endsWith("/project_sites")) return Response.json([]);
       if (url.pathname.endsWith("/rpc/save_project_geography")) return Response.json({ projectId: 7, geographyVersion: 3 });
       throw new Error(`Unexpected request ${url.pathname}`);
     };
@@ -332,5 +337,23 @@ describe("project geography Supabase adapter", () => {
     const write = requests.find(({ method }) => method === "POST");
     assert.equal(write.url.pathname, "/rest/v1/rpc/save_project_geography");
     assert.deepEqual(write.body, command);
+  });
+
+  it("computes exact registry aggregates from current committed targets", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/projects")) return Response.json([{ id: 7 }]);
+      if (url.pathname.endsWith("/project_areas")) return Response.json([]);
+      if (url.pathname.endsWith("/project_area_cities")) return Response.json([]);
+      if (url.pathname.endsWith("/project_sites")) return Response.json([
+        { id: 1, project_area_id: 12, project_area_city_id: 81, education_office: "شرق الدمام", source_presence_status: "present", project_area_cities: { city_code: "dammam", operational_cities: { code: "dammam", name_ar: "الدمام" } }, project_site_equipment_targets: [{ equipment_type_code: "window", planned_unit_count: 8 }, { equipment_type_code: "split", planned_unit_count: 2 }] },
+        { id: 2, project_area_id: 12, project_area_city_id: 81, education_office: "شرق الدمام", source_presence_status: "present", project_area_cities: { city_code: "dammam", operational_cities: { code: "dammam", name_ar: "الدمام" } }, project_site_equipment_targets: [{ equipment_type_code: "split", planned_unit_count: 3 }] },
+      ]);
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const result = await adapter.projectGeography.getProjectGeography({ projectId: 7 });
+    assert.deepEqual(result.registrySummary, { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 });
+    assert.deepEqual(result.cityBreakdown, [{ cityCode: "dammam", cityName: "الدمام", educationOffice: "شرق الدمام", uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 }]);
   });
 });

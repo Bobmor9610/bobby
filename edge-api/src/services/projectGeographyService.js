@@ -270,6 +270,33 @@ function mapProjectGeography(result = {}) {
         cities: (citiesByArea.get(projectAreaId) || []).sort(compareSortOrder),
       };
     }).filter((row) => row.projectAreaId).sort(compareSortOrder),
+    registrySummary: mapRegistrySummary(result.registrySummary),
+    cityBreakdown: (Array.isArray(result.cityBreakdown) ? result.cityBreakdown : [])
+      .slice(0, MAX_CITY_ROWS)
+      .map(mapCityBreakdown),
+  };
+}
+
+function mapRegistrySummary(summary = {}) {
+  return {
+    uniqueSchoolCount: nonnegativeInteger(summary.uniqueSchoolCount ?? summary.uniqueSchools),
+    windowSchoolCount: nonnegativeInteger(summary.windowSchoolCount ?? summary.windowSchools),
+    windowDeviceCount: nonnegativeInteger(summary.windowDeviceCount ?? summary.windowDevices),
+    splitSchoolCount: nonnegativeInteger(summary.splitSchoolCount ?? summary.splitSchools),
+    splitDeviceCount: nonnegativeInteger(summary.splitDeviceCount ?? summary.splitDevices),
+  };
+}
+
+function mapCityBreakdown(row = {}) {
+  return {
+    cityCode: codeValue(row.cityCode ?? row.city_code),
+    cityName: textValue(row.cityName ?? row.city_name, 160),
+    educationOffice: textValue(row.educationOffice ?? row.education_office, 200),
+    uniqueSchoolCount: nonnegativeInteger(row.uniqueSchoolCount ?? row.unique_school_count),
+    windowSchoolCount: nonnegativeInteger(row.windowSchoolCount ?? row.window_school_count),
+    windowDeviceCount: nonnegativeInteger(row.windowDeviceCount ?? row.window_device_count),
+    splitSchoolCount: nonnegativeInteger(row.splitSchoolCount ?? row.split_school_count),
+    splitDeviceCount: nonnegativeInteger(row.splitDeviceCount ?? row.split_device_count),
   };
 }
 

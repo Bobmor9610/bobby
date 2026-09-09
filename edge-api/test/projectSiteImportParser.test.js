@@ -19,6 +19,12 @@ const areas = [
   { id: 12, code: "RIY", name: "الرياض" },
 ];
 
+const easternAreas = [{ id: 21, code: "EST", name: "المنطقة الشرقية" }];
+const easternProjectCities = [
+  { id: 101, projectAreaId: 21, cityCode: "dammam", cityName: "الدمام", status: "active" },
+  { id: 102, projectAreaId: 21, cityCode: "ahsa", cityName: "الأحساء", status: "active" },
+];
+
 const spoofZipOriginalSizes = (archive, declaredOriginalSize) => {
   const spoofed = archive.slice();
   const view = new DataView(spoofed.buffer, spoofed.byteOffset, spoofed.byteLength);
@@ -40,6 +46,77 @@ const spoofZipOriginalSizes = (archive, declaredOriginalSize) => {
 };
 
 describe("project school workbook parser", () => {
+  it("resolves East and West Dammam to one project city while preserving office labels", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        { school_code: "DAM-E", school_name: "East", area_code: "EST", city_name: "الدمام", education_office: "شرق الدمام", window_units: 1, split_units: 0 },
+        { school_code: "DAM-W", school_name: "West", area_code: "EST", city_code: "dammam", education_office: "غرب الدمام", window_units: 1, split_units: 0 },
+      ],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.rows[0].projectAreaCityId, 101);
+    assert.equal(result.rows[0].cityCode, "dammam");
+    assert.equal(result.rows[0].educationOffice, "شرق الدمام");
+    assert.equal(result.rows[1].projectAreaCityId, 101);
+    assert.equal(result.rows[1].cityCode, "dammam");
+    assert.equal(result.rows[1].educationOffice, "غرب الدمام");
+    assert.notEqual(result.rows[0].rowFingerprint, result.rows[1].rowFingerprint);
+  });
+
+  it("resolves the composite Ahsa office label to ahsa", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [{ school_code: "AHSA-1", school_name: "Ahsa", area_code: "EST", city_name: "الشرقية والاحساء / الاحساء", education_office: "الأحساء", window_units: 0, split_units: 2 }],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+
+    assert.deepEqual(result.issues, []);
+    assert.equal(result.rows[0].projectAreaCityId, 102);
+    assert.equal(result.rows[0].cityCode, "ahsa");
+    assert.equal(result.rows[0].educationOffice, "الأحساء");
+  });
+
+  it("blocks Jazan as outside the Eastern project and Al Adid as unknown", async () => {
+    const result = await normalizeProjectSiteRows({
+      rows: [
+        { school_code: "JAZAN", school_name: "Jazan", area_code: "EST", education_office: "الجنوبية / جازان", window_units: 0, split_units: 1 },
+        { school_code: "ADID", school_name: "Al Adid", area_code: "EST", education_office: "العديد", window_units: 0, split_units: 1 },
+      ],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+
+    assert.equal(result.rows.length, 0);
+    assert.deepEqual(result.issues.map((issue) => issue.code), ["city_outside_project_scope", "unknown_city"]);
+  });
+
+  it("requires an explicit city when an area owns multiple active cities, but supports one-city legacy rows", async () => {
+    const ambiguous = await normalizeProjectSiteRows({
+      rows: [{ school_code: "AMB", school_name: "Ambiguous", area_code: "EST", window_units: 1, split_units: 0 }],
+      areas: easternAreas,
+      projectCities: easternProjectCities,
+      existingSites: [],
+    });
+    assert.equal(ambiguous.rows.length, 0);
+    assert.equal(ambiguous.issues[0].code, "city_required");
+
+    const legacy = await normalizeProjectSiteRows({
+      rows: [{ school_code: "LEG", school_name: "Legacy", area_code: "EST", window_units: 1, split_units: 0 }],
+      areas: easternAreas,
+      projectCities: [easternProjectCities[0]],
+      existingSites: [],
+    });
+    assert.deepEqual(legacy.issues, []);
+    assert.equal(legacy.rows[0].projectAreaCityId, 101);
+    assert.equal(legacy.rows[0].cityCode, "dammam");
+  });
+
   it("normalizes one Arabic school row with both equipment quantities", async () => {
     const result = await normalizeProjectSiteRows({
       rows: [
@@ -60,7 +137,10 @@ describe("project school workbook parser", () => {
       schoolCode: "SCH-001",
       schoolName: "مدرسة النور",
       projectAreaId: 11,
+      projectAreaCityId: null,
       areaCode: "JED",
+      cityCode: "",
+      educationOffice: "",
       windowUnits: 8,
       splitUnits: 5,
       address: "",
@@ -106,7 +186,10 @@ describe("project school workbook parser", () => {
       schoolCode: "sch-002",
       schoolName: "Al Noor",
       projectAreaId: 12,
+      projectAreaCityId: null,
       areaCode: "RIY",
+      cityCode: "",
+      educationOffice: "",
       windowUnits: 0,
       splitUnits: 4,
       address: "Riyadh",

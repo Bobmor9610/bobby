@@ -92,6 +92,63 @@ const ORDER_REFERENCE_COLUMNS =
 const ARCHIVE_REFERENCE_COLUMNS =
   "id,original_order_id,customer_name,request_number,external_order_id,external_work_order_id,notes";
 
+function buildProjectRegistryAggregates(rows = []) {
+  const sites = (Array.isArray(rows) ? rows : []).filter((row) => String(row?.source_presence_status || "present") === "present");
+  const summary = {
+    uniqueSchoolCount: sites.length,
+    windowSchoolCount: 0,
+    windowDeviceCount: 0,
+    splitSchoolCount: 0,
+    splitDeviceCount: 0,
+  };
+  const breakdown = new Map();
+  for (const site of sites) {
+    const relation = Array.isArray(site.project_area_cities) ? site.project_area_cities[0] : site.project_area_cities || {};
+    const city = Array.isArray(relation.operational_cities) ? relation.operational_cities[0] : relation.operational_cities || {};
+    const cityCode = String(relation.city_code || city.code || "").trim();
+    const cityName = String(city.name_ar || "").trim();
+    const office = String(site.education_office || "").trim();
+    const key = `${cityCode}\u0000${office}`;
+    const item = breakdown.get(key) || {
+      cityCode,
+      cityName,
+      educationOffice: office,
+      uniqueSchoolCount: 0,
+      windowSchoolCount: 0,
+      windowDeviceCount: 0,
+      splitSchoolCount: 0,
+      splitDeviceCount: 0,
+    };
+    item.uniqueSchoolCount += 1;
+    const targets = Array.isArray(site.project_site_equipment_targets) ? site.project_site_equipment_targets : [];
+    for (const target of targets) {
+      const code = String(target?.equipment_type_code || "").trim().toLowerCase();
+      const units = Number(target?.baseline_unit_count ?? target?.planned_unit_count ?? 0);
+      if (!Number.isInteger(units) || units <= 0) continue;
+      if (code === "window") {
+        summary.windowDeviceCount += units;
+        item.windowDeviceCount += units;
+        item.windowSchoolCount += 1;
+      } else if (code === "split") {
+        summary.splitDeviceCount += units;
+        item.splitDeviceCount += units;
+        item.splitSchoolCount += 1;
+      }
+    }
+    breakdown.set(key, item);
+  }
+  for (const item of breakdown.values()) {
+    summary.windowSchoolCount += item.windowSchoolCount;
+    summary.splitSchoolCount += item.splitSchoolCount;
+  }
+  return {
+    registrySummary: summary,
+    cityBreakdown: [...breakdown.values()].sort((left, right) => (
+      left.cityCode.localeCompare(right.cityCode) || left.educationOffice.localeCompare(right.educationOffice)
+    )).slice(0, 500),
+  };
+}
+
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const apiKeys = getSupabaseBackendKeys(env);
@@ -1927,7 +1984,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           id: `eq.${normalizedProjectId}`,
         });
         if (!project) return { project: null, areas: [], cities: [] };
-        const [areas, cities] = await Promise.all([
+        const [areas, cities, sites] = await Promise.all([
           all("project_areas", {
             select: "id,project_id,code,name,status,region_code,sort_order",
             project_id: `eq.${normalizedProjectId}`,
@@ -1941,8 +1998,20 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             order: "project_area_id.asc,sort_order.asc,id.asc",
             limit: "500",
           }),
+          fetchAll("project_sites", {
+            select: "id,project_area_id,project_area_city_id,education_office,source_presence_status,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_equipment_targets(equipment_type_code,planned_unit_count,baseline_unit_count,source_presence_status)",
+            project_id: `eq.${normalizedProjectId}`,
+            source_presence_status: "eq.present",
+            order: "id.asc",
+            limit: "5000",
+          }),
         ]);
-        return { project, areas: areas.results, cities: cities.results };
+        return {
+          project,
+          areas: areas.results,
+          cities: cities.results,
+          ...buildProjectRegistryAggregates(sites),
+        };
       },
       save: async (payload = {}) => {
         const { body } = await request("rpc/save_project_geography", {
@@ -2683,17 +2752,30 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         status: "eq.active",
         limit: "1",
       })),
-      getContext: async (projectId) => ({
-        project: await first("projects", {
-          select: "id,source_revision",
-          id: `eq.${projectId}`,
-        }),
-        areas: (await all("project_areas", {
-          select: "id,code,name",
-          project_id: `eq.${projectId}`,
-          limit: "200",
-        })).results,
-      }),
+      getContext: async (projectId) => {
+        const [project, areas, projectCities, existingSites] = await Promise.all([
+          first("projects", { select: "id,source_revision", id: `eq.${projectId}` }),
+          all("project_areas", { select: "id,code,name", project_id: `eq.${projectId}`, limit: "200" }),
+          all("project_area_cities", {
+            select: "id,project_id,project_area_id,city_code,status,operational_cities(code,name_ar,name_en)",
+            project_id: `eq.${projectId}`,
+            status: "eq.active",
+            order: "project_area_id.asc,sort_order.asc,id.asc",
+            limit: "500",
+          }),
+          all("project_sites", {
+            select: "id,project_id,project_area_id,project_area_city_id,site_code,source_fingerprint,source_presence_status",
+            project_id: `eq.${projectId}`,
+            limit: "5000",
+          }),
+        ]);
+        return {
+          project,
+          areas: areas.results,
+          projectCities: projectCities.results,
+          existingSites: existingSites.results,
+        };
+      },
       createPreview: (payload) =>
         request("rpc/create_project_site_import_preview", {
           method: "POST",
@@ -2704,16 +2786,23 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           method: "POST",
           body: payload,
         }),
-      listSites: async ({ projectId, limit, offset, areaId, presence, status, query }) => {
+      listSites: async ({ projectId, limit, offset, areaId, presence, status, query, cityCode, educationOffice }) => {
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const safeOffice = String(educationOffice || "").replace(/[,*()]/g, " ").trim();
+        const hasCityFilter = Boolean(String(cityCode || "").trim());
+        const citySelection = hasCityFilter
+          ? "project_area_cities!inner(city_code,operational_cities(code,name_ar,name_en))"
+          : "project_area_cities(city_code,operational_cities(code,name_ar,name_en))";
         const { body, headers } = await request("project_sites", {
           params: {
             select:
-              "id,project_id,project_area_id,site_code,name,status,source_presence_status,source_revision,last_seen_import_id,project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,source_import_id,source_presence_status)",
+              `id,project_id,project_area_id,project_area_city_id,education_office,site_code,name,status,source_presence_status,source_revision,last_seen_import_id,${citySelection},project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,source_import_id,source_presence_status)`,
             project_id: `eq.${Number(projectId)}`,
             ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
             ...(presence ? { source_presence_status: `eq.${presence}` } : {}),
             ...(status ? { status: `eq.${status}` } : {}),
+            ...(hasCityFilter ? { "project_area_cities.city_code": `eq.${String(cityCode).trim().toLowerCase()}` } : {}),
+            ...(safeOffice ? { education_office: `eq.${safeOffice}` } : {}),
             ...(safeQuery
               ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
               : {}),

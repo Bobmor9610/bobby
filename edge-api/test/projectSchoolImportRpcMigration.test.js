@@ -7,11 +7,13 @@ import { describe, it } from "node:test";
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(
   testDirectory,
-  "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql",
+  "../../supabase/migrations/20260909153000_project_site_city_import.sql",
 );
-const sql = fs.existsSync(migrationPath)
-  ? fs.readFileSync(migrationPath, "utf8")
-  : "";
+const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
+const sql = [legacyPath, migrationPath]
+  .filter((file) => fs.existsSync(file))
+  .map((file) => fs.readFileSync(file, "utf8"))
+  .join("\n");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -130,5 +132,18 @@ describe("project school import RPC migration", () => {
     );
     assert.match(sql, /PROJECT_SITE_IMPORT_PREVIEW_ALREADY_ACTIVE/);
     assert.match(sql, /PROJECT_SITE_IMPORT_HASH_ALREADY_COMMITTED/);
+  });
+
+  it("adds stable city ownership fields and revalidates area-city ownership in both RPC wrappers", () => {
+    assert.match(sql, /add column project_area_city_id bigint/i);
+    assert.match(sql, /add column city_code text/i);
+    assert.match(sql, /add column education_office text not null default ''/i);
+    assert.match(sql, /PROJECT_AREA_CITY_OWNERSHIP_MISMATCH/gi);
+    assert.match(sql, /project_city\.project_id = v_project_id/i);
+    assert.match(sql, /project_city\.project_area_id = row_data\.project_area_id/i);
+    assert.match(sql, /for update/i);
+    assert.match(sql, /update public\.project_site_import_rows persisted/i);
+    assert.match(sql, /project_area_city_id = row_data\."projectAreaCityId"/i);
+    assert.match(sql, /set project_area_city_id = row_data\.project_area_city_id/i);
   });
 });
