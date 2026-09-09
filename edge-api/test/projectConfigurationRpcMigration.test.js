@@ -10,6 +10,25 @@ const migrationUrl = new URL(
   "../../supabase/migrations/20260825101500_project_configuration_commands.sql",
   import.meta.url,
 );
+const derivationMigrationUrl = new URL(
+  "../../supabase/migrations/20260909161000_project_configuration_registry_derivation.sql",
+  import.meta.url,
+);
+
+test("configuration draft replacement derives aggregates and baselines from the registry", async () => {
+  const sql = await readFile(derivationMigrationUrl, "utf8");
+  assert.match(sql, /alter function public\.save_project_configuration_draft[\s\S]+rename to save_project_configuration_draft_registry_legacy/i);
+  assert.match(sql, /for update/i);
+  assert.match(sql, /project_site_equipment_targets/i);
+  assert.match(sql, /sum\(coalesce\(source\.baseline_unit_count/i);
+  assert.match(sql, /count\(distinct site\.id\)/i);
+  assert.match(sql, /targetUnitCount', totals\.target_units/i);
+  assert.match(sql, /targetSchoolCount', totals\.target_schools/i);
+  assert.match(sql, /unitsPerTeamDay/i);
+  assert.match(sql, /PROJECT_SOURCE_REVISION_CONFLICT/i);
+  assert.match(sql, /revoke all on function public\.save_project_configuration_draft/i);
+  assert.match(sql, /grant execute on function public\.save_project_configuration_draft/i);
+});
 
 test("configuration commands enforce role, versions, idempotency, and atomic publication", async () => {
   const sql = await readFile(migrationUrl, "utf8");
@@ -148,7 +167,7 @@ function expectDomainError(callSql, expectedMessage) {
   `;
 }
 
-function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
+function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7, browserWindowUnits = windowUnits, browserWindowSchools = 1 }) {
   return `public.save_project_configuration_draft(
     10, null, 0, 4, 'Controlled configuration', 'Runtime contract fixture',
     jsonb_build_array(jsonb_build_object(
@@ -158,7 +177,7 @@ function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
     jsonb_build_array(
       jsonb_build_object('projectAreaId', 20, 'equipmentTypeId',
         (select id from public.project_equipment_types where project_id = 10 and code = 'window'),
-        'targetUnitCount', ${windowUnits}, 'targetSchoolCount', 1, 'unitsPerTeamDay', 7),
+        'targetUnitCount', ${browserWindowUnits}, 'targetSchoolCount', ${browserWindowSchools}, 'unitsPerTeamDay', 7),
       jsonb_build_object('projectAreaId', 20, 'equipmentTypeId',
         (select id from public.project_equipment_types where project_id = 10 and code = 'split'),
         'targetUnitCount', 3, 'targetSchoolCount', 1, 'unitsPerTeamDay', 4)
@@ -301,6 +320,7 @@ test("configuration command runtime enforces admin decisions and atomic request 
     for (const migration of [
       "20260825100000_project_configuration_domain.sql",
       "20260825101500_project_configuration_commands.sql",
+      "20260909161000_project_configuration_registry_derivation.sql",
     ]) {
       await execute(await readFile(new URL(`../../supabase/migrations/${migration}`, import.meta.url), "utf8"));
     }
@@ -320,8 +340,38 @@ test("configuration command runtime enforces admin decisions and atomic request 
       actorId: 2,
       actorRole: "operations_manager",
       idempotencyKey: "initial-draft",
+      browserWindowUnits: 999,
+      browserWindowSchools: 999,
     }));
     const initialId = Number(initialDraft.configurationVersionId);
+
+    await t.test("database-owned baselines win over tampered aggregate and site values", async () => {
+      const { stdout } = await executeAsService(`
+        select target.target_unit_count || ':' || target.target_school_count
+        from public.project_configuration_targets target
+        where target.configuration_version_id = ${initialId}
+          and target.equipment_type_id = (select id from public.project_equipment_types where project_id = 10 and code = 'window');
+        select site_target.baseline_unit_count
+        from public.project_configuration_site_targets site_target
+        where site_target.configuration_version_id = ${initialId}
+          and site_target.equipment_type_id = (select id from public.project_equipment_types where project_id = 10 and code = 'window');
+      `);
+      assert.deepEqual(stdout.trim().split("\n"), ["5:1", "5"]);
+    });
+
+    await t.test("a stale registry revision rolls back without touching the draft snapshot", async () => {
+      await executeAsService("update public.projects set source_revision = 5 where id = 10;");
+      await executeAsService(expectDomainError(
+        draftCall({ actorId: 2, actorRole: "operations_manager", idempotencyKey: "stale-registry-draft", browserWindowUnits: 1 }),
+        "PROJECT_SOURCE_REVISION_CONFLICT",
+      ));
+      const { stdout } = await executeAsService(`
+        select source_revision || ':' || version from public.project_configuration_versions where id = ${initialId};
+        select count(*) from public.project_configuration_targets where configuration_version_id = ${initialId};
+      `);
+      assert.deepEqual(stdout.trim().split("\n"), ["4:1", "2"]);
+      await executeAsService("update public.projects set source_revision = 4 where id = 10;");
+    });
 
     await t.test("uploader cannot save or propose configuration even with project access", async () => {
       await executeAsService(expectDomainError(

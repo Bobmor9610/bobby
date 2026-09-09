@@ -1,5 +1,6 @@
 import {
   ProjectConfigurationContractError,
+  deriveConfigurationFromRegistry,
   parseConfigurationCatalog,
   parseConfigurationCommand,
   parseConfigurationDraft,
@@ -77,6 +78,10 @@ export function createProjectConfigurationService(deps = {}) {
     try {
       const body = await readBoundedJson(request, "draft");
       const draft = parseConfigurationDraft(body);
+      const context = await store(env).getValidationContext({ projectId: access.projectId });
+      if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
+      rejectContextOverflow(context);
+      const derived = deriveConfigurationFromRegistry(draft, context);
       const configurationVersionId = body.configurationVersionId == null
         ? null
         : requirePositiveInteger(body.configurationVersionId, "configurationVersionId");
@@ -87,9 +92,9 @@ export function createProjectConfigurationService(deps = {}) {
         p_expected_source_revision: draft.sourceRevision,
         p_reason: draft.reason,
         p_impact_summary: boundedText(body.impactSummary, 2000),
-        p_areas: draft.areas.map(toAreaSnapshot),
-        p_targets: draft.targets.map(toTargetSnapshot),
-        p_site_targets: draft.siteTargets.map(toSiteTargetSnapshot),
+        p_areas: derived.areas.map(toAreaSnapshot),
+        p_targets: derived.targets.map(toTargetSnapshot),
+        p_site_targets: derived.siteTargets.map(toSiteTargetSnapshot),
         ...commandContext(access.actor, request),
       });
       return json(result, 200, request, env);
@@ -131,8 +136,9 @@ export function createProjectConfigurationService(deps = {}) {
       const draft = parseConfigurationDraft(await readBoundedJson(request, "draft"));
       const context = await store(env).getValidationContext({ projectId: access.projectId });
       if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
-      const issues = validateConfigurationDraftReadiness(draft, context);
-      return json({ valid: issues.length === 0, issues, draft }, 200, request, env);
+      const derived = deriveConfigurationFromRegistry(draft, context);
+      const issues = validateConfigurationDraftReadiness(derived, context);
+      return json({ valid: issues.length === 0, issues, draft: derived }, 200, request, env);
     } catch (error) {
       return errorResponse(error, request, env);
     }
@@ -345,6 +351,12 @@ export function createProjectConfigurationService(deps = {}) {
     const value = getDatabase(env)?.projectConfiguration;
     if (!value) throw new Error("Project configuration storage is unavailable");
     return value;
+  }
+
+  function rejectContextOverflow(context) {
+    if (context.areasOverflow || context.equipmentTypesOverflow || context.sitesOverflow) {
+      throw contractError("Authoritative project configuration context exceeds its safety bounds");
+    }
   }
 
   function errorResponse(error, request, env) {

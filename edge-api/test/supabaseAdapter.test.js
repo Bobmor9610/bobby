@@ -648,6 +648,8 @@ describe("Supabase adapter", () => {
     assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_site_equipment_targets/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /baseline_unit_count/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");

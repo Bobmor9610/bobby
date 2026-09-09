@@ -65,7 +65,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       project: { id: 5, source_revision: 8 },
       areas: [{ id: 12, status: "active" }],
       equipmentTypes: [{ id: 7, status: "active" }],
-      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }],
+      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present", source_revision: 8, last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 8, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }] }],
     }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
     saveCatalog: async (input) => (calls.push(["saveCatalog", input]), { projectId: 5, catalogVersion: 2, areas: [], equipmentTypes: [] }),
@@ -221,7 +221,10 @@ describe("project configuration service", () => {
 
   it("permits operations to save a complete draft and passes the bounded RPC context unchanged", async () => {
     const { calls, service } = createHarness();
-    const response = await service.saveDraft(request(draftBody()), "5", {});
+    const response = await service.saveDraft(request(draftBody({
+      targets: [{ ...draftBody().targets[0], targetUnits: 999, targetSchools: 999 }],
+      siteTargets: [{ ...draftBody().siteTargets[0], baselineUnits: 999 }],
+    })), "5", {});
     assert.equal(response.status, 200);
     assert.deepEqual(calls[0], ["roles", ["admin", "operations_manager"]]);
     const saved = calls.find(([type]) => type === "saveDraft")[1];
@@ -232,6 +235,8 @@ describe("project configuration service", () => {
     assert.equal(saved.p_idempotency_key, "opaque-key-5");
     assert.equal(saved.p_approved_change_request_id, undefined);
     assert.deepEqual(saved.p_areas[0], { projectAreaId: 12, code: "north", name: "North", status: "active", startDate: "2026-09-01", targetCompletionDate: "2026-11-30", teamCount: 4, dailyCapacity: 28, parallelGroupCode: "A", sortOrder: 10, changeStatus: "unchanged" });
+    assert.equal(saved.p_targets[0].targetUnitCount, 8);
+    assert.equal(saved.p_targets[0].targetSchoolCount, 1);
     assert.equal(saved.p_site_targets[0].baselineUnitCount, 8);
   });
 

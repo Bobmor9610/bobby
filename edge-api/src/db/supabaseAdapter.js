@@ -2031,13 +2031,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           order: "id.asc",
         };
         const equipmentTypeParams = {
-          select: "id,status",
+          select: "id,code,status",
           project_id: `eq.${normalizedProjectId}`,
           status: "eq.active",
           order: "id.asc",
         };
         const siteParams = {
-          select: "id,project_area_id,status,source_presence_status,last_seen_import_id",
+          select: "id,project_area_id,status,source_presence_status,source_revision,last_seen_import_id,project_site_equipment_targets(equipment_type_id,equipment_type_code,baseline_unit_count,planned_unit_count,source_import_id,source_presence_status)",
           project_id: `eq.${normalizedProjectId}`,
           status: "eq.active",
           source_presence_status: "eq.present",
