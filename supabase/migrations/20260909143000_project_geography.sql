@@ -66,6 +66,7 @@ alter table public.project_area_cities enable row level security;
 
 revoke all on table public.project_area_cities from public, anon, authenticated;
 grant select, insert, update on table public.project_area_cities to service_role;
+revoke all on sequence public.project_area_cities_id_seq from public, anon, authenticated;
 grant usage, select on sequence public.project_area_cities_id_seq to service_role;
 
 comment on column public.projects.scope_type is

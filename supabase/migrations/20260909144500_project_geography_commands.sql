@@ -1,6 +1,53 @@
 -- Atomic, optimistic project geography ownership. Browser roles cannot call
 -- this command directly; the Worker authenticates and invokes it as service_role.
 
+create or replace function public.project_geography_snapshot(p_project_id bigint)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'projectId', project.id,
+    'geographyVersion', project.geography_version,
+    'scopeType', project.scope_type,
+    'countryCode', project.country_code,
+    'scopeRegionCode', project.scope_region_code,
+    'areas', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'projectAreaId', area.id,
+          'regionCode', area.region_code,
+          'cities', coalesce((
+            select jsonb_agg(
+              jsonb_build_object(
+                'projectAreaCityId', project_city.id,
+                'cityCode', project_city.city_code,
+                'status', project_city.status,
+                'sortOrder', project_city.sort_order,
+                'version', project_city.version
+              ) order by project_city.sort_order, project_city.id
+            )
+            from public.project_area_cities project_city
+            where project_city.project_id = project.id
+              and project_city.project_area_id = area.id
+          ), '[]'::jsonb)
+        ) order by area.sort_order, area.id
+      )
+      from public.project_areas area
+      where area.project_id = project.id
+    ), '[]'::jsonb)
+  )
+  from public.projects project
+  where project.id = p_project_id;
+$$;
+
+revoke all on function public.project_geography_snapshot(bigint)
+  from public, anon, authenticated;
+grant execute on function public.project_geography_snapshot(bigint)
+  to service_role;
+
 create or replace function public.save_project_geography(
   p_project_id bigint,
   p_expected_version integer,
@@ -79,16 +126,6 @@ begin
     raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_SCOPE_INVALID';
   end if;
 
-  if v_scope_region_code is not null
-     and not exists (
-       select 1
-       from public.operational_regions region
-       where region.code = v_scope_region_code
-         and region.is_active
-     ) then
-    raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_SCOPE_INVALID';
-  end if;
-
   if exists (
     select 1
     from jsonb_array_elements(p_areas) source(item)
@@ -138,13 +175,13 @@ begin
   if exists (
     select 1
     from jsonb_array_elements(p_areas) source(item)
-    group by item->>'projectAreaId'
+    group by ((item->>'projectAreaId')::numeric)::bigint
     having count(*) > 1
   ) or exists (
     select 1
     from jsonb_array_elements(p_areas) area(item)
     cross join lateral jsonb_array_elements(area.item->'cityCodes') city(value)
-    group by area.item->>'projectAreaId', lower(btrim(city.value #>> '{}'))
+    group by ((area.item->>'projectAreaId')::numeric)::bigint, lower(btrim(city.value #>> '{}'))
     having count(*) > 1
   ) then
     raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_PAYLOAD_INVALID';
@@ -178,21 +215,35 @@ begin
     raise exception using errcode = '40001', message = 'PROJECT_GEOGRAPHY_VERSION_CONFLICT';
   end if;
 
+  if v_scope_region_code is not null
+     and not exists (
+       select 1
+       from public.operational_regions region
+       where region.code = v_scope_region_code
+         and region.is_active
+     ) then
+    raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_SCOPE_INVALID';
+  end if;
+
   -- Canceled areas remain historical catalog rows, but are deliberately outside
   -- the current project geography. Every current execution area must appear once.
-  if (select count(*) from public.project_areas where project_id = p_project_id and status <> 'canceled')
-       <> jsonb_array_length(p_areas)
-     or exists (
-       select 1
-       from jsonb_array_elements(p_areas) source(item)
-       where not exists (
-         select 1
-         from public.project_areas area
-         where area.project_id = p_project_id
-           and area.id = (item->>'projectAreaId')::bigint
-           and area.status <> 'canceled'
-       )
-     ) then
+  if exists (
+    select area.id
+    from public.project_areas area
+    where area.project_id = p_project_id
+      and area.status <> 'canceled'
+    except
+    select ((source.item->>'projectAreaId')::numeric)::bigint
+    from jsonb_array_elements(p_areas) source(item)
+  ) or exists (
+    select ((source.item->>'projectAreaId')::numeric)::bigint
+    from jsonb_array_elements(p_areas) source(item)
+    except
+    select area.id
+    from public.project_areas area
+    where area.project_id = p_project_id
+      and area.status <> 'canceled'
+  ) then
     raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_AREAS_INCOMPLETE';
   end if;
 
@@ -232,40 +283,7 @@ begin
     raise exception using errcode = '22023', message = 'PROJECT_GEOGRAPHY_CITY_REGION_MISMATCH';
   end if;
 
-  select jsonb_build_object(
-    'projectId', project.id,
-    'geographyVersion', project.geography_version,
-    'scopeType', project.scope_type,
-    'countryCode', project.country_code,
-    'scopeRegionCode', project.scope_region_code,
-    'areas', coalesce((
-      select jsonb_agg(
-        jsonb_build_object(
-          'projectAreaId', area.id,
-          'regionCode', area.region_code,
-          'cities', coalesce((
-            select jsonb_agg(
-              jsonb_build_object(
-                'projectAreaCityId', project_city.id,
-                'cityCode', project_city.city_code,
-                'status', project_city.status,
-                'sortOrder', project_city.sort_order,
-                'version', project_city.version
-              ) order by project_city.sort_order, project_city.id
-            )
-            from public.project_area_cities project_city
-            where project_city.project_id = project.id
-              and project_city.project_area_id = area.id
-          ), '[]'::jsonb)
-        ) order by area.sort_order, area.id
-      )
-      from public.project_areas area
-      where area.project_id = project.id
-    ), '[]'::jsonb)
-  )
-  into v_before
-  from public.projects project
-  where project.id = p_project_id;
+  v_before := public.project_geography_snapshot(p_project_id);
 
   update public.projects
   set scope_type = v_scope_type,
@@ -282,14 +300,14 @@ begin
     set region_code = lower(btrim(v_area->>'regionCode')),
         updated_at = now()
     where project_id = p_project_id
-      and id = (v_area->>'projectAreaId')::bigint;
+      and id = ((v_area->>'projectAreaId')::numeric)::bigint;
 
     insert into public.project_area_cities as existing_city (
       project_id, project_area_id, city_code, status, sort_order
     )
     select
       p_project_id,
-      (v_area->>'projectAreaId')::bigint,
+      ((v_area->>'projectAreaId')::numeric)::bigint,
       lower(btrim(city.value #>> '{}')),
       'active',
       city.ordinality::integer - 1
@@ -313,7 +331,7 @@ begin
       select 1
       from jsonb_array_elements(p_areas) area(item)
       cross join lateral jsonb_array_elements(area.item->'cityCodes') city(value)
-      where (area.item->>'projectAreaId')::bigint = project_city.project_area_id
+      where ((area.item->>'projectAreaId')::numeric)::bigint = project_city.project_area_id
         and lower(btrim(city.value #>> '{}')) = project_city.city_code
     );
 
@@ -323,40 +341,7 @@ begin
   where id = p_project_id
   returning * into v_project;
 
-  select jsonb_build_object(
-    'projectId', project.id,
-    'geographyVersion', project.geography_version,
-    'scopeType', project.scope_type,
-    'countryCode', project.country_code,
-    'scopeRegionCode', project.scope_region_code,
-    'areas', coalesce((
-      select jsonb_agg(
-        jsonb_build_object(
-          'projectAreaId', area.id,
-          'regionCode', area.region_code,
-          'cities', coalesce((
-            select jsonb_agg(
-              jsonb_build_object(
-                'projectAreaCityId', project_city.id,
-                'cityCode', project_city.city_code,
-                'status', project_city.status,
-                'sortOrder', project_city.sort_order,
-                'version', project_city.version
-              ) order by project_city.sort_order, project_city.id
-            )
-            from public.project_area_cities project_city
-            where project_city.project_id = project.id
-              and project_city.project_area_id = area.id
-          ), '[]'::jsonb)
-        ) order by area.sort_order, area.id
-      )
-      from public.project_areas area
-      where area.project_id = project.id
-    ), '[]'::jsonb)
-  )
-  into v_result
-  from public.projects project
-  where project.id = p_project_id;
+  v_result := public.project_geography_snapshot(p_project_id);
 
   insert into public.audit_logs (
     event_type, actor_user_id, actor_name, actor_email, actor_role,
@@ -397,3 +382,5 @@ grant execute on function public.save_project_geography(
 
 comment on function public.save_project_geography(bigint, integer, jsonb, jsonb, bigint, text, jsonb, text, text) is
   'Admin-only complete project geography save with optimistic locking, non-destructive city state, audit, and fingerprint-bound idempotency.';
+comment on function public.project_geography_snapshot(bigint) is
+  'Canonical serializer used for project geography command results and before/after audit snapshots.';
