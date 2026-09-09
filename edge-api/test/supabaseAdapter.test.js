@@ -590,6 +590,10 @@ describe("Supabase adapter", () => {
       project: { projectCode: "SCHOOL-AC-2026", name: "School AC" },
       areas: [{ code: "JED", name: "Jeddah", targets: [] }],
       createdByUserId: 9,
+      actor: { role: "admin" },
+      actorMetadata: { requestId: "req-1" },
+      idempotencyKey: "create-key",
+      commandFingerprint: "a".repeat(64),
     };
 
     const result = await adapter.projects.createWorkspace(input);
@@ -601,6 +605,10 @@ describe("Supabase adapter", () => {
       p_project: input.project,
       p_areas: input.areas,
       p_created_by_user_id: 9,
+      p_actor: { requestId: "req-1", role: "admin" },
+      p_actor_role: "admin",
+      p_idempotency_key: "create-key",
+      p_command_fingerprint: "a".repeat(64),
     });
   });
 

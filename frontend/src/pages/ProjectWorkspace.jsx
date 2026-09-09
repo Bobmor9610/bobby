@@ -77,6 +77,8 @@ const copy = {
     scopeRegion: 'المنطقة الإقليمية',
     selectedRegions: 'المناطق المحددة',
     noReferenceRegions: 'تعذر تحميل المناطق المرجعية النشطة.',
+    referenceLoading: 'جارٍ تحميل المناطق المرجعية النشطة...',
+    referenceLoadFailed: 'تعذر تحميل المناطق المرجعية النشطة.',
     draft: 'مسودة',
     planned: 'مخطط',
     optional: 'اختياري',
@@ -162,6 +164,8 @@ const copy = {
     scopeRegion: 'Regional scope',
     selectedRegions: 'Selected regions',
     noReferenceRegions: 'Active canonical regions are not available.',
+    referenceLoading: 'Loading active canonical regions...',
+    referenceLoadFailed: 'Could not load canonical project regions.',
     draft: 'Draft',
     planned: 'Planned',
     optional: 'Optional',
@@ -243,6 +247,9 @@ export default function ProjectWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showSetup, setShowSetup] = useState(isSetupRoute);
+  const [referenceData, setReferenceData] = useState(null);
+  const [referenceLoading, setReferenceLoading] = useState(false);
+  const [referenceError, setReferenceError] = useState('');
 
   const refreshDetail = useCallback(async () => {
     if (!activeProjectId) return;
@@ -264,6 +271,24 @@ export default function ProjectWorkspace() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (activeProjectId || !showSetup || typeof coreRepository.projects.getGeographyReferenceData !== 'function') return undefined;
+    let mounted = true;
+    setReferenceLoading(true);
+    setReferenceError('');
+    Promise.resolve(coreRepository.projects.getGeographyReferenceData())
+      .then((nextReferenceData) => {
+        if (mounted) setReferenceData(nextReferenceData);
+      })
+      .catch(() => {
+        if (mounted) setReferenceError(ui.referenceLoadFailed);
+      })
+      .finally(() => {
+        if (mounted) setReferenceLoading(false);
+      });
+    return () => { mounted = false; };
+  }, [activeProjectId, showSetup, ui.referenceLoadFailed]);
 
   useEffect(() => {
     if (loading || !activeProjectId || !location.hash) return;
@@ -303,7 +328,11 @@ export default function ProjectWorkspace() {
             <FiPlusCircle /> {showSetup ? ui.cancelSetup : ui.newProject}
           </button>
         </div> : null}
-        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} referenceData={data?.referenceData} /> : null}
+        {canCreateProjects && showSetup ? (
+          referenceLoading ? <div className="project-form-state" role="status">{ui.referenceLoading}</div>
+            : referenceError ? <div className="project-form-error" role="alert">{referenceError}</div>
+              : <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} referenceData={referenceData} />
+        ) : null}
         {projects.length ? (
           <section className="project-list-grid">
             {projects.map((project) => (

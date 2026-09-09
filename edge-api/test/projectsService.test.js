@@ -237,7 +237,13 @@ describe("projects service", () => {
     const { calls, service } = createService();
     const request = new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "Idempotency-Key": "create-school-1",
+        "x-request-id": "request-1",
+        "cf-connecting-ip": "192.0.2.10",
+        "user-agent": "project-test",
+      },
       body: JSON.stringify({
         projectCode: "SCHOOL-AC-2026",
         name: "مشروع مكيفات المدارس",
@@ -273,13 +279,22 @@ describe("projects service", () => {
     assert.equal(createCall.input.areas[0].targets.length, 2);
     assert.equal(createCall.input.areas[0].allocatedTeamCount, 3);
     assert.equal(createCall.input.areas[0].regionCode, "eastern");
+    assert.equal(createCall.input.idempotencyKey, "create-school-1");
+    assert.match(createCall.input.commandFingerprint, /^[0-9a-f]{64}$/);
+    assert.deepEqual(createCall.input.actorMetadata, {
+      name: "",
+      email: "",
+      ipAddress: "192.0.2.10",
+      userAgent: "project-test",
+      requestId: "request-1",
+    });
   });
 
   it("defaults creation to national SA and rejects legacy nonzero planning quantities", async () => {
     const { calls, service } = createService();
     const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-national-1" },
       body: JSON.stringify({
         projectCode: "NATIONAL-1",
         name: "National project",
@@ -302,7 +317,7 @@ describe("projects service", () => {
     const { calls, service } = createService();
     const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-regional-1" },
       body: JSON.stringify({
         projectCode: "REGIONAL-1",
         name: "Regional project",
@@ -319,11 +334,34 @@ describe("projects service", () => {
     assert.equal(calls.some((call) => call.type === "create"), false);
   });
 
+  it("requires an idempotency key before reading or mutating a create request", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectCode: "P-1", name: "Project", areas: [] }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.equal(response.data.code, "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("rejects an oversized create body before JSON parsing", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": String(300 * 1024), "Idempotency-Key": "create-large-1" },
+      body: "{}",
+    }), {});
+    assert.equal(response.status, 413);
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
   it("rejects incomplete, duplicate, and inconsistent project plans before storage", async () => {
     const { calls, service } = createService();
     const request = new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-invalid-1" },
       body: JSON.stringify({
         projectCode: "SCHOOL-AC-2026",
         name: "مشروع مكيفات المدارس",

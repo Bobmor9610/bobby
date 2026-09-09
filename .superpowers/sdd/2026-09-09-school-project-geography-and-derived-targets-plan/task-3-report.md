@@ -57,4 +57,33 @@ The first ordinary `npm` invocation could not run because this shell had no `npm
 
 ## Commit
 
-Pending self-review commit: `feat(projects): default new school projects to national scope`
+## Task 3 fix-round evidence
+
+### RED
+
+- The first fix-round frontend run failed because the new reference-data client method and page integration were absent.
+- The first fix-round service run failed the new missing-`Idempotency-Key` and oversized-body cases before the request boundary was hardened.
+- The first PostgreSQL runtime run exposed a test-fixture error where invalid-region cases reused the successful receipt key; the fixture was corrected so each rejected command reaches validation.
+
+### GREEN and full verification
+
+- `node node_modules/react-scripts/scripts/test.js --watchAll=false --runInBand src/services/projectsApi.test.js src/pages/ProjectWorkspace.test.jsx` — exit 0, 28/28 tests.
+- `node --test test/projectsService.test.js test/supabaseAdapter.test.js test/projectWorkspaceCreationIdempotencyMigration.test.js test/projectWorkspaceCreationRuntime.test.js` — exit 0, 74/74 tests.
+- `node --test test/*.test.js` — exit 0, 1,001/1,001 Edge tests across 104 suites.
+- `node --test cloudflare/*.test.mjs` — exit 0, 10/10 frontend Worker tests.
+- `node node_modules/react-scripts/scripts/test.js --watchAll=false --runInBand` — exit 0, 450/450 frontend tests across 100 suites.
+- Frontend ESLint and Edge ESLint — exit 0.
+- `node node_modules/react-scripts/bin/react-scripts.js build` — exit 0; optimized production build completed with the repository's pre-existing missing `html2pdf.js` source-map warnings.
+- `node --test test/projectWorkspaceCreationRuntime.test.js` — exit 0; disposable PostgreSQL 18 applied the corrective migration and covered zero-target success, exact replay, fingerprint conflict, unknown/inactive regions, regional mismatch, and rollback atomicity.
+- `git diff --check` — exit 0.
+
+The corrective migration is additive (`20260909151000_national_project_creation_idempotency.sql`); the original `20260909150000_national_project_creation.sql` and earlier migration history remain unchanged. No remote environment, deployment, source workbook, or parent checkout was accessed.
+
+## Self-review and residual risks
+
+- The actual `/projects/new` page now loads canonical regions through `coreRepository.projects.getGeographyReferenceData`, which reaches `GET /api/projects/geography/reference-data` via the established service layer. It shows bounded loading and error states and does not render the form on reference-data failure.
+- Project creation now requires an `Idempotency-Key`, checks the byte limit before full JSON parsing, fingerprints normalized commands, and forwards actor/request metadata to the backend-only RPC.
+- The corrective RPC serializes same-actor/key retries, returns the stored result byte-for-byte on exact replay, rejects fingerprint conflicts, writes the project/areas/targets/audit/receipt atomically, and verifies an active actor role.
+- Build output contains only known third-party source-map warnings; no functional build errors remain.
+
+Commit: pending self-review.

@@ -1,9 +1,11 @@
 export function createRemoteProjectsApi(apiClient) {
   const projectPath = (projectId) => `/projects/${encodeURIComponent(String(projectId))}`;
   const commandConfig = (idempotencyKey) => ({ headers: { 'Idempotency-Key': idempotencyKey } });
+  const createKey = () => (typeof window !== 'undefined' && window.crypto?.randomUUID?.()) || `project-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
     list: () => apiClient.get('/projects'),
-    create: (payload) => apiClient.post('/projects', payload),
+    create: (payload, idempotencyKey = createKey()) => apiClient.post('/projects', payload, commandConfig(idempotencyKey)),
+    getGeographyReferenceData: (config = {}) => apiClient.get('/projects/geography/reference-data', config),
     getWorkspace: (projectId, config = {}) => apiClient.get(projectPath(projectId), config),
     previewSiteImport: (projectId, file) => {
       const body = new FormData();

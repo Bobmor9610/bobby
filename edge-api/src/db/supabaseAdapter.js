@@ -1886,13 +1886,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return parseSupabaseContentRangeTotal(headers, Array.isArray(body) ? body.length : 0);
       },
-      createWorkspace: async ({ project, areas, createdByUserId } = {}) => {
+      createWorkspace: async ({ project, areas, createdByUserId, actor, actorMetadata, idempotencyKey, commandFingerprint } = {}) => {
         const { body } = await request("rpc/create_project_workspace", {
           method: "POST",
           body: {
             p_project: project && typeof project === "object" ? project : {},
             p_areas: Array.isArray(areas) ? areas : [],
             p_created_by_user_id: Number(createdByUserId || 0) || null,
+            p_actor: actorMetadata && typeof actorMetadata === "object" ? { ...actorMetadata, role: actor?.role || "" } : {},
+            p_actor_role: String(actor?.role || ""),
+            p_idempotency_key: String(idempotencyKey || ""),
+            p_command_fingerprint: String(commandFingerprint || ""),
           },
         });
         return Array.isArray(body) ? body[0] || null : body;

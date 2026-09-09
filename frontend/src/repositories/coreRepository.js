@@ -13,6 +13,11 @@ export const coreRepository = {
       return getPayloadData(await projectsService.create(payload));
     },
 
+    async getGeographyReferenceData(config = {}) {
+      const data = getPayloadData(await projectsService.getGeographyReferenceData(config));
+      return { ...data, regions: Array.isArray(data.regions) ? data.regions : [] };
+    },
+
     async getWorkspace(projectId, config = {}) {
       return getPayloadData(await projectsService.getWorkspace(projectId, config));
     },

@@ -33,6 +33,21 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenCalledWith('/projects/5', { signal });
   });
 
+  test('loads canonical project geography reference data through the project API', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: { regions: [{ code: 'eastern' }] } }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.getGeographyReferenceData({ signal });
+    expect(client.get).toHaveBeenCalledWith('/projects/geography/reference-data', { signal });
+  });
+
+  test('sends project creation with an idempotency key', async () => {
+    const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    await api.create({ projectCode: 'P-1' }, 'create-key');
+    expect(client.post).toHaveBeenCalledWith('/projects', { projectCode: 'P-1' }, { headers: { 'Idempotency-Key': 'create-key' } });
+  });
+
   test('uses every project configuration and change-request route with exact bodies and headers', async () => {
     const client = {
       get: jest.fn().mockResolvedValue({ data: {} }),

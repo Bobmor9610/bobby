@@ -57,6 +57,7 @@ jest.mock('../repositories/coreRepository', () => ({
       getConfiguration: jest.fn(),
       listVersions: jest.fn(),
       listChangeRequests: jest.fn(),
+      getGeographyReferenceData: jest.fn(),
     },
   },
 }));
@@ -171,6 +172,10 @@ describe('ProjectWorkspace', () => {
   it('opens the school project setup from the dedicated new-project path', async () => {
     mockProjectId = 'new';
     coreRepository.projects.list.mockResolvedValue([]);
+    coreRepository.projects.getGeographyReferenceData.mockResolvedValue({ regions: [
+      { code: 'riyadh', nameAr: 'منطقة الرياض', nameEn: 'Riyadh Region', sortOrder: 10 },
+      { code: 'eastern', nameAr: 'المنطقة الشرقية', nameEn: 'Eastern Region', sortOrder: 40 },
+    ] });
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -181,8 +186,42 @@ describe('ProjectWorkspace', () => {
     });
 
     expect(container.textContent).toContain('Set up project plan');
+    expect(container.textContent).toContain('Riyadh Region');
+    expect(container.textContent).toContain('Eastern Region');
+    expect(coreRepository.projects.getGeographyReferenceData).toHaveBeenCalledTimes(1);
+    coreRepository.projects.create.mockResolvedValue({ projectId: 7 });
+    await act(async () => {
+      container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(coreRepository.projects.create).toHaveBeenCalledWith(expect.objectContaining({
+      scopeType: 'national',
+      countryCode: 'SA',
+      scopeRegionCode: null,
+      areas: expect.arrayContaining([
+        expect.objectContaining({ regionCode: 'riyadh' }),
+        expect.objectContaining({ regionCode: 'eastern' }),
+      ]),
+    }));
     expect(coreRepository.projects.getWorkspace).not.toHaveBeenCalledWith('new');
 
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('fails closed when canonical project geography reference data cannot be loaded', async () => {
+    mockProjectId = 'new';
+    coreRepository.projects.list.mockResolvedValue([]);
+    coreRepository.projects.getGeographyReferenceData.mockRejectedValue(new Error('reference unavailable'));
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<ProjectWorkspace />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.textContent).toContain('Could not load canonical project regions.');
+    expect(container.querySelector('form')).toBeNull();
     await act(async () => root.unmount());
     container.remove();
   });

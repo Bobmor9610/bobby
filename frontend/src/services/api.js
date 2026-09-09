@@ -858,6 +858,7 @@ const remoteSettingsService = createRemoteSettingsApi(apiClient);
 export const projectsService = {
   list: () => remoteProjectsService.list(),
   create: (payload) => remoteProjectsService.create(payload),
+  getGeographyReferenceData: (config = {}) => remoteProjectsService.getGeographyReferenceData(config),
   getWorkspace: (projectId, config = {}) => remoteProjectsService.getWorkspace(projectId, config),
   previewSiteImport: (projectId, file) => remoteProjectsService.previewSiteImport(projectId, file),
   commitSiteImport: (projectId, payload) => remoteProjectsService.commitSiteImport(projectId, payload),

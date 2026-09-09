@@ -1,5 +1,14 @@
 const PROJECT_MANAGER_ROLES = Object.freeze(["admin", "operations_manager"]);
 const PROJECT_READ_ROLES = Object.freeze(["admin", "operations_manager", "excel_uploader"]);
+const MAX_CREATE_BODY_BYTES = 256 * 1024;
+
+class ProjectCreationContractError extends Error {
+  constructor(message, code = "PROJECT_CREATION_PAYLOAD_INVALID", status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
 
 export function createProjectsService(deps = {}) {
   const { getDatabase, json, readJson, requireRoles } = deps;
@@ -10,25 +19,42 @@ export function createProjectsService(deps = {}) {
       return json({ message: "Project workspace access required" }, 403, request, env);
     }
 
-    const normalized = normalizeProjectWorkspaceInput(await readJson(request));
-    if (normalized.errors.length) {
-      return json(
-        { message: "Project plan validation failed", errors: normalized.errors },
-        400,
-        request,
-        env
-      );
-    }
-
     try {
+      const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+      if (!idempotencyKey) throw new ProjectCreationContractError("Idempotency-Key is required", "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+      if (idempotencyKey.length > 200) throw new ProjectCreationContractError("Idempotency-Key is too long");
+      const normalized = normalizeProjectWorkspaceInput(await readBoundedJson(request, readJson));
+      if (normalized.errors.length) {
+        return json(
+          { message: "Project plan validation failed", errors: normalized.errors },
+          400,
+          request,
+          env
+        );
+      }
+      const commandFingerprint = await projectCreationFingerprint(normalized.value);
       const result = await getProjectStore(env).createWorkspace({
         ...normalized.value,
         createdByUserId: Number(actor.sub || actor.id || 0) || null,
+        actor,
+        actorMetadata: projectActorMetadata(actor, request),
+        idempotencyKey,
+        commandFingerprint,
       });
       const projectId = Number(result?.project_id || result?.projectId || 0);
       if (!projectId) throw new Error("Project creation did not return an identifier");
       return json({ projectId }, 201, request, env);
     } catch (error) {
+      if (error instanceof ProjectCreationContractError) {
+        return json({ message: "Project creation request is invalid", code: error.code }, error.status, request, env);
+      }
+      const domainCode = String(error?.message || "").match(/PROJECT_(?:CREATION|IDEMPOTENCY)_[A-Z_]+/)?.[0];
+      if (String(error?.code || "") === "PROJECT_IDEMPOTENCY_KEY_REUSED" || domainCode === "PROJECT_IDEMPOTENCY_KEY_REUSED") {
+        return json({ message: "Project creation idempotency key was already used with a different request", code: "PROJECT_IDEMPOTENCY_KEY_REUSED" }, 409, request, env);
+      }
+      if (domainCode) {
+        return json({ message: "Project creation request is invalid", code: domainCode }, 400, request, env);
+      }
       if (String(error?.code || "") === "23505" || /duplicate key|already exists/i.test(String(error?.message || ""))) {
         return json({ message: "Project code already exists" }, 409, request, env);
       }
@@ -102,6 +128,59 @@ export function createProjectsService(deps = {}) {
   }
 
   return { createProjectWorkspace, getProjectWorkspace, listProjects };
+}
+
+async function readBoundedJson(request, fallback) {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_CREATE_BODY_BYTES) {
+    throw new ProjectCreationContractError("Payload is too large", "PROJECT_CREATION_PAYLOAD_INVALID", 413);
+  }
+  const reader = request.body?.getReader?.();
+  if (!reader) return fallback(request);
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      size += chunk.byteLength;
+      if (size > MAX_CREATE_BODY_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw new ProjectCreationContractError("Payload is too large", "PROJECT_CREATION_PAYLOAD_INVALID", 413);
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ProjectCreationContractError("Project creation body must be valid JSON");
+  }
+}
+
+async function projectCreationFingerprint(command) {
+  const canonical = JSON.stringify({
+    project: command.project,
+    areas: command.areas,
+  });
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function projectActorMetadata(actor = {}, request) {
+  return {
+    name: String(actor.name || "").trim().slice(0, 200),
+    email: String(actor.email || "").trim().slice(0, 320),
+    ipAddress: String(request.headers.get("cf-connecting-ip") || "").trim().slice(0, 100),
+    userAgent: String(request.headers.get("user-agent") || "").trim().slice(0, 500),
+    requestId: String(request.headers.get("x-request-id") || "").trim().slice(0, 100),
+  };
 }
 
 function actorId(actor = {}) {
