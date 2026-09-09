@@ -41,6 +41,32 @@ function request(body = null, { method = "GET", headers = {}, path = "/api/proje
   });
 }
 
+function streamingRequest(chunks, { headers = {}, closeAfterChunks = true } = {}) {
+  let canceled = false;
+  let index = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (index >= chunks.length) {
+        if (closeAfterChunks) controller.close();
+        return closeAfterChunks ? undefined : new Promise(() => {});
+      }
+      controller.enqueue(chunks[index++]);
+    },
+    cancel() {
+      canceled = true;
+    },
+  });
+  return {
+    request: new Request("https://example.test/api/projects/7/geography", {
+      method: "PUT",
+      headers: { "idempotency-key": "geo-stream-1", ...headers },
+      body,
+      duplex: "half",
+    }),
+    wasCanceled: () => canceled,
+  };
+}
+
 function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
   const calls = [];
   const projectGeography = {
@@ -205,6 +231,49 @@ describe("project geography service", () => {
       const response = await service.save(request(body, { method: "PUT" }), "7", {});
       assert.equal(response.status, 400);
       assert.equal(calls.some(([type]) => type === "save"), false);
+    }
+  });
+
+  it("rejects an actual body over 256 KiB with 413 before any storage call", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "1", role: "admin" } });
+    const streamed = streamingRequest([new Uint8Array(256 * 1024 + 1)], { closeAfterChunks: false });
+
+    const response = await service.save(streamed.request, "7", {});
+
+    assert.equal(response.status, 413);
+    assert.equal(response.data.code, "PROJECT_GEOGRAPHY_PAYLOAD_INVALID");
+    assert.equal(streamed.wasCanceled(), true);
+    assert.equal(calls.some(([type]) => type === "save"), false);
+  });
+
+  it("maps geography conflicts and unknown provider failures without leaking details", async () => {
+    const cases = [
+      {
+        error: Object.assign(new Error("private version detail"), { code: "PROJECT_GEOGRAPHY_VERSION_CONFLICT" }),
+        status: 409,
+        code: "PROJECT_GEOGRAPHY_VERSION_CONFLICT",
+      },
+      {
+        error: new Error("database says PROJECT_IDEMPOTENCY_KEY_REUSED with private detail"),
+        status: 409,
+        code: "PROJECT_IDEMPOTENCY_KEY_REUSED",
+      },
+      {
+        error: new Error("database connection detail must stay private"),
+        status: 500,
+        code: "PROJECT_GEOGRAPHY_ERROR",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const { service } = createHarness({
+        actor: { sub: "1", role: "admin" },
+        overrides: { save: async () => { throw testCase.error; } },
+      });
+      const response = await service.save(request(geographyBody(), { method: "PUT" }), "7", {});
+      assert.equal(response.status, testCase.status);
+      assert.equal(response.data.code, testCase.code);
+      assert.equal(JSON.stringify(response.data).includes(testCase.error.message), false);
     }
   });
 });
