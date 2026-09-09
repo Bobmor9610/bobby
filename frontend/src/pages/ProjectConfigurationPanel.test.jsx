@@ -66,6 +66,43 @@ describe('ProjectConfigurationPanel', () => {
     await act(async () => root.unmount());
   });
 
+  it('turns a newly saved eastern area into editable zero targets for every active equipment type', async () => {
+    const easternArea = { projectAreaId: 13, code: 'EST', name: 'المنطقة الشرقية', status: 'active', startDate: '', targetDate: '', teamCount: 0, parallelGroupCode: '', sortOrder: 20 };
+    coreRepository.projects.saveCatalog.mockResolvedValue({
+      catalogVersion: 2,
+      areas: [configuration.areas[0], easternArea],
+      equipmentTypes: configuration.equipmentTypes,
+    });
+    const { container, root } = await renderPanel({ role: 'admin' });
+
+    await act(async () => button(container, 'Add area').click());
+    const newArea = [...container.querySelector('.project-catalog-editor > .project-configuration-grid').children].at(-1);
+    const inputs = newArea.querySelectorAll('input');
+    await act(async () => {
+      setInput(inputs[0], 'EST');
+      setInput(inputs[1], 'المنطقة الشرقية');
+      setInput(inputs[6], '20');
+    });
+    await act(async () => button(container, 'Save catalog').click());
+
+    expect(coreRepository.projects.saveCatalog.mock.calls[0][1].areas).toContainEqual(expect.objectContaining({
+      projectAreaId: null,
+      code: 'EST',
+      name: 'المنطقة الشرقية',
+      status: 'active',
+      teamCount: 0,
+      sortOrder: 20,
+    }));
+    await act(async () => button(container, 'Save draft').click());
+    expect(coreRepository.projects.saveDraft.mock.calls[0][1].targets).toContainEqual(expect.objectContaining({
+      projectAreaId: 13,
+      equipmentTypeId: 7,
+      targetUnits: 0,
+      targetSchools: 0,
+    }));
+    await act(async () => root.unmount());
+  });
+
   it('adopts the saved optimistic version before proposing the draft', async () => {
     coreRepository.projects.saveDraft.mockResolvedValue({ configurationVersionId: 3, status: 'draft', version: 5 });
     coreRepository.projects.proposeDraft.mockResolvedValue({ configurationVersionId: 3, status: 'proposed', version: 6 });

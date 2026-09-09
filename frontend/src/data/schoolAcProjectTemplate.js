@@ -15,6 +15,7 @@ export const SCHOOL_AC_PROJECT_AREAS = Object.freeze([
   { code: 'MAK', name: 'مكة', window: [360, 62], split: [550, 99] },
   { code: 'QNF', name: 'القنفذة', window: [35, 4], split: [534, 103] },
   { code: 'LTH', name: 'الليث', window: [55, 9], split: [276, 60] },
+  { code: 'EST', name: 'المنطقة الشرقية', window: [0, 0], split: [0, 0] },
 ].map((area) => Object.freeze({
   code: area.code,
   name: area.name,
