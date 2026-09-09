@@ -21,3 +21,12 @@
 
 - No remote Staging or Production migration/deployment was performed. The migration still requires the repository's Staging gates, migration parity, and Supabase advisors before release.
 - The legacy compatibility function is retained internally under a renamed name so existing snapshot/audit/idempotency semantics remain centralized; direct service-role execution is revoked.
+
+## Fix round 1
+
+- Corrected the authoritative boundary in JS, validation readiness, adapter reads, and SQL: a site is eligible only when it is an active/present school whose non-null `last_seen_import_id` resolves to a committed `project_site_imports` row.
+- Added additive migration `20260909162000_project_configuration_registry_school_source_filter.sql`; the committed `20260909161000` migration was not edited. The corrective RPC and readiness check retain zero aggregate rows for areas/equipment when no committed school source exists and exclude legacy, preview, and non-school sites.
+- Added contract, service parity, adapter query-contract, and PostgreSQL runtime coverage for null/noncommitted imports, non-school committed sites, committed schools, browser tampering, stale revision rollback, and persisted site-row/aggregate parity.
+- Fix-round verification: focused contract/service tests 35 passing; runtime migration tests 17 passing; Supabase adapter tests 58 passing; full Edge API suite 1,023 passing; Edge API lint passing under Node 24; `git diff --check` clean.
+- The focused fix is committed with the requested message; the final SHA is provided in the task handoff.
+- No remotes, Staging/Production migrations, deployments, workbook changes, or unrelated files were touched.

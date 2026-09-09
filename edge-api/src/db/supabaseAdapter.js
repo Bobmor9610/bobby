@@ -2037,10 +2037,12 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           order: "id.asc",
         };
         const siteParams = {
-          select: "id,project_area_id,status,source_presence_status,source_revision,last_seen_import_id,project_site_equipment_targets(equipment_type_id,equipment_type_code,baseline_unit_count,planned_unit_count,source_import_id,source_presence_status)",
+          select: "id,project_area_id,site_type,status,source_presence_status,source_revision,last_seen_import_id,project_site_imports!inner(id,status),project_site_equipment_targets(equipment_type_id,equipment_type_code,baseline_unit_count,planned_unit_count,source_import_id,source_presence_status)",
           project_id: `eq.${normalizedProjectId}`,
+          site_type: "eq.school",
           status: "eq.active",
           source_presence_status: "eq.present",
+          "project_site_imports.status": "eq.committed",
           order: "id.asc",
         };
         const [project, areaCountResponse, equipmentTypeCountResponse, siteCountResponse] = await Promise.all([

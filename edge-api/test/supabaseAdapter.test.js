@@ -645,9 +645,12 @@ describe("Supabase adapter", () => {
     const validationSiteRead = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("limit") === "1000");
     assert.equal(validationSiteRead.url.searchParams.get("status"), "eq.active");
     assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(validationSiteRead.url.searchParams.get("site_type"), "eq.school");
+    assert.equal(validationSiteRead.url.searchParams.get("project_site_imports.status"), "eq.committed");
     assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_site_imports!inner/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_site_equipment_targets/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /baseline_unit_count/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));

@@ -96,7 +96,9 @@ export function deriveConfigurationFromRegistry(draft, validationContext = {}) {
   ]));
   const sites = (validationContext.sites || []).filter((site) => (
     String(site.status || "") === "active"
+    && String(site.site_type ?? site.siteType ?? "").trim().toLowerCase() === "school"
     && String(site.source_presence_status ?? site.sourcePresenceStatus ?? "") === "present"
+    && committedImportStatus(site) === "committed"
     && Number.isSafeInteger(Number(site.id ?? site.siteId))
     && Number(site.id ?? site.siteId) > 0
   ));
@@ -192,6 +194,22 @@ export function deriveConfigurationFromRegistry(draft, validationContext = {}) {
   };
 }
 
+function committedImportStatus(site) {
+  const importId = site.last_seen_import_id ?? site.lastSeenImportId;
+  if (importId == null || String(importId).trim() === "") return "";
+  const hasRelationField = Object.prototype.hasOwnProperty.call(site, "project_site_imports")
+    || Object.prototype.hasOwnProperty.call(site, "projectSiteImports");
+  const relation = site.project_site_imports ?? site.projectSiteImports;
+  const importRow = Array.isArray(relation) ? relation[0] : relation;
+  if (hasRelationField) return String(importRow?.status ?? "").trim().toLowerCase();
+  return String(
+    site.last_seen_import_status
+      ?? site.lastSeenImportStatus
+      ?? importRow?.status
+      ?? "",
+  ).trim().toLowerCase();
+}
+
 function equipmentRows(site) {
   return site.project_site_equipment_targets
     || site.projectSiteEquipmentTargets
@@ -232,7 +250,12 @@ export function validateConfigurationDraftReadiness(draft, context = {}) {
 
   const currentAreas = (context.areas || []).filter((row) => ["planned", "active", "on_hold"].includes(String(row.status || "")));
   const currentTypes = (context.equipmentTypes || []).filter((row) => String(row.status || "") === "active");
-  const currentSites = (context.sites || []).filter((row) => String(row.status || "") === "active" && String(row.source_presence_status ?? row.sourcePresenceStatus ?? "") === "present");
+  const currentSites = (context.sites || []).filter((row) => (
+    String(row.status || "") === "active"
+    && String(row.site_type ?? row.siteType ?? "").trim().toLowerCase() === "school"
+    && String(row.source_presence_status ?? row.sourcePresenceStatus ?? "") === "present"
+    && committedImportStatus(row) === "committed"
+  ));
   const draftAreas = new Map(draft.areas.map((row) => [row.projectAreaId, row]));
   const draftTypes = new Map(draft.equipmentTypes.map((row) => [row.equipmentTypeId, row]));
   const targetGroups = groupBy(draft.targets, (row) => `${row.projectAreaId}:${row.equipmentTypeId}`);

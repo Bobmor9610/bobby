@@ -65,7 +65,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       project: { id: 5, source_revision: 8 },
       areas: [{ id: 12, status: "active" }],
       equipmentTypes: [{ id: 7, status: "active" }],
-      sites: [{ id: 91, project_area_id: 12, status: "active", source_presence_status: "present", source_revision: 8, last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 8, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }] }],
+      sites: [{ id: 91, site_type: "school", project_area_id: 12, status: "active", source_presence_status: "present", source_revision: 8, last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", last_seen_import_status: "committed", project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 8, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }] }],
     }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
     saveCatalog: async (input) => (calls.push(["saveCatalog", input]), { projectId: 5, catalogVersion: 2, areas: [], equipmentTypes: [] }),
@@ -263,6 +263,21 @@ describe("project configuration service", () => {
     assert.equal(response.data.valid, true);
     assert.deepEqual(response.data.issues, []);
     assert.deepEqual(calls.find(([type]) => type === "getValidationContext"), ["getValidationContext", { projectId: 5 }]);
+  });
+
+  it("uses the same registry-derived aggregates and site rows for validation and save", async () => {
+    const { calls, service } = createHarness();
+    const body = draftBody({
+      targets: [{ ...draftBody().targets[0], targetUnits: 999, targetSchools: 999 }],
+      siteTargets: [{ ...draftBody().siteTargets[0], baselineUnits: 999 }],
+    });
+    const validated = await service.validateDraft(request(body, { path: "/api/projects/5/configuration/validate" }), "5", {});
+    const saved = await service.saveDraft(request(body, { method: "PUT", path: "/api/projects/5/configuration/draft" }), "5", {});
+    assert.equal(validated.status, 200);
+    assert.equal(saved.status, 200);
+    const savePayload = calls.find(([type]) => type === "saveDraft")[1];
+    assert.deepEqual(validated.data.draft.targets.map(({ projectAreaId, equipmentTypeId, targetUnits, targetSchools }) => ({ projectAreaId, equipmentTypeId, targetUnits, targetSchools })), savePayload.p_targets.map(({ projectAreaId, equipmentTypeId, targetUnitCount, targetSchoolCount }) => ({ projectAreaId, equipmentTypeId, targetUnits: targetUnitCount, targetSchools: targetSchoolCount })));
+    assert.deepEqual(validated.data.draft.siteTargets.map(({ projectAreaId, siteId, equipmentTypeId, baselineUnits }) => ({ projectAreaId, siteId, equipmentTypeId, baselineUnits })), savePayload.p_site_targets.map(({ projectAreaId, projectSiteId, equipmentTypeId, baselineUnitCount }) => ({ projectAreaId, siteId: projectSiteId, equipmentTypeId, baselineUnits: baselineUnitCount })));
   });
 
   it("allows operations to propose configuration and request drafts", async () => {

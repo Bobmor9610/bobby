@@ -14,6 +14,10 @@ const derivationMigrationUrl = new URL(
   "../../supabase/migrations/20260909161000_project_configuration_registry_derivation.sql",
   import.meta.url,
 );
+const correctiveDerivationMigrationUrl = new URL(
+  "../../supabase/migrations/20260909162000_project_configuration_registry_school_source_filter.sql",
+  import.meta.url,
+);
 
 test("configuration draft replacement derives aggregates and baselines from the registry", async () => {
   const sql = await readFile(derivationMigrationUrl, "utf8");
@@ -28,6 +32,14 @@ test("configuration draft replacement derives aggregates and baselines from the 
   assert.match(sql, /PROJECT_SOURCE_REVISION_CONFLICT/i);
   assert.match(sql, /revoke all on function public\.save_project_configuration_draft/i);
   assert.match(sql, /grant execute on function public\.save_project_configuration_draft/i);
+});
+
+test("corrective replacement keeps only committed school registry sites", async () => {
+  const sql = await readFile(correctiveDerivationMigrationUrl, "utf8");
+  assert.match(sql, /site\.site_type\s*=\s*'school'/i);
+  assert.match(sql, /latest_import\.id\s*=\s*site\.last_seen_import_id/i);
+  assert.match(sql, /latest_import\.status\s*=\s*'committed'/i);
+  assert.match(sql, /project_site_equipment_targets/i);
 });
 
 test("configuration commands enforce role, versions, idempotency, and atomic publication", async () => {
@@ -301,6 +313,9 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values (
         '00000000-0000-0000-0000-000000000001', 10,
         'schools.xlsx', repeat('a', 64), 'committed', 4
+      ), (
+        '00000000-0000-0000-0000-000000000002', 10,
+        'schools-preview.xlsx', repeat('b', 64), 'preview', 5
       );
       insert into public.project_sites (
         id, project_id, project_area_id, site_code, name, status,
@@ -315,12 +330,34 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values
         (10, 30, 'window', 5, '00000000-0000-0000-0000-000000000001'),
         (10, 30, 'split', 3, '00000000-0000-0000-0000-000000000001');
+      insert into public.project_sites (
+        id, project_id, project_area_id, site_code, name, status,
+        last_seen_import_id, source_revision, source_presence_status
+      ) values
+        (31, 10, 20, 'S-31', 'Legacy School 31', 'active',
+         null, 4, 'present'),
+        (32, 10, 20, 'S-32', 'Preview School 32', 'active',
+         '00000000-0000-0000-0000-000000000002', 5, 'present'),
+        (33, 10, 20, 'S-33', 'Warehouse 33', 'active',
+         '00000000-0000-0000-0000-000000000001', 4, 'present');
+      update public.project_sites set site_type = 'warehouse' where id = 33;
+      insert into public.project_site_equipment_targets (
+        project_id, project_site_id, equipment_type_code,
+        planned_unit_count, source_import_id
+      ) values
+        (10, 31, 'window', 100, '00000000-0000-0000-0000-000000000001'),
+        (10, 31, 'split', 100, '00000000-0000-0000-0000-000000000001'),
+        (10, 32, 'window', 200, '00000000-0000-0000-0000-000000000002'),
+        (10, 32, 'split', 200, '00000000-0000-0000-0000-000000000002'),
+        (10, 33, 'window', 300, '00000000-0000-0000-0000-000000000001'),
+        (10, 33, 'split', 300, '00000000-0000-0000-0000-000000000001');
     `);
 
     for (const migration of [
       "20260825100000_project_configuration_domain.sql",
       "20260825101500_project_configuration_commands.sql",
       "20260909161000_project_configuration_registry_derivation.sql",
+      "20260909162000_project_configuration_registry_school_source_filter.sql",
     ]) {
       await execute(await readFile(new URL(`../../supabase/migrations/${migration}`, import.meta.url), "utf8"));
     }
@@ -355,8 +392,11 @@ test("configuration command runtime enforces admin decisions and atomic request 
         from public.project_configuration_site_targets site_target
         where site_target.configuration_version_id = ${initialId}
           and site_target.equipment_type_id = (select id from public.project_equipment_types where project_id = 10 and code = 'window');
+        select count(*)
+        from public.project_configuration_site_targets site_target
+        where site_target.configuration_version_id = ${initialId};
       `);
-      assert.deepEqual(stdout.trim().split("\n"), ["5:1", "5"]);
+      assert.deepEqual(stdout.trim().split("\n"), ["5:1", "5", "2"]);
     });
 
     await t.test("a stale registry revision rolls back without touching the draft snapshot", async () => {
