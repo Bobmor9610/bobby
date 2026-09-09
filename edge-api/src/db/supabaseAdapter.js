@@ -1898,6 +1898,56 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    projectGeography: {
+      getReferenceData: async () => {
+        const [regions, cities] = await Promise.all([
+          all("operational_regions", {
+            select: "code,name_ar,name_en,sort_order",
+            is_active: "eq.true",
+            order: "sort_order.asc,code.asc",
+            limit: "50",
+          }),
+          all("operational_cities", {
+            select: "code,region_code,name_ar,name_en,sort_order",
+            is_active: "eq.true",
+            order: "sort_order.asc,code.asc",
+            limit: "500",
+          }),
+        ]);
+        return { regions: regions.results, cities: cities.results };
+      },
+      getProjectGeography: async ({ projectId } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const project = await first("projects", {
+          select: "id,project_code,name,scope_type,country_code,scope_region_code,geography_version",
+          id: `eq.${normalizedProjectId}`,
+        });
+        if (!project) return { project: null, areas: [], cities: [] };
+        const [areas, cities] = await Promise.all([
+          all("project_areas", {
+            select: "id,project_id,code,name,status,region_code,sort_order",
+            project_id: `eq.${normalizedProjectId}`,
+            status: "neq.canceled",
+            order: "sort_order.asc,id.asc",
+            limit: "50",
+          }),
+          all("project_area_cities", {
+            select: "id,project_id,project_area_id,city_code,status,sort_order,version,operational_cities(code,region_code,name_ar,name_en,is_active,sort_order)",
+            project_id: `eq.${normalizedProjectId}`,
+            order: "project_area_id.asc,sort_order.asc,id.asc",
+            limit: "500",
+          }),
+        ]);
+        return { project, areas: areas.results, cities: cities.results };
+      },
+      save: async (payload = {}) => {
+        const { body } = await request("rpc/save_project_geography", {
+          method: "POST",
+          body: payload,
+        });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+    },
     projectConfiguration: {
       getValidationContext: async ({ projectId } = {}) => {
         const normalizedProjectId = Number(projectId);

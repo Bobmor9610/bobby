@@ -45,6 +45,7 @@ import {
   customerPhoneCandidates,
 } from "./customerFileService.js";
 import { createProjectsService } from "./projectsService.js";
+import { createProjectGeographyService } from "./projectGeographyService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
@@ -352,6 +353,9 @@ function createRouteHandlerDependencies() {
     listProjects,
     createProjectWorkspace,
     getProjectWorkspace,
+    getProjectGeographyReferenceData,
+    getProjectGeography,
+    saveProjectGeography,
     getProjectConfiguration,
     saveProjectConfigurationCatalog,
     saveProjectConfigurationDraft,
@@ -689,6 +693,17 @@ const {
 });
 
 const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProjectsService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
+  getReferenceData: getProjectGeographyReferenceData,
+  getProjectGeography,
+  save: saveProjectGeography,
+} = createProjectGeographyService({
   getDatabase,
   json,
   readJson,

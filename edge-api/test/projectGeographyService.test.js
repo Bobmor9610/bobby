@@ -1,0 +1,267 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+import { createSupabaseDatabaseAdapter } from "../src/db/supabaseAdapter.js";
+import { createProjectGeographyService } from "../src/services/projectGeographyService.js";
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+function json(data, status) {
+  return { data, status };
+}
+
+function geographyBody(overrides = {}) {
+  return {
+    expectedVersion: 2,
+    scopeType: "regional",
+    countryCode: "SA",
+    scopeRegionCode: "eastern",
+    areas: [
+      { projectAreaId: 12, regionCode: "eastern", cityCodes: ["khobar", "dammam"] },
+    ],
+    ...overrides,
+  };
+}
+
+function request(body = null, { method = "GET", headers = {}, path = "/api/projects/7/geography" } = {}) {
+  return new Request(`https://example.test${path}`, {
+    method,
+    headers: {
+      ...(body === null ? {} : { "content-type": "application/json" }),
+      "idempotency-key": "geo-1",
+      "x-request-id": "request-7",
+      "cf-connecting-ip": "192.0.2.7",
+      "user-agent": "project-geography-test",
+      ...headers,
+    },
+    body: body === null ? undefined : JSON.stringify(body),
+  });
+}
+
+function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
+  const calls = [];
+  const projectGeography = {
+    getReferenceData: async () => ({
+      regions: [
+        { code: "eastern", name_ar: "المنطقة الشرقية", name_en: "Eastern Region", sort_order: 40 },
+      ],
+      cities: [
+        { code: "dammam", region_code: "eastern", name_ar: "الدمام", name_en: "Dammam", sort_order: 40 },
+      ],
+    }),
+    getProjectGeography: async (input) => (calls.push(["getProjectGeography", input]), {
+      project: {
+        id: 7,
+        project_code: "SCHOOL-AC-2026",
+        name: "Schools",
+        scope_type: "regional",
+        country_code: "SA",
+        scope_region_code: "eastern",
+        geography_version: 2,
+      },
+      areas: [{ id: 12, project_id: 7, code: "EST", name: "Eastern", status: "active", region_code: "eastern", sort_order: 1 }],
+      cities: [{ id: 81, project_id: 7, project_area_id: 12, city_code: "dammam", status: "active", sort_order: 1, version: 1,
+        operational_cities: { code: "dammam", region_code: "eastern", name_ar: "الدمام", name_en: "Dammam", is_active: true } }],
+    }),
+    save: async (input) => (calls.push(["save", input]), {
+      projectId: 7,
+      geographyVersion: 3,
+      scopeType: "regional",
+      countryCode: "SA",
+      scopeRegionCode: "eastern",
+      areas: [],
+    }),
+    ...overrides,
+  };
+  const service = createProjectGeographyService({
+    getDatabase: () => ({ projectGeography }),
+    json,
+    readJson: (source) => source.json(),
+    requireRoles: async (_request, _env, roles) => {
+      calls.push(["roles", roles]);
+      return actor && roles.includes(actor.role) ? actor : null;
+    },
+  });
+  return { calls, service };
+}
+
+describe("project geography service", () => {
+  it("returns active canonical regions with their cities to project readers", async () => {
+    const { calls, service } = createHarness();
+    const response = await service.getReferenceData(request(null, { path: "/api/projects/geography/reference-data" }), {});
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls[0], ["roles", ["admin", "operations_manager"]]);
+    assert.deepEqual(response.data, {
+      regions: [{
+        code: "eastern",
+        nameAr: "المنطقة الشرقية",
+        nameEn: "Eastern Region",
+        sortOrder: 40,
+        cities: [{ code: "dammam", regionCode: "eastern", nameAr: "الدمام", nameEn: "Dammam", sortOrder: 40 }],
+      }],
+    });
+  });
+
+  it("allows admin and operations manager reads but denies unrelated roles", async () => {
+    for (const role of ["admin", "operations_manager"]) {
+      const { service } = createHarness({ actor: { sub: "1", role } });
+      const response = await service.getProjectGeography(request(), "7", {});
+      assert.equal(response.status, 200, role);
+      assert.equal(response.data.project.geographyVersion, 2);
+      assert.equal(response.data.areas[0].cities[0].cityCode, "dammam");
+    }
+
+    const denied = createHarness({ actor: { sub: "3", role: "excel_uploader" } });
+    assert.equal((await denied.service.getProjectGeography(request(), "7", {})).status, 403);
+    assert.equal(denied.calls.some(([type]) => type === "getProjectGeography"), false);
+  });
+
+  it("allows only admin mutation and requires an idempotency key", async () => {
+    const operations = createHarness();
+    assert.equal((await operations.service.save(request(geographyBody(), { method: "PUT" }), "7", {})).status, 403);
+    assert.equal(operations.calls.some(([type]) => type === "save"), false);
+
+    const admin = createHarness({ actor: { sub: "1", role: "admin" } });
+    const withoutKey = request(geographyBody(), { method: "PUT", headers: { "idempotency-key": " " } });
+    const response = await admin.service.save(withoutKey, "7", {});
+    assert.equal(response.status, 400);
+    assert.equal(response.data.code, "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+    assert.equal(admin.calls.some(([type]) => type === "save"), false);
+  });
+
+  it("normalizes and fingerprints a bounded geography command with actor request metadata", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "1", role: "admin", name: "Admin", email: "admin@example.test" } });
+    const response = await service.save(request(geographyBody({
+      scopeType: " REGIONAL ",
+      countryCode: " sa ",
+      scopeRegionCode: " EASTERN ",
+      areas: [
+        { projectAreaId: 13, regionCode: " EASTERN ", cityCodes: [" QATIF "] },
+        { projectAreaId: 12, regionCode: " eastern ", cityCodes: [" KHOBAR ", "dammam"] },
+      ],
+    }), { method: "PUT" }), "7", {});
+
+    assert.equal(response.status, 200);
+    const payload = calls.find(([type]) => type === "save")[1];
+    assert.deepEqual(payload, {
+      p_project_id: 7,
+      p_expected_version: 2,
+      p_scope: { scopeType: "regional", countryCode: "SA", scopeRegionCode: "eastern" },
+      p_areas: [
+        { projectAreaId: 12, regionCode: "eastern", cityCodes: ["dammam", "khobar"] },
+        { projectAreaId: 13, regionCode: "eastern", cityCodes: ["qatif"] },
+      ],
+      p_actor_user_id: "1",
+      p_actor_role: "admin",
+      p_actor: {
+        name: "Admin",
+        email: "admin@example.test",
+        ipAddress: "192.0.2.7",
+        userAgent: "project-geography-test",
+        requestId: "request-7",
+      },
+      p_idempotency_key: "geo-1",
+      p_command_fingerprint: payload.p_command_fingerprint,
+    });
+    assert.match(payload.p_command_fingerprint, /^[0-9a-f]{64}$/);
+  });
+
+  it("uses the same fingerprint for equivalent normalized array ordering", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "1", role: "admin" } });
+    const first = geographyBody({
+      areas: [
+        { projectAreaId: 13, regionCode: "eastern", cityCodes: ["qatif"] },
+        { projectAreaId: 12, regionCode: "eastern", cityCodes: ["khobar", "dammam"] },
+      ],
+    });
+    const equivalent = geographyBody({
+      areas: [
+        { projectAreaId: 12, regionCode: " EASTERN ", cityCodes: [" DAMMAM ", "khobar"] },
+        { projectAreaId: 13, regionCode: "eastern", cityCodes: [" QATIF "] },
+      ],
+    });
+    await service.save(request(first, { method: "PUT" }), "7", {});
+    await service.save(request(equivalent, { method: "PUT" }), "7", {});
+    const fingerprints = calls.filter(([type]) => type === "save").map(([, payload]) => payload.p_command_fingerprint);
+    assert.equal(fingerprints[0], fingerprints[1]);
+  });
+
+  it("rejects empty regional scope, oversized collections, and overlong codes before storage", async () => {
+    const cases = [
+      geographyBody({ scopeRegionCode: "" }),
+      geographyBody({ areas: Array.from({ length: 51 }, (_, index) => ({ projectAreaId: index + 1, regionCode: "eastern", cityCodes: [] })) }),
+      geographyBody({ areas: [{ projectAreaId: 12, regionCode: "eastern", cityCodes: Array.from({ length: 501 }, (_, index) => `city_${index}`) }] }),
+      geographyBody({ areas: [{ projectAreaId: 12, regionCode: "x".repeat(65), cityCodes: [] }] }),
+      geographyBody({ areas: [{ projectAreaId: 12, regionCode: "eastern", cityCodes: ["x".repeat(65)] }] }),
+      geographyBody({ areas: [{ projectAreaId: 12, regionCode: 123, cityCodes: [] }] }),
+      geographyBody({ areas: [{ projectAreaId: 12, regionCode: "eastern", cityCodes: [123] }] }),
+    ];
+    for (const body of cases) {
+      const { calls, service } = createHarness({ actor: { sub: "1", role: "admin" } });
+      const response = await service.save(request(body, { method: "PUT" }), "7", {});
+      assert.equal(response.status, 400);
+      assert.equal(calls.some(([type]) => type === "save"), false);
+    }
+  });
+});
+
+describe("project geography Supabase adapter", () => {
+  it("reads only active, bounded canonical geography reference rows", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      requests.push(url);
+      if (url.pathname.endsWith("/operational_regions")) {
+        return Response.json([{ code: "eastern", name_ar: "المنطقة الشرقية", name_en: "Eastern Region", sort_order: 40 }]);
+      }
+      if (url.pathname.endsWith("/operational_cities")) {
+        return Response.json([{ code: "dammam", region_code: "eastern", name_ar: "الدمام", name_en: "Dammam", sort_order: 40 }]);
+      }
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.projectGeography.getReferenceData();
+
+    assert.equal(result.regions[0].code, "eastern");
+    assert.equal(result.cities[0].code, "dammam");
+    assert.equal(requests.length, 2);
+    assert(requests.every((url) => url.searchParams.get("is_active") === "eq.true"));
+    assert.equal(requests.find((url) => url.pathname.endsWith("/operational_regions")).searchParams.get("limit"), "50");
+    assert.equal(requests.find((url) => url.pathname.endsWith("/operational_cities")).searchParams.get("limit"), "500");
+  });
+
+  it("bounds project geography reads and saves only through save_project_geography", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, method: init.method || "GET", body: init.body ? JSON.parse(init.body) : null });
+      if (url.pathname.endsWith("/projects")) return Response.json([{ id: 7, geography_version: 2 }]);
+      if (url.pathname.endsWith("/project_areas")) return Response.json([{ id: 12, project_id: 7 }]);
+      if (url.pathname.endsWith("/project_area_cities")) return Response.json([{ id: 81, project_id: 7, project_area_id: 12, city_code: "dammam" }]);
+      if (url.pathname.endsWith("/rpc/save_project_geography")) return Response.json({ projectId: 7, geographyVersion: 3 });
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const read = await adapter.projectGeography.getProjectGeography({ projectId: 7 });
+    const command = { p_project_id: 7, p_expected_version: 2, p_scope: {}, p_areas: [] };
+    const saved = await adapter.projectGeography.save(command);
+
+    assert.equal(read.project.id, 7);
+    assert.equal(read.areas.length, 1);
+    assert.equal(read.cities.length, 1);
+    assert.equal(saved.geographyVersion, 3);
+    const areaRequest = requests.find(({ url }) => url.pathname.endsWith("/project_areas")).url;
+    assert.equal(areaRequest.searchParams.get("limit"), "50");
+    assert.equal(areaRequest.searchParams.get("status"), "neq.canceled");
+    assert.equal(requests.find(({ url }) => url.pathname.endsWith("/project_area_cities")).url.searchParams.get("limit"), "500");
+    const write = requests.find(({ method }) => method === "POST");
+    assert.equal(write.url.pathname, "/rest/v1/rpc/save_project_geography");
+    assert.deepEqual(write.body, command);
+  });
+});
