@@ -47,6 +47,33 @@ test('geography fixtures use audited RPC commands and exact-code constrained del
   assert.match(fixtureSource, /did not converge to the exact approved city scope/);
   assert.match(fixtureSource, /if \(!existingCodes\.has\(code\)\)/);
   assert.match(source, /exact nine canceled Western area records/);
+  assert.match(source, /cannot be safely reconciled/);
+  assert.match(source, /matching interrupted preview is resumed/);
+  assert.match(source, /assertEasternFixtureFinalReadback/);
+  assert.match(source, /E2E_EASTERN_EXECUTION_NOT_SAFE_TO_RESET/);
+  assert.match(source, /can_view_evidence=false/);
+});
+
+test('Eastern fixture validators accept exact replay convergence and fail closed on stale partial replay state', () => {
+  const fixture = { source_revision: 1 };
+  const sites = [
+    { id: 11, site_code: 'E2E-EAST-DMM-1', name: 'E2E Eastern School One', site_type: 'school', project_area_id: 4, project_area_city_id: 9, education_office: 'شرق الدمام', status: 'active', source_presence_status: 'present', source_revision: 1, last_seen_import_id: 'import-1', project_site_equipment_targets: [{ equipment_type_code: 'window', baseline_unit_count: 2, source_import_id: 'import-1', source_presence_status: 'present' }, { equipment_type_code: 'split', baseline_unit_count: 1, source_import_id: 'import-1', source_presence_status: 'present' }] },
+    { id: 12, site_code: 'E2E-EAST-DMM-2', name: 'E2E Eastern School Two', site_type: 'school', project_area_id: 4, project_area_city_id: 9, education_office: 'غرب الدمام', status: 'active', source_presence_status: 'present', source_revision: 1, last_seen_import_id: 'import-1', project_site_equipment_targets: [{ equipment_type_code: 'window', baseline_unit_count: 0, source_import_id: 'import-1', source_presence_status: 'present' }, { equipment_type_code: 'split', baseline_unit_count: 3, source_import_id: 'import-1', source_presence_status: 'present' }] },
+  ];
+  stagingSeed.assertEasternFixtureRegistryState({ fixture, easternAreaId: 4, dammamCityId: 9, imports: [{ id: 'import-1', status: 'committed', content_sha256: 'expected', unique_school_count: 2, window_unit_count: 2, split_unit_count: 4 }], sites, expectedImportHash: 'expected' });
+  const configuration = { id: 50, status: 'draft', version_number: 1, version: 1, source_revision: 1 };
+  const configState = {
+    configuration, easternAreaId: 4, sourceRevision: 1,
+    areas: [{ project_area_id: 4, code: 'EST', status: 'active', team_count: 1, daily_capacity: 4 }],
+    targets: [{ equipment_type_id: 1, target_unit_count: 2, target_school_count: 1 }, { equipment_type_id: 2, target_unit_count: 4, target_school_count: 2 }],
+    siteTargets: [{ project_site_id: 11, equipment_type_id: 1, baseline_unit_count: 2, source_revision: 1, source_import_id: 'import-1', source_presence_status: 'present' }, { project_site_id: 11, equipment_type_id: 2, baseline_unit_count: 1, source_revision: 1, source_import_id: 'import-1', source_presence_status: 'present' }, { project_site_id: 12, equipment_type_id: 1, baseline_unit_count: 0, source_revision: 1, source_import_id: 'import-1', source_presence_status: 'present' }, { project_site_id: 12, equipment_type_id: 2, baseline_unit_count: 3, source_revision: 1, source_import_id: 'import-1', source_presence_status: 'present' }],
+    equipmentById: new Map([[1, 'window'], [2, 'split']]), siteById: new Map([[11, 'E2E-EAST-DMM-1'], [12, 'E2E-EAST-DMM-2']]), committedImportId: 'import-1',
+  };
+  stagingSeed.assertEasternFixtureConfigurationState(configState);
+  assert.throws(() => stagingSeed.assertEasternFixtureConfigurationState({ ...configState, targets: [{ equipment_type_id: 1, target_unit_count: 9, target_school_count: 1 }] }), /configuration target/i);
+  const execution = { customerAccess: { status: 'active', can_view_evidence: false }, team: { id: 8, team_code: 'E2E-EAST-TEAM', status: 'active', project_area_id: 4 }, members: [{ user_id: 20, member_role: 'lead', status: 'active' }, { user_id: 21, member_role: 'member', status: 'active' }], executions: [{ project_site_id: 11, project_area_id: 4, team_id: 8, assigned_user_id: 21, stage: 'assigned' }], events: [], evidence: [], equipmentExecutions: [], easternAreaId: 4, siteId: 11, customerId: 19, managerId: 20, technicianId: 21 };
+  stagingSeed.assertEasternFixtureReadOnlyExecutionState(execution);
+  assert.throws(() => stagingSeed.assertEasternFixtureReadOnlyExecutionState({ ...execution, evidence: [{ id: 1 }] }), /cannot be safely reset/i);
 });
 
 test('uses an exact isolated operations order fixture for submitted-search E2E', () => {

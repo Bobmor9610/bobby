@@ -355,9 +355,12 @@ test.describe('Unified project domain on guarded Staging', () => {
       { units: 2, schools: 1 }, { units: 4, schools: 2 },
     ]);
     const canceledWesternCodes = ['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH'];
+    const commandCenter = await api(page, 'GET', `/api/projects/${easternProjectId}/command-center`);
+    expect(Array.isArray(commandCenter.areaRows)).toBe(true);
     const visibleAreaCodes = [
       ...eastern.areas.map((area) => area.code),
       ...configuration.areas.map((area) => area.code),
+      ...(commandCenter.areaRows || []).map((area) => area.areaCode || area.code),
     ];
     for (const code of canceledWesternCodes) expect(visibleAreaCodes).not.toContain(code);
   });

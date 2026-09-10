@@ -38,3 +38,18 @@
 - Canonical Edge invocation from `edge-api/` passed 1,037/1,037; the earlier one-failure invocation from the worktree root was only that test's known relative-path assumption, not a product failure. Edge lint passed.
 - Frontend local binaries passed `react-scripts test --watchAll=false` (101 suites / 465 tests), ESLint, Staging build, hardening, and Staging build validation; Worker tests passed 10/10. Both local Staging configuration gates passed.
 - `npm` itself is absent from this local image, so the same installed package binaries were invoked directly. No `wrangler deploy --dry-run`, remote gate, seed, migration, conversion, or browser E2E command was run, preserving the no-remote boundary.
+
+## Fix round 3 — self-validating Eastern fixture replay
+
+- Eastern fixture provisioning now validates the exact committed import receipt on every run: one expected hash, two school rows, `window=2`, and `split=4`; then it rereads both canonical Dammam schools, their education offices, source revision/import identity, and all four baseline equipment facts.
+- The configuration step no longer treats any version as success. It accepts only a single current draft (`version_number=1`) with the exact EST-only active snapshot, registry-derived totals (`window 2/1 school`, `split 4/2 schools`), and four source-import-linked site targets. A stale current draft is reconciled through the audited draft RPC; published/mismatched/multiple state fails closed.
+- Catalog reconciliation uses the audited catalog command to ensure only the expected window/split types are active, while unexpected non-removable catalog geography fails closed. The final seed result is gated by a complete reread of catalog, geography, receipt, registry, configuration, customer access, team membership, assigned execution, events, evidence, and equipment execution facts.
+- Exact fixture-owned execution rows can be conflict-safely restored only to the initial assigned state. Any progressed execution, evidence, event, equipment fact, duplicate/foreign project state, or other unsafe reset condition aborts provisioning; no direct cleanup/delete path was added.
+- The authenticated geography E2E now makes an active command-center planning request and confirms every one of the nine canceled Western codes is absent from its selectable/result area rows as well as the configuration and geography responses. The release workflow still exports the geography E2E flag only after its dedicated seed command exits successfully and preserves the unconditional `always()` relock.
+
+### Fresh local evidence
+
+- Focused registry/conversion/documentation/seed/workflow contracts: 62/62 passed; replay validator coverage includes exact convergence and stale partial configuration/evidence rejection.
+- Canonical Edge invocation from `edge-api/`: 1,037/1,037 passed; ESLint and local `validate-staging-config.mjs` passed.
+- Frontend local binaries: 101 suites / 465 tests passed; ESLint, local staging-config validation, 10/10 Worker tests, production build, build hardening, and staging-build validation passed.
+- `git diff --check` passed. No remote command, browser E2E, seed, migration, conversion, workbook action, or deployment was executed.
