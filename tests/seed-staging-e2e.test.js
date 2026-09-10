@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as stagingSeed from '../scripts/seed-staging-e2e.mjs';
 import {
@@ -384,6 +384,61 @@ test('fixture cleanup SQL executor accepts an injected local database operation 
     executeSql: async (sql, operation) => { received = { sql, operation }; },
   });
   assert.deepEqual(received, { sql: 'select 1;', operation: 'fixture cleanup test' });
+});
+
+test('injected production cleanup works without a linked ref while default SQL execution fails closed', async () => {
+  const linkedRefPath = new URL('../supabase/.temp/project-ref', import.meta.url);
+  const linkedRefDirectory = new URL('../supabase/.temp/', import.meta.url);
+  const original = await readFile(linkedRefPath, 'utf8').catch(() => null);
+  const cleanupClient = (project) => ({
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from() {
+      const query = {
+        select() { return query; },
+        eq() { return query; },
+        in() { return query; },
+        like() { return Promise.resolve({ data: [project], error: null }); },
+        then(resolve, reject) {
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+        },
+      };
+      return query;
+    },
+  });
+  try {
+    await rm(linkedRefPath, { force: true });
+    for (const fixture of [
+      {
+        cleanup: stagingSeed.cleanupStagingSchoolImportProjects,
+        project: { id: 81, project_code: 'E2E-SCHOOL-IMPORT-CLEAN-CHECKOUT', name: '[E2E] School clean checkout' },
+      },
+      {
+        cleanup: stagingSeed.cleanupStagingCommandCenterProjects,
+        project: { id: 82, project_code: 'E2E-COMMAND-CENTER-CLEAN-CHECKOUT', name: '[E2E] Command clean checkout' },
+      },
+    ]) {
+      const executed = [];
+      const result = await fixture.cleanup(cleanupClient(fixture.project), {
+        executeSql: async (sql) => { executed.push(sql); },
+      });
+      assert.deepEqual(result, { removedProjectIds: [fixture.project.id], removedAuditLogCount: 0 });
+      assert.equal(executed.length, 1);
+    }
+
+    await assert.rejects(
+      () => stagingSeed.executeStagingFixtureCleanupSql('select 1;', 'missing ref'),
+      /exact linked Staging project ref/,
+    );
+    await mkdir(linkedRefDirectory, { recursive: true });
+    await writeFile(linkedRefPath, 'wrong-project-ref\n');
+    await assert.rejects(
+      () => stagingSeed.executeStagingFixtureCleanupSql('select 1;', 'wrong ref'),
+      /exact linked Staging project ref/,
+    );
+  } finally {
+    if (original === null) await rm(linkedRefPath, { force: true });
+    else await writeFile(linkedRefPath, original);
+  }
 });
 
 test('the Supabase client exposes its configured URL for the runtime cleanup guard', () => {

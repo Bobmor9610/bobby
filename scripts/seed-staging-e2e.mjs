@@ -670,7 +670,6 @@ async function deleteVerifiedStagingProjectGraph(client, project, { executeSql }
   const { data: auditRows, error: auditError } = await exactProjectAuditQuery(client, project);
   failOn(auditError, `list exact audit rows for isolated school-import project ${projectId}`);
   const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
-  assertLinkedStagingProjectRef();
   const targetId = String(projectId);
   const targetLabel = String(project.name || targetId);
   const projectCode = assertStagingSchoolImportProjectCode(project.project_code);
@@ -792,7 +791,6 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project, {
   const { data: auditRows, error: auditError } = await exactCommandCenterAuditQuery(client, project);
   failOn(auditError, `list exact audit rows for isolated command-center project ${projectId}`);
   const expectedCount = Array.isArray(auditRows) ? auditRows.length : 0;
-  assertLinkedStagingProjectRef();
   const targetId = String(projectId);
   const targetLabel = String(project.name || targetId);
   const projectCode = assertStagingCommandCenterProjectCode(project.project_code);
