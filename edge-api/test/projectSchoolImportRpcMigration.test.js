@@ -17,6 +17,10 @@ const privilegeMigrationPath = path.resolve(
   testDirectory,
   "../../supabase/migrations/20260910190000_project_site_import_commit_privilege.sql",
 );
+const baselineMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260910200000_project_site_import_commit_baseline.sql",
+);
 const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
 const sql = [legacyPath, migrationPath]
   .filter((file) => fs.existsSync(file))
@@ -24,6 +28,7 @@ const sql = [legacyPath, migrationPath]
   .join("\n");
 const concurrencySql = fs.readFileSync(concurrencyMigrationPath, "utf8");
 const privilegeSql = fs.readFileSync(privilegeMigrationPath, "utf8");
+const baselineSql = fs.readFileSync(baselineMigrationPath, "utf8");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -173,5 +178,30 @@ describe("project school import RPC migration", () => {
     assert.doesNotMatch(privilegeSql, /from public\.project_site_import_rows row_data[\s\S]+order by project_city\.id\s*for update\s*;/i);
     assert.match(privilegeSql, /revoke all on function public\.commit_project_site_import\([\s\S]+from public, anon, authenticated/i);
     assert.match(privilegeSql, /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i);
+  });
+
+  it("stamps future committed source targets without mutating published configuration snapshots", () => {
+    assert.match(
+      baselineSql,
+      /alter function public\.commit_project_site_import\([\s\S]+rename to commit_project_site_import_city_locked/i,
+    );
+    assert.match(
+      baselineSql,
+      /create or replace function public\.commit_project_site_import\([\s\S]+security definer[\s\S]+set search_path = ''/i,
+    );
+    assert.match(baselineSql, /baseline_unit_count = target\.planned_unit_count/i);
+    assert.match(baselineSql, /source_import_id = p_import_id/i);
+    assert.match(baselineSql, /source_presence_status = site\.source_presence_status/i);
+    assert.match(baselineSql, /PROJECT_SITE_IMPORT_BASELINE_PERSISTENCE_FAILED/);
+    assert.doesNotMatch(baselineSql, /update public\.project_configuration_versions/i);
+    assert.doesNotMatch(baselineSql, /update public\.project_configuration_site_targets/i);
+    assert.match(
+      baselineSql,
+      /revoke all on function public\.commit_project_site_import_city_locked\([\s\S]+from public, anon, authenticated, service_role/i,
+    );
+    assert.match(
+      baselineSql,
+      /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i,
+    );
   });
 });
