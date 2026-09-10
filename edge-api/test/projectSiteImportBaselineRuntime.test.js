@@ -122,6 +122,73 @@ async function withDatabase(callback) {
       update public.project_areas set region_code = 'eastern' where id in (20, 21);
       insert into public.project_area_cities (id, project_id, project_area_id, city_code, status)
       values (101, 10, 20, 'dammam', 'active');
+      -- A genuine published configuration predates the next source import.
+      -- Its immutable snapshot intentionally has different quantities and an
+      -- older provenance so the test can catch an accidental snapshot rewrite.
+      insert into public.project_site_imports (
+        id, project_id, file_name, content_sha256, status, source_revision, committed_at
+      ) values (
+        '00000000-0000-0000-0000-000000000010', 10, 'published-baseline.xlsx', repeat('b', 64), 'committed', 0, now()
+      );
+      insert into public.project_sites (
+        project_id, project_area_id, site_code, name, last_seen_import_id,
+        source_fingerprint, source_revision, source_presence_status
+      ) values (
+        10, 20, 'S-1', 'School One', '00000000-0000-0000-0000-000000000010',
+        repeat('d', 64), 0, 'present'
+      );
+      insert into public.project_site_equipment_targets (
+        project_id, project_site_id, equipment_type_code, planned_unit_count,
+        baseline_unit_count, source_import_id, source_presence_status
+      ) values
+        (10, (select id from public.project_sites where project_id = 10 and site_code = 'S-1'), 'window', 8, 8, '00000000-0000-0000-0000-000000000010', 'present'),
+        (10, (select id from public.project_sites where project_id = 10 and site_code = 'S-1'), 'split', 9, 9, '00000000-0000-0000-0000-000000000010', 'present');
+      insert into public.project_configuration_versions (
+        project_id, version_number, source_revision, status, reason, impact_summary,
+        created_by_user_id
+      ) values (
+        10, 1, 0, 'draft', 'Published baseline fixture', 'Immutable baseline before next source import.', 1
+      );
+      insert into public.project_configuration_areas (
+        project_id, configuration_version_id, project_area_id, code, name, status
+      ) values (
+        10, (select id from public.project_configuration_versions where project_id = 10 and version_number = 1), 20, 'EST', 'Eastern', 'active'
+      );
+      insert into public.project_configuration_targets (
+        project_id, configuration_version_id, project_area_id, equipment_type_id,
+        target_unit_count, target_school_count
+      )
+      select 10, configuration.id, 20, equipment.id,
+        case equipment.code when 'window' then 8 else 9 end, 1
+      from public.project_configuration_versions configuration
+      join public.project_equipment_types equipment on equipment.project_id = configuration.project_id
+      where configuration.project_id = 10
+        and configuration.version_number = 1
+        and equipment.code in ('window', 'split');
+      insert into public.project_configuration_site_targets (
+        project_id, configuration_version_id, project_area_id, project_site_id,
+        equipment_type_id, baseline_unit_count, source_revision, source_import_id,
+        source_presence_status
+      )
+      select 10, configuration.id, 20, site.id, equipment.id,
+        case equipment.code when 'window' then 8 else 9 end,
+        0, '00000000-0000-0000-0000-000000000010', 'present'
+      from public.project_configuration_versions configuration
+      join public.project_sites site on site.project_id = configuration.project_id and site.site_code = 'S-1'
+      join public.project_equipment_types equipment on equipment.project_id = configuration.project_id
+      where configuration.project_id = 10
+        and configuration.version_number = 1
+        and equipment.code in ('window', 'split');
+      update public.project_configuration_versions
+      set status = 'published', proposed_by_user_id = 1, published_by_user_id = 1,
+          proposed_at = now() - interval '1 minute', published_at = now()
+      where project_id = 10 and version_number = 1;
+      update public.project_site_equipment_targets
+      set configuration_version_id = (
+        select id from public.project_configuration_versions
+        where project_id = 10 and version_number = 1 and status = 'published'
+      )
+      where project_id = 10;
       insert into public.project_site_imports (
         id, project_id, file_name, content_sha256, status, source_revision, committed_at
       ) values (
@@ -162,6 +229,51 @@ const commitCall = `public.commit_project_site_import(10, '${importId}', 1, 'fix
 
 test("a post-configuration import commits operational target baselines and stable identities", async () => {
   await withDatabase(async ({ execute, executeAs }) => {
+    const readPublishedConfiguration = () => execute(`
+      select jsonb_build_object(
+        'version', (
+          select to_jsonb(configuration)
+          from public.project_configuration_versions configuration
+          where configuration.project_id = 10 and configuration.status = 'published'
+        ),
+        'areas', coalesce((
+          select jsonb_agg(to_jsonb(area) order by area.project_area_id)
+          from public.project_configuration_areas area
+          where area.project_id = 10
+            and area.configuration_version_id = (
+              select id from public.project_configuration_versions
+              where project_id = 10 and status = 'published'
+            )
+        ), '[]'::jsonb),
+        'targets', coalesce((
+          select jsonb_agg(to_jsonb(target) order by equipment.code)
+          from public.project_configuration_targets target
+          join public.project_equipment_types equipment
+            on equipment.project_id = target.project_id
+           and equipment.id = target.equipment_type_id
+          where target.project_id = 10
+            and target.configuration_version_id = (
+              select id from public.project_configuration_versions
+              where project_id = 10 and status = 'published'
+            )
+        ), '[]'::jsonb),
+        'siteTargets', coalesce((
+          select jsonb_agg(to_jsonb(snapshot) order by equipment.code)
+          from public.project_configuration_site_targets snapshot
+          join public.project_equipment_types equipment
+            on equipment.project_id = snapshot.project_id
+           and equipment.id = snapshot.equipment_type_id
+          where snapshot.project_id = 10
+            and snapshot.configuration_version_id = (
+              select id from public.project_configuration_versions
+              where project_id = 10 and status = 'published'
+            )
+        ), '[]'::jsonb)
+      )::text;
+    `);
+    const publishedConfigurationBefore = (await readPublishedConfiguration()).stdout.trim();
+    assert.match(publishedConfigurationBefore, /Published baseline fixture/i);
+
     await executeAs("service_role", `select ${previewCall};`);
     await executeAs("service_role", `select ${commitCall};`);
 
@@ -179,6 +291,59 @@ test("a post-configuration import commits operational target baselines and stabl
       `split:3:3:${importId}:present`,
       `window:2:2:${importId}:present`,
     ]);
+    const sourceAndSnapshotAfter = JSON.parse((await execute(`
+      select jsonb_agg(jsonb_build_object(
+        'equipment', equipment.code,
+        'sourcePlanned', target.planned_unit_count,
+        'sourceBaseline', target.baseline_unit_count,
+        'sourceImportId', target.source_import_id,
+        'sourcePresence', target.source_presence_status,
+        'sourceConfigurationVersionId', target.configuration_version_id,
+        'snapshotBaseline', snapshot.baseline_unit_count,
+        'snapshotImportId', snapshot.source_import_id,
+        'snapshotPresence', snapshot.source_presence_status
+      ) order by equipment.code)::text
+      from public.project_site_equipment_targets target
+      join public.project_equipment_types equipment
+        on equipment.project_id = target.project_id
+       and equipment.id = target.equipment_type_id
+      join public.project_configuration_site_targets snapshot
+        on snapshot.project_id = target.project_id
+       and snapshot.project_site_id = target.project_site_id
+       and snapshot.equipment_type_id = target.equipment_type_id
+       and snapshot.configuration_version_id = (
+         select id from public.project_configuration_versions
+         where project_id = 10 and status = 'published'
+      )
+      where target.project_id = 10
+      ;
+    `)).stdout.trim());
+    assert.deepEqual(sourceAndSnapshotAfter, [
+      {
+        equipment: "split",
+        sourcePlanned: 3,
+        sourceBaseline: 3,
+        sourceImportId: importId,
+        sourcePresence: "present",
+        sourceConfigurationVersionId: 1,
+        snapshotBaseline: 9,
+        snapshotImportId: "00000000-0000-0000-0000-000000000010",
+        snapshotPresence: "present",
+      },
+      {
+        equipment: "window",
+        sourcePlanned: 2,
+        sourceBaseline: 2,
+        sourceImportId: importId,
+        sourcePresence: "present",
+        sourceConfigurationVersionId: 1,
+        snapshotBaseline: 8,
+        snapshotImportId: "00000000-0000-0000-0000-000000000010",
+        snapshotPresence: "present",
+      },
+    ]);
+    const publishedConfigurationAfter = (await readPublishedConfiguration()).stdout.trim();
+    assert.equal(publishedConfigurationAfter, publishedConfigurationBefore);
     assert.equal(
       (await execute(`
         select planned_unit_count || ':' || coalesce(baseline_unit_count::text, 'NULL') || ':' || source_import_id || ':' || source_presence_status
@@ -201,10 +366,6 @@ test("a post-configuration import commits operational target baselines and stabl
     await assert.rejects(
       () => executeAs("service_role", `select public.commit_project_site_import(10, '${importId}', 1, 'fixture variance', 1, '{}'::jsonb);`),
       /PROJECT_SITE_IMPORT_NOT_PREVIEW/,
-    );
-    assert.equal(
-      (await execute(`select count(*) from public.project_configuration_site_targets where project_id = 10;`)).stdout.trim(),
-      "0",
     );
   });
 });
