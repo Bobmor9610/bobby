@@ -2260,67 +2260,28 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
         const safeCityCode = String(cityCode || "").trim().toLowerCase();
         const hasCityFilter = /^[a-z0-9][a-z0-9_-]{0,79}$/.test(safeCityCode);
-        const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version,project_equipment_types(code,name_ar,name_en,unit_name))";
-
-        const buildSiteParams = ({ selectedStage = stage, details = false, paginated = false } = {}) => {
-          const impossibleTeamScope = Array.isArray(effectiveTeamIds) && effectiveTeamIds.length === 0;
-          const unassigned = selectedStage === "unassigned";
-          const requiresExecution = !unassigned && (
-            (Array.isArray(effectiveTeamIds) && effectiveTeamIds.length > 0)
-            || Boolean(selectedStage)
-          );
-          const executionSelect = requiresExecution
-            ? `project_site_executions!inner(${details ? executionColumns : "id"})`
-            : `project_site_executions(${details ? executionColumns : "id"})`;
-          const citySelect = `project_area_cities${hasCityFilter ? "!inner" : ""}(city_code)`;
-          const booleanPredicates = [
-            ...(safeQuery ? [`or(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)`] : []),
-            ...(unassigned && !Array.isArray(scopedTeamIds)
-              ? ["or(project_site_executions.is.null,project_site_executions.stage.eq.unassigned)"]
-              : []),
-          ];
-          const booleanParams = booleanPredicates.length > 1
-            ? { and: `(${booleanPredicates.join(",")})` }
-            : booleanPredicates.length === 1
-              ? { or: `(${booleanPredicates[0].slice(3)})` }
-              : {};
-          return {
-            select: details
-              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities${hasCityFilter ? "!inner" : ""}(city_code,operational_cities(code,name_ar,name_en)),project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),${executionSelect}`
-              : `id,${citySelect},${executionSelect}`,
-            project_id: `eq.${normalizedProjectId}`,
-            ...(siteId ? { id: `eq.${Number(siteId)}` } : {}),
-            status: "eq.active",
-            source_presence_status: "eq.present",
-            ...(hasCityFilter ? { "project_area_cities.city_code": `eq.${safeCityCode}` } : {}),
-            ...(impossibleTeamScope || (unassigned && Array.isArray(scopedTeamIds)) ? { id: "eq.0" } : {}),
-            ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
-            ...booleanParams,
-            ...(Array.isArray(effectiveTeamIds) && effectiveTeamIds.length
-              ? { "project_site_executions.team_id": `in.(${effectiveTeamIds.join(",")})` }
-              : {}),
-            ...(!unassigned && selectedStage
-              ? { "project_site_executions.stage": `eq.${selectedStage}` }
-              : {}),
-            order: "name.asc,id.asc",
-            ...(paginated ? { limit: String(safeLimit), offset: String(safeOffset) } : { limit: "1", offset: "0" }),
-          };
-        };
-
-        const pageRequest = request("project_sites", {
-          params: buildSiteParams({ details: true, paginated: true }),
-          headers: { Prefer: "count=exact" },
+        // Own nullable execution, search, city, stage, and count predicates in
+        // one relational read model.  Do not represent unassigned with an
+        // embedded PostgREST relation OR: it can diverge from the page query.
+        const pageRequest = request("rpc/read_project_execution_sites", {
+          method: "POST",
+          body: {
+            p_project_id: normalizedProjectId,
+            p_site_id: Number.isInteger(Number(siteId)) && Number(siteId) > 0 ? Number(siteId) : null,
+            p_area_id: Number.isInteger(Number(areaId)) && Number(areaId) > 0 ? Number(areaId) : null,
+            p_team_ids: effectiveTeamIds,
+            p_stage: String(stage || "").trim(),
+            p_query: safeQuery,
+            p_city_code: hasCityFilter ? safeCityCode : "",
+            p_limit: safeLimit,
+            p_offset: safeOffset,
+          },
         });
-        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]
-          .map((selectedStage) => request("project_sites", {
-            params: buildSiteParams({ selectedStage }),
-            headers: { Prefer: "count=exact" },
-          }));
         const eligibleIds = Array.isArray(eligibleUserIds)
           ? [...new Set(eligibleUserIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
           : null;
 
-        const [project, areas, teams, eligibleTechnicians, sitePage, ...stageCountResponses] = await Promise.all([
+        const [project, areas, teams, eligibleTechnicians, sitePage] = await Promise.all([
           first("projects", {
             select: "id,project_code,name,description,status,source_revision,installation_start_date,target_completion_date,updated_at",
             id: `eq.${normalizedProjectId}`,
@@ -2346,26 +2307,21 @@ export function createSupabaseDatabaseAdapter(env = {}) {
                 ...(Array.isArray(eligibleIds) ? { id: eligibleIds.length ? `in.(${eligibleIds.join(",")})` : "eq.0" } : {}),
                 order: "name.asc,id.asc",
                 limit: String(Array.isArray(eligibleIds) ? Math.max(1, Math.min(100, eligibleIds.length)) : 1000),
-              })
+          })
             : Promise.resolve({ results: [] }),
           pageRequest,
-          ...stageCountRequests,
         ]);
-        const rawSites = Array.isArray(sitePage.body) ? sitePage.body : [];
-        const normalizedSites = rawSites.map((row) => ({
+        const pageData = Array.isArray(sitePage.body) ? sitePage.body[0] || {} : sitePage.body || {};
+        const normalizedSites = (Array.isArray(pageData.rows) ? pageData.rows : []).map((row) => ({
           ...row,
-          execution: Array.isArray(row.project_site_executions)
-            ? row.project_site_executions[0] || null
-            : row.project_site_executions || null,
-          equipment: (Array.isArray(row.project_site_executions)
-            ? row.project_site_executions[0]?.project_site_equipment_executions
-            : row.project_site_executions?.project_site_equipment_executions) || [],
+          execution: row.execution || null,
+          equipment: Array.isArray(row.equipment) ? row.equipment : [],
         }));
         const stageCounts = Object.fromEntries(
           ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]
-            .map((stageName, index) => [
+            .map((stageName) => [
               stageName,
-              parseSupabaseContentRangeTotal(stageCountResponses[index]?.headers, 0),
+              Math.max(0, Number(pageData.stageCounts?.[stageName]) || 0),
             ]),
         );
         const sites = normalizedSites;
@@ -2388,7 +2344,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           events,
           stageCounts,
           totalSites: Object.values(stageCounts).reduce((sum, value) => sum + value, 0),
-          filteredTotal: parseSupabaseContentRangeTotal(sitePage.headers, sites.length),
+          filteredTotal: Math.max(0, Number(pageData.page?.total) || 0),
         };
       },
       listTeamIdsForUser: async (projectId, userId) => {

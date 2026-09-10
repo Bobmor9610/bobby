@@ -70,3 +70,13 @@
 - Full Edge suite: 1,034/1,034 passing; focused customer/adapter/route suites: 195/195 passing.
 - Full Frontend `test:ci`: 101 suites, 465/465 passing; focused CustomerPortal/API suites: 19/19 passing.
 - Edge/frontend lint, production and Staging builds, Worker tests, Staging config gates/dry-runs, and `git diff --check`: passing.
+
+## Fix round 4 — execution relational read model
+
+- Execution listing and its stage summary now use the backend-only `read_project_execution_sites` RPC from additive migration `20260910060000_project_execution_filtered_reads.sql`. The single relational base set applies project ownership, `school`, active, present, matching committed import, area/team/site, canonical city, and `q` predicates before it derives both page and stage summary.
+- `unassigned` is evaluated only in SQL as `(no execution row OR execution.stage = 'unassigned')`; search is an additional `AND`, not an embedded PostgREST relation boolean expression. The adapter no longer emits any `project_site_executions` PostgREST `.or` predicate for this dashboard and preserves the existing execution DTO shape.
+
+### Fix round 4 verification
+
+- Disposable PostgreSQL integration coverage exercises missing execution, explicit unassigned, assigned, city match/miss, `q` match/miss, deterministic two-page ordering, committed-import exclusion, and page/summary parity.
+- Focused execution migration/adapter suites passed 63/63. Full Edge passed 1,037/1,037 with lint; full frontend passed 101 suites/465 tests with lint and optimized production build. `git diff --check` is clean; no remote database, Staging, or Production mutation was performed.
