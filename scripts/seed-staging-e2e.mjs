@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
 import {
+  projectWorkspaceCommand,
+  projectWorkspaceCommandFingerprint,
+} from '../edge-api/src/services/projectWorkspaceCommand.js';
+import {
   buildSupabaseServiceHeaders,
   isLegacySupabaseJwt,
 } from '../edge-api/src/services/supabaseKeyTransport.js';
@@ -170,6 +174,34 @@ function fixtureActor(account) {
     name: '[E2E] Staging Admin',
     email: String(account?.email || '').trim(),
     requestId: 'staging-e2e-geography-fixture',
+  };
+}
+
+export async function buildStagingProjectWorkspaceSeedCommand({
+  project,
+  areas,
+  createdByUserId,
+} = {}) {
+  const command = projectWorkspaceCommand({ project, areas });
+  const projectCode = String(command.project.projectCode || '').trim();
+  if (!projectCode) throw new Error('Project workspace seed requires an isolated project code.');
+  const actorId = Number(createdByUserId);
+  if (!Number.isInteger(actorId) || actorId <= 0) {
+    throw new Error('Project workspace seed requires an active admin user id.');
+  }
+  const idempotencyKey = `staging-e2e-project-workspace:create:${projectCode}`;
+  return {
+    p_project: command.project,
+    p_areas: command.areas,
+    p_created_by_user_id: actorId,
+    p_actor: {
+      name: '[E2E] Staging Admin',
+      email: '',
+      requestId: `staging-e2e-project-workspace-create:${projectCode}`,
+    },
+    p_actor_role: 'admin',
+    p_idempotency_key: idempotencyKey,
+    p_command_fingerprint: await projectWorkspaceCommandFingerprint(command),
   };
 }
 
@@ -654,6 +686,7 @@ async function deleteVerifiedStagingProjectGraph(client, project) {
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_workspace_creation_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects
     where id = ${quoteSqlLiteral(targetId)}::bigint
       and project_code = ${quoteSqlLiteral(projectCode)};
@@ -787,6 +820,7 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_workspace_creation_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects
     where id = ${quoteSqlLiteral(targetId)}::bigint
       and project_code = ${quoteSqlLiteral(projectCode)};
@@ -854,13 +888,20 @@ export async function cleanupStagingCommandCenterProjects(
   return { removedProjectIds, removedAuditLogCount };
 }
 
-async function seedStagingSchoolImportProject(client, createdByUserId) {
-  await cleanupStagingSchoolImportProjects(client);
-  const { data, error } = await client.rpc('create_project_workspace', {
-    p_project: stagingSchoolImportProject.project,
-    p_areas: stagingSchoolImportProject.areas,
-    p_created_by_user_id: Number(createdByUserId),
-  });
+export async function seedStagingSchoolImportProject(
+  client,
+  createdByUserId,
+  { cleanup = cleanupStagingSchoolImportProjects } = {},
+) {
+  await cleanup(client);
+  const { data, error } = await client.rpc(
+    'create_project_workspace',
+    await buildStagingProjectWorkspaceSeedCommand({
+      project: stagingSchoolImportProject.project,
+      areas: stagingSchoolImportProject.areas,
+      createdByUserId,
+    }),
+  );
   failOn(error, 'create isolated school-import E2E project');
   const projectId = Number(data?.project_id);
   if (!Number.isInteger(projectId) || projectId <= 0) {
@@ -884,13 +925,20 @@ function stagingSchoolImportProjectSummary() {
   };
 }
 
-async function seedStagingCommandCenterProject(client, createdByUserId) {
-  await cleanupStagingCommandCenterProjects(client);
-  const { data, error } = await client.rpc('create_project_workspace', {
-    p_project: stagingCommandCenterProject.project,
-    p_areas: stagingCommandCenterProject.areas,
-    p_created_by_user_id: Number(createdByUserId),
-  });
+export async function seedStagingCommandCenterProject(
+  client,
+  createdByUserId,
+  { cleanup = cleanupStagingCommandCenterProjects } = {},
+) {
+  await cleanup(client);
+  const { data, error } = await client.rpc(
+    'create_project_workspace',
+    await buildStagingProjectWorkspaceSeedCommand({
+      project: stagingCommandCenterProject.project,
+      areas: stagingCommandCenterProject.areas,
+      createdByUserId,
+    }),
+  );
   failOn(error, 'create isolated command-center E2E project');
   const projectId = Number(data?.project_id);
   if (!Number.isInteger(projectId) || projectId <= 0) {
@@ -1178,15 +1226,15 @@ async function exactFixtureProject(client, projectCode) {
 }
 
 async function createGeographyWorkspace(client, admin, project, areas) {
-  const command = { project, areas };
+  const command = projectWorkspaceCommand({ project, areas });
   const { data, error } = await client.rpc('create_project_workspace', {
-    p_project: project,
-    p_areas: areas,
+    p_project: command.project,
+    p_areas: command.areas,
     p_created_by_user_id: Number(admin.id),
     p_actor: fixtureActor(admin),
     p_actor_role: 'admin',
     p_idempotency_key: `staging-e2e-geography-create:${project.projectCode}`,
-    p_command_fingerprint: sha256(command),
+    p_command_fingerprint: await projectWorkspaceCommandFingerprint(command),
   });
   failOn(error, `create exact geography fixture ${project.projectCode}`);
   const projectId = Number(data?.project_id || data?.projectId);

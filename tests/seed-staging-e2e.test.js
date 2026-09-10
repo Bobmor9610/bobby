@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as stagingSeed from '../scripts/seed-staging-e2e.mjs';
@@ -178,6 +179,64 @@ test('guards command-center fixtures with exact Staging identifiers', () => {
     () => stagingSeed.assertStagingCommandCenterProjectCode('SCHOOL-COMMAND-CENTER-STAGING'),
     /isolated command-center prefix/,
   );
+});
+
+test('project workspace seed commands replay a complete admin receipt contract per fixture', async () => {
+  const fixtures = [
+    ['school import', stagingSeed.seedStagingSchoolImportProject],
+    ['command center', stagingSeed.seedStagingCommandCenterProject],
+  ];
+
+  for (const [fixtureName, seed] of fixtures) {
+    const calls = [];
+    const client = {
+      supabaseUrl: STAGING_SUPABASE_URL,
+      async rpc(name, payload) {
+        calls.push({ name, payload });
+        return { data: { project_id: 91 }, error: null };
+      },
+    };
+
+    await seed(client, 41, { cleanup: async () => {} });
+    await seed(client, 41, { cleanup: async () => {} });
+
+    assert.equal(calls.length, 2, `${fixtureName} should invoke the workspace RPC once per seed run`);
+    const [first, replay] = calls;
+    assert.equal(first.name, 'create_project_workspace');
+    assert.equal(first.payload.p_created_by_user_id, 41);
+    assert.equal(first.payload.p_actor_role, 'admin');
+    assert.ok(first.payload.p_idempotency_key.startsWith('staging-e2e-project-workspace:create:'));
+    assert.match(first.payload.p_command_fingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(
+      first.payload.p_command_fingerprint,
+      createHash('sha256').update(JSON.stringify({
+        project: first.payload.p_project,
+        areas: first.payload.p_areas,
+      })).digest('hex'),
+      `${fixtureName} fingerprint must bind the RPC project and areas payload`,
+    );
+    assert.equal(replay.payload.p_idempotency_key, first.payload.p_idempotency_key);
+    assert.equal(replay.payload.p_command_fingerprint, first.payload.p_command_fingerprint);
+  }
+});
+
+test('project workspace seed command binds a changed payload to a new fingerprint under its stable fixture receipt key', async () => {
+  const fixture = {
+    project: { projectCode: 'E2E-SEED-CONTRACT', name: 'Fixture one' },
+    areas: [],
+  };
+  const original = await stagingSeed.buildStagingProjectWorkspaceSeedCommand({
+    ...fixture,
+    createdByUserId: 41,
+  });
+  const changed = await stagingSeed.buildStagingProjectWorkspaceSeedCommand({
+    ...fixture,
+    project: { ...fixture.project, name: 'Fixture two' },
+    createdByUserId: 41,
+  });
+
+  assert.equal(changed.p_idempotency_key, original.p_idempotency_key);
+  assert.notEqual(changed.p_command_fingerprint, original.p_command_fingerprint);
 });
 
 test('unified project reseeding preserves immutable published snapshots', async () => {

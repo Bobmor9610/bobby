@@ -1,3 +1,5 @@
+import { projectWorkspaceCommandFingerprint } from "./projectWorkspaceCommand.js";
+
 const PROJECT_MANAGER_ROLES = Object.freeze(["admin", "operations_manager"]);
 const PROJECT_READ_ROLES = Object.freeze(["admin", "operations_manager", "excel_uploader"]);
 const MAX_CREATE_BODY_BYTES = 256 * 1024;
@@ -36,7 +38,7 @@ export function createProjectsService(deps = {}) {
           env
         );
       }
-      const commandFingerprint = await projectCreationFingerprint(normalized.value);
+      const commandFingerprint = await projectWorkspaceCommandFingerprint(normalized.value);
       const result = await getProjectStore(env).createWorkspace({
         ...normalized.value,
         createdByUserId: Number(actor.sub || actor.id || 0) || null,
@@ -172,15 +174,6 @@ function isPlainObject(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
-}
-
-async function projectCreationFingerprint(command) {
-  const canonical = JSON.stringify({
-    project: command.project,
-    areas: command.areas,
-  });
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function projectActorMetadata(actor = {}, request) {
