@@ -8,6 +8,8 @@
 - Apply mode calls only `save_project_configuration_catalog` followed by `save_project_geography`. Each call receives a separate deterministic SHA-256 fingerprint and idempotency key. The script has no direct project/catalog/geography SQL update or delete path and reports only sanitized ref suffix/version/code evidence.
 - Production apply adds exact candidate-SHA, Staging-gate-SHA, and verified-backup-checksum guards. Those mechanical checks do not constitute owner authorization.
 - Extended guarded E2E specifications with explicit national/Eastern fixture codes, no first-project fallback, canonical-city scope assertions, city-derived registry checks, and deliberately blocking Jazan/unknown preview coverage. The protected workflow's existing `always()` relock remains the mandatory release harness boundary.
+- Review round: the guarded seed now provisions exact, deterministic national and Eastern fixtures before the enabled E2E step. Creation, geography, catalog cancellation, registry preview, and registry commit use the audited project RPC boundaries with deterministic keys/fingerprints. The workflow supplies `E2E_GEOGRAPHY_FIXTURE_ENABLED=true` only after that seed succeeds; the final `always()` relock is unchanged.
+- Review round E2E now asserts the exact committed two-school KPI/configuration totals, exclusion of every historical Western canceled code from active views, and Dammam/education-office agreement across execution, customer tracking, and the report output.
 - Updated canonical architecture, API, database, and E2E documentation with geography ownership, RPC routes, derived-count invariants, Data API grants, safe conversion ordering, and the distinction between city, project area, education office, and technician coverage.
 
 ## TDD and local verification
@@ -21,5 +23,18 @@
 ## Release boundary and residual risk
 
 - No remote Staging or Production command, migration, seed, conversion, browser E2E run, or data mutation was performed.
-- Task 9 must provision the two explicit geography fixtures, run the enabled authenticated E2E journey, verify migration parity/advisors, and retain the mandatory `always()` relock evidence.
+- The protected release workflow must run the enabled authenticated E2E journey, verify migration parity/advisors, and retain the mandatory `always()` relock evidence; this local task did not invoke it.
 - The two audited RPCs are intentionally separate because the existing database contract exposes separate ownership commands. If the process is interrupted after the catalog receipt and before geography, exact replay safely reuses the catalog receipt and attempts the remaining geography command; rollback remains a separately approved audited operation, never deletion.
+
+## Fix round 2 — deterministic replay and fixture convergence
+
+- Corrected conversion replay semantics: a snapshot showing the catalog receipt/version and all nine cancellations now invokes only `save_project_geography`; a fully completed exact replay invokes neither RPC; and an impossible geography-before-catalog state fails before any RPC. The snapshot read now includes scope fields needed to validate a completed geography receipt.
+- Hardened the Eastern fixture repair so it adds only missing canceled rows, reloads audited catalog state after a repair, requires exactly one active `EST`, exactly the nine historical canceled Western rows, and no other active area. National and Eastern geography writes now reread and prove convergence before registry/configuration setup continues.
+- E2E now checks every canceled code individually, rather than only proving that not all nine appear together, and compares the same Dammam/education-office tuple across execution, customer, and report responses. Fixture tests cover convergence and the no-duplicate catalog guard.
+
+### Fresh local evidence
+
+- Root focused tests passed: 61 tests across registry, guarded conversion, documentation, seed, and release-workflow contracts; `git diff --check` passed.
+- Canonical Edge invocation from `edge-api/` passed 1,037/1,037; the earlier one-failure invocation from the worktree root was only that test's known relative-path assumption, not a product failure. Edge lint passed.
+- Frontend local binaries passed `react-scripts test --watchAll=false` (101 suites / 465 tests), ESLint, Staging build, hardening, and Staging build validation; Worker tests passed 10/10. Both local Staging configuration gates passed.
+- `npm` itself is absent from this local image, so the same installed package binaries were invoked directly. No `wrangler deploy --dry-run`, remote gate, seed, migration, conversion, or browser E2E command was run, preserving the no-remote boundary.

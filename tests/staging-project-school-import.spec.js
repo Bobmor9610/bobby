@@ -239,7 +239,7 @@ test.describe('Staging project school registry import', () => {
   });
 
   test('dedicated Eastern registry preview blocks Jazan and unknown cities while exposing city-derived totals', async ({ page }) => {
-    test.skip(!geographyFixtureEnabled, 'The guarded release workflow must explicitly provision the dedicated geography fixtures.');
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
     test.skip(!adminEmail || !adminPassword, 'A Staging-only admin account is required.');
     await signInAsAdmin(page);
     const projects = await page.request.get('/api/projects');
@@ -250,8 +250,17 @@ test.describe('Staging project school registry import', () => {
     const geographyResponse = await page.request.get(`/api/projects/${projectId}/geography`);
     expect(geographyResponse.status()).toBe(200);
     const geography = await geographyResponse.json();
-    expect(geography.cityBreakdown?.length).toBeGreaterThan(0);
-    expect(geography.registrySummary).toMatchObject({ uniqueSchoolCount: expect.any(Number) });
+    expect(geography.cityBreakdown).toEqual(expect.arrayContaining([
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'شرق الدمام', uniqueSchoolCount: 1, windowDeviceCount: 2, splitDeviceCount: 1 }),
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'غرب الدمام', uniqueSchoolCount: 1, windowDeviceCount: 0, splitDeviceCount: 3 }),
+    ]));
+    expect(geography.registrySummary).toEqual({
+      uniqueSchoolCount: 2,
+      windowSchoolCount: 1,
+      windowDeviceCount: 2,
+      splitSchoolCount: 2,
+      splitDeviceCount: 4,
+    });
     await page.goto(`/admin/projects/${projectId}?section=schools`);
     const workbook = await writeExcelFile([
       ['school_code', 'school_name', 'area_code', 'city_code', 'city_name', 'education_office', 'window_units', 'split_units'],

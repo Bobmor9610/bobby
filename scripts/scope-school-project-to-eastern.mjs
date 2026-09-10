@@ -157,7 +157,8 @@ export function buildConversionPlan(snapshot, env = process.env) {
   if (catalogVersion === pins.catalogVersion && westernStatuses.some((status) => status === 'canceled')) {
     throw new Error('Catalog state changed without the expected catalog version.');
   }
-  if (catalogVersion === pins.catalogVersion + 1 && westernStatuses.some((status) => status !== 'canceled')) {
+  const catalogAlreadyApplied = catalogVersion === pins.catalogVersion + 1;
+  if (catalogAlreadyApplied && westernStatuses.some((status) => status !== 'canceled')) {
     throw new Error('Catalog version indicates a replay but the exact western cancellations are missing.');
   }
 
@@ -169,7 +170,8 @@ export function buildConversionPlan(snapshot, env = process.env) {
       throw new Error(`Expected approved Eastern city is missing or inactive: ${code}.`);
     }
   }
-  if (geographyVersion === pins.geographyVersion + 1) {
+  const geographyAlreadyApplied = geographyVersion === pins.geographyVersion + 1;
+  if (geographyAlreadyApplied) {
     const scope = {
       scopeType: text(project.scope_type).toLowerCase(),
       countryCode: text(project.country_code).toUpperCase(),
@@ -191,6 +193,9 @@ export function buildConversionPlan(snapshot, env = process.env) {
     ) {
       throw new Error('Geography version indicates a replay but the exact Eastern scope is missing.');
     }
+  }
+  if (geographyAlreadyApplied && !catalogAlreadyApplied) {
+    throw new Error('Geography state cannot be applied before the audited catalog cancellation.');
   }
   const catalogAreas = areas
     .map((area) => catalogArea(area, WESTERN_AREA_CODES.includes(text(area.code).toUpperCase()) ? 'canceled' : text(area.status).toLowerCase()))
@@ -218,6 +223,8 @@ export function buildConversionPlan(snapshot, env = process.env) {
   };
   return {
     pins,
+    catalogAlreadyApplied,
+    geographyAlreadyApplied,
     catalog: { ...catalog, areas: catalogAreas, equipmentTypes },
     geography: { ...geography, scope: geography.p_scope, areas: geography.p_areas },
   };
@@ -271,7 +278,7 @@ async function queryRows(query, label) {
 async function defaultReadSnapshot(client, projectCode) {
   const projects = await queryRows(client
     .from('projects')
-    .select('id,project_code,geography_version,configuration_catalog_version')
+    .select('id,project_code,scope_type,country_code,scope_region_code,geography_version,configuration_catalog_version')
     .eq('project_code', projectCode), 'project');
   if (projects.length !== 1) throw new Error('Expected exactly one project for the pinned project code.');
   const project = projects[0];
@@ -326,13 +333,19 @@ export async function executeEasternScopeConversion(args, deps = {}) {
   };
   if (!args.apply) return sanitizeConversionSummary(summary);
 
-  const actor = actorFromEnvironment(env);
   const rpc = deps.rpc || (async (name, payload) => {
     const { error } = await client.rpc(name, payload);
     if (error) throw new Error(`Audited RPC ${name} failed.`);
   });
-  await rpc('save_project_configuration_catalog', rpcPayload(plan.catalog, actor, catalogIdentity.idempotencyKey, catalogIdentity.fingerprint));
-  await rpc('save_project_geography', rpcPayload(plan.geography, actor, geographyIdentity.idempotencyKey, geographyIdentity.fingerprint));
+  if (!plan.catalogAlreadyApplied || !plan.geographyAlreadyApplied) {
+    const actor = actorFromEnvironment(env);
+    if (!plan.catalogAlreadyApplied) {
+      await rpc('save_project_configuration_catalog', rpcPayload(plan.catalog, actor, catalogIdentity.idempotencyKey, catalogIdentity.fingerprint));
+    }
+    if (!plan.geographyAlreadyApplied) {
+      await rpc('save_project_geography', rpcPayload(plan.geography, actor, geographyIdentity.idempotencyKey, geographyIdentity.fingerprint));
+    }
+  }
   return sanitizeConversionSummary(summary);
 }
 

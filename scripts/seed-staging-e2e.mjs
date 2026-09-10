@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { hashPassword } from '../edge-api/src/services/authService.js';
@@ -19,6 +20,12 @@ export const STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX = 'E2E-COMMAND-CENTER-';
 export const STAGING_COMMAND_CENTER_PROJECT_CODE = 'E2E-COMMAND-CENTER-STAGING';
 export const STAGING_PROJECT_DOMAIN_CODE_PREFIX = 'E2E-PROJECT-DOMAIN-';
 export const STAGING_PROJECT_DOMAIN_CODE = 'E2E-PROJECT-DOMAIN-STAGING';
+export const STAGING_GEOGRAPHY_PROJECT_CODE_PREFIX = 'E2E-GEOGRAPHY-';
+export const STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE = 'E2E-GEOGRAPHY-NATIONAL-STAGING';
+export const STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE = 'E2E-GEOGRAPHY-EASTERN-STAGING';
+export const STAGING_EASTERN_AREA_CODE = 'EST';
+export const STAGING_WESTERN_CANCELED_AREA_CODES = Object.freeze(['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH']);
+export const STAGING_EASTERN_CITY_CODES = Object.freeze(['abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura']);
 export const STAGING_EXCEL_UPLOADER_EMAIL = 'e2e.excel-uploader@staging.kumeelalnahab.com';
 const confirmationFlag = '--confirm-staging';
 export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
@@ -144,6 +151,26 @@ export function assertStagingCommandCenterProjectCode(value) {
     throw new Error(`Cleanup requires the isolated command-center prefix ${STAGING_COMMAND_CENTER_PROJECT_CODE_PREFIX}.`);
   }
   return projectCode;
+}
+
+export function assertStagingGeographyProjectCode(value) {
+  const projectCode = String(value || '').trim();
+  if (![STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE].includes(projectCode)) {
+    throw new Error('Geography fixtures require an exact isolated E2E geography project code.');
+  }
+  return projectCode;
+}
+
+function sha256(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function fixtureActor(account) {
+  return {
+    name: '[E2E] Staging Admin',
+    email: String(account?.email || '').trim(),
+    requestId: 'staging-e2e-geography-fixture',
+  };
 }
 
 function normalizeEmail(value) {
@@ -1121,6 +1148,331 @@ export async function seedStagingProjectDomain(client, accounts) {
   return stagingProjectDomainSummary();
 }
 
+function stagingGeographyFixtureSummary() {
+  return {
+    nationalProjectCode: STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE,
+    easternProjectCode: STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE,
+    easternAreaCode: STAGING_EASTERN_AREA_CODE,
+    easternCityCodes: [...STAGING_EASTERN_CITY_CODES],
+    canceledWesternAreaCodes: [...STAGING_WESTERN_CANCELED_AREA_CODES],
+    registrySummary: {
+      uniqueSchoolCount: 2,
+      windowSchoolCount: 1,
+      windowDeviceCount: 2,
+      splitSchoolCount: 2,
+      splitDeviceCount: 4,
+    },
+  };
+}
+
+async function exactFixtureProject(client, projectCode) {
+  assertStagingGeographyProjectCode(projectCode);
+  const { data, error } = await client
+    .from('projects')
+    .select('id,project_code,scope_type,country_code,scope_region_code,geography_version,configuration_catalog_version,source_revision')
+    .eq('project_code', projectCode);
+  failOn(error, `read exact geography fixture ${projectCode}`);
+  if (!data?.length) return null;
+  if (data.length !== 1) throw new Error(`Exact geography fixture ${projectCode} is ambiguous.`);
+  return data[0];
+}
+
+async function createGeographyWorkspace(client, admin, project, areas) {
+  const command = { project, areas };
+  const { data, error } = await client.rpc('create_project_workspace', {
+    p_project: project,
+    p_areas: areas,
+    p_created_by_user_id: Number(admin.id),
+    p_actor: fixtureActor(admin),
+    p_actor_role: 'admin',
+    p_idempotency_key: `staging-e2e-geography-create:${project.projectCode}`,
+    p_command_fingerprint: sha256(command),
+  });
+  failOn(error, `create exact geography fixture ${project.projectCode}`);
+  const projectId = Number(data?.project_id || data?.projectId);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new Error(`Geography workspace RPC did not return ${project.projectCode}.`);
+  return { id: projectId, project_code: project.projectCode, ...project, geography_version: 1, configuration_catalog_version: 1, source_revision: 0 };
+}
+
+async function saveFixtureGeography(client, admin, fixture, areaCities) {
+  const projectId = Number(fixture.id);
+  const scope = {
+    scopeType: fixture.scope_type || fixture.scopeType,
+    countryCode: fixture.country_code || fixture.countryCode,
+    ...(fixture.scope_region_code || fixture.scopeRegionCode ? { scopeRegionCode: fixture.scope_region_code || fixture.scopeRegionCode } : {}),
+  };
+  const command = { projectId, expectedVersion: Number(fixture.geography_version || 1), scope, areas: areaCities };
+  const { error } = await client.rpc('save_project_geography', {
+    p_project_id: projectId,
+    p_expected_version: command.expectedVersion,
+    p_scope: scope,
+    p_areas: areaCities,
+    p_actor_user_id: Number(admin.id),
+    p_actor_role: 'admin',
+    p_actor: fixtureActor(admin),
+    p_idempotency_key: `staging-e2e-geography-save:${sha256(command).slice(0, 32)}:${fixture.project_code || fixture.projectCode}`,
+    p_command_fingerprint: sha256(command),
+  });
+  failOn(error, `save audited geography for ${fixture.project_code || fixture.projectCode}`);
+}
+
+function sortedGeographyEntries(rows) {
+  return (rows || [])
+    .filter((row) => String(row.status || '').toLowerCase() === 'active')
+    .map((row) => `${Number(row.project_area_id)}:${String(row.city_code || '').trim().toLowerCase()}`)
+    .sort();
+}
+
+function geographyMatches(fixture, expectedEntries) {
+  const scopeType = String(fixture.scope_type || fixture.scopeType || '').trim().toLowerCase();
+  const countryCode = String(fixture.country_code || fixture.countryCode || '').trim().toUpperCase();
+  const regionCode = String(fixture.scope_region_code || fixture.scopeRegionCode || '').trim().toLowerCase();
+  return scopeType === expectedEntries.scopeType
+    && countryCode === 'SA'
+    && regionCode === (expectedEntries.scopeRegionCode || '')
+    && JSON.stringify(sortedGeographyEntries(expectedEntries.rows)) === JSON.stringify(sortedGeographyEntries(expectedEntries.projectCities));
+}
+
+function zeroTargets() {
+  return [
+    { equipmentTypeCode: 'window', equipmentTypeName: 'Window AC', unitCount: 0, siteAllocationCount: 0 },
+    { equipmentTypeCode: 'split', equipmentTypeName: 'Split AC', unitCount: 0, siteAllocationCount: 0 },
+  ];
+}
+
+function assertEasternFixtureCatalog(areas) {
+  const rows = Array.isArray(areas) ? areas : [];
+  const easternRows = rows.filter((area) => String(area.code) === STAGING_EASTERN_AREA_CODE);
+  if (easternRows.length !== 1 || String(easternRows[0].status).toLowerCase() !== 'active') {
+    throw new Error('Eastern geography fixture requires exactly one active EST area.');
+  }
+  const westernRows = rows.filter((area) => STAGING_WESTERN_CANCELED_AREA_CODES.includes(String(area.code)));
+  if (
+    westernRows.length !== STAGING_WESTERN_CANCELED_AREA_CODES.length
+    || new Set(westernRows.map((area) => String(area.code))).size !== STAGING_WESTERN_CANCELED_AREA_CODES.length
+    || westernRows.some((area) => String(area.status).toLowerCase() !== 'canceled')
+  ) {
+    throw new Error('Eastern geography fixture requires the exact nine canceled Western area records.');
+  }
+  if (rows.some((area) => String(area.code) !== STAGING_EASTERN_AREA_CODE && String(area.status).toLowerCase() === 'active')) {
+    throw new Error('Eastern geography fixture cannot expose a non-Eastern active area.');
+  }
+}
+
+async function seedStagingNationalGeographyFixture(client, admin, reference) {
+  let fixture = await exactFixtureProject(client, STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE);
+  if (!fixture) {
+    const regions = (reference.regions || []).filter((region) => region?.code);
+    if (!regions.length) throw new Error('Canonical active regions are required for the national geography fixture.');
+    fixture = await createGeographyWorkspace(client, admin, {
+      projectCode: STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE,
+      name: '[E2E] National Geography Boundary', description: 'Deterministic isolated national geography fixture.',
+      status: 'planned', transportMethodology: 'E2E geography only', installationStartDate: '', targetCompletionDate: '',
+      scopeType: 'national', countryCode: 'SA',
+    }, regions.map((region, index) => ({
+      code: `E2E-NAT-${String(region.code).toUpperCase()}`, name: `[E2E] ${region.name_en || region.code}`,
+      status: 'planned', regionCode: region.code, allocatedTeamCount: 0, parallelGroupCode: '', sortOrder: index + 1, targets: zeroTargets(),
+    })));
+  }
+  const { data: areas, error } = await client.from('project_areas').select('id,code,region_code').eq('project_id', Number(fixture.id)).order('sort_order');
+  failOn(error, 'read national fixture areas');
+  const canonicalRegionCodes = (reference.regions || []).map((region) => String(region.code).trim().toLowerCase()).filter(Boolean).sort();
+  const fixtureRegionCodes = (areas || []).map((area) => String(area.region_code || '').trim().toLowerCase()).filter(Boolean).sort();
+  if (JSON.stringify(fixtureRegionCodes) !== JSON.stringify(canonicalRegionCodes)) {
+    throw new Error('National geography fixture must contain exactly one area for every active canonical region.');
+  }
+  const citiesByRegion = new Map();
+  for (const city of (reference.cities || [])) {
+    const regionCode = String(city.region_code || '').trim().toLowerCase();
+    if (!regionCode) continue;
+    if (!citiesByRegion.has(regionCode)) citiesByRegion.set(regionCode, []);
+    citiesByRegion.get(regionCode).push(String(city.code || '').trim().toLowerCase());
+  }
+  const areaCities = (areas || []).map((area) => ({
+    projectAreaId: Number(area.id), regionCode: String(area.region_code || '').trim().toLowerCase(), cityCodes: citiesByRegion.get(String(area.region_code || '').trim().toLowerCase()) || [],
+  }));
+  const { data: projectCities, error: projectCitiesError } = await client.from('project_area_cities').select('project_area_id,city_code,status').eq('project_id', Number(fixture.id));
+  failOn(projectCitiesError, 'read national fixture city ownership');
+  const expectedEntries = {
+    scopeType: 'national', scopeRegionCode: '', rows: areaCities.flatMap((area) => area.cityCodes.map((cityCode) => ({ project_area_id: area.projectAreaId, city_code: cityCode, status: 'active' }))), projectCities,
+  };
+  if (!geographyMatches(fixture, expectedEntries)) {
+    await saveFixtureGeography(client, admin, fixture, areaCities);
+    const [refreshedFixture, refreshedCities] = await Promise.all([
+      exactFixtureProject(client, STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE),
+      client.from('project_area_cities').select('project_area_id,city_code,status').eq('project_id', Number(fixture.id)),
+    ]);
+    failOn(refreshedCities.error, 'read refreshed national fixture city ownership');
+    if (!refreshedFixture || !geographyMatches(refreshedFixture, { ...expectedEntries, projectCities: refreshedCities.data })) {
+      throw new Error('National geography fixture did not converge to the canonical geography state.');
+    }
+  }
+  return { projectId: Number(fixture.id), projectCode: STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE };
+}
+
+async function seedStagingEasternGeographyFixture(client, admin, accounts) {
+  let fixture = await exactFixtureProject(client, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
+  if (!fixture) {
+    fixture = await createGeographyWorkspace(client, admin, {
+      projectCode: STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE,
+      name: '[E2E] Eastern Registry and Delivery', description: 'Deterministic isolated Eastern geography fixture.',
+      status: 'active', transportMethodology: 'E2E geography only', installationStartDate: '', targetCompletionDate: '',
+      scopeType: 'regional', countryCode: 'SA', scopeRegionCode: 'eastern',
+    }, [{ code: STAGING_EASTERN_AREA_CODE, name: '[E2E] Eastern', status: 'active', regionCode: 'eastern', allocatedTeamCount: 1, parallelGroupCode: 'E2E-EAST', sortOrder: 1, targets: zeroTargets() }]);
+  }
+  let { data: areas, error: areasError } = await client.from('project_areas').select('id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order').eq('project_id', Number(fixture.id)).order('sort_order');
+  failOn(areasError, 'read Eastern fixture catalog');
+  let { data: equipmentTypes, error: equipmentError } = await client.from('project_equipment_types').select('id,code,name_ar,name_en,unit_name,status,sort_order').eq('project_id', Number(fixture.id)).order('sort_order');
+  failOn(equipmentError, 'read Eastern fixture equipment catalog');
+  const existingCodes = new Set((areas || []).map((area) => String(area.code)));
+  const canceledCodes = new Set(STAGING_WESTERN_CANCELED_AREA_CODES);
+  const catalogEquipment = (equipmentTypes || []).map((equipment) => ({ equipmentTypeId: Number(equipment.id), code: equipment.code, nameAr: equipment.name_ar, nameEn: equipment.name_en, unitName: equipment.unit_name, status: equipment.status, sortOrder: Number(equipment.sort_order || 0) }));
+  const equipmentCodes = new Set(catalogEquipment.map((equipment) => String(equipment.code).trim().toLowerCase()));
+  const defaultEquipment = [
+    { code: 'window', nameAr: 'مكيف شباك', nameEn: 'Window AC', unitName: 'unit', sortOrder: 1 },
+    { code: 'split', nameAr: 'مكيف سبليت', nameEn: 'Split AC', unitName: 'unit', sortOrder: 2 },
+  ];
+  for (const equipment of defaultEquipment) {
+    if (!equipmentCodes.has(equipment.code)) catalogEquipment.push({ equipmentTypeId: null, ...equipment, status: 'active' });
+  }
+  const catalogNeedsRepair = !STAGING_WESTERN_CANCELED_AREA_CODES.every((code) => existingCodes.has(code))
+    || (areas || []).some((area) => canceledCodes.has(String(area.code)) && String(area.status).toLowerCase() !== 'canceled')
+    || !(areas || []).some((area) => area.code === STAGING_EASTERN_AREA_CODE && String(area.status).toLowerCase() === 'active')
+    || defaultEquipment.some((equipment) => !equipmentCodes.has(equipment.code));
+  if (catalogNeedsRepair) {
+    const catalogAreas = (areas || []).map((area) => ({
+      projectAreaId: Number(area.id), code: area.code, name: area.name, status: canceledCodes.has(String(area.code)) ? 'canceled' : (area.code === STAGING_EASTERN_AREA_CODE ? 'active' : area.status),
+      startDate: area.planned_start_date || '', targetCompletionDate: area.target_completion_date || '', teamCount: Number(area.allocated_team_count || 0), parallelGroupCode: area.parallel_group_code || '', sortOrder: Number(area.sort_order || 0),
+    }));
+    for (const [index, code] of STAGING_WESTERN_CANCELED_AREA_CODES.entries()) {
+      if (!existingCodes.has(code)) {
+        catalogAreas.push({ projectAreaId: null, code, name: `[E2E] Historical ${code}`, status: 'canceled', startDate: '', targetCompletionDate: '', teamCount: 0, parallelGroupCode: '', sortOrder: index + 2 });
+      }
+    }
+    const command = { projectId: Number(fixture.id), expectedCatalogVersion: Number(fixture.configuration_catalog_version || 1), areas: catalogAreas, equipmentTypes: catalogEquipment };
+    const { error } = await client.rpc('save_project_configuration_catalog', {
+      p_project_id: command.projectId, p_expected_catalog_version: command.expectedCatalogVersion, p_areas: catalogAreas, p_equipment_types: catalogEquipment,
+      p_actor_user_id: Number(admin.id), p_actor_role: 'admin', p_actor: fixtureActor(admin), p_idempotency_key: `staging-e2e-geography-eastern-catalog:${sha256(command).slice(0, 32)}`, p_command_fingerprint: sha256(command),
+    });
+    failOn(error, 'save audited Eastern canceled-area catalog');
+    fixture = await exactFixtureProject(client, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
+    ({ data: areas, error: areasError } = await client.from('project_areas').select('id,code,name,status,planned_start_date,target_completion_date,allocated_team_count,parallel_group_code,sort_order').eq('project_id', Number(fixture.id)).order('sort_order'));
+    failOn(areasError, 'read refreshed Eastern fixture catalog');
+    ({ data: equipmentTypes, error: equipmentError } = await client.from('project_equipment_types').select('id,code,name_ar,name_en,unit_name,status,sort_order').eq('project_id', Number(fixture.id)).order('sort_order'));
+    failOn(equipmentError, 'read refreshed Eastern fixture equipment catalog');
+  }
+  assertEasternFixtureCatalog(areas);
+  const easternArea = (areas || []).find((area) => area.code === STAGING_EASTERN_AREA_CODE);
+  if (!easternArea) throw new Error('Eastern fixture has no exact EST area.');
+  const easternAreaCities = [{ projectAreaId: Number(easternArea.id), regionCode: 'eastern', cityCodes: [...STAGING_EASTERN_CITY_CODES] }];
+  let { data: projectCities, error: projectCitiesError } = await client.from('project_area_cities').select('id,project_area_id,city_code,status').eq('project_id', Number(fixture.id));
+  failOn(projectCitiesError, 'read Eastern fixture city ownership');
+  const easternScopeMatches = String(fixture.scope_type || '').toLowerCase() === 'regional'
+    && String(fixture.scope_region_code || '').toLowerCase() === 'eastern'
+    && sortedGeographyEntries(projectCities).length === STAGING_EASTERN_CITY_CODES.length
+    && JSON.stringify(sortedGeographyEntries(projectCities)) === JSON.stringify(sortedGeographyEntries(easternAreaCities.flatMap((area) => area.cityCodes.map((cityCode) => ({ project_area_id: area.projectAreaId, city_code: cityCode, status: 'active' })))));
+  if (!easternScopeMatches) {
+    await saveFixtureGeography(client, admin, fixture, easternAreaCities);
+    fixture = await exactFixtureProject(client, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
+    const refreshedCities = await client.from('project_area_cities').select('id,project_area_id,city_code,status').eq('project_id', Number(fixture.id));
+    projectCities = refreshedCities.data;
+    failOn(refreshedCities.error, 'read refreshed Eastern fixture city ownership');
+    if (!fixture || !geographyMatches(fixture, {
+      scopeType: 'regional', scopeRegionCode: 'eastern',
+      rows: easternAreaCities.flatMap((area) => area.cityCodes.map((cityCode) => ({ project_area_id: area.projectAreaId, city_code: cityCode, status: 'active' }))),
+      projectCities,
+    })) {
+      throw new Error('Eastern geography fixture did not converge to the exact approved city scope.');
+    }
+  }
+  // The registry is committed through the same preview/commit RPCs as the app. It is immutable on replay.
+  const { data: imports, error: importsError } = await client.from('project_site_imports').select('id,status,content_sha256').eq('project_id', Number(fixture.id)).eq('file_name', 'e2e-eastern-registry.json');
+  failOn(importsError, 'read Eastern fixture import receipt');
+  const expectedRows = [
+    { rowNumber: 2, schoolCode: 'E2E-EAST-DMM-1', schoolName: 'E2E Eastern School One', projectAreaId: Number(easternArea.id), areaCode: STAGING_EASTERN_AREA_CODE, projectAreaCityId: Number((projectCities || []).find((city) => city.city_code === 'dammam')?.id || 0), cityCode: 'dammam', educationOffice: 'شرق الدمام', windowUnits: 2, splitUnits: 1, address: 'E2E Dammam One', contactName: '', contactPhone: '', notes: '', rowFingerprint: sha256('E2E-EAST-DMM-1') },
+    { rowNumber: 3, schoolCode: 'E2E-EAST-DMM-2', schoolName: 'E2E Eastern School Two', projectAreaId: Number(easternArea.id), areaCode: STAGING_EASTERN_AREA_CODE, projectAreaCityId: Number((projectCities || []).find((city) => city.city_code === 'dammam')?.id || 0), cityCode: 'dammam', educationOffice: 'غرب الدمام', windowUnits: 0, splitUnits: 3, address: 'E2E Dammam Two', contactName: '', contactPhone: '', notes: '', rowFingerprint: sha256('E2E-EAST-DMM-2') },
+  ];
+  const expectedImportHash = sha256(expectedRows);
+  const committed = (imports || []).find((entry) => entry.status === 'committed');
+  if (committed && committed.content_sha256 !== expectedImportHash) throw new Error('Eastern geography registry fixture has an unexpected committed content hash.');
+  if (!committed) {
+    const dammamId = Number((projectCities || []).find((city) => city.city_code === 'dammam' && city.status === 'active')?.id || 0);
+    if (!dammamId) throw new Error('Eastern fixture must own canonical Dammam before import.');
+    const rows = expectedRows.map((row) => ({ ...row, projectAreaCityId: dammamId }));
+    const importId = 'e2e00000-0000-4000-8000-000000000018';
+    const metadata = { importId, projectId: Number(fixture.id), fileName: 'e2e-eastern-registry.json', contentSha256: expectedImportHash, rowCount: rows.length, previewedByUserId: Number(admin.id) };
+    const { data: preview, error: previewError } = await client.rpc('create_project_site_import_preview', { p_metadata: metadata, p_rows: rows, p_issues: [] });
+    failOn(previewError, 'create Eastern fixture registry preview');
+    const { error: commitError } = await client.rpc('commit_project_site_import', { p_project_id: Number(fixture.id), p_import_id: String(preview?.importId || importId), p_committed_by_user_id: Number(admin.id), p_variance_reason: 'Deterministic E2E fixture baseline.', p_expected_source_revision: Number(fixture.source_revision || 0), p_actor: fixtureActor(admin) });
+    failOn(commitError, 'commit Eastern fixture registry');
+  }
+  await seedEasternFixtureConfiguration(client, fixture, easternArea, admin);
+  await seedEasternFixtureReadOnlyExecution(client, fixture, easternArea, admin, accounts);
+  return { projectId: Number(fixture.id), projectCode: STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE };
+}
+
+async function seedEasternFixtureConfiguration(client, fixture, easternArea, admin) {
+  const projectId = Number(fixture.id);
+  const { data: existing, error: existingError } = await client.from('project_configuration_versions').select('id').eq('project_id', projectId).limit(1);
+  failOn(existingError, 'read Eastern fixture configuration');
+  if (existing?.length) return;
+  const [{ data: project, error: projectError }, { data: equipment, error: equipmentError }, { data: sites, error: sitesError }] = await Promise.all([
+    client.from('projects').select('source_revision').eq('id', projectId).single(),
+    client.from('project_equipment_types').select('id,code').eq('project_id', projectId).eq('status', 'active').order('sort_order'),
+    client.from('project_sites').select('id,project_area_id,source_revision,last_seen_import_id').eq('project_id', projectId).eq('source_presence_status', 'present').order('id'),
+  ]);
+  failOn(projectError, 'read Eastern fixture source revision');
+  failOn(equipmentError, 'read Eastern fixture configuration equipment');
+  failOn(sitesError, 'read Eastern fixture configuration sites');
+  const targets = (equipment || []).map((type) => ({ projectAreaId: Number(easternArea.id), equipmentTypeId: Number(type.id), targetUnitCount: 0, targetSchoolCount: 0, unitsPerTeamDay: 4, riskBufferPercent: 0, scheduleConstraints: {} }));
+  const siteTargets = (sites || []).flatMap((site) => (equipment || []).map((type) => ({ projectAreaId: Number(site.project_area_id), projectSiteId: Number(site.id), equipmentTypeId: Number(type.id), baselineUnitCount: 0, sourceRevision: Number(site.source_revision), sourceImportId: site.last_seen_import_id, sourcePresenceStatus: 'present' })));
+  const { error } = await client.rpc('save_project_configuration_draft', {
+    p_project_id: projectId, p_configuration_version_id: null, p_expected_version: 0, p_expected_source_revision: Number(project.source_revision),
+    p_reason: 'Deterministic Eastern E2E registry baseline.', p_impact_summary: 'Server-derived registry totals only.',
+    p_areas: [{ projectAreaId: Number(easternArea.id), status: 'active', teamCount: 1, dailyCapacity: 4, startDate: '', targetCompletionDate: '', parallelGroupCode: 'E2E-EAST', sortOrder: 1 }],
+    p_targets: targets, p_site_targets: siteTargets, p_actor_user_id: Number(admin.id), p_actor_role: 'admin', p_actor: fixtureActor(admin), p_idempotency_key: 'staging-e2e-geography-eastern-derived-config',
+  });
+  failOn(error, 'save Eastern fixture server-derived configuration');
+}
+
+async function seedEasternFixtureReadOnlyExecution(client, fixture, easternArea, admin, accounts) {
+  // No arbitrary project rows: this bounded projection is only for the exact fixture and makes read-only execution/customer/report assertions possible.
+  const customerId = Number(accounts.find((account) => account.key === 'customer')?.id || 0);
+  const managerId = Number(accounts.find((account) => account.key === 'technicianManager')?.id || 0);
+  const technicianId = Number(accounts.find((account) => account.key === 'technician')?.id || 0);
+  if (![customerId, managerId, technicianId].every((id) => Number.isInteger(id) && id > 0)) throw new Error('Eastern geography fixture requires exact customer and technician identities.');
+  const projectCode = assertStagingGeographyProjectCode(fixture.project_code || fixture.projectCode);
+  const sql = `begin; do $e2e_eastern_delivery$ declare v_project_id bigint; v_area_id bigint; v_site_id bigint; v_team_id bigint; begin
+    select id into v_project_id from public.projects where project_code = ${quoteSqlLiteral(projectCode)} for update;
+    select id into v_area_id from public.project_areas where project_id = v_project_id and code = ${quoteSqlLiteral(STAGING_EASTERN_AREA_CODE)};
+    select id into v_site_id from public.project_sites where project_id = v_project_id and site_code = 'E2E-EAST-DMM-1';
+    if v_project_id is null or v_area_id is null or v_site_id is null then raise exception using errcode = '23514', message = 'E2E_EASTERN_FIXTURE_INCOMPLETE'; end if;
+    insert into public.project_customer_access (project_id,user_id,status,can_view_evidence,created_by_user_id,updated_by_user_id) values (v_project_id,${customerId},'active',false,${Number(admin.id)},${Number(admin.id)}) on conflict (project_id,user_id) do update set status='active',updated_by_user_id=excluded.updated_by_user_id;
+    select id into v_team_id from public.project_execution_teams where project_id=v_project_id and team_code='E2E-EAST-TEAM';
+    if v_team_id is null then insert into public.project_execution_teams (project_id,project_area_id,team_code,name,status,created_by_user_id,updated_by_user_id) values (v_project_id,v_area_id,'E2E-EAST-TEAM','E2E Eastern Team','active',${Number(admin.id)},${Number(admin.id)}) returning id into v_team_id; end if;
+    insert into public.project_execution_team_members (project_id,team_id,user_id,member_role,status,created_by_user_id) values (v_project_id,v_team_id,${managerId},'lead','active',${Number(admin.id)}) on conflict do nothing;
+    insert into public.project_execution_team_members (project_id,team_id,user_id,member_role,status,created_by_user_id) values (v_project_id,v_team_id,${technicianId},'member','active',${Number(admin.id)}) on conflict do nothing;
+    if not exists (select 1 from public.project_site_executions where project_id=v_project_id and project_site_id=v_site_id) then insert into public.project_site_executions (project_id,project_area_id,project_site_id,team_id,stage,version,assigned_user_id,assigned_by_user_id,assigned_at,updated_by_user_id) values (v_project_id,v_area_id,v_site_id,v_team_id,'assigned',1,${technicianId},${Number(admin.id)},now(),${Number(admin.id)}); end if;
+  end $e2e_eastern_delivery$; commit;`;
+  runLinkedStagingSql(sql, 'Bounded exact Eastern fixture read projection');
+}
+
+export async function seedStagingGeographyFixtures(client, accounts) {
+  assertStagingTarget(client?.supabaseUrl);
+  const admin = accounts.find((account) => account.key === 'admin');
+  if (!Number.isInteger(Number(admin?.id)) || Number(admin.id) <= 0) throw new Error('Geography fixtures require the exact seeded admin identity.');
+  const [{ data: regions, error: regionError }, { data: cities, error: cityError }] = await Promise.all([
+    client.from('operational_regions').select('code,name_ar,name_en,sort_order').eq('is_active', true).order('sort_order'),
+    client.from('operational_cities').select('code,region_code,name_ar,name_en,sort_order').eq('is_active', true).order('sort_order'),
+  ]);
+  failOn(regionError, 'read canonical regions for geography fixtures');
+  failOn(cityError, 'read canonical cities for geography fixtures');
+  const reference = { regions: regions || [], cities: cities || [] };
+  const national = await seedStagingNationalGeographyFixture(client, admin, reference);
+  const eastern = await seedStagingEasternGeographyFixture(client, admin, accounts);
+  return { ...stagingGeographyFixtureSummary(), national, eastern };
+}
+
 export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [] } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const allAccounts = buildSeedAccounts(env);
@@ -1141,6 +1493,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
         project: stagingSchoolImportProjectSummary(),
         commandCenterProject: stagingCommandCenterProjectSummary(),
         projectDomain: stagingProjectDomainSummary(),
+        geographyFixtures: stagingGeographyFixtureSummary(),
         operationsOrder: stagingOperationsOrderSummary(),
       }),
     };
@@ -1189,6 +1542,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   const projectDomain = await seedStagingProjectDomain(client, seeded);
+  const geographyFixtures = await seedStagingGeographyFixtures(client, seeded);
   return {
     ok: true,
     dryRun: false,
@@ -1197,6 +1551,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     project,
     commandCenterProject,
     projectDomain,
+    geographyFixtures,
     operationsOrder,
   };
 }

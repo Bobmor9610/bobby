@@ -179,8 +179,10 @@ jobs:
           supabase db advisors --linked --type all --level warn --fail-on error
           echo "database_check=passed" >> staging-release-gate.log
 
-      - name: Recreate isolated E2E identities
-        run: npm run seed:e2e:staging
+      - name: Recreate isolated E2E identities and deterministic geography fixtures
+        run: |
+          npm run seed:e2e:staging
+          echo "geography_fixture_provisioning=passed" >> staging-release-gate.log
 
       - name: Deploy Edge API locked
         id: api_deploy
@@ -256,6 +258,8 @@ jobs:
         env:
           E2E_APP_ENABLED: "true"
           E2E_ZAMIL_STAGING_FIXTURE: "true"
+          # This flag is deliberately set only after the guarded seed command above succeeds.
+          E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
 
       - name: Relock successful Staging candidate

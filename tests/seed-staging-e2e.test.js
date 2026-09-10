@@ -22,6 +22,33 @@ test('uses an isolated project code for school import E2E', () => {
   assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
 });
 
+test('uses exact deterministic national and Eastern geography fixture identities', () => {
+  assert.equal(stagingSeed.assertStagingGeographyProjectCode(stagingSeed.STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE), stagingSeed.STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE);
+  assert.equal(stagingSeed.assertStagingGeographyProjectCode(stagingSeed.STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE), stagingSeed.STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
+  assert.throws(() => stagingSeed.assertStagingGeographyProjectCode('E2E-GEOGRAPHY-ANYTHING'), /exact isolated/);
+  assert.deepEqual(stagingSeed.STAGING_WESTERN_CANCELED_AREA_CODES, ['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH']);
+  assert.deepEqual(stagingSeed.STAGING_EASTERN_CITY_CODES, ['abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura']);
+});
+
+test('geography fixtures use audited RPC commands and exact-code constrained delivery projection', async () => {
+  const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
+  const fixtureStart = source.indexOf('export async function seedStagingGeographyFixtures');
+  assert.ok(fixtureStart >= 0);
+  assert.match(source, /create_project_workspace/);
+  assert.match(source, /save_project_geography/);
+  assert.match(source, /save_project_configuration_catalog/);
+  assert.match(source, /create_project_site_import_preview/);
+  assert.match(source, /commit_project_site_import/);
+  assert.match(source, /assertStagingGeographyProjectCode/);
+  const fixtureSource = source.slice(source.indexOf('async function seedStagingNationalGeographyFixture'), source.indexOf('export async function seedStagingGeographyFixtures'));
+  assert.doesNotMatch(fixtureSource, /\b(?:insert|update|delete)\s+into?\s+public\.projects\b/i);
+  assert.doesNotMatch(fixtureSource, /\bdelete\s+from\s+public\.(?:project_areas|project_area_cities|project_equipment_types|project_site_imports|project_sites)\b/i);
+  assert.match(fixtureSource, /did not converge to the canonical geography state/);
+  assert.match(fixtureSource, /did not converge to the exact approved city scope/);
+  assert.match(fixtureSource, /if \(!existingCodes\.has\(code\)\)/);
+  assert.match(source, /exact nine canceled Western area records/);
+});
+
 test('uses an exact isolated operations order fixture for submitted-search E2E', () => {
   assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE, /^E2E-OPS-SEARCH-/);
   assert.match(stagingSeed.STAGING_OPERATIONS_ORDER_PHONE, /^05\d{8}$/);
@@ -421,6 +448,14 @@ test('dry run does not require or expose a service key', async () => {
     areaCodes: ['E2E-CMD-RYD', 'E2E-CMD-JED'],
     windowUnitCount: 21,
     splitUnitCount: 12,
+  });
+  assert.deepEqual(result.geographyFixtures, {
+    nationalProjectCode: 'E2E-GEOGRAPHY-NATIONAL-STAGING',
+    easternProjectCode: 'E2E-GEOGRAPHY-EASTERN-STAGING',
+    easternAreaCode: 'EST',
+    easternCityCodes: ['abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura'],
+    canceledWesternAreaCodes: ['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH'],
+    registrySummary: { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 2, splitSchoolCount: 2, splitDeviceCount: 4 },
   });
   assert.deepEqual(result.operationsOrder, {
     requestNumber: stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE,

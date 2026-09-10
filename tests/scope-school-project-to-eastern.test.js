@@ -14,6 +14,7 @@ import {
   buildConversionPlan,
   executeEasternScopeConversion,
   parseEasternScopeArgs,
+  resolveTargetEnvironment,
   sanitizeConversionSummary,
 } from '../scripts/scope-school-project-to-eastern.mjs';
 
@@ -59,6 +60,17 @@ describe('Eastern project conversion guards', () => {
     assert.deepEqual(parseEasternScopeArgs(['--target', 'production', '--project-code', EXPECTED_PROJECT_CODE]), {
       target: 'production', projectCode: EXPECTED_PROJECT_CODE, apply: false,
     });
+  });
+
+  it('rejects malformed or cross-target Supabase URLs without exposing credential values', () => {
+    assert.throws(
+      () => resolveTargetEnvironment('staging', { ...baseEnv, SUPABASE_STAGING_URL: 'not a URL' }),
+      /valid URL/i,
+    );
+    assert.throws(
+      () => resolveTargetEnvironment('staging', { ...baseEnv, SUPABASE_STAGING_URL: `https://${PRODUCTION_REF}.supabase.co` }),
+      /target mismatch/i,
+    );
   });
 
   it('maps EST to Eastern, activates exactly the approved cities, and cancels exactly nine western areas', () => {
@@ -133,11 +145,133 @@ describe('Eastern project conversion guards', () => {
     assert.equal(reads, 0);
     await assert.rejects(
       executeEasternScopeConversion(
+        { target: 'production', projectCode: EXPECTED_PROJECT_CODE, apply: false },
+        { env: { ...baseEnv, SUPABASE_PRODUCTION_URL: `https://${PRODUCTION_REF}.supabase.co`, SUPABASE_PRODUCTION_SECRET_KEY: 'sb_secret_test_only' }, readProjectRef: () => STAGING_REF, readSnapshot: async () => { reads += 1; return snapshot(); } },
+      ),
+      /linked project ref mismatch/i,
+    );
+    assert.equal(reads, 0);
+    await assert.rejects(
+      executeEasternScopeConversion(
         { target: 'production', projectCode: EXPECTED_PROJECT_CODE, apply: true },
         { env: { ...baseEnv, SUPABASE_PRODUCTION_URL: `https://${PRODUCTION_REF}.supabase.co`, SUPABASE_PRODUCTION_SECRET_KEY: 'sb_secret_test_only' }, readProjectRef: () => PRODUCTION_REF, readSnapshot: async () => snapshot() },
       ),
       /approval|backup|staging/i,
     );
+  });
+
+  it('aborts version drift before RPC calls and never runs geography after catalog RPC failure', async () => {
+    const driftCalls = [];
+    await assert.rejects(
+      executeEasternScopeConversion(
+        { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+        { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot({ project: { ...snapshot().project, geography_version: 99 } }), rpc: async (...args) => driftCalls.push(args) },
+      ),
+      /version mismatch/i,
+    );
+    assert.deepEqual(driftCalls, []);
+
+    const failureCalls = [];
+    await assert.rejects(
+      executeEasternScopeConversion(
+        { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+        { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (name) => {
+          failureCalls.push(name);
+          throw new Error('catalog unavailable');
+        } },
+      ),
+      /catalog unavailable/i,
+    );
+    assert.deepEqual(failureCalls, ['save_project_configuration_catalog']);
+  });
+
+  it('does not write when the snapshot read fails and preserves catalog-before-geography ordering', async () => {
+    const readFailureCalls = [];
+    await assert.rejects(
+      executeEasternScopeConversion(
+        { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+        { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => { throw new Error('snapshot unavailable'); }, rpc: async (...args) => readFailureCalls.push(args) },
+      ),
+      /snapshot unavailable/i,
+    );
+    assert.deepEqual(readFailureCalls, []);
+
+    const orderedCalls = [];
+    await assert.rejects(
+      executeEasternScopeConversion(
+        { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+        { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (name) => { orderedCalls.push(name); if (name === 'save_project_geography') throw new Error('geography unavailable'); } },
+      ),
+      /geography unavailable/i,
+    );
+    assert.deepEqual(orderedCalls, ['save_project_configuration_catalog', 'save_project_geography']);
+  });
+
+  it('reuses identical payload fingerprints and idempotency keys on exact retries', async () => {
+    const calls = [];
+    const deps = { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (...args) => calls.push(args) };
+    await executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, deps);
+    await executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, deps);
+    assert.equal(calls[0][1].p_idempotency_key, calls[2][1].p_idempotency_key);
+    assert.equal(calls[0][1].p_command_fingerprint, calls[2][1].p_command_fingerprint);
+    assert.equal(calls[1][1].p_idempotency_key, calls[3][1].p_idempotency_key);
+    assert.equal(calls[1][1].p_command_fingerprint, calls[3][1].p_command_fingerprint);
+  });
+
+  it('replays only the remaining geography command after a recorded catalog receipt state', async () => {
+    const partial = snapshot({
+      project: { ...snapshot().project, configuration_catalog_version: 10 },
+      areas: snapshot().areas.map((area) => WESTERN_AREA_CODES.includes(area.code) ? { ...area, status: 'canceled' } : area),
+    });
+    const calls = [];
+    await executeEasternScopeConversion(
+      { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+      { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => partial, rpc: async (name) => calls.push(name) },
+    );
+    assert.deepEqual(calls, ['save_project_geography']);
+  });
+
+  it('does not issue an RPC when an exact replay has already completed both audited commands', async () => {
+    const completed = snapshot({
+      project: {
+        ...snapshot().project,
+        configuration_catalog_version: 10,
+        geography_version: 8,
+        scope_type: 'regional',
+        country_code: 'SA',
+        scope_region_code: 'eastern',
+      },
+      areas: snapshot().areas.map((area) => WESTERN_AREA_CODES.includes(area.code) ? { ...area, status: 'canceled' } : area),
+      projectCities: APPROVED_EASTERN_CITY_CODES.map((city_code) => ({ project_area_id: 1, city_code, status: 'active' })),
+    });
+    const calls = [];
+    await executeEasternScopeConversion(
+      { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+      { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => completed, rpc: async (name) => calls.push(name) },
+    );
+    assert.deepEqual(calls, []);
+  });
+
+  it('rejects an impossible geography-before-catalog interruption state with zero RPC calls', async () => {
+    const calls = [];
+    const inconsistent = snapshot({
+      project: {
+        ...snapshot().project,
+        geography_version: 8,
+        scope_type: 'regional',
+        country_code: 'SA',
+        scope_region_code: 'eastern',
+      },
+      projectCities: APPROVED_EASTERN_CITY_CODES.map((city_code) => ({ project_area_id: 1, city_code, status: 'active' })),
+    });
+    await assert.rejects(
+      executeEasternScopeConversion(
+        { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
+        { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => inconsistent, rpc: async (name) => calls.push(name) },
+      ),
+      /cannot be applied before/i,
+    );
+    assert.deepEqual(calls, []);
   });
 
   it('keeps output limited to non-secret operational evidence and source contains no direct SQL mutation', () => {

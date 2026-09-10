@@ -322,7 +322,7 @@ test.describe('Unified project domain on guarded Staging', () => {
   });
 
   test('dedicated geography fixtures prove national and Eastern city boundaries', async ({ page }) => {
-    test.skip(!geographyFixtureEnabled, 'The guarded release workflow must explicitly provision the dedicated geography fixtures.');
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
     await signIn(page, accounts.admin, '/admin');
     const [nationalProjectId, easternProjectId] = await Promise.all([
       resolveExactProjectByCode(page, nationalGeographyProjectCode),
@@ -341,5 +341,49 @@ test.describe('Unified project domain on guarded Staging', () => {
     expect((eastern.areas?.[0]?.cities || []).filter((city) => city.status === 'active').map((city) => city.cityCode).sort()).toEqual([
       'abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura',
     ]);
+    expect((eastern.cityBreakdown || [])).toEqual(expect.arrayContaining([
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'شرق الدمام', uniqueSchoolCount: 1, windowDeviceCount: 2, splitDeviceCount: 1 }),
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'غرب الدمام', uniqueSchoolCount: 1, windowDeviceCount: 0, splitDeviceCount: 3 }),
+    ]));
+    expect(eastern.registrySummary).toEqual({
+      uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 2, splitSchoolCount: 2, splitDeviceCount: 4,
+    });
+
+    const configuration = await api(page, 'GET', `/api/projects/${easternProjectId}/configuration`);
+    expect(configuration.areas.map((area) => area.code)).toEqual(['EST']);
+    expect(configuration.targets.map((target) => ({ units: target.targetUnits, schools: target.targetSchools })).sort((left, right) => left.units - right.units)).toEqual([
+      { units: 2, schools: 1 }, { units: 4, schools: 2 },
+    ]);
+    const canceledWesternCodes = ['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH'];
+    const visibleAreaCodes = [
+      ...eastern.areas.map((area) => area.code),
+      ...configuration.areas.map((area) => area.code),
+    ];
+    for (const code of canceledWesternCodes) expect(visibleAreaCodes).not.toContain(code);
+  });
+
+  test('Eastern execution, customer portal, and report preserve canonical city and education office', async ({ page }) => {
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
+    await signIn(page, accounts.admin, '/admin');
+    const projectId = await resolveExactProjectByCode(page, easternGeographyProjectCode);
+    const execution = await api(page, 'GET', `/api/projects/${projectId}/execution?cityCode=dammam`);
+    const executionSite = (execution.sites || []).find((site) => site.site_code === 'E2E-EAST-DMM-1' || site.siteCode === 'E2E-EAST-DMM-1');
+    expect(executionSite).toMatchObject({ city: expect.objectContaining({ code: 'dammam' }), educationOffice: 'شرق الدمام' });
+
+    await switchIdentity(page, accounts.customer, '/customer');
+    const customer = await api(page, 'GET', `/api/customer/projects/${projectId}`);
+    const customerSite = (customer.sites || []).find((site) => site.school_code === 'E2E-EAST-DMM-1' || site.schoolCode === 'E2E-EAST-DMM-1');
+    expect(customerSite).toMatchObject({ city: expect.objectContaining({ code: 'dammam' }), educationOffice: 'شرق الدمام' });
+    const report = await api(page, 'GET', `/api/projects/${projectId}/reports/progress?limit=100`);
+    const reportRows = report.rows || [];
+    expect(reportRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ schoolCode: 'E2E-EAST-DMM-1', cityCode: 'dammam', educationOffice: 'شرق الدمام' }),
+      expect.objectContaining({ schoolCode: 'E2E-EAST-DMM-2', cityCode: 'dammam', educationOffice: 'غرب الدمام' }),
+    ]));
+    const reportSite = reportRows.find((row) => row.schoolCode === 'E2E-EAST-DMM-1');
+    const canonicalLocation = { cityCode: 'dammam', educationOffice: 'شرق الدمام' };
+    expect({ cityCode: executionSite.city?.code, educationOffice: executionSite.educationOffice }).toEqual(canonicalLocation);
+    expect({ cityCode: customerSite.city?.code, educationOffice: customerSite.educationOffice }).toEqual(canonicalLocation);
+    expect({ cityCode: reportSite?.cityCode, educationOffice: reportSite?.educationOffice }).toEqual(canonicalLocation);
   });
 });
