@@ -47,6 +47,18 @@
 - Full Frontend `test:ci`: 101 suites, 465/465 passing; focused CustomerPortal/API suites: 19/19 passing.
 - Edge/frontend lint, production and Staging builds, Worker tests, Staging config gates/dry-runs, and `git diff --check`: passing.
 
+## Fix round 3 — database predicate and reporting-read corrections
+
+- Customer school pages now call the backend-only `read_project_customer_sites` RPC. It validates active customer access and applies the project, `site_type='school'`, active, present, and matching committed-import predicates together with canonical city/office joins, search, stage selection, stage counts, and `LIMIT/OFFSET`. This prevents a nullable embedded PostgREST city relation from broadening a city/office search after pagination.
+- Execution `unassigned` plus `q` now emits one `and=(or(search),or(missing-execution,explicit-unassigned))` predicate for both page and stage-count requests; neither predicate overwrites the other. City/area/team scope remains in the same database request.
+- Additive migration `20260910051500_project_geography_filtered_reads.sql` replaces the reporting wrapper's per-row `project_sites` subqueries with a set-based site-geography relation. It also adds the measured `(project_id, site_code)` lookup index and the project activity feed ordering index `(project_id, occurred_at DESC, id DESC)`.
+
+### Fix round 3 verification
+
+- Focused Node suites passed: `projectReportingMigration`, `supabaseAdapter`, and `projectCustomerService` — 73/73 tests. The disposable PostgreSQL runtime test proves Arabic canonical-city search plus explicit `unassigned` applies before `LIMIT`, excluding an earlier-sorted Jeddah row.
+- Adapter contracts assert the customer RPC payload (rather than client/PostgREST relation filtering), combined execution `unassigned + q` boolean composition, and absence of per-row reporting loops; `git diff --check` passed.
+- `npm` is not present in this worktree runtime's `PATH` (Node v24.18.1 is present), so installed local Node executables were used equivalently: full Edge `node --test test/*.test.js` passed 1,035/1,035; Edge lint passed; full frontend React suite passed 101 suites/465 tests; frontend lint and optimized production build passed. `git diff --check` is clean. No remote environment, migration application, seed, or Staging/Production mutation was performed.
+
 ## Fix round 2 — re-review findings
 
 - Customer school detail no longer carries page-scoped activity or evidence. `GET /api/customer/projects/:id/activity` independently authorizes the linked customer, reads a bounded project-level event page in deterministic `occurred_at DESC, id DESC` order, joins canonical school geography, and fetches only client-visible evidence for those event IDs. The portal labels and paginates this activity/evidence feed independently from school pages.
