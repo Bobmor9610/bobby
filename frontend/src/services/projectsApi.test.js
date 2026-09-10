@@ -20,6 +20,15 @@ describe('remote projects API school registry contract', () => {
     });
   });
 
+  test('passes bounded customer page filters through the customer detail route', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    const params = { q: 'Dammam', stage: 'assigned', limit: 20, offset: 40 };
+    await api.getCustomerProject(7, params, { signal });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7', { signal, params });
+  });
+
   test('keeps project task and action methods exposed through the shared projects service', () => {
     const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
     expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');

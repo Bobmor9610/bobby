@@ -1,6 +1,10 @@
 import { createR2BindingClient } from './r2StorageService.js';
 
 const MANAGER_ROLES = ['admin', 'operations_manager'];
+const CUSTOMER_STAGES = Object.freeze(['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed']);
+const CUSTOMER_PAGE_SIZE = 20;
+const CUSTOMER_MAX_PAGE_SIZE = 50;
+const CUSTOMER_MAX_OFFSET = 100000;
 
 export function createProjectCustomerService(deps = {}) {
   const { getDatabase, json, readJson, requireRoles, createStorage = createR2BindingClient } = deps;
@@ -57,7 +61,9 @@ export function createProjectCustomerService(deps = {}) {
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
     const id = validProjectId(projectId);
     if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
-    const data = await storeFor(env).getCustomerDashboard(actorId(actor), id);
+    const page = customerPage(urlFromRequest(request));
+    if (page.error) return json({ message: page.error }, 400, request, env);
+    const data = await storeFor(env).getCustomerDashboard(actorId(actor), id, page);
     if (!data?.project) return json({ message: 'Project access not found' }, 404, request, env);
     return json(mapCustomerDashboard(data), 200, request, env);
   }
@@ -81,11 +87,34 @@ export function createProjectCustomerService(deps = {}) {
   return { getMyEvidence, getMyProject, listMyProjects, listProjectAccess, setProjectAccess };
 }
 
+function urlFromRequest(request) {
+  try {
+    return new URL(request.url);
+  } catch {
+    return new URL('https://example.test/');
+  }
+}
+
+function customerPage(url) {
+  const query = String(url.searchParams.get('q') || '').replace(/[,*()]/g, ' ').trim().slice(0, 120);
+  const requestedStage = String(url.searchParams.get('stage') || '').trim();
+  if (requestedStage && !CUSTOMER_STAGES.includes(requestedStage)) return { error: 'Invalid customer project stage' };
+  const requestedLimit = Number(url.searchParams.get('limit') || CUSTOMER_PAGE_SIZE);
+  const requestedOffset = Number(url.searchParams.get('offset') || 0);
+  if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > CUSTOMER_MAX_PAGE_SIZE) {
+    return { error: 'Customer project page size must be between 1 and 50' };
+  }
+  if (!Number.isInteger(requestedOffset) || requestedOffset < 0 || requestedOffset > CUSTOMER_MAX_OFFSET) {
+    return { error: 'Customer project offset is invalid' };
+  }
+  return { query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset };
+}
+
 function mapCustomerDashboard(data = {}) {
   const canViewEvidence = data.access?.can_view_evidence !== false;
   return {
     project: pick(data.project, ['id', 'project_code', 'name', 'description', 'status', 'installation_start_date', 'target_completion_date']),
-    summary: data.summary || {},
+    summary: safeSummary(data.summary),
     areas: (data.areas || []).map((area) => pick(area, ['id', 'code', 'name'])),
     sites: (data.sites || []).map((site) => ({
       ...pick(site, ['id', 'school_code', 'school_name']),
@@ -97,7 +126,19 @@ function mapCustomerDashboard(data = {}) {
     evidence: canViewEvidence ? (data.evidence || []).filter((item) => item.visibility === 'client').map((item) => ({
       id: item.id, fileName: item.file_name, contentType: item.content_type, sizeBytes: Number(item.size_bytes || 0), eventId: Number(item.event_id || 0), createdAt: item.created_at,
     })) : [],
+    page: {
+      limit: Math.max(1, Math.min(CUSTOMER_MAX_PAGE_SIZE, Number(data.page?.limit) || CUSTOMER_PAGE_SIZE)),
+      offset: Math.max(0, Math.min(CUSTOMER_MAX_OFFSET, Number(data.page?.offset) || 0)),
+      total: Math.max(0, Number(data.page?.total) || 0),
+    },
   };
+}
+
+function safeSummary(value = {}) {
+  const summary = Object.fromEntries(CUSTOMER_STAGES.map((stage) => [stage, Math.max(0, Number(value?.[stage]) || 0)]));
+  summary.total = Math.max(0, Number(value?.total) || 0);
+  summary.completionPercentage = Math.max(0, Math.min(100, Number(value?.completionPercentage) || 0));
+  return summary;
 }
 
 function safeCity(value) {

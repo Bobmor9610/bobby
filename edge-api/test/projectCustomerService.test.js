@@ -52,6 +52,24 @@ describe('project customer service', () => {
     assert.doesNotMatch(JSON.stringify(body), /internal|private/);
   });
 
+  it('forwards bounded server-side customer pagination and stage/search filters', async () => {
+    let received;
+    const service = setup({ store: { getCustomerDashboard: async (_userId, _projectId, page) => {
+      received = page;
+      return {
+        project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], sites: [{ id: 20, school_name: 'Dammam school', city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' } }],
+        summary: { total: 401, unassigned: 1, assigned: 100, delivered: 100, installed: 80, correction_required: 10, inspected: 50, closed: 60, completionPercentage: 15 }, page: { limit: 20, offset: 40, total: 1 }, events: [], evidence: [],
+      };
+    } } });
+    const response = await service.getMyProject(request('/api/customer/projects/7?q=Dammam&stage=assigned&limit=20&offset=40'), '7', {});
+    const body = await response.json();
+    assert.deepEqual(received, { query: 'Dammam', stage: 'assigned', limit: 20, offset: 40 });
+    assert.equal(body.summary.total, 401);
+    assert.equal(body.summary.closed, 60);
+    assert.deepEqual(body.page, { limit: 20, offset: 40, total: 1 });
+    assert.equal(body.sites.length, 1);
+  });
+
   it('lets only managers link a customer through the atomic adapter call', async () => {
     const calls = [];
     const service = setup({ role: 'admin', store: { setAccess: async (payload) => (calls.push(payload), { id: 1 }) } });

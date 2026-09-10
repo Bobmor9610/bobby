@@ -900,7 +900,7 @@ export const projectsService = {
   listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
   setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
   listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
-  getCustomerProject: (projectId) => remoteProjectsService.getCustomerProject(projectId),
+  getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
 };
 
 export const authService = {

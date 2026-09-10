@@ -2272,10 +2272,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           const executionSelect = requiresExecution
             ? `project_site_executions!inner(${details ? executionColumns : "id"})`
             : `project_site_executions(${details ? executionColumns : "id"})`;
+          const citySelect = `project_area_cities${hasCityFilter ? "!inner" : ""}(city_code)`;
           return {
             select: details
               ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities${hasCityFilter ? "!inner" : ""}(city_code,operational_cities(code,name_ar,name_en)),project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),${executionSelect}`
-              : `id,${executionSelect}`,
+              : `id,${citySelect},${executionSelect}`,
             project_id: `eq.${normalizedProjectId}`,
             ...(siteId ? { id: `eq.${Number(siteId)}` } : {}),
             status: "eq.active",
@@ -2631,8 +2632,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return rows.results.map((row) => ({ ...row.projects, canViewEvidence: row.can_view_evidence === true }));
       },
-      getCustomerDashboard: async (userId, projectId) => {
+      getCustomerDashboard: async (userId, projectId, {
+        query = "",
+        stage = "",
+        limit = 20,
+        offset = 0,
+      } = {}) => {
         const normalizedProjectId = Number(projectId);
+        const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
+        const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+        const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim().slice(0, 120);
+        const validStages = new Set(["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]);
+        const safeStage = validStages.has(String(stage || "").trim()) ? String(stage).trim() : "";
         const access = await first("project_customer_access", {
           select: "id,project_id,user_id,status,can_view_evidence",
           project_id: `eq.${normalizedProjectId}`,
@@ -2640,7 +2651,33 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           status: "eq.active",
         });
         if (!access) return null;
-        const [project, areasResult, siteRows] = await Promise.all([
+        const siteSelection = (selectedStage = "", countOnly = false) => {
+          const requiresExecution = selectedStage && selectedStage !== "unassigned";
+          const execution = `project_site_executions${requiresExecution ? "!inner" : ""}(id${countOnly ? "" : ",stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at"})`;
+          return {
+            select: countOnly ? `id,${execution}` : `id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),${execution}`,
+            project_id: `eq.${normalizedProjectId}`,
+            status: "eq.active",
+            source_presence_status: "eq.present",
+            ...(selectedStage === "unassigned" ? { project_site_executions: "is.null" } : {}),
+            ...(requiresExecution ? { "project_site_executions.stage": `eq.${selectedStage}` } : {}),
+          };
+        };
+        const stageCountRequests = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"].map((selectedStage) => request("project_sites", {
+          params: { ...siteSelection(selectedStage, true), limit: "1", offset: "0" },
+          headers: { Prefer: "count=exact" },
+        }));
+        const pageRequest = request("project_sites", {
+          params: {
+            ...siteSelection(safeStage),
+            ...(safeQuery ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` } : {}),
+            order: "name.asc,id.asc",
+            limit: String(safeLimit),
+            offset: String(safeOffset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const [project, areasResult, sitePage, ...stageCountResponses] = await Promise.all([
           first("projects", {
             select: "id,project_code,name,description,status,installation_start_date,target_completion_date",
             id: `eq.${normalizedProjectId}`,
@@ -2652,16 +2689,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             order: "sort_order.asc,id.asc",
             limit: "200",
           }),
-          fetchAll("project_sites", {
-            select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
-            project_id: `eq.${normalizedProjectId}`,
-            status: "eq.active",
-            source_presence_status: "eq.present",
-            order: "name.asc,id.asc",
-            limit: "5000",
-          }),
+          pageRequest,
+          ...stageCountRequests,
         ]);
         if (!project) return null;
+        const siteRows = Array.isArray(sitePage.body) ? sitePage.body : [];
         const sites = siteRows.map((row) => ({
           id: row.id,
           school_code: row.site_code,
@@ -2677,7 +2709,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           project_id: `eq.${normalizedProjectId}`,
           project_site_id: `in.(${siteIds.join(",")})`,
           order: "occurred_at.desc,id.desc",
-          limit: "5000",
+          limit: "500",
         }) : { results: [] };
         const eventIds = eventsResult.results.map((event) => Number(event.id));
         const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
@@ -2686,12 +2718,25 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           event_id: `in.(${eventIds.join(",")})`,
           visibility: "eq.client",
           order: "created_at.desc,id.desc",
-          limit: "5000",
+          limit: "500",
         }) : { results: [] };
-        const summary = { total: sites.length, unassigned: 0, assigned: 0, delivered: 0, installed: 0, inspected: 0, closed: 0, completionPercentage: 0 };
-        for (const site of sites) summary[site.execution?.stage || "unassigned"] += 1;
+        const stageNames = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"];
+        const stageCounts = Object.fromEntries(stageNames.map((stageName, index) => [
+          stageName,
+          parseSupabaseContentRangeTotal(stageCountResponses[index]?.headers, 0),
+        ]));
+        const summary = { total: stageNames.reduce((sum, stageName) => sum + stageCounts[stageName], 0), ...stageCounts, completionPercentage: 0 };
         summary.completionPercentage = summary.total ? Math.round((summary.closed / summary.total) * 100) : 0;
-        return { project, access, areas: areasResult.results, sites, events: eventsResult.results, evidence: evidenceResult.results, summary };
+        return {
+          project,
+          access,
+          areas: areasResult.results,
+          sites,
+          events: eventsResult.results,
+          evidence: evidenceResult.results,
+          summary,
+          page: { limit: safeLimit, offset: safeOffset, total: parseSupabaseContentRangeTotal(sitePage.headers, sites.length) },
+        };
       },
       getCustomerEvidence: async (userId, projectId, evidenceId) => {
         const access = await first("project_customer_access", {

@@ -192,8 +192,8 @@ export const coreRepository = {
       return Array.isArray(data.projects) ? data.projects : [];
     },
 
-    async getCustomerProject(projectId) {
-      return getPayloadData(await projectsService.getCustomerProject(projectId));
+    async getCustomerProject(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getCustomerProject(projectId, params, config));
     },
   },
 

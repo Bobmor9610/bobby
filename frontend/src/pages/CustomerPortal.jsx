@@ -8,6 +8,7 @@ import ProjectOverviewPanel from './ProjectOverviewPanel';
 import '../styles/customer-portal.css';
 
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
+const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
   ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', evidence: 'الأدلة المتاحة', noEvidence: 'لا توجد أدلة منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق' },
   en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', evidence: 'Available evidence', noEvidence: 'No customer-visible evidence has been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate' },
@@ -47,20 +48,27 @@ export default function CustomerPortal() {
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { requestSequence.current += 1; }, []);
 
-  const open = async (projectId) => {
+  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false) => {
     const sequence = ++requestSequence.current;
     requestedProject.current = projectId;
     setLoading(true); setError('');
     try {
-      const [detail, progressReport] = await Promise.all([
-        coreRepository.projects.getCustomerProject(projectId),
-        coreRepository.projects.getProgress(projectId),
-      ]);
+      const params = { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}) };
+      const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
+      if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
+      const [detail, progressReport] = await Promise.all(requests);
       if (sequence !== requestSequence.current) return;
-      setSelected({ ...detail, progressReport: customerSafeProjectSummary(progressReport) });
+      setSelected((current) => ({ ...detail, progressReport: includeProgress ? customerSafeProjectSummary(progressReport) : current?.progressReport }));
     }
     catch (nextError) { if (sequence === requestSequence.current) setError(ui.failed); }
     finally { if (sequence === requestSequence.current) setLoading(false); }
+  };
+  const open = async (projectId) => {
+    setSearch(''); setStageFilter('all'); setPage(1);
+    await loadProjectPage(projectId, '', 'all', 1, true);
+  };
+  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page) => {
+    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage);
   };
 
   if (loading) return <section className="customer-portal-page" role="status">{ui.loading}</section>;
@@ -79,12 +87,11 @@ export default function CustomerPortal() {
     </section>
   );
 
-  const summary = Object.fromEntries(STAGES.map((stage) => [stage, (selected.sites || []).filter((site) => (site.execution?.stage || 'unassigned') === stage).length]));
-  const filteredSites = (selected.sites || []).filter((site) =>
-    (stageFilter === 'all' || (site.execution?.stage || 'unassigned') === stageFilter)
-    && [site.school_name, site.school_code, cityLabel(site, lang), site.educationOffice].some((value) => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
-  const pageCount = Math.max(1, Math.ceil(filteredSites.length / 20));
-  const visibleSites = filteredSites.slice((Math.min(page, pageCount) - 1) * 20, Math.min(page, pageCount) * 20);
+  const summary = selected.summary || {};
+  const visibleSites = selected.sites || [];
+  const pageInfo = selected.page || { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 };
+  const pageCount = Math.max(1, Math.ceil(Number(pageInfo.total || 0) / Number(pageInfo.limit || CUSTOMER_PAGE_SIZE)));
+  const currentPage = Math.min(page, pageCount);
   return (
     <section className="customer-portal-page customer-project-detail" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <div className="customer-portal-toolbar"><button className="customer-project-back" type="button" onClick={() => { setSelected(null); setSearch(''); setStageFilter('all'); setPage(1); }}>{ui.back}</button><button type="button" onClick={() => open(selected.project.id)}><FiRefreshCw /> {lang === 'ar' ? 'تحديث البيانات' : 'Refresh data'}</button></div>
@@ -101,11 +108,11 @@ export default function CustomerPortal() {
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
-        <div className="customer-portal-toolbar"><label>{lang === 'ar' ? 'بحث ضمن المدارس المعروضة' : 'Search available schools'}<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { setStageFilter(event.target.value); setPage(1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label></div>
-        <p role="status">{number(filteredSites.length, lang)} {ui.schools}</p>
+        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label></form>
+        <p role="status">{number(pageInfo.total, lang)} {ui.schools}</p>
         <div className="customer-project-schools">{visibleSites.map((site) => <article className="customer-portal-card" key={site.id}><FiMapPin /><div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, cityLabel(site, lang), site.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[site.execution?.stage || 'unassigned'] || '—'}</span></div></article>)}</div>
         {!visibleSites.length ? <p>{lang === 'ar' ? 'لا توجد مدارس مطابقة.' : 'No matching schools.'}</p> : null}
-        {pageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.schools}><button disabled={page <= 1} onClick={() => setPage(page - 1)}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{page} / {pageCount}</span><button disabled={page >= pageCount} onClick={() => setPage(page + 1)}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
+        {pageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.schools}><button disabled={currentPage <= 1} onClick={() => { const nextPage = currentPage - 1; setPage(nextPage); reloadPage(search, stageFilter, nextPage); }}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{currentPage} / {pageCount}</span><button disabled={currentPage >= pageCount} onClick={() => { const nextPage = currentPage + 1; setPage(nextPage); reloadPage(search, stageFilter, nextPage); }}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
       </section>
       <section><h2>{ui.evidence}</h2><div className="customer-project-evidence">{(selected.evidence || []).length ? selected.evidence.map((item) => <a className="customer-portal-card" href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank"><FiFileText /><strong>{item.fileName}</strong><FiCheckCircle /></a>) : <p>{ui.noEvidence}</p>}</div></section>
     </section>

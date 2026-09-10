@@ -22,3 +22,15 @@
 - No remote deployment, migration application, seed, conversion, or Production/Staging data mutation was performed.
 - Remote migration parity, Supabase advisors, authenticated Staging geography smoke, concurrency/load evidence, and the guarded release sequence remain later release gates.
 - The reporting RPC remains bounded to at most 100 rows per call; clients must use the existing pagination contract for JSON/report views. CSV is generated server-side from the same bounded safe row projection.
+
+## Fix round 1 — reviewer findings
+
+- Execution stage-count reads now use the same `project_area_cities!inner` relation and canonical city predicate as the paginated school read. Runtime-shaped adapter coverage returns distinct Dammam-scoped counts for every stage and verifies the returned Dammam row.
+- Customer project detail now accepts bounded `q`, `stage`, `limit`, and `offset` parameters. Supabase derives stage totals from exact database counts and returns only the requested page; the service allowlists summary/page fields and preserves customer privacy. CustomerPortal renders the server-owned summary/page and requests filters and subsequent pages without client-side whole-dataset aggregation.
+- API documentation records the customer pagination and filtering contract.
+
+### Fix verification
+
+- Full Edge suite: 1,030/1,030 passing; focused execution/customer/adapter suites: 96/96 passing.
+- Full Frontend `test:ci`: 101 suites, 464/464 passing; focused CustomerPortal/API suites: 18/18 passing.
+- Edge and frontend lint, production build, Staging build verification, Worker tests, both Staging config gates, both Staging dry-runs, and `git diff --check`: passing.
