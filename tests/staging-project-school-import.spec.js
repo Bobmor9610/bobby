@@ -28,6 +28,8 @@ const rawAdminPassword = String(
     || '',
 ).trim();
 const adminPassword = rawAdminPassword ? buildStagingAuthPassword(rawAdminPassword) : '';
+const geographyFixtureEnabled = process.env.E2E_GEOGRAPHY_FIXTURE_ENABLED === 'true';
+const easternGeographyProjectCode = String(process.env.E2E_EASTERN_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-EASTERN-STAGING').trim();
 
 async function buildWorkbook(rows) {
   const sheet = [
@@ -234,5 +236,38 @@ test.describe('Staging project school registry import', () => {
     if (workflowFailure) throw workflowFailure;
     expect(cleanupResult.removedProjectIds).toContain(projectId);
     expect(cleanupResult.removedAuditLogCount).toBe(2);
+  });
+
+  test('dedicated Eastern registry preview blocks Jazan and unknown cities while exposing city-derived totals', async ({ page }) => {
+    test.skip(!geographyFixtureEnabled, 'The guarded release workflow must explicitly provision the dedicated geography fixtures.');
+    test.skip(!adminEmail || !adminPassword, 'A Staging-only admin account is required.');
+    await signInAsAdmin(page);
+    const projects = await page.request.get('/api/projects');
+    const projectBody = await projects.json();
+    const project = (projectBody.projects || []).find((item) => String(item.projectCode || item.project_code) === easternGeographyProjectCode);
+    expect(project, `Dedicated Eastern fixture ${easternGeographyProjectCode} is required; do not select the first project.`).toBeTruthy();
+    const projectId = Number(project.id);
+    const geographyResponse = await page.request.get(`/api/projects/${projectId}/geography`);
+    expect(geographyResponse.status()).toBe(200);
+    const geography = await geographyResponse.json();
+    expect(geography.cityBreakdown?.length).toBeGreaterThan(0);
+    expect(geography.registrySummary).toMatchObject({ uniqueSchoolCount: expect.any(Number) });
+    await page.goto(`/admin/projects/${projectId}?section=schools`);
+    const workbook = await writeExcelFile([
+      ['school_code', 'school_name', 'area_code', 'city_code', 'city_name', 'education_office', 'window_units', 'split_units'],
+      ['E2E-EAST-OK', 'E2E Eastern school', 'EST', 'dammam', 'الدمام', 'شرق الدمام', 1, 1],
+      ['E2E-EAST-JAZAN', 'E2E Jazan blocker', 'EST', '', '', 'الجنوبية / جازان', 1, 0],
+      ['E2E-EAST-UNKNOWN', 'E2E unknown blocker', 'EST', '', '', 'العديد', 1, 0],
+    ]).toBuffer();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+      name: 'e2e-eastern-preview.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: workbook,
+    });
+    const summary = page.locator('.project-import-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText(/city|مدينة/i);
+    await expect(page.getByText(/city_outside_project_scope|unknown_city|خارج نطاق المشروع|مدينة غير معروفة/i)).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Commit import', exact: true })).toBeDisabled();
   });
 });

@@ -108,6 +108,14 @@ Every geography save requires a non-empty `Idempotency-Key` of at most 200 chara
 
 An exact idempotent replay returns the original result. Reusing the key for a different normalized command returns `409 PROJECT_IDEMPOTENCY_KEY_REUSED`; a stale `expectedVersion` returns `409 PROJECT_GEOGRAPHY_VERSION_CONFLICT`; incomplete active-area coverage returns `409 PROJECT_GEOGRAPHY_AREAS_INCOMPLETE`. Clients must refresh the project geography before retrying a conflict. Successful saves return the RPC-owned geography snapshot with the incremented version. Provider details and database messages are never returned in generic failures.
 
+#### Guarded `SCHOOL-AC-2026` Eastern conversion
+
+`npm run project:scope-eastern -- --target staging|production --project-code SCHOOL-AC-2026 [--apply]` is an operator command, not a browser route and not a grant of release authority. It is dry-run-first. It accepts only the exact project code and known target ref, verifies the locally linked ref and pinned project/configuration/geography/catalog versions before its first write, and prints only target-ref suffixes, versions, counts, and approved codes. Credentials, request headers, RPC results, and environment values are never emitted.
+
+The secure operator environment supplies `SCHOOL_AC_2026_EXPECTED_PROJECT_ID`, `SCHOOL_AC_2026_EXPECTED_CONFIGURATION_VERSION`, `SCHOOL_AC_2026_EXPECTED_GEOGRAPHY_VERSION`, and `SCHOOL_AC_2026_EXPECTED_CATALOG_VERSION`; apply also requires the numeric `SCHOOL_AC_2026_CONVERSION_ACTOR_USER_ID`. These are pins, not defaults: a missing or stale value aborts before a write. The backend credential remains in the existing target-scoped Supabase environment variable and must never be passed as a command-line argument.
+
+On `--apply`, the command first uses `save_project_configuration_catalog` to mark exactly `JED,TIF,MED,YNB,MAH,ULA,MKK,QNF,LTH` as `canceled` without deletion, then uses `save_project_geography` to set `EST` to regional `eastern` and activate only `dammam,ahsa,qatif,khobar,abqaiq,khafji,jubail,ras_tanura`. Both writes carry different deterministic fingerprint-bound idempotency keys. It never sends direct project/catalog/geography update or delete SQL. A Production apply additionally requires exact approved-SHA, Staging-gate-SHA, and backup-checksum guard evidence; those inputs are checked mechanically and never imply owner authorization. Task 10 still requires separate approval for the exact SHA.
+
 #### Project school registry imports
 
 All five school-registry endpoints require an authenticated `admin` or `operations_manager` workspace role. A caller without either role receives `403 { "message": "Project workspace access required" }`. `:id` must be a positive integer or the response is `400`. List endpoints use `page` and `pageSize` (the alias `limit` is also accepted), default to 1 and 50, and clamp the page size to 1-200.

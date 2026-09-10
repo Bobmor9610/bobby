@@ -27,6 +27,9 @@ const accounts = {
   },
 };
 const targetProjectCode = String(process.env.E2E_PROJECT_DOMAIN_CODE || STAGING_PROJECT_DOMAIN_CODE).trim();
+const geographyFixtureEnabled = process.env.E2E_GEOGRAPHY_FIXTURE_ENABLED === 'true';
+const nationalGeographyProjectCode = String(process.env.E2E_NATIONAL_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-NATIONAL-STAGING').trim();
+const easternGeographyProjectCode = String(process.env.E2E_EASTERN_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-EASTERN-STAGING').trim();
 const state = { projectId: 0, projectCode: '', siteId: 0, configurationVersionId: 0, historicalBaseline: null };
 
 function account(emailKey, passwordKey) {
@@ -127,6 +130,13 @@ async function resolveProject(page) {
   state.projectCode = String(project.projectCode || project.project_code || '');
   expect(state.projectId).toBeGreaterThan(0);
   return state.projectId;
+}
+
+async function resolveExactProjectByCode(page, projectCode) {
+  const payload = await api(page, 'GET', '/api/projects');
+  const project = (payload.projects || []).find((item) => String(item.projectCode || item.project_code) === projectCode);
+  expect(project, `Dedicated geography fixture ${projectCode} is required; do not select the first project.`).toBeTruthy();
+  return Number(project.id);
 }
 
 async function captureBilingual(page, name) {
@@ -309,5 +319,27 @@ test.describe('Unified project domain on guarded Staging', () => {
     await expect(page).toHaveURL(new RegExp(`/admin/projects/${state.projectId}\\?section=customers-audit`));
     await expect(page.getByRole('heading', { name: 'Project audit trail' })).toBeVisible();
     await captureBilingual(page, '08-session-role-restore');
+  });
+
+  test('dedicated geography fixtures prove national and Eastern city boundaries', async ({ page }) => {
+    test.skip(!geographyFixtureEnabled, 'The guarded release workflow must explicitly provision the dedicated geography fixtures.');
+    await signIn(page, accounts.admin, '/admin');
+    const [nationalProjectId, easternProjectId] = await Promise.all([
+      resolveExactProjectByCode(page, nationalGeographyProjectCode),
+      resolveExactProjectByCode(page, easternGeographyProjectCode),
+    ]);
+    const [reference, national, eastern] = await Promise.all([
+      api(page, 'GET', '/api/projects/geography/reference-data'),
+      api(page, 'GET', `/api/projects/${nationalProjectId}/geography`),
+      api(page, 'GET', `/api/projects/${easternProjectId}/geography`),
+    ]);
+    const canonicalRegions = (reference.regions || []).map((region) => region.code).sort();
+    expect(national.project.scopeType).toBe('national');
+    expect((national.areas || []).map((area) => area.regionCode).sort()).toEqual(canonicalRegions);
+    expect(eastern.project).toMatchObject({ scopeType: 'regional', scopeRegionCode: 'eastern', countryCode: 'SA' });
+    expect((eastern.areas || []).map((area) => area.regionCode)).toEqual(['eastern']);
+    expect((eastern.areas?.[0]?.cities || []).filter((city) => city.status === 'active').map((city) => city.cityCode).sort()).toEqual([
+      'abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura',
+    ]);
   });
 });

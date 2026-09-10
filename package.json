@@ -46,6 +46,7 @@
     "test:e2e:staging:locked": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=false playwright test --project=chromium",
     "test:e2e:staging:enabled": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true playwright test --project=chromium",
     "project:eastern-registry": "node scripts/build-eastern-school-registry.mjs",
+    "project:scope-eastern": "node scripts/scope-school-project-to-eastern.mjs",
     "zamil:import-worker": "node scripts/zamil-import-runner.mjs",
     "zamil:import-once": "node scripts/zamil-import-runner.mjs --once"
   },

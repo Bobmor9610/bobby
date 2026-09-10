@@ -30,6 +30,23 @@ test('canonical documentation records scoped routes, evidence privacy, compatibi
   }
 });
 
+test('canonical documentation records the guarded Eastern conversion and geography ownership boundaries', () => {
+  for (const term of [
+    'project:scope-eastern',
+    'SCHOOL-AC-2026',
+    'save_project_configuration_catalog',
+    'save_project_geography',
+    'operational_regions',
+    'operational_cities',
+    'education_office',
+    'technician coverage',
+    '`service_role` grants remain required',
+    'Production apply',
+  ]) {
+    assert.ok(combinedDocs.includes(term), `${term} missing from canonical docs`);
+  }
+});
+
 test('cross-role Staging acceptance specification declares every approved journey without embedded credentials', () => {
   const names = [
     'admin publishes configuration',
