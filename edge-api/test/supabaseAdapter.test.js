@@ -754,6 +754,7 @@ describe("Supabase adapter", () => {
       teamId: 20,
       stage: "assigned",
       query: "School One",
+      cityCode: "Dammam",
       limit: 50,
       offset: 25,
       siteId: 101,
@@ -777,6 +778,8 @@ describe("Supabase adapter", () => {
     assert.equal(siteRequest.url.searchParams.get("project_area_id"), "eq.11");
     assert.equal(siteRequest.url.searchParams.get("id"), "eq.101");
     assert.equal(siteRequest.url.searchParams.get("project_site_executions.stage"), "eq.assigned");
+    assert.equal(siteRequest.url.searchParams.get("project_area_cities.city_code"), "eq.dammam");
+    assert.match(siteRequest.url.searchParams.get("select"), /project_area_cities!inner/);
     assert.match(siteRequest.url.searchParams.get("or"), /site_code\.ilike\.\*School One\*/);
     assert.equal(siteRequest.url.searchParams.get("limit"), "50");
     assert.equal(siteRequest.url.searchParams.get("offset"), "25");

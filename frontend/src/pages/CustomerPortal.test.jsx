@@ -20,7 +20,7 @@ it('shows real linked project progress and public stage evidence', async () => {
   ]);
   coreRepository.projects.getCustomerProject.mockResolvedValue({
     project: { id: 7, name: 'School AC 2026' }, summary: { total: 2, closed: 1, completionPercentage: 50 },
-    sites: [{ id: 1, school_name: 'School 101', execution: { stage: 'closed' } }, { id: 2, school_name: 'School 102', execution: { stage: 'correction_required' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
+    sites: [{ id: 1, school_name: 'School 101', city: { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' }, educationOffice: 'North Riyadh', execution: { stage: 'closed' } }, { id: 2, school_name: 'School 102', execution: { stage: 'correction_required' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
   });
   coreRepository.projects.getProgress.mockResolvedValue({
     project: { id: 7, code: 'SCH-26', name: 'School AC 2026' },
@@ -41,6 +41,8 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.querySelectorAll('progress')).toHaveLength(2);
   expect(container.querySelector('progress').value).toBe(33.3);
   expect(container.textContent).toContain('School 101');
+  expect(container.textContent).toContain('Riyadh');
+  expect(container.textContent).toContain('North Riyadh');
   expect(container.textContent).toContain('closure.pdf');
   expect(container.textContent).not.toContain('internal');
   expect(container.textContent).not.toContain('private');

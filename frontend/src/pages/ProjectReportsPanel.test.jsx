@@ -13,7 +13,7 @@ const report = {
     teams: [{ id: 4, code: 'T-1', name: 'Team 1', schools: {}, equipment: {} }],
     equipmentTypes: [{ id: 9, code: 'window', nameEn: 'Window', nameAr: 'شباك' }],
   },
-  rows: [{ projectCode: 'SCH', area: 'Riyadh', schoolCode: 'S-1', equipmentCode: 'window', equipmentName: 'Window', baselineUnits: 2, deliveredUnits: 1, installedUnits: 1, acceptedUnits: 0, stage: 'installed', blocker: '', lastUpdate: '2026-08-25' }],
+  rows: [{ projectCode: 'SCH', area: 'Riyadh', schoolCode: 'S-1', cityCode: 'riyadh', cityNameAr: 'الرياض', cityNameEn: 'Riyadh', educationOffice: 'North Riyadh', equipmentCode: 'window', equipmentName: 'Window', baselineUnits: 2, deliveredUnits: 1, installedUnits: 1, acceptedUnits: 0, stage: 'installed', blocker: '', lastUpdate: '2026-08-25' }],
   page: { limit: 50, offset: 0, total: 1 }, blockers: [], milestones: [],
 };
 
@@ -33,5 +33,7 @@ it('applies filters explicitly and exports the exact submitted filter set', asyn
   await act(async () => { exportButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(coreRepository.projects.exportProgress).toHaveBeenCalledWith(7, { areaId: 2, pageSize: 50, offset: 0 });
   expect(container.textContent).toContain('S-1');
+  expect(container.textContent).toContain('Riyadh');
+  expect(container.textContent).toContain('North Riyadh');
   await act(async () => root.unmount()); container.remove();
 });

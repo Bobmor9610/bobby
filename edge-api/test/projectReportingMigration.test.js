@@ -9,6 +9,18 @@ const sql = readFileSync(
   new URL("../../supabase/migrations/20260825104500_project_reporting_reads.sql", import.meta.url),
   "utf8",
 );
+const geographySql = readFileSync(
+  new URL("../../supabase/migrations/20260909163000_project_geography_read_models.sql", import.meta.url),
+  "utf8",
+);
+
+test("project reporting read model enriches server-projected rows with canonical city and office", () => {
+  assert.match(geographySql, /alter function public\.read_project_progress\(bigint, jsonb\)[\s\S]+rename to read_project_progress_legacy/i);
+  assert.match(geographySql, /join public\.project_area_cities[\s\S]+join public\.operational_cities/i);
+  assert.match(geographySql, /'city'[\s\S]+'cityCode'[\s\S]+'cityNameAr'[\s\S]+'cityNameEn'[\s\S]+'educationOffice'/i);
+  assert.match(geographySql, /idx_project_sites_reporting_area_city_status/i);
+  assert.match(geographySql, /revoke all on function public\.read_project_progress\(bigint, jsonb\)[\s\S]+grant execute[\s\S]+service_role/i);
+});
 
 function findPostgresBin() {
   const candidates = [process.env.POSTGRES_BIN].filter(Boolean);
@@ -87,7 +99,14 @@ test("project reporting formulas, groupings, zero denominators, and customer acc
       create table public.project_areas (id bigint primary key, project_id bigint, code text, name text);
       create table public.project_sites (
         id bigint primary key, project_id bigint, project_area_id bigint, site_code text, name text,
-        status text, source_presence_status text, updated_at timestamptz
+        status text, source_presence_status text, updated_at timestamptz,
+        project_area_city_id bigint, education_office text
+      );
+      create table public.operational_cities (
+        code text primary key, name_ar text, name_en text
+      );
+      create table public.project_area_cities (
+        id bigint primary key, project_id bigint, project_area_id bigint, city_code text, status text
       );
       create table public.project_equipment_types (
         id bigint primary key, project_id bigint, code text, name_ar text, name_en text
@@ -113,13 +132,16 @@ test("project reporting formulas, groupings, zero denominators, and customer acc
       );
     `);
     psql(sql);
+    psql(geographySql);
     psql(`
       insert into public.projects values (5, 'SCHOOLS-1', 'Schools');
       insert into public.project_configuration_versions values (100, 5, 'published');
       insert into public.project_areas values (2, 5, 'RYD', 'Riyadh');
-      insert into public.project_sites values
-        (12, 5, 2, 'S-12', 'School 12', 'active', 'present', '2026-08-25T10:00:00Z'),
-        (13, 5, 2, 'S-13', 'School 13', 'active', 'present', '2026-08-25T10:00:00Z');
+      insert into public.operational_cities values ('riyadh', 'الرياض', 'Riyadh');
+      insert into public.project_area_cities values (21, 5, 2, 'riyadh');
+      insert into public.project_sites (id, project_id, project_area_id, site_code, name, status, source_presence_status, updated_at, project_area_city_id, education_office) values
+        (12, 5, 2, 'S-12', 'School 12', 'active', 'present', '2026-08-25T10:00:00Z', 21, 'North Riyadh'),
+        (13, 5, 2, 'S-13', 'School 13', 'active', 'present', '2026-08-25T10:00:00Z', 21, 'North Riyadh');
       insert into public.project_equipment_types values
         (9, 5, 'window', 'شباك', 'Window'), (10, 5, 'split', 'سبليت', 'Split');
       insert into public.project_configuration_site_targets values
@@ -139,6 +161,8 @@ test("project reporting formulas, groupings, zero denominators, and customer acc
     assert.deepEqual(report.equipment, { baseline: 10, delivered: 10, installed: 10, accepted: 10, percentage: 100 });
     assert.equal(report.page.limit, 50);
     assert.equal(report.page.total, 2);
+    assert.deepEqual(report.rows[0].city, { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' });
+    assert.equal(report.rows[0].educationOffice, 'North Riyadh');
     assert.equal(report.breakdowns.areas.reduce((sum, row) => sum + row.equipment.baseline, 0), report.equipment.baseline);
     assert.equal(report.breakdowns.teams.reduce((sum, row) => sum + row.schools.baseline, 0), report.schools.baseline);
     assert.equal(report.breakdowns.equipmentTypes.reduce((sum, row) => sum + row.accepted, 0), report.equipment.accepted);

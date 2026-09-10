@@ -19,6 +19,7 @@ const sample = {
   blockers: [{ siteId: 12, schoolCode: "S-12", stage: "correction_required", blocker: "correction_required", lastUpdate: "2026-08-25T12:00:00Z" }],
   rows: [{
     projectCode: "SCHOOLS-1", area: "Riyadh", schoolCode: "S-12", schoolName: "School 12",
+    city: { code: "riyadh", nameAr: "الرياض", nameEn: "Riyadh" }, cityCode: "riyadh", cityNameAr: "الرياض", cityNameEn: "Riyadh", educationOffice: "North Riyadh",
     baselineSchoolState: "included", equipmentCode: "window", equipmentName: "Window",
     baselineUnits: 10, deliveredUnits: 8, installedUnits: 7, acceptedUnits: 6,
     stage: "installed", blocker: "", lastUpdate: "2026-08-25T12:00:00Z",
@@ -74,6 +75,8 @@ describe("project reporting service", () => {
     assert.equal(projected.schools.percentage, 50);
     assert.equal(projected.equipment.accepted, 6);
     assert.equal(projected.rows[0].schoolCode, "S-12");
+    assert.deepEqual(projected.rows[0].city, { code: "riyadh", nameAr: "الرياض", nameEn: "Riyadh" });
+    assert.equal(projected.rows[0].educationOffice, "North Riyadh");
   });
 
   it("exports the same safe rows as bounded UTF-8 CSV", async () => {
@@ -86,6 +89,7 @@ describe("project reporting service", () => {
     assert.match(response.headers.get("content-disposition"), /project-progress-SCHOOLS-1\.csv/);
     assert.match(csv, /Project code,Area,School code,Baseline school state/);
     assert.match(csv, /SCHOOLS-1,Riyadh,S-12,included,window,Window,10,8,7,6,installed/);
+    assert.match(csv, /riyadh,الرياض,Riyadh,North Riyadh/);
     assert.doesNotMatch(csv, /private|technicianName|objectKey/);
   });
 

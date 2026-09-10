@@ -13,6 +13,10 @@ const copy = {
   en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', evidence: 'Available evidence', noEvidence: 'No customer-visible evidence has been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate' },
 };
 const number = (value, lang) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(value || 0));
+const cityLabel = (site, lang) => {
+  const city = site.city || {};
+  return lang === 'ar' ? (city.nameAr || city.nameEn || city.code || '') : (city.nameEn || city.nameAr || city.code || '');
+};
 
 export default function CustomerPortal() {
   const { user } = useAuth();
@@ -78,7 +82,7 @@ export default function CustomerPortal() {
   const summary = Object.fromEntries(STAGES.map((stage) => [stage, (selected.sites || []).filter((site) => (site.execution?.stage || 'unassigned') === stage).length]));
   const filteredSites = (selected.sites || []).filter((site) =>
     (stageFilter === 'all' || (site.execution?.stage || 'unassigned') === stageFilter)
-    && [site.school_name, site.school_code, site.city, site.district].some((value) => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
+    && [site.school_name, site.school_code, cityLabel(site, lang), site.educationOffice].some((value) => String(value || '').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
   const pageCount = Math.max(1, Math.ceil(filteredSites.length / 20));
   const visibleSites = filteredSites.slice((Math.min(page, pageCount) - 1) * 20, Math.min(page, pageCount) * 20);
   return (
@@ -99,7 +103,7 @@ export default function CustomerPortal() {
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
         <div className="customer-portal-toolbar"><label>{lang === 'ar' ? 'بحث ضمن المدارس المعروضة' : 'Search available schools'}<input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { setStageFilter(event.target.value); setPage(1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label></div>
         <p role="status">{number(filteredSites.length, lang)} {ui.schools}</p>
-        <div className="customer-project-schools">{visibleSites.map((site) => <article className="customer-portal-card" key={site.id}><FiMapPin /><div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, site.city, site.district].filter(Boolean).join(' · ')}</small><span>{ui[site.execution?.stage || 'unassigned'] || '—'}</span></div></article>)}</div>
+        <div className="customer-project-schools">{visibleSites.map((site) => <article className="customer-portal-card" key={site.id}><FiMapPin /><div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, cityLabel(site, lang), site.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[site.execution?.stage || 'unassigned'] || '—'}</span></div></article>)}</div>
         {!visibleSites.length ? <p>{lang === 'ar' ? 'لا توجد مدارس مطابقة.' : 'No matching schools.'}</p> : null}
         {pageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.schools}><button disabled={page <= 1} onClick={() => setPage(page - 1)}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{page} / {pageCount}</span><button disabled={page >= pageCount} onClick={() => setPage(page + 1)}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
       </section>

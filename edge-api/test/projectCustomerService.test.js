@@ -39,6 +39,19 @@ describe('project customer service', () => {
     assert.deepEqual(body.evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0, eventId: 0 }]);
   });
 
+  it('returns only canonical bilingual city identity and the education office', async () => {
+    const service = setup({ store: { getCustomerDashboard: async () => ({
+      project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], events: [], evidence: [],
+      sites: [{ id: 1, school_code: 'S-1', school_name: 'School', city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam', internal: 'secret' }, education_office: 'شرق الدمام', district: 'private' }],
+    }) } });
+    const response = await service.getMyProject(request('/api/customer/projects/7'), '7', {});
+    const body = await response.json();
+    assert.deepEqual(body.sites[0].city, { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' });
+    assert.equal(body.sites[0].educationOffice, 'شرق الدمام');
+    assert.equal('district' in body.sites[0], false);
+    assert.doesNotMatch(JSON.stringify(body), /internal|private/);
+  });
+
   it('lets only managers link a customer through the atomic adapter call', async () => {
     const calls = [];
     const service = setup({ role: 'admin', store: { setAccess: async (payload) => (calls.push(payload), { id: 1 }) } });

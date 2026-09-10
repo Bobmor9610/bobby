@@ -404,7 +404,7 @@
 .project-execution-teams article span { color: #657a76; font-size: .8rem; }
 .project-execution-message { display: flex; align-items: center; gap: 7px; margin: 0; color: #14643d; font-weight: 800; }
 .project-execution-schools { margin: 0; padding: 0; overflow: hidden; }
-.project-execution-filters { display: grid; grid-template-columns: 2fr repeat(3, 1fr) auto; gap: 10px; padding: 0 24px 16px; }
+.project-execution-filters { display: grid; grid-template-columns: 2fr repeat(4, minmax(0, 1fr)) auto; gap: 10px; padding: 0 24px 16px; }
 .project-execution-assignment { display: flex; justify-content: flex-end; gap: 10px; padding: 0 24px 16px; }
 .project-execution-assignment select { width: min(300px, 100%); }
 .project-execution-schools td button { padding: 7px 10px; font-size: .78rem; }

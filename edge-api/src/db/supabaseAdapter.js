@@ -161,6 +161,18 @@ function buildProjectRegistryAggregates(rows = [], projectId = null) {
   };
 }
 
+function canonicalCity(relation = {}) {
+  const projectCity = Array.isArray(relation) ? relation[0] || {} : relation || {};
+  const catalog = Array.isArray(projectCity.operational_cities)
+    ? projectCity.operational_cities[0] || {}
+    : projectCity.operational_cities || {};
+  return {
+    code: String(projectCity.city_code || catalog.code || "").trim(),
+    nameAr: String(catalog.name_ar || "").trim(),
+    nameEn: String(catalog.name_en || "").trim(),
+  };
+}
+
 export function createSupabaseDatabaseAdapter(env = {}) {
   const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
   const apiKeys = getSupabaseBackendKeys(env);
@@ -2231,6 +2243,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         teamId = null,
         stage = "",
         query = "",
+        cityCode = "",
         limit = 50,
         offset = 0,
       } = {}) => {
@@ -2245,6 +2258,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? (!scopedTeamIds || scopedTeamIds.includes(requestedTeamId) ? [requestedTeamId] : [])
           : scopedTeamIds;
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim();
+        const safeCityCode = String(cityCode || "").trim().toLowerCase();
+        const hasCityFilter = /^[a-z0-9][a-z0-9_-]{0,79}$/.test(safeCityCode);
         const executionColumns = "id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,users!project_site_executions_assigned_user_id_fkey(id,name,email,status),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version,project_equipment_types(code,name_ar,name_en,unit_name))";
 
         const buildSiteParams = ({ selectedStage = stage, details = false, paginated = false } = {}) => {
@@ -2259,12 +2274,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             : `project_site_executions(${details ? executionColumns : "id"})`;
           return {
             select: details
-              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),${executionSelect}`
+              ? `id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities${hasCityFilter ? "!inner" : ""}(city_code,operational_cities(code,name_ar,name_en)),project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),${executionSelect}`
               : `id,${executionSelect}`,
             project_id: `eq.${normalizedProjectId}`,
             ...(siteId ? { id: `eq.${Number(siteId)}` } : {}),
             status: "eq.active",
             source_presence_status: "eq.present",
+            ...(hasCityFilter ? { "project_area_cities.city_code": `eq.${safeCityCode}` } : {}),
             ...(impossibleTeamScope || (unassigned && Array.isArray(scopedTeamIds)) ? { id: "eq.0" } : {}),
             ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
             ...(safeQuery ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` } : {}),
@@ -2498,7 +2514,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
           : null;
         const params = {
-          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
+          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
           ...(Number(assignedUserId) > 0 ? { assigned_user_id: `eq.${Number(assignedUserId)}` } : {}),
           ...(Array.isArray(scopedTeamIds)
             ? { team_id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" }
@@ -2524,6 +2540,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             siteCode: site.site_code || "",
             name: site.name || "",
             address: site.address || "",
+            city: canonicalCity(site.project_area_cities),
+            educationOffice: String(site.education_office || "").trim(),
             projectAreaId: Number(site.project_area_id) || null,
             project: Array.isArray(site.projects) ? site.projects[0] || null : site.projects || null,
             equipment: site.project_site_equipment_executions || [],
@@ -2635,7 +2653,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             limit: "200",
           }),
           fetchAll("project_sites", {
-            select: "id,site_code,name,project_area_id,project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
+            select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
             project_id: `eq.${normalizedProjectId}`,
             status: "eq.active",
             source_presence_status: "eq.present",
@@ -2649,6 +2667,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           school_code: row.site_code,
           school_name: row.name,
           project_area_id: row.project_area_id,
+          city: canonicalCity(row.project_area_cities),
+          education_office: String(row.education_office || "").trim(),
           execution: Array.isArray(row.project_site_executions) ? row.project_site_executions[0] || null : row.project_site_executions || null,
         }));
         const siteIds = sites.map((site) => Number(site.id));

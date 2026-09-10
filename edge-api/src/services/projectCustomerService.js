@@ -88,13 +88,24 @@ function mapCustomerDashboard(data = {}) {
     summary: data.summary || {},
     areas: (data.areas || []).map((area) => pick(area, ['id', 'code', 'name'])),
     sites: (data.sites || []).map((site) => ({
-      ...pick(site, ['id', 'school_code', 'school_name', 'city', 'district']),
+      ...pick(site, ['id', 'school_code', 'school_name']),
+      city: safeCity(site.city),
+      educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
       execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
     })),
     events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
     evidence: canViewEvidence ? (data.evidence || []).filter((item) => item.visibility === 'client').map((item) => ({
       id: item.id, fileName: item.file_name, contentType: item.content_type, sizeBytes: Number(item.size_bytes || 0), eventId: Number(item.event_id || 0), createdAt: item.created_at,
     })) : [],
+  };
+}
+
+function safeCity(value) {
+  const city = value && typeof value === 'object' ? value : {};
+  return {
+    code: String(city.code || '').trim().slice(0, 80),
+    nameAr: String(city.nameAr || city.name_ar || '').trim().slice(0, 200),
+    nameEn: String(city.nameEn || city.name_en || '').trim().slice(0, 200),
   };
 }
 
