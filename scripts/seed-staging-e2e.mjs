@@ -10,6 +10,7 @@ import {
   projectWorkspaceCommand,
   projectWorkspaceCommandFingerprint,
 } from '../edge-api/src/services/projectWorkspaceCommand.js';
+import { normalizeProjectWorkspaceInput } from '../edge-api/src/services/projectsService.js';
 import {
   buildSupabaseServiceHeaders,
   isLegacySupabaseJwt,
@@ -49,6 +50,9 @@ const stagingSchoolImportProject = Object.freeze({
     transportMethodology: 'E2E only',
     installationStartDate: '',
     targetCompletionDate: '',
+    scopeType: 'regional',
+    countryCode: 'SA',
+    scopeRegionCode: 'riyadh',
   },
   areas: [{
     code: 'E2E-RYD',
@@ -59,18 +63,19 @@ const stagingSchoolImportProject = Object.freeze({
     allocatedTeamCount: 1,
     parallelGroupCode: 'E2E-WAVE-1',
     sortOrder: 1,
+    regionCode: 'riyadh',
     targets: [
       {
         equipmentTypeCode: 'window',
         equipmentTypeName: 'Window',
-        unitCount: 2,
-        siteAllocationCount: 2,
+        unitCount: 0,
+        siteAllocationCount: 0,
       },
       {
         equipmentTypeCode: 'split',
         equipmentTypeName: 'Split',
-        unitCount: 1,
-        siteAllocationCount: 1,
+        unitCount: 0,
+        siteAllocationCount: 0,
       },
     ],
   }],
@@ -85,6 +90,9 @@ const stagingCommandCenterProject = Object.freeze({
     transportMethodology: 'E2E planning only',
     installationStartDate: '2026-09-01',
     targetCompletionDate: '2026-09-30',
+    scopeType: 'national',
+    countryCode: 'SA',
+    scopeRegionCode: null,
   },
   areas: [
     {
@@ -96,9 +104,10 @@ const stagingCommandCenterProject = Object.freeze({
       allocatedTeamCount: 0,
       parallelGroupCode: '',
       sortOrder: 1,
+      regionCode: 'riyadh',
       targets: [
-        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 14, siteAllocationCount: 2 },
-        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 8, siteAllocationCount: 2 },
+        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 0, siteAllocationCount: 0 },
+        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 0, siteAllocationCount: 0 },
       ],
     },
     {
@@ -110,13 +119,17 @@ const stagingCommandCenterProject = Object.freeze({
       allocatedTeamCount: 0,
       parallelGroupCode: '',
       sortOrder: 2,
+      regionCode: 'makkah',
       targets: [
-        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 7, siteAllocationCount: 1 },
-        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 4, siteAllocationCount: 1 },
+        { equipmentTypeCode: 'window', equipmentTypeName: 'Window', unitCount: 0, siteAllocationCount: 0 },
+        { equipmentTypeCode: 'split', equipmentTypeName: 'Split', unitCount: 0, siteAllocationCount: 0 },
       ],
     },
   ],
 });
+
+const stagingSchoolImportRegistryTotals = Object.freeze({ windowUnitCount: 2, splitUnitCount: 1 });
+const stagingCommandCenterRegistryTotals = Object.freeze({ windowUnitCount: 21, splitUnitCount: 12 });
 
 export function resolveStagingE2EEnvFiles(
   env = process.env,
@@ -182,7 +195,11 @@ export async function buildStagingProjectWorkspaceSeedCommand({
   areas,
   createdByUserId,
 } = {}) {
-  const command = projectWorkspaceCommand({ project, areas });
+  const normalized = normalizeProjectWorkspaceInput({ ...project, areas });
+  if (normalized.errors.length) {
+    throw new Error(`Project workspace seed payload is invalid: ${normalized.errors.join('; ')}`);
+  }
+  const command = projectWorkspaceCommand(normalized.value);
   const projectCode = String(command.project.projectCode || '').trim();
   if (!projectCode) throw new Error('Project workspace seed requires an isolated project code.');
   const actorId = Number(createdByUserId);
@@ -911,8 +928,7 @@ export async function seedStagingSchoolImportProject(
     projectId,
     projectCode: STAGING_PROJECT_CODE,
     areaCode: stagingSchoolImportProject.areas[0].code,
-    windowUnitCount: stagingSchoolImportProject.areas[0].targets[0].unitCount,
-    splitUnitCount: stagingSchoolImportProject.areas[0].targets[1].unitCount,
+    ...stagingSchoolImportRegistryTotals,
   };
 }
 
@@ -920,8 +936,7 @@ function stagingSchoolImportProjectSummary() {
   return {
     projectCode: STAGING_PROJECT_CODE,
     areaCode: stagingSchoolImportProject.areas[0].code,
-    windowUnitCount: stagingSchoolImportProject.areas[0].targets[0].unitCount,
-    splitUnitCount: stagingSchoolImportProject.areas[0].targets[1].unitCount,
+    ...stagingSchoolImportRegistryTotals,
   };
 }
 
@@ -951,12 +966,7 @@ function stagingCommandCenterProjectSummary() {
   return {
     projectCode: STAGING_COMMAND_CENTER_PROJECT_CODE,
     areaCodes: stagingCommandCenterProject.areas.map((area) => area.code),
-    windowUnitCount: stagingCommandCenterProject.areas.reduce((sum, area) => (
-      sum + Number(area.targets.find((target) => target.equipmentTypeCode === 'window')?.unitCount || 0)
-    ), 0),
-    splitUnitCount: stagingCommandCenterProject.areas.reduce((sum, area) => (
-      sum + Number(area.targets.find((target) => target.equipmentTypeCode === 'split')?.unitCount || 0)
-    ), 0),
+    ...stagingCommandCenterRegistryTotals,
   };
 }
 

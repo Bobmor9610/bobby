@@ -5,7 +5,17 @@ import { access, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, it } from "node:test";
+import {
+  STAGING_COMMAND_CENTER_PROJECT_CODE,
+  STAGING_PROJECT_CODE,
+  STAGING_SUPABASE_URL,
+  seedStagingCommandCenterProject,
+  seedStagingSchoolImportProject,
+} from "../../scripts/seed-staging-e2e.mjs";
+import { projectWorkspaceCommandFingerprint } from "../src/services/projectWorkspaceCommand.js";
 
+const initialCreationMigration = readFileSync(new URL("../../supabase/migrations/20260818120000_create_project_workspace_rpc.sql", import.meta.url), "utf8");
+const nationalCreationMigration = readFileSync(new URL("../../supabase/migrations/20260909150000_national_project_creation.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../supabase/migrations/20260909151000_national_project_creation_idempotency.sql", import.meta.url), "utf8");
 
 function run(command, args, input = "") {
@@ -83,8 +93,10 @@ async function withDatabase(callback) {
       );
       insert into public.users values (1, 'Admin', 'admin@example.test', 'admin', 'active');
       insert into public.user_workspace_roles values (1, 'admin');
-      insert into public.operational_regions values ('riyadh', true), ('eastern', true), ('retired', false);
+      insert into public.operational_regions values ('riyadh', true), ('makkah', true), ('eastern', true), ('retired', false);
     `);
+    await execute(initialCreationMigration);
+    await execute(nationalCreationMigration);
     await execute(migration);
     await callback({ execute: (sql) => execute(`set role service_role;\n${sql}`), query: async (sql) => (await execute(sql)).stdout.trim() });
   } finally {
@@ -126,6 +138,133 @@ describe("project workspace creation runtime", () => {
       await assert.rejects(() => execute(creationPayload({ code: "P-ROLLBACK", allocatedTeamCount: -1, key: "key-rollback", fingerprint: "f" })), /allocated_team_count/);
       assert.equal(await query("select count(*) from public.projects;"), "1");
       assert.equal(await query("select count(*) from public.project_workspace_creation_receipts;"), "1");
+    });
+  });
+});
+
+function quoteSqlLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
+}
+
+function rpcSql(payload) {
+  return `select public.create_project_workspace(
+    ${quoteSqlLiteral(JSON.stringify(payload.p_project))}::jsonb,
+    ${quoteSqlLiteral(JSON.stringify(payload.p_areas))}::jsonb,
+    ${Number(payload.p_created_by_user_id)}::bigint,
+    ${quoteSqlLiteral(JSON.stringify(payload.p_actor))}::jsonb,
+    ${quoteSqlLiteral(payload.p_actor_role)},
+    ${quoteSqlLiteral(payload.p_idempotency_key)},
+    ${quoteSqlLiteral(payload.p_command_fingerprint)}
+  );`;
+}
+
+function localFixtureCleanup(query, prefix) {
+  return async () => {
+    const projectRows = await query(`
+      select coalesce(json_agg(json_build_object('id', id, 'project_code', project_code, 'name', name)), '[]'::json)
+      from public.projects
+      where project_code like ${quoteSqlLiteral(`${prefix}%`)};
+    `);
+    for (const project of JSON.parse(projectRows)) {
+      await query(`
+        begin;
+        delete from public.audit_logs
+        where target_type = 'project'
+          and target_id = ${quoteSqlLiteral(project.id)}
+          and target_label = ${quoteSqlLiteral(project.name)};
+        delete from public.project_area_targets where project_id = ${Number(project.id)};
+        delete from public.project_areas where project_id = ${Number(project.id)};
+        delete from public.project_workspace_creation_receipts where project_id = ${Number(project.id)};
+        delete from public.projects
+        where id = ${Number(project.id)}
+          and project_code = ${quoteSqlLiteral(project.project_code)};
+        commit;
+      `);
+    }
+  };
+}
+
+function localSeedClient(query) {
+  const calls = [];
+  return {
+    calls,
+    supabaseUrl: STAGING_SUPABASE_URL,
+    async rpc(name, payload) {
+      assert.equal(name, 'create_project_workspace');
+      calls.push(payload);
+      const data = JSON.parse(await query(rpcSql(payload)));
+      return { data, error: null };
+    },
+  };
+}
+
+describe('staging seed project-workspace creation runtime', () => {
+  it('runs the actual fixture payloads through creation, replay, receipt conflict, cleanup, and isolated recreation', async () => {
+    await withDatabase(async ({ query }) => {
+      const cases = [
+        {
+          label: 'school import',
+          code: STAGING_PROJECT_CODE,
+          prefix: 'E2E-SCHOOL-IMPORT-',
+          seed: seedStagingSchoolImportProject,
+        },
+        {
+          label: 'command center',
+          code: STAGING_COMMAND_CENTER_PROJECT_CODE,
+          prefix: 'E2E-COMMAND-CENTER-',
+          seed: seedStagingCommandCenterProject,
+        },
+      ];
+
+      for (const fixture of cases) {
+        const client = localSeedClient(query);
+        const cleanup = localFixtureCleanup(query, fixture.prefix);
+        const first = await fixture.seed(client, 1, { cleanup });
+        const payload = client.calls.at(-1);
+        const firstId = Number(first.projectId);
+        assert.ok(Number.isInteger(firstId) && firstId > 0, `${fixture.label} first create`);
+
+        const replay = await client.rpc('create_project_workspace', payload);
+        assert.equal(Number(replay.data.project_id), firstId, `${fixture.label} exact replay`);
+        assert.equal(await query(`select count(*) from public.projects where project_code = ${quoteSqlLiteral(fixture.code)};`), '1');
+        assert.equal(await query(`select count(*) from public.audit_logs where target_id = ${quoteSqlLiteral(firstId)};`), '1');
+        assert.equal(await query(`select count(*) from public.project_workspace_creation_receipts where project_id = ${firstId};`), '1');
+
+        const controlCode = `CONTROL-${fixture.label.replaceAll(' ', '-').toUpperCase()}`;
+        const control = {
+          ...payload,
+          p_project: { ...payload.p_project, projectCode: controlCode, name: `${payload.p_project.name} control` },
+          p_idempotency_key: `local-control:${fixture.label}`,
+        };
+        control.p_command_fingerprint = await projectWorkspaceCommandFingerprint({
+          project: control.p_project,
+          areas: control.p_areas,
+        });
+        const controlResult = await client.rpc('create_project_workspace', control);
+        const controlId = Number(controlResult.data.project_id);
+
+        const changed = {
+          ...payload,
+          p_project: { ...payload.p_project, name: `${payload.p_project.name} changed` },
+        };
+        changed.p_command_fingerprint = await projectWorkspaceCommandFingerprint({
+          project: changed.p_project,
+          areas: changed.p_areas,
+        });
+        await assert.rejects(
+          () => client.rpc('create_project_workspace', changed),
+          /PROJECT_IDEMPOTENCY_KEY_REUSED/,
+          `${fixture.label} must reject a changed command under the fixture receipt key`,
+        );
+
+        const recreated = await fixture.seed(client, 1, { cleanup });
+        assert.notEqual(Number(recreated.projectId), firstId, `${fixture.label} cleanup must allow isolated recreation`);
+        assert.equal(await query(`select count(*) from public.projects where project_code = ${quoteSqlLiteral(fixture.code)};`), '1');
+        assert.equal(await query(`select count(*) from public.audit_logs where target_id = ${quoteSqlLiteral(recreated.projectId)};`), '1');
+        assert.equal(await query(`select count(*) from public.project_workspace_creation_receipts where project_id = ${Number(recreated.projectId)};`), '1');
+        assert.equal(await query(`select count(*) from public.projects where id = ${controlId} and project_code = ${quoteSqlLiteral(controlCode)};`), '1');
+        assert.equal(await query(`select count(*) from public.project_workspace_creation_receipts where project_id = ${controlId};`), '1');
+      }
     });
   });
 });

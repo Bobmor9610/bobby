@@ -207,7 +207,7 @@ function projectCapabilities(role) {
   };
 }
 
-function normalizeProjectWorkspaceInput(body = {}) {
+export function normalizeProjectWorkspaceInput(body = {}) {
   const errors = [];
   const projectCode = requiredText(body.projectCode, "projectCode", 80, errors);
   const name = requiredText(body.name, "name", 200, errors);

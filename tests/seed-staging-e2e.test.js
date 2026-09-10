@@ -186,6 +186,7 @@ test('project workspace seed commands replay a complete admin receipt contract p
     ['school import', stagingSeed.seedStagingSchoolImportProject],
     ['command center', stagingSeed.seedStagingCommandCenterProject],
   ];
+  const receiptKeys = [];
 
   for (const [fixtureName, seed] of fixtures) {
     const calls = [];
@@ -206,6 +207,7 @@ test('project workspace seed commands replay a complete admin receipt contract p
     assert.equal(first.payload.p_created_by_user_id, 41);
     assert.equal(first.payload.p_actor_role, 'admin');
     assert.ok(first.payload.p_idempotency_key.startsWith('staging-e2e-project-workspace:create:'));
+    receiptKeys.push(first.payload.p_idempotency_key);
     assert.match(first.payload.p_command_fingerprint, /^[0-9a-f]{64}$/);
     assert.equal(
       first.payload.p_command_fingerprint,
@@ -218,12 +220,61 @@ test('project workspace seed commands replay a complete admin receipt contract p
     assert.equal(replay.payload.p_idempotency_key, first.payload.p_idempotency_key);
     assert.equal(replay.payload.p_command_fingerprint, first.payload.p_command_fingerprint);
   }
+
+  assert.equal(new Set(receiptKeys).size, receiptKeys.length, 'fixture receipt keys must remain namespace-distinct');
+});
+
+test('project workspace seed commands use source-neutral canonical creation payloads', async () => {
+  const fixtures = [
+    ['school import', stagingSeed.seedStagingSchoolImportProject, 'regional', 'riyadh'],
+    ['command center', stagingSeed.seedStagingCommandCenterProject, 'national', null],
+  ];
+
+  for (const [fixtureName, seed, scopeType, scopeRegionCode] of fixtures) {
+    let payload;
+    await seed({
+      supabaseUrl: STAGING_SUPABASE_URL,
+      async rpc(_name, received) {
+        payload = received;
+        return { data: { project_id: 91 }, error: null };
+      },
+    }, 41, { cleanup: async () => {} });
+
+    assert.equal(payload.p_project.scopeType, scopeType, fixtureName);
+    assert.equal(payload.p_project.countryCode, 'SA', fixtureName);
+    assert.equal(payload.p_project.scopeRegionCode, scopeRegionCode, fixtureName);
+    assert.deepEqual(payload.p_areas.map((area) => area.sortOrder), payload.p_areas.map((_area, index) => index + 1));
+    for (const area of payload.p_areas) {
+      assert.match(area.regionCode, /^[a-z0-9][a-z0-9_:-]{0,63}$/, `${fixtureName} area region`);
+      assert.ok(area.targets.length >= 1 && area.targets.length <= 20, `${fixtureName} target count`);
+      for (const target of area.targets) {
+        assert.equal(target.unitCount, 0, `${fixtureName} target units`);
+        assert.equal(target.siteAllocationCount, 0, `${fixtureName} target schools`);
+      }
+    }
+  }
 });
 
 test('project workspace seed command binds a changed payload to a new fingerprint under its stable fixture receipt key', async () => {
   const fixture = {
-    project: { projectCode: 'E2E-SEED-CONTRACT', name: 'Fixture one' },
-    areas: [],
+    project: {
+      projectCode: 'E2E-SEED-CONTRACT',
+      name: 'Fixture one',
+      scopeType: 'regional',
+      countryCode: 'SA',
+      scopeRegionCode: 'riyadh',
+    },
+    areas: [{
+      code: 'E2E-RYD',
+      name: 'Fixture Riyadh',
+      regionCode: 'riyadh',
+      targets: [{
+        equipmentTypeCode: 'window',
+        equipmentTypeName: 'Window',
+        unitCount: 0,
+        siteAllocationCount: 0,
+      }],
+    }],
   };
   const original = await stagingSeed.buildStagingProjectWorkspaceSeedCommand({
     ...fixture,
