@@ -93,7 +93,14 @@ const ARCHIVE_REFERENCE_COLUMNS =
   "id,original_order_id,customer_name,request_number,external_order_id,external_work_order_id,notes";
 
 function buildProjectRegistryAggregates(rows = []) {
-  const sites = (Array.isArray(rows) ? rows : []).filter((row) => String(row?.source_presence_status || "present") === "present");
+  const sites = (Array.isArray(rows) ? rows : []).filter((row) => (
+    String(row?.site_type || "school").toLowerCase() === "school"
+    && String(row?.status || "active").toLowerCase() === "active"
+    && String(row?.source_presence_status || "present") === "present"
+    && (row?.last_seen_import_id === undefined || row.last_seen_import_id !== null)
+    && (row?.last_seen_import_status === undefined || String(row.last_seen_import_status).toLowerCase() === "committed")
+    && (row?.project_area_status === undefined || ["planned", "active", "on_hold"].includes(String(row.project_area_status).toLowerCase()))
+  ));
   const summary = {
     uniqueSchoolCount: sites.length,
     windowSchoolCount: 0,
@@ -106,12 +113,15 @@ function buildProjectRegistryAggregates(rows = []) {
     const relation = Array.isArray(site.project_area_cities) ? site.project_area_cities[0] : site.project_area_cities || {};
     const city = Array.isArray(relation.operational_cities) ? relation.operational_cities[0] : relation.operational_cities || {};
     const cityCode = String(relation.city_code || city.code || "").trim();
-    const cityName = String(city.name_ar || "").trim();
+    const cityNameAr = String(city.name_ar || "").trim();
+    const cityNameEn = String(city.name_en || "").trim();
     const office = String(site.education_office || "").trim();
     const key = `${cityCode}\u0000${office}`;
     const item = breakdown.get(key) || {
       cityCode,
-      cityName,
+      cityName: cityNameAr,
+      ...(cityNameAr ? { cityNameAr } : {}),
+      ...(cityNameEn ? { cityNameEn } : {}),
       educationOffice: office,
       uniqueSchoolCount: 0,
       windowSchoolCount: 0,
@@ -120,7 +130,8 @@ function buildProjectRegistryAggregates(rows = []) {
       splitDeviceCount: 0,
     };
     item.uniqueSchoolCount += 1;
-    const targets = Array.isArray(site.project_site_equipment_targets) ? site.project_site_equipment_targets : [];
+    const targets = (Array.isArray(site.project_site_equipment_targets) ? site.project_site_equipment_targets : [])
+      .filter((target) => target?.source_presence_status === undefined || String(target.source_presence_status).toLowerCase() === "present");
     for (const target of targets) {
       const code = String(target?.equipment_type_code || "").trim().toLowerCase();
       const units = Number(target?.baseline_unit_count ?? target?.planned_unit_count ?? 0);
@@ -1984,7 +1995,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           id: `eq.${normalizedProjectId}`,
         });
         if (!project) return { project: null, areas: [], cities: [] };
-        const [areas, cities, sites] = await Promise.all([
+        const [areas, cities, sites, facetRows] = await Promise.all([
           all("project_areas", {
             select: "id,project_id,code,name,status,region_code,sort_order",
             project_id: `eq.${normalizedProjectId}`,
@@ -1999,18 +2010,55 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             limit: "500",
           }),
           fetchAll("project_sites", {
-            select: "id,project_area_id,project_area_city_id,education_office,source_presence_status,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_equipment_targets(equipment_type_code,planned_unit_count,baseline_unit_count,source_presence_status)",
+            select: "id,project_area_id,project_area_city_id,site_type,status,last_seen_import_id,education_office,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,status),project_area_cities(city_code,operational_cities(code,region_code,name_ar,name_en)),project_site_equipment_targets(equipment_type_code,planned_unit_count,baseline_unit_count,source_presence_status)",
             project_id: `eq.${normalizedProjectId}`,
+            site_type: "eq.school",
+            status: "eq.active",
             source_presence_status: "eq.present",
+            last_seen_import_id: "not.is.null",
+            "project_areas.status": "in.(planned,active,on_hold)",
+            "project_site_imports.status": "eq.committed",
             order: "id.asc",
             limit: "5000",
           }),
+          fetchAll("project_sites", {
+            select: "project_area_city_id,education_office,site_type,status,last_seen_import_id,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,status),project_area_cities!inner(city_code,operational_cities(code,region_code,name_ar,name_en))",
+            project_id: `eq.${normalizedProjectId}`,
+            "project_areas.status": "in.(planned,active,on_hold)",
+            site_type: "eq.school",
+            status: "in.(active,inactive)",
+            last_seen_import_id: "not.is.null",
+            "project_site_imports.status": "eq.committed",
+            limit: "5000",
+          }),
         ]);
+        const educationOfficeFacets = [...new Map((facetRows || [])
+          .filter((row) => (
+            String(row?.site_type || "school").toLowerCase() === "school"
+            && ["active", "inactive"].includes(String(row?.status || "active").toLowerCase())
+            && ["present", "missing_from_latest"].includes(String(row?.source_presence_status || "present").toLowerCase())
+            && (row?.last_seen_import_id === undefined || row.last_seen_import_id !== null)
+            && (row?.last_seen_import_status === undefined || String(row.last_seen_import_status).toLowerCase() === "committed")
+            && (row?.project_area_status === undefined || ["planned", "active", "on_hold"].includes(String(row.project_area_status).toLowerCase()))
+          ))
+          .map((row) => {
+            const relation = Array.isArray(row.project_area_cities) ? row.project_area_cities[0] : row.project_area_cities || {};
+            const city = Array.isArray(relation.operational_cities) ? relation.operational_cities[0] : relation.operational_cities || {};
+            return [`${relation.city_code || city.code || ""}\u0000${row.education_office || ""}`, {
+              cityCode: String(relation.city_code || city.code || "").trim(),
+              cityNameAr: String(city.name_ar || "").trim(),
+              cityNameEn: String(city.name_en || "").trim(),
+              educationOffice: String(row.education_office || "").trim(),
+            }];
+          })
+          .filter(([key, row]) => key !== "\u0000" && row.educationOffice)
+        ).values()].slice(0, 500);
         return {
           project,
           areas: areas.results,
           cities: cities.results,
           ...buildProjectRegistryAggregates(sites),
+          educationOfficeFacets,
         };
       },
       save: async (payload = {}) => {
@@ -2793,8 +2841,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const safeOffice = String(educationOffice || "").replace(/[,*()]/g, " ").trim();
         const hasCityFilter = Boolean(String(cityCode || "").trim());
         const citySelection = hasCityFilter
-          ? "project_area_cities!inner(city_code,operational_cities(code,name_ar,name_en))"
-          : "project_area_cities(city_code,operational_cities(code,name_ar,name_en))";
+          ? "project_area_cities!inner(city_code,operational_cities(code,region_code,name_ar,name_en))"
+          : "project_area_cities(city_code,operational_cities(code,region_code,name_ar,name_en))";
         const { body, headers } = await request("project_sites", {
           params: {
             select:

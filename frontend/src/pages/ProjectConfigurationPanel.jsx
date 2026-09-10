@@ -160,7 +160,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <h3 id="areas">{ui.areas}</h3>
         <div className="project-configuration-grid">
           {state.draft.areas.map((area) => <article key={area.projectAreaId} className="project-configuration-row">
-            <strong>{area.name}</strong><small>#{area.projectAreaId} · {area.code}</small>
+            <strong>{area.name}</strong><small>{area.code}</small>
             <label>{ui.status}<select value={area.status} onChange={(event) => editCollection('areas', area.projectAreaId, { status: event.target.value })}><option value="active">active</option><option value="inactive">inactive</option><option value="on_hold">on_hold</option></select></label>
             <label>{ui.teams}<input type="number" min="0" value={area.teamCount} onChange={(event) => editCollection('areas', area.projectAreaId, { teamCount: numberValue(event) })} /></label>
             <label>{ui.capacity}<input type="number" min="0" value={area.dailyCapacity} onChange={(event) => editCollection('areas', area.projectAreaId, { dailyCapacity: numberValue(event) })} /></label>
@@ -173,7 +173,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <p className="project-derived-hint">{ui.derivedHint} {ui.overlapHint}</p>
         <div className="project-configuration-grid">
           {state.draft.targets.map((target) => <article className="project-configuration-row" key={`${target.projectAreaId}:${target.equipmentTypeId}`}>
-            <strong>{labelForTarget(target, state.draft, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
+            <strong>{labelForTarget(target, state.draft, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
             <DerivedTarget label={ui.units} value={target.targetUnits} detail={ui.devicesFromRegistry} lang={lang} />
             <DerivedTarget label={ui.schools} value={target.targetSchools} detail={ui.schoolsWithThisEquipment} lang={lang} />
             <label>{ui.productivity}<input type="number" min="0" value={target.unitsPerTeamDay} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { unitsPerTeamDay: numberValue(event) })} /></label>
@@ -184,7 +184,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <h3 id="siteTargets">{ui.sites}</h3>
         <div className="project-configuration-grid project-site-target-list">
           {visibleSiteTargets.map((target) => <article className="project-configuration-row project-long-row" key={`${target.siteId}:${target.equipmentTypeId}`}>
-            <strong>#{target.siteId} · {equipmentName(state.draft, target.equipmentTypeId, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
+            <strong>{siteLabel(target, state.draft, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
             <DerivedTarget label={ui.baseline} value={target.baselineUnits} detail={ui.devicesFromRegistry} lang={lang} />
           </article>)}
         </div>
@@ -243,28 +243,39 @@ function buildLoadedState(configuration, versionsResult, catalogAreas) {
 
 function completeDraft(configuration, catalog) {
   const version = configuration.configuration;
+  const usableCatalogAreas = catalog.areas.filter((item) => !['inactive', 'canceled'].includes(item.status));
+  const usableAreaIds = new Set(usableCatalogAreas.map((item) => Number(item.projectAreaId)).filter(Boolean));
+  const usableAreaCodes = new Set(usableCatalogAreas.map((item) => String(item.code || '').trim().toLowerCase()).filter(Boolean));
+  const configuredAreas = configuration.areas?.length ? configuration.areas : usableCatalogAreas.map(catalogAreaToSnapshot);
+  const filteredAreas = configuredAreas.filter((item) => {
+    const id = Number(item.projectAreaId || item.id);
+    const code = String(item.code || '').trim().toLowerCase();
+    return !['inactive', 'canceled'].includes(item.status) && ((id && usableAreaIds.has(id)) || (!id && usableAreaCodes.has(code)));
+  });
   const draft = {
     configurationVersionId: version?.id || null,
     expectedVersion: Number(version?.version || 0),
     sourceRevision: Number(version?.sourceRevision ?? configuration.project?.source_revision ?? configuration.project?.sourceRevision ?? 0),
     reason: version?.reason || '', impactSummary: version?.impactSummary || '', status: version?.status || 'draft',
-    areas: (configuration.areas?.length ? configuration.areas : catalog.areas.map(catalogAreaToSnapshot)).map((item) => ({ ...item, dailyCapacity: Number(item.dailyCapacity || 0), changeStatus: item.changeStatus || 'unchanged' })),
+    areas: filteredAreas.map((item) => ({ ...item, dailyCapacity: Number(item.dailyCapacity || 0), changeStatus: item.changeStatus || 'unchanged' })),
     equipmentTypes: catalog.equipmentTypes.map((item) => ({ ...item })), targets: (configuration.targets || []).map((item) => ({ ...item })), siteTargets: (configuration.siteTargets || []).map((item) => ({ ...item })),
   };
   return remapAndCompleteDraft(draft, catalog);
 }
 
 function remapAndCompleteDraft(draft, catalog) {
+  const usableCatalog = catalog.areas.filter((item) => !['inactive', 'canceled'].includes(item.status));
+  const usableIds = new Set(usableCatalog.map((item) => Number(item.projectAreaId)).filter(Boolean));
   const areaIds = new Map(catalog.areas.map((item) => [item.code.trim().toLowerCase(), item.projectAreaId]));
   const typeIds = new Map(catalog.equipmentTypes.map((item) => [item.code.trim().toLowerCase(), item.equipmentTypeId]));
-  const areas = draft.areas.map((item) => ({ ...item, projectAreaId: item.projectAreaId || areaIds.get(item.code.trim().toLowerCase()) })).filter((item) => item.projectAreaId);
-  for (const catalogArea of catalog.areas) if (!areas.some((item) => item.projectAreaId === catalogArea.projectAreaId)) areas.push(catalogAreaToSnapshot(catalogArea));
+  const areas = draft.areas.map((item) => ({ ...item, projectAreaId: usableIds.has(Number(item.projectAreaId)) ? item.projectAreaId : areaIds.get(String(item.code || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)) && !['inactive', 'canceled'].includes(item.status));
+  for (const catalogArea of usableCatalog) if (!areas.some((item) => item.projectAreaId === catalogArea.projectAreaId)) areas.push(catalogAreaToSnapshot(catalogArea));
   const equipmentTypes = catalog.equipmentTypes.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(item.code.trim().toLowerCase()) }));
   const activeAreas = areas.filter((item) => item.status !== 'inactive' && item.status !== 'canceled');
   const activeTypes = equipmentTypes.filter((item) => item.status === 'active');
-  const targets = [...draft.targets];
+  const targets = draft.targets.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(String(item.equipmentTypeCode || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)) && item.equipmentTypeId);
   for (const area of activeAreas) for (const type of activeTypes) if (!targets.some((item) => item.projectAreaId === area.projectAreaId && item.equipmentTypeId === type.equipmentTypeId)) targets.push({ projectAreaId: area.projectAreaId, equipmentTypeId: type.equipmentTypeId, targetUnits: 0, targetSchools: 0, unitsPerTeamDay: 0, riskBufferPercent: 0, scheduleConstraints: {} });
-  const siteTargets = [...draft.siteTargets];
+  const siteTargets = draft.siteTargets.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(String(item.equipmentTypeCode || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)));
   const sites = new Map(siteTargets.map((item) => [item.siteId, item]));
   for (const site of sites.values()) for (const type of activeTypes) if (!siteTargets.some((item) => item.siteId === site.siteId && item.equipmentTypeId === type.equipmentTypeId)) siteTargets.push({ projectAreaId: site.projectAreaId, siteId: site.siteId, equipmentTypeId: type.equipmentTypeId, baselineUnits: 0, sourceRevision: site.sourceRevision, sourceImportId: site.sourceImportId, sourcePresenceStatus: site.sourcePresenceStatus || 'present' });
   return { ...draft, areas, equipmentTypes, targets, siteTargets };
@@ -355,4 +366,7 @@ function comparisonDelta(before = {}, after = {}) {
   return { changes: changes.slice(0, 100), omittedChanges: Math.max(0, changes.length - 100) };
 }
 function equipmentName(draft, id, lang) { const type = draft.equipmentTypes.find((item) => item.equipmentTypeId === id); return lang === 'ar' ? type?.nameAr || type?.code : type?.nameEn || type?.code; }
-function labelForTarget(target, draft, lang) { const area = draft.areas.find((item) => item.projectAreaId === target.projectAreaId); return `${area?.name || target.projectAreaId} · ${equipmentName(draft, target.equipmentTypeId, lang)}`; }
+function targetEquipmentCode(target, draft) { return draft.equipmentTypes.find((item) => item.equipmentTypeId === target.equipmentTypeId)?.code || 'equipment'; }
+function targetAreaCode(target, draft) { return draft.areas.find((item) => item.projectAreaId === target.projectAreaId)?.code || 'area'; }
+function labelForTarget(target, draft, lang) { const area = draft.areas.find((item) => item.projectAreaId === target.projectAreaId); return `${area?.name || 'Area'} · ${equipmentName(draft, target.equipmentTypeId, lang)}`; }
+function siteLabel(target, draft, lang) { return target.siteName || target.name || target.siteCode || `${lang === 'ar' ? 'مدرسة' : 'School'} ${target.siteId || '—'}`; }

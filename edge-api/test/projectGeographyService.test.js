@@ -334,6 +334,17 @@ describe("project geography Supabase adapter", () => {
     assert.equal(areaRequest.searchParams.get("limit"), "50");
     assert.equal(areaRequest.searchParams.get("status"), "neq.canceled");
     assert.equal(requests.find(({ url }) => url.pathname.endsWith("/project_area_cities")).url.searchParams.get("limit"), "500");
+    const registrySiteRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("last_seen_import_id") === "not.is.null");
+    assert.equal(registrySiteRequest.url.searchParams.get("site_type"), "eq.school");
+    assert.equal(registrySiteRequest.url.searchParams.get("status"), "eq.active");
+    assert.equal(registrySiteRequest.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(registrySiteRequest.url.searchParams.get("project_areas.status"), "in.(planned,active,on_hold)");
+    assert.equal(registrySiteRequest.url.searchParams.get("project_site_imports.status"), "eq.committed");
+    assert.match(registrySiteRequest.url.searchParams.get("select"), /project_site_imports!inner/);
+    const officeFacetRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && !url.searchParams.get("select").includes("project_site_equipment_targets"));
+    assert.equal(officeFacetRequest.url.searchParams.get("status"), "in.(active,inactive)");
+    assert.equal(officeFacetRequest.url.searchParams.get("last_seen_import_id"), "not.is.null");
+    assert.equal(officeFacetRequest.url.searchParams.get("project_site_imports.status"), "eq.committed");
     const write = requests.find(({ method }) => method === "POST");
     assert.equal(write.url.pathname, "/rest/v1/rpc/save_project_geography");
     assert.deepEqual(write.body, command);
@@ -354,6 +365,42 @@ describe("project geography Supabase adapter", () => {
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
     const result = await adapter.projectGeography.getProjectGeography({ projectId: 7 });
     assert.deepEqual(result.registrySummary, { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 });
-    assert.deepEqual(result.cityBreakdown, [{ cityCode: "dammam", cityName: "الدمام", educationOffice: "شرق الدمام", uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 }]);
+    assert.deepEqual(result.cityBreakdown, [{ cityCode: "dammam", cityName: "الدمام", cityNameAr: "الدمام", educationOffice: "شرق الدمام", uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 2, splitDeviceCount: 5 }]);
+  });
+
+  it("excludes stale, canceled, non-school, and non-positive registry rows while retaining missing-site office facets", async () => {
+    const city = { city_code: "dammam", operational_cities: { code: "dammam", region_code: "eastern", name_ar: "الدمام", name_en: "Dammam" } };
+    const valid = { id: 1, project_area_id: 12, project_area_city_id: 81, site_type: "school", status: "active", last_seen_import_id: "import-1", last_seen_import_status: "committed", project_area_status: "active", education_office: "East Dammam", source_presence_status: "present", project_area_cities: city, project_site_equipment_targets: [{ equipment_type_code: "window", planned_unit_count: 8, source_presence_status: "present" }] };
+    const missing = { id: 2, project_area_id: 12, project_area_city_id: 81, site_type: "school", status: "active", last_seen_import_id: "import-1", last_seen_import_status: "committed", project_area_status: "active", education_office: "West Dammam", source_presence_status: "missing_from_latest", project_area_cities: city, project_site_equipment_targets: [{ equipment_type_code: "split", planned_unit_count: 3, source_presence_status: "present" }] };
+    const rejected = [
+      { ...valid, id: 3, site_type: "warehouse", education_office: "warehouse" },
+      { ...valid, id: 4, status: "inactive", education_office: "inactive" },
+      { ...valid, id: 5, last_seen_import_id: null, education_office: "stale" },
+      { ...valid, id: 6, last_seen_import_status: "preview", education_office: "preview" },
+      { ...valid, id: 7, project_area_status: "canceled", education_office: "canceled" },
+      { ...valid, id: 8, education_office: "zero", project_site_equipment_targets: [{ equipment_type_code: "window", planned_unit_count: 0, source_presence_status: "present" }] },
+    ];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/projects")) return Response.json([{ id: 7 }]);
+      if (url.pathname.endsWith("/project_areas") || url.pathname.endsWith("/project_area_cities")) return Response.json([]);
+      if (url.pathname.endsWith("/project_sites")) return Response.json([valid, missing, ...rejected]);
+      throw new Error(`Unexpected request ${url.pathname}`);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const result = await adapter.projectGeography.getProjectGeography({ projectId: 7 });
+
+    assert.deepEqual(result.registrySummary, { uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 0, splitDeviceCount: 0 });
+    assert.deepEqual(result.cityBreakdown, [
+      { cityCode: "dammam", cityName: "الدمام", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "East Dammam", uniqueSchoolCount: 1, windowSchoolCount: 1, windowDeviceCount: 8, splitSchoolCount: 0, splitDeviceCount: 0 },
+      { cityCode: "dammam", cityName: "الدمام", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "zero", uniqueSchoolCount: 1, windowSchoolCount: 0, windowDeviceCount: 0, splitSchoolCount: 0, splitDeviceCount: 0 },
+    ]);
+    assert.deepEqual(result.educationOfficeFacets, [
+      { cityCode: "dammam", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "East Dammam" },
+      { cityCode: "dammam", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "West Dammam" },
+      { cityCode: "dammam", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "inactive" },
+      { cityCode: "dammam", cityNameAr: "الدمام", cityNameEn: "Dammam", educationOffice: "zero" },
+    ]);
   });
 });

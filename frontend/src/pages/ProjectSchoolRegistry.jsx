@@ -321,7 +321,8 @@ export default function ProjectSchoolRegistry({
     return [...unique.values()];
   }, [projectGeography]);
   const educationOffices = useMemo(() => {
-    const rows = (projectGeography?.cityBreakdown || []).filter((row) => !draftCityCode || row.cityCode === draftCityCode).map((row) => row.educationOffice).filter(Boolean);
+    const facetRows = projectGeography?.educationOfficeFacets?.length ? projectGeography.educationOfficeFacets : projectGeography?.cityBreakdown || [];
+    const rows = facetRows.filter((row) => !draftCityCode || row.cityCode === draftCityCode).map((row) => row.educationOffice).filter(Boolean);
     return [...new Set(rows)].sort((left, right) => left.localeCompare(right));
   }, [draftCityCode, projectGeography]);
 
@@ -708,7 +709,7 @@ export default function ProjectSchoolRegistry({
                   <td>{formatNumber(site.splitUnitCount, lang)}</td>
                   <td><span className={`project-source-presence-${site.sourcePresenceStatus}`}>{site.sourcePresenceStatus === 'present' ? ui.present : ui.missingFromLatest}</span></td>
                   <td>{formatNumber(site.sourceRevision, lang)}</td>
-                  <td>{site.cityName || site.city?.nameAr || site.city?.nameEn || site.cityCode || '—'}</td>
+                  <td>{lang === 'ar' ? site.cityNameAr || site.cityName || site.city?.nameAr || site.city?.nameEn || site.cityCode || '—' : site.cityNameEn || site.cityName || site.city?.nameEn || site.city?.nameAr || site.cityCode || '—'}</td>
                   <td>{site.educationOffice || '—'}</td>
                 </tr>
               )) : (

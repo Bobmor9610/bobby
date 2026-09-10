@@ -6,12 +6,13 @@ const EMPTY_DATA = Object.freeze({
   areas: [],
   registrySummary: {},
   cityBreakdown: [],
+  educationOfficeFacets: [],
 });
 
 const copy = {
   ar: {
     title: 'جغرافيا المشروع ومؤشرات السجل', subtitle: 'نطاق التنفيذ والمدن النشطة مبنيان من الكتالوج الوطني المعتمد.',
-    scope: 'نطاق المشروع', national: 'وطني', regional: 'إقليمي', country: 'السعودية', region: 'المنطقة', cities: 'المدن النشطة',
+    scope: 'نطاق المشروع', scopeType: 'نوع النطاق', scopeRegion: 'منطقة النطاق', national: 'وطني', regional: 'إقليمي', country: 'السعودية', region: 'المنطقة', regionMismatch: 'يجب أن تطابق منطقة التنفيذ منطقة النطاق الإقليمي.', cities: 'المدن النشطة',
     active: 'نشط', canceled: 'ملغي — محفوظ في السجل', noAreas: 'لا توجد مناطق تنفيذ نشطة.', noCities: 'لا توجد مدن نشطة في هذه المنطقة.',
     save: 'حفظ الجغرافيا', saving: 'جارٍ الحفظ...', saved: 'حُفظت جغرافيا المشروع وسُجلت العملية في التدقيق.',
     dirty: 'لديك تغييرات جغرافية غير محفوظة.', confirm: 'سيحفظ هذا التغيير نسخة جغرافية جديدة مع تسجيل قبل/بعد. هل تريد المتابعة؟',
@@ -26,7 +27,7 @@ const copy = {
   },
   en: {
     title: 'Project geography and registry metrics', subtitle: 'Execution scope and active cities come from the canonical Saudi geography catalog.',
-    scope: 'Project scope', national: 'National', regional: 'Regional', country: 'Saudi Arabia', region: 'Region', cities: 'Active cities',
+    scope: 'Project scope', scopeType: 'Scope type', scopeRegion: 'Scope region', national: 'National', regional: 'Regional', country: 'Saudi Arabia', region: 'Region', regionMismatch: 'Each execution area must match the selected regional scope.', cities: 'Active cities',
     active: 'Active', canceled: 'Canceled — retained in history', noAreas: 'No active execution areas.', noCities: 'No active cities in this region.',
     save: 'Save geography', saving: 'Saving...', saved: 'Project geography saved and recorded in the audit log.',
     dirty: 'You have unsaved geography changes.', confirm: 'This saves a new geography version with a before/after audit record. Continue?',
@@ -64,6 +65,7 @@ function normalizeData(value) {
     })) : [],
     registrySummary: source.registrySummary || {},
     cityBreakdown: Array.isArray(source.cityBreakdown) ? source.cityBreakdown.slice(0, 500) : [],
+    educationOfficeFacets: Array.isArray(source.educationOfficeFacets) ? source.educationOfficeFacets.slice(0, 500) : [],
   };
 }
 
@@ -77,12 +79,12 @@ function Metric({ label, value, lang }) {
   return <article className="project-geography-metric"><strong>{number(value, lang)}</strong><span>{label}</span></article>;
 }
 
-function GeographyArea({ area, region, lang, ui, selectedCities, onToggleCity }) {
+function GeographyArea({ area, region, regions, canEdit, lang, ui, selectedCities, onToggleCity, onChangeRegion }) {
   const cities = (region?.cities || []).filter((city) => city.isActive !== false && city.is_active !== false);
   const selected = new Set(selectedCities || []);
   return (
     <article className="project-geography-area">
-      <header><div><strong>{area.name}</strong><small>{regionLabel(region, lang) || area.regionCode || '—'}</small></div><span>{ui.active}</span></header>
+      <header><div><strong>{area.name}</strong>{canEdit ? <label className="project-geography-region-control"><span>{ui.region}</span><select aria-label={`${ui.region} — ${area.name}`} value={area.regionCode || ''} onChange={(event) => onChangeRegion(area.projectAreaId, event.target.value)}>{regions.map((item) => <option key={item.code} value={item.code}>{regionLabel(item, lang)}</option>)}</select></label> : <small>{regionLabel(region, lang) || area.regionCode || '—'}</small>}</div><span>{ui.active}</span></header>
       <div className="project-geography-city-list">
         {cities.length ? cities.map((city) => (
           <label key={city.code} className={selected.has(city.code) ? 'selected' : ''}>
@@ -114,7 +116,7 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
     setReferenceError('');
     try {
       const [nextData, nextReference] = await Promise.all([
-        initialGeography ? Promise.resolve(initialGeography) : coreRepository.projects.getProjectGeography(projectId),
+        coreRepository.projects.getProjectGeography(projectId),
         coreRepository.projects.getProjectGeographyReferenceData(),
       ]);
       const normalized = normalizeData(nextData);
@@ -128,7 +130,7 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
     } finally {
       setLoading(false);
     }
-  }, [initialGeography, projectId, ui.error, ui.referenceError]);
+  }, [projectId, ui.error, ui.referenceError]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -137,6 +139,8 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
   const activeAreas = (draft?.areas || []).filter((area) => !['canceled', 'inactive'].includes(area.status));
   const summary = draft?.registrySummary || {};
   const totalDevices = summary.totalDeviceCount ?? (Number(summary.windowDeviceCount || 0) + Number(summary.splitDeviceCount || 0));
+  const geographyValid = draft?.project?.scopeType !== 'regional'
+    || activeAreas.every((area) => area.regionCode === draft.project.scopeRegionCode);
 
   const toggleCity = (areaId, cityCode) => {
     if (!canEdit || !draft) return;
@@ -152,6 +156,18 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
         return { ...area, cities: nextCodes.map((code) => ({ ...(catalogCities.get(code) || { cityCode: code }), cityCode, status: 'active' })) };
       }),
     }));
+  };
+
+  const changeRegion = (areaId, regionCode) => {
+    if (!canEdit || !draft) return;
+    setStatus(''); setConflict(false);
+    setDraft((current) => ({ ...current, areas: current.areas.map((area) => Number(area.projectAreaId) === Number(areaId) ? { ...area, regionCode, cities: [] } : area) }));
+  };
+
+  const changeScope = (scopeType) => {
+    if (!canEdit || !draft) return;
+    setStatus(''); setConflict(false);
+    setDraft((current) => ({ ...current, project: { ...current.project, scopeType, scopeRegionCode: scopeType === 'regional' ? (current.project.scopeRegionCode || reference.regions[0]?.code || null) : null } }));
   };
 
   const save = async () => {
@@ -188,7 +204,7 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
   return (
     <section className="project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'} aria-labelledby="project-geography-title">
       <header className="project-panel project-geography-header">
-        <div><p>{ui.scope}</p><h2 id="project-geography-title">{ui.title}</h2><span>{ui.subtitle}</span></div>
+        <div><p>{ui.scope}</p><h2 id="project-geography-title">{ui.title}</h2><span>{ui.subtitle}</span>{canEdit ? <div className="project-geography-scope-controls"><label><span>{ui.scopeType}</span><select value={draft.project.scopeType} onChange={(event) => changeScope(event.target.value)}><option value="national">{ui.national}</option><option value="regional">{ui.regional}</option></select></label>{draft.project.scopeType === 'regional' ? <label><span>{ui.scopeRegion}</span><select value={draft.project.scopeRegionCode || ''} onChange={(event) => setDraft((current) => ({ ...current, project: { ...current.project, scopeRegionCode: event.target.value } }))}>{reference.regions.map((region) => <option key={region.code} value={region.code}>{regionLabel(region, lang)}</option>)}</select></label> : null}</div> : null}</div>
         <strong className="project-scope-badge">{scopeLabel(draft, reference.regions, lang, ui)}</strong>
       </header>
       {referenceError ? <div className="project-configuration-alert" role="alert">{referenceError}</div> : null}
@@ -207,13 +223,14 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
         </div>
       </section>
       <section className="project-panel project-geography-selection">
+        {!geographyValid ? <p className="project-configuration-alert" role="alert">{ui.regionMismatch}</p> : null}
         <div className="project-section-heading"><div><p>{ui.region}</p><h3>{ui.cities}</h3></div><span>{ui.auditHint}</span></div>
         <div className="project-geography-area-list">
-          {activeAreas.length ? activeAreas.map((area) => <GeographyArea key={area.projectAreaId} area={area} region={regionsByCode.get(area.regionCode)} lang={lang} ui={ui} selectedCities={area.cities.filter((city) => city.status !== 'inactive').map((city) => city.cityCode)} onToggleCity={toggleCity} />) : <p className="project-muted project-geography-empty">{ui.noAreas}</p>}
+          {activeAreas.length ? activeAreas.map((area) => <GeographyArea key={area.projectAreaId} area={area} region={regionsByCode.get(area.regionCode)} regions={reference.regions} canEdit={canEdit} lang={lang} ui={ui} selectedCities={area.cities.filter((city) => city.status !== 'inactive').map((city) => city.cityCode)} onToggleCity={toggleCity} onChangeRegion={changeRegion} />) : <p className="project-muted project-geography-empty">{ui.noAreas}</p>}
         </div>
-        {canEdit ? <div className="project-geography-actions"><span className={dirty ? 'project-geography-dirty' : 'project-geography-clean'}>{dirty ? ui.dirty : ui.auditHint}</span><button type="button" disabled={!dirty || saving} onClick={() => void save()}>{saving ? ui.saving : ui.save}</button></div> : null}
+        {canEdit ? <div className="project-geography-actions"><span className={dirty ? 'project-geography-dirty' : 'project-geography-clean'}>{dirty ? ui.dirty : ui.auditHint}</span><button type="button" disabled={!dirty || saving || !geographyValid} onClick={() => void save()}>{saving ? ui.saving : ui.save}</button></div> : null}
       </section>
-      <section className="project-panel project-geography-breakdown"><div className="project-section-heading"><div><p>{ui.breakdown}</p><h3>{ui.breakdown}</h3></div></div><div className="project-table-wrap"><table className="project-plan-table"><thead><tr><th>{ui.city}</th><th>{ui.office}</th><th>{ui.schools}</th><th>{ui.devices}</th></tr></thead><tbody>{draft.cityBreakdown.length ? draft.cityBreakdown.map((row, index) => <tr key={`${row.cityCode}:${row.educationOffice}:${index}`}><td><strong>{row.cityName || row.cityCode || '—'}</strong></td><td>{row.educationOffice || '—'}</td><td>{number(row.uniqueSchoolCount, lang)}</td><td>{number(Number(row.windowDeviceCount || 0) + Number(row.splitDeviceCount || 0), lang)}</td></tr>) : <tr><td colSpan="4" className="project-geography-empty">{ui.noCities}</td></tr>}</tbody></table></div></section>
+      <section className="project-panel project-geography-breakdown"><div className="project-section-heading"><div><p>{ui.breakdown}</p><h3>{ui.breakdown}</h3></div></div><div className="project-table-wrap"><table className="project-plan-table"><thead><tr><th>{ui.city}</th><th>{ui.office}</th><th>{ui.schools}</th><th>{ui.devices}</th></tr></thead><tbody>{draft.cityBreakdown.length ? draft.cityBreakdown.map((row, index) => <tr key={`${row.cityCode}:${row.educationOffice}:${index}`}><td><strong>{cityLabel({ nameAr: row.cityNameAr || row.cityName, nameEn: row.cityNameEn || row.cityName, code: row.cityCode }, lang)}</strong></td><td>{row.educationOffice || '—'}</td><td>{number(row.uniqueSchoolCount, lang)}</td><td>{number(Number(row.windowDeviceCount || 0) + Number(row.splitDeviceCount || 0), lang)}</td></tr>) : <tr><td colSpan="4" className="project-geography-empty">{ui.noCities}</td></tr>}</tbody></table></div></section>
     </section>
   );
 }

@@ -20,8 +20,8 @@ const geography = {
 };
 const reference = { regions: [{ code: 'eastern', nameAr: 'المنطقة الشرقية', nameEn: 'Eastern Region', sortOrder: 40, cities: [{ code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' }, { code: 'khobar', nameAr: 'الخبر', nameEn: 'Khobar' }] }] };
 
-async function renderPanel(props = {}) {
-  coreRepository.projects.getProjectGeography.mockResolvedValue(geography);
+async function renderPanel(props = {}, serverGeography = geography) {
+  coreRepository.projects.getProjectGeography.mockResolvedValue(serverGeography);
   coreRepository.projects.getProjectGeographyReferenceData.mockResolvedValue(reference);
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<ProjectGeographyPanel projectId="7" role="admin" lang="en" {...props} />); await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -59,13 +59,27 @@ describe('ProjectGeographyPanel', () => {
   it('preserves a dirty edit and exposes reload on optimistic conflict', async () => {
     const error = new Error('conflict'); error.response = { status: 409, data: { message: 'changed' } };
     coreRepository.projects.saveProjectGeography.mockRejectedValue(error);
+    const fresh = { ...geography, project: { ...geography.project, geographyVersion: 5 }, areas: [{ ...geography.areas[0], name: 'Fresh Eastern', cities: [{ projectAreaCityId: 1, cityCode: 'khobar', status: 'active' }] }] };
     const view = await renderPanel();
     await act(async () => view.container.querySelector('input[type="checkbox"]').click());
     const saveButton = [...view.container.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Save geography');
     await act(async () => saveButton.click());
     expect(view.container.textContent).toContain('Project geography changed on the server.');
     expect(view.container.textContent).toContain('Reload server version');
+    coreRepository.projects.getProjectGeography.mockResolvedValue(fresh);
+    const reloadButton = [...view.container.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Reload server version');
+    await act(async () => reloadButton.click());
+    expect(view.container.textContent).toContain('Fresh Eastern');
+    expect(view.container.textContent).not.toContain('You have unsaved geography changes.');
+    expect(view.container.textContent).toContain('5');
+    await act(async () => view.root.unmount());
+  });
+
+  it('chooses canonical English city names in the city picker and KPI breakdown', async () => {
+    const englishGeography = { ...geography, cityBreakdown: [{ ...geography.cityBreakdown[0], cityNameAr: 'الدمام', cityNameEn: 'Dammam' }] };
+    const view = await renderPanel({}, englishGeography);
+    expect(view.container.textContent).toContain('Dammam');
+    expect(view.container.textContent).not.toContain('الدمام');
     await act(async () => view.root.unmount());
   });
 });
-

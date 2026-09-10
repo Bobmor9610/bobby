@@ -629,6 +629,12 @@
 .project-geography-header h2 { margin: 0 0 8px; }
 .project-geography-header p { margin: 0 0 7px; color: #137264; font-size: .78rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .project-geography-header > div > span { display: block; color: #627873; line-height: 1.7; }
+.project-geography-scope-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.project-geography-scope-controls label,
+.project-geography-region-control { display: grid; gap: 5px; color: #46625d; font-size: .8rem; font-weight: 700; }
+.project-geography-scope-controls select,
+.project-geography-region-control select { min-width: 150px; border: 1px solid #cbdcd8; border-radius: 9px; padding: 8px 10px; background: #fff; color: #183b35; font: inherit; }
+.project-geography-region-control select { min-width: 170px; }
 .project-scope-badge { align-self: center; max-width: 310px; padding: 11px 15px; border: 1px solid #b9dfd4; border-radius: 13px; background: #effaf6; color: #14643d; line-height: 1.5; }
 .project-geography-kpis { display: grid; grid-template-columns: minmax(220px, .85fr) minmax(0, 2fr); gap: 20px; align-items: center; }
 .project-geography-kpi-copy h3 { margin: 0 0 8px; font-size: 1rem; }

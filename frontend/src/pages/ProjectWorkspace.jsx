@@ -254,12 +254,13 @@ export default function ProjectWorkspace() {
 
   const refreshDetail = useCallback(async () => {
     if (!activeProjectId) return;
-    const workspace = await coreRepository.projects.getWorkspace(activeProjectId);
-    const geography = typeof coreRepository.projects.getProjectGeography === 'function'
-      ? await coreRepository.projects.getProjectGeography(activeProjectId).catch(() => data?.geography || null)
-      : data?.geography || null;
+    const workspacePromise = coreRepository.projects.getWorkspace(activeProjectId);
+    const geographyPromise = typeof coreRepository.projects.getProjectGeography === 'function'
+      ? coreRepository.projects.getProjectGeography(activeProjectId).catch(() => null)
+      : Promise.resolve(null);
+    const [workspace, geography] = await Promise.all([workspacePromise, geographyPromise]);
     setData({ ...workspace, geography });
-  }, [activeProjectId, data?.geography]);
+  }, [activeProjectId]);
 
   const load = useCallback(async () => {
     setLoading(true);

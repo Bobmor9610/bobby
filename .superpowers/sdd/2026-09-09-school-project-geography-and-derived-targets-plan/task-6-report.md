@@ -4,7 +4,7 @@
 
 - Added Worker-bound `getProjectGeography`, `saveProjectGeography`, and `getProjectGeographyReferenceData` API/repository methods. Geography saves send the optimistic version and an idempotency key; React has no direct Supabase write path.
 - Added `ProjectGeographyPanel` with Arabic RTL/English LTR layouts, regional scope badge, canonical region-to-city grouped selection, active-area filtering, bounded city/education-office breakdown, backend-owned registry KPIs, confirmation, dirty/saving/saved states, and 409 conflict/reload handling.
-- Project workspace now loads workspace/geography concurrently where available and excludes canceled/inactive areas from active planning and configuration inputs. The panel reuses the initial geography read to avoid an avoidable request waterfall.
+- Project workspace now loads workspace/geography concurrently where available and excludes canceled/inactive areas from active planning and configuration inputs.
 - Configuration target units, target schools, and site baselines now render as semantic read-only derived outputs. Productivity and risk assumptions remain editable, with explicit overlap guidance for unique-school versus equipment-specific counts.
 - School registry filters now cascade city → education office and forward both values to the API before pagination. City and office columns use server-projected labels; paged rows are not aggregated in the browser.
 - Added responsive geography/KPI/selection styles to the existing project workspace stylesheet. No source workbooks or remote environments were touched.
@@ -28,3 +28,13 @@
 
 - No remote Staging/Production deployment, migration, or data mutation was performed. Remote geography smoke, concurrency/load checks, migration parity, and Supabase advisors remain release gates.
 - Browser screenshot evidence remains outstanding until a Chromium distribution or the repository Browser plugin is available.
+
+## Fix round 1 — reviewer findings
+
+- Registry KPI queries now use the Task 5 population: school/active/present sites with a non-null last-seen import joined to a committed import and an active project area. Equipment aggregation ignores non-present and non-positive targets. A separate bounded office facet preserves relevant active/inactive and missing-from-latest rows without deriving options from KPI rows.
+- Geography and registry city DTOs preserve Arabic and English canonical names; both surfaces select the requested language. Regional scope and area-region controls use canonical regions, flag inconsistent regional data, and block invalid saves while still allowing repair.
+- Geography fetches no longer let `initialGeography` shadow the server. Parent refreshes do not reset a dirty panel; an explicit conflict reload fetches and adopts the latest server version. Workspace detail refresh reads workspace and geography concurrently.
+- Configuration snapshots, area targets, and site targets are restricted to active catalog areas and show semantic area/equipment/site labels with an ID fallback only when no label exists.
+- Fix-round focused frontend suites: 4 suites, 46 tests passing. Full frontend `test:ci`: 101 suites, 458 tests passing. Project geography Worker adapter/service tests: 12 tests passing. Frontend lint and `git diff --check`: passing.
+
+Fix-round residuals remain unchanged: no remote deployment or database mutation was performed, and browser screenshot evidence remains unavailable because the local Chromium distribution is not installed.

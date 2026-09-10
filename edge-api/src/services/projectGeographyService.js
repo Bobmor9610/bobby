@@ -274,6 +274,15 @@ function mapProjectGeography(result = {}) {
     cityBreakdown: (Array.isArray(result.cityBreakdown) ? result.cityBreakdown : [])
       .slice(0, MAX_CITY_ROWS)
       .map(mapCityBreakdown),
+    educationOfficeFacets: (Array.isArray(result.educationOfficeFacets) ? result.educationOfficeFacets : [])
+      .slice(0, MAX_CITY_ROWS)
+      .map((row) => ({
+        cityCode: codeValue(row.cityCode ?? row.city_code),
+        cityNameAr: textValue(row.cityNameAr ?? row.city_name_ar, 160),
+        cityNameEn: textValue(row.cityNameEn ?? row.city_name_en, 160),
+        educationOffice: textValue(row.educationOffice ?? row.education_office, 200),
+      }))
+      .filter((row) => row.cityCode && row.educationOffice),
   };
 }
 
@@ -290,7 +299,9 @@ function mapRegistrySummary(summary = {}) {
 function mapCityBreakdown(row = {}) {
   return {
     cityCode: codeValue(row.cityCode ?? row.city_code),
-    cityName: textValue(row.cityName ?? row.city_name, 160),
+    cityName: textValue(row.cityName ?? row.city_name ?? row.cityNameAr ?? row.city_name_ar, 160),
+    ...(textValue(row.cityNameAr ?? row.city_name_ar ?? row.cityName ?? row.city_name, 160) ? { cityNameAr: textValue(row.cityNameAr ?? row.city_name_ar ?? row.cityName ?? row.city_name, 160) } : {}),
+    ...(textValue(row.cityNameEn ?? row.city_name_en, 160) ? { cityNameEn: textValue(row.cityNameEn ?? row.city_name_en, 160) } : {}),
     educationOffice: textValue(row.educationOffice ?? row.education_office, 200),
     uniqueSchoolCount: nonnegativeInteger(row.uniqueSchoolCount ?? row.unique_school_count),
     windowSchoolCount: nonnegativeInteger(row.windowSchoolCount ?? row.window_school_count),

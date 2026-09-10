@@ -52,6 +52,19 @@ describe('ProjectConfigurationPanel', () => {
     await act(async () => root.unmount());
   });
 
+  it('does not expose canceled catalog areas or their derived targets for editing', async () => {
+    const canceledArea = { projectAreaId: 99, code: 'CANCELLED', name: 'Canceled Area', status: 'canceled', teamCount: 0, dailyCapacity: 0 };
+    coreRepository.projects.getConfiguration.mockResolvedValue({
+      ...configuration,
+      areas: [...configuration.areas, canceledArea],
+      targets: [...configuration.targets, { projectAreaId: 99, equipmentTypeId: 7, targetUnits: 90, targetSchools: 9, unitsPerTeamDay: 2, riskBufferPercent: 1 }],
+    });
+    const { container, root } = await renderPanel({ catalogAreas: [...workspace.areas, canceledArea] });
+    expect(container.textContent).not.toContain('Canceled Area');
+    expect(container.textContent).not.toContain('90');
+    await act(async () => root.unmount());
+  });
+
   it('lets admin save the authoritative catalog before using allocated IDs in a draft', async () => {
     coreRepository.projects.saveCatalog.mockResolvedValue({ catalogVersion: 2, areas: [{ projectAreaId: 12, code: 'north', name: 'North', status: 'active', startDate: '2026-09-01', targetDate: '2026-11-30', teamCount: 2, parallelGroupCode: 'A', sortOrder: 10 }], equipmentTypes: configuration.equipmentTypes });
     const { container, root } = await renderPanel({ role: 'admin' });

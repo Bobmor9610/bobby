@@ -438,6 +438,8 @@ function mapSiteDto(row = {}) {
     projectAreaCityId: Number(row.project_area_city_id || 0) || null,
     cityCode: String(row.city_code || cityRelation.city_code || canonicalCity.code || ""),
     cityName: String(row.city_name || canonicalCity.name_ar || ""),
+    ...(String(row.city_name_ar || canonicalCity.name_ar || row.city_name || "") ? { cityNameAr: String(row.city_name_ar || canonicalCity.name_ar || row.city_name || "") } : {}),
+    ...(String(row.city_name_en || canonicalCity.name_en || "") ? { cityNameEn: String(row.city_name_en || canonicalCity.name_en || "") } : {}),
     educationOffice: String(row.education_office || ""),
     siteCode: String(row.site_code || ""),
     name: String(row.name || ""),

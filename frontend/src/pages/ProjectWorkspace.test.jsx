@@ -33,6 +33,8 @@ jest.mock('../repositories/coreRepository', () => ({
       list: jest.fn(),
       create: jest.fn(),
       getWorkspace: jest.fn(),
+      getProjectGeography: jest.fn(),
+      getProjectGeographyReferenceData: jest.fn(),
       previewSiteImport: jest.fn(),
       commitSiteImport: jest.fn(),
       listSites: jest.fn(),
@@ -142,6 +144,12 @@ describe('ProjectWorkspace', () => {
 
   it('keeps planned school allocations separate from registered school records', async () => {
     coreRepository.projects.getWorkspace.mockResolvedValue(workspaceData);
+    coreRepository.projects.getProjectGeography.mockResolvedValue({
+      project: { id: 7, scopeType: 'regional', countryCode: 'SA', scopeRegionCode: 'eastern', geographyVersion: 1 },
+      areas: [{ projectAreaId: 1, code: 'EAST', name: 'Eastern', status: 'active', regionCode: 'eastern', cities: [] }, { projectAreaId: 2, code: 'WEST', name: 'Canceled West', status: 'canceled', regionCode: 'western', cities: [] }],
+      registrySummary: { uniqueSchoolCount: 0, windowDeviceCount: 0, splitDeviceCount: 0 }, cityBreakdown: [], educationOfficeFacets: [],
+    });
+    coreRepository.projects.getProjectGeographyReferenceData.mockResolvedValue({ regions: [{ code: 'eastern', nameAr: 'الشرقية', nameEn: 'Eastern Region', cities: [] }, { code: 'western', nameAr: 'الغربية', nameEn: 'Western Region', cities: [] }] });
     coreRepository.projects.listSites.mockResolvedValue({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
     coreRepository.projects.listSiteImports.mockResolvedValue({ imports: [], page: 1, pageSize: 10, total: 0, totalPages: 0 });
     const container = document.createElement('div');
@@ -164,6 +172,7 @@ describe('ProjectWorkspace', () => {
     expect(container.querySelector('#project-overview')).not.toBeNull();
     expect(container.querySelector('#project-area-plan')).not.toBeNull();
     expect(container.textContent).not.toContain('Source presence');
+    expect(container.textContent).not.toContain('Canceled West');
 
     await act(async () => root.unmount());
     container.remove();
