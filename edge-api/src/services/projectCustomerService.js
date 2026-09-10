@@ -68,6 +68,18 @@ export function createProjectCustomerService(deps = {}) {
     return json(mapCustomerDashboard(data), 200, request, env);
   }
 
+  async function getMyActivity(request, projectId, env) {
+    const actor = await requireRoles(request, env, ['customer']);
+    if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
+    const id = validProjectId(projectId);
+    if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
+    const page = customerActivityPage(urlFromRequest(request));
+    if (page.error) return json({ message: page.error }, 400, request, env);
+    const data = await storeFor(env).getCustomerActivity(actorId(actor), id, page);
+    if (!data) return json({ message: 'Project access not found' }, 404, request, env);
+    return json(mapCustomerActivity(data), 200, request, env);
+  }
+
   async function getMyEvidence(request, projectId, url, env) {
     const actor = await requireRoles(request, env, ['customer']);
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
@@ -84,7 +96,7 @@ export function createProjectCustomerService(deps = {}) {
     return new Response(stored.body, { status: stored.status || 200, headers });
   }
 
-  return { getMyEvidence, getMyProject, listMyProjects, listProjectAccess, setProjectAccess };
+  return { getMyActivity, getMyEvidence, getMyProject, listMyProjects, listProjectAccess, setProjectAccess };
 }
 
 function urlFromRequest(request) {
@@ -110,8 +122,19 @@ function customerPage(url) {
   return { query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset };
 }
 
+function customerActivityPage(url) {
+  const requestedLimit = Number(url.searchParams.get('limit') || CUSTOMER_PAGE_SIZE);
+  const requestedOffset = Number(url.searchParams.get('offset') || 0);
+  if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > CUSTOMER_MAX_PAGE_SIZE) {
+    return { error: 'Customer activity page size must be between 1 and 50' };
+  }
+  if (!Number.isInteger(requestedOffset) || requestedOffset < 0 || requestedOffset > CUSTOMER_MAX_OFFSET) {
+    return { error: 'Customer activity offset is invalid' };
+  }
+  return { limit: requestedLimit, offset: requestedOffset };
+}
+
 function mapCustomerDashboard(data = {}) {
-  const canViewEvidence = data.access?.can_view_evidence !== false;
   return {
     project: pick(data.project, ['id', 'project_code', 'name', 'description', 'status', 'installation_start_date', 'target_completion_date']),
     summary: safeSummary(data.summary),
@@ -122,10 +145,6 @@ function mapCustomerDashboard(data = {}) {
       educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
       execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
     })),
-    events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
-    evidence: canViewEvidence ? (data.evidence || []).filter((item) => item.visibility === 'client').map((item) => ({
-      id: item.id, fileName: item.file_name, contentType: item.content_type, sizeBytes: Number(item.size_bytes || 0), eventId: Number(item.event_id || 0), createdAt: item.created_at,
-    })) : [],
     page: {
       limit: Math.max(1, Math.min(CUSTOMER_MAX_PAGE_SIZE, Number(data.page?.limit) || CUSTOMER_PAGE_SIZE)),
       offset: Math.max(0, Math.min(CUSTOMER_MAX_OFFSET, Number(data.page?.offset) || 0)),
@@ -141,12 +160,47 @@ function safeSummary(value = {}) {
   return summary;
 }
 
-function safeCity(value) {
-  const city = value && typeof value === 'object' ? value : {};
+function mapCustomerActivity(data = {}) {
+  const items = (data.items || []).map((item) => {
+    const projectSite = Array.isArray(item.project_sites) ? item.project_sites[0] || {} : item.project_sites || {};
+    return {
+      id: item.id,
+      projectSiteId: item.project_site_id ?? item.projectSiteId,
+      eventType: item.event_type ?? item.eventType,
+      fromStage: item.from_stage ?? item.fromStage,
+      toStage: item.to_stage ?? item.toStage,
+      publicNote: String(item.public_note ?? item.publicNote ?? '').trim().slice(0, 2000),
+      occurredAt: item.occurred_at ?? item.occurredAt,
+      schoolCode: String(projectSite.site_code ?? item.schoolCode ?? '').trim().slice(0, 120),
+      schoolName: String(projectSite.name ?? item.schoolName ?? '').trim().slice(0, 240),
+      city: safeCity(projectSite.project_area_cities ?? item.city),
+      educationOffice: String(projectSite.education_office ?? item.educationOffice ?? '').trim().slice(0, 200),
+      evidence: (item.evidence || []).filter((evidence) => evidence.visibility === 'client').map((evidence) => ({
+        id: evidence.id,
+        fileName: evidence.file_name ?? evidence.fileName,
+        contentType: evidence.content_type ?? evidence.contentType,
+        sizeBytes: Number(evidence.size_bytes ?? evidence.sizeBytes ?? 0),
+        createdAt: evidence.created_at ?? evidence.createdAt,
+      })),
+    };
+  });
   return {
-    code: String(city.code || '').trim().slice(0, 80),
-    nameAr: String(city.nameAr || city.name_ar || '').trim().slice(0, 200),
-    nameEn: String(city.nameEn || city.name_en || '').trim().slice(0, 200),
+    items,
+    page: {
+      limit: Math.max(1, Math.min(CUSTOMER_MAX_PAGE_SIZE, Number(data.page?.limit) || CUSTOMER_PAGE_SIZE)),
+      offset: Math.max(0, Math.min(CUSTOMER_MAX_OFFSET, Number(data.page?.offset) || 0)),
+      total: Math.max(0, Number(data.page?.total) || 0),
+    },
+  };
+}
+
+function safeCity(value) {
+  const city = Array.isArray(value) ? value[0] || {} : value && typeof value === 'object' ? value : {};
+  const catalog = Array.isArray(city.operational_cities) ? city.operational_cities[0] || {} : city.operational_cities || {};
+  return {
+    code: String(city.code || city.city_code || catalog.code || '').trim().slice(0, 80),
+    nameAr: String(city.nameAr || city.name_ar || catalog.nameAr || catalog.name_ar || '').trim().slice(0, 200),
+    nameEn: String(city.nameEn || city.name_en || catalog.nameEn || catalog.name_en || '').trim().slice(0, 200),
   };
 }
 
@@ -162,4 +216,4 @@ function safeFileName(value) {
   return (String(value || 'evidence').replace(/[\\/\0\r\n"]/g, '-') || 'evidence').slice(-180);
 }
 
-export { mapCustomerDashboard };
+export { mapCustomerActivity, mapCustomerDashboard };

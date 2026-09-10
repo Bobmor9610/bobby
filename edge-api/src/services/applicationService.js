@@ -396,6 +396,7 @@ function createRouteHandlerDependencies() {
     setProjectUploaderAccess,
     listProjectAudit,
     listCustomerProjects,
+    getCustomerProjectActivity,
     getCustomerProject,
     getCustomerProjectEvidence,
     getOperationsDashboard,
@@ -785,6 +786,7 @@ const {
   listProjectAccess: listProjectCustomerAccess,
   setProjectAccess: setProjectCustomerAccess,
   listMyProjects: listCustomerProjects,
+  getMyActivity: getCustomerProjectActivity,
   getMyProject: getCustomerProject,
   getMyEvidence: getCustomerProjectEvidence,
 } = createProjectCustomerService({

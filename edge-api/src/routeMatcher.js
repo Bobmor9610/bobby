@@ -66,6 +66,7 @@ const routeDefinitions = [
   { id: "projectAuditList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/audit$/ },
   { id: "projectWorkspace", method: "GET", pattern: /^\/api\/projects\/([^/]+)$/ },
   { id: "customerProjectsList", method: "GET", path: "/api/customer/projects" },
+  { id: "customerProjectActivity", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/activity$/ },
   { id: "customerProjectEvidence", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/evidence$/ },
   { id: "customerProjectGet", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)$/ },
   { id: "operationsDashboard", method: "GET", path: "/api/operations/dashboard" },

@@ -34,3 +34,27 @@
 - Full Edge suite: 1,030/1,030 passing; focused execution/customer/adapter suites: 96/96 passing.
 - Full Frontend `test:ci`: 101 suites, 464/464 passing; focused CustomerPortal/API suites: 18/18 passing.
 - Edge and frontend lint, production build, Staging build verification, Worker tests, both Staging config gates, both Staging dry-runs, and `git diff --check`: passing.
+
+## Fix round 2 — re-review findings
+
+- Customer detail no longer fetches or returns page-scoped events/evidence. `GET /api/customer/projects/:id/activity` independently authorizes the linked customer, reads a bounded project-level event page in deterministic `occurred_at DESC, id DESC` order, joins safe school geography, and fetches only client-visible evidence for those event IDs. The portal labels and paginates this feed independently from school pages.
+- Customer school search is server-side across school code/name, education-office, canonical city code, and bilingual canonical city names. The PostgREST relation expression is kept in the database query before pagination; no client-side dataset filtering was reintroduced.
+- Missing execution rows and explicit `stage='unassigned'` rows now share one OR predicate in customer and execution reads, including population counts and paged rows. Regression fixtures cover explicit unassigned rows and city-scoped stage totals.
+
+### Fix round 2 verification
+
+- Full Edge suite: 1,034/1,034 passing; focused customer/adapter/route suites: 195/195 passing.
+- Full Frontend `test:ci`: 101 suites, 465/465 passing; focused CustomerPortal/API suites: 19/19 passing.
+- Edge/frontend lint, production and Staging builds, Worker tests, Staging config gates/dry-runs, and `git diff --check`: passing.
+
+## Fix round 2 — re-review findings
+
+- Customer school detail no longer carries page-scoped activity or evidence. `GET /api/customer/projects/:id/activity` independently authorizes the linked customer, reads a bounded project-level event page in deterministic `occurred_at DESC, id DESC` order, joins canonical school geography, and fetches only client-visible evidence for those event IDs. The portal labels and paginates this activity/evidence feed independently from school pages.
+- Customer school `q` is pushed into the database across school code/name, education-office, canonical city code, and bilingual canonical city names before site pagination; no client-side whole-dataset filtering was reintroduced.
+- Missing execution rows and explicit `stage='unassigned'` rows share one OR predicate in customer and execution row filters and population counts. Regressions cover explicit unassigned rows and Dammam-scoped totals.
+
+### Fix round 2 verification
+
+- Full Edge suite: 1,034/1,034 passing; focused customer/adapter/route suites: 195/195 passing.
+- Full Frontend `test:ci`: 101 suites, 465/465 passing; focused CustomerPortal/API suites: 19/19 passing.
+- Edge/frontend lint, production and Staging builds, Worker tests, Staging config gates/dry-runs, and `git diff --check`: passing.

@@ -1234,6 +1234,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     return match ? Number(match[1]) : Number(fallback || 0);
   }
 
+  function customerSearchOr(query) {
+    return [
+      `site_code.ilike.*${query}*`,
+      `name.ilike.*${query}*`,
+      `education_office.ilike.*${query}*`,
+      `project_area_cities.city_code.ilike.*${query}*`,
+      `project_area_cities.operational_cities.name_ar.ilike.*${query}*`,
+      `project_area_cities.operational_cities.name_en.ilike.*${query}*`,
+    ].join(",");
+  }
+
   function addIsoDateDays(value, days) {
     const date = new Date(`${String(value).slice(0, 10)}T00:00:00.000Z`);
     if (Number.isNaN(date.getTime())) {
@@ -2292,7 +2303,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
               ? { "project_site_executions.stage": `eq.${selectedStage}` }
               : {}),
             ...(unassigned && !Array.isArray(scopedTeamIds)
-              ? { project_site_executions: "is.null" }
+              ? { or: "(project_site_executions.is.null,project_site_executions.stage.eq.unassigned)" }
               : {}),
             order: "name.asc,id.asc",
             ...(paginated ? { limit: String(safeLimit), offset: String(safeOffset) } : { limit: "1", offset: "0" }),
@@ -2659,7 +2670,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             project_id: `eq.${normalizedProjectId}`,
             status: "eq.active",
             source_presence_status: "eq.present",
-            ...(selectedStage === "unassigned" ? { project_site_executions: "is.null" } : {}),
+            ...(selectedStage === "unassigned" ? { or: "(project_site_executions.is.null,project_site_executions.stage.eq.unassigned)" } : {}),
             ...(requiresExecution ? { "project_site_executions.stage": `eq.${selectedStage}` } : {}),
           };
         };
@@ -2667,10 +2678,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           params: { ...siteSelection(selectedStage, true), limit: "1", offset: "0" },
           headers: { Prefer: "count=exact" },
         }));
+        const pageParams = { ...siteSelection(safeStage) };
+        if (safeQuery) {
+          if (safeStage === "unassigned") {
+            delete pageParams.or;
+            pageParams.and = `(or(project_site_executions.is.null,project_site_executions.stage.eq.unassigned),or(${customerSearchOr(safeQuery)}))`;
+          } else {
+            pageParams.or = `(${customerSearchOr(safeQuery)})`;
+          }
+        }
         const pageRequest = request("project_sites", {
           params: {
-            ...siteSelection(safeStage),
-            ...(safeQuery ? { or: `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` } : {}),
+            ...pageParams,
             order: "name.asc,id.asc",
             limit: String(safeLimit),
             offset: String(safeOffset),
@@ -2703,23 +2722,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           education_office: String(row.education_office || "").trim(),
           execution: Array.isArray(row.project_site_executions) ? row.project_site_executions[0] || null : row.project_site_executions || null,
         }));
-        const siteIds = sites.map((site) => Number(site.id));
-        const eventsResult = siteIds.length ? await all("project_execution_events", {
-          select: "id,project_site_id,event_type,from_stage,to_stage,public_note,occurred_at",
-          project_id: `eq.${normalizedProjectId}`,
-          project_site_id: `in.(${siteIds.join(",")})`,
-          order: "occurred_at.desc,id.desc",
-          limit: "500",
-        }) : { results: [] };
-        const eventIds = eventsResult.results.map((event) => Number(event.id));
-        const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
-          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
-          project_id: `eq.${normalizedProjectId}`,
-          event_id: `in.(${eventIds.join(",")})`,
-          visibility: "eq.client",
-          order: "created_at.desc,id.desc",
-          limit: "500",
-        }) : { results: [] };
         const stageNames = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"];
         const stageCounts = Object.fromEntries(stageNames.map((stageName, index) => [
           stageName,
@@ -2732,10 +2734,53 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           access,
           areas: areasResult.results,
           sites,
-          events: eventsResult.results,
-          evidence: evidenceResult.results,
           summary,
           page: { limit: safeLimit, offset: safeOffset, total: parseSupabaseContentRangeTotal(sitePage.headers, sites.length) },
+        };
+      },
+      getCustomerActivity: async (userId, projectId, { limit = 20, offset = 0 } = {}) => {
+        const normalizedProjectId = Number(projectId);
+        const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
+        const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const activityPage = await request("project_execution_events", {
+          params: {
+            select: "id,project_site_id,event_type,from_stage,to_stage,public_note,occurred_at,project_sites!inner(site_code,name,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)))",
+            project_id: `eq.${normalizedProjectId}`,
+            "project_sites.project_id": `eq.${normalizedProjectId}`,
+            "project_sites.status": "eq.active",
+            order: "occurred_at.desc,id.desc",
+            limit: String(safeLimit),
+            offset: String(safeOffset),
+          },
+          headers: { Prefer: "count=exact" },
+        });
+        const events = Array.isArray(activityPage.body) ? activityPage.body : [];
+        const eventIds = events.map((event) => Number(event.id)).filter((id) => Number.isInteger(id) && id > 0);
+        const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
+          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          project_id: `eq.${normalizedProjectId}`,
+          event_id: `in.(${eventIds.join(",")})`,
+          visibility: "eq.client",
+          order: "created_at.desc,id.desc",
+          limit: String(Math.min(250, safeLimit * 5)),
+        }) : { results: [] };
+        const evidenceByEvent = new Map();
+        for (const item of evidenceResult.results) {
+          const eventId = Number(item.event_id);
+          if (!evidenceByEvent.has(eventId)) evidenceByEvent.set(eventId, []);
+          evidenceByEvent.get(eventId).push(item);
+        }
+        return {
+          access,
+          items: events.map((event) => ({ ...event, evidence: evidenceByEvent.get(Number(event.id)) || [] })),
+          page: { limit: safeLimit, offset: safeOffset, total: parseSupabaseContentRangeTotal(activityPage.headers, events.length) },
         };
       },
       getCustomerEvidence: async (userId, projectId, evidenceId) => {

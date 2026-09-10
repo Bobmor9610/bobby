@@ -10,8 +10,8 @@ import '../styles/customer-portal.css';
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
 const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
-  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', evidence: 'الأدلة المتاحة', noEvidence: 'لا توجد أدلة منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق' },
-  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', evidence: 'Available evidence', noEvidence: 'No customer-visible evidence has been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate' },
+  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق' },
+  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate' },
 };
 const number = (value, lang) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(value || 0));
 const cityLabel = (site, lang) => {
@@ -28,10 +28,15 @@ export default function CustomerPortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const requestSequence = useRef(0);
+  const activitySequence = useRef(0);
   const requestedProject = useRef(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [activity, setActivity] = useState({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } });
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState('');
 
   const loadProjects = async () => {
     const sequence = ++requestSequence.current;
@@ -46,7 +51,7 @@ export default function CustomerPortal() {
     finally { if (sequence === requestSequence.current) setLoading(false); }
   };
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { requestSequence.current += 1; }, []);
+  useEffect(() => () => { requestSequence.current += 1; activitySequence.current += 1; }, []);
 
   const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false) => {
     const sequence = ++requestSequence.current;
@@ -63,8 +68,21 @@ export default function CustomerPortal() {
     catch (nextError) { if (sequence === requestSequence.current) setError(ui.failed); }
     finally { if (sequence === requestSequence.current) setLoading(false); }
   };
+  const loadActivity = async (projectId, nextPage = 1) => {
+    const sequence = ++activitySequence.current;
+    setActivityLoading(true); setActivityError(''); setActivityPage(nextPage);
+    try {
+      const detail = await coreRepository.projects.getCustomerProjectActivity(projectId, { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE });
+      if (sequence !== activitySequence.current) return;
+      setActivity(detail || { items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, total: 0 } });
+    }
+    catch (nextError) { if (sequence === activitySequence.current) setActivityError(ui.failed); }
+    finally { if (sequence === activitySequence.current) setActivityLoading(false); }
+  };
   const open = async (projectId) => {
     setSearch(''); setStageFilter('all'); setPage(1);
+    setActivity({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } }); setActivityPage(1);
+    void loadActivity(projectId, 1);
     await loadProjectPage(projectId, '', 'all', 1, true);
   };
   const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page) => {
@@ -92,6 +110,10 @@ export default function CustomerPortal() {
   const pageInfo = selected.page || { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 };
   const pageCount = Math.max(1, Math.ceil(Number(pageInfo.total || 0) / Number(pageInfo.limit || CUSTOMER_PAGE_SIZE)));
   const currentPage = Math.min(page, pageCount);
+  const activityItems = activity.items || [];
+  const activityPageInfo = activity.page || { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 };
+  const activityPageCount = Math.max(1, Math.ceil(Number(activityPageInfo.total || 0) / Number(activityPageInfo.limit || CUSTOMER_PAGE_SIZE)));
+  const currentActivityPage = Math.min(activityPage, activityPageCount);
   return (
     <section className="customer-portal-page customer-project-detail" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <div className="customer-portal-toolbar"><button className="customer-project-back" type="button" onClick={() => { setSelected(null); setSearch(''); setStageFilter('all'); setPage(1); }}>{ui.back}</button><button type="button" onClick={() => open(selected.project.id)}><FiRefreshCw /> {lang === 'ar' ? 'تحديث البيانات' : 'Refresh data'}</button></div>
@@ -114,7 +136,13 @@ export default function CustomerPortal() {
         {!visibleSites.length ? <p>{lang === 'ar' ? 'لا توجد مدارس مطابقة.' : 'No matching schools.'}</p> : null}
         {pageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.schools}><button disabled={currentPage <= 1} onClick={() => { const nextPage = currentPage - 1; setPage(nextPage); reloadPage(search, stageFilter, nextPage); }}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{currentPage} / {pageCount}</span><button disabled={currentPage >= pageCount} onClick={() => { const nextPage = currentPage + 1; setPage(nextPage); reloadPage(search, stageFilter, nextPage); }}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
       </section>
-      <section><h2>{ui.evidence}</h2><div className="customer-project-evidence">{(selected.evidence || []).length ? selected.evidence.map((item) => <a className="customer-portal-card" href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank"><FiFileText /><strong>{item.fileName}</strong><FiCheckCircle /></a>) : <p>{ui.noEvidence}</p>}</div></section>
+      <section className="customer-activity-panel"><h2>{ui.activity}</h2>
+        {activityLoading ? <p role="status">{ui.loading}</p> : null}
+        {activityError ? <p role="alert">{activityError} <button type="button" onClick={() => void loadActivity(selected.project.id, currentActivityPage)}><FiRefreshCw /> {ui.retry}</button></p> : null}
+        {!activityLoading && !activityError && activityItems.length ? <div className="customer-project-activity">{activityItems.map((item) => <article className="customer-portal-card" key={item.id}><FiCheckCircle /><div><strong>{item.schoolName || item.schoolCode || '—'}</strong><small>{[item.schoolCode, cityLabel(item, lang), item.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[item.toStage] || item.eventType || '—'}{item.occurredAt ? ` · ${new Date(item.occurredAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}` : ''}</span>{item.publicNote ? <p>{item.publicNote}</p> : null}<div>{(item.evidence || []).map((evidence) => <a href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${evidence.id}`} key={evidence.id} rel="noreferrer" target="_blank"><FiFileText /> {evidence.fileName}<FiCheckCircle /></a>)}</div></div></article>)}</div> : null}
+        {!activityLoading && !activityError && !activityItems.length ? <p>{ui.noActivity}</p> : null}
+        {activityPageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.activity}><button type="button" disabled={currentActivityPage <= 1} onClick={() => void loadActivity(selected.project.id, currentActivityPage - 1)}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{currentActivityPage} / {activityPageCount}</span><button type="button" disabled={currentActivityPage >= activityPageCount} onClick={() => void loadActivity(selected.project.id, currentActivityPage + 1)}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
+      </section>
     </section>
   );
 }

@@ -103,6 +103,7 @@ export function createRemoteProjectsApi(apiClient) {
     listCustomerAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/customer-access`),
     setCustomerAccess: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/customer-access`, payload),
     listCustomerProjects: () => apiClient.get('/customer/projects'),
+    getCustomerProjectActivity: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/activity`, { ...config, params }),
     getCustomerProject: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`, { ...config, params }),
   };
 }

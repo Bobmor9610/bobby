@@ -5,11 +5,12 @@ import CustomerPortal from './CustomerPortal';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'client@example.test' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getProgress: jest.fn() } } }));
+jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getProgress: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   jest.resetAllMocks();
   coreRepository.projects.getProgress.mockResolvedValue({ schools: {}, equipment: {} });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({ items: [], page: { limit: 20, offset: 0, total: 0 } });
 });
 
 it('shows real linked project progress and public stage evidence', async () => {
@@ -32,6 +33,10 @@ it('shows real linked project progress and public stage evidence', async () => {
     breakdowns: { areas: [], teams: [], equipmentTypes: [] }, milestones: [], blockers: [], rows: [], page: { total: 0 },
     internalNote: 'private', actorUserId: 9, technicianName: 'private', objectKey: 'private/key',
   });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({
+    items: [{ id: 12, schoolCode: 'SCH-101', schoolName: 'School 101', city: { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' }, educationOffice: 'North Riyadh', toStage: 'closed', publicNote: 'School closure', evidence: [{ id: 4, fileName: 'closure.pdf', visibility: 'client' }] }],
+    page: { limit: 20, offset: 0, total: 1 },
+  });
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
   const button = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026'));
@@ -52,6 +57,7 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.textContent).not.toContain('private');
   expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });
   expect(coreRepository.projects.getProgress).toHaveBeenCalledWith(7);
+  expect(coreRepository.projects.getCustomerProjectActivity).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });
   await act(async () => {
     const filter = container.querySelector('select');
     filter.value = 'correction_required';
@@ -71,13 +77,17 @@ it('renders a server-owned total and requests subsequent pages without loading t
     sites: [{ id: 1, school_name: 'Page one school', execution: { stage: 'assigned' } }],
     page: { limit: 20, offset: 0, total: 41 }, events: [], evidence: [],
   });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({ items: [{ id: 1, schoolName: 'Page one update', evidence: [] }], page: { limit: 20, offset: 0, total: 41 } });
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
   await act(async () => { container.querySelector('.customer-project-button').click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(container.querySelector('.customer-school-panel').textContent).toContain('41 Schools');
   expect(container.querySelector('nav').textContent).toContain('1 / 3');
-  await act(async () => { [...container.querySelectorAll('nav button')].find((button) => button.textContent.includes('Next')).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => { [...container.querySelectorAll('.customer-school-panel nav button')].find((button) => button.textContent.includes('Next')).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, { limit: 20, offset: 20 });
+  expect(container.querySelector('.customer-activity-panel').textContent).toContain('1 / 3');
+  await act(async () => { [...container.querySelectorAll('.customer-activity-panel nav button')].find((button) => button.textContent.includes('Next')).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.getCustomerProjectActivity).toHaveBeenLastCalledWith(7, { limit: 20, offset: 20 });
   await act(async () => root.unmount()); container.remove();
 });
 
