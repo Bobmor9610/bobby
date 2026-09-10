@@ -378,6 +378,14 @@ test('school import cleanup rejects a Production client before its first query',
   assert.equal(fromCalls, 0);
 });
 
+test('fixture cleanup SQL executor accepts an injected local database operation without a linked Supabase command', async () => {
+  let received = null;
+  await stagingSeed.executeStagingFixtureCleanupSql('select 1;', 'fixture cleanup test', {
+    executeSql: async (sql, operation) => { received = { sql, operation }; },
+  });
+  assert.deepEqual(received, { sql: 'select 1;', operation: 'fixture cleanup test' });
+});
+
 test('the Supabase client exposes its configured URL for the runtime cleanup guard', () => {
   const client = stagingSeed.createStagingServiceClient({
     SUPABASE_STAGING_URL: STAGING_SUPABASE_URL,

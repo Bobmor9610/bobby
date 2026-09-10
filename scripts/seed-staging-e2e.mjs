@@ -638,6 +638,14 @@ function runLinkedStagingSql(sql, operation) {
   }
 }
 
+export async function executeStagingFixtureCleanupSql(sql, operation, { executeSql } = {}) {
+  if (typeof executeSql === 'function') {
+    await executeSql(sql, operation);
+    return;
+  }
+  runLinkedStagingSql(sql, operation);
+}
+
 function exactProjectAuditQuery(client, project) {
   const targetId = String(project.id);
   const targetLabel = String(project.name || targetId);
@@ -651,7 +659,7 @@ function exactProjectAuditQuery(client, project) {
     .eq('action', 'project_school_import_committed');
 }
 
-async function deleteVerifiedStagingProjectGraph(client, project) {
+async function deleteVerifiedStagingProjectGraph(client, project, { executeSql } = {}) {
   assertStagingTarget(client?.supabaseUrl);
   assertStagingSchoolImportProjectCode(project?.project_code);
   const projectId = Number(project?.id);
@@ -713,20 +721,7 @@ async function deleteVerifiedStagingProjectGraph(client, project) {
   end
   $e2e_cleanup$;
   commit;`;
-  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  const result = spawnSync(
-    executable,
-    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
-    {
-      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
-      encoding: 'utf8',
-      env: process.env,
-      maxBuffer: 4 * 1024 * 1024,
-    },
-  );
-  if (result.status !== 0) {
-    throw new Error(`Atomic Staging project cleanup failed with exit ${result.status ?? 'unknown'}.`);
-  }
+  await executeStagingFixtureCleanupSql(sql, 'Atomic Staging project cleanup', { executeSql });
 
   const { data: remainingAuditRows, error: remainingAuditError } = await exactProjectAuditQuery(client, project);
   failOn(remainingAuditError, `verify audit cleanup for isolated school-import project ${projectId}`);
@@ -747,8 +742,11 @@ async function deleteVerifiedStagingProjectGraph(client, project) {
 
 export async function cleanupStagingSchoolImportProjects(
   client,
-  { deleteProjectGraph = deleteVerifiedStagingProjectGraph } = {},
+  options = {},
 ) {
+  const deleteProjectGraph = options.deleteProjectGraph || ((cleanupClient, project) => (
+    deleteVerifiedStagingProjectGraph(cleanupClient, project, { executeSql: options.executeSql })
+  ));
   assertStagingTarget(client?.supabaseUrl);
   const { data: projects, error } = await client
     .from('projects')
@@ -783,7 +781,7 @@ function exactCommandCenterAuditQuery(client, project) {
     .eq('target_label', targetLabel);
 }
 
-async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
+async function deleteVerifiedStagingCommandCenterProjectGraph(client, project, { executeSql } = {}) {
   assertStagingTarget(client?.supabaseUrl);
   assertStagingCommandCenterProjectCode(project?.project_code);
   const projectId = Number(project?.id);
@@ -847,20 +845,7 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
   end
   $e2e_cleanup$;
   commit;`;
-  const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  const result = spawnSync(
-    executable,
-    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
-    {
-      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
-      encoding: 'utf8',
-      env: process.env,
-      maxBuffer: 4 * 1024 * 1024,
-    },
-  );
-  if (result.status !== 0) {
-    throw new Error(`Atomic Staging command-center cleanup failed with exit ${result.status ?? 'unknown'}.`);
-  }
+  await executeStagingFixtureCleanupSql(sql, 'Atomic Staging command-center cleanup', { executeSql });
 
   const { data: remainingAuditRows, error: remainingAuditError } = await exactCommandCenterAuditQuery(client, project);
   failOn(remainingAuditError, `verify audit cleanup for isolated command-center project ${projectId}`);
@@ -881,8 +866,11 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project) {
 
 export async function cleanupStagingCommandCenterProjects(
   client,
-  { deleteProjectGraph = deleteVerifiedStagingCommandCenterProjectGraph } = {},
+  options = {},
 ) {
+  const deleteProjectGraph = options.deleteProjectGraph || ((cleanupClient, project) => (
+    deleteVerifiedStagingCommandCenterProjectGraph(cleanupClient, project, { executeSql: options.executeSql })
+  ));
   assertStagingTarget(client?.supabaseUrl);
   const { data: projects, error } = await client
     .from('projects')
