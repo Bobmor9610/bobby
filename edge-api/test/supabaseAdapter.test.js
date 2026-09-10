@@ -655,6 +655,7 @@ describe("Supabase adapter", () => {
     assert.match(validationSiteRead.url.searchParams.get("select"), /baseline_unit_count/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
+    assert.match(siteRead.url.searchParams.get("select"), /project_sites!inner\(site_code,name\)/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");
     assert.deepEqual(requests.filter(({ url }) => url.pathname.includes("/rpc/")).map(({ url, payload }) => [url.pathname, payload]), [
       ["/rest/v1/rpc/save_project_configuration_catalog", { p_project_id: 5, p_expected_catalog_version: 3, p_command_fingerprint: "a".repeat(64), p_actor: { requestId: "req-catalog-5" } }],

@@ -184,7 +184,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <h3 id="siteTargets">{ui.sites}</h3>
         <div className="project-configuration-grid project-site-target-list">
           {visibleSiteTargets.map((target) => <article className="project-configuration-row project-long-row" key={`${target.siteId}:${target.equipmentTypeId}`}>
-            <strong>{siteLabel(target, state.draft, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
+            <strong>{siteLabel(target, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
             <DerivedTarget label={ui.baseline} value={target.baselineUnits} detail={ui.devicesFromRegistry} lang={lang} />
           </article>)}
         </div>
@@ -369,4 +369,8 @@ function equipmentName(draft, id, lang) { const type = draft.equipmentTypes.find
 function targetEquipmentCode(target, draft) { return draft.equipmentTypes.find((item) => item.equipmentTypeId === target.equipmentTypeId)?.code || 'equipment'; }
 function targetAreaCode(target, draft) { return draft.areas.find((item) => item.projectAreaId === target.projectAreaId)?.code || 'area'; }
 function labelForTarget(target, draft, lang) { const area = draft.areas.find((item) => item.projectAreaId === target.projectAreaId); return `${area?.name || 'Area'} · ${equipmentName(draft, target.equipmentTypeId, lang)}`; }
-function siteLabel(target, draft, lang) { return target.siteName || target.name || target.siteCode || `${lang === 'ar' ? 'مدرسة' : 'School'} ${target.siteId || '—'}`; }
+function siteLabel(target, lang) {
+  const semanticName = lang === 'ar' ? target.siteNameAr || target.siteName || target.siteNameEn : target.siteNameEn || target.siteName || target.siteNameAr;
+  if (semanticName && target.siteCode) return `${semanticName} · ${target.siteCode}`;
+  return semanticName || target.siteCode || (lang === 'ar' ? 'مدرسة غير معروفة' : 'Unknown school');
+}

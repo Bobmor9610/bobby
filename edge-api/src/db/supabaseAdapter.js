@@ -92,13 +92,14 @@ const ORDER_REFERENCE_COLUMNS =
 const ARCHIVE_REFERENCE_COLUMNS =
   "id,original_order_id,customer_name,request_number,external_order_id,external_work_order_id,notes";
 
-function buildProjectRegistryAggregates(rows = []) {
+function buildProjectRegistryAggregates(rows = [], projectId = null) {
   const sites = (Array.isArray(rows) ? rows : []).filter((row) => (
     String(row?.site_type || "school").toLowerCase() === "school"
     && String(row?.status || "active").toLowerCase() === "active"
     && String(row?.source_presence_status || "present") === "present"
     && (row?.last_seen_import_id === undefined || row.last_seen_import_id !== null)
     && (row?.last_seen_import_status === undefined || String(row.last_seen_import_status).toLowerCase() === "committed")
+    && (row?.last_seen_import_project_id === undefined || Number(row.last_seen_import_project_id) === Number(projectId))
     && (row?.project_area_status === undefined || ["planned", "active", "on_hold"].includes(String(row.project_area_status).toLowerCase()))
   ));
   const summary = {
@@ -1407,7 +1408,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         limit: "2000",
       }),
       fetchAll("project_configuration_site_targets", {
-        select: "id,project_id,configuration_version_id,project_area_id,project_site_id,equipment_type_id,baseline_unit_count,source_revision,source_import_id,source_presence_status",
+        select: "id,project_id,configuration_version_id,project_area_id,project_site_id,equipment_type_id,baseline_unit_count,source_revision,source_import_id,source_presence_status,project_sites!inner(site_code,name)",
         ...common,
         order: "project_site_id.asc,equipment_type_id.asc",
         limit: "20000",
@@ -2010,7 +2011,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             limit: "500",
           }),
           fetchAll("project_sites", {
-            select: "id,project_area_id,project_area_city_id,site_type,status,last_seen_import_id,education_office,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,status),project_area_cities(city_code,operational_cities(code,region_code,name_ar,name_en)),project_site_equipment_targets(equipment_type_code,planned_unit_count,baseline_unit_count,source_presence_status)",
+            select: "id,project_area_id,project_area_city_id,site_type,status,last_seen_import_id,education_office,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,project_id,status),project_area_cities(city_code,operational_cities(code,region_code,name_ar,name_en)),project_site_equipment_targets(equipment_type_code,planned_unit_count,baseline_unit_count,source_presence_status)",
             project_id: `eq.${normalizedProjectId}`,
             site_type: "eq.school",
             status: "eq.active",
@@ -2018,17 +2019,19 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             last_seen_import_id: "not.is.null",
             "project_areas.status": "in.(planned,active,on_hold)",
             "project_site_imports.status": "eq.committed",
+            "project_site_imports.project_id": `eq.${normalizedProjectId}`,
             order: "id.asc",
             limit: "5000",
           }),
           fetchAll("project_sites", {
-            select: "project_area_city_id,education_office,site_type,status,last_seen_import_id,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,status),project_area_cities!inner(city_code,operational_cities(code,region_code,name_ar,name_en))",
+            select: "project_area_city_id,education_office,site_type,status,last_seen_import_id,source_presence_status,project_areas!inner(status),project_site_imports!inner(id,project_id,status),project_area_cities!inner(city_code,operational_cities(code,region_code,name_ar,name_en))",
             project_id: `eq.${normalizedProjectId}`,
             "project_areas.status": "in.(planned,active,on_hold)",
             site_type: "eq.school",
             status: "in.(active,inactive)",
             last_seen_import_id: "not.is.null",
             "project_site_imports.status": "eq.committed",
+            "project_site_imports.project_id": `eq.${normalizedProjectId}`,
             limit: "5000",
           }),
         ]);
@@ -2039,6 +2042,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             && ["present", "missing_from_latest"].includes(String(row?.source_presence_status || "present").toLowerCase())
             && (row?.last_seen_import_id === undefined || row.last_seen_import_id !== null)
             && (row?.last_seen_import_status === undefined || String(row.last_seen_import_status).toLowerCase() === "committed")
+            && (row?.last_seen_import_project_id === undefined || Number(row.last_seen_import_project_id) === Number(normalizedProjectId))
             && (row?.project_area_status === undefined || ["planned", "active", "on_hold"].includes(String(row.project_area_status).toLowerCase()))
           ))
           .map((row) => {
@@ -2057,7 +2061,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           project,
           areas: areas.results,
           cities: cities.results,
-          ...buildProjectRegistryAggregates(sites),
+          ...buildProjectRegistryAggregates(sites, normalizedProjectId),
           educationOfficeFacets,
         };
       },

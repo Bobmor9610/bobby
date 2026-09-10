@@ -448,7 +448,15 @@ function mapVersion(row) { return { id: Number(row.id), projectId: Number(row.pr
 function mapEquipment(row) { return { equipmentTypeId: Number(row.id), code: String(row.code || ""), nameAr: String(row.name_ar || ""), nameEn: String(row.name_en || ""), unitName: String(row.unit_name || ""), status: String(row.status || ""), sortOrder: Number(row.sort_order || 0) }; }
 function mapArea(row) { return { projectAreaId: Number(row.project_area_id), code: String(row.code || ""), name: String(row.name || ""), status: String(row.status || ""), startDate: row.start_date || null, targetDate: row.target_completion_date || null, teamCount: Number(row.team_count || 0), dailyCapacity: Number(row.daily_capacity || 0), parallelGroupCode: String(row.parallel_group_code || ""), sortOrder: Number(row.sort_order || 0), changeStatus: String(row.change_status || "") }; }
 function mapTarget(row) { return { projectAreaId: Number(row.project_area_id), equipmentTypeId: Number(row.equipment_type_id), targetUnits: Number(row.target_unit_count || 0), targetSchools: Number(row.target_school_count || 0), unitsPerTeamDay: Number(row.units_per_team_day || 0), riskBufferPercent: Number(row.risk_buffer_percent || 0), scheduleConstraints: row.schedule_constraints_json || {} }; }
-function mapSiteTarget(row) { return { projectAreaId: Number(row.project_area_id), siteId: Number(row.project_site_id), equipmentTypeId: Number(row.equipment_type_id), baselineUnits: Number(row.baseline_unit_count || 0), sourceRevision: Number(row.source_revision || 0), sourceImportId: row.source_import_id || null, sourcePresenceStatus: String(row.source_presence_status || "") }; }
+function mapSiteTarget(row) {
+  const site = Array.isArray(row.project_sites) ? row.project_sites[0] : row.project_sites || {};
+  const siteCode = String(row.site_code || site.site_code || "").trim();
+  const siteName = String(row.site_name || site.name || "").trim();
+  return {
+    projectAreaId: Number(row.project_area_id), siteId: Number(row.project_site_id), equipmentTypeId: Number(row.equipment_type_id), baselineUnits: Number(row.baseline_unit_count || 0), sourceRevision: Number(row.source_revision || 0), sourceImportId: row.source_import_id || null, sourcePresenceStatus: String(row.source_presence_status || ""),
+    ...(siteCode ? { siteCode } : {}), ...(siteName ? { siteName } : {}),
+  };
+}
 
 function readPagination(url, defaultPageSize, maxPageSize) {
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);

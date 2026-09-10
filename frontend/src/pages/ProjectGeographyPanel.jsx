@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
 
 const EMPTY_DATA = Object.freeze({
@@ -99,29 +99,42 @@ function GeographyArea({ area, region, regions, canEdit, lang, ui, selectedCitie
 
 export default function ProjectGeographyPanel({ projectId, role, lang = 'en', onSaved, initialGeography = null }) {
   const ui = copy[lang] || copy.en;
-  const canEdit = role === 'admin';
+  const initialSnapshotRef = useRef(initialGeography ? normalizeData(initialGeography) : null);
+  const initialProjectIdRef = useRef(projectId);
+  if (initialProjectIdRef.current !== projectId) {
+    initialProjectIdRef.current = projectId;
+    initialSnapshotRef.current = initialGeography ? normalizeData(initialGeography) : null;
+  }
+  const [loading, setLoading] = useState(true);
+  const canEdit = role === 'admin' && !loading;
   const [reference, setReference] = useState({ regions: [] });
   const [data, setData] = useState(() => initialGeography ? normalizeData(initialGeography) : null);
   const [draft, setDraft] = useState(() => initialGeography ? normalizeData(initialGeography) : null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [referenceError, setReferenceError] = useState('');
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ force = false, snapshot = null } = {}) => {
     setLoading(true);
     setError('');
     setReferenceError('');
+    if (snapshot && !force) {
+      setData(snapshot);
+      setDraft(snapshot);
+      setConflict(false);
+    }
     try {
       const [nextData, nextReference] = await Promise.all([
-        coreRepository.projects.getProjectGeography(projectId),
+        force || !snapshot ? coreRepository.projects.getProjectGeography(projectId) : Promise.resolve(snapshot),
         coreRepository.projects.getProjectGeographyReferenceData(),
       ]);
       const normalized = normalizeData(nextData);
-      setData(normalized);
-      setDraft(normalized);
+      if (force || !snapshot) {
+        setData(normalized);
+        setDraft(normalized);
+      }
       setReference({ regions: Array.isArray(nextReference?.regions) ? nextReference.regions : [] });
       setConflict(false);
     } catch (nextError) {
@@ -132,7 +145,7 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
     }
   }, [projectId, ui.error, ui.referenceError]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load({ snapshot: initialSnapshotRef.current }); }, [projectId, load]);
 
   const regionsByCode = useMemo(() => new Map(reference.regions.map((item) => [item.code, item])), [reference.regions]);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(data), [data, draft]);
@@ -180,7 +193,7 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
         scopeType: draft.project.scopeType,
         countryCode: draft.project.countryCode,
         scopeRegionCode: draft.project.scopeRegionCode,
-        areas: draft.areas.map((area) => ({
+        areas: draft.areas.filter((area) => !['canceled', 'inactive'].includes(area.status)).map((area) => ({
           projectAreaId: Number(area.projectAreaId),
           regionCode: area.regionCode,
           cityCodes: area.cities.filter((city) => city.status !== 'inactive').map((city) => city.cityCode),
@@ -198,18 +211,18 @@ export default function ProjectGeographyPanel({ projectId, role, lang = 'en', on
   };
 
   if (loading && !draft) return <section className="project-panel project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'} role="status">{ui.loading}</section>;
-  if (error && !draft) return <section className="project-panel project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}><p role="alert">{error}</p><button type="button" onClick={() => void load()}>{ui.retry}</button></section>;
+  if (error && !draft) return <section className="project-panel project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}><p role="alert">{error}</p><button type="button" onClick={() => void load({ force: true })}>{ui.retry}</button></section>;
   if (!draft) return null;
 
   return (
-    <section className="project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'} aria-labelledby="project-geography-title">
+    <section className="project-geography-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'} aria-labelledby="project-geography-title" aria-busy={loading ? 'true' : 'false'}>
       <header className="project-panel project-geography-header">
         <div><p>{ui.scope}</p><h2 id="project-geography-title">{ui.title}</h2><span>{ui.subtitle}</span>{canEdit ? <div className="project-geography-scope-controls"><label><span>{ui.scopeType}</span><select value={draft.project.scopeType} onChange={(event) => changeScope(event.target.value)}><option value="national">{ui.national}</option><option value="regional">{ui.regional}</option></select></label>{draft.project.scopeType === 'regional' ? <label><span>{ui.scopeRegion}</span><select value={draft.project.scopeRegionCode || ''} onChange={(event) => setDraft((current) => ({ ...current, project: { ...current.project, scopeRegionCode: event.target.value } }))}>{reference.regions.map((region) => <option key={region.code} value={region.code}>{regionLabel(region, lang)}</option>)}</select></label> : null}</div> : null}</div>
         <strong className="project-scope-badge">{scopeLabel(draft, reference.regions, lang, ui)}</strong>
       </header>
       {referenceError ? <div className="project-configuration-alert" role="alert">{referenceError}</div> : null}
       {error ? <div className="project-configuration-alert" role="alert">{error}</div> : null}
-      {conflict ? <div className="project-configuration-alert project-geography-conflict" role="alert"><span>{ui.conflict}</span><button type="button" onClick={() => void load()}>{ui.reload}</button></div> : null}
+      {conflict ? <div className="project-configuration-alert project-geography-conflict" role="alert"><span>{ui.conflict}</span><button type="button" onClick={() => void load({ force: true })}>{ui.reload}</button></div> : null}
       {status && !conflict ? <div className="project-configuration-message" role="status">{status}</div> : null}
       <section className="project-panel project-geography-kpis" aria-label={ui.derivedHint}>
         <div className="project-geography-kpi-copy"><h3>{ui.derivedHint}</h3><p>{ui.overlapHint}</p></div>

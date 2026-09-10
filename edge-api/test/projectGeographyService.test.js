@@ -340,11 +340,15 @@ describe("project geography Supabase adapter", () => {
     assert.equal(registrySiteRequest.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(registrySiteRequest.url.searchParams.get("project_areas.status"), "in.(planned,active,on_hold)");
     assert.equal(registrySiteRequest.url.searchParams.get("project_site_imports.status"), "eq.committed");
+    assert.equal(registrySiteRequest.url.searchParams.get("project_site_imports.project_id"), "eq.7");
     assert.match(registrySiteRequest.url.searchParams.get("select"), /project_site_imports!inner/);
+    assert.match(registrySiteRequest.url.searchParams.get("select"), /project_site_imports!inner\(id,project_id,status\)/);
     const officeFacetRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && !url.searchParams.get("select").includes("project_site_equipment_targets"));
     assert.equal(officeFacetRequest.url.searchParams.get("status"), "in.(active,inactive)");
     assert.equal(officeFacetRequest.url.searchParams.get("last_seen_import_id"), "not.is.null");
     assert.equal(officeFacetRequest.url.searchParams.get("project_site_imports.status"), "eq.committed");
+    assert.equal(officeFacetRequest.url.searchParams.get("project_site_imports.project_id"), "eq.7");
+    assert.match(officeFacetRequest.url.searchParams.get("select"), /project_site_imports!inner\(id,project_id,status\)/);
     const write = requests.find(({ method }) => method === "POST");
     assert.equal(write.url.pathname, "/rest/v1/rpc/save_project_geography");
     assert.deepEqual(write.body, command);
@@ -379,6 +383,7 @@ describe("project geography Supabase adapter", () => {
       { ...valid, id: 6, last_seen_import_status: "preview", education_office: "preview" },
       { ...valid, id: 7, project_area_status: "canceled", education_office: "canceled" },
       { ...valid, id: 8, education_office: "zero", project_site_equipment_targets: [{ equipment_type_code: "window", planned_unit_count: 0, source_presence_status: "present" }] },
+      { ...valid, id: 9, last_seen_import_project_id: 99, education_office: "cross-project" },
     ];
     globalThis.fetch = async (input) => {
       const url = new URL(String(input));

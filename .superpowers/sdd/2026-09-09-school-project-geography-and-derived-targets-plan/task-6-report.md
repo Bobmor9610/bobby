@@ -38,3 +38,11 @@
 - Fix-round focused frontend suites: 4 suites, 46 tests passing. Full frontend `test:ci`: 101 suites, 458 tests passing. Project geography Worker adapter/service tests: 12 tests passing. Frontend lint and `git diff --check`: passing.
 
 Fix-round residuals remain unchanged: no remote deployment or database mutation was performed, and browser screenshot evidence remains unavailable because the local Chromium distribution is not installed.
+
+## Fix round 2 — remaining review findings
+
+- Geography registry and office-facet reads now scope the related committed import by both `status` and `project_id`; a cross-project import regression protects against contamination.
+- Configuration snapshot reads join each site target to the server-owned school row and return semantic school code/name metadata. The UI renders language-aware semantic labels and uses only a localized neutral unknown label when metadata is absent; numeric site IDs are never used as labels.
+- A supplied initial geography snapshot is now the first geography state without a duplicate geography GET. Editing remains disabled while the required reference read is pending; forced conflict/retry reloads fetch the latest server snapshot and reset only then. Parent refreshes continue to avoid silently replacing local edits.
+- Scope type, scope region, area region repair, regional mismatch blocking, and exact active-area save payloads have dedicated component regressions.
+- Fix-round-2 focused frontend suites: 4 suites, 50 tests passing. Focused Edge suites: 89 tests passing. Full suites, lint, build, and diff checks are run for the final handoff.

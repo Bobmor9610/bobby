@@ -19,7 +19,7 @@ const configuration = {
   equipmentTypes: [{ equipmentTypeId: 7, code: 'cassette', nameAr: 'كاسيت', nameEn: 'Cassette', unitName: 'unit', status: 'active', sortOrder: 10 }],
   areas: [{ projectAreaId: 12, code: 'north', name: 'North', status: 'active', startDate: '2026-09-01', targetDate: '2026-11-30', teamCount: 2, dailyCapacity: 8, parallelGroupCode: 'A', sortOrder: 10 }],
   targets: [{ projectAreaId: 12, equipmentTypeId: 7, targetUnits: 2, targetSchools: 1, unitsPerTeamDay: 4, riskBufferPercent: 10 }],
-  siteTargets: [{ projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 2, sourceRevision: 8, sourceImportId: '00000000-0000-0000-0000-000000000008', sourcePresenceStatus: 'present' }],
+  siteTargets: [{ projectAreaId: 12, siteId: 91, siteCode: 'SCH-091', siteNameAr: 'المدرسة المركزية', siteNameEn: 'Central School', equipmentTypeId: 7, baselineUnits: 2, sourceRevision: 8, sourceImportId: '00000000-0000-0000-0000-000000000008', sourcePresenceStatus: 'present' }],
 };
 
 const workspace = { areas: [{ id: 12, code: 'north', name: 'North', status: 'active', plannedStartDate: '2026-09-01', targetCompletionDate: '2026-11-30', allocatedTeamCount: 2, parallelGroupCode: 'A', sortOrder: 10 }] };
@@ -49,6 +49,8 @@ describe('ProjectConfigurationPanel', () => {
     expect(button(container, 'Propose for approval')).not.toBeNull();
     expect(button(container, 'Save catalog')).toBeNull();
     expect(button(container, 'Publish version')).toBeNull();
+    expect(container.textContent).toContain('Central School');
+    expect(container.textContent).not.toContain('School 91');
     await act(async () => root.unmount());
   });
 
@@ -62,6 +64,18 @@ describe('ProjectConfigurationPanel', () => {
     const { container, root } = await renderPanel({ catalogAreas: [...workspace.areas, canceledArea] });
     expect(container.textContent).not.toContain('Canceled Area');
     expect(container.textContent).not.toContain('90');
+    await act(async () => root.unmount());
+  });
+
+  it('uses a neutral localized unknown label when a legacy site row has no semantic identity', async () => {
+    const legacySiteTarget = { ...configuration.siteTargets[0] };
+    delete legacySiteTarget.siteNameAr;
+    delete legacySiteTarget.siteNameEn;
+    delete legacySiteTarget.siteCode;
+    coreRepository.projects.getConfiguration.mockResolvedValue({ ...configuration, siteTargets: [legacySiteTarget] });
+    const { container, root } = await renderPanel();
+    expect(container.textContent).toContain('Unknown school');
+    expect(container.textContent).not.toContain('School 91');
     await act(async () => root.unmount());
   });
 

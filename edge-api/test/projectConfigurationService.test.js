@@ -102,6 +102,22 @@ describe("project configuration service", () => {
     assert.equal(response.data.project.configuration_catalog_version, undefined);
   });
 
+  it("returns server-owned semantic school labels with configuration site targets", async () => {
+    const { service } = createHarness({ overrides: {
+      getConfiguration: async () => ({
+        project: { id: 5, configuration_catalog_version: 3 },
+        configuration: { id: 17, version: 3, status: "draft" },
+        equipmentTypes: [], areas: [], targets: [],
+        siteTargets: [{ project_area_id: 12, project_site_id: 91, equipment_type_id: 7, baseline_unit_count: 8, source_revision: 8, source_presence_status: "present", project_sites: { site_code: "SCH-091", name: "Central School" } }],
+      }),
+    } });
+    const response = await service.getConfiguration(request(null, { method: "GET", path: "/api/projects/5/configuration" }), "5", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data.siteTargets[0], {
+      projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 8, sourceRevision: 8, sourceImportId: null, sourcePresenceStatus: "present", siteCode: "SCH-091", siteName: "Central School",
+    });
+  });
+
   it("allows only admin to save a bounded catalog through the exact RPC contract", async () => {
     const operations = createHarness();
     assert.equal((await operations.service.saveCatalog(request(catalogBody(), { method: "PUT", path: "/api/projects/5/configuration/catalog" }), "5", {})).status, 403);
