@@ -23,6 +23,7 @@ const migrationNames = [
   "20260910180437_secure_project_site_import_preview_city_update.sql",
   "20260910190000_project_site_import_commit_privilege.sql",
   "20260910200000_project_site_import_commit_baseline.sql",
+  "20260910201000_project_site_import_commit_internal_privileges.sql",
 ];
 const migrations = migrationNames.map((name) => readFileSync(
   new URL(`../../supabase/migrations/${name}`, import.meta.url),
@@ -215,6 +216,12 @@ async function withDatabase(callback) {
 }
 
 const importId = "00000000-0000-0000-0000-000000000021";
+const commitSignature = "bigint,uuid,bigint,text,integer,jsonb";
+const internalCommitEntrypoints = [
+  "commit_project_site_import_legacy",
+  "commit_project_site_import_city_validated",
+  "commit_project_site_import_city_locked",
+];
 const previewCall = `public.create_project_site_import_preview(
   ${literal(JSON.stringify({ importId, projectId: 10, fileName: "baseline.xlsx", contentSha256: "a".repeat(64), rowCount: 1, previewedByUserId: 1 }))}::jsonb,
   ${literal(JSON.stringify([{
@@ -275,6 +282,10 @@ test("a post-configuration import commits operational target baselines and stabl
     assert.match(publishedConfigurationBefore, /Published baseline fixture/i);
 
     await executeAs("service_role", `select ${previewCall};`);
+    await assert.rejects(
+      () => executeAs("service_role", `select public.commit_project_site_import_legacy(10, '${importId}', 1, 'fixture variance', 0, '{}'::jsonb);`),
+      /permission denied for function commit_project_site_import_legacy/,
+    );
     await executeAs("service_role", `select ${commitCall};`);
 
     const { stdout } = await execute(`
@@ -355,13 +366,55 @@ test("a post-configuration import commits operational target baselines and stabl
       (await execute(`select has_table_privilege('service_role', 'public.project_site_import_rows', 'update');`)).stdout.trim(),
       "f",
     );
+    for (const functionName of internalCommitEntrypoints) {
+      const procedure = `public.${functionName}(${commitSignature})`;
+      for (const role of ["service_role", "anon", "authenticated"]) {
+        assert.equal(
+          (await execute(`select has_function_privilege('${role}', '${procedure}'::regprocedure, 'execute');`)).stdout.trim(),
+          "f",
+          `${role} must not execute ${functionName}`,
+        );
+      }
+      assert.equal(
+        (await execute(`
+          select not exists (
+            select 1
+            from pg_proc procedure
+            cross join lateral aclexplode(coalesce(procedure.proacl, acldefault('f', procedure.proowner))) privilege
+            where procedure.oid = '${procedure}'::regprocedure
+              and privilege.grantee = 0
+              and privilege.privilege_type = 'EXECUTE'
+          );
+        `)).stdout.trim(),
+        "t",
+        `PUBLIC must not execute ${functionName}`,
+      );
+    }
+    const publicProcedure = `public.commit_project_site_import(${commitSignature})`;
     assert.equal(
-      (await execute(`select has_function_privilege('service_role', 'public.commit_project_site_import_city_locked(bigint,uuid,bigint,text,integer,jsonb)'::regprocedure, 'execute');`)).stdout.trim(),
-      "f",
+      (await execute(`select has_function_privilege('service_role', '${publicProcedure}'::regprocedure, 'execute');`)).stdout.trim(),
+      "t",
     );
+    for (const role of ["anon", "authenticated"]) {
+      assert.equal(
+        (await execute(`select has_function_privilege('${role}', '${publicProcedure}'::regprocedure, 'execute');`)).stdout.trim(),
+        "f",
+        `${role} must not execute the public import commit RPC`,
+      );
+    }
     assert.equal(
-      (await execute(`select has_function_privilege('authenticated', 'public.commit_project_site_import(bigint,uuid,bigint,text,integer,jsonb)'::regprocedure, 'execute');`)).stdout.trim(),
-      "f",
+      (await execute(`
+        select not exists (
+          select 1
+          from pg_proc procedure
+          cross join lateral aclexplode(coalesce(procedure.proacl, acldefault('f', procedure.proowner))) privilege
+          where procedure.oid = '${publicProcedure}'::regprocedure
+            and privilege.grantee = 0
+            and privilege.privilege_type = 'EXECUTE'
+        );
+      `)).stdout.trim(),
+      "t",
+      "PUBLIC must not execute the public import commit RPC",
     );
     await assert.rejects(
       () => executeAs("service_role", `select public.commit_project_site_import(10, '${importId}', 1, 'fixture variance', 1, '{}'::jsonb);`),

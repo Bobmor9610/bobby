@@ -21,6 +21,10 @@ const baselineMigrationPath = path.resolve(
   testDirectory,
   "../../supabase/migrations/20260910200000_project_site_import_commit_baseline.sql",
 );
+const internalPrivilegeMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260910201000_project_site_import_commit_internal_privileges.sql",
+);
 const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
 const sql = [legacyPath, migrationPath]
   .filter((file) => fs.existsSync(file))
@@ -29,6 +33,7 @@ const sql = [legacyPath, migrationPath]
 const concurrencySql = fs.readFileSync(concurrencyMigrationPath, "utf8");
 const privilegeSql = fs.readFileSync(privilegeMigrationPath, "utf8");
 const baselineSql = fs.readFileSync(baselineMigrationPath, "utf8");
+const internalPrivilegeSql = fs.readFileSync(internalPrivilegeMigrationPath, "utf8");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -201,6 +206,27 @@ describe("project school import RPC migration", () => {
     );
     assert.match(
       baselineSql,
+      /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i,
+    );
+  });
+
+  it("keeps every renamed commit implementation private behind the final RPC", () => {
+    for (const functionName of [
+      "commit_project_site_import_legacy",
+      "commit_project_site_import_city_validated",
+      "commit_project_site_import_city_locked",
+    ]) {
+      assert.match(
+        internalPrivilegeSql,
+        new RegExp(`revoke all on function public\\.${functionName}\\([\\s\\S]+from public, anon, authenticated, service_role`, "i"),
+      );
+    }
+    assert.match(
+      internalPrivilegeSql,
+      /revoke all on function public\.commit_project_site_import\([\s\S]+from public, anon, authenticated, service_role/i,
+    );
+    assert.match(
+      internalPrivilegeSql,
       /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i,
     );
   });
