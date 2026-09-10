@@ -11,6 +11,7 @@ import {
   PRODUCTION_REF,
   STAGING_REF,
   WESTERN_AREA_CODES,
+  buildEasternAreaProvisionPlan,
   buildConversionPlan,
   executeEasternScopeConversion,
   parseEasternScopeArgs,
@@ -50,7 +51,79 @@ function snapshot(overrides = {}) {
   };
 }
 
+function legacySnapshot({ includeEastern = true, easternOverrides = {}, ...overrides } = {}) {
+  const legacyCodes = ['JED', 'TAI', 'MED', 'YNB', 'MHD', 'ULA', 'MAK', 'QNF', 'LTH'];
+  return snapshot({
+    areas: [
+      ...(includeEastern ? [{ id: 1, code: EASTERN_AREA_CODE, name: 'المنطقة الشرقية', status: 'planned', allocated_team_count: 0, sort_order: 10, ...easternOverrides }] : []),
+      ...legacyCodes.map((code, index) => ({ id: index + 2, code, name: code, status: 'planned', allocated_team_count: 1, sort_order: index + 1 })),
+    ],
+    ...overrides,
+  });
+}
+
 describe('Eastern project conversion guards', () => {
+  it('accepts every supported alias combination and rejects missing semantic groups before RPC', async () => {
+    for (const taif of ['TAI', 'TIF']) for (const mahd of ['MHD', 'MAH']) for (const makkah of ['MAK', 'MKK']) {
+      const state = legacySnapshot();
+      const aliases = { TAI: taif, MHD: mahd, MAK: makkah };
+      state.areas = state.areas.map((area) => ({ ...area, code: aliases[area.code] || area.code }));
+      const plan = buildConversionPlan(state, baseEnv);
+      assert.deepEqual(plan.actualWesternAreaCodes, ['JED', taif, 'MED', 'YNB', mahd, 'ULA', makkah, 'QNF', 'LTH']);
+    }
+    for (let missing = 1; missing <= 9; missing += 1) {
+      const state = legacySnapshot();
+      state.areas.splice(missing, 1);
+      const calls = [];
+      await assert.rejects(executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, {
+        env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => state, rpc: async (...args) => calls.push(args),
+      }), /exactly one western/i);
+      assert.equal(calls.length, 0);
+    }
+  });
+  it('rejects duplicate identities, duplicate semantic codes, and unexpected areas', () => {
+    for (const extra of [
+      { ...legacySnapshot().areas[1], id: 99 },
+      { ...legacySnapshot().areas[1], id: 99, code: 'OTHER' },
+    ]) {
+      assert.throws(() => buildConversionPlan(legacySnapshot({ areas: [...legacySnapshot().areas, extra] }), baseEnv), /exact|duplicate/i);
+    }
+    const duplicatedIds = legacySnapshot();
+    duplicatedIds.areas[1].id = duplicatedIds.areas[0].id;
+    assert.throws(() => buildEasternAreaProvisionPlan(duplicatedIds, baseEnv), /identity|duplicate/i);
+  });
+
+  it('provisions a missing EST first and keeps its fingerprint stable after provisioning-only interruption', async () => {
+    let state = legacySnapshot({ includeEastern: false });
+    const calls = [];
+    const deps = {
+      env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => state,
+      rpc: async (name, payload) => {
+        calls.push([name, payload]);
+        if (name === 'provision_project_eastern_area') state = legacySnapshot();
+        if (name === 'save_project_configuration_catalog') throw new Error('stop after provisioning');
+      },
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await assert.rejects(executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, deps), /stop after provisioning/);
+    }
+    assert.equal(calls[0][0], 'provision_project_eastern_area');
+    assert.deepEqual(calls[0][1], calls[2][1]);
+    assert.deepEqual(calls[1][1], calls[3][1]);
+    const eastern = calls[1][1].p_areas.find((area) => area.code === 'EST');
+    assert.equal(eastern.startDate, null);
+    assert.equal(eastern.targetCompletionDate, null);
+  });
+
+  it('stops after provisioning failure without any catalog or geography call', async () => {
+    const calls = [];
+    await assert.rejects(executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, {
+      env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => legacySnapshot({ includeEastern: false }),
+      rpc: async (name) => { calls.push(name); throw new Error('provision failed'); },
+    }), /provision failed/);
+    assert.deepEqual(calls, ['provision_project_eastern_area']);
+  });
+
   it('refuses unknown targets and wrong project codes while leaving every target dry-run-first', () => {
     assert.throws(() => parseEasternScopeArgs(['--target', 'preview', '--project-code', EXPECTED_PROJECT_CODE]), /target/i);
     assert.throws(() => parseEasternScopeArgs(['--target', 'staging', '--project-code', 'OTHER']), /project code/i);
@@ -84,6 +157,33 @@ describe('Eastern project conversion guards', () => {
     assert.equal(plan.catalog.areas.filter((area) => area.status === 'canceled').length, 9);
   });
 
+  it('preserves stable legacy western codes while resolving exactly one alias from each semantic group', () => {
+    const plan = buildConversionPlan(legacySnapshot(), baseEnv);
+    assert.deepEqual(
+      plan.catalog.areas.filter((area) => area.status === 'canceled').map((area) => area.code),
+      ['JED', 'TAI', 'MED', 'YNB', 'MHD', 'ULA', 'MAK', 'QNF', 'LTH'],
+    );
+    assert.equal(plan.catalog.areas.filter((area) => area.status === 'canceled').length, 9);
+    assert.throws(
+      () => buildConversionPlan(legacySnapshot({ areas: [
+        ...legacySnapshot().areas,
+        { id: 99, code: 'TIF', name: 'duplicate semantic area', status: 'planned', allocated_team_count: 0, sort_order: 99 },
+      ] }), baseEnv),
+      /western|alias|exact/i,
+    );
+  });
+
+  it('plans a missing EST area in dry-run without issuing an RPC', async () => {
+    const calls = [];
+    const result = await executeEasternScopeConversion(
+      { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: false },
+      { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => legacySnapshot({ includeEastern: false }), rpc: async (...args) => calls.push(args) },
+    );
+    assert.equal(result.mode, 'dry-run');
+    assert.deepEqual(result.canceledAreaCodes, ['JED', 'TAI', 'MED', 'YNB', 'MHD', 'ULA', 'MAK', 'QNF', 'LTH']);
+    assert.deepEqual(calls, []);
+  });
+
   it('fails closed on project, configuration, geography, catalog, area, or city drift before a write', () => {
     for (const changed of [
       { project: { ...snapshot().project, project_code: 'WRONG' } },
@@ -110,10 +210,12 @@ describe('Eastern project conversion guards', () => {
       { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
       { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (...args) => calls.push(args) },
     );
-    assert.deepEqual(calls.map(([name]) => name), ['save_project_configuration_catalog', 'save_project_geography']);
+    assert.deepEqual(calls.map(([name]) => name), ['provision_project_eastern_area', 'save_project_configuration_catalog', 'save_project_geography']);
     assert.notEqual(calls[0][1].p_idempotency_key, calls[1][1].p_idempotency_key);
+    assert.notEqual(calls[1][1].p_idempotency_key, calls[2][1].p_idempotency_key);
     assert.match(calls[0][1].p_command_fingerprint, /^[a-f0-9]{64}$/);
     assert.match(calls[1][1].p_command_fingerprint, /^[a-f0-9]{64}$/);
+    assert.match(calls[2][1].p_command_fingerprint, /^[a-f0-9]{64}$/);
   });
 
   it('permits only the exact post-command state for deterministic receipt replay', () => {
@@ -177,12 +279,12 @@ describe('Eastern project conversion guards', () => {
         { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
         { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (name) => {
           failureCalls.push(name);
-          throw new Error('catalog unavailable');
+          if (name === 'save_project_configuration_catalog') throw new Error('catalog unavailable');
         } },
       ),
       /catalog unavailable/i,
     );
-    assert.deepEqual(failureCalls, ['save_project_configuration_catalog']);
+    assert.deepEqual(failureCalls, ['provision_project_eastern_area', 'save_project_configuration_catalog']);
   });
 
   it('does not write when the snapshot read fails and preserves catalog-before-geography ordering', async () => {
@@ -204,7 +306,7 @@ describe('Eastern project conversion guards', () => {
       ),
       /geography unavailable/i,
     );
-    assert.deepEqual(orderedCalls, ['save_project_configuration_catalog', 'save_project_geography']);
+    assert.deepEqual(orderedCalls, ['provision_project_eastern_area', 'save_project_configuration_catalog', 'save_project_geography']);
   });
 
   it('reuses identical payload fingerprints and idempotency keys on exact retries', async () => {
@@ -212,10 +314,12 @@ describe('Eastern project conversion guards', () => {
     const deps = { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => snapshot(), rpc: async (...args) => calls.push(args) };
     await executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, deps);
     await executeEasternScopeConversion({ target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true }, deps);
-    assert.equal(calls[0][1].p_idempotency_key, calls[2][1].p_idempotency_key);
-    assert.equal(calls[0][1].p_command_fingerprint, calls[2][1].p_command_fingerprint);
-    assert.equal(calls[1][1].p_idempotency_key, calls[3][1].p_idempotency_key);
-    assert.equal(calls[1][1].p_command_fingerprint, calls[3][1].p_command_fingerprint);
+    assert.equal(calls[0][1].p_idempotency_key, calls[3][1].p_idempotency_key);
+    assert.equal(calls[0][1].p_command_fingerprint, calls[3][1].p_command_fingerprint);
+    assert.equal(calls[1][1].p_idempotency_key, calls[4][1].p_idempotency_key);
+    assert.equal(calls[1][1].p_command_fingerprint, calls[4][1].p_command_fingerprint);
+    assert.equal(calls[2][1].p_idempotency_key, calls[5][1].p_idempotency_key);
+    assert.equal(calls[2][1].p_command_fingerprint, calls[5][1].p_command_fingerprint);
   });
 
   it('replays only the remaining geography command after a recorded catalog receipt state', async () => {
@@ -228,10 +332,10 @@ describe('Eastern project conversion guards', () => {
       { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
       { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => partial, rpc: async (name) => calls.push(name) },
     );
-    assert.deepEqual(calls, ['save_project_geography']);
+    assert.deepEqual(calls, ['provision_project_eastern_area', 'save_project_geography']);
   });
 
-  it('does not issue an RPC when an exact replay has already completed both audited commands', async () => {
+  it('only replays provisioning when an exact replay has already completed catalog and geography', async () => {
     const completed = snapshot({
       project: {
         ...snapshot().project,
@@ -249,7 +353,7 @@ describe('Eastern project conversion guards', () => {
       { target: 'staging', projectCode: EXPECTED_PROJECT_CODE, apply: true },
       { env: baseEnv, readProjectRef: () => STAGING_REF, readSnapshot: async () => completed, rpc: async (name) => calls.push(name) },
     );
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, ['provision_project_eastern_area']);
   });
 
   it('rejects an impossible geography-before-catalog interruption state with zero RPC calls', async () => {
@@ -286,5 +390,6 @@ describe('Eastern project conversion guards', () => {
     const source = fs.readFileSync(path.join(root, 'scripts/scope-school-project-to-eastern.mjs'), 'utf8');
     assert.doesNotMatch(source, /\b(?:update|delete)\s+from\b/i);
     assert.doesNotMatch(source, /\.from\([^)]*\)\.(?:update|delete)\b/);
+    assert.doesNotMatch(source, /\.(?:insert|upsert|delete)\s*\(/);
   });
 });

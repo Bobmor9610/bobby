@@ -12,6 +12,17 @@ export const PRODUCTION_REF = 'ebpdlfweiojtqwrragzc';
 export const EXPECTED_PROJECT_CODE = 'SCHOOL-AC-2026';
 export const EASTERN_AREA_CODE = 'EST';
 export const WESTERN_AREA_CODES = Object.freeze(['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH']);
+export const WESTERN_AREA_CODE_GROUPS = Object.freeze([
+  Object.freeze(['JED']),
+  Object.freeze(['TAI', 'TIF']),
+  Object.freeze(['MED']),
+  Object.freeze(['YNB']),
+  Object.freeze(['MHD', 'MAH']),
+  Object.freeze(['ULA']),
+  Object.freeze(['MAK', 'MKK']),
+  Object.freeze(['QNF']),
+  Object.freeze(['LTH']),
+]);
 export const APPROVED_EASTERN_CITY_CODES = Object.freeze([
   'dammam', 'ahsa', 'qatif', 'khobar', 'abqaiq', 'khafji', 'jubail', 'ras_tanura',
 ]);
@@ -111,8 +122,8 @@ function catalogArea(area, status) {
     code: text(area.code),
     name: text(area.name),
     status,
-    startDate: area.planned_start_date ?? area.start_date ?? '',
-    targetCompletionDate: area.target_completion_date ?? '',
+    startDate: area.planned_start_date ?? area.start_date ?? null,
+    targetCompletionDate: area.target_completion_date ?? null,
     teamCount: Number.isSafeInteger(Number(area.allocated_team_count)) ? Number(area.allocated_team_count) : 0,
     parallelGroupCode: text(area.parallel_group_code),
     sortOrder: Number.isSafeInteger(Number(area.sort_order)) && Number(area.sort_order) >= 0 ? Number(area.sort_order) : 0,
@@ -138,7 +149,19 @@ function requireExactCodes(rows, expectedCodes, label) {
   return byCode;
 }
 
-export function buildConversionPlan(snapshot, env = process.env) {
+function resolveWesternAreas(areas) {
+  const ids = areas.map((area) => safeInteger(area.id, 'project area identity'));
+  if (new Set(ids).size !== ids.length) throw new Error('Duplicate project area identity.');
+  return WESTERN_AREA_CODE_GROUPS.map((aliases) => {
+    const matches = areas.filter((area) => aliases.includes(text(area.code).toUpperCase()));
+    if (matches.length !== 1) {
+      throw new Error(`Expected exactly one western project area alias from ${aliases.join('|')}.`);
+    }
+    return matches[0];
+  });
+}
+
+function pinnedSnapshotState(snapshot, env) {
   const pins = expectedPins(env);
   const project = snapshot?.project || {};
   if (safeInteger(project.id, 'project id') !== pins.projectId) throw new Error('Expected project id mismatch.');
@@ -148,12 +171,97 @@ export function buildConversionPlan(snapshot, env = process.env) {
   if (![pins.geographyVersion, pins.geographyVersion + 1].includes(geographyVersion)) throw new Error('Expected geography version mismatch.');
   if (![pins.catalogVersion, pins.catalogVersion + 1].includes(catalogVersion)) throw new Error('Expected catalog version mismatch.');
   if (safeInteger(snapshot?.configuration?.version, 'configuration version') !== pins.configurationVersion) throw new Error('Expected configuration version mismatch.');
+  if (geographyVersion === pins.geographyVersion + 1 && catalogVersion !== pins.catalogVersion + 1) {
+    throw new Error('Expected geography state cannot be applied before the audited catalog cancellation.');
+  }
+  return { pins, project, geographyVersion, catalogVersion };
+}
+
+function easternAreaPayload(area, areas) {
+  if (area) {
+    return {
+      code: EASTERN_AREA_CODE,
+      name: text(area.name),
+      status: text(area.status).toLowerCase(),
+      plannedStartDate: area.planned_start_date ?? area.start_date ?? null,
+      targetCompletionDate: area.target_completion_date ?? null,
+      teamCount: Number.isSafeInteger(Number(area.allocated_team_count)) ? Number(area.allocated_team_count) : 0,
+      parallelGroupCode: text(area.parallel_group_code),
+      sortOrder: Number.isSafeInteger(Number(area.sort_order)) && Number(area.sort_order) >= 0 ? Number(area.sort_order) : 0,
+    };
+  }
+  const maxSortOrder = areas.reduce((maximum, candidate) => {
+    const value = Number(candidate.sort_order);
+    return Number.isSafeInteger(value) && value >= 0 ? Math.max(maximum, value) : maximum;
+  }, -1);
+  return {
+    code: EASTERN_AREA_CODE,
+    name: 'المنطقة الشرقية',
+    status: 'planned',
+    plannedStartDate: null,
+    targetCompletionDate: null,
+    teamCount: 0,
+    parallelGroupCode: '',
+    sortOrder: maxSortOrder + 1,
+  };
+}
+
+export function buildEasternAreaProvisionPlan(snapshot, env = process.env) {
+  const { pins, project, geographyVersion, catalogVersion } = pinnedSnapshotState(snapshot, env);
+  const areas = Array.isArray(snapshot?.areas) ? snapshot.areas : [];
+  const westernAreas = resolveWesternAreas(areas);
+  const easternAreas = areas.filter((area) => text(area.code).toUpperCase() === EASTERN_AREA_CODE);
+  if (easternAreas.length > 1) throw new Error('Expected exactly one EST project area.');
+  if (areas.length !== westernAreas.length + easternAreas.length) {
+    throw new Error('Expected only the exact Eastern and semantic western project areas.');
+  }
+  const easternArea = easternAreas[0] || null;
+  if (easternArea && text(easternArea.status).toLowerCase() === 'canceled') throw new Error('Expected EST area is canceled.');
+  const westernStatuses = westernAreas.map((area) => text(area.status).toLowerCase());
+  if (catalogVersion === pins.catalogVersion && westernStatuses.some((status) => status === 'canceled')) {
+    throw new Error('Catalog state changed without the expected catalog version.');
+  }
+  if (catalogVersion === pins.catalogVersion + 1 && westernStatuses.some((status) => status !== 'canceled')) {
+    throw new Error('Catalog version indicates a replay but the exact western cancellations are missing.');
+  }
+  if (geographyVersion === pins.geographyVersion + 1 && !easternArea) {
+    throw new Error('Geography version indicates a replay but the exact Eastern scope is missing.');
+  }
+  const cities = Array.isArray(snapshot?.cities) ? snapshot.cities : [];
+  const byCityCode = new Map(cities.map((row) => [text(row.code).toLowerCase(), row]));
+  for (const code of APPROVED_EASTERN_CITY_CODES) {
+    const city = byCityCode.get(code);
+    if (!city || text(city.region_code).toLowerCase() !== 'eastern' || city.is_active === false) {
+      throw new Error(`Expected approved Eastern city is missing or inactive: ${code}.`);
+    }
+  }
+  if (!Array.isArray(snapshot?.equipmentTypes) || !snapshot.equipmentTypes.length) {
+    throw new Error('Expected equipment catalog is missing.');
+  }
+  return {
+    pins,
+    areaAlreadyExists: Boolean(easternArea),
+    actualWesternAreaCodes: westernAreas.map((area) => text(area.code).toUpperCase()),
+    command: {
+      p_project_id: safeInteger(project.id, 'project id'),
+      p_expected_catalog_version: pins.catalogVersion,
+      p_expected_geography_version: pins.geographyVersion,
+      p_area: easternAreaPayload(easternArea, areas),
+    },
+  };
+}
+
+export function buildConversionPlan(snapshot, env = process.env) {
+  buildEasternAreaProvisionPlan(snapshot, env);
+  const { pins, project, geographyVersion, catalogVersion } = pinnedSnapshotState(snapshot, env);
 
   const areas = Array.isArray(snapshot?.areas) ? snapshot.areas : [];
-  const byAreaCode = requireExactCodes(areas, [EASTERN_AREA_CODE, ...WESTERN_AREA_CODES], 'project area');
+  const byAreaCode = requireExactCodes(areas, [EASTERN_AREA_CODE], 'project area');
+  const westernAreas = resolveWesternAreas(areas);
+  const westernIds = new Set(westernAreas.map((area) => safeInteger(area.id, 'western project area id')));
   const easternArea = byAreaCode.get(EASTERN_AREA_CODE);
   if (text(easternArea.status).toLowerCase() === 'canceled') throw new Error('Expected EST area is canceled.');
-  const westernStatuses = WESTERN_AREA_CODES.map((code) => text(byAreaCode.get(code).status).toLowerCase());
+  const westernStatuses = westernAreas.map((area) => text(area.status).toLowerCase());
   if (catalogVersion === pins.catalogVersion && westernStatuses.some((status) => status === 'canceled')) {
     throw new Error('Catalog state changed without the expected catalog version.');
   }
@@ -194,11 +302,8 @@ export function buildConversionPlan(snapshot, env = process.env) {
       throw new Error('Geography version indicates a replay but the exact Eastern scope is missing.');
     }
   }
-  if (geographyAlreadyApplied && !catalogAlreadyApplied) {
-    throw new Error('Geography state cannot be applied before the audited catalog cancellation.');
-  }
   const catalogAreas = areas
-    .map((area) => catalogArea(area, WESTERN_AREA_CODES.includes(text(area.code).toUpperCase()) ? 'canceled' : text(area.status).toLowerCase()))
+    .map((area) => catalogArea(area, westernIds.has(safeInteger(area.id, 'project area id')) ? 'canceled' : text(area.status).toLowerCase()))
     .sort((left, right) => left.sortOrder - right.sortOrder || left.projectAreaId - right.projectAreaId);
   const equipmentTypes = (Array.isArray(snapshot?.equipmentTypes) ? snapshot.equipmentTypes : [])
     .map(catalogEquipmentType)
@@ -225,6 +330,7 @@ export function buildConversionPlan(snapshot, env = process.env) {
     pins,
     catalogAlreadyApplied,
     geographyAlreadyApplied,
+    actualWesternAreaCodes: westernAreas.map((area) => text(area.code).toUpperCase()),
     catalog: { ...catalog, areas: catalogAreas, equipmentTypes },
     geography: { ...geography, scope: geography.p_scope, areas: geography.p_areas },
   };
@@ -235,7 +341,9 @@ function rpcPayload(command, actor, idempotencyKey, fingerprint) {
     p_project_id: command.p_project_id,
     ...(command.p_expected_catalog_version ? { p_expected_catalog_version: command.p_expected_catalog_version } : {}),
     ...(command.p_expected_version ? { p_expected_version: command.p_expected_version } : {}),
-    p_areas: command.p_areas,
+    ...(command.p_expected_geography_version ? { p_expected_geography_version: command.p_expected_geography_version } : {}),
+    ...(command.p_area ? { p_area: command.p_area } : {}),
+    ...(command.p_areas ? { p_areas: command.p_areas } : {}),
     ...(command.p_equipment_types ? { p_equipment_types: command.p_equipment_types } : {}),
     ...(command.p_scope ? { p_scope: command.p_scope } : {}),
     p_actor_user_id: actor.userId,
@@ -317,19 +425,20 @@ export async function executeEasternScopeConversion(args, deps = {}) {
   if (args?.target === 'production' && args?.apply) assertProductionApplyGuards(env);
 
   const client = deps.client || createClient(target.baseUrl, target.apiKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const snapshot = await (deps.readSnapshot || defaultReadSnapshot)(client, EXPECTED_PROJECT_CODE);
-  const plan = buildConversionPlan(snapshot, env);
-  const catalogIdentity = commandIdentity('save_project_configuration_catalog', plan.catalog);
-  const geographyIdentity = commandIdentity('save_project_geography', plan.geography);
+  const readSnapshot = deps.readSnapshot || defaultReadSnapshot;
+  const snapshot = await readSnapshot(client, EXPECTED_PROJECT_CODE);
+  const provisionPlan = buildEasternAreaProvisionPlan(snapshot, env);
+  if (provisionPlan.areaAlreadyExists) buildConversionPlan(snapshot, env);
+  const provisionIdentity = commandIdentity('provision_project_eastern_area', provisionPlan.command);
   const summary = {
     target: args.target,
     ref: target.ref,
     projectCode: EXPECTED_PROJECT_CODE,
     mode: args.apply ? 'apply' : 'dry-run',
-    catalogVersion: plan.pins.catalogVersion,
-    geographyVersion: plan.pins.geographyVersion,
+    catalogVersion: provisionPlan.pins.catalogVersion,
+    geographyVersion: provisionPlan.pins.geographyVersion,
     cityCodes: APPROVED_EASTERN_CITY_CODES,
-    canceledAreaCodes: WESTERN_AREA_CODES,
+    canceledAreaCodes: provisionPlan.actualWesternAreaCodes,
   };
   if (!args.apply) return sanitizeConversionSummary(summary);
 
@@ -337,13 +446,23 @@ export async function executeEasternScopeConversion(args, deps = {}) {
     const { error } = await client.rpc(name, payload);
     if (error) throw new Error(`Audited RPC ${name} failed.`);
   });
-  if (!plan.catalogAlreadyApplied || !plan.geographyAlreadyApplied) {
-    const actor = actorFromEnvironment(env);
-    if (!plan.catalogAlreadyApplied) {
-      await rpc('save_project_configuration_catalog', rpcPayload(plan.catalog, actor, catalogIdentity.idempotencyKey, catalogIdentity.fingerprint));
+  const actor = actorFromEnvironment(env);
+  await rpc('provision_project_eastern_area', rpcPayload(
+    provisionPlan.command,
+    actor,
+    provisionIdentity.idempotencyKey,
+    provisionIdentity.fingerprint,
+  ));
+  const postProvisionSnapshot = await readSnapshot(client, EXPECTED_PROJECT_CODE);
+  const postProvisionPlan = buildConversionPlan(postProvisionSnapshot, env);
+  const catalogIdentity = commandIdentity('save_project_configuration_catalog', postProvisionPlan.catalog);
+  const geographyIdentity = commandIdentity('save_project_geography', postProvisionPlan.geography);
+  if (!postProvisionPlan.catalogAlreadyApplied || !postProvisionPlan.geographyAlreadyApplied) {
+    if (!postProvisionPlan.catalogAlreadyApplied) {
+      await rpc('save_project_configuration_catalog', rpcPayload(postProvisionPlan.catalog, actor, catalogIdentity.idempotencyKey, catalogIdentity.fingerprint));
     }
-    if (!plan.geographyAlreadyApplied) {
-      await rpc('save_project_geography', rpcPayload(plan.geography, actor, geographyIdentity.idempotencyKey, geographyIdentity.fingerprint));
+    if (!postProvisionPlan.geographyAlreadyApplied) {
+      await rpc('save_project_geography', rpcPayload(postProvisionPlan.geography, actor, geographyIdentity.idempotencyKey, geographyIdentity.fingerprint));
     }
   }
   return sanitizeConversionSummary(summary);
