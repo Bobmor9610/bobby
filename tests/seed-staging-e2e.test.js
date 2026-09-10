@@ -290,6 +290,44 @@ test('project workspace seed command binds a changed payload to a new fingerprin
   assert.notEqual(changed.p_command_fingerprint, original.p_command_fingerprint);
 });
 
+test('Eastern canceled-area catalog fixture sends null for missing optional dates', () => {
+  const catalogAreas = stagingSeed.buildEasternFixtureCatalogAreas([
+    {
+      id: 701,
+      code: 'EST',
+      name: '[E2E] Eastern',
+      status: 'active',
+      planned_start_date: '',
+      target_completion_date: null,
+      allocated_team_count: 1,
+      parallel_group_code: 'E2E-EAST',
+      sort_order: 1,
+    },
+    {
+      id: 702,
+      code: 'JED',
+      name: '[E2E] Historical JED',
+      status: 'planned',
+      planned_start_date: '2026-09-01',
+      target_completion_date: '2026-09-30',
+      allocated_team_count: 0,
+      parallel_group_code: '',
+      sort_order: 2,
+    },
+  ]);
+  const eastern = catalogAreas.find((area) => area.code === 'EST');
+  const historical = catalogAreas.find((area) => area.code === 'JED');
+  assert.deepEqual(
+    { startDate: eastern.startDate, targetCompletionDate: eastern.targetCompletionDate },
+    { startDate: null, targetCompletionDate: null },
+  );
+  assert.deepEqual(
+    { startDate: historical.startDate, targetCompletionDate: historical.targetCompletionDate },
+    { startDate: '2026-09-01', targetCompletionDate: '2026-09-30' },
+  );
+  assert.ok(catalogAreas.every((area) => area.startDate !== '' && area.targetCompletionDate !== ''));
+});
+
 test('unified project reseeding preserves immutable published snapshots', async () => {
   const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
   const fixtureStart = source.indexOf('export async function seedStagingProjectDomain');

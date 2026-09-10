@@ -1482,6 +1482,28 @@ async function seedStagingNationalGeographyFixture(client, admin, reference) {
   return { projectId: Number(fixture.id), projectCode: STAGING_NATIONAL_GEOGRAPHY_PROJECT_CODE };
 }
 
+export function buildEasternFixtureCatalogAreas(areas) {
+  const existingCodes = new Set((areas || []).map((area) => String(area.code)));
+  const canceledCodes = new Set(STAGING_WESTERN_CANCELED_AREA_CODES);
+  const catalogAreas = (areas || []).map((area) => ({
+    projectAreaId: Number(area.id),
+    code: area.code,
+    name: area.name,
+    status: canceledCodes.has(String(area.code)) ? 'canceled' : (area.code === STAGING_EASTERN_AREA_CODE ? 'active' : area.status),
+    startDate: area.planned_start_date || null,
+    targetCompletionDate: area.target_completion_date || null,
+    teamCount: Number(area.allocated_team_count || 0),
+    parallelGroupCode: area.parallel_group_code || '',
+    sortOrder: Number(area.sort_order || 0),
+  }));
+  for (const [index, code] of STAGING_WESTERN_CANCELED_AREA_CODES.entries()) {
+    if (!existingCodes.has(code)) {
+      catalogAreas.push({ projectAreaId: null, code, name: `[E2E] Historical ${code}`, status: 'canceled', startDate: null, targetCompletionDate: null, teamCount: 0, parallelGroupCode: '', sortOrder: index + 2 });
+    }
+  }
+  return catalogAreas;
+}
+
 async function seedStagingEasternGeographyFixture(client, admin, accounts) {
   let fixture = await exactFixtureProject(client, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
   if (!fixture) {
@@ -1517,15 +1539,7 @@ async function seedStagingEasternGeographyFixture(client, admin, accounts) {
     || defaultEquipment.some((equipment) => !equipmentCodes.has(equipment.code))
     || (equipmentTypes || []).some((equipment) => String(equipment.status).toLowerCase() !== (expectedEquipmentCodes.has(String(equipment.code).trim().toLowerCase()) ? 'active' : 'inactive'));
   if (catalogNeedsRepair) {
-    const catalogAreas = (areas || []).map((area) => ({
-      projectAreaId: Number(area.id), code: area.code, name: area.name, status: canceledCodes.has(String(area.code)) ? 'canceled' : (area.code === STAGING_EASTERN_AREA_CODE ? 'active' : area.status),
-      startDate: area.planned_start_date || '', targetCompletionDate: area.target_completion_date || '', teamCount: Number(area.allocated_team_count || 0), parallelGroupCode: area.parallel_group_code || '', sortOrder: Number(area.sort_order || 0),
-    }));
-    for (const [index, code] of STAGING_WESTERN_CANCELED_AREA_CODES.entries()) {
-      if (!existingCodes.has(code)) {
-        catalogAreas.push({ projectAreaId: null, code, name: `[E2E] Historical ${code}`, status: 'canceled', startDate: '', targetCompletionDate: '', teamCount: 0, parallelGroupCode: '', sortOrder: index + 2 });
-      }
-    }
+    const catalogAreas = buildEasternFixtureCatalogAreas(areas);
     const command = { projectId: Number(fixture.id), expectedCatalogVersion: Number(fixture.configuration_catalog_version || 1), areas: catalogAreas, equipmentTypes: catalogEquipment };
     const { error } = await client.rpc('save_project_configuration_catalog', {
       p_project_id: command.projectId, p_expected_catalog_version: command.expectedCatalogVersion, p_areas: catalogAreas, p_equipment_types: catalogEquipment,
