@@ -13,12 +13,17 @@ const concurrencyMigrationPath = path.resolve(
   testDirectory,
   "../../supabase/migrations/20260909160000_project_site_city_import_concurrency.sql",
 );
+const privilegeMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260910190000_project_site_import_commit_privilege.sql",
+);
 const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
 const sql = [legacyPath, migrationPath]
   .filter((file) => fs.existsSync(file))
   .map((file) => fs.readFileSync(file, "utf8"))
   .join("\n");
 const concurrencySql = fs.readFileSync(concurrencyMigrationPath, "utf8");
+const privilegeSql = fs.readFileSync(privilegeMigrationPath, "utf8");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -159,5 +164,14 @@ describe("project school import RPC migration", () => {
     assert.match(concurrencySql, /project_city\.status = 'active'/i);
     assert.match(concurrencySql, /public\.commit_project_site_import_city_validated\(/i);
     assert.match(concurrencySql, /save_project_geography takes this lock/i);
+  });
+
+  it("locks only mutable city rows while preserving the append-only row boundary", () => {
+    assert.match(privilegeSql, /create or replace function public\.commit_project_site_import/i);
+    assert.match(privilegeSql, /for update of project_city/i);
+    assert.match(privilegeSql, /from public\.project_site_import_rows row_data[\s\S]+join public\.project_area_cities project_city/i);
+    assert.doesNotMatch(privilegeSql, /from public\.project_site_import_rows row_data[\s\S]+order by project_city\.id\s*for update\s*;/i);
+    assert.match(privilegeSql, /revoke all on function public\.commit_project_site_import\([\s\S]+from public, anon, authenticated/i);
+    assert.match(privilegeSql, /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i);
   });
 });

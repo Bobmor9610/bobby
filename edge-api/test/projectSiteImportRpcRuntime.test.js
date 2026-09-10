@@ -14,6 +14,10 @@ const concurrencyMigrationSql = readFileSync(new URL(
   "../../supabase/migrations/20260909160000_project_site_city_import_concurrency.sql",
   import.meta.url,
 ), "utf8");
+const privilegeMigrationSql = readFileSync(new URL(
+  "../../supabase/migrations/20260910190000_project_site_import_commit_privilege.sql",
+  import.meta.url,
+), "utf8");
 
 async function findPostgresBin() {
   const candidates = process.env.POSTGRES_BIN ? [process.env.POSTGRES_BIN] : [];
@@ -122,6 +126,7 @@ async function withDatabase(callback) {
         ('00000000-0000-0000-0000-000000000003', 2, 'S-3', 'Three', 20, 'EST', 1, 0, '${"c".repeat(64)}', 102, 'ahsa', 'Ahsa');
     `);
     await execute(concurrencyMigrationSql);
+    await execute(privilegeMigrationSql);
     await callback({ execute, executeAsService, pg, args });
   } finally {
     if (started) await run(pg("pg_ctl"), ["-D", dataDir, "-m", "fast", "-w", "stop"]).catch(() => {});
