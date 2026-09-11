@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import readExcelFile from "../edge-api/node_modules/read-excel-file/node/index.js";
-import writeExcelFile from "../edge-api/node_modules/write-excel-file/node/index.js";
+import readExcelFile from "read-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
