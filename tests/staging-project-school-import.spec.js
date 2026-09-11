@@ -11,6 +11,7 @@ import {
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
+const readExcelFile = requireFromEdgeApi('read-excel-file/node');
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -33,11 +34,12 @@ const easternGeographyProjectCode = String(process.env.E2E_EASTERN_GEOGRAPHY_PRO
 
 async function buildWorkbook(rows) {
   const sheet = [
-    ['school_code', 'school_name', 'area_code', 'window_units', 'split_units', 'address'],
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
     ...rows.map((row) => [
       row.schoolCode,
       row.schoolName,
       'E2E-RYD',
+      'riyadh',
       row.windowUnits,
       row.splitUnits,
       row.address,
@@ -45,6 +47,20 @@ async function buildWorkbook(rows) {
   ];
   return writeExcelFile(sheet).toBuffer();
 }
+
+test('local school-import workbook binds Riyadh area rows to its canonical city', async () => {
+  const workbook = await readExcelFile(await buildWorkbook([{
+    schoolCode: 'SCH-LOCAL-1',
+    schoolName: 'Local school',
+    windowUnits: 2,
+    splitUnits: 1,
+    address: 'Local address',
+  }]));
+  expect(workbook[0]?.data).toEqual([
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
+    ['SCH-LOCAL-1', 'Local school', 'E2E-RYD', 'riyadh', 2, 1, 'Local address'],
+  ]);
+});
 
 async function signInAsAdmin(page) {
   await page.addInitScript(() => window.localStorage.setItem('lang', 'en'));

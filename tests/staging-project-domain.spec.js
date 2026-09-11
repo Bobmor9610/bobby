@@ -139,6 +139,46 @@ async function resolveExactProjectByCode(page, projectCode) {
   return Number(project.id);
 }
 
+function selectDomainDeliveryTask(tasks = [], expectedProject = {}) {
+  const expectedProjectId = Number(expectedProject.projectId);
+  const expectedProjectCode = String(expectedProject.projectCode || '').trim();
+  return tasks.find((item) => {
+    const taskProjectCode = String(
+      item.project?.projectCode
+        || item.project?.project_code
+        || item.projectCode
+        || item.project_code
+        || '',
+    ).trim();
+    return Number(item.projectId ?? item.project_id) === expectedProjectId
+      && taskProjectCode === expectedProjectCode
+      && item.capabilities?.actions?.includes('confirm_delivery');
+  });
+}
+
+test('local task selection ignores an earlier Eastern task and selects the exact domain fixture', () => {
+  const easternTask = {
+    projectId: 145,
+    project: { project_code: 'E2E-GEOGRAPHY-EASTERN-STAGING' },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+  const wrongCodeTask = {
+    projectId: 144,
+    project: { project_code: 'E2E-ANOTHER-PROJECT' },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+  const domainTask = {
+    projectId: 144,
+    project: { project_code: STAGING_PROJECT_DOMAIN_CODE },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+
+  expect(selectDomainDeliveryTask(
+    [easternTask, wrongCodeTask, domainTask],
+    { projectId: 144, projectCode: STAGING_PROJECT_DOMAIN_CODE },
+  )).toBe(domainTask);
+});
+
 async function captureBilingual(page, name) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.evaluate(() => window.localStorage.setItem('lang', 'en'));
@@ -225,7 +265,7 @@ test.describe('Unified project domain on guarded Staging', () => {
   test('technician records delivery and installation', async ({ page }) => {
     await signIn(page, accounts.technician, '/technician');
     const tasks = await api(page, 'GET', '/api/technician/project-tasks?limit=50');
-    const task = (tasks.tasks || []).find((item) => item.capabilities?.actions?.includes('confirm_delivery'));
+    const task = selectDomainDeliveryTask(tasks.tasks || [], state);
     expect(task, 'The fixture must assign a project school to the ordinary technician').toBeTruthy();
     state.projectId = Number(task.projectId);
     state.siteId = Number(task.siteId);
