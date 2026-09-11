@@ -8,6 +8,7 @@ import {
   cleanupStagingCommandCenterProjects,
   createStagingServiceClient,
 } from '../scripts/seed-staging-e2e.mjs';
+import { parseProjectSiteWorkbook } from '../edge-api/src/services/projectSiteImportParser.js';
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
@@ -47,6 +48,26 @@ test('local command-center workbook binds every area row to its canonical city',
     ['CMD-RYD-1', 'Command Riyadh One', 'E2E-CMD-RYD', 'riyadh', 7, 4, 'Riyadh address one'],
     ['CMD-RYD-2', 'Command Riyadh Two', 'E2E-CMD-RYD', 'riyadh', 7, 4, 'Riyadh address two'],
     ['CMD-JED-1', 'Command Jeddah One', 'E2E-CMD-JED', 'jeddah', 7, 4, 'Jeddah address'],
+  ]);
+});
+
+test('local command-center workbook parses against the owned fixture cities', async () => {
+  const workbook = await buildWorkbook();
+  const result = await parseProjectSiteWorkbook({
+    arrayBuffer: workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength),
+    areas: [
+      { id: 601, code: 'E2E-CMD-RYD', name: 'E2E Command Riyadh' },
+      { id: 602, code: 'E2E-CMD-JED', name: 'E2E Command Jeddah' },
+    ],
+    projectCities: [
+      { id: 701, projectAreaId: 601, cityCode: 'riyadh', cityName: 'Riyadh', status: 'active' },
+      { id: 702, projectAreaId: 602, cityCode: 'jeddah', cityName: 'Jeddah', status: 'active' },
+    ],
+    existingSites: [],
+  });
+  expect(result.issues).toEqual([]);
+  expect(result.rows.map((row) => [row.projectAreaId, row.projectAreaCityId, row.cityCode])).toEqual([
+    [601, 701, 'riyadh'], [601, 701, 'riyadh'], [602, 702, 'jeddah'],
   ]);
 });
 

@@ -190,19 +190,42 @@ test('project workspace seed commands replay a complete admin receipt contract p
 
   for (const [fixtureName, seed] of fixtures) {
     const calls = [];
+    let geographySaved = false;
+    const fixtureAreas = fixtureName === 'school import'
+      ? [{ id: 501, code: 'E2E-RYD', region_code: 'riyadh' }]
+      : [{ id: 601, code: 'E2E-CMD-RYD', region_code: 'riyadh' }, { id: 602, code: 'E2E-CMD-JED', region_code: 'makkah' }];
+    const fixtureCities = fixtureName === 'school import'
+      ? [{ project_area_id: 501, city_code: 'riyadh', status: 'active' }]
+      : [{ project_area_id: 601, city_code: 'riyadh', status: 'active' }, { project_area_id: 602, city_code: 'jeddah', status: 'active' }];
     const client = {
       supabaseUrl: STAGING_SUPABASE_URL,
       async rpc(name, payload) {
         calls.push({ name, payload });
+        if (name === 'save_project_geography') geographySaved = true;
         return { data: { project_id: 91 }, error: null };
       },
+    };
+
+    client.from = (table) => {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        order() {
+          assert.equal(table, 'project_areas');
+          return Promise.resolve({ data: fixtureAreas, error: null });
+        },
+        then(resolve) {
+          assert.equal(table, 'project_area_cities');
+          return Promise.resolve({ data: geographySaved ? fixtureCities : [], error: null }).then(resolve);
+        },
+      };
     };
 
     await seed(client, 41, { cleanup: async () => {} });
     await seed(client, 41, { cleanup: async () => {} });
 
-    assert.equal(calls.length, 2, `${fixtureName} should invoke the workspace RPC once per seed run`);
-    const [first, replay] = calls;
+    assert.equal(calls.length, 3, `${fixtureName} should create twice and save converged geography only once`);
+    const [first, firstGeography, replay] = calls;
     assert.equal(first.name, 'create_project_workspace');
     assert.equal(first.payload.p_created_by_user_id, 41);
     assert.equal(first.payload.p_actor_role, 'admin');
@@ -219,9 +242,51 @@ test('project workspace seed commands replay a complete admin receipt contract p
     );
     assert.equal(replay.payload.p_idempotency_key, first.payload.p_idempotency_key);
     assert.equal(replay.payload.p_command_fingerprint, first.payload.p_command_fingerprint);
+    assert.equal(firstGeography.name, 'save_project_geography');
+    assert.equal(firstGeography.payload.p_actor_user_id, 41);
+    assert.equal(firstGeography.payload.p_actor_role, 'admin');
+    assert.equal(firstGeography.payload.p_expected_version, 1);
+    assert.deepEqual(
+      firstGeography.payload.p_areas,
+      fixtureName === 'school import'
+        ? [{ projectAreaId: 501, regionCode: 'riyadh', cityCodes: ['riyadh'] }]
+        : [
+          { projectAreaId: 601, regionCode: 'riyadh', cityCodes: ['riyadh'] },
+          { projectAreaId: 602, regionCode: 'makkah', cityCodes: ['jeddah'] },
+        ],
+    );
   }
 
   assert.equal(new Set(receiptKeys).size, receiptKeys.length, 'fixture receipt keys must remain namespace-distinct');
+});
+
+test('school-import and command-center seeds reject missing or ambiguous owned fixture areas before saving geography', async () => {
+  const seeds = [
+    ['school import', stagingSeed.seedStagingSchoolImportProject],
+    ['command center', stagingSeed.seedStagingCommandCenterProject],
+  ];
+  for (const [name, seed] of seeds) {
+    const calls = [];
+    const client = {
+      supabaseUrl: STAGING_SUPABASE_URL,
+      async rpc(rpcName, payload) {
+        calls.push([rpcName, payload]);
+        return { data: { project_id: 91 }, error: null };
+      },
+      from(table) {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() {
+            assert.equal(table, 'project_areas');
+            return Promise.resolve({ data: [], error: null });
+          },
+        };
+      },
+    };
+    await assert.rejects(() => seed(client, 41, { cleanup: async () => {} }), /fixture area identities are invalid/i);
+    assert.deepEqual(calls.map(([rpcName]) => rpcName), ['create_project_workspace'], name);
+  }
 });
 
 test('project workspace seed commands use source-neutral canonical creation payloads', async () => {
@@ -232,11 +297,33 @@ test('project workspace seed commands use source-neutral canonical creation payl
 
   for (const [fixtureName, seed, scopeType, scopeRegionCode] of fixtures) {
     let payload;
+    let geographySaved = false;
+    const fixtureAreas = fixtureName === 'school import'
+      ? [{ id: 501, code: 'E2E-RYD', region_code: 'riyadh' }]
+      : [{ id: 601, code: 'E2E-CMD-RYD', region_code: 'riyadh' }, { id: 602, code: 'E2E-CMD-JED', region_code: 'makkah' }];
+    const fixtureCities = fixtureName === 'school import'
+      ? [{ project_area_id: 501, city_code: 'riyadh', status: 'active' }]
+      : [{ project_area_id: 601, city_code: 'riyadh', status: 'active' }, { project_area_id: 602, city_code: 'jeddah', status: 'active' }];
     await seed({
       supabaseUrl: STAGING_SUPABASE_URL,
-      async rpc(_name, received) {
-        payload = received;
+      async rpc(name, received) {
+        if (name === 'create_project_workspace') payload = received;
+        if (name === 'save_project_geography') geographySaved = true;
         return { data: { project_id: 91 }, error: null };
+      },
+      from(table) {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() {
+            assert.equal(table, 'project_areas');
+            return Promise.resolve({ data: fixtureAreas, error: null });
+          },
+          then(resolve) {
+            assert.equal(table, 'project_area_cities');
+            return Promise.resolve({ data: geographySaved ? fixtureCities : [], error: null }).then(resolve);
+          },
+        };
       },
     }, 41, { cleanup: async () => {} });
 

@@ -8,6 +8,7 @@ import {
   cleanupStagingSchoolImportProjects,
   createStagingServiceClient,
 } from '../scripts/seed-staging-e2e.mjs';
+import { parseProjectSiteWorkbook } from '../edge-api/src/services/projectSiteImportParser.js';
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
@@ -60,6 +61,21 @@ test('local school-import workbook binds Riyadh area rows to its canonical city'
     ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
     ['SCH-LOCAL-1', 'Local school', 'E2E-RYD', 'riyadh', 2, 1, 'Local address'],
   ]);
+});
+
+test('local school-import workbook parses against the owned Riyadh fixture city', async () => {
+  const workbook = await buildWorkbook([{
+    schoolCode: 'SCH-LOCAL-1', schoolName: 'Local school', windowUnits: 2, splitUnits: 1, address: 'Local address',
+  }]);
+  const result = await parseProjectSiteWorkbook({
+    arrayBuffer: workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength),
+    areas: [{ id: 501, code: 'E2E-RYD', name: 'E2E Riyadh' }],
+    projectCities: [{ id: 701, projectAreaId: 501, cityCode: 'riyadh', cityName: 'Riyadh', status: 'active' }],
+    existingSites: [],
+  });
+  expect(result.issues).toEqual([]);
+  expect(result.rows).toHaveLength(1);
+  expect(result.rows[0]).toMatchObject({ projectAreaId: 501, projectAreaCityId: 701, cityCode: 'riyadh' });
 });
 
 async function signInAsAdmin(page) {

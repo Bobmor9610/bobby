@@ -131,6 +131,16 @@ const stagingCommandCenterProject = Object.freeze({
 const stagingSchoolImportRegistryTotals = Object.freeze({ windowUnitCount: 2, splitUnitCount: 1 });
 const stagingCommandCenterRegistryTotals = Object.freeze({ windowUnitCount: 21, splitUnitCount: 12 });
 
+const stagingFixtureAreaCities = Object.freeze({
+  [STAGING_PROJECT_CODE]: Object.freeze([
+    Object.freeze({ code: 'E2E-RYD', regionCode: 'riyadh', cityCodes: Object.freeze(['riyadh']) }),
+  ]),
+  [STAGING_COMMAND_CENTER_PROJECT_CODE]: Object.freeze([
+    Object.freeze({ code: 'E2E-CMD-RYD', regionCode: 'riyadh', cityCodes: Object.freeze(['riyadh']) }),
+    Object.freeze({ code: 'E2E-CMD-JED', regionCode: 'makkah', cityCodes: Object.freeze(['jeddah']) }),
+  ]),
+});
+
 export function resolveStagingE2EEnvFiles(
   env = process.env,
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
@@ -709,6 +719,7 @@ async function deleteVerifiedStagingProjectGraph(client, project, { executeSql }
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_cities where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_workspace_creation_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects
@@ -832,6 +843,7 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project, {
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_cities where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_workspace_creation_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.projects
@@ -894,7 +906,7 @@ export async function cleanupStagingCommandCenterProjects(
 export async function seedStagingSchoolImportProject(
   client,
   createdByUserId,
-  { cleanup = cleanupStagingSchoolImportProjects } = {},
+  { cleanup = cleanupStagingSchoolImportProjects, areaCitySeeder = seedFixtureAreaCities } = {},
 ) {
   await cleanup(client);
   const { data, error } = await client.rpc(
@@ -910,6 +922,14 @@ export async function seedStagingSchoolImportProject(
   if (!Number.isInteger(projectId) || projectId <= 0) {
     throw new Error('Project workspace RPC did not return the isolated school-import project id.');
   }
+  await areaCitySeeder(client, {
+    id: projectId,
+    project_code: STAGING_PROJECT_CODE,
+    scope_type: stagingSchoolImportProject.project.scopeType,
+    country_code: stagingSchoolImportProject.project.countryCode,
+    scope_region_code: stagingSchoolImportProject.project.scopeRegionCode,
+    geography_version: 1,
+  }, { id: createdByUserId });
   return {
     projectId,
     projectCode: STAGING_PROJECT_CODE,
@@ -929,7 +949,7 @@ function stagingSchoolImportProjectSummary() {
 export async function seedStagingCommandCenterProject(
   client,
   createdByUserId,
-  { cleanup = cleanupStagingCommandCenterProjects } = {},
+  { cleanup = cleanupStagingCommandCenterProjects, areaCitySeeder = seedFixtureAreaCities } = {},
 ) {
   await cleanup(client);
   const { data, error } = await client.rpc(
@@ -945,6 +965,14 @@ export async function seedStagingCommandCenterProject(
   if (!Number.isInteger(projectId) || projectId <= 0) {
     throw new Error('Project workspace RPC did not return the isolated command-center project id.');
   }
+  await areaCitySeeder(client, {
+    id: projectId,
+    project_code: STAGING_COMMAND_CENTER_PROJECT_CODE,
+    scope_type: stagingCommandCenterProject.project.scopeType,
+    country_code: stagingCommandCenterProject.project.countryCode,
+    scope_region_code: stagingCommandCenterProject.project.scopeRegionCode,
+    geography_version: 1,
+  }, { id: createdByUserId });
   return { projectId, ...stagingCommandCenterProjectSummary() };
 }
 
@@ -1250,6 +1278,56 @@ async function saveFixtureGeography(client, admin, fixture, areaCities) {
     p_command_fingerprint: sha256(command),
   });
   failOn(error, `save audited geography for ${fixture.project_code || fixture.projectCode}`);
+}
+
+async function seedFixtureAreaCities(client, fixture, admin) {
+  const projectCode = String(fixture.project_code || fixture.projectCode || '').trim();
+  const expectedAreas = stagingFixtureAreaCities[projectCode];
+  if (!expectedAreas) throw new Error(`Fixture geography is not allowlisted for ${projectCode}.`);
+  const projectId = Number(fixture.id);
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new Error(`Fixture geography requires a valid project id for ${projectCode}.`);
+  const { data: areas, error } = await client
+    .from('project_areas')
+    .select('id,code,region_code')
+    .eq('project_id', projectId)
+    .order('sort_order');
+  failOn(error, `read fixture areas for ${projectCode}`);
+  const byCode = new Map();
+  for (const area of areas || []) {
+    const code = String(area.code || '').trim();
+    if (byCode.has(code)) throw new Error(`Fixture area identities are invalid for ${projectCode}.`);
+    byCode.set(code, area);
+  }
+  if (byCode.size !== expectedAreas.length) throw new Error(`Fixture area identities are invalid for ${projectCode}.`);
+  const areaCities = expectedAreas.map((expected) => {
+    const area = byCode.get(expected.code);
+    if (!area || String(area.region_code || '').trim().toLowerCase() !== expected.regionCode) {
+      throw new Error(`Fixture area identities are invalid for ${projectCode}.`);
+    }
+    const projectAreaId = Number(area.id);
+    if (!Number.isInteger(projectAreaId) || projectAreaId <= 0) {
+      throw new Error(`Fixture area identities are invalid for ${projectCode}.`);
+    }
+    return { projectAreaId, regionCode: expected.regionCode, cityCodes: [...expected.cityCodes] };
+  });
+  const expectedRows = areaCities.flatMap((area) => area.cityCodes.map((cityCode) => ({
+    project_area_id: area.projectAreaId,
+    city_code: cityCode,
+    status: 'active',
+  })));
+  const readCities = async () => {
+    const { data, error: citiesError } = await client
+      .from('project_area_cities')
+      .select('project_area_id,city_code,status')
+      .eq('project_id', projectId);
+    failOn(citiesError, `read fixture city ownership for ${projectCode}`);
+    return data || [];
+  };
+  if (JSON.stringify(sortedGeographyEntries(expectedRows)) === JSON.stringify(sortedGeographyEntries(await readCities()))) return;
+  await saveFixtureGeography(client, admin, fixture, areaCities);
+  if (JSON.stringify(sortedGeographyEntries(expectedRows)) !== JSON.stringify(sortedGeographyEntries(await readCities()))) {
+    throw new Error(`Fixture city ownership did not converge for ${projectCode}.`);
+  }
 }
 
 function sortedGeographyEntries(rows) {
