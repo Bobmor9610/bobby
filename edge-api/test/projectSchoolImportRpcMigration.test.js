@@ -25,6 +25,14 @@ const internalPrivilegeMigrationPath = path.resolve(
   testDirectory,
   "../../supabase/migrations/20260910201000_project_site_import_commit_internal_privileges.sql",
 );
+const committedBaselineBackfillMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260910202000_project_site_import_committed_baseline_backfill.sql",
+);
+const registryMigrationPath = path.resolve(
+  testDirectory,
+  "../../supabase/migrations/20260818150000_project_school_registry.sql",
+);
 const legacyPath = path.resolve(testDirectory, "../../supabase/migrations/20260818151000_project_school_import_rpcs.sql");
 const sql = [legacyPath, migrationPath]
   .filter((file) => fs.existsSync(file))
@@ -34,6 +42,8 @@ const concurrencySql = fs.readFileSync(concurrencyMigrationPath, "utf8");
 const privilegeSql = fs.readFileSync(privilegeMigrationPath, "utf8");
 const baselineSql = fs.readFileSync(baselineMigrationPath, "utf8");
 const internalPrivilegeSql = fs.readFileSync(internalPrivilegeMigrationPath, "utf8");
+const committedBaselineBackfillSql = fs.readFileSync(committedBaselineBackfillMigrationPath, "utf8");
+const registrySql = fs.readFileSync(registryMigrationPath, "utf8");
 
 describe("project school import RPC migration", () => {
   it("stores previews and commits schools transactionally", () => {
@@ -229,5 +239,19 @@ describe("project school import RPC migration", () => {
       internalPrivilegeSql,
       /grant execute on function public\.commit_project_site_import\([\s\S]+to service_role/i,
     );
+  });
+
+  it("backfills only null baselines tied to a committed import in the same project", () => {
+    assert.match(
+      committedBaselineBackfillSql,
+      /update public\.project_site_equipment_targets target[\s\S]+set baseline_unit_count = target\.planned_unit_count/i,
+    );
+    assert.match(committedBaselineBackfillSql, /target\.baseline_unit_count is null/i);
+    assert.match(committedBaselineBackfillSql, /source_import\.id = target\.source_import_id/i);
+    assert.match(committedBaselineBackfillSql, /source_import\.project_id = target\.project_id/i);
+    assert.match(committedBaselineBackfillSql, /source_import\.status = 'committed'/i);
+    assert.doesNotMatch(committedBaselineBackfillSql, /configuration_version_id|project_configuration_|source_presence_status|source_import_id\s*=/i);
+    assert.match(registrySql, /planned_unit_count integer not null check \(planned_unit_count >= 0\)/i);
+    assert.match(registrySql, /source_import_id uuid not null references public\.project_site_imports/i);
   });
 });

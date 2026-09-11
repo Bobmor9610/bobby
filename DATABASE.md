@@ -150,7 +150,7 @@ The versioned configuration and controlled-change domain adds:
 - `project_uploader_access`: optimistic active/revoked links between one project and an active `excel_uploader`, with grant/revoke actors and timestamps.
 - `project_command_receipts`: project/command/idempotency records with canonical payload fingerprints and recorded responses. A key may replay only the same fingerprint.
 
-The fixed-type migration maps populated legacy `window` and `split` source targets to stable `equipment_type_id` values and builds configuration baselines without deleting legacy codes during the compatibility window. New configuration, execution, and reporting writes use stable IDs. Published snapshots are immutable through triggers, and approved changes create a new publication rather than updating an older row.
+The fixed-type migration maps populated legacy `window` and `split` source targets to stable `equipment_type_id` values and builds configuration baselines without deleting legacy codes during the compatibility window. A later compatibility repair fills only a NULL mutable source baseline whose own same-project import is already `committed`, from the existing non-null/non-negative `planned_unit_count`; it never changes target provenance/status/configuration binding or any published snapshot. New configuration, execution, and reporting writes use stable IDs. Published snapshots are immutable through triggers, and approved changes create a new publication rather than updating an older row.
 
 The versioned planning lifecycle adds three tables:
 

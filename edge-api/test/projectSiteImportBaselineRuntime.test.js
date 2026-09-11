@@ -24,6 +24,7 @@ const migrationNames = [
   "20260910190000_project_site_import_commit_privilege.sql",
   "20260910200000_project_site_import_commit_baseline.sql",
   "20260910201000_project_site_import_commit_internal_privileges.sql",
+  "20260910202000_project_site_import_committed_baseline_backfill.sql",
 ];
 const migrations = migrationNames.map((name) => readFileSync(
   new URL(`../../supabase/migrations/${name}`, import.meta.url),
@@ -64,7 +65,7 @@ function literal(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
 }
 
-async function withDatabase(callback) {
+async function withDatabase(callback, { deferFinalMigration = false } = {}) {
   const bin = await postgresBin();
   const dataDir = await mkdtemp(join(tmpdir(), "rentit-import-baseline-"));
   const port = String(59200 + (process.pid % 400));
@@ -118,7 +119,7 @@ async function withDatabase(callback) {
     // This is the crucial temporal ordering: configuration exists before the
     // import being committed below, so its historical backfill cannot repair it.
     await execute(migrations[5]);
-    for (const migration of migrations.slice(6)) await execute(migration);
+    for (const migration of migrations.slice(6, deferFinalMigration ? -1 : undefined)) await execute(migration);
     await execute(`
       update public.project_areas set region_code = 'eastern' where id in (20, 21);
       insert into public.project_area_cities (id, project_id, project_area_id, city_code, status)
@@ -208,7 +209,14 @@ async function withDatabase(callback) {
       grant select, insert on public.audit_logs to service_role;
       grant usage, select on sequence public.audit_logs_id_seq to service_role;
     `);
-    await callback({ execute, executeAs });
+    await callback({
+      execute,
+      executeAs,
+      applyDeferredMigration: async () => {
+        if (!deferFinalMigration) throw new Error("No migration was deferred for this test");
+        await execute(migrations.at(-1));
+      },
+    });
   } finally {
     if (started) await run(pg("pg_ctl"), ["-D", dataDir, "-m", "fast", "-w", "stop"]).catch(() => {});
     await rm(dataDir, { recursive: true, force: true });
@@ -421,4 +429,94 @@ test("a post-configuration import commits operational target baselines and stabl
       /PROJECT_SITE_IMPORT_NOT_PREVIEW/,
     );
   });
+});
+
+test("backfills only legacy committed source targets whose baseline was never stamped", async () => {
+  await withDatabase(async ({ execute, applyDeferredMigration }) => {
+    await execute(`
+      -- Simulate a previously committed fixture that skipped the new wrapper
+      -- because a prior failed release had already committed its import.
+      update public.project_site_equipment_targets
+      set baseline_unit_count = null
+      where project_id = 10
+        and project_site_id = (select id from public.project_sites where project_id = 10 and site_code = 'S-1')
+        and equipment_type_code = 'window';
+
+      -- A preview and rejected/manual-like source reference are deliberately
+      -- not eligible; source_import_id is non-null by schema contract.
+      insert into public.project_site_imports (
+        id, project_id, file_name, content_sha256, status, source_revision
+      ) values
+        ('00000000-0000-0000-0000-000000000031', 10, 'preview.xlsx', repeat('e', 64), 'preview', 0),
+        ('00000000-0000-0000-0000-000000000032', 10, 'manual.xlsx', repeat('f', 64), 'rejected', 0);
+      insert into public.project_sites (
+        project_id, project_area_id, site_code, name, last_seen_import_id,
+        source_revision, source_presence_status
+      ) values
+        (10, 20, 'PREVIEW-1', 'Preview School', '00000000-0000-0000-0000-000000000031', 0, 'present'),
+        (10, 20, 'MANUAL-1', 'Manual School', '00000000-0000-0000-0000-000000000032', 0, 'present');
+      insert into public.project_site_equipment_targets (
+        project_id, project_site_id, equipment_type_code, planned_unit_count,
+        baseline_unit_count, source_import_id, source_presence_status
+      ) values
+        (10, (select id from public.project_sites where project_id = 10 and site_code = 'PREVIEW-1'), 'window', 71, null, '00000000-0000-0000-0000-000000000031', 'present'),
+        (10, (select id from public.project_sites where project_id = 10 and site_code = 'MANUAL-1'), 'split', 55, null, '00000000-0000-0000-0000-000000000032', 'present');
+      update public.project_site_imports
+      set status = 'rejected'
+      where id = '00000000-0000-0000-0000-000000000099';
+    `);
+    const publishedSnapshotBefore = (await execute(`
+      select jsonb_agg(to_jsonb(snapshot) order by snapshot.id)::text
+      from public.project_configuration_site_targets snapshot
+      where snapshot.project_id = 10;
+    `)).stdout.trim();
+
+    await applyDeferredMigration();
+    const targetRows = (await execute(`
+      select target.project_id || ':' || site.site_code || ':' || equipment.code || ':' ||
+        target.planned_unit_count || ':' || coalesce(target.baseline_unit_count::text, 'NULL') || ':' || source_import.status
+      from public.project_site_equipment_targets target
+      join public.project_sites site
+        on site.project_id = target.project_id and site.id = target.project_site_id
+      join public.project_equipment_types equipment
+        on equipment.project_id = target.project_id and equipment.id = target.equipment_type_id
+      join public.project_site_imports source_import
+        on source_import.id = target.source_import_id and source_import.project_id = target.project_id
+      where (target.project_id = 10 and site.site_code in ('S-1', 'PREVIEW-1', 'MANUAL-1'))
+         or (target.project_id = 11 and site.site_code = 'CONTROL-1')
+      order by target.project_id, site.site_code, equipment.code;
+    `)).stdout.trim().split("\n");
+    assert.deepEqual(targetRows, [
+      "10:MANUAL-1:split:55:NULL:rejected",
+      "10:PREVIEW-1:window:71:NULL:preview",
+      "10:S-1:split:9:9:committed",
+      "10:S-1:window:8:8:committed",
+      "11:CONTROL-1:window:9:NULL:rejected",
+    ]);
+    assert.equal(
+      (await execute(`
+        select jsonb_agg(to_jsonb(snapshot) order by snapshot.id)::text
+        from public.project_configuration_site_targets snapshot
+        where snapshot.project_id = 10;
+      `)).stdout.trim(),
+      publishedSnapshotBefore,
+    );
+    const firstBackfill = targetRows.join("\n");
+    await applyDeferredMigration();
+    const secondBackfill = (await execute(`
+      select target.project_id || ':' || site.site_code || ':' || equipment.code || ':' ||
+        target.planned_unit_count || ':' || coalesce(target.baseline_unit_count::text, 'NULL') || ':' || source_import.status
+      from public.project_site_equipment_targets target
+      join public.project_sites site
+        on site.project_id = target.project_id and site.id = target.project_site_id
+      join public.project_equipment_types equipment
+        on equipment.project_id = target.project_id and equipment.id = target.equipment_type_id
+      join public.project_site_imports source_import
+        on source_import.id = target.source_import_id and source_import.project_id = target.project_id
+      where (target.project_id = 10 and site.site_code in ('S-1', 'PREVIEW-1', 'MANUAL-1'))
+         or (target.project_id = 11 and site.site_code = 'CONTROL-1')
+      order by target.project_id, site.site_code, equipment.code;
+    `)).stdout.trim();
+    assert.equal(secondBackfill, firstBackfill);
+  }, { deferFinalMigration: true });
 });
