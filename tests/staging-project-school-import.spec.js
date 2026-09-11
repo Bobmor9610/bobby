@@ -308,7 +308,7 @@ test.describe('Staging project school registry import', () => {
     });
     const summary = page.locator('.project-import-summary');
     await expect(summary).toBeVisible();
-    await expect(summary).toContainText(/city|مدينة/i);
+    await expect(summary.locator('article').filter({ hasText: 'Errors' }).locator('strong')).toHaveText('2');
     await expect(page.getByText(/city_outside_project_scope|unknown_city|خارج نطاق المشروع|مدينة غير معروفة/i)).toHaveCount(2);
     await expect(page.getByRole('button', { name: 'Commit import', exact: true })).toBeDisabled();
   });
