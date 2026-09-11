@@ -62,7 +62,7 @@ test('Eastern fixture validators accept exact replay convergence and fail closed
     { id: 12, site_code: 'E2E-EAST-DMM-2', name: 'E2E Eastern School Two', site_type: 'school', project_area_id: 4, project_area_city_id: 9, education_office: 'غرب الدمام', status: 'active', source_presence_status: 'present', source_revision: 1, last_seen_import_id: 'import-1', project_site_equipment_targets: [{ equipment_type_code: 'window', baseline_unit_count: 0, source_import_id: 'import-1', source_presence_status: 'present' }, { equipment_type_code: 'split', baseline_unit_count: 3, source_import_id: 'import-1', source_presence_status: 'present' }] },
   ];
   stagingSeed.assertEasternFixtureRegistryState({ fixture, easternAreaId: 4, dammamCityId: 9, imports: [{ id: 'import-1', status: 'committed', content_sha256: 'expected', unique_school_count: 2, window_unit_count: 2, split_unit_count: 4 }], sites, expectedImportHash: 'expected' });
-  const configuration = { id: 50, status: 'draft', version_number: 1, version: 1, source_revision: 1 };
+  const configuration = { id: 50, status: 'published', version_number: 1, version: 3, source_revision: 1 };
   const configState = {
     configuration, easternAreaId: 4, sourceRevision: 1,
     areas: [{ project_area_id: 4, code: 'EST', status: 'active', team_count: 1, daily_capacity: 4 }],
@@ -746,6 +746,43 @@ test('project fixture cleanup removes project-owned equipment catalogs before de
   const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
   const catalogDeletes = source.match(/delete from public\.project_equipment_types where project_id/g) || [];
   assert.equal(catalogDeletes.length, 2);
+});
+
+test('fixture cleanup removes every project-owned dependent before sites, areas, equipment, imports, and project identity', async () => {
+  const source = await readFile(new URL('../scripts/seed-staging-e2e.mjs', import.meta.url), 'utf8');
+  const schoolCleanup = source.slice(
+    source.indexOf('async function deleteVerifiedStagingProjectGraph'),
+    source.indexOf('async function deleteVerifiedStagingCommandCenterProjectGraph'),
+  );
+  const commandCleanup = source.slice(
+    source.indexOf('async function deleteVerifiedStagingCommandCenterProjectGraph'),
+    source.indexOf('export async function cleanupStagingCommandCenterProjects'),
+  );
+  const requiredDeletes = [
+    'customer_interactions', 'customer_follow_ups', 'customer_feedback', 'project_site_coordination',
+    'project_execution_evidence', 'project_site_equipment_executions', 'project_execution_events',
+    'project_site_executions', 'project_execution_team_members', 'project_execution_teams',
+    'project_change_requests', 'project_configuration_site_targets', 'project_configuration_targets',
+    'project_configuration_areas', 'project_configuration_versions', 'project_customer_access',
+    'project_uploader_access', 'project_command_receipts', 'project_area_plan_items',
+    'project_plan_versions', 'project_planning_profiles', 'project_site_equipment_targets',
+    'project_sites', 'project_site_imports',
+    'project_equipment_types', 'project_area_targets', 'project_area_cities', 'project_areas',
+    'project_workspace_creation_receipts',
+  ];
+  for (const table of requiredDeletes) {
+    const pattern = new RegExp(`delete from public\\.${table} where project_id`);
+    assert.match(schoolCleanup, pattern, `school-import cleanup: ${table}`);
+    assert.match(commandCleanup, pattern, `command-center cleanup: ${table}`);
+  }
+  for (const table of ['project_site_import_issues', 'project_site_import_rows']) {
+    const pattern = new RegExp(`delete from public\\.${table}\\s+where import_id in`);
+    assert.match(schoolCleanup, pattern, `school-import cleanup: ${table}`);
+    assert.match(commandCleanup, pattern, `command-center cleanup: ${table}`);
+  }
+  assert.ok(schoolCleanup.indexOf('delete from public.project_configuration_site_targets') < schoolCleanup.indexOf('delete from public.project_sites'));
+  assert.ok(schoolCleanup.indexOf('delete from public.project_site_coordination') < schoolCleanup.indexOf('delete from public.project_sites'));
+  assert.ok(schoolCleanup.indexOf('delete from public.project_area_cities') < schoolCleanup.indexOf('delete from public.project_areas'));
 });
 
 test('school import cleanup can retry safely after an atomic transaction failure', async () => {

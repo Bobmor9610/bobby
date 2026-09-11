@@ -714,7 +714,36 @@ async function deleteVerifiedStagingProjectGraph(client, project, { executeSql }
       raise exception using errcode = '40001', message = 'E2E_AUDIT_COUNT_CHANGED';
     end if;
 
+    -- Remove every restrictive project child before its parent.  Fixtures now
+    -- exercise configuration snapshots, execution and engagement, so deleting
+    -- sites first can otherwise fail with a foreign-key violation and leave a
+    -- stale project that causes the next authenticated test to fail.
+    delete from public.customer_interactions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.customer_follow_ups where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.customer_feedback where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_coordination where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_evidence where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_equipment_executions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_events where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_executions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_team_members where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_teams where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_change_requests where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_site_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_versions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_customer_access where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_uploader_access where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_command_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_area_plan_items where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_plan_versions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_planning_profiles where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_import_issues
+    where import_id in (select id from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint);
+    delete from public.project_site_import_rows
+    where import_id in (select id from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint);
     delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
@@ -835,10 +864,34 @@ async function deleteVerifiedStagingCommandCenterProjectGraph(client, project, {
       raise exception using errcode = '40001', message = 'E2E_COMMAND_AUDIT_COUNT_CHANGED';
     end if;
 
+    -- Keep this ordering in lockstep with school-import cleanup above: every
+    -- project child must be removed before a restrictive parent relation.
+    delete from public.customer_interactions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.customer_follow_ups where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.customer_feedback where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_coordination where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_evidence where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_equipment_executions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_events where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_executions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_team_members where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_execution_teams where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_change_requests where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_site_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_areas where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_configuration_versions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_customer_access where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_uploader_access where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_command_receipts where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_area_plan_items where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_plan_versions where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_planning_profiles where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_equipment_targets where project_id = ${quoteSqlLiteral(targetId)}::bigint;
+    delete from public.project_site_import_issues
+    where import_id in (select id from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint);
+    delete from public.project_site_import_rows
+    where import_id in (select id from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint);
     delete from public.project_sites where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_site_imports where project_id = ${quoteSqlLiteral(targetId)}::bigint;
     delete from public.project_equipment_types where project_id = ${quoteSqlLiteral(targetId)}::bigint;
@@ -1433,14 +1486,15 @@ export function assertEasternFixtureRegistryState({ fixture, easternAreaId, damm
   if (expectedTargets.size) throw new Error('Eastern geography fixture registry equipment baseline is incomplete.');
 }
 
-export function assertEasternFixtureConfigurationState({ configuration, areas, targets, siteTargets, equipmentById, siteById, easternAreaId, sourceRevision, committedImportId }) {
+export function assertEasternFixtureConfigurationState({ configuration, areas, targets, siteTargets, equipmentById, siteById, easternAreaId, sourceRevision, committedImportId, expectedStatus = 'published' }) {
+  const minimumVersion = expectedStatus === 'published' ? 3 : expectedStatus === 'proposed' ? 2 : 1;
   if (
     !configuration
-    || configuration.status !== 'draft'
+    || configuration.status !== expectedStatus
     || Number(configuration.version_number) !== 1
-    || !Number.isInteger(Number(configuration.version)) || Number(configuration.version) < 1
+    || !Number.isInteger(Number(configuration.version)) || Number(configuration.version) < minimumVersion
     || Number(configuration.source_revision) !== Number(sourceRevision)
-  ) throw new Error('Eastern geography fixture configuration version is not the expected current draft.');
+  ) throw new Error(`Eastern geography fixture configuration version is not the expected ${expectedStatus} baseline.`);
   if ((areas || []).length !== 1 || Number(areas[0].project_area_id) !== Number(easternAreaId) || areas[0].code !== STAGING_EASTERN_AREA_CODE || areas[0].status !== 'active' || Number(areas[0].team_count) !== 1 || Number(areas[0].daily_capacity) !== 4) {
     throw new Error('Eastern geography fixture configuration must contain only its active EST area.');
   }
@@ -1801,30 +1855,91 @@ async function seedEasternFixtureConfiguration(client, fixture, easternArea, adm
       assertEasternFixtureConfigurationState({ ...state, easternAreaId: Number(easternArea.id), sourceRevision: Number(fixture.source_revision) });
       return state;
     } catch (error) {
-      if (existing.status !== 'draft' || Number(existing.source_revision) !== Number(fixture.source_revision)) {
+      if (!['draft', 'proposed'].includes(existing.status) || Number(existing.source_revision) !== Number(fixture.source_revision)) {
         throw new Error(`Eastern geography fixture configuration cannot be safely reconciled: ${error.message}`);
       }
+      assertEasternFixtureConfigurationState({
+        ...state,
+        easternAreaId: Number(easternArea.id),
+        sourceRevision: Number(fixture.source_revision),
+        expectedStatus: existing.status,
+      });
     }
   }
-  const [{ data: project, error: projectError }, { data: equipment, error: equipmentError }, { data: sites, error: sitesError }] = await Promise.all([
-    client.from('projects').select('source_revision').eq('id', projectId).single(),
-    client.from('project_equipment_types').select('id,code').eq('project_id', projectId).eq('status', 'active').order('sort_order'),
-    client.from('project_sites').select('id,project_area_id,source_revision,last_seen_import_id').eq('project_id', projectId).eq('source_presence_status', 'present').order('id'),
-  ]);
-  failOn(projectError, 'read Eastern fixture source revision');
-  failOn(equipmentError, 'read Eastern fixture configuration equipment');
-  failOn(sitesError, 'read Eastern fixture configuration sites');
-  const payload = buildEasternFixtureConfigurationDraftCommand({
-    projectId,
-    existing,
-    sourceRevision: Number(project.source_revision),
-    easternArea,
-    equipment,
-    sites,
-    admin,
+
+  if (!existing || existing.status === 'draft') {
+    const [{ data: project, error: projectError }, { data: equipment, error: equipmentError }, { data: sites, error: sitesError }] = await Promise.all([
+      client.from('projects').select('source_revision').eq('id', projectId).single(),
+      client.from('project_equipment_types').select('id,code').eq('project_id', projectId).eq('status', 'active').order('sort_order'),
+      client.from('project_sites').select('id,project_area_id,source_revision,last_seen_import_id').eq('project_id', projectId).eq('source_presence_status', 'present').order('id'),
+    ]);
+    failOn(projectError, 'read Eastern fixture source revision');
+    failOn(equipmentError, 'read Eastern fixture configuration equipment');
+    failOn(sitesError, 'read Eastern fixture configuration sites');
+    const payload = buildEasternFixtureConfigurationDraftCommand({
+      projectId,
+      existing,
+      sourceRevision: Number(project.source_revision),
+      easternArea,
+      equipment,
+      sites,
+      admin,
+    });
+    const { error } = await client.rpc('save_project_configuration_draft', payload);
+    failOn(error, 'save Eastern fixture server-derived configuration');
+  }
+  state = await readEasternFixtureConfigurationState(client, fixture, registry);
+  if (!state.configuration || state.configurations.length !== 1) {
+    throw new Error('Eastern geography fixture configuration was not created exactly once.');
+  }
+  assertEasternFixtureConfigurationState({
+    ...state,
+    easternAreaId: Number(easternArea.id),
+    sourceRevision: Number(fixture.source_revision),
+    expectedStatus: state.configuration.status,
   });
-  const { error } = await client.rpc('save_project_configuration_draft', payload);
-  failOn(error, 'save Eastern fixture server-derived configuration');
+  if (state.configuration.status === 'draft') {
+    const configuration = state.configuration;
+    const proposePayload = {
+      p_project_id: projectId,
+      p_configuration_version_id: Number(configuration.id),
+      p_expected_version: Number(configuration.version),
+      p_change_request_type: null,
+      p_change_reason: '',
+      p_expected_impact: '',
+      p_before: {},
+      p_after: {},
+      p_actor_user_id: Number(admin.id),
+      p_actor_role: 'admin',
+      p_actor: fixtureActor(admin),
+      p_idempotency_key: `staging-e2e-geography-eastern-config-propose:${projectId}:${configuration.id}:${configuration.version}`,
+    };
+    const { error } = await client.rpc('propose_project_configuration', proposePayload);
+    failOn(error, 'propose Eastern fixture configuration baseline');
+    state = await readEasternFixtureConfigurationState(client, fixture, registry);
+    assertEasternFixtureConfigurationState({
+      ...state,
+      easternAreaId: Number(easternArea.id),
+      sourceRevision: Number(fixture.source_revision),
+      expectedStatus: 'proposed',
+    });
+  }
+  if (!state.configuration || state.configuration.status !== 'proposed') {
+    throw new Error('Eastern geography fixture configuration cannot be safely reconciled to a published baseline.');
+  }
+  const configuration = state.configuration;
+  const publishPayload = {
+    p_project_id: projectId,
+    p_configuration_version_id: Number(configuration.id),
+    p_expected_version: Number(configuration.version),
+    p_approved_change_request_id: null,
+    p_actor_user_id: Number(admin.id),
+    p_actor_role: 'admin',
+    p_actor: fixtureActor(admin),
+    p_idempotency_key: `staging-e2e-geography-eastern-config-publish:${projectId}:${configuration.id}:${configuration.version}`,
+  };
+  const { error: publishError } = await client.rpc('publish_project_configuration', publishPayload);
+  failOn(publishError, 'publish Eastern fixture configuration baseline');
   state = await readEasternFixtureConfigurationState(client, fixture, registry);
   assertEasternFixtureConfigurationState({ ...state, easternAreaId: Number(easternArea.id), sourceRevision: Number(fixture.source_revision) });
   return state;
