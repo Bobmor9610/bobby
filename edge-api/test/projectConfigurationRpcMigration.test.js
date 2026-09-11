@@ -5,6 +5,7 @@ import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test from "node:test";
+import * as stagingSeed from "../../scripts/seed-staging-e2e.mjs";
 
 const migrationUrl = new URL(
   "../../supabase/migrations/20260825101500_project_configuration_commands.sql",
@@ -210,6 +211,29 @@ function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7, browse
   )`;
 }
 
+function sqlString(value) {
+  return `'${String(value ?? "").replaceAll("'", "''")}'`;
+}
+
+function sqlJson(value) {
+  return `${sqlString(JSON.stringify(value))}::jsonb`;
+}
+
+function draftPayloadCall(payload) {
+  const configurationVersionId = payload.p_configuration_version_id === null
+    || payload.p_configuration_version_id === undefined
+    ? "null"
+    : Number(payload.p_configuration_version_id);
+  return `public.save_project_configuration_draft(
+    ${Number(payload.p_project_id)}, ${configurationVersionId},
+    ${Number(payload.p_expected_version)}, ${Number(payload.p_expected_source_revision)},
+    ${sqlString(payload.p_reason)}, ${sqlString(payload.p_impact_summary)},
+    ${sqlJson(payload.p_areas)}, ${sqlJson(payload.p_targets)}, ${sqlJson(payload.p_site_targets)},
+    ${Number(payload.p_actor_user_id)}, ${sqlString(payload.p_actor_role)},
+    ${sqlJson(payload.p_actor)}, ${sqlString(payload.p_idempotency_key)}
+  )`;
+}
+
 function changeRequestDraftCall({
   requestId = "null",
   expectedVersion,
@@ -373,13 +397,129 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values (11, 1, 0, 'published', 'Ownership mismatch fixture', now(), now());
     `);
 
-    const initialDraft = await readJson(draftCall({
-      actorId: 2,
-      actorRole: "operations_manager",
-      idempotencyKey: "initial-draft",
-      browserWindowUnits: 999,
-      browserWindowSchools: 999,
-    }));
+    let initialDraft;
+    await t.test("Eastern seed draft payload rejects the legacy shape and executes the canonical builder", async () => {
+      const { stdout } = await executeAsService(`
+        select coalesce(jsonb_agg(jsonb_build_object('id', id, 'code', code) order by sort_order, id), '[]'::jsonb)
+        from public.project_equipment_types
+        where project_id = 10 and status = 'active';
+        select coalesce(jsonb_agg(jsonb_build_object(
+          'id', id,
+          'project_area_id', project_area_id,
+          'source_revision', source_revision,
+          'last_seen_import_id', last_seen_import_id
+        ) order by id), '[]'::jsonb)
+        from public.project_sites
+        where project_id = 10
+          and site_type = 'school'
+          and status = 'active'
+          and source_presence_status = 'present'
+          and last_seen_import_id = '00000000-0000-0000-0000-000000000001';
+      `);
+      const [equipment, sites] = stdout.trim().split("\n").map((row) => JSON.parse(row));
+      const targets = equipment.map((type) => ({
+        projectAreaId: 20,
+        equipmentTypeId: Number(type.id),
+        targetUnitCount: 0,
+        targetSchoolCount: 0,
+        unitsPerTeamDay: 4,
+        riskBufferPercent: 0,
+        scheduleConstraints: {},
+      }));
+      const siteTargets = sites.flatMap((site) => equipment.map((type) => ({
+        projectAreaId: Number(site.project_area_id),
+        projectSiteId: Number(site.id),
+        equipmentTypeId: Number(type.id),
+        baselineUnitCount: 0,
+        sourceRevision: Number(site.source_revision),
+        sourceImportId: site.last_seen_import_id,
+        sourcePresenceStatus: "present",
+      })));
+      const basePayload = {
+        p_project_id: 10,
+        p_configuration_version_id: null,
+        p_expected_version: 0,
+        p_expected_source_revision: 4,
+        p_reason: "Deterministic Eastern E2E registry baseline.",
+        p_impact_summary: "Server-derived registry totals only.",
+        p_targets: targets,
+        p_site_targets: siteTargets,
+        p_actor_user_id: 1,
+        p_actor_role: "admin",
+        p_actor: { name: "[E2E] Staging Admin", email: "admin@example.test", requestId: "staging-e2e-geography-fixture" },
+      };
+
+      await executeAsService(expectDomainError(
+        draftPayloadCall({
+          ...basePayload,
+          p_areas: [{
+            projectAreaId: 20,
+            status: "active",
+            teamCount: 1,
+            dailyCapacity: 4,
+            startDate: "",
+            targetCompletionDate: "",
+            parallelGroupCode: "E2E-EAST",
+            sortOrder: 1,
+          }],
+          p_idempotency_key: "legacy-eastern-draft-shape",
+        }),
+        "PROJECT_CONFIGURATION_PAYLOAD_INVALID",
+      ));
+
+      await executeAsService(expectDomainError(
+        draftPayloadCall({
+          ...basePayload,
+          p_areas: [{
+            projectAreaId: 20,
+            code: "A-20",
+            name: "Area 20",
+            status: "active",
+            teamCount: 1,
+            dailyCapacity: 4,
+            startDate: "not-a-date",
+            targetCompletionDate: null,
+            parallelGroupCode: "E2E-EAST",
+            sortOrder: 1,
+          }],
+          p_idempotency_key: "invalid-eastern-draft-date",
+        }),
+        "PROJECT_CONFIGURATION_PAYLOAD_INVALID",
+      ));
+
+      assert.equal(typeof stagingSeed.buildEasternFixtureConfigurationDraftCommand, "function");
+      const payload = stagingSeed.buildEasternFixtureConfigurationDraftCommand({
+        projectId: 10,
+        existing: null,
+        sourceRevision: 4,
+        easternArea: {
+          id: 20,
+          code: "A-20",
+          name: "Area 20",
+          planned_start_date: "",
+          target_completion_date: null,
+        },
+        equipment,
+        sites,
+        admin: { id: 1, email: "admin@example.test" },
+      });
+      assert.deepEqual(payload.p_areas, [{
+        projectAreaId: 20,
+        code: "A-20",
+        name: "Area 20",
+        status: "active",
+        teamCount: 1,
+        dailyCapacity: 4,
+        startDate: null,
+        targetCompletionDate: null,
+        parallelGroupCode: "E2E-EAST",
+        sortOrder: 1,
+      }]);
+
+      initialDraft = await readJson(draftPayloadCall(payload));
+      assert.equal(initialDraft.status, "draft");
+      assert.equal(initialDraft.sourceRevision, 4);
+    });
     const initialId = Number(initialDraft.configurationVersionId);
 
     await t.test("database-owned baselines win over tampered aggregate and site values", async () => {

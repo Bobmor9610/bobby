@@ -255,6 +255,59 @@ test('project workspace seed commands use source-neutral canonical creation payl
   }
 });
 
+test('geography workspace creation shares the canonical normalizer and audit actor', async () => {
+  const payload = await stagingSeed.buildStagingGeographyWorkspaceSeedCommand({
+    project: {
+      projectCode: 'E2E-GEOGRAPHY-CONTRACT',
+      name: 'Geography contract fixture',
+      status: 'planned',
+      installationStartDate: '',
+      targetCompletionDate: '   ',
+      scopeType: 'regional',
+      countryCode: 'SA',
+      scopeRegionCode: 'eastern',
+    },
+    areas: [{
+      code: 'EST',
+      name: 'Eastern',
+      regionCode: 'eastern',
+      plannedStartDate: '',
+      targetCompletionDate: ' ',
+      allocatedTeamCount: 0,
+      targets: [{
+        equipmentTypeCode: 'window',
+        equipmentTypeName: 'Window',
+        unitCount: 0,
+        siteAllocationCount: 0,
+      }],
+    }],
+    admin: { id: 41, email: 'admin@example.test' },
+  });
+
+  assert.deepEqual(
+    {
+      status: payload.p_project.status,
+      installationStartDate: payload.p_project.installationStartDate,
+      targetCompletionDate: payload.p_project.targetCompletionDate,
+      areaStatus: payload.p_areas[0].status,
+      plannedStartDate: payload.p_areas[0].plannedStartDate,
+      areaCompletionDate: payload.p_areas[0].targetCompletionDate,
+      actorEmail: payload.p_actor.email,
+      idempotencyKey: payload.p_idempotency_key,
+    },
+    {
+      status: 'planned',
+      installationStartDate: null,
+      targetCompletionDate: null,
+      areaStatus: 'planned',
+      plannedStartDate: null,
+      areaCompletionDate: null,
+      actorEmail: 'admin@example.test',
+      idempotencyKey: 'staging-e2e-geography-create:E2E-GEOGRAPHY-CONTRACT',
+    },
+  );
+});
+
 test('project workspace seed command binds a changed payload to a new fingerprint under its stable fixture receipt key', async () => {
   const fixture = {
     project: {
@@ -326,6 +379,33 @@ test('Eastern canceled-area catalog fixture sends null for missing optional date
     { startDate: '2026-09-01', targetCompletionDate: '2026-09-30' },
   );
   assert.ok(catalogAreas.every((area) => area.startDate !== '' && area.targetCompletionDate !== ''));
+});
+
+test('Eastern derived-configuration builder sends null only for missing dates and retains invalid supplied text', () => {
+  const build = (plannedStartDate) => stagingSeed.buildEasternFixtureConfigurationDraftCommand({
+    projectId: 701,
+    existing: null,
+    sourceRevision: 3,
+    easternArea: {
+      id: 702,
+      code: 'EST',
+      name: 'Eastern',
+      plannedStartDate,
+      targetCompletionDate: null,
+    },
+    equipment: [{ id: 703, code: 'window' }],
+    sites: [{ id: 704, project_area_id: 702, source_revision: 3, last_seen_import_id: '00000000-0000-0000-0000-000000000018' }],
+    admin: { id: 41, email: 'admin@example.test' },
+  });
+
+  const missing = build('   ');
+  assert.deepEqual(
+    { startDate: missing.p_areas[0].startDate, targetCompletionDate: missing.p_areas[0].targetCompletionDate },
+    { startDate: null, targetCompletionDate: null },
+  );
+  assert.equal(build('not-a-date').p_areas[0].startDate, 'not-a-date');
+  assert.equal(missing.p_areas[0].code, 'EST');
+  assert.equal(missing.p_areas[0].name, 'Eastern');
 });
 
 test('unified project reseeding preserves immutable published snapshots', async () => {

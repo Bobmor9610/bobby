@@ -1222,20 +1222,12 @@ async function exactFixtureProject(client, projectCode) {
 }
 
 async function createGeographyWorkspace(client, admin, project, areas) {
-  const command = projectWorkspaceCommand({ project, areas });
-  const { data, error } = await client.rpc('create_project_workspace', {
-    p_project: command.project,
-    p_areas: command.areas,
-    p_created_by_user_id: Number(admin.id),
-    p_actor: fixtureActor(admin),
-    p_actor_role: 'admin',
-    p_idempotency_key: `staging-e2e-geography-create:${project.projectCode}`,
-    p_command_fingerprint: await projectWorkspaceCommandFingerprint(command),
-  });
-  failOn(error, `create exact geography fixture ${project.projectCode}`);
+  const payload = await buildStagingGeographyWorkspaceSeedCommand({ project, areas, admin });
+  const { data, error } = await client.rpc('create_project_workspace', payload);
+  failOn(error, `create exact geography fixture ${payload.p_project.projectCode}`);
   const projectId = Number(data?.project_id || data?.projectId);
-  if (!Number.isInteger(projectId) || projectId <= 0) throw new Error(`Geography workspace RPC did not return ${project.projectCode}.`);
-  return { id: projectId, project_code: project.projectCode, ...project, geography_version: 1, configuration_catalog_version: 1, source_revision: 0 };
+  if (!Number.isInteger(projectId) || projectId <= 0) throw new Error(`Geography workspace RPC did not return ${payload.p_project.projectCode}.`);
+  return { id: projectId, project_code: payload.p_project.projectCode, ...payload.p_project, geography_version: 1, configuration_catalog_version: 1, source_revision: 0 };
 }
 
 async function saveFixtureGeography(client, admin, fixture, areaCities) {
@@ -1504,13 +1496,103 @@ export function buildEasternFixtureCatalogAreas(areas) {
   return catalogAreas;
 }
 
+function nullableSeedDate(value) {
+  if (value === null || value === undefined) return null;
+  const normalized = String(value).trim();
+  return normalized || null;
+}
+
+export async function buildStagingGeographyWorkspaceSeedCommand({ project, areas, admin } = {}) {
+  const payload = await buildStagingProjectWorkspaceSeedCommand({
+    project,
+    areas,
+    createdByUserId: Number(admin?.id),
+  });
+  return {
+    ...payload,
+    p_actor: fixtureActor(admin),
+    p_idempotency_key: `staging-e2e-geography-create:${payload.p_project.projectCode}`,
+  };
+}
+
+export function buildEasternFixtureConfigurationDraftCommand({
+  projectId,
+  existing,
+  sourceRevision,
+  easternArea,
+  equipment,
+  sites,
+  admin,
+} = {}) {
+  const normalizedProjectId = Number(projectId);
+  const normalizedAreaId = Number(easternArea?.id);
+  const code = String(easternArea?.code || '').trim();
+  const name = String(easternArea?.name || '').trim();
+  if (!Number.isInteger(normalizedProjectId) || normalizedProjectId <= 0
+    || !Number.isInteger(normalizedAreaId) || normalizedAreaId <= 0
+    || !code || !name) {
+    throw new Error('Eastern fixture configuration requires an owned area identity.');
+  }
+  const command = {
+    projectId: normalizedProjectId,
+    configurationVersionId: existing?.id || null,
+    expectedVersion: Number(existing?.version || 0),
+    sourceRevision: Number(sourceRevision),
+    areaId: normalizedAreaId,
+  };
+  const targets = (equipment || []).map((type) => ({
+    projectAreaId: normalizedAreaId,
+    equipmentTypeId: Number(type.id),
+    targetUnitCount: 0,
+    targetSchoolCount: 0,
+    unitsPerTeamDay: 4,
+    riskBufferPercent: 0,
+    scheduleConstraints: {},
+  }));
+  const siteTargets = (sites || []).flatMap((site) => (equipment || []).map((type) => ({
+    projectAreaId: Number(site.project_area_id),
+    projectSiteId: Number(site.id),
+    equipmentTypeId: Number(type.id),
+    baselineUnitCount: 0,
+    sourceRevision: Number(site.source_revision),
+    sourceImportId: site.last_seen_import_id,
+    sourcePresenceStatus: 'present',
+  })));
+  return {
+    p_project_id: normalizedProjectId,
+    p_configuration_version_id: command.configurationVersionId,
+    p_expected_version: command.expectedVersion,
+    p_expected_source_revision: command.sourceRevision,
+    p_reason: 'Deterministic Eastern E2E registry baseline.',
+    p_impact_summary: 'Server-derived registry totals only.',
+    p_areas: [{
+      projectAreaId: normalizedAreaId,
+      code,
+      name,
+      status: 'active',
+      teamCount: 1,
+      dailyCapacity: 4,
+      startDate: nullableSeedDate(easternArea?.planned_start_date ?? easternArea?.plannedStartDate),
+      targetCompletionDate: nullableSeedDate(easternArea?.target_completion_date ?? easternArea?.targetCompletionDate),
+      parallelGroupCode: 'E2E-EAST',
+      sortOrder: 1,
+    }],
+    p_targets: targets,
+    p_site_targets: siteTargets,
+    p_actor_user_id: Number(admin?.id),
+    p_actor_role: 'admin',
+    p_actor: fixtureActor(admin),
+    p_idempotency_key: `staging-e2e-geography-eastern-derived-config:${sha256(command).slice(0, 32)}`,
+  };
+}
+
 async function seedStagingEasternGeographyFixture(client, admin, accounts) {
   let fixture = await exactFixtureProject(client, STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE);
   if (!fixture) {
     fixture = await createGeographyWorkspace(client, admin, {
       projectCode: STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE,
       name: '[E2E] Eastern Registry and Delivery', description: 'Deterministic isolated Eastern geography fixture.',
-      status: 'active', transportMethodology: 'E2E geography only', installationStartDate: '', targetCompletionDate: '',
+      status: 'planned', transportMethodology: 'E2E geography only', installationStartDate: '', targetCompletionDate: '',
       scopeType: 'regional', countryCode: 'SA', scopeRegionCode: 'eastern',
     }, [{ code: STAGING_EASTERN_AREA_CODE, name: '[E2E] Eastern', status: 'active', regionCode: 'eastern', allocatedTeamCount: 1, parallelGroupCode: 'E2E-EAST', sortOrder: 1, targets: zeroTargets() }]);
   }
@@ -1654,15 +1736,16 @@ async function seedEasternFixtureConfiguration(client, fixture, easternArea, adm
   failOn(projectError, 'read Eastern fixture source revision');
   failOn(equipmentError, 'read Eastern fixture configuration equipment');
   failOn(sitesError, 'read Eastern fixture configuration sites');
-  const targets = (equipment || []).map((type) => ({ projectAreaId: Number(easternArea.id), equipmentTypeId: Number(type.id), targetUnitCount: 0, targetSchoolCount: 0, unitsPerTeamDay: 4, riskBufferPercent: 0, scheduleConstraints: {} }));
-  const siteTargets = (sites || []).flatMap((site) => (equipment || []).map((type) => ({ projectAreaId: Number(site.project_area_id), projectSiteId: Number(site.id), equipmentTypeId: Number(type.id), baselineUnitCount: 0, sourceRevision: Number(site.source_revision), sourceImportId: site.last_seen_import_id, sourcePresenceStatus: 'present' })));
-  const command = { projectId, configurationVersionId: existing?.id || null, expectedVersion: Number(existing?.version || 0), sourceRevision: Number(project.source_revision), areaId: Number(easternArea.id) };
-  const { error } = await client.rpc('save_project_configuration_draft', {
-    p_project_id: projectId, p_configuration_version_id: existing?.id || null, p_expected_version: Number(existing?.version || 0), p_expected_source_revision: Number(project.source_revision),
-    p_reason: 'Deterministic Eastern E2E registry baseline.', p_impact_summary: 'Server-derived registry totals only.',
-    p_areas: [{ projectAreaId: Number(easternArea.id), status: 'active', teamCount: 1, dailyCapacity: 4, startDate: '', targetCompletionDate: '', parallelGroupCode: 'E2E-EAST', sortOrder: 1 }],
-    p_targets: targets, p_site_targets: siteTargets, p_actor_user_id: Number(admin.id), p_actor_role: 'admin', p_actor: fixtureActor(admin), p_idempotency_key: `staging-e2e-geography-eastern-derived-config:${sha256(command).slice(0, 32)}`,
+  const payload = buildEasternFixtureConfigurationDraftCommand({
+    projectId,
+    existing,
+    sourceRevision: Number(project.source_revision),
+    easternArea,
+    equipment,
+    sites,
+    admin,
   });
+  const { error } = await client.rpc('save_project_configuration_draft', payload);
   failOn(error, 'save Eastern fixture server-derived configuration');
   state = await readEasternFixtureConfigurationState(client, fixture, registry);
   assertEasternFixtureConfigurationState({ ...state, easternAreaId: Number(easternArea.id), sourceRevision: Number(fixture.source_revision) });

@@ -9,6 +9,7 @@ import {
   STAGING_COMMAND_CENTER_PROJECT_CODE,
   STAGING_PROJECT_CODE,
   STAGING_SUPABASE_URL,
+  buildStagingGeographyWorkspaceSeedCommand,
   cleanupStagingCommandCenterProjects,
   cleanupStagingSchoolImportProjects,
   seedStagingCommandCenterProject,
@@ -147,6 +148,48 @@ describe("project workspace creation runtime", () => {
       await assert.rejects(() => execute(creationPayload({ code: "P-ROLLBACK", allocatedTeamCount: -1, key: "key-rollback", fingerprint: "f" })), /allocated_team_count/);
       assert.equal(await query("select count(*) from public.projects;"), "1");
       assert.equal(await query("select count(*) from public.project_workspace_creation_receipts;"), "1");
+    });
+  });
+
+  it("executes the actual geography seed builder through the canonical creation RPC", async () => {
+    await withDatabase(async ({ query }) => {
+      const payload = await buildStagingGeographyWorkspaceSeedCommand({
+        project: {
+          projectCode: "E2E-GEOGRAPHY-CREATION-RUNTIME",
+          name: "Geography creation runtime",
+          status: "planned",
+          installationStartDate: "",
+          targetCompletionDate: " ",
+          scopeType: "regional",
+          countryCode: "SA",
+          scopeRegionCode: "eastern",
+        },
+        areas: [{
+          code: "EST",
+          name: "Eastern",
+          status: "active",
+          regionCode: "eastern",
+          plannedStartDate: "",
+          targetCompletionDate: " ",
+          allocatedTeamCount: 0,
+          targets: [
+            { equipmentTypeCode: "window", equipmentTypeName: "Window", unitCount: 0, siteAllocationCount: 0 },
+            { equipmentTypeCode: "split", equipmentTypeName: "Split", unitCount: 0, siteAllocationCount: 0 },
+          ],
+        }],
+        admin: { id: 1, email: "admin@example.test" },
+      });
+
+      const created = await query(rpcSql(payload));
+      assert.match(created, /project_id/);
+      assert.equal(
+        await query(`select status || ':' || coalesce(installation_start_date::text, 'null') || ':' || coalesce(target_completion_date::text, 'null') from public.projects where project_code = 'E2E-GEOGRAPHY-CREATION-RUNTIME';`),
+        "planned:null:null",
+      );
+      assert.equal(
+        await query(`select status || ':' || coalesce(planned_start_date::text, 'null') || ':' || coalesce(target_completion_date::text, 'null') from public.project_areas where project_id = (select id from public.projects where project_code = 'E2E-GEOGRAPHY-CREATION-RUNTIME');`),
+        "planned:null:null",
+      );
     });
   });
 });
