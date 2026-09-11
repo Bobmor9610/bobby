@@ -65,6 +65,10 @@ const copy = {
     searchSchools: 'البحث في المدارس',
     searchPlaceholder: 'كود المدرسة أو اسمها',
     allAreas: 'كل المناطق',
+    city: 'المدينة',
+    allCities: 'كل المدن',
+    educationOffice: 'مكتب التعليم',
+    allEducationOffices: 'كل مكاتب التعليم',
     sourcePresence: 'حالة الوجود في المصدر',
     allPresence: 'كل حالات المصدر',
     present: 'موجودة في أحدث مصدر',
@@ -151,6 +155,10 @@ const copy = {
     searchSchools: 'Search schools',
     searchPlaceholder: 'School code or name',
     allAreas: 'All areas',
+    city: 'City',
+    allCities: 'All cities',
+    educationOffice: 'Education office',
+    allEducationOffices: 'All education offices',
     sourcePresence: 'Source presence',
     allPresence: 'All source states',
     present: 'Present in latest source',
@@ -216,13 +224,15 @@ function formatTemplate(template, values) {
   );
 }
 
-function siteParams(page, pageSize, query, areaId, presence) {
+function siteParams(page, pageSize, query, areaId, presence, cityCode, educationOffice) {
   return {
     page,
     pageSize,
     ...(query ? { q: query } : {}),
     ...(areaId ? { areaId } : {}),
     ...(presence ? { presence } : {}),
+    ...(cityCode ? { cityCode } : {}),
+    ...(educationOffice ? { educationOffice } : {}),
   };
 }
 
@@ -267,6 +277,7 @@ export default function ProjectSchoolRegistry({
   onWorkspaceRefresh,
   projectId,
   sourceRevision,
+  projectGeography,
 }) {
   const ui = copy[lang] || copy.en;
   const access = capabilities || {
@@ -291,12 +302,29 @@ export default function ProjectSchoolRegistry({
   const [draftQuery, setDraftQuery] = useState('');
   const [draftAreaId, setDraftAreaId] = useState('');
   const [draftPresence, setDraftPresence] = useState('');
+  const [draftCityCode, setDraftCityCode] = useState('');
+  const [draftEducationOffice, setDraftEducationOffice] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [appliedAreaId, setAppliedAreaId] = useState('');
   const [appliedPresence, setAppliedPresence] = useState('');
+  const [appliedCityCode, setAppliedCityCode] = useState('');
+  const [appliedEducationOffice, setAppliedEducationOffice] = useState('');
   const previewRequestSequence = useRef(0);
   const registryRequestSequence = useRef(0);
   const workspaceRefreshSequence = useRef(0);
+
+  const activeAreas = useMemo(() => areas.filter((area) => !['canceled', 'inactive'].includes(area.status)), [areas]);
+  const geographyCities = useMemo(() => {
+    const rows = (projectGeography?.areas || []).flatMap((area) => (area.status === 'canceled' ? [] : area.cities || []));
+    const unique = new Map();
+    rows.filter((city) => city.status !== 'inactive').forEach((city) => { if (city.cityCode) unique.set(city.cityCode, city); });
+    return [...unique.values()];
+  }, [projectGeography]);
+  const educationOffices = useMemo(() => {
+    const facetRows = projectGeography?.educationOfficeFacets?.length ? projectGeography.educationOfficeFacets : projectGeography?.cityBreakdown || [];
+    const rows = facetRows.filter((row) => !draftCityCode || row.cityCode === draftCityCode).map((row) => row.educationOffice).filter(Boolean);
+    return [...new Set(rows)].sort((left, right) => left.localeCompare(right));
+  }, [draftCityCode, projectGeography]);
 
   const areaNames = useMemo(
     () => new Map(areas.map((area) => [String(area.id), area.name])),
@@ -318,7 +346,7 @@ export default function ProjectSchoolRegistry({
     setRegistryError('');
     void fetchRegistryPages(
       projectId,
-      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
+      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice),
       historyPage
     )
       .then(([nextSites, nextHistory]) => {
@@ -339,7 +367,7 @@ export default function ProjectSchoolRegistry({
         registryRequestSequence.current += 1;
       }
     };
-  }, [access.canBrowseRegistry, projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, historyPage, registryReloadRevision, ui.loadFailed]);
+  }, [access.canBrowseRegistry, projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice, historyPage, registryReloadRevision, ui.loadFailed]);
 
   useEffect(() => () => {
     workspaceRefreshSequence.current += 1;
@@ -354,7 +382,7 @@ export default function ProjectSchoolRegistry({
     setWorkspaceRefreshError('');
     const pagesPromise = fetchRegistryPages(
       projectId,
-      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence),
+      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice),
       historyPage
     );
     const workspacePromise = Promise.resolve().then(() => onWorkspaceRefresh?.());
@@ -461,6 +489,8 @@ export default function ProjectSchoolRegistry({
     setAppliedQuery(draftQuery.trim());
     setAppliedAreaId(draftAreaId);
     setAppliedPresence(draftPresence);
+    setAppliedCityCode(draftCityCode);
+    setAppliedEducationOffice(draftEducationOffice);
   };
 
   const preview = importState.preview;
@@ -612,7 +642,21 @@ export default function ProjectSchoolRegistry({
             <span>{ui.area}</span>
             <select value={draftAreaId} onChange={(event) => setDraftAreaId(event.target.value)}>
               <option value="">{ui.allAreas}</option>
-              {areas.map((area) => <option value={String(area.id)} key={area.id}>{area.name}</option>)}
+              {activeAreas.map((area) => <option value={String(area.id)} key={area.id}>{area.name}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>{ui.city}</span>
+            <select value={draftCityCode} onChange={(event) => { setDraftCityCode(event.target.value); setDraftEducationOffice(''); }}>
+              <option value="">{ui.allCities}</option>
+              {geographyCities.map((city) => <option value={city.cityCode} key={city.cityCode}>{lang === 'ar' ? city.nameAr || city.nameEn : city.nameEn || city.nameAr}</option>)}
+            </select>
+          </label>
+          <label>
+            <span>{ui.educationOffice}</span>
+            <select value={draftEducationOffice} onChange={(event) => setDraftEducationOffice(event.target.value)} disabled={!draftCityCode}>
+              <option value="">{ui.allEducationOffices}</option>
+              {educationOffices.map((office) => <option value={office} key={office}>{office}</option>)}
             </select>
           </label>
           <label>
@@ -651,6 +695,8 @@ export default function ProjectSchoolRegistry({
                 <th>{ui.splitTarget}</th>
                 <th>{ui.sourcePresence}</th>
                 <th>{ui.lastSourceRevision}</th>
+                <th>{ui.city}</th>
+                <th>{ui.educationOffice}</th>
               </tr>
             </thead>
             <tbody>
@@ -663,9 +709,11 @@ export default function ProjectSchoolRegistry({
                   <td>{formatNumber(site.splitUnitCount, lang)}</td>
                   <td><span className={`project-source-presence-${site.sourcePresenceStatus}`}>{site.sourcePresenceStatus === 'present' ? ui.present : ui.missingFromLatest}</span></td>
                   <td>{formatNumber(site.sourceRevision, lang)}</td>
+                  <td>{lang === 'ar' ? site.cityNameAr || site.cityName || site.city?.nameAr || site.city?.nameEn || site.cityCode || '—' : site.cityNameEn || site.cityName || site.city?.nameEn || site.city?.nameAr || site.cityCode || '—'}</td>
+                  <td>{site.educationOffice || '—'}</td>
                 </tr>
               )) : (
-                <tr><td className="project-registry-empty" colSpan="7">{ui.noSchools}</td></tr>
+                <tr><td className="project-registry-empty" colSpan="9">{ui.noSchools}</td></tr>
               )}
             </tbody>
           </table>

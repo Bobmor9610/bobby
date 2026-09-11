@@ -214,6 +214,28 @@ describe("project execution service", () => {
     assert.equal(input.offset, 25);
   });
 
+  it("passes a bounded canonical city filter before pagination and projects city office labels", async () => {
+    const { calls, service } = createHarness({
+      overrides: {
+        getDashboard: async (input) => {
+          calls.push({ type: "dashboard", input });
+          return {
+            project: { id: 7, name: "Schools" }, totalSites: 1, stageCounts: { unassigned: 0, assigned: 1 },
+            sites: [{ id: 101, name: "East school", execution: { stage: "assigned" }, project_area_cities: { city_code: "dammam", operational_cities: { code: "dammam", name_ar: "الدمام", name_en: "Dammam" } }, education_office: "شرق الدمام" }],
+          };
+        },
+      },
+    });
+    const url = new URL("https://example.test/api/projects/7/execution?cityCode=DAMMAM&limit=100");
+    const response = await service.getExecution(new Request(url), "7", url, {});
+    const input = calls.find((call) => call.type === "dashboard").input;
+    assert.equal(input.cityCode, "dammam");
+    assert.equal(input.limit, 100);
+    assert.deepEqual(response.data.sites[0].city, { code: "dammam", nameAr: "الدمام", nameEn: "Dammam" });
+    assert.equal(response.data.sites[0].educationOffice, "شرق الدمام");
+    assert.equal("project_area_cities" in response.data.sites[0], false);
+  });
+
   it("lists only projects led by the authenticated technician manager", async () => {
     const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
     const response = await service.listManagedProjects(

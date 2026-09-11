@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import readExcelFile from "../edge-api/node_modules/read-excel-file/node/index.js";
-import writeExcelFile from "../edge-api/node_modules/write-excel-file/node/index.js";
+import readExcelFile from "read-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -23,6 +23,20 @@ const normalizedName = (value) => text(value)
   .replace(/[^\p{L}\p{N} ]/gu, "")
   .trim();
 const isTotal = (value) => ["المجموع", "total"].includes(normalizedName(value));
+
+const EASTERN_CITY_BY_OFFICE = Object.freeze({
+  "شرق الدمام": { cityCode: "dammam", cityName: "الدمام" },
+  "غرب الدمام": { cityCode: "dammam", cityName: "الدمام" },
+  "الشرقية والاحساء / الاحساء": { cityCode: "ahsa", cityName: "الأحساء" },
+  "القطيف": { cityCode: "qatif", cityName: "القطيف" },
+  "الخبر": { cityCode: "khobar", cityName: "الخبر" },
+  "بقيق": { cityCode: "abqaiq", cityName: "بقيق" },
+  "الخفجي": { cityCode: "khafji", cityName: "الخفجي" },
+  "الجبيل": { cityCode: "jubail", cityName: "الجبيل" },
+  "راس تنورة": { cityCode: "ras_tanura", cityName: "رأس تنورة" },
+});
+
+export const easternCityForOffice = (office) => EASTERN_CITY_BY_OFFICE[text(office)] || { cityCode: "", cityName: "" };
 
 const stableGeneratedCode = (name, office) => {
   const fingerprint = crypto.createHash("sha256").update(`${normalizedName(name)}|${normalizedName(office)}`).digest("hex");
@@ -82,7 +96,43 @@ export function reconcileEasternSchoolRows(sourceRecords) {
     return summary;
   }, { windowUnits: 0, splitUnits: 0, cabinetUnits: 0, concealedUnits: 0, cassetteUnits: 0, packageUnits: 0 });
 
-  return { rows, summary: { sourceRowCount: sourceRecords.length, schoolCount: rows.length, duplicateCount, ...totals } };
+  const blockingRecords = rows
+    .filter((row) => !easternCityForOffice(row.office).cityCode)
+    .map((row) => ({
+      schoolCode: row.schoolCode,
+      schoolName: row.schoolName,
+      educationOffice: row.office,
+      code: text(row.office).includes("جازان") ? "city_outside_project_scope" : "unknown_city",
+    }));
+  const acceptedRows = rows.filter((row) => easternCityForOffice(row.office).cityCode);
+  const acceptedTotals = acceptedRows.reduce((summary, row) => {
+    summary.windowUnits += row.windowUnits;
+    summary.splitUnits += row.splitUnits;
+    summary.cabinetUnits += row.cabinetUnits;
+    summary.concealedUnits += row.concealedUnits;
+    summary.cassetteUnits += row.cassetteUnits;
+    summary.packageUnits += row.packageUnits;
+    return summary;
+  }, { windowUnits: 0, splitUnits: 0, cabinetUnits: 0, concealedUnits: 0, cassetteUnits: 0, packageUnits: 0 });
+
+  return {
+    rows,
+    summary: {
+      sourceRowCount: sourceRecords.length,
+      schoolCount: rows.length,
+      duplicateCount,
+      importableSchoolCount: acceptedRows.length,
+      blockingRecordCount: blockingRecords.length,
+      blockingRecords,
+      ...totals,
+      acceptedWindowUnits: acceptedTotals.windowUnits,
+      acceptedSplitUnits: acceptedTotals.splitUnits,
+      acceptedCabinetUnits: acceptedTotals.cabinetUnits,
+      acceptedConcealedUnits: acceptedTotals.concealedUnits,
+      acceptedCassetteUnits: acceptedTotals.cassetteUnits,
+      acceptedPackageUnits: acceptedTotals.packageUnits,
+    },
+  };
 }
 
 const dataRows = (sheet) => sheet.data.filter((row) => Array.isArray(row));
@@ -122,15 +172,17 @@ export async function readEasternSourceRecords({ ahsaPath, easternPath }) {
 }
 
 const workbookHeaders = [
-  "school_code", "school_name", "area_code", "area_name", "window_units", "split_units",
+  "school_code", "school_name", "area_code", "area_name", "city_code", "city_name", "education_office", "window_units", "split_units",
   "address", "latitude", "longitude", "contact_name", "contact_phone", "notes",
   "cabinet_units", "concealed_units", "cassette_units", "package_units", "source_files",
 ];
 
 export async function writeEasternRegistryWorkbook(targetPath, reconciliation) {
   const rows = reconciliation.rows.map((school) => [
-    school.schoolCode, school.schoolName, "EST", "المنطقة الشرقية", school.windowUnits, school.splitUnits,
-    school.office, school.latitude ?? "", school.longitude ?? "", school.contactName, school.contactPhone,
+    school.schoolCode, school.schoolName, "EST", "المنطقة الشرقية",
+    easternCityForOffice(school.office).cityCode, easternCityForOffice(school.office).cityName, school.office,
+    school.windowUnits, school.splitUnits,
+    "", school.latitude ?? "", school.longitude ?? "", school.contactName, school.contactPhone,
     school.cabinetUnits || school.concealedUnits || school.cassetteUnits || school.packageUnits
       ? "الكميات الإضافية محفوظة في الأعمدة المخصصة ولا تدخل بعد في خط أساس مستورد الشباك والسبليت."
       : "",
@@ -147,9 +199,7 @@ async function run() {
   const records = await readEasternSourceRecords({ ahsaPath, easternPath });
   const reconciliation = reconcileEasternSchoolRows(records);
   await writeEasternRegistryWorkbook(targetPath, reconciliation);
-  const summaryPath = targetPath.replace(/\.xlsx$/i, ".summary.json");
-  await fs.writeFile(summaryPath, `${JSON.stringify(reconciliation.summary, null, 2)}\n`, "utf8");
-  process.stdout.write(`${JSON.stringify({ targetPath, summaryPath, ...reconciliation.summary })}\n`);
+  process.stdout.write(`${JSON.stringify({ targetPath, ...reconciliation.summary })}\n`);
 }
 
 if (path.resolve(process.argv[1] || "") === fileURLToPath(import.meta.url)) {

@@ -46,6 +46,7 @@
     "test:e2e:staging:locked": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=false playwright test --project=chromium",
     "test:e2e:staging:enabled": "E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true playwright test --project=chromium",
     "project:eastern-registry": "node scripts/build-eastern-school-registry.mjs",
+    "project:scope-eastern": "node scripts/scope-school-project-to-eastern.mjs",
     "zamil:import-worker": "node scripts/zamil-import-runner.mjs",
     "zamil:import-once": "node scripts/zamil-import-runner.mjs --once"
   },
@@ -53,7 +54,9 @@
     "@supabase/server": "^1.3.0",
     "@supabase/supabase-js": "^2.110.0",
     "firebase": "^12.17.0",
-    "postgres": "^3.4.9"
+    "postgres": "^3.4.9",
+    "read-excel-file": "^9.3.10",
+    "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

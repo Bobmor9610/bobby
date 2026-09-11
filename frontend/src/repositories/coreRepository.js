@@ -13,6 +13,25 @@ export const coreRepository = {
       return getPayloadData(await projectsService.create(payload));
     },
 
+    async getGeographyReferenceData(config = {}) {
+      const data = getPayloadData(await projectsService.getGeographyReferenceData(config));
+      return { ...data, regions: Array.isArray(data.regions) ? data.regions : [] };
+    },
+
+    async getProjectGeographyReferenceData(config = {}) {
+      const method = projectsService.getProjectGeographyReferenceData || projectsService.getGeographyReferenceData;
+      const data = getPayloadData(await method(config));
+      return { ...data, regions: Array.isArray(data.regions) ? data.regions : [] };
+    },
+
+    async getProjectGeography(projectId, config = {}) {
+      return getPayloadData(await projectsService.getProjectGeography(projectId, config));
+    },
+
+    async saveProjectGeography(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.saveProjectGeography(projectId, payload, idempotencyKey));
+    },
+
     async getWorkspace(projectId, config = {}) {
       return getPayloadData(await projectsService.getWorkspace(projectId, config));
     },
@@ -173,8 +192,12 @@ export const coreRepository = {
       return Array.isArray(data.projects) ? data.projects : [];
     },
 
-    async getCustomerProject(projectId) {
-      return getPayloadData(await projectsService.getCustomerProject(projectId));
+    async getCustomerProjectActivity(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getCustomerProjectActivity(projectId, params, config));
+    },
+
+    async getCustomerProject(projectId, params = {}, config = {}) {
+      return getPayloadData(await projectsService.getCustomerProject(projectId, params, config));
     },
   },
 

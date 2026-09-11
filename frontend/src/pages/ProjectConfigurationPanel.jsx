@@ -48,7 +48,7 @@ const copy = {
     title: 'Configuration and versions', subtitle: 'Manage a reviewable baseline without rewriting published history.',
     loading: 'Loading project configuration...', retry: 'Retry', saveDraft: 'Save draft', validate: 'Validate draft', propose: 'Propose for approval', publish: 'Publish version',
     saveCatalog: 'Save catalog', catalog: 'Project catalog', areas: 'Configuration areas', equipment: 'Equipment types', targets: 'Area equipment targets', sites: 'School equipment targets',
-    reason: 'Version reason', name: 'Name', code: 'Code', status: 'Status', teams: 'Teams', capacity: 'Daily capacity', parallelGroup: 'Parallel group', start: 'Start date', targetDate: 'Target date',
+    reason: 'Version reason', name: 'Name', code: 'Code', status: 'Status', teams: 'Teams', capacity: 'Daily capacity', parallelGroup: 'Parallel group', start: 'Start date', targetDate: 'Target date', devicesFromRegistry: 'devices from committed registry', schoolsWithThisEquipment: 'schools with this equipment', derivedHint: 'Registry-derived quantities are read-only source facts.', overlapHint: 'A school may appear in both equipment metrics but counts once as a unique school.',
     nameAr: 'Arabic name', nameEn: 'English name', unit: 'Unit', order: 'Order', units: 'Target units', schools: 'Target schools', productivity: 'Units / team / day', risk: 'Risk buffer %', baseline: 'Baseline units',
     history: 'Immutable version history', version: 'Version', published: 'Published', noVersions: 'No versions yet.', issues: 'Validation issues', valid: 'Draft is ready.',
     conflict: 'The configuration changed on the server. Your edits are preserved; review the comparison before retrying.', before: 'Before', after: 'After', changes: 'Changed targets',
@@ -60,7 +60,7 @@ const copy = {
     title: 'الإعدادات والإصدارات', subtitle: 'إدارة خط أساس قابل للمراجعة دون تغيير التاريخ المنشور.',
     loading: 'جارٍ تحميل إعدادات المشروع...', retry: 'إعادة المحاولة', saveDraft: 'حفظ المسودة', validate: 'التحقق من المسودة', propose: 'إرسال للاعتماد', publish: 'نشر الإصدار',
     saveCatalog: 'حفظ الكتالوج', catalog: 'كتالوج المشروع', areas: 'مناطق الإعداد', equipment: 'أنواع المعدات', targets: 'أهداف المناطق والمعدات', sites: 'أهداف معدات المدارس',
-    reason: 'سبب الإصدار', name: 'الاسم', code: 'الكود', status: 'الحالة', teams: 'الفرق', capacity: 'الطاقة اليومية', parallelGroup: 'مجموعة التنفيذ المتوازي', start: 'تاريخ البداية', targetDate: 'تاريخ الإنجاز',
+    reason: 'سبب الإصدار', name: 'الاسم', code: 'الكود', status: 'الحالة', teams: 'الفرق', capacity: 'الطاقة اليومية', parallelGroup: 'مجموعة التنفيذ المتوازي', start: 'تاريخ البداية', targetDate: 'تاريخ الإنجاز', devicesFromRegistry: 'أجهزة من سجل المدارس المعتمد', schoolsWithThisEquipment: 'مدارس بها هذا النوع', derivedHint: 'الكميات المحسوبة من السجل حقائق مصدر غير قابلة للتحرير.', overlapHint: 'قد تظهر المدرسة في مؤشري المعدات، لكنها تُحتسب مرة واحدة كمدرسة فريدة.',
     nameAr: 'الاسم العربي', nameEn: 'الاسم الإنجليزي', unit: 'الوحدة', order: 'الترتيب', units: 'الوحدات المستهدفة', schools: 'المدارس المستهدفة', productivity: 'وحدات / فريق / يوم', risk: 'هامش المخاطر %', baseline: 'كمية خط الأساس',
     history: 'سجل الإصدارات الثابت', version: 'الإصدار', published: 'منشور', noVersions: 'لا توجد إصدارات بعد.', issues: 'مشكلات التحقق', valid: 'المسودة جاهزة.',
     conflict: 'تغيرت الإعدادات في الخادم. احتفظنا بتعديلاتك؛ راجع المقارنة قبل المحاولة.', before: 'قبل', after: 'بعد', changes: 'الأهداف المتغيرة',
@@ -69,6 +69,15 @@ const copy = {
     startDraft: 'بدء مسودة جديدة', confirmStartDraft: 'هل تريد إنشاء مسودة جديدة من هذا الإصدار الثابت؟', rebase: 'إعادة بناء التعديلات على أحدث مسودة', confirmRebase: 'هل تريد استخدام نسخة المسودة الحالية مع الاحتفاظ بتعديلاتك المحلية؟',
   },
 };
+
+function DerivedTarget({ label, value, detail, lang }) {
+  return (
+    <div className="project-derived-target" aria-label={`${label}: ${value}`}>
+      <span>{label}</span>
+      <output><strong>{new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(value || 0))}</strong><small>{detail}</small></output>
+    </div>
+  );
+}
 
 export default function ProjectConfigurationPanel({ projectId, role, lang = 'en', catalogAreas: providedCatalogAreas }) {
   const ui = copy[lang] || copy.en;
@@ -151,7 +160,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <h3 id="areas">{ui.areas}</h3>
         <div className="project-configuration-grid">
           {state.draft.areas.map((area) => <article key={area.projectAreaId} className="project-configuration-row">
-            <strong>{area.name}</strong><small>#{area.projectAreaId} · {area.code}</small>
+            <strong>{area.name}</strong><small>{area.code}</small>
             <label>{ui.status}<select value={area.status} onChange={(event) => editCollection('areas', area.projectAreaId, { status: event.target.value })}><option value="active">active</option><option value="inactive">inactive</option><option value="on_hold">on_hold</option></select></label>
             <label>{ui.teams}<input type="number" min="0" value={area.teamCount} onChange={(event) => editCollection('areas', area.projectAreaId, { teamCount: numberValue(event) })} /></label>
             <label>{ui.capacity}<input type="number" min="0" value={area.dailyCapacity} onChange={(event) => editCollection('areas', area.projectAreaId, { dailyCapacity: numberValue(event) })} /></label>
@@ -161,11 +170,12 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         </div>
 
         <h3 id="targets">{ui.targets}</h3>
+        <p className="project-derived-hint">{ui.derivedHint} {ui.overlapHint}</p>
         <div className="project-configuration-grid">
           {state.draft.targets.map((target) => <article className="project-configuration-row" key={`${target.projectAreaId}:${target.equipmentTypeId}`}>
-            <strong>{labelForTarget(target, state.draft, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
-            <label>{ui.units}<input type="number" min="0" value={target.targetUnits} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { targetUnits: numberValue(event) })} /></label>
-            <label>{ui.schools}<input type="number" min="0" value={target.targetSchools} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { targetSchools: numberValue(event) })} /></label>
+            <strong>{labelForTarget(target, state.draft, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
+            <DerivedTarget label={ui.units} value={target.targetUnits} detail={ui.devicesFromRegistry} lang={lang} />
+            <DerivedTarget label={ui.schools} value={target.targetSchools} detail={ui.schoolsWithThisEquipment} lang={lang} />
             <label>{ui.productivity}<input type="number" min="0" value={target.unitsPerTeamDay} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { unitsPerTeamDay: numberValue(event) })} /></label>
             <label>{ui.risk}<input type="number" min="0" value={target.riskBufferPercent} onChange={(event) => editCollection('targets', stableKey(target, 'targets'), { riskBufferPercent: numberValue(event) })} /></label>
           </article>)}
@@ -174,8 +184,8 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         <h3 id="siteTargets">{ui.sites}</h3>
         <div className="project-configuration-grid project-site-target-list">
           {visibleSiteTargets.map((target) => <article className="project-configuration-row project-long-row" key={`${target.siteId}:${target.equipmentTypeId}`}>
-            <strong>#{target.siteId} · {equipmentName(state.draft, target.equipmentTypeId, lang)}</strong><small>#{target.projectAreaId}:#{target.equipmentTypeId}</small>
-            <label>{ui.baseline}<input type="number" min="0" value={target.baselineUnits} onChange={(event) => editCollection('siteTargets', stableKey(target, 'siteTargets'), { baselineUnits: numberValue(event) })} /></label>
+            <strong>{siteLabel(target, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
+            <DerivedTarget label={ui.baseline} value={target.baselineUnits} detail={ui.devicesFromRegistry} lang={lang} />
           </article>)}
         </div>
         <div className="project-configuration-pagination"><button type="button" disabled={sitePage <= 1} onClick={() => setSitePage((page) => page - 1)}>{ui.previous}</button><span>{ui.page} {sitePage} {ui.of} {siteTotalPages}</span><button type="button" disabled={sitePage >= siteTotalPages} onClick={() => setSitePage((page) => page + 1)}>{ui.next}</button></div>
@@ -233,28 +243,39 @@ function buildLoadedState(configuration, versionsResult, catalogAreas) {
 
 function completeDraft(configuration, catalog) {
   const version = configuration.configuration;
+  const usableCatalogAreas = catalog.areas.filter((item) => !['inactive', 'canceled'].includes(item.status));
+  const usableAreaIds = new Set(usableCatalogAreas.map((item) => Number(item.projectAreaId)).filter(Boolean));
+  const usableAreaCodes = new Set(usableCatalogAreas.map((item) => String(item.code || '').trim().toLowerCase()).filter(Boolean));
+  const configuredAreas = configuration.areas?.length ? configuration.areas : usableCatalogAreas.map(catalogAreaToSnapshot);
+  const filteredAreas = configuredAreas.filter((item) => {
+    const id = Number(item.projectAreaId || item.id);
+    const code = String(item.code || '').trim().toLowerCase();
+    return !['inactive', 'canceled'].includes(item.status) && ((id && usableAreaIds.has(id)) || (!id && usableAreaCodes.has(code)));
+  });
   const draft = {
     configurationVersionId: version?.id || null,
     expectedVersion: Number(version?.version || 0),
     sourceRevision: Number(version?.sourceRevision ?? configuration.project?.source_revision ?? configuration.project?.sourceRevision ?? 0),
     reason: version?.reason || '', impactSummary: version?.impactSummary || '', status: version?.status || 'draft',
-    areas: (configuration.areas?.length ? configuration.areas : catalog.areas.map(catalogAreaToSnapshot)).map((item) => ({ ...item, dailyCapacity: Number(item.dailyCapacity || 0), changeStatus: item.changeStatus || 'unchanged' })),
+    areas: filteredAreas.map((item) => ({ ...item, dailyCapacity: Number(item.dailyCapacity || 0), changeStatus: item.changeStatus || 'unchanged' })),
     equipmentTypes: catalog.equipmentTypes.map((item) => ({ ...item })), targets: (configuration.targets || []).map((item) => ({ ...item })), siteTargets: (configuration.siteTargets || []).map((item) => ({ ...item })),
   };
   return remapAndCompleteDraft(draft, catalog);
 }
 
 function remapAndCompleteDraft(draft, catalog) {
+  const usableCatalog = catalog.areas.filter((item) => !['inactive', 'canceled'].includes(item.status));
+  const usableIds = new Set(usableCatalog.map((item) => Number(item.projectAreaId)).filter(Boolean));
   const areaIds = new Map(catalog.areas.map((item) => [item.code.trim().toLowerCase(), item.projectAreaId]));
   const typeIds = new Map(catalog.equipmentTypes.map((item) => [item.code.trim().toLowerCase(), item.equipmentTypeId]));
-  const areas = draft.areas.map((item) => ({ ...item, projectAreaId: item.projectAreaId || areaIds.get(item.code.trim().toLowerCase()) })).filter((item) => item.projectAreaId);
-  for (const catalogArea of catalog.areas) if (!areas.some((item) => item.projectAreaId === catalogArea.projectAreaId)) areas.push(catalogAreaToSnapshot(catalogArea));
+  const areas = draft.areas.map((item) => ({ ...item, projectAreaId: usableIds.has(Number(item.projectAreaId)) ? item.projectAreaId : areaIds.get(String(item.code || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)) && !['inactive', 'canceled'].includes(item.status));
+  for (const catalogArea of usableCatalog) if (!areas.some((item) => item.projectAreaId === catalogArea.projectAreaId)) areas.push(catalogAreaToSnapshot(catalogArea));
   const equipmentTypes = catalog.equipmentTypes.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(item.code.trim().toLowerCase()) }));
   const activeAreas = areas.filter((item) => item.status !== 'inactive' && item.status !== 'canceled');
   const activeTypes = equipmentTypes.filter((item) => item.status === 'active');
-  const targets = [...draft.targets];
+  const targets = draft.targets.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(String(item.equipmentTypeCode || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)) && item.equipmentTypeId);
   for (const area of activeAreas) for (const type of activeTypes) if (!targets.some((item) => item.projectAreaId === area.projectAreaId && item.equipmentTypeId === type.equipmentTypeId)) targets.push({ projectAreaId: area.projectAreaId, equipmentTypeId: type.equipmentTypeId, targetUnits: 0, targetSchools: 0, unitsPerTeamDay: 0, riskBufferPercent: 0, scheduleConstraints: {} });
-  const siteTargets = [...draft.siteTargets];
+  const siteTargets = draft.siteTargets.map((item) => ({ ...item, equipmentTypeId: item.equipmentTypeId || typeIds.get(String(item.equipmentTypeCode || '').trim().toLowerCase()) })).filter((item) => item.projectAreaId && usableIds.has(Number(item.projectAreaId)));
   const sites = new Map(siteTargets.map((item) => [item.siteId, item]));
   for (const site of sites.values()) for (const type of activeTypes) if (!siteTargets.some((item) => item.siteId === site.siteId && item.equipmentTypeId === type.equipmentTypeId)) siteTargets.push({ projectAreaId: site.projectAreaId, siteId: site.siteId, equipmentTypeId: type.equipmentTypeId, baselineUnits: 0, sourceRevision: site.sourceRevision, sourceImportId: site.sourceImportId, sourcePresenceStatus: site.sourcePresenceStatus || 'present' });
   return { ...draft, areas, equipmentTypes, targets, siteTargets };
@@ -345,4 +366,11 @@ function comparisonDelta(before = {}, after = {}) {
   return { changes: changes.slice(0, 100), omittedChanges: Math.max(0, changes.length - 100) };
 }
 function equipmentName(draft, id, lang) { const type = draft.equipmentTypes.find((item) => item.equipmentTypeId === id); return lang === 'ar' ? type?.nameAr || type?.code : type?.nameEn || type?.code; }
-function labelForTarget(target, draft, lang) { const area = draft.areas.find((item) => item.projectAreaId === target.projectAreaId); return `${area?.name || target.projectAreaId} · ${equipmentName(draft, target.equipmentTypeId, lang)}`; }
+function targetEquipmentCode(target, draft) { return draft.equipmentTypes.find((item) => item.equipmentTypeId === target.equipmentTypeId)?.code || 'equipment'; }
+function targetAreaCode(target, draft) { return draft.areas.find((item) => item.projectAreaId === target.projectAreaId)?.code || 'area'; }
+function labelForTarget(target, draft, lang) { const area = draft.areas.find((item) => item.projectAreaId === target.projectAreaId); return `${area?.name || 'Area'} · ${equipmentName(draft, target.equipmentTypeId, lang)}`; }
+function siteLabel(target, lang) {
+  const semanticName = lang === 'ar' ? target.siteNameAr || target.siteName || target.siteNameEn : target.siteNameEn || target.siteName || target.siteNameAr;
+  if (semanticName && target.siteCode) return `${semanticName} · ${target.siteCode}`;
+  return semanticName || target.siteCode || (lang === 'ar' ? 'مدرسة غير معروفة' : 'Unknown school');
+}

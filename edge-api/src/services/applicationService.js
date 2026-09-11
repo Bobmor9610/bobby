@@ -45,6 +45,7 @@ import {
   customerPhoneCandidates,
 } from "./customerFileService.js";
 import { createProjectsService } from "./projectsService.js";
+import { createProjectGeographyService } from "./projectGeographyService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
@@ -352,6 +353,9 @@ function createRouteHandlerDependencies() {
     listProjects,
     createProjectWorkspace,
     getProjectWorkspace,
+    getProjectGeographyReferenceData,
+    getProjectGeography,
+    saveProjectGeography,
     getProjectConfiguration,
     saveProjectConfigurationCatalog,
     saveProjectConfigurationDraft,
@@ -392,6 +396,7 @@ function createRouteHandlerDependencies() {
     setProjectUploaderAccess,
     listProjectAudit,
     listCustomerProjects,
+    getCustomerProjectActivity,
     getCustomerProject,
     getCustomerProjectEvidence,
     getOperationsDashboard,
@@ -696,6 +701,17 @@ const { createProjectWorkspace, listProjects, getProjectWorkspace } = createProj
 });
 
 const {
+  getReferenceData: getProjectGeographyReferenceData,
+  getProjectGeography,
+  save: saveProjectGeography,
+} = createProjectGeographyService({
+  getDatabase,
+  json,
+  readJson,
+  requireRoles,
+});
+
+const {
   getConfiguration: getProjectConfiguration,
   saveCatalog: saveProjectConfigurationCatalog,
   saveDraft: saveProjectConfigurationDraft,
@@ -770,6 +786,7 @@ const {
   listProjectAccess: listProjectCustomerAccess,
   setProjectAccess: setProjectCustomerAccess,
   listMyProjects: listCustomerProjects,
+  getMyActivity: getCustomerProjectActivity,
   getMyProject: getCustomerProject,
   getMyEvidence: getCustomerProjectEvidence,
 } = createProjectCustomerService({

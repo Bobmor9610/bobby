@@ -26,6 +26,7 @@ import ProjectInspectionPanel from './ProjectInspectionPanel';
 import ProjectCustomerAccessPanel from './ProjectCustomerAccessPanel';
 import ProjectAccessAuditPanel from './ProjectAccessAuditPanel';
 import ProjectConfigurationPanel from './ProjectConfigurationPanel';
+import ProjectGeographyPanel from './ProjectGeographyPanel';
 import ProjectChangeRequestsPanel from './ProjectChangeRequestsPanel';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
 import ProjectReportsPanel from './ProjectReportsPanel';
@@ -71,6 +72,14 @@ const copy = {
     projectName: 'اسم المشروع',
     description: 'الوصف',
     projectStatus: 'حالة الخطة',
+    scopeType: 'نطاق المشروع',
+    nationalScope: 'مشروع وطني',
+    regionalScope: 'مشروع إقليمي',
+    scopeRegion: 'المنطقة الإقليمية',
+    selectedRegions: 'المناطق المحددة',
+    noReferenceRegions: 'تعذر تحميل المناطق المرجعية النشطة.',
+    referenceLoading: 'جارٍ تحميل المناطق المرجعية النشطة...',
+    referenceLoadFailed: 'تعذر تحميل المناطق المرجعية النشطة.',
     draft: 'مسودة',
     planned: 'مخطط',
     optional: 'اختياري',
@@ -150,6 +159,14 @@ const copy = {
     projectName: 'Project name',
     description: 'Description',
     projectStatus: 'Plan status',
+    scopeType: 'Project scope',
+    nationalScope: 'National project',
+    regionalScope: 'Regional project',
+    scopeRegion: 'Regional scope',
+    selectedRegions: 'Selected regions',
+    noReferenceRegions: 'Active canonical regions are not available.',
+    referenceLoading: 'Loading active canonical regions...',
+    referenceLoadFailed: 'Could not load canonical project regions.',
     draft: 'Draft',
     planned: 'Planned',
     optional: 'Optional',
@@ -231,17 +248,37 @@ export default function ProjectWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showSetup, setShowSetup] = useState(isSetupRoute);
+  const [referenceData, setReferenceData] = useState(null);
+  const [referenceLoading, setReferenceLoading] = useState(false);
+  const [referenceError, setReferenceError] = useState('');
 
   const refreshDetail = useCallback(async () => {
     if (!activeProjectId) return;
-    setData(await coreRepository.projects.getWorkspace(activeProjectId));
+    const workspacePromise = coreRepository.projects.getWorkspace(activeProjectId);
+    const geographyPromise = typeof coreRepository.projects.getProjectGeography === 'function'
+      ? coreRepository.projects.getProjectGeography(activeProjectId).catch(() => null)
+      : Promise.resolve(null);
+    const [workspace, geography] = await Promise.all([workspacePromise, geographyPromise]);
+    setData({ ...workspace, geography });
   }, [activeProjectId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(activeProjectId ? await coreRepository.projects.getWorkspace(activeProjectId) : await coreRepository.projects.list());
+      if (activeProjectId) {
+        const workspacePromise = coreRepository.projects.getWorkspace(activeProjectId);
+        const geographyPromise = typeof coreRepository.projects.getProjectGeography === 'function'
+          ? coreRepository.projects.getProjectGeography(activeProjectId)
+          : Promise.resolve(null);
+        const [workspaceResult, geographyResult] = await Promise.allSettled([workspacePromise, geographyPromise]);
+        if (workspaceResult.status === 'rejected') throw workspaceResult.reason;
+        const workspace = workspaceResult.value;
+        const geography = geographyResult.status === 'fulfilled' ? geographyResult.value : null;
+        setData({ ...workspace, geography });
+      } else {
+        setData(await coreRepository.projects.list());
+      }
     } catch (nextError) {
       setError(nextError?.response?.data?.message || ui.loadFailed);
     } finally {
@@ -252,6 +289,24 @@ export default function ProjectWorkspace() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (activeProjectId || !showSetup || typeof coreRepository.projects.getGeographyReferenceData !== 'function') return undefined;
+    let mounted = true;
+    setReferenceLoading(true);
+    setReferenceError('');
+    Promise.resolve(coreRepository.projects.getGeographyReferenceData())
+      .then((nextReferenceData) => {
+        if (mounted) setReferenceData(nextReferenceData);
+      })
+      .catch(() => {
+        if (mounted) setReferenceError(ui.referenceLoadFailed);
+      })
+      .finally(() => {
+        if (mounted) setReferenceLoading(false);
+      });
+    return () => { mounted = false; };
+  }, [activeProjectId, showSetup, ui.referenceLoadFailed]);
 
   useEffect(() => {
     if (loading || !activeProjectId || !location.hash) return;
@@ -291,7 +346,11 @@ export default function ProjectWorkspace() {
             <FiPlusCircle /> {showSetup ? ui.cancelSetup : ui.newProject}
           </button>
         </div> : null}
-        {canCreateProjects && showSetup ? <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} /> : null}
+        {canCreateProjects && showSetup ? (
+          referenceLoading ? <div className="project-form-state" role="status">{ui.referenceLoading}</div>
+            : referenceError ? <div className="project-form-error" role="alert">{referenceError}</div>
+              : <ProjectSetupForm lang={lang} onCreate={createProject} ui={ui} referenceData={referenceData} />
+        ) : null}
         {projects.length ? (
           <section className="project-list-grid">
             {projects.map((project) => (
@@ -327,6 +386,7 @@ export default function ProjectWorkspace() {
       areas={areas}
       basePath={basePath}
       capabilities={data?.capabilities}
+      initialGeography={data?.geography}
       lang={lang}
       project={project}
       role={user?.role}
@@ -338,9 +398,11 @@ export default function ProjectWorkspace() {
   );
 }
 
-export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
+export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData }) {
   const ui = providedUi || copy[lang] || copy.en;
-  const [draft, setDraft] = useState(buildSchoolAcProjectDraft);
+  const regions = (Array.isArray(referenceData?.regions) ? referenceData.regions : [])
+    .filter((region) => region?.isActive !== false && region?.is_active !== false);
+  const [draft, setDraft] = useState(() => buildSchoolAcProjectDraft(referenceData));
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const summary = useMemo(() => summarizeProjectAreas(draft.areas), [draft.areas]);
@@ -355,6 +417,32 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
       areas: current.areas.map((area, areaIndex) => (
         areaIndex === index ? { ...area, [field]: value } : area
       )),
+    }));
+  };
+
+  const changeScope = (nextScopeType, selectedRegionCodes) => {
+    const nextDraft = buildSchoolAcProjectDraft(referenceData, {
+      scopeType: nextScopeType,
+      scopeRegionCode: nextScopeType === 'regional' ? selectedRegionCodes[0] : '',
+      selectedRegionCodes,
+    });
+    setDraft((current) => ({
+      ...nextDraft,
+      projectCode: current.projectCode,
+      name: current.name,
+      description: current.description,
+      status: current.status,
+      transportMethodology: current.transportMethodology,
+      installationStartDate: current.installationStartDate,
+      targetCompletionDate: current.targetCompletionDate,
+      areas: nextDraft.areas.map((area) => ({
+        ...area,
+        ...(current.areas.find((existing) => existing.regionCode === area.regionCode) || {}),
+        regionCode: area.regionCode,
+        code: area.code,
+        name: area.name,
+        targets: area.targets,
+      })),
     }));
   };
 
@@ -376,6 +464,10 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
     ));
     if (invalidAreaDate) {
       setFormError(ui.invalidDates);
+      return;
+    }
+    if (!draft.areas.length || (draft.scopeType === 'regional' && draft.areas.length !== 1)) {
+      setFormError(ui.noReferenceRegions);
       return;
     }
     setSaving(true);
@@ -419,6 +511,32 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
           </select>
         </label>
         <label>
+          <span>{ui.scopeType}</span>
+          <select
+            value={draft.scopeType}
+            onChange={(event) => {
+              const nextType = event.target.value;
+              const selected = draft.areas.map((area) => area.regionCode);
+              changeScope(nextType, nextType === 'regional' ? [selected[0] || regions[0]?.code || ''] : (selected.length ? selected : regions.map((region) => region.code)));
+            }}
+          >
+            <option value="national">{ui.nationalScope}</option>
+            <option value="regional">{ui.regionalScope}</option>
+          </select>
+        </label>
+        {draft.scopeType === 'regional' ? (
+          <label>
+            <span>{ui.scopeRegion}</span>
+            <select
+              value={draft.scopeRegionCode || ''}
+              onChange={(event) => changeScope('regional', [event.target.value])}
+            >
+              <option value="">{ui.noReferenceRegions}</option>
+              {regions.map((region) => <option key={region.code} value={region.code}>{region.nameEn || region.name_en || region.nameAr || region.name_ar || region.code}</option>)}
+            </select>
+          </label>
+        ) : null}
+        <label>
           <span>{ui.startDate} ({ui.optional})</span>
           <input type="date" value={draft.installationStartDate} onChange={(event) => updateProject('installationStartDate', event.target.value)} />
         </label>
@@ -435,6 +553,31 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
           <textarea maxLength="10000" rows="4" placeholder={ui.methodologyPlaceholder} value={draft.transportMethodology} onChange={(event) => updateProject('transportMethodology', event.target.value)} />
         </label>
       </div>
+
+      {draft.scopeType === 'national' ? (
+        <fieldset className="project-form-wide">
+          <legend>{ui.selectedRegions}</legend>
+          <div className="project-region-options">
+            {regions.map((region) => {
+              const selected = draft.areas.some((area) => area.regionCode === region.code);
+              return (
+                <label key={region.code}>
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() => {
+                      const selectedCodes = draft.areas.map((area) => area.regionCode);
+                      const next = selected ? selectedCodes.filter((code) => code !== region.code) : [...selectedCodes, region.code];
+                      changeScope('national', next);
+                    }}
+                  />
+                  {region.nameEn || region.name_en || region.nameAr || region.name_ar || region.code}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ) : null}
 
       <div className="project-source-summary" aria-label={ui.sourcePlan}>
         <strong>{ui.sourcePlan}</strong>
@@ -488,10 +631,11 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi }) {
   );
 }
 
-function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, capabilities, geography, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+  const activeAreas = useMemo(() => areas.filter((area) => !['canceled', 'inactive'].includes(area.status)), [areas]);
   const equipmentTypes = useMemo(() => {
     const result = new Map();
-    for (const area of areas) {
+    for (const area of activeAreas) {
       for (const target of area.targets || []) {
         if (!result.has(target.equipmentTypeCode)) {
           result.set(target.equipmentTypeCode, target.equipmentTypeName);
@@ -499,7 +643,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
       }
     }
     return Array.from(result, ([code, name]) => ({ code, name }));
-  }, [areas]);
+  }, [activeAreas]);
   const BackIcon = lang === 'ar' ? FiArrowRight : FiArrowLeft;
   const legacySections = { command: 'overview', planning: 'configuration', schools: 'registry' };
   const normalizedRequestedSection = legacySections[requestedSection] || requestedSection;
@@ -524,7 +668,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
         <div><p>{ui.areas}</p><h2>{ui.areaPlan}</h2></div>
         <span>{ui.areaPlanHint}</span>
       </div>
-      {areas.length ? (
+      {activeAreas.length ? (
         <div className="project-table-wrap">
           <table className="project-plan-table">
             <thead>
@@ -537,7 +681,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
               </tr>
             </thead>
             <tbody>
-              {areas.map((area) => {
+          {activeAreas.map((area) => {
                 const targets = new Map((area.targets || []).map((target) => [target.equipmentTypeCode, target]));
                 return (
                   <tr key={area.id}>
@@ -590,7 +734,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
       </nav>
 
       <section className="project-metrics" aria-label={ui.detailSubtitle}>
-        <Metric icon={FiMapPin} label={ui.areas} value={formatNumber(summary.areaCount, lang)} />
+        <Metric icon={FiMapPin} label={ui.areas} value={formatNumber(areas.length ? activeAreas.length : summary.areaCount, lang)} />
         <Metric icon={FiPackage} label={ui.plannedUnits} value={formatNumber(summary.targetUnitCount, lang)} />
         <Metric icon={FiLayers} label={ui.plannedSchools} value={formatNumber(summary.siteAllocationCount, lang)} />
         <Metric icon={FiMapPin} label={ui.registeredSchools} value={formatNumber(summary.registeredSiteCount, lang)} />
@@ -608,6 +752,7 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
 
       {section === 'configuration' ? (
       <>
+      <ProjectGeographyPanel initialGeography={geography} lang={lang} onSaved={onWorkspaceRefresh} projectId={project.id} role={role} />
       <ProjectPlanningPanel
         lang={lang}
         onPlanChanged={onWorkspaceRefresh}
@@ -629,14 +774,15 @@ function ProjectDetail({ areas, basePath, capabilities, lang, onWorkspaceRefresh
         </article>
       </section>
       {areaPlanSection}
-      <ProjectConfigurationPanel catalogAreas={areas} lang={lang} projectId={project.id} role={role} />
+      <ProjectConfigurationPanel catalogAreas={activeAreas} lang={lang} projectId={project.id} role={role} />
       </>
       ) : null}
 
       {section === 'registry' ? (
       <ProjectSchoolRegistry
-        areas={areas}
+        areas={activeAreas}
         capabilities={capabilities}
+        projectGeography={geography}
         lang={lang}
         onWorkspaceRefresh={onWorkspaceRefresh}
         projectId={project.id}

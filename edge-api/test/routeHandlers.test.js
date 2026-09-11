@@ -187,6 +187,26 @@ describe("route handlers", () => {
     assert.equal(await handlers.projectWorkspace({ request, id: "42", env }), "project-workspace");
   });
 
+  it("forwards focused project geography reads and commands", async () => {
+    const request = new Request("https://api.example.test/api/projects/42/geography");
+    const env = { name: "env" };
+    const calls = [];
+    const handlers = createRouteHandlers({
+      getProjectGeographyReferenceData: async (...args) => (calls.push(["reference", ...args]), "reference-response"),
+      getProjectGeography: async (...args) => (calls.push(["get", ...args]), "get-response"),
+      saveProjectGeography: async (...args) => (calls.push(["save", ...args]), "save-response"),
+    });
+
+    assert.equal(await handlers.projectGeographyReferenceData({ request, env }), "reference-response");
+    assert.equal(await handlers.projectGeographyGet({ request, id: "42", env }), "get-response");
+    assert.equal(await handlers.projectGeographySave({ request, id: "42", env }), "save-response");
+    assert.deepEqual(calls, [
+      ["reference", request, env],
+      ["get", request, "42", env],
+      ["save", request, "42", env],
+    ]);
+  });
+
   it("forwards project site import routes with project and query context", async () => {
     const previewRequest = new Request("https://api.example.test/api/projects/42/site-imports/preview", { method: "POST" });
     const commitRequest = new Request("https://api.example.test/api/projects/42/site-imports/commit", { method: "POST" });

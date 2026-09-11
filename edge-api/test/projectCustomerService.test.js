@@ -26,17 +26,58 @@ describe('project customer service', () => {
   });
 
   it('never returns internal notes, private evidence, or team member identities', async () => {
-    const service = setup({ store: { getCustomerDashboard: async () => ({
-      project: { id: 7, name: 'Schools' }, access: { can_view_evidence: true }, summary: { total: 1, closed: 0 },
-      areas: [], sites: [{ id: 1, school_name: 'A', contact_phone: 'secret', execution: { stage: 'installed', internal_note: 'secret' } }],
-      events: [{ id: 2, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' } }],
-      evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg' }],
+    const service = setup({ store: { getCustomerActivity: async () => ({
+      items: [{ id: 2, project_site_id: 1, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' }, project_sites: { site_code: 'A', name: 'School A' }, evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg' }] }],
+      page: { limit: 20, offset: 0, total: 1 },
     }) } });
-    const response = await service.getMyProject(request('/api/customer/projects/7'), '7', {});
+    const response = await service.getMyActivity(request('/api/customer/projects/7/activity'), '7', {});
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(JSON.stringify(body).includes('secret'), false);
-    assert.deepEqual(body.evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0, eventId: 0 }]);
+    assert.deepEqual(body.items[0].evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0 }]);
+  });
+
+  it('returns only canonical bilingual city identity and the education office', async () => {
+    const service = setup({ store: { getCustomerDashboard: async () => ({
+      project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], events: [], evidence: [],
+      sites: [{ id: 1, school_code: 'S-1', school_name: 'School', city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam', internal: 'secret' }, education_office: 'شرق الدمام', district: 'private' }],
+    }) } });
+    const response = await service.getMyProject(request('/api/customer/projects/7'), '7', {});
+    const body = await response.json();
+    assert.deepEqual(body.sites[0].city, { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' });
+    assert.equal(body.sites[0].educationOffice, 'شرق الدمام');
+    assert.equal('district' in body.sites[0], false);
+    assert.doesNotMatch(JSON.stringify(body), /internal|private/);
+  });
+
+  it('forwards bounded server-side customer pagination and stage/search filters', async () => {
+    let received;
+    const service = setup({ store: { getCustomerDashboard: async (_userId, _projectId, page) => {
+      received = page;
+      return {
+        project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], sites: [{ id: 20, school_name: 'Dammam school', city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' } }],
+        summary: { total: 401, unassigned: 1, assigned: 100, delivered: 100, installed: 80, correction_required: 10, inspected: 50, closed: 60, completionPercentage: 15 }, page: { limit: 20, offset: 40, total: 1 }, events: [], evidence: [],
+      };
+    } } });
+    const response = await service.getMyProject(request('/api/customer/projects/7?q=Dammam&stage=assigned&limit=20&offset=40'), '7', {});
+    const body = await response.json();
+    assert.deepEqual(received, { query: 'Dammam', stage: 'assigned', limit: 20, offset: 40 });
+    assert.equal(body.summary.total, 401);
+    assert.equal(body.summary.closed, 60);
+    assert.deepEqual(body.page, { limit: 20, offset: 40, total: 1 });
+    assert.equal(body.sites.length, 1);
+  });
+
+  it('forwards an independently bounded customer activity page', async () => {
+    let received;
+    const service = setup({ store: { getCustomerActivity: async (_userId, _projectId, page) => {
+      received = page;
+      return { items: [{ id: 9, public_note: 'Closed', evidence: [] }], page: { limit: 20, offset: 40, total: 41 } };
+    } } });
+    const response = await service.getMyActivity(request('/api/customer/projects/7/activity?limit=20&offset=40'), '7', {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(received, { limit: 20, offset: 40 });
+    assert.deepEqual((await response.json()).page, { limit: 20, offset: 40, total: 41 });
   });
 
   it('lets only managers link a customer through the atomic adapter call', async () => {

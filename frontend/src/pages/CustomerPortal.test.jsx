@@ -5,11 +5,12 @@ import CustomerPortal from './CustomerPortal';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'client@example.test' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getProgress: jest.fn() } } }));
+jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getProgress: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   jest.resetAllMocks();
   coreRepository.projects.getProgress.mockResolvedValue({ schools: {}, equipment: {} });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({ items: [], page: { limit: 20, offset: 0, total: 0 } });
 });
 
 it('shows real linked project progress and public stage evidence', async () => {
@@ -18,15 +19,23 @@ it('shows real linked project progress and public stage evidence', async () => {
     { id: 8, name: 'Revoked project', project_code: 'OLD', status: 'revoked' },
     { id: 9, name: 'Completed project', status: 'completed' },
   ]);
-  coreRepository.projects.getCustomerProject.mockResolvedValue({
-    project: { id: 7, name: 'School AC 2026' }, summary: { total: 2, closed: 1, completionPercentage: 50 },
-    sites: [{ id: 1, school_name: 'School 101', execution: { stage: 'closed' } }, { id: 2, school_name: 'School 102', execution: { stage: 'correction_required' } }], events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
+  const sites = [{ id: 1, school_name: 'School 101', city: { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' }, educationOffice: 'North Riyadh', execution: { stage: 'closed' } }, { id: 2, school_name: 'School 102', execution: { stage: 'correction_required' } }];
+  coreRepository.projects.getCustomerProject.mockImplementation(async (_projectId, params = {}) => {
+    const pageSites = params.stage === 'correction_required' ? [sites[1]] : sites;
+    return {
+      project: { id: 7, name: 'School AC 2026' }, summary: { total: 2, closed: 1, completionPercentage: 50 },
+      sites: pageSites, page: { limit: 20, offset: params.offset || 0, total: pageSites.length }, events: [], evidence: [{ id: 4, fileName: 'closure.pdf' }],
+    };
   });
   coreRepository.projects.getProgress.mockResolvedValue({
     project: { id: 7, code: 'SCH-26', name: 'School AC 2026' },
     schools: { baseline: 3, closed: 1 }, equipment: { baseline: 8, accepted: 3 },
     breakdowns: { areas: [], teams: [], equipmentTypes: [] }, milestones: [], blockers: [], rows: [], page: { total: 0 },
     internalNote: 'private', actorUserId: 9, technicianName: 'private', objectKey: 'private/key',
+  });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({
+    items: [{ id: 12, schoolCode: 'SCH-101', schoolName: 'School 101', city: { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' }, educationOffice: 'North Riyadh', toStage: 'closed', publicNote: 'School closure', evidence: [{ id: 4, fileName: 'closure.pdf', visibility: 'client' }] }],
+    page: { limit: 20, offset: 0, total: 1 },
   });
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -41,18 +50,44 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.querySelectorAll('progress')).toHaveLength(2);
   expect(container.querySelector('progress').value).toBe(33.3);
   expect(container.textContent).toContain('School 101');
+  expect(container.textContent).toContain('Riyadh');
+  expect(container.textContent).toContain('North Riyadh');
   expect(container.textContent).toContain('closure.pdf');
   expect(container.textContent).not.toContain('internal');
   expect(container.textContent).not.toContain('private');
-  expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7);
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });
   expect(coreRepository.projects.getProgress).toHaveBeenCalledWith(7);
+  expect(coreRepository.projects.getCustomerProjectActivity).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });
   await act(async () => {
     const filter = container.querySelector('select');
     filter.value = 'correction_required';
     filter.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
   expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('renders a server-owned total and requests subsequent pages without loading the dataset', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'Paged project' }]);
+  coreRepository.projects.getCustomerProject.mockResolvedValue({
+    project: { id: 7, name: 'Paged project' },
+    summary: { total: 41, unassigned: 1, assigned: 10, delivered: 8, installed: 7, correction_required: 3, inspected: 6, closed: 6, completionPercentage: 15 },
+    sites: [{ id: 1, school_name: 'Page one school', execution: { stage: 'assigned' } }],
+    page: { limit: 20, offset: 0, total: 41 }, events: [], evidence: [],
+  });
+  coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({ items: [{ id: 1, schoolName: 'Page one update', evidence: [] }], page: { limit: 20, offset: 0, total: 41 } });
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => { container.querySelector('.customer-project-button').click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(container.querySelector('.customer-school-panel').textContent).toContain('41 Schools');
+  expect(container.querySelector('nav').textContent).toContain('1 / 3');
+  await act(async () => { [...container.querySelectorAll('.customer-school-panel nav button')].find((button) => button.textContent.includes('Next')).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, { limit: 20, offset: 20 });
+  expect(container.querySelector('.customer-activity-panel').textContent).toContain('1 / 3');
+  await act(async () => { [...container.querySelectorAll('.customer-activity-panel nav button')].find((button) => button.textContent.includes('Next')).click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.getCustomerProjectActivity).toHaveBeenLastCalledWith(7, { limit: 20, offset: 20 });
   await act(async () => root.unmount()); container.remove();
 });
 
@@ -63,7 +98,7 @@ it('retries the requested project after its first load fails', async () => {
   await act(async () => { root.render(<CustomerPortal />); });
   await act(async () => { container.querySelector('.customer-project-button').click(); });
   expect(container.textContent).not.toContain('private provider detail');
-  coreRepository.projects.getCustomerProject.mockResolvedValue({ project: { id: 7, name: 'Recovered project' }, sites: [], evidence: [] });
+  coreRepository.projects.getCustomerProject.mockResolvedValue({ project: { id: 7, name: 'Recovered project' }, sites: [], summary: {}, page: { limit: 20, offset: 0, total: 0 }, evidence: [] });
   await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Retry')).click(); });
   expect(container.textContent).toContain('Recovered project');
   expect(container.textContent).toContain('No baseline is available');

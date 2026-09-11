@@ -1,9 +1,17 @@
 export function createRemoteProjectsApi(apiClient) {
   const projectPath = (projectId) => `/projects/${encodeURIComponent(String(projectId))}`;
   const commandConfig = (idempotencyKey) => ({ headers: { 'Idempotency-Key': idempotencyKey } });
+  const createKey = () => (typeof window !== 'undefined' && window.crypto?.randomUUID?.()) || `project-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return {
     list: () => apiClient.get('/projects'),
-    create: (payload) => apiClient.post('/projects', payload),
+    create: (payload, idempotencyKey = createKey()) => apiClient.post('/projects', payload, commandConfig(idempotencyKey)),
+    getGeographyReferenceData: (config = {}) => apiClient.get('/projects/geography/reference-data', config),
+    // Geography reads and writes deliberately stay on the Worker boundary. The
+    // command carries the optimistic version and is audited server-side.
+    getProjectGeographyReferenceData: (config = {}) => apiClient.get('/projects/geography/reference-data', config),
+    getProjectGeography: (projectId, config = {}) => apiClient.get(`${projectPath(projectId)}/geography`, config),
+    saveProjectGeography: (projectId, payload, idempotencyKey = createKey()) =>
+      apiClient.put(`${projectPath(projectId)}/geography`, payload, commandConfig(idempotencyKey)),
     getWorkspace: (projectId, config = {}) => apiClient.get(projectPath(projectId), config),
     previewSiteImport: (projectId, file) => {
       const body = new FormData();
@@ -95,6 +103,7 @@ export function createRemoteProjectsApi(apiClient) {
     listCustomerAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/customer-access`),
     setCustomerAccess: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/customer-access`, payload),
     listCustomerProjects: () => apiClient.get('/customer/projects'),
-    getCustomerProject: (projectId) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`),
+    getCustomerProjectActivity: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/activity`, { ...config, params }),
+    getCustomerProject: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`, { ...config, params }),
   };
 }

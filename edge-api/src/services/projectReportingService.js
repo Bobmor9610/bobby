@@ -89,6 +89,15 @@ function safeReportRow(row = {}) {
     area: safeText(row.area, 300),
     schoolCode: safeText(row.schoolCode, 100),
     schoolName: safeText(row.schoolName, 300),
+    city: {
+      code: safeText(row.city?.code || row.cityCode, 80),
+      nameAr: safeText(row.city?.nameAr || row.cityNameAr, 200),
+      nameEn: safeText(row.city?.nameEn || row.cityNameEn, 200),
+    },
+    cityCode: safeText(row.cityCode || row.city?.code, 80),
+    cityNameAr: safeText(row.cityNameAr || row.city?.nameAr, 200),
+    cityNameEn: safeText(row.cityNameEn || row.city?.nameEn, 200),
+    educationOffice: safeText(row.educationOffice || row.education_office, 200),
     baselineSchoolState: safeText(row.baselineSchoolState, 50),
     equipmentCode: safeText(row.equipmentCode, 100),
     equipmentName: safeText(row.equipmentName, 300),
@@ -156,11 +165,13 @@ function reportCsv(payload) {
     "Project code", "Area", "School code", "Baseline school state",
     "Equipment code", "Equipment name", "Baseline units", "Delivered units",
     "Installed units", "Accepted units", "Stage", "Blocker", "Last update",
+    "City code", "City name (Arabic)", "City name (English)", "Education office",
   ];
   const rows = payload.rows.map((row) => [
     row.projectCode, row.area, row.schoolCode, row.baselineSchoolState,
     row.equipmentCode, row.equipmentName, row.baselineUnits, row.deliveredUnits,
     row.installedUnits, row.acceptedUnits, row.stage, row.blocker, row.lastUpdate,
+    row.cityCode, row.cityNameAr, row.cityNameEn, row.educationOffice,
   ]);
   return `\uFEFF${[columns, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }

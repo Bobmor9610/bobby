@@ -1,8 +1,28 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { reconcileEasternSchoolRows } from "../scripts/build-eastern-school-registry.mjs";
+import { reconcileEasternSchoolRows, easternCityForOffice } from "../scripts/build-eastern-school-registry.mjs";
 
 describe("eastern school registry reconciliation", () => {
+  it("maps approved offices to canonical cities and leaves unresolved offices blank", () => {
+    assert.deepEqual(easternCityForOffice("شرق الدمام"), { cityCode: "dammam", cityName: "الدمام" });
+    assert.deepEqual(easternCityForOffice("غرب الدمام"), { cityCode: "dammam", cityName: "الدمام" });
+    assert.deepEqual(easternCityForOffice("الشرقية والاحساء / الاحساء"), { cityCode: "ahsa", cityName: "الأحساء" });
+    assert.deepEqual(easternCityForOffice("العديد"), { cityCode: "", cityName: "" });
+    assert.deepEqual(easternCityForOffice("الجنوبية / جازان"), { cityCode: "", cityName: "" });
+  });
+
+  it("reports unresolved rows separately from accepted equipment totals", () => {
+    const result = reconcileEasternSchoolRows([
+      { source: "east", schoolCode: "A", schoolName: "Accepted", office: "شرق الدمام", windowUnits: 4, splitUnits: 5 },
+      { source: "unknown", schoolCode: "B", schoolName: "Review", office: "العديد", windowUnits: 1, splitUnits: 2 },
+      { source: "outside", schoolCode: "C", schoolName: "Outside", office: "الجنوبية / جازان", windowUnits: 0, splitUnits: 3 },
+    ]);
+    assert.equal(result.summary.importableSchoolCount, 1);
+    assert.equal(result.summary.blockingRecordCount, 2);
+    assert.equal(result.summary.acceptedWindowUnits, 4);
+    assert.equal(result.summary.acceptedSplitUnits, 5);
+    assert.deepEqual(result.summary.blockingRecords.map((row) => row.code), ["unknown_city", "city_outside_project_scope"]);
+  });
   it("merges confirmed duplicate schools additively and preserves non-imported equipment", () => {
     const result = reconcileEasternSchoolRows([
       { source: "base", schoolCode: "S-55127", schoolName: "الابتدائية السادسة عشر بالقطيف", office: "القطيف", splitUnits: 4 },

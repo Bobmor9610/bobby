@@ -27,6 +27,9 @@ const accounts = {
   },
 };
 const targetProjectCode = String(process.env.E2E_PROJECT_DOMAIN_CODE || STAGING_PROJECT_DOMAIN_CODE).trim();
+const geographyFixtureEnabled = process.env.E2E_GEOGRAPHY_FIXTURE_ENABLED === 'true';
+const nationalGeographyProjectCode = String(process.env.E2E_NATIONAL_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-NATIONAL-STAGING').trim();
+const easternGeographyProjectCode = String(process.env.E2E_EASTERN_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-EASTERN-STAGING').trim();
 const state = { projectId: 0, projectCode: '', siteId: 0, configurationVersionId: 0, historicalBaseline: null };
 
 function account(emailKey, passwordKey) {
@@ -129,6 +132,53 @@ async function resolveProject(page) {
   return state.projectId;
 }
 
+async function resolveExactProjectByCode(page, projectCode) {
+  const payload = await api(page, 'GET', '/api/projects');
+  const project = (payload.projects || []).find((item) => String(item.projectCode || item.project_code) === projectCode);
+  expect(project, `Dedicated geography fixture ${projectCode} is required; do not select the first project.`).toBeTruthy();
+  return Number(project.id);
+}
+
+function selectDomainDeliveryTask(tasks = [], expectedProject = {}) {
+  const expectedProjectId = Number(expectedProject.projectId);
+  const expectedProjectCode = String(expectedProject.projectCode || '').trim();
+  return tasks.find((item) => {
+    const taskProjectCode = String(
+      item.project?.projectCode
+        || item.project?.project_code
+        || item.projectCode
+        || item.project_code
+        || '',
+    ).trim();
+    return Number(item.projectId ?? item.project_id) === expectedProjectId
+      && taskProjectCode === expectedProjectCode
+      && item.capabilities?.actions?.includes('confirm_delivery');
+  });
+}
+
+test('local task selection ignores an earlier Eastern task and selects the exact domain fixture', () => {
+  const easternTask = {
+    projectId: 145,
+    project: { project_code: 'E2E-GEOGRAPHY-EASTERN-STAGING' },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+  const wrongCodeTask = {
+    projectId: 144,
+    project: { project_code: 'E2E-ANOTHER-PROJECT' },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+  const domainTask = {
+    projectId: 144,
+    project: { project_code: STAGING_PROJECT_DOMAIN_CODE },
+    capabilities: { actions: ['confirm_delivery'] },
+  };
+
+  expect(selectDomainDeliveryTask(
+    [easternTask, wrongCodeTask, domainTask],
+    { projectId: 144, projectCode: STAGING_PROJECT_DOMAIN_CODE },
+  )).toBe(domainTask);
+});
+
 async function captureBilingual(page, name) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.evaluate(() => window.localStorage.setItem('lang', 'en'));
@@ -215,7 +265,7 @@ test.describe('Unified project domain on guarded Staging', () => {
   test('technician records delivery and installation', async ({ page }) => {
     await signIn(page, accounts.technician, '/technician');
     const tasks = await api(page, 'GET', '/api/technician/project-tasks?limit=50');
-    const task = (tasks.tasks || []).find((item) => item.capabilities?.actions?.includes('confirm_delivery'));
+    const task = selectDomainDeliveryTask(tasks.tasks || [], state);
     expect(task, 'The fixture must assign a project school to the ordinary technician').toBeTruthy();
     state.projectId = Number(task.projectId);
     state.siteId = Number(task.siteId);
@@ -309,5 +359,74 @@ test.describe('Unified project domain on guarded Staging', () => {
     await expect(page).toHaveURL(new RegExp(`/admin/projects/${state.projectId}\\?section=customers-audit`));
     await expect(page.getByRole('heading', { name: 'Project audit trail' })).toBeVisible();
     await captureBilingual(page, '08-session-role-restore');
+  });
+
+  test('dedicated geography fixtures prove national and Eastern city boundaries', async ({ page }) => {
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
+    await signIn(page, accounts.admin, '/admin');
+    const [nationalProjectId, easternProjectId] = await Promise.all([
+      resolveExactProjectByCode(page, nationalGeographyProjectCode),
+      resolveExactProjectByCode(page, easternGeographyProjectCode),
+    ]);
+    const [reference, national, eastern] = await Promise.all([
+      api(page, 'GET', '/api/projects/geography/reference-data'),
+      api(page, 'GET', `/api/projects/${nationalProjectId}/geography`),
+      api(page, 'GET', `/api/projects/${easternProjectId}/geography`),
+    ]);
+    const canonicalRegions = (reference.regions || []).map((region) => region.code).sort();
+    expect(national.project.scopeType).toBe('national');
+    expect((national.areas || []).map((area) => area.regionCode).sort()).toEqual(canonicalRegions);
+    expect(eastern.project).toMatchObject({ scopeType: 'regional', scopeRegionCode: 'eastern', countryCode: 'SA' });
+    expect((eastern.areas || []).map((area) => area.regionCode)).toEqual(['eastern']);
+    expect((eastern.areas?.[0]?.cities || []).filter((city) => city.status === 'active').map((city) => city.cityCode).sort()).toEqual([
+      'abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura',
+    ]);
+    expect((eastern.cityBreakdown || [])).toEqual(expect.arrayContaining([
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'شرق الدمام', uniqueSchoolCount: 1, windowDeviceCount: 2, splitDeviceCount: 1 }),
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'غرب الدمام', uniqueSchoolCount: 1, windowDeviceCount: 0, splitDeviceCount: 3 }),
+    ]));
+    expect(eastern.registrySummary).toEqual({
+      uniqueSchoolCount: 2, windowSchoolCount: 1, windowDeviceCount: 2, splitSchoolCount: 2, splitDeviceCount: 4,
+    });
+
+    const configuration = await api(page, 'GET', `/api/projects/${easternProjectId}/configuration`);
+    expect(configuration.areas.map((area) => area.code)).toEqual(['EST']);
+    expect(configuration.targets.map((target) => ({ units: target.targetUnits, schools: target.targetSchools })).sort((left, right) => left.units - right.units)).toEqual([
+      { units: 2, schools: 1 }, { units: 4, schools: 2 },
+    ]);
+    const canceledWesternCodes = ['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH'];
+    const commandCenter = await api(page, 'GET', `/api/projects/${easternProjectId}/command-center`);
+    expect(Array.isArray(commandCenter.areaRows)).toBe(true);
+    const visibleAreaCodes = [
+      ...eastern.areas.map((area) => area.code),
+      ...configuration.areas.map((area) => area.code),
+      ...(commandCenter.areaRows || []).map((area) => area.areaCode || area.code),
+    ];
+    for (const code of canceledWesternCodes) expect(visibleAreaCodes).not.toContain(code);
+  });
+
+  test('Eastern execution, customer portal, and report preserve canonical city and education office', async ({ page }) => {
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
+    await signIn(page, accounts.admin, '/admin');
+    const projectId = await resolveExactProjectByCode(page, easternGeographyProjectCode);
+    const execution = await api(page, 'GET', `/api/projects/${projectId}/execution?cityCode=dammam`);
+    const executionSite = (execution.sites || []).find((site) => site.site_code === 'E2E-EAST-DMM-1' || site.siteCode === 'E2E-EAST-DMM-1');
+    expect(executionSite).toMatchObject({ city: expect.objectContaining({ code: 'dammam' }), educationOffice: 'شرق الدمام' });
+
+    await switchIdentity(page, accounts.customer, '/customer');
+    const customer = await api(page, 'GET', `/api/customer/projects/${projectId}`);
+    const customerSite = (customer.sites || []).find((site) => site.school_code === 'E2E-EAST-DMM-1' || site.schoolCode === 'E2E-EAST-DMM-1');
+    expect(customerSite).toMatchObject({ city: expect.objectContaining({ code: 'dammam' }), educationOffice: 'شرق الدمام' });
+    const report = await api(page, 'GET', `/api/projects/${projectId}/reports/progress?limit=100`);
+    const reportRows = report.rows || [];
+    expect(reportRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ schoolCode: 'E2E-EAST-DMM-1', cityCode: 'dammam', educationOffice: 'شرق الدمام' }),
+      expect.objectContaining({ schoolCode: 'E2E-EAST-DMM-2', cityCode: 'dammam', educationOffice: 'غرب الدمام' }),
+    ]));
+    const reportSite = reportRows.find((row) => row.schoolCode === 'E2E-EAST-DMM-1');
+    const canonicalLocation = { cityCode: 'dammam', educationOffice: 'شرق الدمام' };
+    expect({ cityCode: executionSite.city?.code, educationOffice: executionSite.educationOffice }).toEqual(canonicalLocation);
+    expect({ cityCode: customerSite.city?.code, educationOffice: customerSite.educationOffice }).toEqual(canonicalLocation);
+    expect({ cityCode: reportSite?.cityCode, educationOffice: reportSite?.educationOffice }).toEqual(canonicalLocation);
   });
 });

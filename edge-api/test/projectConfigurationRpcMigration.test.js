@@ -5,11 +5,43 @@ import { access, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test from "node:test";
+import * as stagingSeed from "../../scripts/seed-staging-e2e.mjs";
 
 const migrationUrl = new URL(
   "../../supabase/migrations/20260825101500_project_configuration_commands.sql",
   import.meta.url,
 );
+const derivationMigrationUrl = new URL(
+  "../../supabase/migrations/20260909161000_project_configuration_registry_derivation.sql",
+  import.meta.url,
+);
+const correctiveDerivationMigrationUrl = new URL(
+  "../../supabase/migrations/20260909162000_project_configuration_registry_school_source_filter.sql",
+  import.meta.url,
+);
+
+test("configuration draft replacement derives aggregates and baselines from the registry", async () => {
+  const sql = await readFile(derivationMigrationUrl, "utf8");
+  assert.match(sql, /alter function public\.save_project_configuration_draft[\s\S]+rename to save_project_configuration_draft_registry_legacy/i);
+  assert.match(sql, /for update/i);
+  assert.match(sql, /project_site_equipment_targets/i);
+  assert.match(sql, /sum\(coalesce\(source\.baseline_unit_count/i);
+  assert.match(sql, /count\(distinct site\.id\)/i);
+  assert.match(sql, /targetUnitCount', totals\.target_units/i);
+  assert.match(sql, /targetSchoolCount', totals\.target_schools/i);
+  assert.match(sql, /unitsPerTeamDay/i);
+  assert.match(sql, /PROJECT_SOURCE_REVISION_CONFLICT/i);
+  assert.match(sql, /revoke all on function public\.save_project_configuration_draft/i);
+  assert.match(sql, /grant execute on function public\.save_project_configuration_draft/i);
+});
+
+test("corrective replacement keeps only committed school registry sites", async () => {
+  const sql = await readFile(correctiveDerivationMigrationUrl, "utf8");
+  assert.match(sql, /site\.site_type\s*=\s*'school'/i);
+  assert.match(sql, /latest_import\.id\s*=\s*site\.last_seen_import_id/i);
+  assert.match(sql, /latest_import\.status\s*=\s*'committed'/i);
+  assert.match(sql, /project_site_equipment_targets/i);
+});
 
 test("configuration commands enforce role, versions, idempotency, and atomic publication", async () => {
   const sql = await readFile(migrationUrl, "utf8");
@@ -148,7 +180,7 @@ function expectDomainError(callSql, expectedMessage) {
   `;
 }
 
-function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
+function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7, browserWindowUnits = windowUnits, browserWindowSchools = 1 }) {
   return `public.save_project_configuration_draft(
     10, null, 0, 4, 'Controlled configuration', 'Runtime contract fixture',
     jsonb_build_array(jsonb_build_object(
@@ -158,7 +190,7 @@ function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
     jsonb_build_array(
       jsonb_build_object('projectAreaId', 20, 'equipmentTypeId',
         (select id from public.project_equipment_types where project_id = 10 and code = 'window'),
-        'targetUnitCount', ${windowUnits}, 'targetSchoolCount', 1, 'unitsPerTeamDay', 7),
+        'targetUnitCount', ${browserWindowUnits}, 'targetSchoolCount', ${browserWindowSchools}, 'unitsPerTeamDay', 7),
       jsonb_build_object('projectAreaId', 20, 'equipmentTypeId',
         (select id from public.project_equipment_types where project_id = 10 and code = 'split'),
         'targetUnitCount', 3, 'targetSchoolCount', 1, 'unitsPerTeamDay', 4)
@@ -176,6 +208,29 @@ function draftCall({ actorId, actorRole, idempotencyKey, windowUnits = 7 }) {
         'sourcePresenceStatus', 'present')
     ),
     ${actorId}, '${actorRole}', '{}'::jsonb, '${idempotencyKey}'
+  )`;
+}
+
+function sqlString(value) {
+  return `'${String(value ?? "").replaceAll("'", "''")}'`;
+}
+
+function sqlJson(value) {
+  return `${sqlString(JSON.stringify(value))}::jsonb`;
+}
+
+function draftPayloadCall(payload) {
+  const configurationVersionId = payload.p_configuration_version_id === null
+    || payload.p_configuration_version_id === undefined
+    ? "null"
+    : Number(payload.p_configuration_version_id);
+  return `public.save_project_configuration_draft(
+    ${Number(payload.p_project_id)}, ${configurationVersionId},
+    ${Number(payload.p_expected_version)}, ${Number(payload.p_expected_source_revision)},
+    ${sqlString(payload.p_reason)}, ${sqlString(payload.p_impact_summary)},
+    ${sqlJson(payload.p_areas)}, ${sqlJson(payload.p_targets)}, ${sqlJson(payload.p_site_targets)},
+    ${Number(payload.p_actor_user_id)}, ${sqlString(payload.p_actor_role)},
+    ${sqlJson(payload.p_actor)}, ${sqlString(payload.p_idempotency_key)}
   )`;
 }
 
@@ -282,6 +337,9 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values (
         '00000000-0000-0000-0000-000000000001', 10,
         'schools.xlsx', repeat('a', 64), 'committed', 4
+      ), (
+        '00000000-0000-0000-0000-000000000002', 10,
+        'schools-preview.xlsx', repeat('b', 64), 'preview', 5
       );
       insert into public.project_sites (
         id, project_id, project_area_id, site_code, name, status,
@@ -296,11 +354,34 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values
         (10, 30, 'window', 5, '00000000-0000-0000-0000-000000000001'),
         (10, 30, 'split', 3, '00000000-0000-0000-0000-000000000001');
+      insert into public.project_sites (
+        id, project_id, project_area_id, site_code, name, status,
+        last_seen_import_id, source_revision, source_presence_status
+      ) values
+        (31, 10, 20, 'S-31', 'Legacy School 31', 'active',
+         null, 4, 'present'),
+        (32, 10, 20, 'S-32', 'Preview School 32', 'active',
+         '00000000-0000-0000-0000-000000000002', 5, 'present'),
+        (33, 10, 20, 'S-33', 'Warehouse 33', 'active',
+         '00000000-0000-0000-0000-000000000001', 4, 'present');
+      update public.project_sites set site_type = 'warehouse' where id = 33;
+      insert into public.project_site_equipment_targets (
+        project_id, project_site_id, equipment_type_code,
+        planned_unit_count, source_import_id
+      ) values
+        (10, 31, 'window', 100, '00000000-0000-0000-0000-000000000001'),
+        (10, 31, 'split', 100, '00000000-0000-0000-0000-000000000001'),
+        (10, 32, 'window', 200, '00000000-0000-0000-0000-000000000002'),
+        (10, 32, 'split', 200, '00000000-0000-0000-0000-000000000002'),
+        (10, 33, 'window', 300, '00000000-0000-0000-0000-000000000001'),
+        (10, 33, 'split', 300, '00000000-0000-0000-0000-000000000001');
     `);
 
     for (const migration of [
       "20260825100000_project_configuration_domain.sql",
       "20260825101500_project_configuration_commands.sql",
+      "20260909161000_project_configuration_registry_derivation.sql",
+      "20260909162000_project_configuration_registry_school_source_filter.sql",
     ]) {
       await execute(await readFile(new URL(`../../supabase/migrations/${migration}`, import.meta.url), "utf8"));
     }
@@ -316,12 +397,161 @@ test("configuration command runtime enforces admin decisions and atomic request 
       ) values (11, 1, 0, 'published', 'Ownership mismatch fixture', now(), now());
     `);
 
-    const initialDraft = await readJson(draftCall({
-      actorId: 2,
-      actorRole: "operations_manager",
-      idempotencyKey: "initial-draft",
-    }));
+    let initialDraft;
+    await t.test("Eastern seed draft payload rejects the legacy shape and executes the canonical builder", async () => {
+      const { stdout } = await executeAsService(`
+        select coalesce(jsonb_agg(jsonb_build_object('id', id, 'code', code) order by sort_order, id), '[]'::jsonb)
+        from public.project_equipment_types
+        where project_id = 10 and status = 'active';
+        select coalesce(jsonb_agg(jsonb_build_object(
+          'id', id,
+          'project_area_id', project_area_id,
+          'source_revision', source_revision,
+          'last_seen_import_id', last_seen_import_id
+        ) order by id), '[]'::jsonb)
+        from public.project_sites
+        where project_id = 10
+          and site_type = 'school'
+          and status = 'active'
+          and source_presence_status = 'present'
+          and last_seen_import_id = '00000000-0000-0000-0000-000000000001';
+      `);
+      const [equipment, sites] = stdout.trim().split("\n").map((row) => JSON.parse(row));
+      const targets = equipment.map((type) => ({
+        projectAreaId: 20,
+        equipmentTypeId: Number(type.id),
+        targetUnitCount: 0,
+        targetSchoolCount: 0,
+        unitsPerTeamDay: 4,
+        riskBufferPercent: 0,
+        scheduleConstraints: {},
+      }));
+      const siteTargets = sites.flatMap((site) => equipment.map((type) => ({
+        projectAreaId: Number(site.project_area_id),
+        projectSiteId: Number(site.id),
+        equipmentTypeId: Number(type.id),
+        baselineUnitCount: 0,
+        sourceRevision: Number(site.source_revision),
+        sourceImportId: site.last_seen_import_id,
+        sourcePresenceStatus: "present",
+      })));
+      const basePayload = {
+        p_project_id: 10,
+        p_configuration_version_id: null,
+        p_expected_version: 0,
+        p_expected_source_revision: 4,
+        p_reason: "Deterministic Eastern E2E registry baseline.",
+        p_impact_summary: "Server-derived registry totals only.",
+        p_targets: targets,
+        p_site_targets: siteTargets,
+        p_actor_user_id: 1,
+        p_actor_role: "admin",
+        p_actor: { name: "[E2E] Staging Admin", email: "admin@example.test", requestId: "staging-e2e-geography-fixture" },
+      };
+
+      await executeAsService(expectDomainError(
+        draftPayloadCall({
+          ...basePayload,
+          p_areas: [{
+            projectAreaId: 20,
+            status: "active",
+            teamCount: 1,
+            dailyCapacity: 4,
+            startDate: "",
+            targetCompletionDate: "",
+            parallelGroupCode: "E2E-EAST",
+            sortOrder: 1,
+          }],
+          p_idempotency_key: "legacy-eastern-draft-shape",
+        }),
+        "PROJECT_CONFIGURATION_PAYLOAD_INVALID",
+      ));
+
+      await executeAsService(expectDomainError(
+        draftPayloadCall({
+          ...basePayload,
+          p_areas: [{
+            projectAreaId: 20,
+            code: "A-20",
+            name: "Area 20",
+            status: "active",
+            teamCount: 1,
+            dailyCapacity: 4,
+            startDate: "not-a-date",
+            targetCompletionDate: null,
+            parallelGroupCode: "E2E-EAST",
+            sortOrder: 1,
+          }],
+          p_idempotency_key: "invalid-eastern-draft-date",
+        }),
+        "PROJECT_CONFIGURATION_PAYLOAD_INVALID",
+      ));
+
+      assert.equal(typeof stagingSeed.buildEasternFixtureConfigurationDraftCommand, "function");
+      const payload = stagingSeed.buildEasternFixtureConfigurationDraftCommand({
+        projectId: 10,
+        existing: null,
+        sourceRevision: 4,
+        easternArea: {
+          id: 20,
+          code: "A-20",
+          name: "Area 20",
+          planned_start_date: "",
+          target_completion_date: null,
+        },
+        equipment,
+        sites,
+        admin: { id: 1, email: "admin@example.test" },
+      });
+      assert.deepEqual(payload.p_areas, [{
+        projectAreaId: 20,
+        code: "A-20",
+        name: "Area 20",
+        status: "active",
+        teamCount: 1,
+        dailyCapacity: 4,
+        startDate: null,
+        targetCompletionDate: null,
+        parallelGroupCode: "E2E-EAST",
+        sortOrder: 1,
+      }]);
+
+      initialDraft = await readJson(draftPayloadCall(payload));
+      assert.equal(initialDraft.status, "draft");
+      assert.equal(initialDraft.sourceRevision, 4);
+    });
     const initialId = Number(initialDraft.configurationVersionId);
+
+    await t.test("database-owned baselines win over tampered aggregate and site values", async () => {
+      const { stdout } = await executeAsService(`
+        select target.target_unit_count || ':' || target.target_school_count
+        from public.project_configuration_targets target
+        where target.configuration_version_id = ${initialId}
+          and target.equipment_type_id = (select id from public.project_equipment_types where project_id = 10 and code = 'window');
+        select site_target.baseline_unit_count
+        from public.project_configuration_site_targets site_target
+        where site_target.configuration_version_id = ${initialId}
+          and site_target.equipment_type_id = (select id from public.project_equipment_types where project_id = 10 and code = 'window');
+        select count(*)
+        from public.project_configuration_site_targets site_target
+        where site_target.configuration_version_id = ${initialId};
+      `);
+      assert.deepEqual(stdout.trim().split("\n"), ["5:1", "5", "2"]);
+    });
+
+    await t.test("a stale registry revision rolls back without touching the draft snapshot", async () => {
+      await executeAsService("update public.projects set source_revision = 5 where id = 10;");
+      await executeAsService(expectDomainError(
+        draftCall({ actorId: 2, actorRole: "operations_manager", idempotencyKey: "stale-registry-draft", browserWindowUnits: 1 }),
+        "PROJECT_SOURCE_REVISION_CONFLICT",
+      ));
+      const { stdout } = await executeAsService(`
+        select source_revision || ':' || version from public.project_configuration_versions where id = ${initialId};
+        select count(*) from public.project_configuration_targets where configuration_version_id = ${initialId};
+      `);
+      assert.deepEqual(stdout.trim().split("\n"), ["4:1", "2"]);
+      await executeAsService("update public.projects set source_revision = 4 where id = 10;");
+    });
 
     await t.test("uploader cannot save or propose configuration even with project access", async () => {
       await executeAsService(expectDomainError(
