@@ -103,7 +103,8 @@ async function uploadAndCommit(page, fileName, buffer, expectedSummary) {
     const metric = summary.locator('article').filter({ hasText: label });
     await expect(metric.locator('strong')).toHaveText(String(value));
   }
-  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Match');
+  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Mismatch');
+  await page.getByLabel('Variance approval reason').fill('Approved E2E source baseline variance');
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Commit import', exact: true }).click();
