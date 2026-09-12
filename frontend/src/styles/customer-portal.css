@@ -63,8 +63,8 @@
 .customer-stage-unassigned { background: rgba(102, 117, 111, 0.14); color: var(--muted); }
 .customer-stage-assigned { background: rgba(47, 111, 174, 0.14); color: var(--status-scheduled); }
 .customer-stage-delivered,
-.customer-stage-installed { background: rgba(199, 120, 36, 0.14); color: var(--status-waiting); }
-.customer-stage-correction_required { background: rgba(194, 65, 59, 0.14); color: var(--status-delayed); }
+.customer-stage-installed { background: var(--status-waiting); color: #fff; }
+.customer-stage-correction_required { background: var(--status-delayed); color: #fff; }
 .customer-stage-inspected { background: rgba(31, 107, 79, 0.14); color: var(--accent); }
 .customer-stage-closed { background: rgba(35, 128, 85, 0.16); color: var(--status-completed); }
 

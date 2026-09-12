@@ -62,6 +62,7 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/customer/projects", "customerProjectsList", {}],
     ["GET", "/api/customer/projects/42", "customerProjectGet", { id: "42" }],
     ["GET", "/api/customer/projects/42/activity", "customerProjectActivity", { id: "42" }],
+    ["GET", "/api/customer/projects/42/schools/9", "customerProjectSchool", { id: "42", siteId: "9" }],
     ["GET", "/api/customer/projects/42/evidence", "customerProjectEvidence", { id: "42" }],
     ["GET", "/api/projects/42", "projectWorkspace", { id: "42" }],
     ["GET", "/api/operations/orders", "operationsOrdersList", {}],

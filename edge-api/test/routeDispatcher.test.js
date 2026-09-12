@@ -33,6 +33,18 @@ describe("route dispatcher", () => {
     });
   });
 
+  it("forwards every matched param name to the handler, not just id", async () => {
+    const response = await dispatchRoute(
+      { id: "customerProjectSchool", params: { id: "42", siteId: "9" } },
+      {
+        customerProjectSchool: ({ id, siteId }) => ({ id, siteId }),
+      },
+      {}
+    );
+
+    assert.deepEqual(response, { id: "42", siteId: "9" });
+  });
+
   it("falls back to notFound when no handler exists", async () => {
     const response = await dispatchRoute(
       { id: "unknownRoute", params: {} },

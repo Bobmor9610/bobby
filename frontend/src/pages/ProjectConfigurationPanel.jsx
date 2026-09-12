@@ -212,7 +212,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
           <button type="button" disabled={Boolean(state.busy) || isConflict || !state.draft.configurationVersionId} onClick={() => runDraftCommand('propose', async () => { const result = await coreRepository.projects.proposeDraft(projectId, { configurationVersionId: state.draft.configurationVersionId, expectedVersion: state.draft.expectedVersion }); dispatch({ type: 'draftCommandApplied', result }); return ui.proposed; })}>{ui.propose}</button>
         </> : null}
         {isAdmin && draftStatus === 'proposed' ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmPublish)) void runDraftCommand('publish', async () => { const result = await coreRepository.projects.publishVersion(projectId, { configurationVersionId: state.draft.configurationVersionId, expectedVersion: state.draft.expectedVersion }, commandKey()); dispatch({ type: 'draftCommandApplied', result }); return ui.publishedMessage; }); }}>{ui.publish}</button> : null}
-        {['published', 'superseded', 'rejected'].includes(draftStatus) ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmStartDraft)) dispatch({ type: 'startDraft' }); }}>{ui.startDraft}</button> : null}
+        {isLocked ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmStartDraft)) dispatch({ type: 'startDraft' }); }}>{ui.startDraft}</button> : null}
       </div>
 
       <VersionHistory versions={state.versions} ui={ui} />
