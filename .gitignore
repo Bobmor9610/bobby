@@ -47,6 +47,7 @@ desktop/app/
 # Local scratch copies and imported workbooks
 backend/
 installation-team-*-work-orders*.xlsx
+/*.xlsx
 WhatsApp Image *.jpeg
 Zamil/
 
