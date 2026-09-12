@@ -902,6 +902,7 @@ export const projectsService = {
   listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
   getCustomerProjectActivity: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProjectActivity(projectId, params, config),
   getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
+  getCustomerProjectSchool: (projectId, siteId, config = {}) => remoteProjectsService.getCustomerProjectSchool(projectId, siteId, config),
 };
 
 export const authService = {

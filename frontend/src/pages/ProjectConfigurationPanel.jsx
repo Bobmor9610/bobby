@@ -55,6 +55,7 @@ const copy = {
     page: 'Page', of: 'of', previous: 'Previous', next: 'Next', addArea: 'Add area', addType: 'Add equipment type', inactiveHint: 'Used records are inactivated rather than deleted.',
     catalogSaved: 'Catalog saved. Stable IDs were reloaded; review generated zero targets before saving the draft.', saved: 'Draft saved.', proposed: 'Draft proposed.', publishedMessage: 'Version published.', confirmPublish: 'Publish this immutable configuration version?', catalogConflict: 'The catalog changed or a referenced equipment identity is immutable. Your inputs are preserved; reload and reconcile the highlighted values.',
     startDraft: 'Start new draft', confirmStartDraft: 'Create a new draft from this immutable version?', rebase: 'Rebase edits on latest draft', confirmRebase: 'Use the latest draft version token while keeping your local edits?',
+    lockedNotice: 'This version is {status} and can no longer be changed directly. Editing any field below will automatically start a new draft copied from it.', adminOnlyCatalog: 'Only admins can edit the project catalog (areas and equipment types). Ask an admin if a new area or equipment type is needed.',
   },
   ar: {
     title: 'الإعدادات والإصدارات', subtitle: 'إدارة خط أساس قابل للمراجعة دون تغيير التاريخ المنشور.',
@@ -67,6 +68,7 @@ const copy = {
     page: 'صفحة', of: 'من', previous: 'السابق', next: 'التالي', addArea: 'إضافة منطقة', addType: 'إضافة نوع معدات', inactiveHint: 'تعطل السجلات المستخدمة بدل حذفها.',
     catalogSaved: 'حُفظ الكتالوج وأعيد تحميل المعرفات الثابتة؛ راجع الأهداف الصفرية قبل حفظ المسودة.', saved: 'حُفظت المسودة.', proposed: 'أُرسلت المسودة للاعتماد.', publishedMessage: 'نُشر الإصدار.', confirmPublish: 'هل تريد نشر إصدار الإعدادات الثابت؟', catalogConflict: 'تغير الكتالوج أو أن هوية معدات مستخدمة غير قابلة للتعديل. احتفظنا بالمدخلات؛ أعد التحميل وسوِّ القيم.',
     startDraft: 'بدء مسودة جديدة', confirmStartDraft: 'هل تريد إنشاء مسودة جديدة من هذا الإصدار الثابت؟', rebase: 'إعادة بناء التعديلات على أحدث مسودة', confirmRebase: 'هل تريد استخدام نسخة المسودة الحالية مع الاحتفاظ بتعديلاتك المحلية؟',
+    lockedNotice: 'هذا الإصدار بحالة "{status}" ولا يمكن تعديله مباشرة. أي تعديل على الحقول أدناه سيبدأ تلقائيًا مسودة جديدة منسوخة منه.', adminOnlyCatalog: 'تعديل كتالوج المشروع (المناطق وأنواع المعدات) متاح للمسؤول (admin) فقط. تواصل مع مسؤول إذا احتجت إضافة منطقة أو نوع معدات جديد.',
   },
 };
 
@@ -106,7 +108,15 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
   const siteTotalPages = Math.max(1, Math.ceil((state.draft?.siteTargets.length || 0) / PAGE_SIZE));
   const visibleSiteTargets = (state.draft?.siteTargets || []).slice((sitePage - 1) * PAGE_SIZE, sitePage * PAGE_SIZE);
 
-  const editDraftField = (field, value) => dispatch({ type: 'edited', patch: { [field]: value } });
+  const isLocked = ['published', 'superseded', 'rejected'].includes(draftStatus);
+  const ensureEditableDraft = () => {
+    if (isLocked) dispatch({ type: 'startDraft' });
+  };
+
+  const editDraftField = (field, value) => {
+    ensureEditableDraft();
+    dispatch({ type: 'edited', patch: { [field]: value } });
+  };
   const editCollection = (field, key, patch) => {
     editDraftField(field, state.draft[field].map((item) => stableKey(item, field) === key ? { ...item, ...patch } : item));
   };
@@ -151,8 +161,9 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
       {state.error ? <p className="project-configuration-alert" role="alert">{state.error}</p> : null}
       {state.message ? <p className="project-configuration-message" role="status">{state.message}</p> : null}
       {isConflict && state.serverVersion?.status === 'draft' ? <div className="project-configuration-actions"><button type="button" onClick={() => { if (window.confirm(ui.confirmRebase)) dispatch({ type: 'rebase', serverVersion: state.serverVersion }); }}>{ui.rebase}</button></div> : null}
+      {isLocked ? <p className="project-configuration-notice" role="status">{ui.lockedNotice.replace('{status}', draftStatus)}</p> : null}
 
-      {isAdmin ? <CatalogEditor catalog={state.catalog} edit={editCatalogCollection} ui={ui} onAdd={(field) => dispatch({ type: 'catalogEdited', patch: { [field]: [...state.catalog[field], field === 'areas' ? blankArea() : blankEquipment()] } })} /> : null}
+      {isAdmin ? <CatalogEditor catalog={state.catalog} edit={editCatalogCollection} ui={ui} onAdd={(field) => dispatch({ type: 'catalogEdited', patch: { [field]: [...state.catalog[field], field === 'areas' ? blankArea() : blankEquipment()] } })} /> : <p className="project-configuration-notice" role="status">{ui.adminOnlyCatalog}</p>}
       {isAdmin ? <div className="project-configuration-actions"><button type="button" disabled={Boolean(state.busy)} onClick={saveCatalog}>{ui.saveCatalog}</button></div> : null}
 
       <div className="project-panel project-configuration-editor">
@@ -201,7 +212,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
           <button type="button" disabled={Boolean(state.busy) || isConflict || !state.draft.configurationVersionId} onClick={() => runDraftCommand('propose', async () => { const result = await coreRepository.projects.proposeDraft(projectId, { configurationVersionId: state.draft.configurationVersionId, expectedVersion: state.draft.expectedVersion }); dispatch({ type: 'draftCommandApplied', result }); return ui.proposed; })}>{ui.propose}</button>
         </> : null}
         {isAdmin && draftStatus === 'proposed' ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmPublish)) void runDraftCommand('publish', async () => { const result = await coreRepository.projects.publishVersion(projectId, { configurationVersionId: state.draft.configurationVersionId, expectedVersion: state.draft.expectedVersion }, commandKey()); dispatch({ type: 'draftCommandApplied', result }); return ui.publishedMessage; }); }}>{ui.publish}</button> : null}
-        {['published', 'superseded', 'rejected'].includes(draftStatus) ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmStartDraft)) dispatch({ type: 'startDraft' }); }}>{ui.startDraft}</button> : null}
+        {isLocked ? <button type="button" disabled={Boolean(state.busy)} onClick={() => { if (window.confirm(ui.confirmStartDraft)) dispatch({ type: 'startDraft' }); }}>{ui.startDraft}</button> : null}
       </div>
 
       <VersionHistory versions={state.versions} ui={ui} />

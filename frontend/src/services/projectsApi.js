@@ -105,5 +105,6 @@ export function createRemoteProjectsApi(apiClient) {
     listCustomerProjects: () => apiClient.get('/customer/projects'),
     getCustomerProjectActivity: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/activity`, { ...config, params }),
     getCustomerProject: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`, { ...config, params }),
+    getCustomerProjectSchool: (projectId, siteId, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/schools/${encodeURIComponent(String(siteId))}`, config),
   };
 }

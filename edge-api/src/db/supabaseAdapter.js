@@ -2717,6 +2717,56 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           page: { limit: safeLimit, offset: safeOffset, total: parseSupabaseContentRangeTotal(activityPage.headers, events.length) },
         };
       },
+      getCustomerSite: async (userId, projectId, siteId) => {
+        const normalizedProjectId = Number(projectId);
+        const normalizedSiteId = Number(siteId);
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const site = await first("project_sites", {
+          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count)",
+          project_id: `eq.${normalizedProjectId}`,
+          id: `eq.${normalizedSiteId}`,
+          status: "eq.active",
+        });
+        if (!site) return null;
+        const eventsResult = await all("project_execution_events", {
+          select: "id,project_site_id,event_type,from_stage,to_stage,public_note,occurred_at",
+          project_id: `eq.${normalizedProjectId}`,
+          project_site_id: `eq.${normalizedSiteId}`,
+          order: "occurred_at.desc,id.desc",
+          limit: "500",
+        });
+        const events = eventsResult.results || [];
+        const eventIds = events.map((event) => Number(event.id)).filter((id) => Number.isInteger(id) && id > 0);
+        const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
+          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          project_id: `eq.${normalizedProjectId}`,
+          event_id: `in.(${eventIds.join(",")})`,
+          visibility: "eq.client",
+          order: "created_at.desc,id.desc",
+          limit: "500",
+        }) : { results: [] };
+        return {
+          site: {
+            id: site.id,
+            school_code: site.site_code,
+            school_name: site.name,
+            project_area_id: site.project_area_id,
+            city: canonicalCity(site.project_area_cities),
+            education_office: String(site.education_office || "").trim(),
+            execution: Array.isArray(site.project_site_executions) ? site.project_site_executions[0] || null : site.project_site_executions || null,
+            project_site_equipment_targets: site.project_site_equipment_targets || [],
+            equipment: site.project_site_equipment_executions || [],
+          },
+          events,
+          evidence: evidenceResult.results || [],
+        };
+      },
       getCustomerEvidence: async (userId, projectId, evidenceId) => {
         const access = await first("project_customer_access", {
           select: "id",

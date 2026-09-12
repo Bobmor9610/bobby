@@ -199,6 +199,10 @@ export const coreRepository = {
     async getCustomerProject(projectId, params = {}, config = {}) {
       return getPayloadData(await projectsService.getCustomerProject(projectId, params, config));
     },
+
+    async getCustomerProjectSchool(projectId, siteId, config = {}) {
+      return getPayloadData(await projectsService.getCustomerProjectSchool(projectId, siteId, config));
+    },
   },
 
   customers: {

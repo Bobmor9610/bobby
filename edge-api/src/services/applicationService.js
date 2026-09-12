@@ -398,6 +398,7 @@ function createRouteHandlerDependencies() {
     listCustomerProjects,
     getCustomerProjectActivity,
     getCustomerProject,
+    getCustomerProjectSchool,
     getCustomerProjectEvidence,
     getOperationsDashboard,
     getDailyOperationsReport,
@@ -788,6 +789,7 @@ const {
   listMyProjects: listCustomerProjects,
   getMyActivity: getCustomerProjectActivity,
   getMyProject: getCustomerProject,
+  getMySchool: getCustomerProjectSchool,
   getMyEvidence: getCustomerProjectEvidence,
 } = createProjectCustomerService({
   getDatabase,

@@ -420,6 +420,22 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData
     }));
   };
 
+  const updateAreaTarget = (index, equipmentTypeCode, field, value) => {
+    setDraft((current) => ({
+      ...current,
+      areas: current.areas.map((area, areaIndex) => (
+        areaIndex === index
+          ? {
+            ...area,
+            targets: area.targets.map((item) => (
+              item.equipmentTypeCode === equipmentTypeCode ? { ...item, [field]: value } : item
+            )),
+          }
+          : area
+      )),
+    }));
+  };
+
   const changeScope = (nextScopeType, selectedRegionCodes) => {
     const nextDraft = buildSchoolAcProjectDraft(referenceData, {
       scopeType: nextScopeType,
@@ -607,8 +623,16 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData
               return (
                 <tr key={area.code}>
                   <td><strong>{area.name}</strong><small>{area.code}</small></td>
-                  <td><strong>{formatNumber(windowTarget.unitCount, lang)} / {formatNumber(windowTarget.siteAllocationCount, lang)}</strong></td>
-                  <td><strong>{formatNumber(splitTarget.unitCount, lang)} / {formatNumber(splitTarget.siteAllocationCount, lang)}</strong></td>
+                  <td className="project-target-cell">
+                    <input aria-label={`${ui.windowTarget} ${ui.units} - ${area.name}`} type="number" min="0" max="100000" value={windowTarget.unitCount} onChange={(event) => updateAreaTarget(index, 'window', 'unitCount', Number(event.target.value || 0))} />
+                    <span>/</span>
+                    <input aria-label={`${ui.windowTarget} ${ui.schools} - ${area.name}`} type="number" min="0" max="100000" value={windowTarget.siteAllocationCount} onChange={(event) => updateAreaTarget(index, 'window', 'siteAllocationCount', Number(event.target.value || 0))} />
+                  </td>
+                  <td className="project-target-cell">
+                    <input aria-label={`${ui.splitTarget} ${ui.units} - ${area.name}`} type="number" min="0" max="100000" value={splitTarget.unitCount} onChange={(event) => updateAreaTarget(index, 'split', 'unitCount', Number(event.target.value || 0))} />
+                    <span>/</span>
+                    <input aria-label={`${ui.splitTarget} ${ui.schools} - ${area.name}`} type="number" min="0" max="100000" value={splitTarget.siteAllocationCount} onChange={(event) => updateAreaTarget(index, 'split', 'siteAllocationCount', Number(event.target.value || 0))} />
+                  </td>
                   <td>
                     <input aria-label={`${ui.teamCount} - ${area.name}`} type="number" min="0" max="1000" value={area.allocatedTeamCount} onChange={(event) => updateArea(index, 'allocatedTeamCount', Number(event.target.value || 0))} />
                   </td>

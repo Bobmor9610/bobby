@@ -59,6 +59,9 @@ const copy = {
     varianceHint: 'اكتب سببًا واضحًا من 10 أحرف على الأقل لاعتماد اختلاف الكميات.',
     commitImport: 'اعتماد الاستيراد',
     committing: 'جارٍ الاعتماد...',
+    noCommitPermission: 'صلاحياتك الحالية لا تسمح باعتماد استيراد المدارس. تواصل مع مسؤول العمليات لمنحك صلاحية "اعتماد استيراد المواقع".',
+    commitBlockedErrors: 'لا يمكن الاعتماد لوجود أخطاء حرجة في الملف. صحّح الأخطاء المذكورة أعلاه ثم أعد المعاينة.',
+    commitBlockedVariance: 'يوجد فرق في الكميات عن الخطة يتطلب كتابة سبب اعتماد لا يقل عن 10 أحرف في الحقل أدناه.',
     confirmCommit: 'تأكيد اعتماد الملف {fileName}؟ ستُعلّم المدارس غير الموجودة في المصدر الجديد بأنها مفقودة من أحدث نسخة.',
     committedAnnouncement: 'تم اعتماد سجل المدارس. رقم نسخة المصدر الجديدة: {revision}.',
     filters: 'مرشحات سجل المدارس',
@@ -149,6 +152,9 @@ const copy = {
     varianceHint: 'Enter a clear reason of at least 10 characters to approve quantity differences.',
     commitImport: 'Commit import',
     committing: 'Committing...',
+    noCommitPermission: 'Your role cannot commit the school import. Ask an operations manager to grant "commit site import" access.',
+    commitBlockedErrors: 'Committing is blocked by critical errors in the file. Fix the issues listed above and preview again.',
+    commitBlockedVariance: 'The quantities differ from the plan and require a reason of at least 10 characters in the field below.',
     confirmCommit: 'Confirm committing {fileName}? Schools absent from the new source will be marked as missing from the latest revision.',
     committedAnnouncement: 'School registry committed. New source revision: {revision}.',
     filters: 'School registry filters',
@@ -621,11 +627,22 @@ export default function ProjectSchoolRegistry({
                 <small>{ui.varianceHint}</small>
               </label>
             ) : null}
-            {access.canCommitSiteImport ? <div className="project-import-actions">
-              <button type="button" disabled={!canCommit || commitPending} onClick={handleCommit}>
-                {commitPending ? ui.committing : ui.commitImport}
-              </button>
-            </div> : null}
+            {!access.canCommitSiteImport ? (
+              <p className="project-muted project-registry-notice" role="status">{ui.noCommitPermission}</p>
+            ) : (
+              <>
+                {importState.preview?.hasBlockingErrors ? (
+                  <p className="project-muted project-registry-notice" role="status">{ui.commitBlockedErrors}</p>
+                ) : importState.preview?.requiresVarianceReason && importState.varianceReason.trim().length < 10 ? (
+                  <p className="project-muted project-registry-notice" role="status">{ui.commitBlockedVariance}</p>
+                ) : null}
+                <div className="project-import-actions">
+                  <button type="button" disabled={!canCommit || commitPending} onClick={handleCommit}>
+                    {commitPending ? ui.committing : ui.commitImport}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ) : null}
       </article>

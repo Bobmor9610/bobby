@@ -5,7 +5,7 @@ import CustomerPortal from './CustomerPortal';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'client@example.test' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getProgress: jest.fn() } } }));
+jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getCustomerProjectSchool: jest.fn(), getProgress: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   jest.resetAllMocks();
@@ -66,6 +66,45 @@ it('shows real linked project progress and public stage evidence', async () => {
   });
   expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
   expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('opens a school detail view with equipment progress and history when its card is clicked', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' }]);
+  coreRepository.projects.getCustomerProject.mockResolvedValue({
+    project: { id: 7, name: 'School AC 2026' },
+    summary: { total: 1, closed: 0, completionPercentage: 0 },
+    sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', project_area_id: 13, execution: { stage: 'installed' } }],
+    page: { limit: 20, offset: 0, total: 1 },
+  });
+  coreRepository.projects.getCustomerProjectSchool.mockResolvedValue({
+    site: {
+      id: 1,
+      school_code: 'SC-1',
+      school_name: 'School 101',
+      execution: { stage: 'installed' },
+      project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 4, project_equipment_types: { code: 'window', name_en: 'Window AC' } }],
+      equipment: [{ equipment_type_id: 7, delivered_unit_count: 4, installed_unit_count: 3, accepted_unit_count: 0 }],
+    },
+    events: [{ id: 90, project_site_id: 1, event_type: 'stage_changed', to_stage: 'installed', public_note: 'Installed by the crew', occurred_at: '2026-09-01T10:00:00Z' }],
+    evidence: [{ id: 4, fileName: 'install.jpg', eventId: 90 }],
+  });
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => {
+    [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const schoolCard = [...container.querySelectorAll('.customer-school-card')].find((item) => item.textContent.includes('School 101'));
+  expect(schoolCard).toBeTruthy();
+  await act(async () => { schoolCard.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.getCustomerProjectSchool).toHaveBeenCalledWith(7, 1);
+  expect(container.textContent).toContain('Window AC');
+  expect(container.textContent).toContain('Installed by the crew');
+  expect(container.textContent).toContain('install.jpg');
+  const backButton = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('Back to schools'));
+  await act(async () => { backButton.click(); });
+  expect(container.textContent).toContain('School 101');
   await act(async () => root.unmount()); container.remove();
 });
 

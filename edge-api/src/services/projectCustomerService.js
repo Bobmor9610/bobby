@@ -80,6 +80,17 @@ export function createProjectCustomerService(deps = {}) {
     return json(mapCustomerActivity(data), 200, request, env);
   }
 
+  async function getMySchool(request, projectId, siteId, env) {
+    const actor = await requireRoles(request, env, ['customer']);
+    if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
+    const id = validProjectId(projectId);
+    const site = validProjectId(siteId);
+    if (!id || !site) return json({ message: 'Valid project and school ids are required' }, 400, request, env);
+    const data = await storeFor(env).getCustomerSite(actorId(actor), id, site);
+    if (!data?.site) return json({ message: 'School not found' }, 404, request, env);
+    return json(mapCustomerSite(data), 200, request, env);
+  }
+
   async function getMyEvidence(request, projectId, url, env) {
     const actor = await requireRoles(request, env, ['customer']);
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
@@ -96,7 +107,7 @@ export function createProjectCustomerService(deps = {}) {
     return new Response(stored.body, { status: stored.status || 200, headers });
   }
 
-  return { getMyActivity, getMyEvidence, getMyProject, listMyProjects, listProjectAccess, setProjectAccess };
+  return { getMyActivity, getMyEvidence, getMyProject, getMySchool, listMyProjects, listProjectAccess, setProjectAccess };
 }
 
 function urlFromRequest(request) {
@@ -140,7 +151,7 @@ function mapCustomerDashboard(data = {}) {
     summary: safeSummary(data.summary),
     areas: (data.areas || []).map((area) => pick(area, ['id', 'code', 'name'])),
     sites: (data.sites || []).map((site) => ({
-      ...pick(site, ['id', 'school_code', 'school_name']),
+      ...pick(site, ['id', 'school_code', 'school_name', 'project_area_id']),
       city: safeCity(site.city),
       educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
       execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
@@ -194,6 +205,32 @@ function mapCustomerActivity(data = {}) {
   };
 }
 
+function mapCustomerSite(data = {}) {
+  const site = data.site || {};
+  return {
+    site: {
+      ...pick(site, ['id', 'school_code', 'school_name', 'project_area_id']),
+      city: safeCity(site.city),
+      educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
+      execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
+      project_site_equipment_targets: (site.project_site_equipment_targets || []).map((target) => ({
+        equipment_type_id: target.equipment_type_id,
+        baseline_unit_count: target.baseline_unit_count,
+        project_equipment_types: target.project_equipment_types
+          ? pick(target.project_equipment_types, ['code', 'name_ar', 'name_en'])
+          : undefined,
+      })),
+      equipment: (site.equipment || []).map((line) => pick(line, [
+        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count',
+      ])),
+    },
+    events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
+    evidence: (data.evidence || []).map((item) => ({
+      id: item.id, fileName: item.file_name, contentType: item.content_type, sizeBytes: Number(item.size_bytes || 0), eventId: Number(item.event_id || 0), createdAt: item.created_at,
+    })),
+  };
+}
+
 function safeCity(value) {
   const city = Array.isArray(value) ? value[0] || {} : value && typeof value === 'object' ? value : {};
   const catalog = Array.isArray(city.operational_cities) ? city.operational_cities[0] || {} : city.operational_cities || {};
@@ -216,4 +253,4 @@ function safeFileName(value) {
   return (String(value || 'evidence').replace(/[\\/\0\r\n"]/g, '-') || 'evidence').slice(-180);
 }
 
-export { mapCustomerActivity, mapCustomerDashboard };
+export { mapCustomerActivity, mapCustomerDashboard, mapCustomerSite };
