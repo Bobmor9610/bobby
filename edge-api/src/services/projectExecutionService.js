@@ -525,12 +525,15 @@ function executionFilters(url) {
     return Number.isInteger(value) && value > 0 ? value : null;
   };
   const stage = String(url.searchParams.get("stage") || "").trim();
+  const requestedCityCode = String(url.searchParams.get("cityCode") || "").trim().toLowerCase();
   return {
     siteId: positive("siteId"),
     areaId: positive("areaId"),
     teamId: positive("teamId"),
     stage: STAGES.includes(stage) ? stage : "",
     query: String(url.searchParams.get("q") || "").replace(/[,*()]/g, " ").trim().slice(0, 120),
+    // City is a canonical catalog code, never a free-text location fragment.
+    ...(/^[a-z0-9][a-z0-9_-]{0,79}$/.test(requestedCityCode) ? { cityCode: requestedCityCode } : {}),
     limit: Math.max(1, Math.min(100, positive("limit") || 50)),
     offset: Math.max(0, Number(url.searchParams.get("offset")) || 0),
   };
@@ -550,12 +553,30 @@ function mapExecutionDashboard(data = {}, actor = {}) {
     areas: data.areas || [],
     teams: data.teams || [],
     eligibleTechnicians: data.eligibleTechnicians || [],
-    sites: (data.sites || []).map((site) => ({
-      ...site,
+    sites: (data.sites || []).map((site) => {
+      const relation = Array.isArray(site.project_area_cities)
+        ? site.project_area_cities[0]
+        : site.project_area_cities || {};
+      const catalog = Array.isArray(relation.operational_cities)
+        ? relation.operational_cities[0]
+        : relation.operational_cities || {};
+      const city = {
+        code: String(relation.city_code || catalog.code || "").trim(),
+        nameAr: String(catalog.name_ar || "").trim(),
+        nameEn: String(catalog.name_en || "").trim(),
+      };
+      const safeSite = { ...site };
+      const office = safeSite.education_office;
+      delete safeSite.project_area_cities;
+      delete safeSite.education_office;
+      return {
+      ...safeSite,
+      city,
+      educationOffice: String(office || "").trim(),
       capabilities: {
-        actions: executionActionsForSite(site, actor),
+        actions: executionActionsForSite(safeSite, actor),
       },
-    })),
+    }; }),
     events: data.events || [],
     total: Number(data.filteredTotal ?? data.totalSites ?? total) || 0,
     summary: {

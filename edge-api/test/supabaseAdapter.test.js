@@ -47,7 +47,7 @@ describe("Supabase adapter", () => {
 
   it("reads active centralized order reference catalogs with bounded table requests", async () => {
     const requests = [];
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
       requests.push(url);
       const rows = {
@@ -521,6 +521,65 @@ describe("Supabase adapter", () => {
     });
   });
 
+  it("uses one bounded database read for canonical city/office search, stage counts, and customer pages", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split('/').at(-1);
+      if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: false }]);
+      if (resource === 'projects') return Response.json([{ id: 7, project_code: 'SCH-7', name: 'Schools' }]);
+      if (resource === 'project_areas') return Response.json([{ id: 11, code: 'EST', name: 'Eastern', sort_order: 1 }]);
+      if (resource === 'read_project_customer_sites') return Response.json({
+        rows: [{ id: 20, school_code: 'SCH-20', school_name: 'Dammam school', project_area_id: 11, city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' }, education_office: 'شرق الدمام', execution: { stage: 'unassigned' } }],
+        stageCounts: { unassigned: 3, assigned: 4, delivered: 5, installed: 6, correction_required: 7, inspected: 8, closed: 9 },
+        page: { limit: 20, offset: 40, total: 1 },
+      });
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'secret' });
+    const dashboard = await adapter.projectCustomers.getCustomerDashboard(17, 7, { query: 'Dammam', stage: 'assigned', limit: 20, offset: 40 });
+    assert.deepEqual(dashboard.summary, { total: 42, unassigned: 3, assigned: 4, delivered: 5, installed: 6, correction_required: 7, inspected: 8, closed: 9, completionPercentage: 21 });
+    assert.deepEqual(dashboard.page, { limit: 20, offset: 40, total: 1 });
+    assert.equal(dashboard.sites[0].city.code, 'dammam');
+    assert.equal(dashboard.sites[0].education_office, 'شرق الدمام');
+    assert.equal(requests.some(({ url }) => url.pathname.endsWith('/project_execution_events')), false);
+    assert.equal(requests.some(({ url }) => url.pathname.endsWith('/project_sites')), false);
+    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites'));
+    assert.deepEqual(JSON.parse(pageRequest.init.body), {
+      p_project_id: 7, p_customer_user_id: 17, p_query: 'Dammam', p_stage: 'assigned', p_limit: 20, p_offset: 40,
+    });
+  });
+
+  it("reads customer activity independently from the current school page", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split('/').at(-1);
+      if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: true }]);
+      if (resource === 'project_execution_events') {
+        return new Response(JSON.stringify([{ id: 12, project_site_id: 20, event_type: 'closed', from_stage: 'inspected', to_stage: 'closed', public_note: 'Closed', project_sites: { site_code: 'SCH-20', name: 'Dammam school', education_office: 'East', project_area_cities: { city_code: 'dammam', operational_cities: { code: 'dammam', name_ar: 'الدمام', name_en: 'Dammam' } } } }]), { headers: { 'content-type': 'application/json', 'content-range': '0-0/41' } });
+      }
+      if (resource === 'project_execution_evidence') return Response.json([{ id: 88, event_id: 12, file_name: 'closure.pdf', visibility: 'client' }]);
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'secret' });
+    const activity = await adapter.projectCustomers.getCustomerActivity(17, 7, { limit: 20, offset: 40 });
+    assert.equal(activity.items[0].project_sites.project_area_cities.city_code, 'dammam');
+    assert.equal(activity.items[0].evidence[0].id, 88);
+    assert.deepEqual(activity.page, { limit: 20, offset: 40, total: 41 });
+    const eventRequest = requests.find(({ url }) => url.pathname.endsWith('/project_execution_events')).url;
+    assert.equal(eventRequest.searchParams.get('project_site_id'), null);
+    assert.equal(eventRequest.searchParams.get('limit'), '20');
+    assert.equal(eventRequest.searchParams.get('offset'), '40');
+    assert.equal(eventRequest.searchParams.get('project_sites.status'), 'eq.active');
+    assert.equal(requests.find(({ url }) => url.pathname.endsWith('/project_execution_events')).init.headers.Prefer, 'count=exact');
+    const evidenceRequest = requests.find(({ url }) => url.pathname.endsWith('/project_execution_evidence')).url;
+    assert.equal(evidenceRequest.searchParams.get('event_id'), 'in.(12)');
+    assert.equal(evidenceRequest.searchParams.get('visibility'), 'eq.client');
+  });
+
   it("reads project planning through bounded named PostgREST operations", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
@@ -590,6 +649,10 @@ describe("Supabase adapter", () => {
       project: { projectCode: "SCHOOL-AC-2026", name: "School AC" },
       areas: [{ code: "JED", name: "Jeddah", targets: [] }],
       createdByUserId: 9,
+      actor: { role: "admin" },
+      actorMetadata: { requestId: "req-1" },
+      idempotencyKey: "create-key",
+      commandFingerprint: "a".repeat(64),
     };
 
     const result = await adapter.projects.createWorkspace(input);
@@ -601,6 +664,10 @@ describe("Supabase adapter", () => {
       p_project: input.project,
       p_areas: input.areas,
       p_created_by_user_id: 9,
+      p_actor: { requestId: "req-1", role: "admin" },
+      p_actor_role: "admin",
+      p_idempotency_key: "create-key",
+      p_command_fingerprint: "a".repeat(64),
     });
   });
 
@@ -637,11 +704,17 @@ describe("Supabase adapter", () => {
     const validationSiteRead = requests.find(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.get("limit") === "1000");
     assert.equal(validationSiteRead.url.searchParams.get("status"), "eq.active");
     assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
+    assert.equal(validationSiteRead.url.searchParams.get("site_type"), "eq.school");
+    assert.equal(validationSiteRead.url.searchParams.get("project_site_imports.status"), "eq.committed");
     assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_site_imports!inner/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /project_site_equipment_targets/);
+    assert.match(validationSiteRead.url.searchParams.get("select"), /baseline_unit_count/);
     const siteRead = requests.find(({ url }) => url.pathname.endsWith("/project_configuration_site_targets"));
     assert.match(siteRead.url.searchParams.get("select"), /baseline_unit_count/);
+    assert.match(siteRead.url.searchParams.get("select"), /project_sites!inner\(site_code,name\)/);
     assert.equal(siteRead.url.searchParams.get("limit"), "1000");
     assert.deepEqual(requests.filter(({ url }) => url.pathname.includes("/rpc/")).map(({ url, payload }) => [url.pathname, payload]), [
       ["/rest/v1/rpc/save_project_configuration_catalog", { p_project_id: 5, p_expected_catalog_version: 3, p_command_fingerprint: "a".repeat(64), p_actor: { requestId: "req-catalog-5" } }],
@@ -680,6 +753,15 @@ describe("Supabase adapter", () => {
 
   it("reads bounded project execution data and preserves exact atomic RPC payloads", async () => {
     const requests = [];
+    const stageCount = {
+      unassigned: 0,
+      assigned: 1,
+      delivered: 2,
+      installed: 4,
+      correction_required: 1,
+      inspected: 5,
+      closed: 6,
+    };
     globalThis.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
       const payload = init.body ? JSON.parse(init.body) : null;
@@ -689,21 +771,26 @@ describe("Supabase adapter", () => {
       if (resource === "projects") body = [{ id: 7, name: "Schools" }];
       if (resource === "project_areas") body = [{ id: 11, project_id: 7, name: "Jeddah" }];
       if (resource === "project_execution_teams") body = [{ id: 20, project_id: 7, status: "active" }];
-      if (resource === "project_sites" && (url.searchParams.get("select") || "").includes("site_code")) body = [{
-        id: 101,
-        project_id: 7,
-        project_area_id: 11,
-        site_code: "SCH-1",
-        name: "School One",
-        project_site_executions: [{
+      if (resource === "read_project_execution_sites") body = {
+        rows: [{
+          id: 101,
+          project_id: 7,
+          project_area_id: 11,
+          site_code: "SCH-1",
+          name: "School One",
+          project_area_cities: { city_code: "dammam" },
+          execution: {
           id: 30,
           team_id: 20,
           stage: "assigned",
           version: 1,
-          project_site_equipment_executions: [{ equipment_type_id: 71, baseline_unit_count: 8, delivered_unit_count: 0, installed_unit_count: 0, accepted_unit_count: 0 }],
+          },
+          equipment: [{ equipment_type_id: 71, baseline_unit_count: 8, delivered_unit_count: 0, installed_unit_count: 0, accepted_unit_count: 0 }],
+          project_site_equipment_targets: [{ equipment_type_id: 71, equipment_type_code: "window", baseline_unit_count: 8 }],
         }],
-        project_site_equipment_targets: [{ equipment_type_id: 71, equipment_type_code: "window", baseline_unit_count: 8 }],
-      }];
+        stageCounts: stageCount,
+        page: { limit: 50, offset: 25, total: 1426 },
+      };
       if (resource === "users") body = [
         { id: 14, name: "Lead", email: "lead@example.test", status: "active", role: "technician" },
         { id: 15, name: "Member", email: "member@example.test", status: "active", role: "technician" },
@@ -713,16 +800,10 @@ describe("Supabase adapter", () => {
       if (resource === "assign_project_sites_to_team") body = { assignments: [{ siteId: 101, version: 1 }] };
       if (resource === "transition_project_site_execution") body = { siteId: 101, stage: "delivered", version: 2 };
       if (resource === "execute_project_site_action") body = { siteId: 101, action: "confirm_delivery", stage: "delivered", version: 2 };
-      const siteCount = resource === "project_sites"
-        ? ((url.searchParams.get("select") || "").includes("site_code")
-            ? 1426
-            : url.searchParams.get("project_site_executions.stage") === "eq.assigned" ? 1 : 0)
-        : null;
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: {
           "content-type": "application/json",
-          ...(resource === "project_sites" ? { "content-range": `0-0/${siteCount}` } : {}),
         },
       });
     };
@@ -740,6 +821,7 @@ describe("Supabase adapter", () => {
       teamId: 20,
       stage: "assigned",
       query: "School One",
+      cityCode: "Dammam",
       limit: 50,
       offset: 25,
       siteId: 101,
@@ -753,25 +835,17 @@ describe("Supabase adapter", () => {
     await adapter.projectExecution.transitionSite(transitionPayload);
     await adapter.projectExecution.executeAction(actionPayload);
 
-    assert.equal(dashboard.totalSites, 1);
+    assert.deepEqual(dashboard.stageCounts, stageCount);
+    assert.equal(dashboard.totalSites, 19);
     assert.equal(dashboard.sites[0].execution.stage, "assigned");
-    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/project_sites")
-      && (url.searchParams.get("select") || "").includes("site_code"));
-    assert.equal(siteRequest.url.searchParams.get("project_id"), "eq.7");
-    assert.equal(siteRequest.url.searchParams.get("source_presence_status"), "eq.present");
-    assert.equal(siteRequest.url.searchParams.get("status"), "eq.active");
-    assert.equal(siteRequest.url.searchParams.get("project_area_id"), "eq.11");
-    assert.equal(siteRequest.url.searchParams.get("id"), "eq.101");
-    assert.equal(siteRequest.url.searchParams.get("project_site_executions.stage"), "eq.assigned");
-    assert.match(siteRequest.url.searchParams.get("or"), /site_code\.ilike\.\*School One\*/);
-    assert.equal(siteRequest.url.searchParams.get("limit"), "50");
-    assert.equal(siteRequest.url.searchParams.get("offset"), "25");
-    assert.match(siteRequest.url.searchParams.get("select"), /project_site_executions!inner/);
-    assert.match(siteRequest.url.searchParams.get("select"), /project_site_equipment_executions/);
+    assert.equal(dashboard.sites[0].project_area_cities.city_code, "dammam");
+    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites"));
+    assert.deepEqual(siteRequest.payload, {
+      p_project_id: 7, p_site_id: 101, p_area_id: 11, p_team_ids: [20],
+      p_stage: "assigned", p_query: "School One", p_city_code: "dammam", p_limit: 50, p_offset: 25,
+    });
     assert.equal(dashboard.sites[0].equipment[0].equipment_type_id, 71);
-    assert.equal(siteRequest.url.searchParams.get("project_site_executions.team_id"), "in.(20)");
-    assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")
-      && url.searchParams.get("limit") === "5000"), false);
+    assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")), false);
     const eventRequest = requests.find(({ url }) => url.pathname.endsWith("/project_execution_events"));
     assert.equal(eventRequest.url.searchParams.get("limit"), "250");
     const eligibleRequest = requests.find(({ url }) => url.pathname.endsWith("/users"));
@@ -783,6 +857,33 @@ describe("Supabase adapter", () => {
       ["/rest/v1/rpc/transition_project_site_execution", transitionPayload],
       ["/rest/v1/rpc/execute_project_site_action", actionPayload],
     ]);
+  });
+
+  it("counts explicit unassigned execution rows together with sites without an execution", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, payload: init.body ? JSON.parse(init.body) : null });
+      const resource = url.pathname.split("/").at(-1);
+      if (resource === "projects") return Response.json([{ id: 7, name: "Schools" }]);
+      if (resource === "project_areas") return Response.json([]);
+      if (resource === "project_execution_teams") return Response.json([]);
+      if (resource === "read_project_execution_sites") return Response.json({
+        rows: [{ id: 101, execution: { stage: "unassigned" }, project_area_cities: { city_code: "dammam" }, equipment: [] }],
+        stageCounts: { unassigned: 2, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 0 },
+        page: { limit: 20, offset: 0, total: 2 },
+      });
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const dashboard = await adapter.projectExecution.getDashboard({ projectId: 7, stage: "unassigned", query: "School", cityCode: "Dammam", limit: 20, offset: 0 });
+    assert.equal(dashboard.stageCounts.unassigned, 2);
+    assert.equal(dashboard.sites[0].execution.stage, "unassigned");
+    const read = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites"));
+    assert.deepEqual(read.payload, {
+      p_project_id: 7, p_site_id: null, p_area_id: null, p_team_ids: null,
+      p_stage: "unassigned", p_query: "School", p_city_code: "dammam", p_limit: 20, p_offset: 0,
+    });
   });
 
   it("reads one action scope and bounded technician project tasks at the database boundary", async () => {

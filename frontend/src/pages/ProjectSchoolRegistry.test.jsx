@@ -200,6 +200,7 @@ async function renderRegistry({
   lang = 'en',
   onWorkspaceRefresh = jest.fn().mockResolvedValue(),
   sourceRevision = 2,
+  projectGeography,
 } = {}) {
   if (configureLists) {
     coreRepository.projects.listSites.mockResolvedValue(sitePage);
@@ -217,6 +218,7 @@ async function renderRegistry({
         projectId="7"
         sourceRevision={sourceRevision}
         capabilities={capabilities}
+        projectGeography={projectGeography}
       />
     );
     await flush();
@@ -230,6 +232,20 @@ async function renderRegistry({
     },
   };
 }
+
+test('uses the selected language for canonical registry city names and office facets', async () => {
+  const view = await renderRegistry({
+    lang: 'en',
+    projectGeography: {
+      areas: [{ status: 'active', cities: [{ cityCode: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam', status: 'active' }] }],
+      educationOfficeFacets: [{ cityCode: 'dammam', cityNameAr: 'الدمام', cityNameEn: 'Dammam', educationOffice: 'East Dammam' }],
+    },
+  });
+  expect(view.container.textContent).toContain('Dammam');
+  expect(view.container.textContent).not.toContain('الدمام');
+  expect(view.container.textContent).toContain('East Dammam');
+  await view.unmount();
+});
 
 test('keeps a scoped uploader in preview-only mode without registry reads or commit controls', async () => {
   coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());

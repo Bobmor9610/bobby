@@ -1,7 +1,12 @@
-import { operationsService } from '../services/api';
+import { operationsService, projectsService } from '../services/api';
 import { coreRepository } from './coreRepository';
 
 jest.mock('../services/api', () => ({
+  projectsService: {
+    getProjectGeographyReferenceData: jest.fn(),
+    getProjectGeography: jest.fn(),
+    saveProjectGeography: jest.fn(),
+  },
   operationsService: {
     getOrders: jest.fn(),
     getAnalytics: jest.fn(),
@@ -33,6 +38,18 @@ const mockGetTechnicianTeamSummary = operationsService.getTechnicianTeamSummary;
 describe('focused operations repository clients', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  test('normalizes and forwards backend-owned project geography reads and save', async () => {
+    projectsService.getProjectGeographyReferenceData.mockResolvedValue({ data: { regions: null } });
+    projectsService.getProjectGeography.mockResolvedValue({ data: { project: { geographyVersion: 4 }, areas: [] } });
+    projectsService.saveProjectGeography.mockResolvedValue({ data: { geographyVersion: 5 } });
+
+    await expect(coreRepository.projects.getProjectGeographyReferenceData()).resolves.toEqual({ regions: [] });
+    await expect(coreRepository.projects.getProjectGeography(7)).resolves.toEqual({ project: { geographyVersion: 4 }, areas: [] });
+    await expect(coreRepository.projects.saveProjectGeography(7, { expectedVersion: 4 }, 'geo-key')).resolves.toEqual({ geographyVersion: 5 });
+    expect(projectsService.getProjectGeography).toHaveBeenCalledWith(7, {});
+    expect(projectsService.saveProjectGeography).toHaveBeenCalledWith(7, { expectedVersion: 4 }, 'geo-key');
   });
 
   test('normalizes arrays while preserving a null server total', async () => {

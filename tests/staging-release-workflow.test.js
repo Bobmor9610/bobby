@@ -53,8 +53,18 @@ test('workflow accepts optional role credentials with a required shared Staging 
 test('authenticated release step runs the complete Playwright suite', () => {
   assert.match(
     workflow,
-    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?E2E_ZAMIL_STAGING_FIXTURE: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
+    /name: Run authenticated and smoke E2E[\s\S]*?E2E_APP_ENABLED: "true"[\s\S]*?E2E_ZAMIL_STAGING_FIXTURE: "true"[\s\S]*?E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"[\s\S]*?npm run test:e2e -- --workers=1/,
   );
+});
+
+test('geography fixture E2E flag follows successful dedicated provisioning', () => {
+  const provision = workflow.indexOf('name: Recreate isolated E2E identities and deterministic geography fixtures');
+  const authenticated = workflow.indexOf('name: Run authenticated and smoke E2E');
+  assert.ok(provision > 0 && provision < authenticated);
+  const provisionBlock = workflow.slice(provision, authenticated);
+  assert.match(provisionBlock, /npm run seed:e2e:staging/);
+  assert.match(provisionBlock, /geography_fixture_provisioning=passed/);
+  assert.match(workflow.slice(authenticated), /E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"/);
 });
 
 test('captures the locked candidate API and prior frontend before frontend deployment', () => {

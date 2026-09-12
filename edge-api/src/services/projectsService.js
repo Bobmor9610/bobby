@@ -1,5 +1,16 @@
+import { projectWorkspaceCommandFingerprint } from "./projectWorkspaceCommand.js";
+
 const PROJECT_MANAGER_ROLES = Object.freeze(["admin", "operations_manager"]);
 const PROJECT_READ_ROLES = Object.freeze(["admin", "operations_manager", "excel_uploader"]);
+const MAX_CREATE_BODY_BYTES = 256 * 1024;
+
+class ProjectCreationContractError extends Error {
+  constructor(message, code = "PROJECT_CREATION_PAYLOAD_INVALID", status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
 
 export function createProjectsService(deps = {}) {
   const { getDatabase, json, readJson, requireRoles } = deps;
@@ -10,25 +21,46 @@ export function createProjectsService(deps = {}) {
       return json({ message: "Project workspace access required" }, 403, request, env);
     }
 
-    const normalized = normalizeProjectWorkspaceInput(await readJson(request));
-    if (normalized.errors.length) {
-      return json(
-        { message: "Project plan validation failed", errors: normalized.errors },
-        400,
-        request,
-        env
-      );
-    }
-
     try {
+      const idempotencyKey = String(request.headers.get("idempotency-key") || "").trim();
+      if (!idempotencyKey) throw new ProjectCreationContractError("Idempotency-Key is required", "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+      if (idempotencyKey.length > 200) throw new ProjectCreationContractError("Idempotency-Key is too long");
+      const body = await readBoundedJson(request, readJson);
+      if (!isPlainObject(body)) {
+        throw new ProjectCreationContractError("Project creation body must be a JSON object");
+      }
+      const normalized = normalizeProjectWorkspaceInput(body);
+      if (normalized.errors.length) {
+        return json(
+          { message: "Project plan validation failed", errors: normalized.errors },
+          400,
+          request,
+          env
+        );
+      }
+      const commandFingerprint = await projectWorkspaceCommandFingerprint(normalized.value);
       const result = await getProjectStore(env).createWorkspace({
         ...normalized.value,
         createdByUserId: Number(actor.sub || actor.id || 0) || null,
+        actor,
+        actorMetadata: projectActorMetadata(actor, request),
+        idempotencyKey,
+        commandFingerprint,
       });
       const projectId = Number(result?.project_id || result?.projectId || 0);
       if (!projectId) throw new Error("Project creation did not return an identifier");
       return json({ projectId }, 201, request, env);
     } catch (error) {
+      if (error instanceof ProjectCreationContractError) {
+        return json({ message: "Project creation request is invalid", code: error.code }, error.status, request, env);
+      }
+      const domainCode = String(error?.message || "").match(/PROJECT_(?:CREATION|IDEMPOTENCY)_[A-Z_]+/)?.[0];
+      if (String(error?.code || "") === "PROJECT_IDEMPOTENCY_KEY_REUSED" || domainCode === "PROJECT_IDEMPOTENCY_KEY_REUSED") {
+        return json({ message: "Project creation idempotency key was already used with a different request", code: "PROJECT_IDEMPOTENCY_KEY_REUSED" }, 409, request, env);
+      }
+      if (domainCode) {
+        return json({ message: "Project creation request is invalid", code: domainCode }, 400, request, env);
+      }
       if (String(error?.code || "") === "23505" || /duplicate key|already exists/i.test(String(error?.message || ""))) {
         return json({ message: "Project code already exists" }, 409, request, env);
       }
@@ -104,6 +136,56 @@ export function createProjectsService(deps = {}) {
   return { createProjectWorkspace, getProjectWorkspace, listProjects };
 }
 
+async function readBoundedJson(request, fallback) {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_CREATE_BODY_BYTES) {
+    throw new ProjectCreationContractError("Payload is too large", "PROJECT_CREATION_PAYLOAD_INVALID", 413);
+  }
+  const reader = request.body?.getReader?.();
+  if (!reader) return fallback(request);
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      size += chunk.byteLength;
+      if (size > MAX_CREATE_BODY_BYTES) {
+        try { await reader.cancel(); } catch {}
+        throw new ProjectCreationContractError("Payload is too large", "PROJECT_CREATION_PAYLOAD_INVALID", 413);
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ProjectCreationContractError("Project creation body must be valid JSON");
+  }
+}
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function projectActorMetadata(actor = {}, request) {
+  return {
+    name: String(actor.name || "").trim().slice(0, 200),
+    email: String(actor.email || "").trim().slice(0, 320),
+    ipAddress: String(request.headers.get("cf-connecting-ip") || "").trim().slice(0, 100),
+    userAgent: String(request.headers.get("user-agent") || "").trim().slice(0, 500),
+    requestId: String(request.headers.get("x-request-id") || "").trim().slice(0, 100),
+  };
+}
+
 function actorId(actor = {}) {
   const id = Number(actor.sub || actor.id || 0);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -125,7 +207,7 @@ function projectCapabilities(role) {
   };
 }
 
-function normalizeProjectWorkspaceInput(body = {}) {
+export function normalizeProjectWorkspaceInput(body = {}) {
   const errors = [];
   const projectCode = requiredText(body.projectCode, "projectCode", 80, errors);
   const name = requiredText(body.name, "name", 200, errors);
@@ -144,6 +226,18 @@ function normalizeProjectWorkspaceInput(body = {}) {
     errors.push("targetCompletionDate must be on or after installationStartDate");
   }
 
+  const scopeType = String(body.scopeType || "national").trim().toLowerCase();
+  const countryCode = String(body.countryCode || "SA").trim().toUpperCase();
+  const scopeRegionCode = optionalCode(body.scopeRegionCode);
+  if (body.scopeRegionCode !== null && body.scopeRegionCode !== undefined
+      && String(body.scopeRegionCode).trim() && !scopeRegionCode) {
+    errors.push("scopeRegionCode must be a canonical region code");
+  }
+  if (!["national", "regional"].includes(scopeType)) errors.push("scopeType must be national or regional");
+  if (!/^[A-Z]{2}$/.test(countryCode)) errors.push("countryCode must be a two-letter uppercase code");
+  if (scopeType === "regional" && !scopeRegionCode) errors.push("scopeRegionCode is required for regional projects");
+  if (scopeType === "national" && scopeRegionCode) errors.push("scopeRegionCode must be empty for national projects");
+
   const sourceAreas = Array.isArray(body.areas) ? body.areas : [];
   if (!sourceAreas.length || sourceAreas.length > 50) errors.push("areas must contain between 1 and 50 entries");
   const areaCodes = new Set();
@@ -152,6 +246,10 @@ function normalizeProjectWorkspaceInput(body = {}) {
     const prefix = `areas[${areaIndex}]`;
     const code = requiredText(area?.code, `${prefix}.code`, 40, errors);
     const areaName = requiredText(area?.name, `${prefix}.name`, 160, errors);
+    const regionCode = requiredCode(area?.regionCode, `${prefix}.regionCode`, errors);
+    if (scopeType === "regional" && regionCode && regionCode !== scopeRegionCode) {
+      errors.push(`${prefix}.regionCode must match scopeRegionCode`);
+    }
     registerUnique(code, areaCodes, `${prefix}.code`, errors);
     registerUnique(areaName, areaNames, `${prefix}.name`, errors);
     const allocatedTeamCount = boundedInteger(
@@ -186,6 +284,16 @@ function normalizeProjectWorkspaceInput(body = {}) {
         errors
       );
       registerUnique(equipmentTypeCode, targetCodes, `${targetPrefix}.equipmentTypeCode`, errors);
+      const unitCount = boundedInteger(target?.unitCount, `${targetPrefix}.unitCount`, 0, 1000000, errors);
+      const siteAllocationCount = boundedInteger(
+        target?.siteAllocationCount,
+        `${targetPrefix}.siteAllocationCount`,
+        0,
+        1000000,
+        errors
+      );
+      if (unitCount !== 0) errors.push(`${targetPrefix}.unitCount must be zero until a source import is committed`);
+      if (siteAllocationCount !== 0) errors.push(`${targetPrefix}.siteAllocationCount must be zero until a source import is committed`);
       return {
         equipmentTypeCode,
         equipmentTypeName: requiredText(
@@ -194,20 +302,15 @@ function normalizeProjectWorkspaceInput(body = {}) {
           120,
           errors
         ),
-        unitCount: boundedInteger(target?.unitCount, `${targetPrefix}.unitCount`, 0, 1000000, errors),
-        siteAllocationCount: boundedInteger(
-          target?.siteAllocationCount,
-          `${targetPrefix}.siteAllocationCount`,
-          0,
-          1000000,
-          errors
-        ),
+        unitCount,
+        siteAllocationCount,
       };
     });
 
     return {
       code,
       name: areaName,
+      regionCode,
       status: "planned",
       plannedStartDate,
       targetCompletionDate: areaCompletionDate,
@@ -229,10 +332,25 @@ function normalizeProjectWorkspaceInput(body = {}) {
         transportMethodology,
         installationStartDate,
         targetCompletionDate,
+        scopeType,
+        countryCode,
+        scopeRegionCode,
       },
       areas,
     },
   };
+}
+
+function optionalCode(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const normalized = String(value).trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_:-]{0,63}$/.test(normalized) ? normalized : null;
+}
+
+function requiredCode(value, field, errors) {
+  const normalized = optionalCode(value);
+  if (!normalized) errors.push(`${field} must be a canonical region code`);
+  return normalized || "";
 }
 
 function requiredText(value, field, maxLength, errors) {

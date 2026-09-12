@@ -1,29 +1,30 @@
-const target = (equipmentTypeCode, equipmentTypeName, unitCount, siteAllocationCount) => ({
-  equipmentTypeCode,
-  equipmentTypeName,
-  unitCount,
-  siteAllocationCount,
-});
+const EQUIPMENT_PLACEHOLDERS = Object.freeze([
+  Object.freeze({ equipmentTypeCode: 'window', equipmentTypeName: 'شباك', unitCount: 0, siteAllocationCount: 0 }),
+  Object.freeze({ equipmentTypeCode: 'split', equipmentTypeName: 'إسبليت', unitCount: 0, siteAllocationCount: 0 }),
+]);
 
-export const SCHOOL_AC_PROJECT_AREAS = Object.freeze([
-  { code: 'JED', name: 'جدة', window: [800, 95], split: [1200, 195] },
-  { code: 'TAI', name: 'الطائف', window: [150, 48], split: [700, 120] },
-  { code: 'MED', name: 'المدينة', window: [788, 287], split: [1034, 167] },
-  { code: 'YNB', name: 'ينبع', window: [101, 53], split: [149, 45] },
-  { code: 'MHD', name: 'المهد', window: [114, 62], split: [17, 5] },
-  { code: 'ULA', name: 'العلا', window: [10, 6], split: [26, 6] },
-  { code: 'MAK', name: 'مكة', window: [360, 62], split: [550, 99] },
-  { code: 'QNF', name: 'القنفذة', window: [35, 4], split: [534, 103] },
-  { code: 'LTH', name: 'الليث', window: [55, 9], split: [276, 60] },
-  { code: 'EST', name: 'المنطقة الشرقية', window: [0, 0], split: [0, 0] },
-].map((area) => Object.freeze({
-  code: area.code,
-  name: area.name,
-  targets: Object.freeze([
-    Object.freeze(target('window', 'شباك', area.window[0], area.window[1])),
-    Object.freeze(target('split', 'إسبليت', area.split[0], area.split[1])),
-  ]),
-})));
+function normalizedRegions(referenceData = {}) {
+  const source = Array.isArray(referenceData?.regions)
+    ? referenceData.regions
+    : Array.isArray(referenceData?.operationalRegions) ? referenceData.operationalRegions : [];
+  return source
+    .filter((region) => region && region.isActive !== false && region.is_active !== false)
+    .map((region) => ({
+      code: String(region.code || '').trim().toLowerCase(),
+      name: String(region.nameAr || region.name_ar || region.nameEn || region.name_en || region.code || '').trim(),
+      sortOrder: Number(region.sortOrder ?? region.sort_order ?? 0),
+    }))
+    .filter((region) => /^[a-z0-9][a-z0-9_:-]{0,63}$/.test(region.code) && region.name)
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.code.localeCompare(right.code));
+}
+
+function areaCode(regionCode) {
+  return regionCode.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toUpperCase();
+}
+
+function targetPlaceholders() {
+  return EQUIPMENT_PLACEHOLDERS.map((target) => ({ ...target }));
+}
 
 export function summarizeProjectAreas(areas = []) {
   return areas.reduce((summary, area) => {
@@ -37,7 +38,19 @@ export function summarizeProjectAreas(areas = []) {
   }, { areaCount: 0, targetCount: 0, unitCount: 0, siteAllocationCount: 0 });
 }
 
-export function buildSchoolAcProjectDraft() {
+export function buildSchoolAcProjectDraft(
+  referenceData = {},
+  { scopeType = 'national', scopeRegionCode = '', selectedRegionCodes } = {},
+) {
+  const regions = normalizedRegions(referenceData);
+  const normalizedScopeType = scopeType === 'regional' ? 'regional' : 'national';
+  const selected = new Set((Array.isArray(selectedRegionCodes) ? selectedRegionCodes : regions.map((region) => region.code))
+    .map((code) => String(code || '').trim().toLowerCase()));
+  const regionalCode = String(scopeRegionCode || '').trim().toLowerCase() || regions.find((region) => selected.has(region.code))?.code || '';
+  const chosenRegions = regions.filter((region) => normalizedScopeType === 'regional'
+    ? region.code === regionalCode
+    : selected.has(region.code));
+
   return {
     projectCode: 'SCHOOL-AC-2026',
     name: 'مشروع توريد وتركيب مكيفات المدارس',
@@ -46,14 +59,20 @@ export function buildSchoolAcProjectDraft() {
     transportMethodology: '',
     installationStartDate: '',
     targetCompletionDate: '',
-    areas: SCHOOL_AC_PROJECT_AREAS.map((area) => ({
-      code: area.code,
-      name: area.name,
+    scopeType: normalizedScopeType,
+    countryCode: 'SA',
+    scopeRegionCode: normalizedScopeType === 'regional' ? (regionalCode || null) : null,
+    areas: chosenRegions.map((region) => ({
+      code: areaCode(region.code),
+      name: region.name,
+      regionCode: region.code,
       plannedStartDate: '',
       targetCompletionDate: '',
       allocatedTeamCount: 0,
       parallelGroupCode: '',
-      targets: area.targets.map((item) => ({ ...item })),
+      targets: targetPlaceholders(),
     })),
   };
 }
+
+export const schoolAcProjectTemplateInternals = Object.freeze({ normalizedRegions, areaCode });

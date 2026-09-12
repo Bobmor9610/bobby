@@ -1,5 +1,6 @@
 import {
   ProjectConfigurationContractError,
+  deriveConfigurationFromRegistry,
   parseConfigurationCatalog,
   parseConfigurationCommand,
   parseConfigurationDraft,
@@ -77,6 +78,10 @@ export function createProjectConfigurationService(deps = {}) {
     try {
       const body = await readBoundedJson(request, "draft");
       const draft = parseConfigurationDraft(body);
+      const context = await store(env).getValidationContext({ projectId: access.projectId });
+      if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
+      rejectContextOverflow(context);
+      const derived = deriveConfigurationFromRegistry(draft, context);
       const configurationVersionId = body.configurationVersionId == null
         ? null
         : requirePositiveInteger(body.configurationVersionId, "configurationVersionId");
@@ -87,9 +92,9 @@ export function createProjectConfigurationService(deps = {}) {
         p_expected_source_revision: draft.sourceRevision,
         p_reason: draft.reason,
         p_impact_summary: boundedText(body.impactSummary, 2000),
-        p_areas: draft.areas.map(toAreaSnapshot),
-        p_targets: draft.targets.map(toTargetSnapshot),
-        p_site_targets: draft.siteTargets.map(toSiteTargetSnapshot),
+        p_areas: derived.areas.map(toAreaSnapshot),
+        p_targets: derived.targets.map(toTargetSnapshot),
+        p_site_targets: derived.siteTargets.map(toSiteTargetSnapshot),
         ...commandContext(access.actor, request),
       });
       return json(result, 200, request, env);
@@ -131,8 +136,9 @@ export function createProjectConfigurationService(deps = {}) {
       const draft = parseConfigurationDraft(await readBoundedJson(request, "draft"));
       const context = await store(env).getValidationContext({ projectId: access.projectId });
       if (!context?.project) return json({ message: "Project not found", code: "PROJECT_NOT_FOUND" }, 404, request, env);
-      const issues = validateConfigurationDraftReadiness(draft, context);
-      return json({ valid: issues.length === 0, issues, draft }, 200, request, env);
+      const derived = deriveConfigurationFromRegistry(draft, context);
+      const issues = validateConfigurationDraftReadiness(derived, context);
+      return json({ valid: issues.length === 0, issues, draft: derived }, 200, request, env);
     } catch (error) {
       return errorResponse(error, request, env);
     }
@@ -347,6 +353,12 @@ export function createProjectConfigurationService(deps = {}) {
     return value;
   }
 
+  function rejectContextOverflow(context) {
+    if (context.areasOverflow || context.equipmentTypesOverflow || context.sitesOverflow) {
+      throw contractError("Authoritative project configuration context exceeds its safety bounds");
+    }
+  }
+
   function errorResponse(error, request, env) {
     if (error instanceof ProjectConfigurationPayloadTooLargeError) {
       return json({ message: error.message }, 413, request, env);
@@ -436,7 +448,15 @@ function mapVersion(row) { return { id: Number(row.id), projectId: Number(row.pr
 function mapEquipment(row) { return { equipmentTypeId: Number(row.id), code: String(row.code || ""), nameAr: String(row.name_ar || ""), nameEn: String(row.name_en || ""), unitName: String(row.unit_name || ""), status: String(row.status || ""), sortOrder: Number(row.sort_order || 0) }; }
 function mapArea(row) { return { projectAreaId: Number(row.project_area_id), code: String(row.code || ""), name: String(row.name || ""), status: String(row.status || ""), startDate: row.start_date || null, targetDate: row.target_completion_date || null, teamCount: Number(row.team_count || 0), dailyCapacity: Number(row.daily_capacity || 0), parallelGroupCode: String(row.parallel_group_code || ""), sortOrder: Number(row.sort_order || 0), changeStatus: String(row.change_status || "") }; }
 function mapTarget(row) { return { projectAreaId: Number(row.project_area_id), equipmentTypeId: Number(row.equipment_type_id), targetUnits: Number(row.target_unit_count || 0), targetSchools: Number(row.target_school_count || 0), unitsPerTeamDay: Number(row.units_per_team_day || 0), riskBufferPercent: Number(row.risk_buffer_percent || 0), scheduleConstraints: row.schedule_constraints_json || {} }; }
-function mapSiteTarget(row) { return { projectAreaId: Number(row.project_area_id), siteId: Number(row.project_site_id), equipmentTypeId: Number(row.equipment_type_id), baselineUnits: Number(row.baseline_unit_count || 0), sourceRevision: Number(row.source_revision || 0), sourceImportId: row.source_import_id || null, sourcePresenceStatus: String(row.source_presence_status || "") }; }
+function mapSiteTarget(row) {
+  const site = Array.isArray(row.project_sites) ? row.project_sites[0] : row.project_sites || {};
+  const siteCode = String(row.site_code || site.site_code || "").trim();
+  const siteName = String(row.site_name || site.name || "").trim();
+  return {
+    projectAreaId: Number(row.project_area_id), siteId: Number(row.project_site_id), equipmentTypeId: Number(row.equipment_type_id), baselineUnits: Number(row.baseline_unit_count || 0), sourceRevision: Number(row.source_revision || 0), sourceImportId: row.source_import_id || null, sourcePresenceStatus: String(row.source_presence_status || ""),
+    ...(siteCode ? { siteCode } : {}), ...(siteName ? { siteName } : {}),
+  };
+}
 
 function readPagination(url, defaultPageSize, maxPageSize) {
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);

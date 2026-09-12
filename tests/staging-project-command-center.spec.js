@@ -8,9 +8,11 @@ import {
   cleanupStagingCommandCenterProjects,
   createStagingServiceClient,
 } from '../scripts/seed-staging-e2e.mjs';
+import { parseProjectSiteWorkbook } from '../edge-api/src/services/projectSiteImportParser.js';
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
+const readExcelFile = requireFromEdgeApi('read-excel-file/node');
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -32,12 +34,42 @@ const adminPassword = rawAdminPassword ? buildStagingAuthPassword(rawAdminPasswo
 async function buildWorkbook({ refreshed = false } = {}) {
   const suffix = refreshed ? ' Refreshed' : '';
   return writeExcelFile([
-    ['school_code', 'school_name', 'area_code', 'window_units', 'split_units', 'address'],
-    ['CMD-RYD-1', `Command Riyadh One${suffix}`, 'E2E-CMD-RYD', 7, 4, `Riyadh address one${suffix}`],
-    ['CMD-RYD-2', `Command Riyadh Two${suffix}`, 'E2E-CMD-RYD', 7, 4, `Riyadh address two${suffix}`],
-    ['CMD-JED-1', `Command Jeddah One${suffix}`, 'E2E-CMD-JED', 7, 4, `Jeddah address${suffix}`],
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
+    ['CMD-RYD-1', `Command Riyadh One${suffix}`, 'E2E-CMD-RYD', 'riyadh', 7, 4, `Riyadh address one${suffix}`],
+    ['CMD-RYD-2', `Command Riyadh Two${suffix}`, 'E2E-CMD-RYD', 'riyadh', 7, 4, `Riyadh address two${suffix}`],
+    ['CMD-JED-1', `Command Jeddah One${suffix}`, 'E2E-CMD-JED', 'jeddah', 7, 4, `Jeddah address${suffix}`],
   ]).toBuffer();
 }
+
+test('local command-center workbook binds every area row to its canonical city', async () => {
+  const workbook = await readExcelFile(await buildWorkbook());
+  expect(workbook[0]?.data).toEqual([
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
+    ['CMD-RYD-1', 'Command Riyadh One', 'E2E-CMD-RYD', 'riyadh', 7, 4, 'Riyadh address one'],
+    ['CMD-RYD-2', 'Command Riyadh Two', 'E2E-CMD-RYD', 'riyadh', 7, 4, 'Riyadh address two'],
+    ['CMD-JED-1', 'Command Jeddah One', 'E2E-CMD-JED', 'jeddah', 7, 4, 'Jeddah address'],
+  ]);
+});
+
+test('local command-center workbook parses against the owned fixture cities', async () => {
+  const workbook = await buildWorkbook();
+  const result = await parseProjectSiteWorkbook({
+    arrayBuffer: workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength),
+    areas: [
+      { id: 601, code: 'E2E-CMD-RYD', name: 'E2E Command Riyadh' },
+      { id: 602, code: 'E2E-CMD-JED', name: 'E2E Command Jeddah' },
+    ],
+    projectCities: [
+      { id: 701, projectAreaId: 601, cityCode: 'riyadh', cityName: 'Riyadh', status: 'active' },
+      { id: 702, projectAreaId: 602, cityCode: 'jeddah', cityName: 'Jeddah', status: 'active' },
+    ],
+    existingSites: [],
+  });
+  expect(result.issues).toEqual([]);
+  expect(result.rows.map((row) => [row.projectAreaId, row.projectAreaCityId, row.cityCode])).toEqual([
+    [601, 701, 'riyadh'], [601, 701, 'riyadh'], [602, 702, 'jeddah'],
+  ]);
+});
 
 async function signInAsAdmin(page) {
   await page.addInitScript(() => window.localStorage.setItem('lang', 'en'));
@@ -58,7 +90,8 @@ async function uploadAndCommit(page, fileName, buffer) {
     buffer,
   });
   await expect(page.locator('.project-import-summary')).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Match');
+  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Mismatch');
+  await page.getByLabel('Variance approval reason').fill('Approved E2E source baseline variance');
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Commit import', exact: true }).click();
   await expect(page.locator('.project-registry-message')).toContainText('School registry committed. New source revision:');

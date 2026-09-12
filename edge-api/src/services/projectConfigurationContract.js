@@ -66,6 +66,169 @@ export function parseConfigurationDraft(body) {
   };
 }
 
+/**
+ * Rebuild the source-owned portions of a configuration draft.
+ *
+ * `sites` is an authoritative, bounded snapshot supplied by the database
+ * adapter. Values from the browser are used only for the operational knobs
+ * that are intentionally editable; site baselines and aggregate quantities
+ * are never read from the submitted draft.
+ */
+export function deriveConfigurationFromRegistry(draft, validationContext = {}) {
+  assertObject(draft, "configuration draft");
+  const currentAreas = (validationContext.areas || [])
+    .filter((row) => ["planned", "active", "on_hold"].includes(String(row.status || "")))
+    .map((row) => Number(row.id ?? row.projectAreaId))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  const activeTypes = (validationContext.equipmentTypes || [])
+    .filter((row) => String(row.status || "") === "active")
+    .map((row) => Number(row.id ?? row.equipmentTypeId))
+    .filter((id) => Number.isSafeInteger(id) && id > 0);
+  const sourceTypes = new Map((validationContext.equipmentTypes || []).map((row) => [
+    Number(row.id ?? row.equipmentTypeId),
+    row,
+  ]));
+  const draftAreas = new Map((draft.areas || []).map((row) => [row.projectAreaId, row]));
+  const draftTypes = new Map((draft.equipmentTypes || []).map((row) => [row.equipmentTypeId, row]));
+  const browserTargets = new Map((draft.targets || []).map((row) => [
+    `${row.projectAreaId}:${row.equipmentTypeId}`,
+    row,
+  ]));
+  const sites = (validationContext.sites || []).filter((site) => (
+    String(site.status || "") === "active"
+    && String(site.site_type ?? site.siteType ?? "").trim().toLowerCase() === "school"
+    && String(site.source_presence_status ?? site.sourcePresenceStatus ?? "") === "present"
+    && committedImportStatus(site) === "committed"
+    && Number.isSafeInteger(Number(site.id ?? site.siteId))
+    && Number(site.id ?? site.siteId) > 0
+  ));
+  const siteTargets = [];
+  const totals = new Map();
+  const uniqueSchools = new Set(sites.map((site) => Number(site.id ?? site.siteId)));
+
+  for (const site of sites) {
+    const siteId = Number(site.id ?? site.siteId);
+    const projectAreaId = Number(site.project_area_id ?? site.projectAreaId);
+    if (!Number.isSafeInteger(projectAreaId) || projectAreaId <= 0) continue;
+    const sourceRevision = Number(site.source_revision ?? site.sourceRevision ?? validationContext.project?.source_revision ?? draft.sourceRevision);
+    const sourceImportId = site.last_seen_import_id ?? site.lastSeenImportId ?? null;
+    const sourceRows = equipmentRows(site);
+    const byType = new Map();
+    for (const source of sourceRows) {
+      const sourcePresence = String(source.source_presence_status ?? source.sourcePresenceStatus ?? "present").trim().toLowerCase();
+      if (sourcePresence !== "present") continue;
+      const typeId = Number(source.equipment_type_id ?? source.equipmentTypeId);
+      const typeCode = String(source.equipment_type_code ?? source.equipmentTypeCode ?? "").trim().toLowerCase();
+      if (Number.isSafeInteger(typeId) && typeId > 0) byType.set(`id:${typeId}`, source);
+      if (typeCode) byType.set(`code:${typeCode}`, source);
+    }
+    for (const equipmentTypeId of activeTypes) {
+      const draftType = draftTypes.get(equipmentTypeId);
+      const code = String(draftType?.code || "").trim().toLowerCase();
+      const source = byType.get(`id:${equipmentTypeId}`) || (code ? byType.get(`code:${code}`) : null);
+      const baselineUnits = source ? sourceUnits(source) : 0;
+      const row = {
+        projectAreaId,
+        siteId,
+        equipmentTypeId,
+        baselineUnits,
+        sourceRevision: Number.isSafeInteger(sourceRevision) && sourceRevision >= 0 ? sourceRevision : 0,
+        sourceImportId: source?.source_import_id ?? source?.sourceImportId ?? sourceImportId ?? null,
+        sourcePresenceStatus: "present",
+      };
+      siteTargets.push(row);
+      const key = `${projectAreaId}:${equipmentTypeId}`;
+      const total = totals.get(key) || { units: 0, schools: new Set() };
+      total.units += baselineUnits;
+      if (baselineUnits > 0) total.schools.add(siteId);
+      totals.set(key, total);
+    }
+  }
+
+  const targets = [];
+  for (const projectAreaId of currentAreas) {
+    const area = draftAreas.get(projectAreaId);
+    if (!area || area.status === "inactive") continue;
+    for (const equipmentTypeId of activeTypes) {
+      const browser = browserTargets.get(`${projectAreaId}:${equipmentTypeId}`) || {};
+      const total = totals.get(`${projectAreaId}:${equipmentTypeId}`) || { units: 0, schools: new Set() };
+      targets.push({
+        projectAreaId,
+        equipmentTypeId,
+        targetUnits: total.units,
+        targetSchools: total.schools.size,
+        unitsPerTeamDay: Number(browser.unitsPerTeamDay ?? 0),
+        riskBufferPercent: Number(browser.riskBufferPercent ?? 0),
+        scheduleConstraints: browser.scheduleConstraints || {},
+      });
+    }
+  }
+
+  let windowSchoolCount = 0;
+  let windowDeviceCount = 0;
+  let splitSchoolCount = 0;
+  let splitDeviceCount = 0;
+  for (const target of targets) {
+    if (target.equipmentTypeId === typeIdByCode(sourceTypes, draftTypes, "window")) {
+      windowSchoolCount += target.targetSchools;
+      windowDeviceCount += target.targetUnits;
+    }
+    if (target.equipmentTypeId === typeIdByCode(sourceTypes, draftTypes, "split")) {
+      splitSchoolCount += target.targetSchools;
+      splitDeviceCount += target.targetUnits;
+    }
+  }
+
+  return {
+    ...draft,
+    targets,
+    siteTargets,
+    registrySummary: {
+      uniqueSchoolCount: uniqueSchools.size,
+      totalDeviceCount: windowDeviceCount + splitDeviceCount,
+      windowSchoolCount,
+      windowDeviceCount,
+      splitSchoolCount,
+      splitDeviceCount,
+    },
+  };
+}
+
+function committedImportStatus(site) {
+  const importId = site.last_seen_import_id ?? site.lastSeenImportId;
+  if (importId == null || String(importId).trim() === "") return "";
+  const hasRelationField = Object.prototype.hasOwnProperty.call(site, "project_site_imports")
+    || Object.prototype.hasOwnProperty.call(site, "projectSiteImports");
+  const relation = site.project_site_imports ?? site.projectSiteImports;
+  const importRow = Array.isArray(relation) ? relation[0] : relation;
+  if (hasRelationField) return String(importRow?.status ?? "").trim().toLowerCase();
+  return String(
+    site.last_seen_import_status
+      ?? site.lastSeenImportStatus
+      ?? importRow?.status
+      ?? "",
+  ).trim().toLowerCase();
+}
+
+function equipmentRows(site) {
+  return site.project_site_equipment_targets
+    || site.projectSiteEquipmentTargets
+    || site.equipment_targets
+    || site.equipmentTargets
+    || [];
+}
+
+function sourceUnits(row) {
+  const value = Number(row.baseline_unit_count ?? row.baselineUnits ?? row.planned_unit_count ?? row.plannedUnitCount ?? 0);
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function typeIdByCode(sourceTypes, draftTypes, code) {
+  const source = [...sourceTypes.values()].find((type) => String(type.code || "").trim().toLowerCase() === code);
+  if (source) return Number(source.id ?? source.equipmentTypeId);
+  return [...draftTypes.values()].find((type) => String(type.code || "").trim().toLowerCase() === code)?.equipmentTypeId ?? null;
+}
+
 export function validateConfigurationDraftReadiness(draft, context = {}) {
   const issues = [];
   const addIssue = (code, path, message, details = {}) => {
@@ -87,7 +250,12 @@ export function validateConfigurationDraftReadiness(draft, context = {}) {
 
   const currentAreas = (context.areas || []).filter((row) => ["planned", "active", "on_hold"].includes(String(row.status || "")));
   const currentTypes = (context.equipmentTypes || []).filter((row) => String(row.status || "") === "active");
-  const currentSites = (context.sites || []).filter((row) => String(row.status || "") === "active" && String(row.source_presence_status ?? row.sourcePresenceStatus ?? "") === "present");
+  const currentSites = (context.sites || []).filter((row) => (
+    String(row.status || "") === "active"
+    && String(row.site_type ?? row.siteType ?? "").trim().toLowerCase() === "school"
+    && String(row.source_presence_status ?? row.sourcePresenceStatus ?? "") === "present"
+    && committedImportStatus(row) === "committed"
+  ));
   const draftAreas = new Map(draft.areas.map((row) => [row.projectAreaId, row]));
   const draftTypes = new Map(draft.equipmentTypes.map((row) => [row.equipmentTypeId, row]));
   const targetGroups = groupBy(draft.targets, (row) => `${row.projectAreaId}:${row.equipmentTypeId}`);

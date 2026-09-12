@@ -244,6 +244,28 @@ describe("project site import service", () => {
     });
   });
 
+  it("passes active project cities and existing site fingerprints into the parser", async () => {
+    let parserInput = null;
+    const { service } = createService({
+      parseWorkbook: async (input) => {
+        parserInput = input;
+        return parsedPreview();
+      },
+      storeOverrides: {
+        getContext: async () => ({
+          project: { id: 7, source_revision: 2 },
+          areas: [{ id: 11, code: "EST", name: "Eastern" }],
+          projectCities: [{ id: 81, project_area_id: 11, city_code: "dammam", status: "active" }],
+          existingSites: [{ site_code: "SCH-OLD", source_fingerprint: "b".repeat(64) }],
+        }),
+      },
+    });
+    const response = await service.previewImport(fileRequest(workbookFile()), "7", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(parserInput.projectCities, [{ id: 81, project_area_id: 11, city_code: "dammam", status: "active" }]);
+    assert.deepEqual(parserInput.existingSites, [{ site_code: "SCH-OLD", source_fingerprint: "b".repeat(64) }]);
+  });
+
   it("rejects an excel uploader outside the granted project before reading multipart bytes", async () => {
     let fileRead = false;
     const { service } = createService({
@@ -749,6 +771,8 @@ describe("project site import service", () => {
       presence: "present",
       status: "active",
       query: "School",
+      cityCode: "",
+      educationOffice: "",
     });
     assert.equal(response.status, 200);
     assert.equal(response.data.page, 1);
@@ -759,6 +783,10 @@ describe("project site import service", () => {
       id: 51,
       projectId: 7,
       projectAreaId: 11,
+      projectAreaCityId: null,
+      cityCode: "",
+      cityName: "",
+      educationOffice: "",
       siteCode: "SCH-001",
       name: "School One",
       status: "active",
@@ -772,6 +800,17 @@ describe("project site import service", () => {
       windowUnitCount: 8,
       splitUnitCount: 5,
     });
+  });
+
+  it("passes bounded city and education office filters to storage before pagination", async () => {
+    let listInput = null;
+    const { service } = createService({
+      storeOverrides: { listSites: async (input) => (listInput = input, { total: 1, results: [] }) },
+    });
+    const url = new URL("https://example.test/api/projects/7/sites?page=2&pageSize=20&cityCode=DAMMAM&educationOffice=%D8%B4%D8%B1%D9%82%20%D8%A7%D9%84%D8%AF%D9%85%D8%A7%D9%85");
+    const response = await service.listSites(new Request(url), "7", url, {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(listInput, { projectId: 7, limit: 20, offset: 20, areaId: null, presence: "", status: "", query: "", cityCode: "dammam", educationOffice: "شرق الدمام" });
   });
 
   it("paginates project import history and returns camelCase DTOs", async () => {
@@ -883,7 +922,7 @@ describe("project import Supabase adapter", () => {
     assert.equal(captured.searchParams.get("status"), "eq.active");
     assert.equal(captured.searchParams.get("limit"), "1");
   });
-  it("loads only project and area parser context without a capped registry snapshot", async () => {
+  it("loads project areas, active project cities, and existing site fingerprints for parser context", async () => {
     const originalFetch = globalThis.fetch;
     const requests = [];
     globalThis.fetch = async (input) => {
@@ -901,6 +940,18 @@ describe("project import Supabase adapter", () => {
           headers: { "content-type": "application/json" },
         });
       }
+      if (url.pathname.endsWith("/project_area_cities")) {
+        return new Response(JSON.stringify([{ id: 81, project_id: 7, project_area_id: 11, city_code: "dammam", status: "active" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/project_sites")) {
+        return new Response(JSON.stringify([{ id: 51, project_id: 7, project_area_id: 11, site_code: "SCH-001", source_fingerprint: "a".repeat(64) }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
       throw new Error(`Unexpected context request: ${url.pathname}`);
     };
     try {
@@ -911,11 +962,12 @@ describe("project import Supabase adapter", () => {
 
       const context = await adapter.projectImports.getContext(7);
 
-      assert.equal(requests.length, 2);
-      assert.equal(requests.some((url) => url.pathname.endsWith("/project_sites")), false);
+      assert.equal(requests.length, 4);
+      assert.equal(requests.some((url) => url.pathname.endsWith("/project_sites")), true);
       assert.equal(context.project.source_revision, 2);
       assert.equal(context.areas[0].code, "JED");
-      assert.equal("sites" in context, false);
+      assert.equal(context.projectCities[0].city_code, "dammam");
+      assert.equal(context.existingSites[0].source_fingerprint, "a".repeat(64));
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -970,6 +1022,23 @@ describe("project import Supabase adapter", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("applies city and education-office predicates in PostgREST before limit and offset", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      return new Response(JSON.stringify([]), { status: 200, headers: { "content-range": "*/0" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    await adapter.projectImports.listSites({ projectId: 7, limit: 20, offset: 40, cityCode: "dammam", educationOffice: "شرق الدمام" });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url.searchParams.get("project_area_cities.city_code"), "eq.dammam");
+    assert.equal(requests[0].url.searchParams.get("education_office"), "eq.شرق الدمام");
+    assert.equal(requests[0].url.searchParams.get("limit"), "20");
+    assert.equal(requests[0].url.searchParams.get("offset"), "40");
+    assert.match(requests[0].url.searchParams.get("select"), /project_area_cities!inner/);
   });
 
   it("scopes import and issue history and parses each Content-Range total", async () => {

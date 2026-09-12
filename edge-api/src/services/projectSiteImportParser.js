@@ -10,6 +10,9 @@ export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   schoolName: ["school_name", "اسم المدرسة"],
   areaCode: ["area_code", "كود المنطقة"],
   areaName: ["area_name", "المنطقة", "اسم المنطقة"],
+  cityCode: ["city_code", "كود المدينة"],
+  cityName: ["city_name", "اسم المدينة", "المدينة"],
+  educationOffice: ["education_office", "مكتب التعليم", "الادارة التعليمية", "الإدارة التعليمية"],
   windowUnits: ["window_units", "مكيفات شباك", "عدد مكيفات شباك"],
   splitUnits: ["split_units", "مكيفات سبلت", "عدد مكيفات سبلت"],
   address: ["address", "العنوان"],
@@ -262,6 +265,103 @@ const findAreaByCode = (areaCode, areas) =>
 const findAreaByName = (areaName, areas) =>
   areas.find((area) => normalizeLookup(area.name) === normalizeLookup(areaName)) || null;
 
+const normalizeCityLookup = (value) => normalizeText(value).replace(/[ـ\s]+/g, " ").trim().toLowerCase();
+const APPROVED_CITY_ALIASES = new Map([
+  ["شرق الدمام", "dammam"], ["غرب الدمام", "dammam"],
+  ["الشرقية والاحساء / الاحساء", "ahsa"], ["الأحساء", "ahsa"], ["الاحساء", "ahsa"],
+  ["القطيف", "qatif"], ["الخبر", "khobar"], ["بقيق", "abqaiq"],
+  ["الخفجي", "khafji"], ["الجبيل", "jubail"], ["راس تنورة", "ras_tanura"], ["رأس تنورة", "ras_tanura"],
+  ["الجنوبية / جازان", "jazan"], ["جازان", "jazan"], ["jazan", "jazan"],
+]);
+const UNRESOLVED_CITY_LABELS = new Set(["العديد"]);
+const projectCityAreaId = (city) => Number(city?.projectAreaId ?? city?.project_area_id ?? 0);
+const projectCityCode = (city) => normalizeLookup(city?.cityCode ?? city?.city_code ?? city?.code);
+const projectCityName = (city) => normalizeCityLookup(
+  city?.cityName ?? city?.city_name ?? city?.nameAr ?? city?.name_ar
+    ?? city?.operational_cities?.name_ar ?? city?.operationalCities?.nameAr ?? "",
+);
+const projectCityStatus = (city) => normalizeLookup(city?.status || "active");
+
+const resolveProjectCity = ({ cityCode, cityName, educationOffice, area, projectCities, rowNumber, issues }) => {
+  if (!Array.isArray(projectCities)) return { projectAreaCityId: null, cityCode: "" };
+  const activeCities = projectCities.filter((city) => (
+    projectCityAreaId(city) === Number(area.id) && projectCityStatus(city) === "active"
+  ));
+  const suppliedCode = normalizeLookup(cityCode);
+  const suppliedName = normalizeCityLookup(cityName);
+  const officeLookup = normalizeCityLookup(educationOffice);
+  const aliasCode = APPROVED_CITY_ALIASES.get(suppliedCode)
+    || APPROVED_CITY_ALIASES.get(suppliedName)
+    || APPROVED_CITY_ALIASES.get(officeLookup)
+    || "";
+
+  if (!suppliedCode && !suppliedName) {
+    if (UNRESOLVED_CITY_LABELS.has(officeLookup)) {
+      issues.push(makeIssue({ rowNumber, code: "unknown_city", fieldName: "educationOffice", message: "city must be confirmed before import", safeValue: educationOffice }));
+      return { projectAreaCityId: null, cityCode: "" };
+    }
+    if (aliasCode === "jazan") {
+      issues.push(makeIssue({ rowNumber, code: "city_outside_project_scope", fieldName: "educationOffice", message: "city is outside the project scope", safeValue: educationOffice }));
+      return { projectAreaCityId: null, cityCode: "" };
+    }
+    if (activeCities.length === 1) {
+      const only = activeCities[0];
+      return { projectAreaCityId: only.id, cityCode: projectCityCode(only) };
+    }
+    if (activeCities.length !== 1) {
+      issues.push(makeIssue({ rowNumber, code: "city_required", fieldName: "cityCode", message: "cityCode is required unless the area has exactly one active project city" }));
+    }
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+
+  const resolveExplicitIdentity = (value, kind) => {
+    const lookup = kind === "code" ? normalizeLookup(value) : normalizeCityLookup(value);
+    const alias = APPROVED_CITY_ALIASES.get(lookup) || "";
+    const match = activeCities.find((city) => kind === "code"
+      ? projectCityCode(city) === lookup || (alias && projectCityCode(city) === alias)
+      : projectCityName(city) === lookup || (alias && projectCityCode(city) === alias));
+    return {
+      match,
+      outside: alias === "jazan" || lookup === "jazan",
+    };
+  };
+  const issueForIdentity = (identity, fieldName, value) => {
+    const code = identity.outside ? "city_outside_project_scope" : "unknown_city";
+    issues.push(makeIssue({
+      rowNumber,
+      code,
+      fieldName,
+      message: code === "unknown_city" ? "city must match an active project city" : "city is outside the project scope",
+      safeValue: normalizeText(value),
+    }));
+  };
+  const codeIdentity = suppliedCode ? resolveExplicitIdentity(cityCode, "code") : null;
+  const nameIdentity = suppliedName ? resolveExplicitIdentity(cityName, "name") : null;
+
+  if (codeIdentity && !codeIdentity.match) {
+    issueForIdentity(codeIdentity, "cityCode", cityCode);
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+  if (nameIdentity && !nameIdentity.match) {
+    issueForIdentity(nameIdentity, "cityName", cityName);
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+  if (codeIdentity && nameIdentity && codeIdentity.match.id !== nameIdentity.match.id) {
+    issues.push(makeIssue({
+      rowNumber,
+      code: "city_conflict",
+      fieldName: "cityCode",
+      message: "cityCode and cityName must identify the same project city",
+      safeValue: `${normalizeText(cityCode)} / ${normalizeText(cityName)}`,
+    }));
+    return { projectAreaCityId: null, cityCode: "" };
+  }
+
+  const resolved = codeIdentity?.match || nameIdentity?.match;
+  if (resolved) return { projectAreaCityId: resolved.id, cityCode: projectCityCode(resolved) };
+  return { projectAreaCityId: null, cityCode: "" };
+};
+
 const sha256 = async (value) => {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -281,12 +381,18 @@ const createFingerprint = (row) =>
       row.contactName,
       row.contactPhone,
       row.notes,
+      row.projectAreaCityId,
+      row.cityCode,
+      row.educationOffice,
     ]),
   );
 
 const summarizeRows = ({ rows, issues, existingSites, areas, sourceRowCount }) => {
   const existingByCode = new Map(
-    existingSites.map((site) => [normalizeLookup(site.siteCode), normalizeText(site.fingerprint)]),
+    existingSites.map((site) => [
+      normalizeLookup(site.siteCode ?? site.site_code),
+      normalizeText(site.fingerprint ?? site.source_fingerprint),
+    ]),
   );
   const importedAreaIds = new Set();
   const areaTotals = new Map(
@@ -336,7 +442,7 @@ const summarizeRows = ({ rows, issues, existingSites, areas, sourceRowCount }) =
   };
 };
 
-export async function normalizeProjectSiteRows({ headers = [], rows = [], areas = [], existingSites = [] }) {
+export async function normalizeProjectSiteRows({ headers = [], rows = [], areas = [], projectCities, existingSites = [] }) {
   const normalizedAreas = Array.isArray(areas) ? areas : [];
   const normalizedRows = [];
   const issues = [];
@@ -363,6 +469,9 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
     });
     const areaCode = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.areaCode));
     const areaName = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.areaName));
+    const cityCode = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.cityCode));
+    const cityName = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.cityName));
+    const educationOffice = normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.educationOffice));
     const hasArea = areaCode || areaName;
     if (!hasArea) {
       issues.push(
@@ -412,6 +521,9 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
         }),
       );
     }
+    const projectCity = area
+      ? resolveProjectCity({ cityCode, cityName, educationOffice, area, projectCities, rowNumber, issues })
+      : { projectAreaCityId: null, cityCode: "" };
     const windowUnits = parseQuantity({
       value: getCell(row, PROJECT_SITE_HEADER_ALIASES.windowUnits),
       rowNumber,
@@ -480,7 +592,10 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
       schoolCode,
       schoolName,
       projectAreaId: area.id,
+      projectAreaCityId: projectCity.projectAreaCityId,
       areaCode: normalizeText(area.code),
+      cityCode: projectCity.cityCode,
+      educationOffice,
       windowUnits,
       splitUnits,
       address: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.address)),
@@ -509,7 +624,7 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
   };
 }
 
-export async function parseProjectSiteWorkbook({ arrayBuffer, areas, existingSites }) {
+export async function parseProjectSiteWorkbook({ arrayBuffer, areas, projectCities, existingSites }) {
   assertProjectSiteWorkbookSize(arrayBuffer);
   let sheets;
   try {
@@ -522,7 +637,7 @@ export async function parseProjectSiteWorkbook({ arrayBuffer, areas, existingSit
   const headers = sheets[0].data[0] || [];
   const rows = sheets[0].data.slice(1);
   if (rows.filter(hasValues).length > 5000) throw codedError("row_limit_exceeded", 413);
-  return normalizeProjectSiteRows({ headers, rows, areas, existingSites });
+  return normalizeProjectSiteRows({ headers, rows, areas, projectCities, existingSites });
 }
 
 export const projectSiteImportParserInternals = {

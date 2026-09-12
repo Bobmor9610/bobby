@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  deriveConfigurationFromRegistry,
   parseConfigurationCatalog,
   parseConfigurationCommand,
   parseConfigurationDraft,
@@ -61,13 +62,157 @@ function validationContext() {
     areas: [{ id: 12, status: "active" }],
     equipmentTypes: [{ id: 7, status: "active" }, { id: 8, status: "active" }],
     sites: [
-      { id: 91, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
-      { id: 92, project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
+      { id: 91, site_type: "school", project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", last_seen_import_status: "committed" },
+      { id: 92, site_type: "school", project_area_id: 12, status: "active", source_presence_status: "present", last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", last_seen_import_status: "committed" },
     ],
   };
 }
 
 describe("project configuration contract", () => {
+  it("derives unique and equipment-specific quantities from committed registry rows", () => {
+    const draft = parseConfigurationDraft(validDraft({
+      equipmentTypes: [
+        { ...validDraft().equipmentTypes[0], code: "window" },
+        { equipmentTypeId: 8, code: "split", nameAr: "سبليت", nameEn: "Split", unitName: "unit", status: "active", sortOrder: 40 },
+      ],
+      targets: [
+        { ...validDraft().targets[0], targetUnits: 999, targetSchools: 999, unitsPerTeamDay: 7, riskBufferPercent: 12, scheduleConstraints: { weekdays: [0, 1] } },
+        { ...validDraft().targets[0], equipmentTypeId: 8, targetUnits: 999, targetSchools: 999, unitsPerTeamDay: 4, riskBufferPercent: 8, scheduleConstraints: { wave: "B" } },
+      ],
+      siteTargets: [
+        { projectAreaId: 12, siteId: 91, equipmentTypeId: 7, baselineUnits: 999, sourceRevision: 8, sourceImportId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", sourcePresenceStatus: "present" },
+      ],
+    }));
+    const derived = deriveConfigurationFromRegistry(draft, {
+      project: { id: 5, source_revision: 8 },
+      areas: [{ id: 12, status: "active" }],
+      equipmentTypes: [{ id: 7, status: "active" }, { id: 8, status: "active" }],
+      sites: [
+        {
+          id: 91,
+          site_type: "school",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_status: "committed",
+          last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4",
+          project_site_equipment_targets: [
+            { equipment_type_id: 7, baseline_unit_count: 2, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
+            { equipment_type_id: 8, baseline_unit_count: 1, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
+          ],
+        },
+        {
+          id: 92,
+          site_type: "school",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_status: "committed",
+          last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4",
+          project_site_equipment_targets: [
+            { equipment_type_id: 8, baseline_unit_count: 4, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" },
+          ],
+        },
+        {
+          id: 93,
+          site_type: "school",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_id: null,
+          last_seen_import_status: null,
+          project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 100 }],
+        },
+        {
+          id: 94,
+          site_type: "school",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          last_seen_import_status: "preview",
+          project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 100 }],
+        },
+        {
+          id: 95,
+          site_type: "warehouse",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4",
+          last_seen_import_status: "committed",
+          project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 100 }],
+        },
+        {
+          id: 96,
+          site_type: "school",
+          project_area_id: 12,
+          status: "active",
+          source_presence_status: "present",
+          source_revision: 8,
+          last_seen_import_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          last_seen_import_status: "committed",
+          project_site_imports: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", status: "preview" }],
+          project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 100 }],
+        },
+      ],
+    });
+
+    assert.deepEqual(derived.targets.map(({ projectAreaId, equipmentTypeId, targetUnits, targetSchools }) => ({ projectAreaId, equipmentTypeId, targetUnits, targetSchools })), [
+      { projectAreaId: 12, equipmentTypeId: 7, targetUnits: 2, targetSchools: 1 },
+      { projectAreaId: 12, equipmentTypeId: 8, targetUnits: 5, targetSchools: 2 },
+    ]);
+    assert.equal(derived.registrySummary.uniqueSchoolCount, 2);
+    assert.equal(derived.registrySummary.windowSchoolCount, 1);
+    assert.equal(derived.registrySummary.splitSchoolCount, 2);
+    assert.equal(derived.registrySummary.totalDeviceCount, 7);
+    assert.deepEqual(derived.siteTargets.map(({ siteId, equipmentTypeId, baselineUnits }) => ({ siteId, equipmentTypeId, baselineUnits })), [
+      { siteId: 91, equipmentTypeId: 7, baselineUnits: 2 },
+      { siteId: 91, equipmentTypeId: 8, baselineUnits: 1 },
+      { siteId: 92, equipmentTypeId: 7, baselineUnits: 0 },
+      { siteId: 92, equipmentTypeId: 8, baselineUnits: 4 },
+    ]);
+    assert.deepEqual(derived.targets[0].scheduleConstraints, { weekdays: [0, 1] });
+    assert.deepEqual(derived.targets[1].scheduleConstraints, { wave: "B" });
+  });
+
+  it("derives zero quantities before a committed registry import exists", () => {
+    const draft = parseConfigurationDraft(validDraft({
+      equipmentTypes: [
+        { ...validDraft().equipmentTypes[0], code: "window" },
+        { equipmentTypeId: 8, code: "split", nameAr: "سبليت", nameEn: "Split", unitName: "unit", status: "active", sortOrder: 40 },
+      ],
+      targets: [
+        { ...validDraft().targets[0], targetUnits: 999, targetSchools: 999 },
+        { ...validDraft().targets[0], equipmentTypeId: 8, targetUnits: 999, targetSchools: 999 },
+      ],
+    }));
+    const derived = deriveConfigurationFromRegistry(draft, {
+      ...validationContext(),
+      sites: [{
+        id: 91,
+        site_type: "school",
+        project_area_id: 12,
+        status: "active",
+        source_presence_status: "present",
+        last_seen_import_id: null,
+        project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 100 }],
+      }],
+    });
+
+    assert.deepEqual(derived.targets.map(({ targetUnits, targetSchools }) => ({ targetUnits, targetSchools })), [
+      { targetUnits: 0, targetSchools: 0 },
+      { targetUnits: 0, targetSchools: 0 },
+    ]);
+    assert.deepEqual(derived.siteTargets, []);
+    assert.equal(derived.registrySummary.uniqueSchoolCount, 0);
+  });
+
   it("parses a complete catalog with stable existing IDs and null IDs for new items", () => {
     const parsed = parseConfigurationCatalog(validCatalog({
       areas: [validCatalog().areas[0], { ...validCatalog().areas[1], projectAreaId: null }],

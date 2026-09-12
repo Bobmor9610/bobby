@@ -25,7 +25,7 @@ const dashboard = {
   teams: [{ id: 3, team_code: 'R-01', name: 'Riyadh Team', version: 1, members: [] }],
   eligibleTechnicians: [{ id: 18, name: 'Field Technician', email: 'tech@example.test' }],
   sites: [
-    { id: 9, name: 'School 101', site_code: 'SCH-101', project_area_id: 11, area: { name: 'Riyadh' }, execution: null, equipment: [{ equipment_type_id: 71, baseline_unit_count: 3 }] },
+    { id: 9, name: 'School 101', site_code: 'SCH-101', project_area_id: 11, area: { name: 'Riyadh' }, city: { code: 'riyadh', nameAr: 'الرياض', nameEn: 'Riyadh' }, educationOffice: 'North Riyadh', execution: null, equipment: [{ equipment_type_id: 71, baseline_unit_count: 3 }] },
     { id: 10, school_name: 'School 102', school_code: 'SCH-102', project_area_id: 11, area: { name: 'Riyadh' }, execution: { id: 21, stage: 'assigned', version: 1, team_id: 3 } },
   ],
   events: [],
@@ -53,6 +53,8 @@ describe('ProjectExecutionPanel', () => {
 
     expect(container.textContent).toContain('School assignment queue');
     expect(container.textContent).toContain('School 101');
+    expect(container.textContent).toContain('Riyadh');
+    expect(container.textContent).toContain('North Riyadh');
     expect(container.textContent).toContain('Riyadh Team');
     expect(container.textContent).toContain('Field Technician');
     expect(container.textContent).toContain('0%');

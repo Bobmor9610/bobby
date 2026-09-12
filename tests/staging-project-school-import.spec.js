@@ -8,9 +8,11 @@ import {
   cleanupStagingSchoolImportProjects,
   createStagingServiceClient,
 } from '../scripts/seed-staging-e2e.mjs';
+import { parseProjectSiteWorkbook } from '../edge-api/src/services/projectSiteImportParser.js';
 
 const requireFromEdgeApi = createRequire(new URL('../edge-api/package.json', import.meta.url));
 const writeExcelFile = requireFromEdgeApi('write-excel-file/node');
+const readExcelFile = requireFromEdgeApi('read-excel-file/node');
 
 test.use({ trace: 'off', video: 'off' });
 
@@ -28,14 +30,17 @@ const rawAdminPassword = String(
     || '',
 ).trim();
 const adminPassword = rawAdminPassword ? buildStagingAuthPassword(rawAdminPassword) : '';
+const geographyFixtureEnabled = process.env.E2E_GEOGRAPHY_FIXTURE_ENABLED === 'true';
+const easternGeographyProjectCode = String(process.env.E2E_EASTERN_GEOGRAPHY_PROJECT_CODE || 'E2E-GEOGRAPHY-EASTERN-STAGING').trim();
 
 async function buildWorkbook(rows) {
   const sheet = [
-    ['school_code', 'school_name', 'area_code', 'window_units', 'split_units', 'address'],
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
     ...rows.map((row) => [
       row.schoolCode,
       row.schoolName,
       'E2E-RYD',
+      'riyadh',
       row.windowUnits,
       row.splitUnits,
       row.address,
@@ -43,6 +48,35 @@ async function buildWorkbook(rows) {
   ];
   return writeExcelFile(sheet).toBuffer();
 }
+
+test('local school-import workbook binds Riyadh area rows to its canonical city', async () => {
+  const workbook = await readExcelFile(await buildWorkbook([{
+    schoolCode: 'SCH-LOCAL-1',
+    schoolName: 'Local school',
+    windowUnits: 2,
+    splitUnits: 1,
+    address: 'Local address',
+  }]));
+  expect(workbook[0]?.data).toEqual([
+    ['school_code', 'school_name', 'area_code', 'city_code', 'window_units', 'split_units', 'address'],
+    ['SCH-LOCAL-1', 'Local school', 'E2E-RYD', 'riyadh', 2, 1, 'Local address'],
+  ]);
+});
+
+test('local school-import workbook parses against the owned Riyadh fixture city', async () => {
+  const workbook = await buildWorkbook([{
+    schoolCode: 'SCH-LOCAL-1', schoolName: 'Local school', windowUnits: 2, splitUnits: 1, address: 'Local address',
+  }]);
+  const result = await parseProjectSiteWorkbook({
+    arrayBuffer: workbook.buffer.slice(workbook.byteOffset, workbook.byteOffset + workbook.byteLength),
+    areas: [{ id: 501, code: 'E2E-RYD', name: 'E2E Riyadh' }],
+    projectCities: [{ id: 701, projectAreaId: 501, cityCode: 'riyadh', cityName: 'Riyadh', status: 'active' }],
+    existingSites: [],
+  });
+  expect(result.issues).toEqual([]);
+  expect(result.rows).toHaveLength(1);
+  expect(result.rows[0]).toMatchObject({ projectAreaId: 501, projectAreaCityId: 701, cityCode: 'riyadh' });
+});
 
 async function signInAsAdmin(page) {
   await page.addInitScript(() => window.localStorage.setItem('lang', 'en'));
@@ -69,7 +103,8 @@ async function uploadAndCommit(page, fileName, buffer, expectedSummary) {
     const metric = summary.locator('article').filter({ hasText: label });
     await expect(metric.locator('strong')).toHaveText(String(value));
   }
-  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Match');
+  await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Mismatch');
+  await page.getByLabel('Variance approval reason').fill('Approved E2E source baseline variance');
 
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Commit import', exact: true }).click();
@@ -234,5 +269,47 @@ test.describe('Staging project school registry import', () => {
     if (workflowFailure) throw workflowFailure;
     expect(cleanupResult.removedProjectIds).toContain(projectId);
     expect(cleanupResult.removedAuditLogCount).toBe(2);
+  });
+
+  test('dedicated Eastern registry preview blocks Jazan and unknown cities while exposing city-derived totals', async ({ page }) => {
+    expect(geographyFixtureEnabled, 'The guarded release workflow must provision geography fixtures before enabling this journey.').toBe(true);
+    test.skip(!adminEmail || !adminPassword, 'A Staging-only admin account is required.');
+    await signInAsAdmin(page);
+    const projects = await page.request.get('/api/projects');
+    const projectBody = await projects.json();
+    const project = (projectBody.projects || []).find((item) => String(item.projectCode || item.project_code) === easternGeographyProjectCode);
+    expect(project, `Dedicated Eastern fixture ${easternGeographyProjectCode} is required; do not select the first project.`).toBeTruthy();
+    const projectId = Number(project.id);
+    const geographyResponse = await page.request.get(`/api/projects/${projectId}/geography`);
+    expect(geographyResponse.status()).toBe(200);
+    const geography = await geographyResponse.json();
+    expect(geography.cityBreakdown).toEqual(expect.arrayContaining([
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'شرق الدمام', uniqueSchoolCount: 1, windowDeviceCount: 2, splitDeviceCount: 1 }),
+      expect.objectContaining({ cityCode: 'dammam', educationOffice: 'غرب الدمام', uniqueSchoolCount: 1, windowDeviceCount: 0, splitDeviceCount: 3 }),
+    ]));
+    expect(geography.registrySummary).toEqual({
+      uniqueSchoolCount: 2,
+      windowSchoolCount: 1,
+      windowDeviceCount: 2,
+      splitSchoolCount: 2,
+      splitDeviceCount: 4,
+    });
+    await page.goto(`/admin/projects/${projectId}?section=schools`);
+    const workbook = await writeExcelFile([
+      ['school_code', 'school_name', 'area_code', 'city_code', 'city_name', 'education_office', 'window_units', 'split_units'],
+      ['E2E-EAST-OK', 'E2E Eastern school', 'EST', 'dammam', 'الدمام', 'شرق الدمام', 1, 1],
+      ['E2E-EAST-JAZAN', 'E2E Jazan blocker', 'EST', '', '', 'الجنوبية / جازان', 1, 0],
+      ['E2E-EAST-UNKNOWN', 'E2E unknown blocker', 'EST', '', '', 'العديد', 1, 0],
+    ]).toBuffer();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+      name: 'e2e-eastern-preview.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: workbook,
+    });
+    const summary = page.locator('.project-import-summary');
+    await expect(summary).toBeVisible();
+    await expect(summary.locator('article').filter({ hasText: 'Errors' }).locator('strong')).toHaveText('2');
+    await expect(page.getByText(/city_outside_project_scope|unknown_city|خارج نطاق المشروع|مدينة غير معروفة/i)).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Commit import', exact: true })).toBeDisabled();
   });
 });

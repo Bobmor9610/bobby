@@ -58,7 +58,8 @@ export function createProjectSiteImportService(deps = {}) {
       parsed = await parseWorkbook({
         arrayBuffer: bytes,
         areas: Array.isArray(context.areas) ? context.areas : [],
-        existingSites: [],
+        projectCities: Array.isArray(context.projectCities) ? context.projectCities : [],
+        existingSites: Array.isArray(context.existingSites) ? context.existingSites : (Array.isArray(context.sites) ? context.sites : []),
       });
     } catch (error) {
       const response = mapParserError(error, request, env);
@@ -178,6 +179,14 @@ export function createProjectSiteImportService(deps = {}) {
     if (status && !new Set(["active", "inactive"]).has(status)) {
       return json({ message: "Site status must be active or inactive" }, 400, request, env);
     }
+    const cityCode = String(parsedUrl.searchParams.get("cityCode") || "").trim().toLowerCase();
+    if (cityCode && !/^[a-z0-9][a-z0-9_:-]{0,63}$/.test(cityCode)) {
+      return json({ message: "City code is invalid" }, 400, request, env);
+    }
+    const educationOffice = String(parsedUrl.searchParams.get("educationOffice") || "").trim();
+    if (educationOffice.length > 200) {
+      return json({ message: "Education office filter is too long" }, 400, request, env);
+    }
     const query = String(parsedUrl.searchParams.get("q") || "").trim().slice(0, 200);
     const result = normalizeListResult(await getProjectImportStore(env).listSites({
       projectId: id,
@@ -187,6 +196,8 @@ export function createProjectSiteImportService(deps = {}) {
       presence,
       status,
       query,
+      cityCode,
+      educationOffice,
     }));
     const sites = result.results.map(mapSiteDto);
     return json(pageDto("sites", sites, pagination, result.total), 200, request, env);
@@ -403,6 +414,12 @@ function mapCommittedImportDto(row = {}, fallback = {}) {
 }
 
 function mapSiteDto(row = {}) {
+  const cityRelation = Array.isArray(row.project_area_cities)
+    ? row.project_area_cities[0]
+    : row.project_area_cities || {};
+  const canonicalCity = Array.isArray(cityRelation.operational_cities)
+    ? cityRelation.operational_cities[0]
+    : cityRelation.operational_cities || {};
   const targets = (Array.isArray(row.project_site_equipment_targets)
     ? row.project_site_equipment_targets
     : []).map((target) => ({
@@ -418,6 +435,12 @@ function mapSiteDto(row = {}) {
     id: Number(row.id || 0),
     projectId: Number(row.project_id || 0),
     projectAreaId: Number(row.project_area_id || 0),
+    projectAreaCityId: Number(row.project_area_city_id || 0) || null,
+    cityCode: String(row.city_code || cityRelation.city_code || canonicalCity.code || ""),
+    cityName: String(row.city_name || canonicalCity.name_ar || ""),
+    ...(String(row.city_name_ar || canonicalCity.name_ar || row.city_name || "") ? { cityNameAr: String(row.city_name_ar || canonicalCity.name_ar || row.city_name || "") } : {}),
+    ...(String(row.city_name_en || canonicalCity.name_en || "") ? { cityNameEn: String(row.city_name_en || canonicalCity.name_en || "") } : {}),
+    educationOffice: String(row.education_office || ""),
     siteCode: String(row.site_code || ""),
     name: String(row.name || ""),
     status: String(row.status || ""),

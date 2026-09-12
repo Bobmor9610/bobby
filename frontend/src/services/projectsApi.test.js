@@ -20,6 +20,22 @@ describe('remote projects API school registry contract', () => {
     });
   });
 
+  test('passes bounded customer page filters through the customer detail route', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    const params = { q: 'Dammam', stage: 'assigned', limit: 20, offset: 40 };
+    await api.getCustomerProject(7, params, { signal });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7', { signal, params });
+  });
+
+  test('uses the independent customer activity route with bounded pagination', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    await api.getCustomerProjectActivity(7, { limit: 20, offset: 40 });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/activity', { params: { limit: 20, offset: 40 } });
+  });
+
   test('keeps project task and action methods exposed through the shared projects service', () => {
     const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
     expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');
@@ -31,6 +47,36 @@ describe('remote projects API school registry contract', () => {
     const signal = new AbortController().signal;
     await api.getWorkspace(5, { signal });
     expect(client.get).toHaveBeenCalledWith('/projects/5', { signal });
+  });
+
+  test('loads canonical project geography reference data through the project API', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: { regions: [{ code: 'eastern' }] } }) };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.getGeographyReferenceData({ signal });
+    expect(client.get).toHaveBeenCalledWith('/projects/geography/reference-data', { signal });
+  });
+
+  test('uses the dedicated geography read and audited save routes', async () => {
+    const client = {
+      get: jest.fn().mockResolvedValue({ data: {} }),
+      put: jest.fn().mockResolvedValue({ data: {} }),
+    };
+    const api = createRemoteProjectsApi(client);
+    const signal = new AbortController().signal;
+    await api.getProjectGeography('north/7', { signal });
+    await api.getProjectGeographyReferenceData({ signal });
+    await api.saveProjectGeography('north/7', { expectedVersion: 2, areas: [] }, 'geography-key');
+    expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/geography', { signal });
+    expect(client.get).toHaveBeenNthCalledWith(2, '/projects/geography/reference-data', { signal });
+    expect(client.put).toHaveBeenCalledWith('/projects/north%2F7/geography', { expectedVersion: 2, areas: [] }, { headers: { 'Idempotency-Key': 'geography-key' } });
+  });
+
+  test('sends project creation with an idempotency key', async () => {
+    const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    await api.create({ projectCode: 'P-1' }, 'create-key');
+    expect(client.post).toHaveBeenCalledWith('/projects', { projectCode: 'P-1' }, { headers: { 'Idempotency-Key': 'create-key' } });
   });
 
   test('uses every project configuration and change-request route with exact bodies and headers', async () => {

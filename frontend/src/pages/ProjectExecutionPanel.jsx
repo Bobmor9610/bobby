@@ -9,7 +9,7 @@ const copy = {
     title: 'School assignment queue', eyebrow: 'Execution control', hint: 'Create project teams and assign schools. Stage decisions are handled in the audited inspection and closure queue.',
     loading: 'Loading execution queue...', failed: 'Could not load execution queue.', retry: 'Retry', completion: 'Closure rate',
     teams: 'Project teams', createTeam: 'Create team', teamCode: 'Team code', teamName: 'Team name', area: 'Area', save: 'Save team', members: 'Technician team members',
-    schools: 'Schools awaiting execution', search: 'Search school name or code', allStages: 'All stages', allTeams: 'All teams', apply: 'Apply filters',
+    schools: 'Schools awaiting execution', search: 'Search school name or code', city: 'City code', allStages: 'All stages', allTeams: 'All teams', apply: 'Apply filters',
     select: 'Select', school: 'School', stage: 'Stage', team: 'Team', devices: 'Devices', details: 'Open school', noTeam: 'No team', allAreas: 'All areas', assignSelected: 'Assign selected',
     noSchools: 'No matching schools.', saved: 'Change saved.', requiredTeam: 'Select a team and at least one unassigned school.', alreadyAssigned: 'Only unassigned schools can be selected.',
   },
@@ -17,7 +17,7 @@ const copy = {
     title: 'قائمة إسناد المدارس', eyebrow: 'التحكم بالتنفيذ', hint: 'أنشئ فرق المشروع ووزع المدارس. قرارات المراحل تتم من قائمة الفحص والإغلاق المسجلة للتدقيق.',
     loading: 'جارٍ تحميل قائمة التنفيذ...', failed: 'تعذر تحميل قائمة التنفيذ.', retry: 'إعادة المحاولة', completion: 'نسبة الإغلاق',
     teams: 'فرق المشروع', createTeam: 'إنشاء فريق', teamCode: 'كود الفريق', teamName: 'اسم الفريق', area: 'المنطقة', save: 'حفظ الفريق', members: 'أعضاء الفريق الفنيون',
-    schools: 'المدارس بانتظار التنفيذ', search: 'ابحث باسم أو كود المدرسة', allStages: 'كل المراحل', allTeams: 'كل الفرق', apply: 'تطبيق المرشحات',
+    schools: 'المدارس بانتظار التنفيذ', search: 'ابحث باسم أو كود المدرسة', city: 'كود المدينة', allStages: 'كل المراحل', allTeams: 'كل الفرق', apply: 'تطبيق المرشحات',
     select: 'تحديد', school: 'المدرسة', stage: 'المرحلة', team: 'الفريق', devices: 'الأجهزة', details: 'فتح المدرسة', noTeam: 'بدون فريق', allAreas: 'كل المناطق', assignSelected: 'توزيع المحدد',
     noSchools: 'لا توجد مدارس مطابقة.', saved: 'تم حفظ التغيير.', requiredTeam: 'اختر فريقًا ومدرسة غير موزعة واحدة على الأقل.', alreadyAssigned: 'يمكن تحديد المدارس غير الموزعة فقط.',
   },
@@ -25,6 +25,10 @@ const copy = {
 
 const number = (value, lang) => new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(value || 0));
 const siteName = (site) => site.name || site.school_name || site.schoolName || site.site_code || site.school_code || site.id;
+const cityLabel = (site, lang) => {
+  const city = site.city || {};
+  return lang === 'ar' ? (city.nameAr || city.nameEn || city.code || '') : (city.nameEn || city.nameAr || city.code || '');
+};
 const teamName = (team) => team ? (team.name || team.team_name || team.team_code || team.id) : '';
 
 export default function ProjectExecutionPanel({ lang = 'en', projectId, projectPath = `/admin/projects/${projectId}` }) {
@@ -33,7 +37,7 @@ export default function ProjectExecutionPanel({ lang = 'en', projectId, projectP
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [filters, setFilters] = useState({ q: '', areaId: '', stage: '', teamId: '' });
+  const [filters, setFilters] = useState({ q: '', areaId: '', stage: '', teamId: '', cityCode: '' });
   const [appliedFilters, setAppliedFilters] = useState({ limit: 100 });
   const [selected, setSelected] = useState([]);
   const [assignmentTeamId, setAssignmentTeamId] = useState('');
@@ -106,8 +110,9 @@ export default function ProjectExecutionPanel({ lang = 'en', projectId, projectP
 
     <section className="project-panel project-execution-schools">
       <div className="project-section-heading"><div><p>{ui.eyebrow}</p><h3>{ui.schools}</h3></div></div>
-      <form className="project-execution-filters" onSubmit={(event) => { event.preventDefault(); setSelected([]); setAppliedFilters({ limit: 100, q: filters.q, areaId: filters.areaId || undefined, stage: filters.stage, teamId: filters.teamId || undefined }); }}>
+      <form className="project-execution-filters" onSubmit={(event) => { event.preventDefault(); setSelected([]); setAppliedFilters({ limit: 100, q: filters.q, areaId: filters.areaId || undefined, stage: filters.stage, teamId: filters.teamId || undefined, cityCode: filters.cityCode.trim().toLowerCase() || undefined }); }}>
         <input aria-label={ui.search} placeholder={ui.search} value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} />
+        <input aria-label={ui.city} placeholder={ui.city} value={filters.cityCode} onChange={(event) => setFilters({ ...filters, cityCode: event.target.value })} />
         <select aria-label={ui.allAreas} value={filters.areaId} onChange={(event) => setFilters({ ...filters, areaId: event.target.value })}><option value="">{ui.allAreas}</option>{(data?.areas || []).map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}</select>
         <select aria-label={ui.stage} value={filters.stage} onChange={(event) => setFilters({ ...filters, stage: event.target.value })}><option value="">{ui.allStages}</option>{PROJECT_STAGES.map((stage) => <option key={stage} value={stage}>{localizedLabel(STAGE_LABELS, stage, lang)}</option>)}</select>
         <select aria-label={ui.team} value={filters.teamId} onChange={(event) => setFilters({ ...filters, teamId: event.target.value })}><option value="">{ui.allTeams}</option>{teams.map((team) => <option key={team.id} value={team.id}>{teamName(team)}</option>)}</select>
@@ -115,8 +120,8 @@ export default function ProjectExecutionPanel({ lang = 'en', projectId, projectP
       </form>
       <div className="project-execution-assignment"><select aria-label={ui.team} value={assignmentTeamId} onChange={(event) => setAssignmentTeamId(event.target.value)}><option value="">{ui.noTeam}</option>{teams.map((team) => <option key={team.id} value={team.id}>{teamName(team)}</option>)}</select><button disabled={busy || !selected.length} type="button" onClick={assign}><FiUsers /> {ui.assignSelected} ({number(selected.length, lang)})</button></div>
       {sites.length ? <>
-        <div className="project-table-wrap project-execution-desktop-table"><table className="project-plan-table"><thead><tr><th>{ui.select}</th><th>{ui.school}</th><th>{ui.area}</th><th>{ui.stage}</th><th>{ui.team}</th><th>{ui.devices}</th><th>{ui.details}</th></tr></thead><tbody>{sites.map((site) => { const stage = site.execution?.stage || 'unassigned'; const team = teamById.get(executionTeamId(site)); return <tr key={site.id}><td>{stage === 'unassigned' ? <input aria-label={`${ui.select} ${siteName(site)}`} checked={selected.includes(Number(site.id))} type="checkbox" onChange={(event) => toggle(site, event.target.checked)} /> : '—'}</td><td><strong>{siteName(site)}</strong><small>{site.site_code || site.school_code}</small></td><td>{site.area?.name || site.area_name || '—'}</td><td><span className={`project-execution-stage project-execution-stage-${stage}`}>{localizedLabel(STAGE_LABELS, stage, lang)}</span></td><td>{teamName(team) || ui.noTeam}</td><td>{deviceCount(site)}</td><td><Link className="project-row-link" to={detailsPath(site)}>{ui.details}</Link></td></tr>; })}</tbody></table></div>
-        <div className="project-execution-mobile-list">{sites.map((site) => { const stage = site.execution?.stage || 'unassigned'; const team = teamById.get(executionTeamId(site)); return <article className="project-execution-school-card" key={site.id}><header><div><small>{site.site_code || site.school_code}</small><strong>{siteName(site)}</strong></div><span className={`project-execution-stage project-execution-stage-${stage}`}>{localizedLabel(STAGE_LABELS, stage, lang)}</span></header><dl><div><dt>{ui.area}</dt><dd>{site.area?.name || site.area_name || '—'}</dd></div><div><dt>{ui.team}</dt><dd>{teamName(team) || ui.noTeam}</dd></div><div><dt>{ui.devices}</dt><dd>{deviceCount(site)}</dd></div></dl><footer>{stage === 'unassigned' ? <label><input aria-label={`${ui.select} ${siteName(site)}`} checked={selected.includes(Number(site.id))} type="checkbox" onChange={(event) => toggle(site, event.target.checked)} /> {ui.select}</label> : <span>{ui.alreadyAssigned}</span>}<Link to={detailsPath(site)}>{ui.details}</Link></footer></article>; })}</div>
+        <div className="project-table-wrap project-execution-desktop-table"><table className="project-plan-table"><thead><tr><th>{ui.select}</th><th>{ui.school}</th><th>{ui.area}</th><th>{ui.stage}</th><th>{ui.team}</th><th>{ui.devices}</th><th>{ui.details}</th></tr></thead><tbody>{sites.map((site) => { const stage = site.execution?.stage || 'unassigned'; const team = teamById.get(executionTeamId(site)); return <tr key={site.id}><td>{stage === 'unassigned' ? <input aria-label={`${ui.select} ${siteName(site)}`} checked={selected.includes(Number(site.id))} type="checkbox" onChange={(event) => toggle(site, event.target.checked)} /> : '—'}</td><td><strong>{siteName(site)}</strong><small>{site.site_code || site.school_code}</small><small>{cityLabel(site, lang)}</small>{site.educationOffice ? <small>{site.educationOffice}</small> : null}</td><td>{site.area?.name || site.area_name || '—'}</td><td><span className={`project-execution-stage project-execution-stage-${stage}`}>{localizedLabel(STAGE_LABELS, stage, lang)}</span></td><td>{teamName(team) || ui.noTeam}</td><td>{deviceCount(site)}</td><td><Link className="project-row-link" to={detailsPath(site)}>{ui.details}</Link></td></tr>; })}</tbody></table></div>
+        <div className="project-execution-mobile-list">{sites.map((site) => { const stage = site.execution?.stage || 'unassigned'; const team = teamById.get(executionTeamId(site)); return <article className="project-execution-school-card" key={site.id}><header><div><small>{site.site_code || site.school_code}</small><strong>{siteName(site)}</strong><small>{cityLabel(site, lang)}</small>{site.educationOffice ? <small>{site.educationOffice}</small> : null}</div><span className={`project-execution-stage project-execution-stage-${stage}`}>{localizedLabel(STAGE_LABELS, stage, lang)}</span></header><dl><div><dt>{ui.area}</dt><dd>{site.area?.name || site.area_name || '—'}</dd></div><div><dt>{ui.team}</dt><dd>{teamName(team) || ui.noTeam}</dd></div><div><dt>{ui.devices}</dt><dd>{deviceCount(site)}</dd></div></dl><footer>{stage === 'unassigned' ? <label><input aria-label={`${ui.select} ${siteName(site)}`} checked={selected.includes(Number(site.id))} type="checkbox" onChange={(event) => toggle(site, event.target.checked)} /> {ui.select}</label> : <span>{ui.alreadyAssigned}</span>}<Link to={detailsPath(site)}>{ui.details}</Link></footer></article>; })}</div>
       </> : <p className="project-muted">{ui.noSchools}</p>}
     </section>
   </section>;

@@ -223,20 +223,27 @@ describe("projects service", () => {
       {
         code: "JED",
         name: "جدة",
+        regionCode: "eastern",
         allocatedTeamCount: 3,
         parallelGroupCode: "WAVE-1",
         plannedStartDate: "2026-09-01",
         targetCompletionDate: "2026-09-30",
         targets: [
-          { equipmentTypeCode: "window", equipmentTypeName: "شباك", unitCount: 800, siteAllocationCount: 95 },
-          { equipmentTypeCode: "split", equipmentTypeName: "إسبليت", unitCount: 1200, siteAllocationCount: 195 },
+          { equipmentTypeCode: "window", equipmentTypeName: "شباك", unitCount: 0, siteAllocationCount: 0 },
+          { equipmentTypeCode: "split", equipmentTypeName: "إسبليت", unitCount: 0, siteAllocationCount: 0 },
         ],
       },
     ];
     const { calls, service } = createService();
     const request = new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        "Idempotency-Key": "create-school-1",
+        "x-request-id": "request-1",
+        "cf-connecting-ip": "192.0.2.10",
+        "user-agent": "project-test",
+      },
       body: JSON.stringify({
         projectCode: "SCHOOL-AC-2026",
         name: "مشروع مكيفات المدارس",
@@ -244,6 +251,9 @@ describe("projects service", () => {
         installationStartDate: "2026-09-01",
         targetCompletionDate: "2026-12-31",
         transportMethodology: "التسليم عبر مستودعات المناطق.",
+        scopeType: "regional",
+        countryCode: "SA",
+        scopeRegionCode: "eastern",
         areas,
       }),
     });
@@ -254,15 +264,118 @@ describe("projects service", () => {
     assert.equal(response.data.projectId, 7);
     const createCall = calls.find((call) => call.type === "create");
     assert.equal(createCall.input.createdByUserId, 1);
+    assert.deepEqual(createCall.input.project, {
+      projectCode: "SCHOOL-AC-2026",
+      name: "مشروع مكيفات المدارس",
+      description: "",
+      status: "planned",
+      transportMethodology: "التسليم عبر مستودعات المناطق.",
+      installationStartDate: "2026-09-01",
+      targetCompletionDate: "2026-12-31",
+      scopeType: "regional",
+      countryCode: "SA",
+      scopeRegionCode: "eastern",
+    });
     assert.equal(createCall.input.areas[0].targets.length, 2);
     assert.equal(createCall.input.areas[0].allocatedTeamCount, 3);
+    assert.equal(createCall.input.areas[0].regionCode, "eastern");
+    assert.equal(createCall.input.idempotencyKey, "create-school-1");
+    assert.match(createCall.input.commandFingerprint, /^[0-9a-f]{64}$/);
+    assert.deepEqual(createCall.input.actorMetadata, {
+      name: "",
+      email: "",
+      ipAddress: "192.0.2.10",
+      userAgent: "project-test",
+      requestId: "request-1",
+    });
+  });
+
+  it("defaults creation to national SA and rejects legacy nonzero planning quantities", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-national-1" },
+      body: JSON.stringify({
+        projectCode: "NATIONAL-1",
+        name: "National project",
+        areas: [{
+          code: "RIYADH",
+          name: "Riyadh Region",
+          regionCode: "riyadh",
+          targets: [
+            { equipmentTypeCode: "window", equipmentTypeName: "Window", unitCount: 1, siteAllocationCount: 0 },
+          ],
+        }],
+      }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.ok(response.data.errors.some((error) => /unitCount.*zero/i.test(error)));
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("requires exactly the selected region for regional creation", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-regional-1" },
+      body: JSON.stringify({
+        projectCode: "REGIONAL-1",
+        name: "Regional project",
+        scopeType: "regional",
+        countryCode: "SA",
+        scopeRegionCode: "eastern",
+        areas: [{ code: "RIYADH", name: "Riyadh", regionCode: "riyadh", targets: [
+          { equipmentTypeCode: "window", equipmentTypeName: "Window", unitCount: 0, siteAllocationCount: 0 },
+        ] }],
+      }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.ok(response.data.errors.some((error) => /scopeRegionCode|regionCode.*scope/i.test(error)));
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("requires an idempotency key before reading or mutating a create request", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectCode: "P-1", name: "Project", areas: [] }),
+    }), {});
+    assert.equal(response.status, 400);
+    assert.equal(response.data.code, "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("rejects an oversized create body before JSON parsing", async () => {
+    const { calls, service } = createService();
+    const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": String(300 * 1024), "Idempotency-Key": "create-large-1" },
+      body: "{}",
+    }), {});
+    assert.equal(response.status, 413);
+    assert.equal(calls.some((call) => call.type === "create"), false);
+  });
+
+  it("rejects null, arrays, and scalar JSON bodies before normalization", async () => {
+    for (const body of [null, [], "project", 42, true]) {
+      const { calls, service } = createService();
+      const response = await service.createProjectWorkspace(new Request("https://example.test/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json", "Idempotency-Key": `invalid-body-${String(body)}` },
+        body: JSON.stringify(body),
+      }), {});
+      assert.equal(response.status, 400, `body ${JSON.stringify(body)} should be rejected`);
+      assert.equal(response.data.code, "PROJECT_CREATION_PAYLOAD_INVALID");
+      assert.equal(calls.some((call) => call.type === "create"), false);
+    }
   });
 
   it("rejects incomplete, duplicate, and inconsistent project plans before storage", async () => {
     const { calls, service } = createService();
     const request = new Request("https://example.test/api/projects", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "Idempotency-Key": "create-invalid-1" },
       body: JSON.stringify({
         projectCode: "SCHOOL-AC-2026",
         name: "مشروع مكيفات المدارس",

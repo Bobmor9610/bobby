@@ -858,6 +858,10 @@ const remoteSettingsService = createRemoteSettingsApi(apiClient);
 export const projectsService = {
   list: () => remoteProjectsService.list(),
   create: (payload) => remoteProjectsService.create(payload),
+  getGeographyReferenceData: (config = {}) => remoteProjectsService.getGeographyReferenceData(config),
+  getProjectGeographyReferenceData: (config = {}) => remoteProjectsService.getProjectGeographyReferenceData(config),
+  getProjectGeography: (projectId, config = {}) => remoteProjectsService.getProjectGeography(projectId, config),
+  saveProjectGeography: (projectId, payload, idempotencyKey) => remoteProjectsService.saveProjectGeography(projectId, payload, idempotencyKey),
   getWorkspace: (projectId, config = {}) => remoteProjectsService.getWorkspace(projectId, config),
   previewSiteImport: (projectId, file) => remoteProjectsService.previewSiteImport(projectId, file),
   commitSiteImport: (projectId, payload) => remoteProjectsService.commitSiteImport(projectId, payload),
@@ -896,7 +900,9 @@ export const projectsService = {
   listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
   setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
   listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
-  getCustomerProject: (projectId) => remoteProjectsService.getCustomerProject(projectId),
+  getCustomerProjectActivity: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProjectActivity(projectId, params, config),
+  getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
+  getCustomerProjectSchool: (projectId, siteId, config = {}) => remoteProjectsService.getCustomerProjectSchool(projectId, siteId, config),
 };
 
 export const authService = {
