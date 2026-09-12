@@ -2458,7 +2458,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             limit: "200",
           }),
           fetchAll("project_sites", {
-            select: "id,site_code,name,project_area_id,project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at)",
+            select: "id,site_code,name,project_area_id,project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count)",
             project_id: `eq.${normalizedProjectId}`,
             status: "eq.active",
             source_presence_status: "eq.present",
@@ -2473,6 +2473,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           school_name: row.name,
           project_area_id: row.project_area_id,
           execution: Array.isArray(row.project_site_executions) ? row.project_site_executions[0] || null : row.project_site_executions || null,
+          project_site_equipment_targets: row.project_site_equipment_targets || [],
+          equipment: row.project_site_equipment_executions || [],
         }));
         const siteIds = sites.map((site) => Number(site.id));
         const eventsResult = siteIds.length ? await all("project_execution_events", {

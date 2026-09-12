@@ -88,8 +88,18 @@ function mapCustomerDashboard(data = {}) {
     summary: data.summary || {},
     areas: (data.areas || []).map((area) => pick(area, ['id', 'code', 'name'])),
     sites: (data.sites || []).map((site) => ({
-      ...pick(site, ['id', 'school_code', 'school_name', 'city', 'district']),
+      ...pick(site, ['id', 'school_code', 'school_name', 'city', 'district', 'project_area_id']),
       execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
+      project_site_equipment_targets: (site.project_site_equipment_targets || []).map((target) => ({
+        equipment_type_id: target.equipment_type_id,
+        baseline_unit_count: target.baseline_unit_count,
+        project_equipment_types: target.project_equipment_types
+          ? pick(target.project_equipment_types, ['code', 'name_ar', 'name_en'])
+          : undefined,
+      })),
+      equipment: (site.equipment || []).map((line) => pick(line, [
+        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count',
+      ])),
     })),
     events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
     evidence: canViewEvidence ? (data.evidence || []).filter((item) => item.visibility === 'client').map((item) => ({
