@@ -7,6 +7,7 @@ jest.mock('../services/api', () => ({
     getProjectGeography: jest.fn(),
     saveProjectGeography: jest.fn(),
     setEvidenceVisibility: jest.fn(),
+    addExecutionSiteEvidence: jest.fn(),
   },
   operationsService: {
     getOrders: jest.fn(),
@@ -58,6 +59,15 @@ describe('focused operations repository clients', () => {
     const result = await coreRepository.projects.setEvidenceVisibility(7, 88, 'client');
     expect(result).toEqual({ id: 88, visibility: 'client' });
     expect(projectsService.setEvidenceVisibility).toHaveBeenCalledWith(7, 88, 'client');
+  });
+
+  test('unwraps the payload from addExecutionSiteEvidence and forwards upload options', async () => {
+    projectsService.addExecutionSiteEvidence.mockResolvedValue({ data: { eventId: 55 } });
+    const options = { onUploadProgress: jest.fn() };
+    const payload = { siteId: 102, evidenceCategory: 'serial_number', evidence: [] };
+    const result = await coreRepository.projects.addExecutionSiteEvidence(7, payload, options);
+    expect(result).toEqual({ eventId: 55 });
+    expect(projectsService.addExecutionSiteEvidence).toHaveBeenCalledWith(7, payload, options);
   });
 
   test('normalizes arrays while preserving a null server total', async () => {

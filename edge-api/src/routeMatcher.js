@@ -58,6 +58,7 @@ const routeDefinitions = [
   { id: "projectExecutionTransition", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/transition$/ },
   { id: "projectExecutionAction", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/actions$/ },
   { id: "projectExecutionEvidence", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/execution\/evidence$/ },
+  { id: "projectExecutionEvidenceAdd", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/execution\/evidence$/ },
   { id: "projectExecutionEvidenceVisibility", method: "PATCH", pattern: /^\/api\/projects\/([^/]+)\/execution\/evidence\/([^/]+)\/visibility$/, paramNames: ["id", "evidenceId"] },
   { id: "projectProgressReport", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/reports\/progress$/ },
   { id: "projectCustomerAccessList", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/customer-access$/ },

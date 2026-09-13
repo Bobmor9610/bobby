@@ -110,5 +110,19 @@ export function createRemoteProjectsApi(apiClient) {
     getCustomerProjectSchool: (projectId, siteId, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/schools/${encodeURIComponent(String(siteId))}`, config),
     setEvidenceVisibility: (projectId, evidenceId, visibility) =>
       apiClient.patch(`${projectPath(projectId)}/execution/evidence/${encodeURIComponent(String(evidenceId))}/visibility`, { visibility }),
+    addExecutionSiteEvidence: (projectId, payload = {}, { onUploadProgress } = {}) => {
+      const body = new FormData();
+      for (const field of ['siteId', 'publicNote', 'visibility', 'evidenceCategory']) {
+        if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
+      }
+      for (const file of payload.evidence || []) body.append('evidence', file);
+      return apiClient.post(`${projectPath(projectId)}/execution/evidence`, body, {
+        headers: {
+          'Content-Type': undefined,
+          'Idempotency-Key': payload.idempotencyKey,
+        },
+        onUploadProgress,
+      });
+    },
   };
 }

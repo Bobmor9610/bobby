@@ -287,6 +287,31 @@ describe('remote projects API school registry contract', () => {
     expect(client.patch).toHaveBeenCalledWith('/projects/7/execution/evidence/88/visibility', { visibility: 'client' });
   });
 
+  test('posts standalone evidence to the execution evidence endpoint with idempotency and progress', async () => {
+    const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const onUploadProgress = jest.fn();
+    const evidence = new File(['x'], 'serial.jpg', { type: 'image/jpeg' });
+    await api.addExecutionSiteEvidence(7, {
+      siteId: 102,
+      evidenceCategory: 'serial_number',
+      visibility: 'client',
+      evidence: [evidence],
+      idempotencyKey: '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084',
+    }, { onUploadProgress });
+
+    expect(client.post).toHaveBeenCalledWith(
+      '/projects/7/execution/evidence',
+      expect.any(FormData),
+      { headers: { 'Content-Type': undefined, 'Idempotency-Key': '4d8e1d20-3ad4-4ae2-a46d-39ff251ba084' }, onUploadProgress },
+    );
+    const body = client.post.mock.calls[0][1];
+    expect(body.get('siteId')).toBe('102');
+    expect(body.get('evidenceCategory')).toBe('serial_number');
+    expect(body.get('visibility')).toBe('client');
+    expect(body.get('evidence')).toBe(evidence);
+  });
+
   test('forwards an onUploadProgress callback into the execute-action request config', async () => {
     const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
     const api = createRemoteProjectsApi(client);

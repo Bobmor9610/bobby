@@ -207,6 +207,10 @@ export const coreRepository = {
     async setEvidenceVisibility(projectId, evidenceId, visibility) {
       return getPayloadData(await projectsService.setEvidenceVisibility(projectId, evidenceId, visibility));
     },
+
+    async addExecutionSiteEvidence(projectId, payload, options) {
+      return getPayloadData(await projectsService.addExecutionSiteEvidence(projectId, payload, options));
+    },
   },
 
   customers: {

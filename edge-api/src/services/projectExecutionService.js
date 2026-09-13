@@ -1,6 +1,7 @@
 import { createR2BindingClient } from "./r2StorageService.js";
 import {
   EVIDENCE_CATEGORIES,
+  IDEMPOTENCY_KEY as IDEMPOTENCY_KEY_PATTERN,
   ProjectExecutionContractError,
   actionRequiresEvidence,
   databaseEvidenceKind,
@@ -276,6 +277,95 @@ export function createProjectExecutionService(deps = {}) {
     }
   }
 
+  async function addSiteEvidence(request, projectId, env) {
+    const access = await authorize(request, env, projectId, OPERATION_ROLES);
+    if (access.response) return access.response;
+    const declaredSize = Number(request.headers.get("content-length") || 0);
+    if (declaredSize > MAX_REQUEST_BYTES) {
+      return json({ message: "Execution evidence request is too large", code: "PROJECT_EXECUTION_REQUEST_TOO_LARGE" }, 413, request, env);
+    }
+    let form;
+    try {
+      form = await request.formData();
+    } catch {
+      return json({ message: "multipart/form-data evidence request required", code: "PROJECT_EXECUTION_MULTIPART_REQUIRED" }, 422, request, env);
+    }
+    const siteId = Number(form.get("siteId"));
+    const publicNote = String(form.get("publicNote") || "").trim();
+    const visibility = String(form.get("visibility") || "internal").trim();
+    const evidenceCategory = String(form.get("evidenceCategory") || "").trim();
+    const idempotencyKey = String(request.headers.get("idempotency-key") || form.get("idempotencyKey") || "").trim();
+    if (!Number.isInteger(siteId) || siteId <= 0) {
+      return json({ message: "A valid siteId is required", code: "PROJECT_EXECUTION_ACTION_INVALID" }, 422, request, env);
+    }
+    if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+      return json({ message: "A UUID Idempotency-Key is required", code: "PROJECT_IDEMPOTENCY_KEY_REQUIRED" }, 422, request, env);
+    }
+    if (!["internal", "client"].includes(visibility)) {
+      return json({ message: "Evidence visibility must be internal or client", code: "PROJECT_EXECUTION_VISIBILITY_INVALID" }, 422, request, env);
+    }
+    if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
+      return json({ message: "Evidence category must be serial_number, installation, or old_unit", code: "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID" }, 422, request, env);
+    }
+    if (access.actor.role === "technician"
+      && !await access.store.isUserAssignedToSite(access.projectId, siteId, actorId(access.actor))) {
+      return json({ message: "This school is not assigned to your project team", code: "PROJECT_ACTION_ROLE_DENIED" }, 403, request, env);
+    }
+
+    const files = form.getAll("evidence").filter((item) => item && typeof item.arrayBuffer === "function");
+    if (!files.length) return json({ message: "Evidence is required", code: "PROJECT_EXECUTION_EVIDENCE_REQUIRED" }, 422, request, env);
+    if (files.length > MAX_FILES) return json({ message: `At most ${MAX_FILES} evidence files are allowed`, code: "PROJECT_EXECUTION_EVIDENCE_TOO_LARGE" }, 413, request, env);
+    const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+    if (totalBytes > MAX_REQUEST_BYTES) return json({ message: "Execution evidence request is too large", code: "PROJECT_EXECUTION_REQUEST_TOO_LARGE" }, 413, request, env);
+    for (const file of files) {
+      if (!CONTENT_TYPES.has(String(file.type || "").toLowerCase())) {
+        return json({ message: "Evidence must be JPEG, PNG, WebP, or PDF", code: "PROJECT_EXECUTION_EVIDENCE_TYPE_UNSUPPORTED" }, 415, request, env);
+      }
+      if (!file.size || file.size > MAX_FILE_BYTES) {
+        return json({ message: "Each evidence file must be between 1 byte and 10 MiB", code: "PROJECT_EXECUTION_EVIDENCE_TOO_LARGE" }, 413, request, env);
+      }
+    }
+
+    const storage = createStorage(env);
+    const uploaded = [];
+    const createdObjectKeys = [];
+    try {
+      for (const [index, file] of files.entries()) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const safeName = safeFileName(file.name);
+        const sha256 = await sha256Hex(bytes);
+        const key = `project-execution/${access.projectId}/${siteId}/${idempotencyKey}/${index}-${sha256}-${safeName}`;
+        const exists = typeof storage.fileExists === "function" && await storage.fileExists(key);
+        if (!exists) {
+          await storage.uploadFile(bytes, key, file.type);
+          createdObjectKeys.push(key);
+        }
+        uploaded.push({
+          objectKey: key,
+          fileName: safeName,
+          contentType: String(file.type || "").toLowerCase(),
+          sizeBytes: bytes.byteLength,
+          sha256,
+          evidenceCategory,
+          visibility,
+        });
+      }
+      const result = await access.store.addSiteEvidence({
+        p_project_id: access.projectId,
+        p_project_site_id: siteId,
+        p_evidence: uploaded,
+        p_public_note: publicNote.slice(0, 2000),
+        p_idempotency_key: idempotencyKey,
+        p_actor_user_id: actorId(access.actor),
+        p_actor: auditActor(access.actor, request),
+      });
+      return json(result, 200, request, env);
+    } catch (error) {
+      await Promise.allSettled(createdObjectKeys.map((key) => storage.deleteFile(key)));
+      return actionError(error, request, env, json);
+    }
+  }
+
   async function executeSiteAction(request, projectId, env) {
     const access = await authorize(request, env, projectId, OPERATION_ROLES);
     if (access.response) return access.response;
@@ -511,6 +601,7 @@ export function createProjectExecutionService(deps = {}) {
     listManagedProjects,
     transitionSite,
     executeSiteAction,
+    addSiteEvidence,
     upsertTeam,
   };
 }
