@@ -2562,6 +2562,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           project_site_id: Number(row.project_execution_events?.project_site_id || 0) || null,
         };
       },
+      setEvidenceVisibility: async (payload) => {
+        const { body } = await request("rpc/set_project_execution_evidence_visibility", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
     },
     projectCustomers: {
       listProjectAccess: async (projectId) => {

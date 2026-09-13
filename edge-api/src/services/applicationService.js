@@ -389,6 +389,7 @@ function createRouteHandlerDependencies() {
     transitionProjectExecutionSite,
     executeProjectExecutionAction,
     getProjectExecutionEvidence,
+    setProjectExecutionEvidenceVisibility,
     getProjectProgressReport,
     listProjectCustomerAccess,
     setProjectCustomerAccess,
@@ -770,6 +771,7 @@ const {
   transitionSite: transitionProjectExecutionSite,
   executeSiteAction: executeProjectExecutionAction,
   getEvidence: getProjectExecutionEvidence,
+  setEvidenceVisibility: setProjectExecutionEvidenceVisibility,
 } = createProjectExecutionService({
   getDatabase,
   json,
