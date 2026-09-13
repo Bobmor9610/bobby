@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FiBriefcase, FiCalendar, FiMapPin, FiRefreshCw, FiTool } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
+import EvidenceUploadPreview from '../components/EvidenceUploadPreview';
 import { ACTION_LABELS, localizedLabel, newIdempotencyKey } from '../utils/projectExecution';
 import './TechnicianProjectTasks.css';
 
@@ -50,6 +51,7 @@ function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
   const [evidence, setEvidence] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
   const needsEvidence = action !== 'confirm_delivery';
   const submit = async (event) => {
     event.preventDefault();
@@ -59,18 +61,28 @@ function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
       await coreRepository.projects.executeAction(task.projectId, {
         siteId: Number(task.siteId), expectedVersion: Number(task.execution?.version), action,
         quantities: actionQuantities(task, action), evidence, idempotencyKey: newIdempotencyKey(),
+      }, {
+        onUploadProgress: (progressEvent) => {
+          if (progressEvent.total) setUploadProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
+        },
       });
       await onSaved();
     } catch (nextError) {
       const conflict = Number(nextError?.response?.status) === 409;
       setError(conflict ? ui.changed : nextError?.response?.data?.message || nextError.message || ui.failed);
       if (conflict) await onSaved();
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setUploadProgress(null); }
   };
   return <form className="technician-project-action" onSubmit={submit}>
     <header><div><small>{task.siteCode}</small><h3>{localizedLabel(ACTION_LABELS, action, lang)}</h3></div><button aria-label={ui.cancel} onClick={onCancel} type="button">×</button></header>
     {error ? <p role="alert">{error}</p> : null}
     <label><span>{ui.evidence}</span><small>{ui.evidenceHint}</small><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 5))} type="file" /></label>
+    <EvidenceUploadPreview
+      files={evidence}
+      lang={lang}
+      onRemove={(index) => setEvidence((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+      uploadProgress={uploadProgress}
+    />
     <footer><button onClick={onCancel} type="button">{ui.cancel}</button><button disabled={busy} type="submit">{ui.save}</button></footer>
   </form>;
 }

@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import coreRepository from '../repositories/coreRepository';
 import TechnicianProjectTasks from './TechnicianProjectTasks';
 
+URL.createObjectURL = jest.fn(() => 'blob:preview');
+URL.revokeObjectURL = jest.fn();
+
 jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
   default: { projects: { listTechnicianTasks: jest.fn(), executeAction: jest.fn() } },
@@ -76,7 +79,19 @@ describe('TechnicianProjectTasks', () => {
       action: 'record_installation',
       quantities: [{ equipmentTypeId: 8, deliveredUnits: 2, installedUnits: 2 }],
       evidence: [file],
-    }));
+    }), expect.objectContaining({ onUploadProgress: expect.any(Function) }));
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('shows thumbnail previews for selected evidence files before submitting a field action', async () => {
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianProjectTasks lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Record installation')).click(); });
+    const fileInput = container.querySelector('input[type="file"]');
+    const file = new File(['x'], 'proof.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(fileInput, 'files', { value: [file] });
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(container.querySelectorAll('.evidence-upload-preview-tile')).toHaveLength(1);
     await act(async () => root.unmount()); container.remove();
   });
 });
