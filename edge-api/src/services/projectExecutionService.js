@@ -357,6 +357,7 @@ export function createProjectExecutionService(deps = {}) {
         p_public_note: publicNote.slice(0, 2000),
         p_idempotency_key: idempotencyKey,
         p_actor_user_id: actorId(access.actor),
+        p_actor_role: access.actor.role,
         p_actor: auditActor(access.actor, request),
       });
       return json(result, 200, request, env);

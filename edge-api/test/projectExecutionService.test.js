@@ -498,6 +498,8 @@ describe("project execution service", () => {
     assert.equal(saved.p_evidence[0].visibility, "client");
     assert.match(saved.p_evidence[0].sha256, /^[0-9a-f]{64}$/);
     assert.equal(saved.p_idempotency_key, "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084");
+    assert.equal(saved.p_actor_role, "admin");
+    assert.equal(saved.p_actor_user_id, 9);
   });
 
   it("lets an assigned technician add standalone evidence to their own school", async () => {
