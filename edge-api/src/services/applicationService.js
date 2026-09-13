@@ -388,6 +388,7 @@ function createRouteHandlerDependencies() {
     assignProjectExecutionTechnician,
     transitionProjectExecutionSite,
     executeProjectExecutionAction,
+    addProjectExecutionSiteEvidence,
     getProjectExecutionEvidence,
     setProjectExecutionEvidenceVisibility,
     getProjectProgressReport,
@@ -770,6 +771,7 @@ const {
   assignTechnician: assignProjectExecutionTechnician,
   transitionSite: transitionProjectExecutionSite,
   executeSiteAction: executeProjectExecutionAction,
+  addSiteEvidence: addProjectExecutionSiteEvidence,
   getEvidence: getProjectExecutionEvidence,
   setEvidenceVisibility: setProjectExecutionEvidenceVisibility,
 } = createProjectExecutionService({

@@ -2550,6 +2550,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const { body } = await request("rpc/execute_project_site_action", { method: "POST", body: payload });
         return Array.isArray(body) ? body[0] || null : body;
       },
+      addSiteEvidence: async (payload) => {
+        const { body } = await request("rpc/add_project_site_evidence", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
       getEvidenceById: async (projectId, evidenceId) => {
         const row = await first("project_execution_evidence", {
           select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,content_sha256,evidence_kind,evidence_category,visibility,created_at,project_execution_events!inner(project_site_id)",

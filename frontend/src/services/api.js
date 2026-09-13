@@ -904,6 +904,7 @@ export const projectsService = {
   getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
   getCustomerProjectSchool: (projectId, siteId, config = {}) => remoteProjectsService.getCustomerProjectSchool(projectId, siteId, config),
   setEvidenceVisibility: (projectId, evidenceId, visibility) => remoteProjectsService.setEvidenceVisibility(projectId, evidenceId, visibility),
+  addExecutionSiteEvidence: (projectId, payload, options) => remoteProjectsService.addExecutionSiteEvidence(projectId, payload, options),
 };
 
 export const authService = {

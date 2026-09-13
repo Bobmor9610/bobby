@@ -41,6 +41,20 @@ function actionRequest(fields = {}, files = []) {
   });
 }
 
+function addEvidenceRequest(fields = {}, files = []) {
+  const body = new FormData();
+  const values = { siteId: 102, evidenceCategory: "installation", ...fields };
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== null && value !== undefined) body.set(key, String(value));
+  }
+  for (const file of files) body.append("evidence", file);
+  return new Request("https://example.test/api/projects/7/execution/evidence", {
+    method: "POST",
+    headers: { "idempotency-key": "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084" },
+    body,
+  });
+}
+
 function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, overrides = {}, storageOverrides = {} } = {}) {
   const calls = [];
   const storedKeys = new Set();
@@ -94,6 +108,10 @@ function createHarness({ actor = { sub: "9", role: "admin", name: "Admin" }, ove
       return { siteId: 102, action: input.p_action, stage: "installed", version: 4 };
     },
     getEvidenceById: async () => ({ id: 88, project_id: 7, project_site_id: 102, object_key: "project-execution/7/102/proof.png", file_name: "proof.png", content_type: "image/png" }),
+    addSiteEvidence: async (input) => {
+      calls.push({ type: "addSiteEvidence", input });
+      return { siteId: input.p_project_site_id, stage: "delivered", version: 3 };
+    },
     ...overrides,
   };
   const storage = {
@@ -465,6 +483,90 @@ describe("project execution service", () => {
 
     assert.equal(response.status, 422);
     assert.equal(response.data.code, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
+  });
+
+  it("lets a manager add standalone evidence outside of a stage action", async () => {
+    const { calls, service } = createHarness();
+    const file = new File([new Uint8Array([1, 2, 3])], "serial.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "serial_number", visibility: "client" }, [file]), "7", {});
+
+    assert.equal(response.status, 200);
+    const saved = calls.find((call) => call.type === "addSiteEvidence").input;
+    assert.equal(saved.p_evidence.length, 1);
+    assert.equal(saved.p_evidence[0].evidenceCategory, "serial_number");
+    assert.equal(saved.p_evidence[0].visibility, "client");
+    assert.match(saved.p_evidence[0].sha256, /^[0-9a-f]{64}$/);
+    assert.equal(saved.p_idempotency_key, "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084");
+    assert.equal(saved.p_actor_role, "admin");
+    assert.equal(saved.p_actor_user_id, 9);
+  });
+
+  it("lets an assigned technician add standalone evidence to their own school", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
+    const file = new File([new Uint8Array([1])], "old.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "old_unit" }, [file]), "7", {});
+
+    assert.equal(response.status, 200);
+    assert.equal(calls.some((call) => call.type === "addSiteEvidence"), true);
+  });
+
+  it("blocks a technician who is not assigned to the school from adding evidence", async () => {
+    const { calls, service } = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: { isUserAssignedToSite: async () => false },
+    });
+    const file = new File([new Uint8Array([1])], "old.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "old_unit" }, [file]), "7", {});
+
+    assert.equal(response.status, 403);
+    assert.equal(calls.some((call) => call.type === "addSiteEvidence"), false);
+  });
+
+  it("requires evidence for a standalone evidence upload", async () => {
+    const { service } = createHarness();
+    const response = await service.addSiteEvidence(addEvidenceRequest(), "7", {});
+
+    assert.equal(response.status, 422);
+    assert.equal(response.data.code, "PROJECT_EXECUTION_EVIDENCE_REQUIRED");
+  });
+
+  it("requires a valid evidence category for a standalone evidence upload", async () => {
+    const { service } = createHarness();
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "not_a_category" }, [file]), "7", {});
+
+    assert.equal(response.status, 422);
+    assert.equal(response.data.code, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
+  });
+
+  it("requires a UUID idempotency key for a standalone evidence upload", async () => {
+    const { service } = createHarness();
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+    const body = new FormData();
+    body.set("siteId", "102");
+    body.set("evidenceCategory", "installation");
+    body.append("evidence", file);
+    const request = new Request("https://example.test/api/projects/7/execution/evidence", { method: "POST", body });
+
+    const response = await service.addSiteEvidence(request, "7", {});
+
+    assert.equal(response.status, 422);
+    assert.equal(response.data.code, "PROJECT_IDEMPOTENCY_KEY_REQUIRED");
+  });
+
+  it("cleans up newly uploaded objects if the standalone evidence RPC fails", async () => {
+    const notFound = Object.assign(new Error("PROJECT_SITE_EXECUTION_NOT_FOUND"), { code: "P0002" });
+    const { calls, service } = createHarness({ overrides: { addSiteEvidence: async () => { throw notFound; } } });
+    const file = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "installation" }, [file]), "7", {});
+
+    assert.equal(response.status, 404);
+    assert.equal(calls.filter((call) => call.type === "delete").length, 1);
   });
 
   it("rejects missing required action evidence before persistence", async () => {
