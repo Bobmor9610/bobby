@@ -76,7 +76,7 @@ export function createRemoteProjectsApi(apiClient) {
     assignExecutionSites: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/execution/assign`, payload),
     assignExecutionTechnician: (projectId, payload) =>
       apiClient.post(`${projectPath(projectId)}/execution/assign-technician`, payload),
-    executeAction: (projectId, payload = {}) => {
+    executeAction: (projectId, payload = {}, { onUploadProgress } = {}) => {
       const body = new FormData();
       for (const field of ['siteId', 'expectedVersion', 'action', 'publicNote', 'internalNote', 'reason', 'visibility', 'targetStage', 'allowIncompleteClosure']) {
         if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
@@ -88,9 +88,10 @@ export function createRemoteProjectsApi(apiClient) {
           'Content-Type': undefined,
           'Idempotency-Key': payload.idempotencyKey,
         },
+        onUploadProgress,
       });
     },
-    transitionExecutionSite: (projectId, payload = {}) => {
+    transitionExecutionSite: (projectId, payload = {}, { onUploadProgress } = {}) => {
       const body = new FormData();
       for (const field of ['siteId', 'expectedVersion', 'nextStage', 'publicNote', 'internalNote', 'visibility', 'evidenceKind']) {
         if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
@@ -98,6 +99,7 @@ export function createRemoteProjectsApi(apiClient) {
       for (const file of payload.evidence || []) body.append('evidence', file);
       return apiClient.post(`${projectPath(projectId)}/execution/transition`, body, {
         headers: { 'Content-Type': undefined },
+        onUploadProgress,
       });
     },
     listCustomerAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/customer-access`),
@@ -106,5 +108,7 @@ export function createRemoteProjectsApi(apiClient) {
     getCustomerProjectActivity: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/activity`, { ...config, params }),
     getCustomerProject: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`, { ...config, params }),
     getCustomerProjectSchool: (projectId, siteId, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/schools/${encodeURIComponent(String(siteId))}`, config),
+    setEvidenceVisibility: (projectId, evidenceId, visibility) =>
+      apiClient.patch(`${projectPath(projectId)}/execution/evidence/${encodeURIComponent(String(evidenceId))}/visibility`, { visibility }),
   };
 }

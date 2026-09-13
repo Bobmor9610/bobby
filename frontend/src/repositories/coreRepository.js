@@ -171,12 +171,12 @@ export const coreRepository = {
       return getPayloadData(await projectsService.assignExecutionTechnician(projectId, payload));
     },
 
-    async executeAction(projectId, payload) {
-      return getPayloadData(await projectsService.executeAction(projectId, payload));
+    async executeAction(projectId, payload, options) {
+      return getPayloadData(await projectsService.executeAction(projectId, payload, options));
     },
 
-    async transitionExecutionSite(projectId, payload) {
-      return getPayloadData(await projectsService.transitionExecutionSite(projectId, payload));
+    async transitionExecutionSite(projectId, payload, options) {
+      return getPayloadData(await projectsService.transitionExecutionSite(projectId, payload, options));
     },
 
     async listCustomerAccess(projectId) {
@@ -202,6 +202,10 @@ export const coreRepository = {
 
     async getCustomerProjectSchool(projectId, siteId, config = {}) {
       return getPayloadData(await projectsService.getCustomerProjectSchool(projectId, siteId, config));
+    },
+
+    async setEvidenceVisibility(projectId, evidenceId, visibility) {
+      return getPayloadData(await projectsService.setEvidenceVisibility(projectId, evidenceId, visibility));
     },
   },
 

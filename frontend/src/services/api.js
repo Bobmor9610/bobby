@@ -895,14 +895,15 @@ export const projectsService = {
   upsertExecutionTeam: (projectId, payload) => remoteProjectsService.upsertExecutionTeam(projectId, payload),
   assignExecutionSites: (projectId, payload) => remoteProjectsService.assignExecutionSites(projectId, payload),
   assignExecutionTechnician: (projectId, payload) => remoteProjectsService.assignExecutionTechnician(projectId, payload),
-  executeAction: (projectId, payload) => remoteProjectsService.executeAction(projectId, payload),
-  transitionExecutionSite: (projectId, payload) => remoteProjectsService.transitionExecutionSite(projectId, payload),
+  executeAction: (projectId, payload, options) => remoteProjectsService.executeAction(projectId, payload, options),
+  transitionExecutionSite: (projectId, payload, options) => remoteProjectsService.transitionExecutionSite(projectId, payload, options),
   listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
   setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
   listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
   getCustomerProjectActivity: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProjectActivity(projectId, params, config),
   getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
   getCustomerProjectSchool: (projectId, siteId, config = {}) => remoteProjectsService.getCustomerProjectSchool(projectId, siteId, config),
+  setEvidenceVisibility: (projectId, evidenceId, visibility) => remoteProjectsService.setEvidenceVisibility(projectId, evidenceId, visibility),
 };
 
 export const authService = {
