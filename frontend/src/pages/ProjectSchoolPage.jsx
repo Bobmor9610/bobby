@@ -77,6 +77,7 @@ export default function ProjectSchoolPage() {
                     fileName: item.file_name,
                     contentType: item.content_type,
                     visibility: item.visibility,
+                    category: item.evidence_category,
                     url: `${API_BASE_URL}/projects/${projectId}/execution/evidence?evidenceId=${item.id}`,
                   }))}
                   onChangeVisibility={handleVisibilityChange}

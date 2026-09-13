@@ -2328,7 +2328,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const siteIds = sites.map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
         const events = siteIds.length
           ? (await all("project_execution_events", {
-              select: "id,project_id,project_area_id,project_site_id,execution_id,team_id,assigned_user_id,event_type,from_stage,to_stage,public_note,internal_note,actor_user_id,occurred_at,project_execution_evidence(id,file_name,content_type,size_bytes,evidence_kind,visibility,created_at)",
+              select: "id,project_id,project_area_id,project_site_id,execution_id,team_id,assigned_user_id,event_type,from_stage,to_stage,public_note,internal_note,actor_user_id,occurred_at,project_execution_evidence(id,file_name,content_type,size_bytes,evidence_kind,evidence_category,visibility,created_at)",
               project_id: `eq.${normalizedProjectId}`,
               project_site_id: `in.(${siteIds.join(",")})`,
               order: "occurred_at.desc,id.desc",
@@ -2552,7 +2552,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       getEvidenceById: async (projectId, evidenceId) => {
         const row = await first("project_execution_evidence", {
-          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,content_sha256,evidence_kind,visibility,created_at,project_execution_events!inner(project_site_id)",
+          select: "id,project_id,event_id,object_key,file_name,content_type,size_bytes,content_sha256,evidence_kind,evidence_category,visibility,created_at,project_execution_events!inner(project_site_id)",
           id: `eq.${Number(evidenceId)}`,
           project_id: `eq.${Number(projectId)}`,
         });
@@ -2749,7 +2749,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const events = eventsResult.results || [];
         const eventIds = events.map((event) => Number(event.id)).filter((id) => Number.isInteger(id) && id > 0);
         const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
-          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          select: "id,event_id,file_name,content_type,size_bytes,evidence_category,visibility,created_at",
           project_id: `eq.${normalizedProjectId}`,
           event_id: `in.(${eventIds.join(",")})`,
           visibility: "eq.client",

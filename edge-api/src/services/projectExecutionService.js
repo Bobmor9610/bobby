@@ -1,5 +1,6 @@
 import { createR2BindingClient } from "./r2StorageService.js";
 import {
+  EVIDENCE_CATEGORIES,
   ProjectExecutionContractError,
   actionRequiresEvidence,
   databaseEvidenceKind,
@@ -13,8 +14,8 @@ const OPERATION_ROLES = Object.freeze(["admin", "operations_manager", "technicia
 const STAGES = Object.freeze(["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]);
 const CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
-const MAX_FILES = 5;
+const MAX_REQUEST_BYTES = 80 * 1024 * 1024;
+const MAX_FILES = 20;
 const FIELD_ACTIONS = new Set(["confirm_delivery", "record_installation", "resubmit_correction"]);
 const MANAGER_ACTIONS = new Set(["require_correction", "approve_inspection"]);
 
@@ -205,6 +206,7 @@ export function createProjectExecutionService(deps = {}) {
     const internalNote = String(form.get("internalNote") || "").trim();
     const visibility = String(form.get("visibility") || "internal").trim();
     const evidenceKind = String(form.get("evidenceKind") || "stage_proof").trim();
+    const evidenceCategory = String(form.get("evidenceCategory") || "").trim();
     if (!Number.isInteger(siteId) || siteId <= 0 || !Number.isInteger(expectedVersion) || expectedVersion <= 0
       || !STAGES.slice(2).includes(nextStage)) {
       return json({ message: "Valid siteId, expectedVersion, and nextStage are required" }, 400, request, env);
@@ -222,6 +224,9 @@ export function createProjectExecutionService(deps = {}) {
 
     const files = form.getAll("evidence").filter((item) => item && typeof item.arrayBuffer === "function");
     if (!files.length) return json({ message: "Evidence is required", code: "EXECUTION_EVIDENCE_REQUIRED" }, 422, request, env);
+    if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
+      return json({ message: "Evidence category must be serial_number, installation, or old_unit" }, 400, request, env);
+    }
     if (files.length > MAX_FILES) return json({ message: `At most ${MAX_FILES} evidence files are allowed` }, 413, request, env);
     const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
     if (totalBytes > MAX_REQUEST_BYTES) return json({ message: "Execution evidence request is too large" }, 413, request, env);
@@ -249,6 +254,7 @@ export function createProjectExecutionService(deps = {}) {
           sizeBytes: bytes.byteLength,
           sha256: await sha256Hex(bytes),
           evidenceKind,
+          evidenceCategory,
           visibility,
         });
       }
@@ -348,6 +354,7 @@ export function createProjectExecutionService(deps = {}) {
           sizeBytes: bytes.byteLength,
           sha256,
           evidenceKind: databaseEvidenceKind(command.action),
+          evidenceCategory: command.evidenceCategory,
           visibility: command.visibility,
         });
       }

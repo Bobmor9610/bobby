@@ -5,8 +5,14 @@ import './EvidenceGallery.css';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const copy = {
-  en: { close: 'Close', next: 'Next', previous: 'Previous', internal: 'Internal', client: 'Visible to customer', broken: 'Could not load image' },
-  ar: { close: 'إغلاق', next: 'التالي', previous: 'السابق', internal: 'داخلي', client: 'مرئي للعميل', broken: 'تعذر تحميل الصورة' },
+  en: {
+    close: 'Close', next: 'Next', previous: 'Previous', internal: 'Internal', client: 'Visible to customer', broken: 'Could not load image',
+    serial_number: 'Serial number', installation: 'Installation', old_unit: 'Old unit',
+  },
+  ar: {
+    close: 'إغلاق', next: 'التالي', previous: 'السابق', internal: 'داخلي', client: 'مرئي للعميل', broken: 'تعذر تحميل الصورة',
+    serial_number: 'السريال نمبر', installation: 'التركيب', old_unit: 'الوحدات القديمة',
+  },
 };
 
 export default function EvidenceGallery({ items = [], lang = 'en', onChangeVisibility }) {
@@ -40,6 +46,7 @@ export default function EvidenceGallery({ items = [], lang = 'en', onChangeVisib
                   <img src={item.url} alt={item.fileName} loading="lazy" onError={() => setBrokenIds((current) => new Set(current).add(item.id))} />
                 )}
               </button>
+              {item.category ? <span className="evidence-gallery-category">{ui[item.category] || item.category}</span> : null}
               {onChangeVisibility ? (
                 <button
                   type="button"
@@ -58,7 +65,7 @@ export default function EvidenceGallery({ items = [], lang = 'en', onChangeVisib
         <div className="evidence-gallery-documents">
           {documents.map((item) => (
             <a className="evidence-gallery-document" href={item.url} key={item.id} rel="noreferrer" target="_blank">
-              <FiFileText /> {item.fileName}
+              <FiFileText /> {item.fileName}{item.category ? ` · ${ui[item.category] || item.category}` : ''}
             </a>
           ))}
         </div>
