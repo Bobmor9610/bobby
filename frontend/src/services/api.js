@@ -1772,4 +1772,6 @@ export const tarkibProAppControlService = {
   listLogs: (params = {}) => remoteSettingsService.listTarkibProLogs(params),
 };
 
+export { API_BASE_URL };
+
 export default apiClient;

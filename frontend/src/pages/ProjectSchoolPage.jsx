@@ -4,6 +4,7 @@ import { FiArrowLeft, FiClock, FiFileText, FiMapPin, FiRefreshCw, FiTool, FiUser
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { API_BASE_URL } from '../services/api';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { ACTION_LABELS, STAGE_LABELS, equipmentLines, executionAssignee, executionTeamId, localizedLabel } from '../utils/projectExecution';
 import { ProjectActionDialog } from './ProjectInspectionPanel';
@@ -76,7 +77,7 @@ export default function ProjectSchoolPage() {
                     fileName: item.file_name,
                     contentType: item.content_type,
                     visibility: item.visibility,
-                    url: `/api/projects/${projectId}/execution/evidence?evidenceId=${item.id}`,
+                    url: `${API_BASE_URL}/projects/${projectId}/execution/evidence?evidenceId=${item.id}`,
                   }))}
                   onChangeVisibility={handleVisibilityChange}
                 />

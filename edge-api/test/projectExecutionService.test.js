@@ -656,6 +656,7 @@ describe("project execution service", () => {
     assert.equal(call.input.p_evidence_id, 88);
     assert.equal(call.input.p_visibility, "client");
     assert.equal(call.input.p_actor_role, "admin");
+    assert.deepEqual(calls.find((entry) => entry.type === "roles").roles, ["admin", "operations_manager"]);
   });
 
   it("rejects an invalid visibility value before calling the store", async () => {
