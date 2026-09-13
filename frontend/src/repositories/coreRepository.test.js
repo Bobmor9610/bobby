@@ -6,6 +6,7 @@ jest.mock('../services/api', () => ({
     getProjectGeographyReferenceData: jest.fn(),
     getProjectGeography: jest.fn(),
     saveProjectGeography: jest.fn(),
+    setEvidenceVisibility: jest.fn(),
   },
   operationsService: {
     getOrders: jest.fn(),
@@ -50,6 +51,13 @@ describe('focused operations repository clients', () => {
     await expect(coreRepository.projects.saveProjectGeography(7, { expectedVersion: 4 }, 'geo-key')).resolves.toEqual({ geographyVersion: 5 });
     expect(projectsService.getProjectGeography).toHaveBeenCalledWith(7, {});
     expect(projectsService.saveProjectGeography).toHaveBeenCalledWith(7, { expectedVersion: 4 }, 'geo-key');
+  });
+
+  test('unwraps the payload from setEvidenceVisibility', async () => {
+    projectsService.setEvidenceVisibility.mockResolvedValue({ data: { id: 88, visibility: 'client' } });
+    const result = await coreRepository.projects.setEvidenceVisibility(7, 88, 'client');
+    expect(result).toEqual({ id: 88, visibility: 'client' });
+    expect(projectsService.setEvidenceVisibility).toHaveBeenCalledWith(7, 88, 'client');
   });
 
   test('normalizes arrays while preserving a null server total', async () => {

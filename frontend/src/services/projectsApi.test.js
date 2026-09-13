@@ -39,7 +39,7 @@ describe('remote projects API school registry contract', () => {
   test('keeps project task and action methods exposed through the shared projects service', () => {
     const source = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
     expect(source).toContain('listTechnicianTasks: (params = {}, config = {}) => remoteProjectsService.listTechnicianTasks(params, config)');
-    expect(source).toContain('executeAction: (projectId, payload) => remoteProjectsService.executeAction(projectId, payload)');
+    expect(source).toContain('executeAction: (projectId, payload, options) => remoteProjectsService.executeAction(projectId, payload, options)');
   });
   test('passes an abort signal through the project workspace read', async () => {
     const client = { get: jest.fn().mockResolvedValue({ data: {} }) };
@@ -278,6 +278,22 @@ describe('remote projects API school registry contract', () => {
     expect(JSON.parse(client.post.mock.calls[2][1].get('quantities'))).toEqual([
       { equipmentTypeId: 71, deliveredUnits: 2, installedUnits: 2 },
     ]);
+  });
+
+  test('patches evidence visibility by project and evidence id', async () => {
+    const client = { patch: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    await api.setEvidenceVisibility(7, 88, 'client');
+    expect(client.patch).toHaveBeenCalledWith('/projects/7/execution/evidence/88/visibility', { visibility: 'client' });
+  });
+
+  test('forwards an onUploadProgress callback into the execute-action request config', async () => {
+    const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
+    const api = createRemoteProjectsApi(client);
+    const onUploadProgress = jest.fn();
+    await api.executeAction(7, { siteId: 1, expectedVersion: 1, action: 'record_installation', evidence: [] }, { onUploadProgress });
+    const [, , config] = client.post.mock.calls[client.post.mock.calls.length - 1];
+    expect(config.onUploadProgress).toBe(onUploadProgress);
   });
 
   test('forwards abort config on manager-owned project reads', async () => {

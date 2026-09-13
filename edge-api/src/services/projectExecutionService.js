@@ -446,6 +446,42 @@ export function createProjectExecutionService(deps = {}) {
     }
   }
 
+  async function setEvidenceVisibility(request, projectId, evidenceId, env) {
+    const access = await authorize(request, env, projectId, MANAGER_ROLES);
+    if (access.response) return access.response;
+    const normalizedEvidenceId = Number(evidenceId);
+    if (!Number.isInteger(normalizedEvidenceId) || normalizedEvidenceId <= 0) {
+      return json({ message: "Valid evidenceId is required" }, 400, request, env);
+    }
+    let body;
+    try {
+      body = await readJson(request);
+    } catch {
+      body = {};
+    }
+    const visibility = String(body?.visibility || "").trim();
+    if (!["internal", "client"].includes(visibility)) {
+      return json({ message: "Visibility must be internal or client" }, 400, request, env);
+    }
+    try {
+      const result = await access.store.setEvidenceVisibility({
+        p_project_id: access.projectId,
+        p_evidence_id: normalizedEvidenceId,
+        p_visibility: visibility,
+        p_actor_user_id: actorId(access.actor),
+        p_actor_role: access.actor.role,
+        p_actor: { name: access.actor.name || "", email: access.actor.email || "", role: access.actor.role || "" },
+      });
+      if (!result) return json({ message: "Evidence not found" }, 404, request, env);
+      return json({ id: Number(result.id), visibility: result.visibility }, 200, request, env);
+    } catch (error) {
+      const message = String(error?.message || "");
+      if (/EVIDENCE_NOT_FOUND/.test(message)) return json({ message: "Evidence not found" }, 404, request, env);
+      if (/INVALID_EVIDENCE_VISIBILITY_REQUEST/.test(message)) return json({ message: "Evidence visibility request is invalid" }, 400, request, env);
+      throw error;
+    }
+  }
+
   async function authorize(request, env, projectId, roles) {
     const actor = await requireRoles(request, env, roles);
     if (!actor) return { response: json({ message: "Project execution access required" }, 403, request, env) };
@@ -462,6 +498,7 @@ export function createProjectExecutionService(deps = {}) {
     assignSites,
     assignTechnician,
     getEvidence,
+    setEvidenceVisibility,
     getExecution,
     getTechnicianTasks,
     listManagedProjects,

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FiAlertTriangle, FiCheckCircle, FiFileText, FiRefreshCw, FiShield } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
+import EvidenceUploadPreview from '../components/EvidenceUploadPreview';
 import {
   ACTION_LABELS,
   PROJECT_STAGES,
@@ -44,6 +45,7 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
   const [evidence, setEvidence] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -60,13 +62,17 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
         targetStage: action === 'admin_override' ? targetStage : undefined,
         allowIncompleteClosure: action === 'admin_override' ? allowIncompleteClosure : undefined,
         visibility, evidence, idempotencyKey: newIdempotencyKey(),
+      }, {
+        onUploadProgress: (event) => {
+          if (event.total) setUploadProgress(Math.round((event.loaded / event.total) * 100));
+        },
       });
       await onSaved();
     } catch (nextError) {
       const conflict = Number(nextError?.response?.status) === 409;
       setError(conflict ? ui.changed : nextError?.response?.data?.message || ui.failed);
       if (conflict) await onSaved({ conflict: true });
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setUploadProgress(null); }
   };
 
   return (
@@ -78,6 +84,12 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
       <label><span>{ui.publicNote}</span><textarea maxLength="2000" value={publicNote} onChange={(event) => setPublicNote(event.target.value)} /></label>
       <label><span>{ui.internalNote}</span><textarea maxLength="4000" value={internalNote} onChange={(event) => setInternalNote(event.target.value)} /></label>
       <label className="project-execution-file"><span><FiFileText /> {ui.evidence}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 5))} /></label>
+      <EvidenceUploadPreview
+        files={evidence}
+        lang={lang}
+        uploadProgress={uploadProgress}
+        onRemove={(index) => setEvidence((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+      />
       <label className="project-execution-check"><input checked={visibility === 'client'} type="checkbox" onChange={(event) => setVisibility(event.target.checked ? 'client' : 'internal')} /> {ui.visibility}</label>
       {action === 'admin_override' ? <label className="project-execution-check"><input checked={allowIncompleteClosure} type="checkbox" onChange={(event) => setAllowIncompleteClosure(event.target.checked)} /> {ui.incomplete}</label> : null}
       <footer><button type="button" onClick={onCancel}>{ui.cancel}</button><button disabled={busy} type="submit">{ui.submit}</button></footer>

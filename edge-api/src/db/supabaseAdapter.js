@@ -2562,6 +2562,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           project_site_id: Number(row.project_execution_events?.project_site_id || 0) || null,
         };
       },
+      setEvidenceVisibility: async (payload) => {
+        const { body } = await request("rpc/set_project_execution_evidence_visibility", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
     },
     projectCustomers: {
       listProjectAccess: async (projectId) => {
@@ -2655,6 +2659,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           city: canonicalCity(row.city),
           education_office: String(row.education_office || "").trim(),
           execution: row.execution || null,
+          evidence_count: Number(row.evidenceCount || 0),
         }));
         const stageNames = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"];
         const stageCounts = Object.fromEntries(stageNames.map((stageName) => [

@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import coreRepository from '../repositories/coreRepository';
 import ProjectInspectionPanel from './ProjectInspectionPanel';
 
+URL.createObjectURL = jest.fn(() => 'blob:preview');
+URL.revokeObjectURL = jest.fn();
+
 jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
   default: { projects: { getExecution: jest.fn(), executeAction: jest.fn() } },
@@ -87,7 +90,19 @@ describe('ProjectInspectionPanel', () => {
       action: 'approve_inspection', evidence: [evidence],
       quantities: [{ equipmentTypeId: 71, acceptedUnits: 2 }, { equipmentTypeId: 72, acceptedUnits: 1 }],
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
-    }));
+    }), expect.objectContaining({ onUploadProgress: expect.any(Function) }));
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('shows thumbnail previews for selected evidence files before submitting', async () => {
+    const { container, root } = await renderPanel({}, { sites: [installedSite], teams: [], events: [] });
+    const approve = Array.from(container.querySelectorAll('button')).find((button) => button.textContent.includes('Approve inspection'));
+    await act(async () => approve.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    const fileInput = container.querySelector('.project-execution-file input[type="file"]');
+    const file = new File(['x'], 'proof.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(fileInput, 'files', { value: [file] });
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(container.querySelectorAll('.evidence-upload-preview-tile')).toHaveLength(1);
     await act(async () => root.unmount()); container.remove();
   });
 

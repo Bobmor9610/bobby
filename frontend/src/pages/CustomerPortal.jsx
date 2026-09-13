@@ -3,9 +3,11 @@ import { FiArrowLeft, FiCheckCircle, FiClock, FiFileText, FiMapPin, FiRefreshCw,
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { API_BASE_URL } from '../services/api';
 import { customerSafeProjectSummary } from '../utils/projectProgress';
 import { STAGE_LABELS, equipmentLines, localizedLabel } from '../utils/projectExecution';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
+import EvidenceGallery from '../components/EvidenceGallery';
 import '../styles/customer-portal.css';
 
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
@@ -155,11 +157,15 @@ export default function CustomerPortal() {
             </section>
             {evidence.length ? (
               <section className="customer-portal-card"><h2>{ui.activity}</h2>
-                <div className="customer-project-evidence">{evidence.map((item) => (
-                  <a className="customer-portal-card" href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank">
-                    <FiFileText /><strong>{item.fileName}</strong><FiCheckCircle />
-                  </a>
-                ))}</div>
+                <EvidenceGallery
+                  lang={lang}
+                  items={evidence.map((item) => ({
+                    id: item.id,
+                    fileName: item.fileName,
+                    contentType: item.contentType,
+                    url: `${API_BASE_URL}/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`,
+                  }))}
+                />
               </section>
             ) : null}
           </>
@@ -206,6 +212,7 @@ export default function CustomerPortal() {
             <FiMapPin />
             <div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, cityLabel(site, lang), site.educationOffice].filter(Boolean).join(' · ')}</small></div>
             <span className={`customer-stage-badge customer-stage-${site.execution?.stage || 'unassigned'}`}>{ui[site.execution?.stage || 'unassigned'] || '—'}</span>
+            {Number(site.evidenceCount) > 0 ? <span className="customer-photo-count-badge">📷 {number(site.evidenceCount, lang)}</span> : null}
           </button>
         ))}</div>
         {!visibleSites.length ? <p>{lang === 'ar' ? 'لا توجد مدارس مطابقة.' : 'No matching schools.'}</p> : null}
@@ -214,7 +221,7 @@ export default function CustomerPortal() {
       <section className="customer-activity-panel"><h2>{ui.activity}</h2>
         {activityLoading ? <p role="status">{ui.loading}</p> : null}
         {activityError ? <p role="alert">{activityError} <button type="button" onClick={() => void loadActivity(selected.project.id, currentActivityPage)}><FiRefreshCw /> {ui.retry}</button></p> : null}
-        {!activityLoading && !activityError && activityItems.length ? <div className="customer-project-activity">{activityItems.map((item) => <article className="customer-portal-card" key={item.id}><FiCheckCircle /><div><strong>{item.schoolName || item.schoolCode || '—'}</strong><small>{[item.schoolCode, cityLabel(item, lang), item.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[item.toStage] || item.eventType || '—'}{item.occurredAt ? ` · ${new Date(item.occurredAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}` : ''}</span>{item.publicNote ? <p>{item.publicNote}</p> : null}<div>{(item.evidence || []).map((evidence) => <a href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${evidence.id}`} key={evidence.id} rel="noreferrer" target="_blank"><FiFileText /> {evidence.fileName}<FiCheckCircle /></a>)}</div></div></article>)}</div> : null}
+        {!activityLoading && !activityError && activityItems.length ? <div className="customer-project-activity">{activityItems.map((item) => <article className="customer-portal-card" key={item.id}><FiCheckCircle /><div><strong>{item.schoolName || item.schoolCode || '—'}</strong><small>{[item.schoolCode, cityLabel(item, lang), item.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[item.toStage] || item.eventType || '—'}{item.occurredAt ? ` · ${new Date(item.occurredAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}` : ''}</span>{item.publicNote ? <p>{item.publicNote}</p> : null}<div>{(item.evidence || []).map((evidence) => <a href={`${API_BASE_URL}/customer/projects/${selected.project.id}/evidence?evidenceId=${evidence.id}`} key={evidence.id} rel="noreferrer" target="_blank"><FiFileText /> {evidence.fileName}<FiCheckCircle /></a>)}</div></div></article>)}</div> : null}
         {!activityLoading && !activityError && !activityItems.length ? <p>{ui.noActivity}</p> : null}
         {activityPageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.activity}><button type="button" disabled={currentActivityPage <= 1} onClick={() => void loadActivity(selected.project.id, currentActivityPage - 1)}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{currentActivityPage} / {activityPageCount}</span><button type="button" disabled={currentActivityPage >= activityPageCount} onClick={() => void loadActivity(selected.project.id, currentActivityPage + 1)}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
       </section>

@@ -629,4 +629,68 @@ describe("project execution service", () => {
     assert.equal(response.headers.get("content-disposition"), 'inline; filename="proof.png"');
     assert.equal(response.headers.has("x-r2-object-key"), false);
   });
+
+  it("lets a manager correct an evidence file's visibility and writes an audit-shaped call", async () => {
+    const { calls, service } = createHarness({
+      overrides: {
+        setEvidenceVisibility: async (input) => {
+          calls.push({ type: "setEvidenceVisibility", input });
+          return { id: input.p_evidence_id, visibility: input.p_visibility };
+        },
+      },
+    });
+    const response = await service.setEvidenceVisibility(
+      new Request("https://example.test/api/projects/7/execution/evidence/88/visibility", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility: "client" }),
+      }),
+      "7",
+      "88",
+      {},
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data, { id: 88, visibility: "client" });
+    const call = calls.find((entry) => entry.type === "setEvidenceVisibility");
+    assert.equal(call.input.p_project_id, 7);
+    assert.equal(call.input.p_evidence_id, 88);
+    assert.equal(call.input.p_visibility, "client");
+    assert.equal(call.input.p_actor_role, "admin");
+    assert.deepEqual(calls.find((entry) => entry.type === "roles").roles, ["admin", "operations_manager"]);
+  });
+
+  it("rejects an invalid visibility value before calling the store", async () => {
+    const { calls, service } = createHarness();
+    const response = await service.setEvidenceVisibility(
+      new Request("https://example.test/api/projects/7/execution/evidence/88/visibility", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility: "public" }),
+      }),
+      "7",
+      "88",
+      {},
+    );
+    assert.equal(response.status, 400);
+    assert.equal(calls.some((entry) => entry.type === "setEvidenceVisibility"), false);
+  });
+
+  it("maps a not-found evidence row to 404", async () => {
+    const { service } = createHarness({
+      overrides: {
+        setEvidenceVisibility: async () => { throw new Error("EVIDENCE_NOT_FOUND"); },
+      },
+    });
+    const response = await service.setEvidenceVisibility(
+      new Request("https://example.test/api/projects/7/execution/evidence/999/visibility", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility: "client" }),
+      }),
+      "7",
+      "999",
+      {},
+    );
+    assert.equal(response.status, 404);
+  });
 });
