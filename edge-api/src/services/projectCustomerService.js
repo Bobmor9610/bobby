@@ -155,6 +155,7 @@ function mapCustomerDashboard(data = {}) {
       city: safeCity(site.city),
       educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
       execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
+      evidenceCount: Math.max(0, Number(site.evidence_count ?? site.evidenceCount ?? 0)),
     })),
     page: {
       limit: Math.max(1, Math.min(CUSTOMER_MAX_PAGE_SIZE, Number(data.page?.limit) || CUSTOMER_PAGE_SIZE)),

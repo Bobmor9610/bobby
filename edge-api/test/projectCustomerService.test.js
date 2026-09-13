@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createProjectCustomerService } from '../src/services/projectCustomerService.js';
+import { createProjectCustomerService, mapCustomerDashboard } from '../src/services/projectCustomerService.js';
 
 const responseJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const request = (path = '/api/customer/projects') => new Request(`https://example.test${path}`, { headers: { 'x-request-id': 'req-1' } });
@@ -16,6 +16,17 @@ function setup({ role = 'customer', store = {} } = {}) {
 }
 
 describe('project customer service', () => {
+  it('includes the per-school evidence count in the customer dashboard DTO', () => {
+    const dashboard = mapCustomerDashboard({
+      project: { id: 7, name: 'Schools' },
+      summary: {},
+      areas: [],
+      sites: [{ id: 1, school_code: 'A', school_name: 'School A', evidence_count: 3, execution: null }],
+      page: { limit: 20, offset: 0, total: 1 },
+    });
+    assert.equal(dashboard.sites[0].evidenceCount, 3);
+  });
+
   it('returns only explicitly linked projects for a customer account', async () => {
     const calls = [];
     const service = setup({ store: { listCustomerProjects: async (userId) => (calls.push(userId), [{ id: 7, name: 'Schools' }]) } });

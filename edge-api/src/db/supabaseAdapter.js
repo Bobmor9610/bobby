@@ -2659,6 +2659,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           city: canonicalCity(row.city),
           education_office: String(row.education_office || "").trim(),
           execution: row.execution || null,
+          evidence_count: Number(row.evidenceCount || 0),
         }));
         const stageNames = ["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"];
         const stageCounts = Object.fromEntries(stageNames.map((stageName) => [
