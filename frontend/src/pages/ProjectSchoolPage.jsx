@@ -7,6 +7,7 @@ import coreRepository from '../repositories/coreRepository';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { ACTION_LABELS, STAGE_LABELS, equipmentLines, executionAssignee, executionTeamId, localizedLabel } from '../utils/projectExecution';
 import { ProjectActionDialog } from './ProjectInspectionPanel';
+import EvidenceGallery from '../components/EvidenceGallery';
 import './ProjectWorkspace.css';
 
 const copy = {
@@ -31,6 +32,7 @@ export default function ProjectSchoolPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedAction, setSelectedAction] = useState('');
+  const [visibilityError, setVisibilityError] = useState('');
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try { setData(await coreRepository.projects.getExecution(projectId, { siteId, limit: 1 })); }
@@ -38,6 +40,15 @@ export default function ProjectSchoolPage() {
     finally { setLoading(false); }
   }, [projectId, siteId, ui.failed]);
   useEffect(() => { void load(); }, [load]);
+  const handleVisibilityChange = async (evidenceId, nextVisibility) => {
+    setVisibilityError('');
+    try {
+      await coreRepository.projects.setEvidenceVisibility(projectId, evidenceId, nextVisibility);
+      await load();
+    } catch {
+      setVisibilityError(ui.failed);
+    }
+  };
   const site = data?.sites?.find((item) => Number(item.id) === siteId) || null;
   const team = (data?.teams || []).find((item) => Number(item.id) === executionTeamId(site));
   const events = useMemo(() => (data?.events || []).filter((event) => Number(event.project_site_id || event.projectSiteId) === siteId), [data?.events, siteId]);
@@ -50,13 +61,26 @@ export default function ProjectSchoolPage() {
   return (
     <main className="project-school-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <Link className="project-back-link" to={`${basePath}/projects/${projectId}?section=execution`}><FiArrowLeft /> {ui.back}</Link>
+      {visibilityError ? <p className="project-form-error" role="alert">{visibilityError}</p> : null}
       <header className="project-hero project-school-hero"><div><p>{site.site_code || site.school_code}</p><h1>{site.name || site.school_name}</h1><span><FiMapPin /> {site.address || ui.address}</span></div><span className={`project-execution-stage project-execution-stage-${site.execution?.stage}`}>{localizedLabel(STAGE_LABELS, site.execution?.stage, lang)}</span></header>
       <section className="project-school-grid">
         <article className="project-panel"><h2><FiUsers /> {ui.assignment}</h2><dl className="project-school-facts"><div><dt>{ui.team}</dt><dd>{team?.name || '—'}</dd></div><div><dt>{ui.technician}</dt><dd>{executionAssignee(site) || '—'}</dd></div><div><dt>{ui.stage}</dt><dd>{localizedLabel(STAGE_LABELS, site.execution?.stage, lang)}</dd></div><div><dt>{ui.blocker}</dt><dd>{blocker || ui.noBlocker}</dd></div></dl></article>
         <article className="project-panel project-school-actions"><h2><FiTool /> {ui.actions}</h2>{actions.length ? actions.map((action) => <button key={action} type="button" onClick={() => setSelectedAction(action)}>{localizedLabel(ACTION_LABELS, action, lang)}</button>) : <p className="project-muted">{ui.noAction}</p>}</article>
       </section>
       <section className="project-panel project-school-equipment"><h2><FiTool /> {ui.equipment}</h2><div className="project-table-wrap"><table className="project-plan-table"><thead><tr><th>{ui.equipment}</th><th>{ui.baseline}</th><th>{ui.delivered}</th><th>{ui.installed}</th><th>{ui.accepted}</th></tr></thead><tbody>{lines.map((line) => <tr key={line.equipmentTypeId}><td><strong>{line.name}</strong><small>{line.code}</small></td><td>{line.baseline}</td><td>{line.delivered}</td><td>{line.installed}</td><td>{line.accepted}</td></tr>)}</tbody></table></div></section>
-      <section className="project-panel project-school-history"><h2><FiClock /> {ui.history}</h2>{events.length ? events.map((event) => <article key={event.id}><div><strong>{localizedLabel(STAGE_LABELS, event.to_stage || event.toStage, lang) || event.event_type}</strong><time>{event.occurred_at ? new Date(event.occurred_at).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US') : ''}</time><p>{event.public_note || event.internal_note || event.event_type}</p></div><div><h3><FiFileText /> {ui.evidence}</h3>{(event.project_execution_evidence || []).length ? (event.project_execution_evidence || []).map((item) => <a href={`/api/projects/${projectId}/execution/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank">{item.file_name}</a>) : <span>{ui.noEvidence}</span>}</div></article>) : <p className="project-muted">{ui.noEvidence}</p>}</section>
+      <section className="project-panel project-school-history"><h2><FiClock /> {ui.history}</h2>{events.length ? events.map((event) => <article key={event.id}><div><strong>{localizedLabel(STAGE_LABELS, event.to_stage || event.toStage, lang) || event.event_type}</strong><time>{event.occurred_at ? new Date(event.occurred_at).toLocaleString(lang === 'ar' ? 'ar-SA' : 'en-US') : ''}</time><p>{event.public_note || event.internal_note || event.event_type}</p></div><div><h3><FiFileText /> {ui.evidence}</h3>{(event.project_execution_evidence || []).length ? (
+                <EvidenceGallery
+                  lang={lang}
+                  items={(event.project_execution_evidence || []).map((item) => ({
+                    id: item.id,
+                    fileName: item.file_name,
+                    contentType: item.content_type,
+                    visibility: item.visibility,
+                    url: `/api/projects/${projectId}/execution/evidence?evidenceId=${item.id}`,
+                  }))}
+                  onChangeVisibility={handleVisibilityChange}
+                />
+              ) : <span>{ui.noEvidence}</span>}</div></article>) : <p className="project-muted">{ui.noEvidence}</p>}</section>
       {selectedAction ? <ProjectActionDialog action={selectedAction} lang={lang} projectId={projectId} site={site} onCancel={() => setSelectedAction('')} onSaved={async () => { setSelectedAction(''); await load(); }} /> : null}
     </main>
   );
