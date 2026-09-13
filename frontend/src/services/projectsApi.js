@@ -78,7 +78,7 @@ export function createRemoteProjectsApi(apiClient) {
       apiClient.post(`${projectPath(projectId)}/execution/assign-technician`, payload),
     executeAction: (projectId, payload = {}, { onUploadProgress } = {}) => {
       const body = new FormData();
-      for (const field of ['siteId', 'expectedVersion', 'action', 'publicNote', 'internalNote', 'reason', 'visibility', 'targetStage', 'allowIncompleteClosure']) {
+      for (const field of ['siteId', 'expectedVersion', 'action', 'publicNote', 'internalNote', 'reason', 'visibility', 'evidenceCategory', 'targetStage', 'allowIncompleteClosure']) {
         if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
       }
       body.append('quantities', JSON.stringify(Array.isArray(payload.quantities) ? payload.quantities : []));
@@ -93,7 +93,7 @@ export function createRemoteProjectsApi(apiClient) {
     },
     transitionExecutionSite: (projectId, payload = {}, { onUploadProgress } = {}) => {
       const body = new FormData();
-      for (const field of ['siteId', 'expectedVersion', 'nextStage', 'publicNote', 'internalNote', 'visibility', 'evidenceKind']) {
+      for (const field of ['siteId', 'expectedVersion', 'nextStage', 'publicNote', 'internalNote', 'visibility', 'evidenceKind', 'evidenceCategory']) {
         if (payload[field] !== undefined && payload[field] !== null) body.append(field, String(payload[field]));
       }
       for (const file of payload.evidence || []) body.append('evidence', file);

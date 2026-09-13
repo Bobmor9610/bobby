@@ -22,8 +22,9 @@ const CONTENT_TYPES = new Set([
   "application/pdf",
 ]);
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
-const MAX_FILES = 5;
+const MAX_REQUEST_BYTES = 80 * 1024 * 1024;
+const MAX_FILES = 20;
+const EVIDENCE_CATEGORIES = new Set(["serial_number", "installation", "old_unit"]);
 const MAX_QUANTITY_LINES = 200;
 const IDEMPOTENCY_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -88,6 +89,14 @@ export function parseProjectExecutionAction(formData, headers = new Headers()) {
     .filter((item) => item && typeof item.arrayBuffer === "function");
   validateFiles(files);
 
+  let evidenceCategory = null;
+  if (files.length) {
+    evidenceCategory = String(formData.get("evidenceCategory") || "").trim();
+    if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
+      fail("Evidence category must be serial_number, installation, or old_unit", 422, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
+    }
+  }
+
   const result = {
     siteId,
     expectedVersion,
@@ -97,6 +106,7 @@ export function parseProjectExecutionAction(formData, headers = new Headers()) {
     internalNote,
     reason,
     evidenceKind: EVIDENCE_KIND_BY_ACTION[action],
+    evidenceCategory,
     visibility,
     idempotencyKey,
     files,

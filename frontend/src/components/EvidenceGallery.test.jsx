@@ -44,6 +44,17 @@ it('opens a lightbox on thumbnail click and navigates between images', async () 
   container.remove();
 });
 
+it('shows a category badge when the item carries one', async () => {
+  const { container, root } = render();
+  await act(async () => {
+    root.render(<EvidenceGallery items={[{ ...items[0], category: 'serial_number' }, items[1]]} lang="en" />);
+  });
+  expect(container.querySelector('.evidence-gallery-category').textContent).toBe('Serial number');
+  expect(container.querySelectorAll('.evidence-gallery-category')).toHaveLength(1);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
 it('shows a visibility toggle only when onChangeVisibility is provided', async () => {
   const onChangeVisibility = jest.fn();
   const { container, root } = render();

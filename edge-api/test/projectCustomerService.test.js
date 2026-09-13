@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createProjectCustomerService, mapCustomerDashboard } from '../src/services/projectCustomerService.js';
+import { createProjectCustomerService, mapCustomerDashboard, mapCustomerSite } from '../src/services/projectCustomerService.js';
 
 const responseJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const request = (path = '/api/customer/projects') => new Request(`https://example.test${path}`, { headers: { 'x-request-id': 'req-1' } });
@@ -25,6 +25,19 @@ describe('project customer service', () => {
       page: { limit: 20, offset: 0, total: 1 },
     });
     assert.equal(dashboard.sites[0].evidenceCount, 3);
+  });
+
+  it('tags each evidence item with its content category, defaulting to installation', () => {
+    const mapped = mapCustomerSite({
+      site: { id: 20, school_code: 'A' },
+      events: [],
+      evidence: [
+        { id: 3, file_name: 'serial.jpg', content_type: 'image/jpeg', evidence_category: 'serial_number' },
+        { id: 4, file_name: 'legacy.jpg', content_type: 'image/jpeg' },
+      ],
+    });
+    assert.equal(mapped.evidence[0].category, 'serial_number');
+    assert.equal(mapped.evidence[1].category, 'installation');
   });
 
   it('returns only explicitly linked projects for a customer account', async () => {

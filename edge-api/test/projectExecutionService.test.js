@@ -27,6 +27,7 @@ function actionRequest(fields = {}, files = []) {
     action: "record_installation",
     quantities: JSON.stringify([{ equipmentTypeId: 8, deliveredUnits: 2, installedUnits: 2 }]),
     reason: "Installed and photographed",
+    evidenceCategory: "installation",
     ...fields,
   };
   for (const [key, value] of Object.entries(values)) {
@@ -351,15 +352,26 @@ describe("project execution service", () => {
     const { calls, service } = createHarness();
     const file = new File([new Uint8Array([137, 80, 78, 71])], "proof.png", { type: "image/png" });
     const response = await service.transitionSite(transitionRequest({
-      siteId: 102, expectedVersion: 3, nextStage: "inspected", visibility: "client",
+      siteId: 102, expectedVersion: 3, nextStage: "inspected", visibility: "client", evidenceCategory: "installation",
     }, [file]), "7", {});
 
     assert.equal(response.status, 200);
     const saved = calls.find((call) => call.type === "transitionSite").input;
     assert.equal(saved.p_evidence.length, 1);
     assert.equal(saved.p_evidence[0].visibility, "client");
+    assert.equal(saved.p_evidence[0].evidenceCategory, "installation");
     assert.match(saved.p_evidence[0].sha256, /^[0-9a-f]{64}$/);
     assert.equal(saved.p_evidence[0].sizeBytes, 4);
+  });
+
+  it("rejects an invalid evidence category on a transition upload", async () => {
+    const { service } = createHarness();
+    const file = new File([new Uint8Array([1])], "proof.png", { type: "image/png" });
+    const response = await service.transitionSite(transitionRequest({
+      siteId: 102, expectedVersion: 3, nextStage: "inspected", evidenceCategory: "not_a_category",
+    }, [file]), "7", {});
+
+    assert.equal(response.status, 400);
   });
 
   it("deletes uploaded objects if the database transition loses its optimistic race", async () => {
@@ -367,7 +379,7 @@ describe("project execution service", () => {
     const { calls, service } = createHarness({ overrides: { transitionSite: async () => { throw conflict; } } });
     const file = new File([new Uint8Array([1, 2, 3])], "proof.png", { type: "image/png" });
     const response = await service.transitionSite(transitionRequest({
-      siteId: 102, expectedVersion: 3, nextStage: "inspected",
+      siteId: 102, expectedVersion: 3, nextStage: "inspected", evidenceCategory: "installation",
     }, [file]), "7", {});
 
     assert.equal(response.status, 409);
@@ -400,7 +412,7 @@ describe("project execution service", () => {
     });
     const file = new File([new Uint8Array([1])], "proof.png", { type: "image/png" });
     const response = await service.transitionSite(transitionRequest({
-      siteId: 102, expectedVersion: 3, nextStage: "inspected",
+      siteId: 102, expectedVersion: 3, nextStage: "inspected", evidenceCategory: "installation",
     }, [file]), "7", {});
 
     assert.equal(response.status, 200);
@@ -441,7 +453,18 @@ describe("project execution service", () => {
       installedUnitCount: 2,
     }]);
     assert.equal(saved.p_evidence[0].evidenceKind, "stage_proof");
+    assert.equal(saved.p_evidence[0].evidenceCategory, "installation");
     assert.match(saved.p_evidence[0].objectKey, /^project-execution\/7\/102\//);
+  });
+
+  it("rejects an invalid evidence category on an action upload", async () => {
+    const { service } = createHarness({ actor: { sub: "15", role: "technician" } });
+    const file = new File([new Uint8Array([1, 2, 3])], "install.jpg", { type: "image/jpeg" });
+
+    const response = await service.executeSiteAction(actionRequest({ evidenceCategory: "not_a_category" }, [file]), "7", {});
+
+    assert.equal(response.status, 422);
+    assert.equal(response.data.code, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
   });
 
   it("rejects missing required action evidence before persistence", async () => {
@@ -456,7 +479,7 @@ describe("project execution service", () => {
   it("rejects a declared oversized request before parsing multipart data", async () => {
     const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
     const request = {
-      headers: new Headers({ "content-length": String(26 * 1024 * 1024) }),
+      headers: new Headers({ "content-length": String(81 * 1024 * 1024) }),
       formData: async () => { throw new Error("multipart must not be parsed"); },
     };
 

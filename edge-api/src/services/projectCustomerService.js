@@ -228,6 +228,7 @@ function mapCustomerSite(data = {}) {
     events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
     evidence: (data.evidence || []).map((item) => ({
       id: item.id, fileName: item.file_name, contentType: item.content_type, sizeBytes: Number(item.size_bytes || 0), eventId: Number(item.event_id || 0), createdAt: item.created_at,
+      category: item.evidence_category || 'installation',
     })),
   };
 }

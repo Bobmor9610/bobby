@@ -11,12 +11,16 @@ const copy = {
   en: {
     title: 'Project tasks', eyebrow: 'Assigned school execution', hint: 'Search only after entering a school name or code. Actions are limited by the server to schools assigned to you.',
     search: 'Search assigned project tasks', searchPlaceholder: 'School name or code', submit: 'Search', loading: 'Loading assigned project tasks...', failed: 'Could not load project tasks.', retry: 'Retry', empty: 'No assigned project school matches this view.', devices: 'devices', date: 'Latest execution date', map: 'Open map', action: 'Complete field action', evidence: 'Installation evidence', evidenceHint: 'A photo or PDF is required for installation and correction.', cancel: 'Cancel', save: 'Submit action', saved: 'Project task updated.', changed: 'The school changed. Its latest state was loaded.', correction: 'Correction required', equipment: 'Equipment', project: 'Project', required: 'Add at least one evidence file.',
+    category: 'Photo category', categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old unit', categoryRequired: 'Choose a photo category before submitting.',
   },
   ar: {
     title: 'مهام المشروع', eyebrow: 'تنفيذ المدارس المسندة', hint: 'يبدأ البحث بعد إدخال اسم المدرسة أو رمزها والضغط على ابحث. يحدد الخادم الإجراءات للمدارس المسندة لك فقط.',
     search: 'البحث في مهام المشروع المسندة', searchPlaceholder: 'اسم المدرسة أو رمزها', submit: 'ابحث', loading: 'جارٍ تحميل مهام المشروع...', failed: 'تعذر تحميل مهام المشروع.', retry: 'إعادة المحاولة', empty: 'لا توجد مدرسة مشروع مسندة تطابق العرض.', devices: 'جهاز', date: 'آخر تاريخ تنفيذ', map: 'فتح الخريطة', action: 'تنفيذ الإجراء الميداني', evidence: 'دليل التنفيذ', evidenceHint: 'الصورة أو PDF مطلوبة للتركيب وإعادة التصحيح.', cancel: 'إلغاء', save: 'حفظ الإجراء', saved: 'تم تحديث مهمة المشروع.', changed: 'تغير سجل المدرسة وتم تحميل حالته الأحدث.', correction: 'التصحيح المطلوب', equipment: 'الأجهزة', project: 'المشروع', required: 'أضف ملف دليل واحدًا على الأقل.',
+    category: 'قسم الصور', categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة', categoryRequired: 'اختر قسم الصور قبل الإرسال.',
   },
 };
+
+const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
 
 const taskLines = (task = {}) => {
   const byType = new Map();
@@ -49,6 +53,7 @@ const mapUrl = (task) => `https://www.google.com/maps/search/?api=1&query=${enco
 function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
   const ui = copy[lang] || copy.en;
   const [evidence, setEvidence] = useState([]);
+  const [evidenceCategory, setEvidenceCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -56,11 +61,13 @@ function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
   const submit = async (event) => {
     event.preventDefault();
     if (needsEvidence && evidence.length === 0) { setError(ui.required); return; }
+    if (evidence.length > 0 && !EVIDENCE_CATEGORIES.includes(evidenceCategory)) { setError(ui.categoryRequired); return; }
     setBusy(true); setError('');
     try {
       await coreRepository.projects.executeAction(task.projectId, {
         siteId: Number(task.siteId), expectedVersion: Number(task.execution?.version), action,
-        quantities: actionQuantities(task, action), evidence, idempotencyKey: newIdempotencyKey(),
+        quantities: actionQuantities(task, action), evidence,
+        evidenceCategory: evidence.length > 0 ? evidenceCategory : undefined, idempotencyKey: newIdempotencyKey(),
       }, {
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) setUploadProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
@@ -76,7 +83,15 @@ function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
   return <form className="technician-project-action" onSubmit={submit}>
     <header><div><small>{task.siteCode}</small><h3>{localizedLabel(ACTION_LABELS, action, lang)}</h3></div><button aria-label={ui.cancel} onClick={onCancel} type="button">×</button></header>
     {error ? <p role="alert">{error}</p> : null}
-    <label><span>{ui.evidence}</span><small>{ui.evidenceHint}</small><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 5))} type="file" /></label>
+    <label><span>{ui.evidence}</span><small>{ui.evidenceHint}</small><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 20))} type="file" /></label>
+    {evidence.length > 0 ? (
+      <label><span>{ui.category}</span><select required value={evidenceCategory} onChange={(event) => setEvidenceCategory(event.target.value)}>
+        <option value="">{ui.category}</option>
+        <option value="serial_number">{ui.categorySerialNumber}</option>
+        <option value="installation">{ui.categoryInstallation}</option>
+        <option value="old_unit">{ui.categoryOldUnit}</option>
+      </select></label>
+    ) : null}
     <EvidenceUploadPreview
       files={evidence}
       lang={lang}

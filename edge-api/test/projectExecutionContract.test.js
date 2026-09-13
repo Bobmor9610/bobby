@@ -40,6 +40,7 @@ describe("project execution action contract", () => {
       internalNote: "",
       reason: "Installed and photographed",
       evidenceKind: "installation_photo",
+      evidenceCategory: null,
       visibility: "internal",
       idempotencyKey: "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084",
       files: [],
@@ -80,6 +81,23 @@ describe("project execution action contract", () => {
     assert.throws(
       () => parseProjectExecutionAction(unsupported, headers),
       (error) => error.status === 415 && error.code === "PROJECT_EXECUTION_EVIDENCE_TYPE_UNSUPPORTED",
+    );
+  });
+
+  it("requires a valid evidence category only when files are attached", () => {
+    const noFiles = parseProjectExecutionAction(actionForm(), headers);
+    assert.equal(noFiles.evidenceCategory, null);
+
+    const withFiles = actionForm();
+    withFiles.append("evidence", new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }));
+    withFiles.set("evidenceCategory", "old_unit");
+    assert.equal(parseProjectExecutionAction(withFiles, headers).evidenceCategory, "old_unit");
+
+    const missingCategory = actionForm();
+    missingCategory.append("evidence", new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }));
+    assert.throws(
+      () => parseProjectExecutionAction(missingCategory, headers),
+      (error) => error.status === 422 && error.code === "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID",
     );
   });
 

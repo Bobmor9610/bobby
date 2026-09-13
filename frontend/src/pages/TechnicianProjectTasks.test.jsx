@@ -72,14 +72,34 @@ describe('TechnicianProjectTasks', () => {
     const file = new File([new Uint8Array([1])], 'installation.jpg', { type: 'image/jpeg' });
     const fileInput = container.querySelector('input[type="file"]');
     Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] });
-    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); container.querySelector('.technician-project-action').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
+    const categorySelect = container.querySelector('.technician-project-action select[required]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(categorySelect, 'installation');
+      categorySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => { container.querySelector('.technician-project-action').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(coreRepository.projects.executeAction).toHaveBeenCalledWith(7, expect.objectContaining({
       siteId: 102,
       expectedVersion: 3,
       action: 'record_installation',
       quantities: [{ equipmentTypeId: 8, deliveredUnits: 2, installedUnits: 2 }],
       evidence: [file],
+      evidenceCategory: 'installation',
     }), expect.objectContaining({ onUploadProgress: expect.any(Function) }));
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('requires a photo category before submitting a field action with evidence', async () => {
+    const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianProjectTasks lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Record installation')).click(); });
+    const file = new File([new Uint8Array([1])], 'installation.jpg', { type: 'image/jpeg' });
+    const fileInput = container.querySelector('input[type="file"]');
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] });
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); container.querySelector('.technician-project-action').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Choose a photo category before submitting');
+    expect(coreRepository.projects.executeAction).not.toHaveBeenCalled();
     await act(async () => root.unmount()); container.remove();
   });
 

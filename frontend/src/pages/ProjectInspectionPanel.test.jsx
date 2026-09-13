@@ -82,15 +82,37 @@ describe('ProjectInspectionPanel', () => {
     const evidence = new File(['proof'], 'inspection.pdf', { type: 'application/pdf' });
     Object.defineProperty(input, 'files', { configurable: true, value: [evidence] });
     await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    const categorySelect = container.querySelector('form.project-action-dialog select[required]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(categorySelect, 'installation');
+      categorySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await act(async () => {
       container.querySelector('form.project-action-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(coreRepository.projects.executeAction).toHaveBeenCalledWith(5, expect.objectContaining({
-      action: 'approve_inspection', evidence: [evidence],
+      action: 'approve_inspection', evidence: [evidence], evidenceCategory: 'installation',
       quantities: [{ equipmentTypeId: 71, acceptedUnits: 2 }, { equipmentTypeId: 72, acceptedUnits: 1 }],
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     }), expect.objectContaining({ onUploadProgress: expect.any(Function) }));
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('requires a photo category before submitting evidence', async () => {
+    const { container, root } = await renderPanel({}, { sites: [installedSite], teams: [], events: [] });
+    const approve = Array.from(container.querySelectorAll('button')).find((button) => button.textContent.includes('Approve inspection'));
+    await act(async () => approve.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    const input = container.querySelector('input[type="file"]');
+    const evidence = new File(['proof'], 'inspection.pdf', { type: 'application/pdf' });
+    Object.defineProperty(input, 'files', { configurable: true, value: [evidence] });
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await act(async () => {
+      container.querySelector('form.project-action-dialog').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.textContent).toContain('Choose a photo category before submitting');
+    expect(coreRepository.projects.executeAction).not.toHaveBeenCalled();
     await act(async () => root.unmount()); container.remove();
   });
 

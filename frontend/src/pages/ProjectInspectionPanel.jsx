@@ -23,11 +23,15 @@ const ROLE_ACTIONS = {
 const copy = {
   en: {
     title: 'Inspection and closure queue', hint: 'Only actions returned by the server are shown. Every decision is versioned and audited.', loading: 'Loading inspection queue...', empty: 'No schools currently require an inspection or closure decision.', retry: 'Retry', reason: 'Decision reason', internalNote: 'Internal note', publicNote: 'Customer-visible note', evidence: 'Evidence (image or PDF)', visibility: 'Visible to project customer', submit: 'Submit action', cancel: 'Cancel', targetStage: 'Override target stage', incomplete: 'Allow incomplete closure', detailedReason: 'Enter at least 20 characters for an administrative override.', correctionReason: 'Enter at least 10 characters for the correction reason.', evidenceRequired: 'Inspection approval requires evidence.', closureRequired: 'Closure requires evidence or a reason of at least 10 characters.', changed: 'The school changed while you were reviewing it. The queue was refreshed.', saved: 'Decision saved.', failed: 'Could not save the project decision.', devices: 'Equipment', assigned: 'Assigned technician', noAssignee: 'Not assigned', actions: 'Available actions', search: 'Search school or code', allAreas: 'All areas', allTeams: 'All teams', allAssignees: 'All assignees', allStages: 'All stages', allEquipment: 'All equipment', allBlockers: 'All blocker states', blocked: 'Has blocker', clear: 'No blocker', reset: 'Reset filters',
+    category: 'Photo category', categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old unit', categoryRequired: 'Choose a photo category before submitting.',
   },
   ar: {
     title: 'قائمة الفحص والإغلاق', hint: 'تظهر فقط الإجراءات التي أعادها الخادم، وكل قرار مرتبط بإصدار ومسجل للتدقيق.', loading: 'جارٍ تحميل قائمة الفحص...', empty: 'لا توجد مدارس تحتاج قرار فحص أو إغلاق حاليًا.', retry: 'إعادة المحاولة', reason: 'سبب القرار', internalNote: 'ملاحظة داخلية', publicNote: 'ملاحظة تظهر للعميل', evidence: 'الدليل (صورة أو PDF)', visibility: 'ظاهر لعميل المشروع', submit: 'تنفيذ الإجراء', cancel: 'إلغاء', targetStage: 'مرحلة التجاوز', incomplete: 'السماح بإغلاق غير مكتمل', detailedReason: 'أدخل 20 حرفًا على الأقل للتجاوز الإداري.', correctionReason: 'أدخل 10 أحرف على الأقل لسبب التصحيح.', evidenceRequired: 'اعتماد الفحص يتطلب دليلًا.', closureRequired: 'الإغلاق يتطلب دليلًا أو سببًا من 10 أحرف على الأقل.', changed: 'تغيرت المدرسة أثناء المراجعة وتم تحديث القائمة.', saved: 'تم حفظ القرار.', failed: 'تعذر حفظ قرار المشروع.', devices: 'الأجهزة', assigned: 'الفني المسند', noAssignee: 'غير مسند', actions: 'الإجراءات المتاحة', search: 'ابحث باسم أو كود المدرسة', allAreas: 'كل المناطق', allTeams: 'كل الفرق', allAssignees: 'كل الفنيين', allStages: 'كل المراحل', allEquipment: 'كل أنواع الأجهزة', allBlockers: 'كل حالات العوائق', blocked: 'يوجد عائق', clear: 'بدون عائق', reset: 'مسح المرشحات',
+    category: 'قسم الصور', categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة', categoryRequired: 'اختر قسم الصور قبل الإرسال.',
   },
 };
+
+const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
 
 function visibleActions(site, role) {
   const allowedForRole = ROLE_ACTIONS[role] || new Set();
@@ -43,6 +47,7 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
   const [allowIncompleteClosure, setAllowIncompleteClosure] = useState(false);
   const [visibility, setVisibility] = useState('internal');
   const [evidence, setEvidence] = useState([]);
+  const [evidenceCategory, setEvidenceCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -54,6 +59,7 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
     if (action === 'require_correction' && trimmedReason.length < 10) return setError(ui.correctionReason);
     if (action === 'approve_inspection' && evidence.length === 0) return setError(ui.evidenceRequired);
     if (action === 'close_site' && evidence.length === 0 && trimmedReason.length < 10) return setError(ui.closureRequired);
+    if (evidence.length > 0 && !EVIDENCE_CATEGORIES.includes(evidenceCategory)) return setError(ui.categoryRequired);
     setBusy(true); setError('');
     try {
       await coreRepository.projects.executeAction(projectId, {
@@ -61,7 +67,7 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
         quantities: actionQuantities(site, action), reason: trimmedReason, internalNote, publicNote,
         targetStage: action === 'admin_override' ? targetStage : undefined,
         allowIncompleteClosure: action === 'admin_override' ? allowIncompleteClosure : undefined,
-        visibility, evidence, idempotencyKey: newIdempotencyKey(),
+        visibility, evidence, evidenceCategory: evidence.length > 0 ? evidenceCategory : undefined, idempotencyKey: newIdempotencyKey(),
       }, {
         onUploadProgress: (event) => {
           if (event.total) setUploadProgress(Math.round((event.loaded / event.total) * 100));
@@ -83,7 +89,15 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
       <label><span>{ui.reason}</span><textarea maxLength="2000" value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       <label><span>{ui.publicNote}</span><textarea maxLength="2000" value={publicNote} onChange={(event) => setPublicNote(event.target.value)} /></label>
       <label><span>{ui.internalNote}</span><textarea maxLength="4000" value={internalNote} onChange={(event) => setInternalNote(event.target.value)} /></label>
-      <label className="project-execution-file"><span><FiFileText /> {ui.evidence}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 5))} /></label>
+      <label className="project-execution-file"><span><FiFileText /> {ui.evidence}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 20))} /></label>
+      {evidence.length > 0 ? (
+        <label><span>{ui.category}</span><select required value={evidenceCategory} onChange={(event) => setEvidenceCategory(event.target.value)}>
+          <option value="">{ui.category}</option>
+          <option value="serial_number">{ui.categorySerialNumber}</option>
+          <option value="installation">{ui.categoryInstallation}</option>
+          <option value="old_unit">{ui.categoryOldUnit}</option>
+        </select></label>
+      ) : null}
       <EvidenceUploadPreview
         files={evidence}
         lang={lang}

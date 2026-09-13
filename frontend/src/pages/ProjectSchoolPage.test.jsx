@@ -27,12 +27,12 @@ describe('ProjectSchoolPage', () => {
         capabilities: { actions: ['admin_override'] },
         equipment: [{ equipment_type_id: 71, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 1, accepted_unit_count: 0, project_equipment_types: { name_en: 'Window AC' } }],
       }],
-      events: [{ id: 90, project_site_id: 41, event_type: 'correction_requested', occurred_at: '2026-08-31T10:00:00Z', public_note: 'Correction required', project_execution_evidence: [{ id: 8, file_name: 'inspection.pdf', evidence_kind: 'inspection_report' }] }],
+      events: [{ id: 90, project_site_id: 41, event_type: 'correction_requested', occurred_at: '2026-08-31T10:00:00Z', public_note: 'Correction required', project_execution_evidence: [{ id: 8, file_name: 'inspection.pdf', evidence_kind: 'inspection_report', evidence_category: 'old_unit' }] }],
     });
     const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
     await act(async () => { root.render(<ProjectSchoolPage />); await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(coreRepository.projects.getExecution).toHaveBeenCalledWith(5, expect.objectContaining({ siteId: 41, limit: 1 }));
-    for (const text of ['School 41', 'SCH-041', 'Window AC', '2', '1', 'Riyadh Team', 'Field Technician', 'Correction required', 'Replace damaged drain pipe', 'inspection.pdf', 'Administrative override']) {
+    for (const text of ['School 41', 'SCH-041', 'Window AC', '2', '1', 'Riyadh Team', 'Field Technician', 'Correction required', 'Replace damaged drain pipe', 'inspection.pdf', 'Administrative override', 'Old unit']) {
       expect(container.textContent).toContain(text);
     }
     await act(async () => root.unmount()); container.remove();
