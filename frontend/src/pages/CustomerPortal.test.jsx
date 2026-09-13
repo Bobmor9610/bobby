@@ -87,7 +87,7 @@ it('opens a school detail view with equipment progress and history when its card
       equipment: [{ equipment_type_id: 7, delivered_unit_count: 4, installed_unit_count: 3, accepted_unit_count: 0 }],
     },
     events: [{ id: 90, project_site_id: 1, event_type: 'stage_changed', to_stage: 'installed', public_note: 'Installed by the crew', occurred_at: '2026-09-01T10:00:00Z' }],
-    evidence: [{ id: 4, fileName: 'install.jpg', eventId: 90 }],
+    evidence: [{ id: 4, fileName: 'install.jpg', contentType: 'image/jpeg', eventId: 90 }],
   });
   const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
   await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -101,10 +101,30 @@ it('opens a school detail view with equipment progress and history when its card
   expect(coreRepository.projects.getCustomerProjectSchool).toHaveBeenCalledWith(7, 1);
   expect(container.textContent).toContain('Window AC');
   expect(container.textContent).toContain('Installed by the crew');
-  expect(container.textContent).toContain('install.jpg');
+  expect(container.querySelector('.evidence-gallery-grid img')).toBeTruthy();
+  expect(container.querySelector('.evidence-gallery-grid img').getAttribute('alt')).toBe('install.jpg');
   const backButton = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('Back to schools'));
   await act(async () => { backButton.click(); });
   expect(container.textContent).toContain('School 101');
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('shows a photo-count badge on a school card when the site has client-visible evidence', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' }]);
+  coreRepository.projects.getCustomerProject.mockResolvedValue({
+    project: { id: 7, name: 'School AC 2026' },
+    summary: { total: 1, closed: 0, completionPercentage: 0 },
+    sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', evidenceCount: 3, execution: { stage: 'installed' } }],
+    page: { limit: 20, offset: 0, total: 1 },
+  });
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => {
+    [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const schoolCard = [...container.querySelectorAll('.customer-school-card')].find((item) => item.textContent.includes('School 101'));
+  expect(schoolCard.textContent).toContain('3');
   await act(async () => root.unmount()); container.remove();
 });
 

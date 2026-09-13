@@ -6,6 +6,7 @@ import coreRepository from '../repositories/coreRepository';
 import { customerSafeProjectSummary } from '../utils/projectProgress';
 import { STAGE_LABELS, equipmentLines, localizedLabel } from '../utils/projectExecution';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
+import EvidenceGallery from '../components/EvidenceGallery';
 import '../styles/customer-portal.css';
 
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
@@ -155,11 +156,15 @@ export default function CustomerPortal() {
             </section>
             {evidence.length ? (
               <section className="customer-portal-card"><h2>{ui.activity}</h2>
-                <div className="customer-project-evidence">{evidence.map((item) => (
-                  <a className="customer-portal-card" href={`/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`} key={item.id} rel="noreferrer" target="_blank">
-                    <FiFileText /><strong>{item.fileName}</strong><FiCheckCircle />
-                  </a>
-                ))}</div>
+                <EvidenceGallery
+                  lang={lang}
+                  items={evidence.map((item) => ({
+                    id: item.id,
+                    fileName: item.fileName,
+                    contentType: item.contentType,
+                    url: `/api/customer/projects/${selected.project.id}/evidence?evidenceId=${item.id}`,
+                  }))}
+                />
               </section>
             ) : null}
           </>
@@ -206,6 +211,7 @@ export default function CustomerPortal() {
             <FiMapPin />
             <div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, cityLabel(site, lang), site.educationOffice].filter(Boolean).join(' · ')}</small></div>
             <span className={`customer-stage-badge customer-stage-${site.execution?.stage || 'unassigned'}`}>{ui[site.execution?.stage || 'unassigned'] || '—'}</span>
+            {Number(site.evidenceCount) > 0 ? <span className="customer-photo-count-badge">📷 {number(site.evidenceCount, lang)}</span> : null}
           </button>
         ))}</div>
         {!visibleSites.length ? <p>{lang === 'ar' ? 'لا توجد مدارس مطابقة.' : 'No matching schools.'}</p> : null}
