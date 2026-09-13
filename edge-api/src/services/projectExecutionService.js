@@ -1,5 +1,6 @@
 import { createR2BindingClient } from "./r2StorageService.js";
 import {
+  EVIDENCE_CATEGORIES,
   ProjectExecutionContractError,
   actionRequiresEvidence,
   databaseEvidenceKind,
@@ -15,7 +16,6 @@ const CONTENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "applica
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 80 * 1024 * 1024;
 const MAX_FILES = 20;
-const EVIDENCE_CATEGORIES = new Set(["serial_number", "installation", "old_unit"]);
 const FIELD_ACTIONS = new Set(["confirm_delivery", "record_installation", "resubmit_correction"]);
 const MANAGER_ACTIONS = new Set(["require_correction", "approve_inspection"]);
 

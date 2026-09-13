@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FiAlertTriangle, FiCheckCircle, FiFileText, FiRefreshCw, FiShield } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
 import EvidenceUploadPreview from '../components/EvidenceUploadPreview';
+import EvidenceCategoryPicker from '../components/EvidenceCategoryPicker';
 import {
   ACTION_LABELS,
   PROJECT_STAGES,
@@ -23,11 +24,11 @@ const ROLE_ACTIONS = {
 const copy = {
   en: {
     title: 'Inspection and closure queue', hint: 'Only actions returned by the server are shown. Every decision is versioned and audited.', loading: 'Loading inspection queue...', empty: 'No schools currently require an inspection or closure decision.', retry: 'Retry', reason: 'Decision reason', internalNote: 'Internal note', publicNote: 'Customer-visible note', evidence: 'Evidence (image or PDF)', visibility: 'Visible to project customer', submit: 'Submit action', cancel: 'Cancel', targetStage: 'Override target stage', incomplete: 'Allow incomplete closure', detailedReason: 'Enter at least 20 characters for an administrative override.', correctionReason: 'Enter at least 10 characters for the correction reason.', evidenceRequired: 'Inspection approval requires evidence.', closureRequired: 'Closure requires evidence or a reason of at least 10 characters.', changed: 'The school changed while you were reviewing it. The queue was refreshed.', saved: 'Decision saved.', failed: 'Could not save the project decision.', devices: 'Equipment', assigned: 'Assigned technician', noAssignee: 'Not assigned', actions: 'Available actions', search: 'Search school or code', allAreas: 'All areas', allTeams: 'All teams', allAssignees: 'All assignees', allStages: 'All stages', allEquipment: 'All equipment', allBlockers: 'All blocker states', blocked: 'Has blocker', clear: 'No blocker', reset: 'Reset filters',
-    category: 'Photo category', categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old unit', categoryRequired: 'Choose a photo category before submitting.',
+    categoryRequired: 'Choose a photo category before submitting.', tooManyFiles: 'Only the first 20 files were kept; the rest were not added.',
   },
   ar: {
     title: 'قائمة الفحص والإغلاق', hint: 'تظهر فقط الإجراءات التي أعادها الخادم، وكل قرار مرتبط بإصدار ومسجل للتدقيق.', loading: 'جارٍ تحميل قائمة الفحص...', empty: 'لا توجد مدارس تحتاج قرار فحص أو إغلاق حاليًا.', retry: 'إعادة المحاولة', reason: 'سبب القرار', internalNote: 'ملاحظة داخلية', publicNote: 'ملاحظة تظهر للعميل', evidence: 'الدليل (صورة أو PDF)', visibility: 'ظاهر لعميل المشروع', submit: 'تنفيذ الإجراء', cancel: 'إلغاء', targetStage: 'مرحلة التجاوز', incomplete: 'السماح بإغلاق غير مكتمل', detailedReason: 'أدخل 20 حرفًا على الأقل للتجاوز الإداري.', correctionReason: 'أدخل 10 أحرف على الأقل لسبب التصحيح.', evidenceRequired: 'اعتماد الفحص يتطلب دليلًا.', closureRequired: 'الإغلاق يتطلب دليلًا أو سببًا من 10 أحرف على الأقل.', changed: 'تغيرت المدرسة أثناء المراجعة وتم تحديث القائمة.', saved: 'تم حفظ القرار.', failed: 'تعذر حفظ قرار المشروع.', devices: 'الأجهزة', assigned: 'الفني المسند', noAssignee: 'غير مسند', actions: 'الإجراءات المتاحة', search: 'ابحث باسم أو كود المدرسة', allAreas: 'كل المناطق', allTeams: 'كل الفرق', allAssignees: 'كل الفنيين', allStages: 'كل المراحل', allEquipment: 'كل أنواع الأجهزة', allBlockers: 'كل حالات العوائق', blocked: 'يوجد عائق', clear: 'بدون عائق', reset: 'مسح المرشحات',
-    category: 'قسم الصور', categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة', categoryRequired: 'اختر قسم الصور قبل الإرسال.',
+    categoryRequired: 'اختر قسم الصور قبل الإرسال.', tooManyFiles: 'تم الاحتفاظ بأول 20 ملفًا فقط، ولم تتم إضافة الباقي.',
   },
 };
 
@@ -48,6 +49,7 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
   const [visibility, setVisibility] = useState('internal');
   const [evidence, setEvidence] = useState([]);
   const [evidenceCategory, setEvidenceCategory] = useState('');
+  const [tooManyFiles, setTooManyFiles] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -89,15 +91,13 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
       <label><span>{ui.reason}</span><textarea maxLength="2000" value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       <label><span>{ui.publicNote}</span><textarea maxLength="2000" value={publicNote} onChange={(event) => setPublicNote(event.target.value)} /></label>
       <label><span>{ui.internalNote}</span><textarea maxLength="4000" value={internalNote} onChange={(event) => setInternalNote(event.target.value)} /></label>
-      <label className="project-execution-file"><span><FiFileText /> {ui.evidence}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => setEvidence(Array.from(event.target.files || []).slice(0, 20))} /></label>
-      {evidence.length > 0 ? (
-        <label><span>{ui.category}</span><select required value={evidenceCategory} onChange={(event) => setEvidenceCategory(event.target.value)}>
-          <option value="">{ui.category}</option>
-          <option value="serial_number">{ui.categorySerialNumber}</option>
-          <option value="installation">{ui.categoryInstallation}</option>
-          <option value="old_unit">{ui.categoryOldUnit}</option>
-        </select></label>
-      ) : null}
+      <label className="project-execution-file"><span><FiFileText /> {ui.evidence}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => {
+        const selected = Array.from(event.target.files || []);
+        setTooManyFiles(selected.length > 20);
+        setEvidence(selected.slice(0, 20));
+      }} /></label>
+      {tooManyFiles ? <p className="project-form-error" role="alert">{ui.tooManyFiles}</p> : null}
+      {evidence.length > 0 ? <EvidenceCategoryPicker lang={lang} value={evidenceCategory} onChange={setEvidenceCategory} /> : null}
       <EvidenceUploadPreview
         files={evidence}
         lang={lang}
