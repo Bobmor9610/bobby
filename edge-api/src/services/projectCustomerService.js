@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { createR2BindingClient } from './r2StorageService.js';
 
 const MANAGER_ROLES = ['admin', 'operations_manager'];
@@ -91,6 +92,38 @@ export function createProjectCustomerService(deps = {}) {
     return json(mapCustomerSite(data), 200, request, env);
   }
 
+  async function getMyInstallationReport(request, projectId, env) {
+    const actor = await requireRoles(request, env, ['customer']);
+    if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
+    const id = validProjectId(projectId);
+    if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
+    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id);
+    if (!data) return json({ message: 'Project access not found' }, 404, request, env);
+    return json(mapInstallationReport(data), 200, request, env);
+  }
+
+  async function exportMyInstallationReport(request, projectId, env) {
+    const actor = await requireRoles(request, env, ['customer']);
+    if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
+    const id = validProjectId(projectId);
+    if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
+    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id);
+    if (!data) return json({ message: 'Project access not found' }, 404, request, env);
+    const mapped = mapInstallationReport(data);
+    const origin = new URL(request.url).origin;
+    const workbook = buildInstallationReportWorkbook(mapped, id, origin);
+    const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+    const filenameCode = String(mapped.project.project_code || id).replace(/[^A-Za-z0-9_-]+/g, '-') || String(id);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="installation-report-${filenameCode}.xlsx"`,
+        'Cache-Control': 'private, no-store',
+      },
+    });
+  }
+
   async function getMyEvidence(request, projectId, url, env) {
     const actor = await requireRoles(request, env, ['customer']);
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
@@ -107,7 +140,7 @@ export function createProjectCustomerService(deps = {}) {
     return new Response(stored.body, { status: stored.status || 200, headers });
   }
 
-  return { getMyActivity, getMyEvidence, getMyProject, getMySchool, listMyProjects, listProjectAccess, setProjectAccess };
+  return { exportMyInstallationReport, getMyActivity, getMyEvidence, getMyInstallationReport, getMyProject, getMySchool, listMyProjects, listProjectAccess, setProjectAccess };
 }
 
 function urlFromRequest(request) {
@@ -222,7 +255,7 @@ function mapCustomerSite(data = {}) {
           : undefined,
       })),
       equipment: (site.equipment || []).map((line) => pick(line, [
-        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count',
+        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count', 'installed_at',
       ])),
     },
     events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),
@@ -231,6 +264,76 @@ function mapCustomerSite(data = {}) {
       category: item.evidence_category || 'installation',
     })),
   };
+}
+
+function mapInstallationReport(data = {}) {
+  return {
+    project: pick(data.project, ['id', 'project_code', 'name']),
+    schools: (data.schools || []).map((school) => ({
+      id: school.id,
+      schoolCode: String(school.schoolCode || '').trim().slice(0, 120),
+      schoolName: String(school.schoolName || '').trim().slice(0, 240),
+      city: safeCity(school.city),
+      educationOffice: String(school.educationOffice || '').trim().slice(0, 200),
+      execution: school.execution ? pick(school.execution, ['stage', 'assignedAt', 'deliveredAt', 'installedAt', 'inspectedAt', 'closedAt']) : null,
+      equipment: (school.equipment || []).map((line) => pick(line, [
+        'code', 'nameAr', 'nameEn', 'baselineUnitCount', 'deliveredUnitCount', 'installedUnitCount', 'acceptedUnitCount', 'installedAt',
+      ])),
+      serialNumberEvidence: (school.serialNumberEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+      installationEvidence: (school.installationEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+      oldUnitEvidence: (school.oldUnitEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+    })),
+  };
+}
+
+function evidenceLinkCell(items, origin, projectId, label) {
+  if (!items.length) return { t: 's', v: '' };
+  const url = `${origin}/api/customer/projects/${projectId}/evidence?evidenceId=${items[0].id}`;
+  return { t: 's', v: `${label} (${items.length})`, l: { Target: url } };
+}
+
+function buildInstallationReportWorkbook(report, projectId, origin) {
+  const workbook = XLSX.utils.book_new();
+  const types = new Map();
+  for (const school of report.schools) {
+    for (const line of school.equipment) {
+      if (!types.has(line.code)) types.set(line.code, line);
+    }
+  }
+  if (types.size === 0) types.set('none', { code: 'none', nameAr: 'بدون نوع', nameEn: 'No type' });
+
+  for (const type of types.values()) {
+    const rowsForType = report.schools
+      .map((school) => ({ school, line: school.equipment.find((item) => item.code === type.code) }))
+      .filter((entry) => entry.line);
+    const header = ['م', 'الرقم الوزاري', 'اسم المبنى', 'القطاع', 'تم تركيبها', 'تاريخ التركيب', 'صور السريال نمبر', 'صور التركيب', 'صور الوحدات القديمة'];
+    const dataRows = rowsForType.map((entry, index) => [
+      index + 1,
+      entry.school.schoolCode,
+      entry.school.schoolName,
+      entry.school.educationOffice,
+      entry.line.installedUnitCount,
+      entry.line.installedAt ? String(entry.line.installedAt).slice(0, 10) : '',
+    ]);
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      [`حالة تركيب مكيفات ${type.nameAr || type.code} — ${report.project.name || ''}`],
+      header,
+      ['', '', '', '', 0, ''],
+      ...dataRows,
+    ]);
+    worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } }];
+    const lastDataRow = 3 + dataRows.length;
+    worksheet['E3'] = { t: 'n', f: `SUM(E4:E${Math.max(lastDataRow, 4)})` };
+    rowsForType.forEach((entry, index) => {
+      const rowNumber = 4 + index;
+      worksheet[`G${rowNumber}`] = evidenceLinkCell(entry.school.serialNumberEvidence, origin, projectId, 'Serial Number Photos');
+      worksheet[`H${rowNumber}`] = evidenceLinkCell(entry.school.installationEvidence, origin, projectId, 'Installation Photos');
+      worksheet[`I${rowNumber}`] = evidenceLinkCell(entry.school.oldUnitEvidence, origin, projectId, 'Old Unit Photos');
+    });
+    worksheet['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 40 }, { wch: 18 }, { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 24 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(workbook, worksheet, (type.nameAr || type.code || 'Sheet').slice(0, 31));
+  }
+  return workbook;
 }
 
 function safeCity(value) {
@@ -255,4 +358,4 @@ function safeFileName(value) {
   return (String(value || 'evidence').replace(/[\\/\0\r\n"]/g, '-') || 'evidence').slice(-180);
 }
 
-export { mapCustomerActivity, mapCustomerDashboard, mapCustomerSite };
+export { buildInstallationReportWorkbook, mapCustomerActivity, mapCustomerDashboard, mapCustomerSite, mapInstallationReport };

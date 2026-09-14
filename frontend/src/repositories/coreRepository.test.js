@@ -7,6 +7,8 @@ jest.mock('../services/api', () => ({
     getProjectGeography: jest.fn(),
     saveProjectGeography: jest.fn(),
     setEvidenceVisibility: jest.fn(),
+    getCustomerInstallationReport: jest.fn(),
+    exportCustomerInstallationReport: jest.fn(),
     addExecutionSiteEvidence: jest.fn(),
   },
   operationsService: {
@@ -68,6 +70,21 @@ describe('focused operations repository clients', () => {
     const result = await coreRepository.projects.addExecutionSiteEvidence(7, payload, options);
     expect(result).toEqual({ eventId: 55 });
     expect(projectsService.addExecutionSiteEvidence).toHaveBeenCalledWith(7, payload, options);
+  });
+
+  test('unwraps the payload from getCustomerInstallationReport', async () => {
+    projectsService.getCustomerInstallationReport.mockResolvedValue({ data: { project: { id: 7 }, schools: [] } });
+    const result = await coreRepository.projects.getCustomerInstallationReport(7);
+    expect(result).toEqual({ project: { id: 7 }, schools: [] });
+    expect(projectsService.getCustomerInstallationReport).toHaveBeenCalledWith(7);
+  });
+
+  test('returns the raw blob from exportCustomerInstallationReport without unwrapping', async () => {
+    const blob = new Blob(['xlsx']);
+    projectsService.exportCustomerInstallationReport.mockResolvedValue({ data: blob });
+    const result = await coreRepository.projects.exportCustomerInstallationReport(7);
+    expect(result).toBe(blob);
+    expect(projectsService.exportCustomerInstallationReport).toHaveBeenCalledWith(7);
   });
 
   test('normalizes arrays while preserving a null server total', async () => {

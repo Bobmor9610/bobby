@@ -2737,7 +2737,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         if (!access) return null;
         const site = await first("project_sites", {
-          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count)",
+          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,installed_at)",
           project_id: `eq.${normalizedProjectId}`,
           id: `eq.${normalizedSiteId}`,
           status: "eq.active",
@@ -2774,6 +2774,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           },
           events,
           evidence: evidenceResult.results || [],
+        };
+      },
+      getCustomerInstallationReport: async (userId, projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const [project, reportResult] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          request("rpc/read_project_customer_installation_report", {
+            method: "POST",
+            body: {
+              p_project_id: normalizedProjectId,
+              p_customer_user_id: Number(userId),
+            },
+          }),
+        ]);
+        if (!project) return null;
+        const data = Array.isArray(reportResult.body) ? reportResult.body[0] || {} : reportResult.body || {};
+        return {
+          project,
+          schools: Array.isArray(data.schools) ? data.schools : [],
         };
       },
       getCustomerEvidence: async (userId, projectId, evidenceId) => {
