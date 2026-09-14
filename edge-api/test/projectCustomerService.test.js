@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createProjectCustomerService, mapCustomerDashboard, mapCustomerSite, mapInstallationReport } from '../src/services/projectCustomerService.js';
+import * as XLSX from 'xlsx';
+import { buildInstallationReportWorkbook, createProjectCustomerService, mapCustomerDashboard, mapCustomerSite, mapInstallationReport } from '../src/services/projectCustomerService.js';
 
 const responseJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const request = (path = '/api/customer/projects') => new Request(`https://example.test${path}`, { headers: { 'x-request-id': 'req-1' } });
@@ -89,6 +90,64 @@ describe('project customer service', () => {
     const service = setup({ store: { getCustomerInstallationReport: async () => null } });
     const response = await service.getMyInstallationReport(request('/api/customer/projects/7/installation-report'), '7', {});
     assert.equal(response.status, 404);
+  });
+
+  it('builds one workbook sheet per equipment type with a live total formula and evidence links', () => {
+    const report = mapInstallationReport({
+      project: { id: 7, project_code: 'SCH-7', name: 'Schools Project' },
+      schools: [
+        {
+          id: 20, schoolCode: 'A', schoolName: 'School A', city: {}, educationOffice: 'North',
+          execution: null,
+          equipment: [{ code: 'split', nameAr: 'إسبليت', nameEn: 'Split', baselineUnitCount: 4, deliveredUnitCount: 4, installedUnitCount: 4, acceptedUnitCount: 0, installedAt: '2026-09-10T08:00:00Z' }],
+          serialNumberEvidence: [{ id: 1, fileName: 'serial.jpg' }],
+          installationEvidence: [{ id: 2, fileName: 'a.jpg' }, { id: 3, fileName: 'b.jpg' }],
+          oldUnitEvidence: [],
+        },
+        {
+          id: 21, schoolCode: 'B', schoolName: 'School B', city: {}, educationOffice: 'South',
+          execution: null,
+          equipment: [{ code: 'window', nameAr: 'شباك', nameEn: 'Window', baselineUnitCount: 2, deliveredUnitCount: 2, installedUnitCount: 2, acceptedUnitCount: 0, installedAt: '2026-09-11T08:00:00Z' }],
+          serialNumberEvidence: [],
+          installationEvidence: [],
+          oldUnitEvidence: [],
+        },
+      ],
+    });
+    const workbook = buildInstallationReportWorkbook(report, 7, 'https://api.example.test');
+    assert.deepEqual(workbook.SheetNames, ['إسبليت', 'شباك']);
+
+    const splitSheet = workbook.Sheets['إسبليت'];
+    assert.equal(splitSheet['B2'].v, 'الرقم الوزاري');
+    assert.equal(splitSheet['B4'].v, 'A');
+    assert.equal(splitSheet['E3'].f, 'SUM(E4:E4)');
+    assert.equal(splitSheet['G4'].l.Target, 'https://api.example.test/api/customer/projects/7/evidence?evidenceId=1');
+    assert.equal(splitSheet['H4'].v, 'Installation Photos (2)');
+    assert.equal(splitSheet['H4'].l.Target, 'https://api.example.test/api/customer/projects/7/evidence?evidenceId=2');
+
+    const windowSheet = workbook.Sheets['شباك'];
+    assert.equal(windowSheet['B4'].v, 'B');
+  });
+
+  it('produces a valid single-sheet workbook when the project has no schools yet', () => {
+    const report = mapInstallationReport({ project: { id: 7, project_code: 'SCH-7', name: 'Empty Project' }, schools: [] });
+    const workbook = buildInstallationReportWorkbook(report, 7, 'https://api.example.test');
+    assert.equal(workbook.SheetNames.length, 1);
+  });
+
+  it('exports the installation report as a downloadable xlsx over the service endpoint', async () => {
+    const service = setup({ store: { getCustomerInstallationReport: async () => ({
+      project: { id: 7, project_code: 'SCH-7', name: 'Schools' },
+      schools: [{ id: 20, schoolCode: 'A', schoolName: 'School A', city: {}, educationOffice: '', execution: null, equipment: [{ code: 'split', nameAr: 'إسبليت', nameEn: 'Split', baselineUnitCount: 1, deliveredUnitCount: 1, installedUnitCount: 1, acceptedUnitCount: 0, installedAt: null }], serialNumberEvidence: [], installationEvidence: [], oldUnitEvidence: [] }],
+    }) } });
+    const response = await service.exportMyInstallationReport(request('/api/customer/projects/7/installation-report.xlsx'), '7', {});
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /spreadsheetml/);
+    assert.match(response.headers.get('content-disposition'), /attachment; filename="installation-report-SCH-7\.xlsx"/);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    assert.ok(bytes.byteLength > 0);
+    const workbook = XLSX.read(bytes, { type: 'array' });
+    assert.deepEqual(workbook.SheetNames, ['إسبليت']);
   });
 
   it('returns only explicitly linked projects for a customer account', async () => {
