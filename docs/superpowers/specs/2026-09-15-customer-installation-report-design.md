@@ -59,11 +59,19 @@ closing the same disclosure gap that migration already fixed for counts).
 
 Per school, returns:
 - Identity: `school_code`, `school_name`, city (code/nameAr/nameEn), `education_office`.
-- Execution: `stage`, `assigned_at`, `delivered_at`, `installed_at`, `inspected_at`, `closed_at`.
-- Equipment totals: summed `baseline_unit_count`, `delivered_unit_count`,
-  `installed_unit_count`, `accepted_unit_count` across the school's equipment lines
-  (the report cares about "is this school done", not per-equipment-type breakdown —
-  that detail stays in the existing progress CSV for anyone who needs it).
+- Execution (school-level): `stage`, `assigned_at`, `delivered_at`, `installed_at`,
+  `inspected_at`, `closed_at` — when the school as a whole crossed each stage.
+- Equipment **by type**, not summed: one entry per equipment type the school has
+  (today that's `split` and `window`/`شباك`, but the report doesn't hardcode the
+  set — it reflects whatever `project_equipment_types` the project actually uses),
+  each `{code, nameAr, nameEn, baselineUnitCount, deliveredUnitCount,
+  installedUnitCount, acceptedUnitCount, installedAt}`. `installedAt` here is the
+  per-equipment-type installation date/time — already tracked today on
+  `project_site_equipment_executions.installed_at` (set whenever that type's
+  installed count is recorded) but never previously surfaced to the customer. This
+  is what answers "how many split vs. window units, and on which day" — the
+  customer's actual question — so the report must not collapse this into a
+  project-wide sum or a single school-level date.
 - Evidence: three arrays — `serialNumberEvidence`, `installationEvidence`,
   `oldUnitEvidence` — each `[{id, fileName}]`, filtered to `visibility = 'client'`,
   empty for every school when `can_view_evidence` is false.
@@ -82,14 +90,18 @@ needed (a read).
   SheetJS (`xlsx` npm package, community edition) — pure JS, writes to an
   `ArrayBuffer` via `XLSX.write(wb, { type: "array" })`, no filesystem or
   Node-only APIs, so it runs on Cloudflare Workers like the rest of `edge-api`.
-- One row per school. Columns: School code, School name, City, Education office,
-  Stage, Delivered/Installed/Accepted/Baseline counts, Assigned/Delivered/
-  Installed/Inspected/Closed dates, then three hyperlink cells: "Serial Number
-  Photos (N)", "Installation Photos (N)", "Old Unit Photos (N)" — each a
-  clickable link. Since a cell can carry only one hyperlink, when a school has
-  multiple photos in a category the link opens the *first* one and the label
-  states the count; view-all still happens in the dashboard/gallery. (See Open
-  Question below — this is the one place the design intentionally simplifies.)
+- One row per school. Fixed columns: School code, School name, City, Education
+  office, Stage, Assigned/Delivered/Inspected/Closed dates (school-level).
+  Then, **per equipment type present in the project** (dynamically derived from
+  the report payload — not hardcoded to split/window, though that's what exists
+  today), a repeated column group: "`<Type>` Baseline", "`<Type>` Delivered",
+  "`<Type>` Installed", "`<Type>` Accepted", "`<Type>` Installed Date" — this is
+  what directly answers "how many split vs. window units, and on which day."
+  Finally, three hyperlink cells: "Serial Number Photos (N)", "Installation
+  Photos (N)", "Old Unit Photos (N)". Since a cell can carry only one hyperlink,
+  when a school has multiple photos in a category the link opens the *first* one
+  and the label states the count; viewing every photo still happens in the
+  dashboard/gallery — this is the one place the design intentionally simplifies.
 - Links point at the existing authenticated evidence-stream endpoint
   (`/api/customer/projects/:id/evidence?evidenceId=...`) — same URLs the gallery
   already uses, so no new streaming path and no change to evidence access
@@ -111,11 +123,22 @@ project view, same lifecycle as the existing dashboard data):
 - Coverage stats: % of schools with at least one serial-number photo, % with at
   least one installation photo — two more `<progress>` bars alongside the existing
   ones, same visual language.
+- An installed-units-by-type summary: total installed count per equipment type
+  across the whole project (e.g. "Split: 340 installed", "Window: 210 installed"),
+  answering the same split-vs-window question at a glance before drilling into
+  any one school.
 - A per-school breakdown: reuse the existing school list (`customer-school-card`)
   and add small icon/count badges for each evidence category (extending the
   photo-count badge already shipped in the evidence-gallery phase, which currently
   shows one combined count — this phase splits it into the three per-category
-  counts using data already available per school).
+  counts using data already available per school). The school detail view's
+  existing per-type equipment table (`equipmentLines`, already showing
+  baseline/delivered/installed/accepted per type) gains an "Installed date"
+  column. This needs one small additive change outside the new report RPC:
+  `getCustomerSite`'s existing `project_site_equipment_executions` select (used
+  by the school-detail page today) currently omits `installed_at` — this phase
+  adds it there too, so the per-school page and the project-wide report/export
+  agree on the same date without a second round trip.
 - The "Export report" button lives here, next to the coverage summary.
 
 No new page, no new route: this is additive JSX inside the existing project-detail
@@ -148,8 +171,9 @@ is currently rendered (always fetches fresh).
   evidence arrays, additive/new function (not a body-only replace of anything
   existing).
 - Backend service tests for the `.xlsx` endpoint: role gate, correct row count and
-  hyperlink targets, evidence-hidden-when-`can_view_evidence`-false case, empty
-  project produces a valid empty workbook.
+  hyperlink targets, per-equipment-type columns and installed dates are not
+  collapsed into a project-wide sum, evidence-hidden-when-`can_view_evidence`-false
+  case, empty project produces a valid empty workbook.
 - Frontend: `CustomerPortal.test.jsx` — coverage stats render from the new payload,
   per-school badges show the three category counts, "Export report" triggers the
   right request/link.
