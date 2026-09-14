@@ -280,6 +280,27 @@ describe("security gateway helpers", () => {
     assert.equal(apiCalls, 2);
   });
 
+  it("routes the customer installation report xlsx export to the Excel limiter", async () => {
+    let excelCalls = 0;
+    let apiCalls = 0;
+    const env = {
+      EXCEL_RATE_LIMITER: { limit: async () => { excelCalls += 1; return { success: true }; } },
+      API_RATE_LIMITER: { limit: async () => { apiCalls += 1; return { success: true }; } },
+    };
+
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/customer/projects/47/installation-report.xlsx"),
+      env,
+    );
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/customer/projects/47/installation-report"),
+      env,
+    );
+
+    assert.equal(excelCalls, 1);
+    assert.equal(apiCalls, 1);
+  });
+
 
   it("compares provider sync tokens without accepting empty values", () => {
     assert.equal(constantTimeEqual("sync-secret", "sync-secret"), true);

@@ -316,7 +316,7 @@ function buildInstallationReportWorkbook(report, projectId, origin) {
       entry.line.installedAt ? String(entry.line.installedAt).slice(0, 10) : '',
     ]);
     const worksheet = XLSX.utils.aoa_to_sheet([
-      [`حالة تركيب مكيفات ${type.nameAr || type.code} — ${report.project.name}`],
+      [`حالة تركيب مكيفات ${type.nameAr || type.code} — ${report.project.name || ''}`],
       header,
       ['', '', '', '', 0, ''],
       ...dataRows,

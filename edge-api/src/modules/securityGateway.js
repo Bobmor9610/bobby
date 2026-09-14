@@ -18,6 +18,7 @@ const EXCEL_RATE_LIMIT_PATHS = new Set([
   "/api/operations/excel-import/upload",
 ]);
 const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\/preview$/;
+const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;
 const RATE_LIMIT_POLICIES = {
   auth: { binding: "AUTH_RATE_LIMITER", envLimit: "RATE_LIMIT_AUTH", defaultLimit: 10 },
   excel: { binding: "EXCEL_RATE_LIMITER", envLimit: "RATE_LIMIT_EXCEL", defaultLimit: 5 },
@@ -193,7 +194,13 @@ export async function enforceSecurityRateLimit(request, env = {}) {
 function resolveRateLimitPolicy(path) {
   if (!String(path || "").startsWith("/api/")) return "";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
-  if (EXCEL_RATE_LIMIT_PATHS.has(path) || PROJECT_SITE_IMPORT_PREVIEW_PATH.test(String(path))) return "excel";
+  if (
+    EXCEL_RATE_LIMIT_PATHS.has(path) ||
+    PROJECT_SITE_IMPORT_PREVIEW_PATH.test(String(path)) ||
+    CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH.test(String(path))
+  ) {
+    return "excel";
+  }
   if (String(path).startsWith("/api/technician/") || path === "/api/operations/technician/orders") {
     return "technician";
   }

@@ -80,7 +80,7 @@ export default function CustomerPortal() {
       const params = { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}) };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
-      if (includeProgress) requests.push(coreRepository.projects.getCustomerInstallationReport(projectId));
+      if (includeProgress) requests.push(coreRepository.projects.getCustomerInstallationReport(projectId).catch(() => null));
       const [detail, progressReport, report] = await Promise.all(requests);
       if (sequence !== requestSequence.current) return;
       setSelected((current) => ({ ...detail, progressReport: includeProgress ? customerSafeProjectSummary(progressReport) : current?.progressReport }));
@@ -131,8 +131,10 @@ export default function CustomerPortal() {
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = `installation-report-${selected.project.project_code || selected.project.id}.xlsx`;
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(url);
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (nextError) { setExportError(ui.exportFailed); }
     finally { setExportingReport(false); }
   };
