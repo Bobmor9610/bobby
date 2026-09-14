@@ -202,6 +202,28 @@ describe('project customer service', () => {
     assert.equal(body.sites.length, 1);
   });
 
+  it('forwards an installed-date range filter to the store', async () => {
+    let received;
+    const service = setup({ store: { getCustomerDashboard: async (_userId, _projectId, page) => {
+      received = page;
+      return {
+        project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], sites: [],
+        summary: { total: 0, unassigned: 0, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 0, completionPercentage: 0 }, page: { limit: 20, offset: 0, total: 0 }, events: [], evidence: [],
+      };
+    } } });
+    const response = await service.getMyProject(request('/api/customer/projects/7?installedFrom=2026-09-01&installedTo=2026-09-30'), '7', {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(received, { query: '', stage: '', limit: 20, offset: 0, installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+  });
+
+  it('rejects an invalid or inverted installed-date range before calling the store', async () => {
+    const service = setup({ store: {} });
+    const malformed = await service.getMyProject(request('/api/customer/projects/7?installedFrom=not-a-date'), '7', {});
+    assert.equal(malformed.status, 400);
+    const inverted = await service.getMyProject(request('/api/customer/projects/7?installedFrom=2026-09-30&installedTo=2026-09-01'), '7', {});
+    assert.equal(inverted.status, 400);
+  });
+
   it('forwards an independently bounded customer activity page', async () => {
     let received;
     const service = setup({ store: { getCustomerActivity: async (_userId, _projectId, page) => {

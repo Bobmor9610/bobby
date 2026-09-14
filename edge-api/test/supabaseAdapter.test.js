@@ -548,7 +548,28 @@ describe("Supabase adapter", () => {
     const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites'));
     assert.deepEqual(JSON.parse(pageRequest.init.body), {
       p_project_id: 7, p_customer_user_id: 17, p_query: 'Dammam', p_stage: 'assigned', p_limit: 20, p_offset: 40,
+      p_installed_from: null, p_installed_to: null,
     });
+  });
+
+  it("forwards a valid installed-date range and drops a malformed one", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split('/').at(-1);
+      if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: false }]);
+      if (resource === 'projects') return Response.json([{ id: 7, project_code: 'SCH-7', name: 'Schools' }]);
+      if (resource === 'project_areas') return Response.json([]);
+      if (resource === 'read_project_customer_sites') return Response.json({ rows: [], stageCounts: {}, page: { limit: 20, offset: 0, total: 0 } });
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'secret' });
+    await adapter.projectCustomers.getCustomerDashboard(17, 7, { installedFrom: '2026-09-01', installedTo: 'not-a-date' });
+    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites'));
+    const body = JSON.parse(pageRequest.init.body);
+    assert.equal(body.p_installed_from, '2026-09-01');
+    assert.equal(body.p_installed_to, null);
   });
 
   it("reads customer activity independently from the current school page", async () => {

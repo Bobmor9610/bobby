@@ -45,6 +45,8 @@ export default function CustomerPortal() {
   const requestedProject = useRef(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
+  const [installedFrom, setInstalledFrom] = useState('');
+  const [installedTo, setInstalledTo] = useState('');
   const [page, setPage] = useState(1);
   const [activity, setActivity] = useState({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } });
   const [activityPage, setActivityPage] = useState(1);
@@ -72,12 +74,17 @@ export default function CustomerPortal() {
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { requestSequence.current += 1; activitySequence.current += 1; siteSequence.current += 1; }, []);
 
-  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false) => {
+  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
     const sequence = ++requestSequence.current;
     requestedProject.current = projectId;
     setLoading(true); setError('');
     try {
-      const params = { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}) };
+      const params = {
+        limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE,
+        ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}),
+        ...(nextInstalledFrom ? { installedFrom: nextInstalledFrom } : {}),
+        ...(nextInstalledTo ? { installedTo: nextInstalledTo } : {}),
+      };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
       if (includeProgress) requests.push(coreRepository.projects.getCustomerInstallationReport(projectId).catch(() => null));
@@ -101,13 +108,13 @@ export default function CustomerPortal() {
     finally { if (sequence === activitySequence.current) setActivityLoading(false); }
   };
   const open = async (projectId) => {
-    setSearch(''); setStageFilter('all'); setPage(1);
+    setSearch(''); setStageFilter('all'); setInstalledFrom(''); setInstalledTo(''); setPage(1);
     setActivity({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } }); setActivityPage(1);
     void loadActivity(projectId, 1);
-    await loadProjectPage(projectId, '', 'all', 1, true);
+    await loadProjectPage(projectId, '', 'all', 1, true, '', '');
   };
-  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page) => {
-    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage);
+  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
+    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage, false, nextInstalledFrom, nextInstalledTo);
   };
   const openSite = async (site) => {
     setSelectedSite(site);
@@ -259,7 +266,7 @@ export default function CustomerPortal() {
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
-        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label></form>
+        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label><label>{lang === 'ar' ? 'تركيب من تاريخ' : 'Installed from'}<input type="date" value={installedFrom} onChange={(event) => { const next = event.target.value; setInstalledFrom(next); setPage(1); reloadPage(search, stageFilter, 1, next, installedTo); }} /></label><label>{lang === 'ar' ? 'تركيب إلى تاريخ' : 'Installed to'}<input type="date" value={installedTo} onChange={(event) => { const next = event.target.value; setInstalledTo(next); setPage(1); reloadPage(search, stageFilter, 1, installedFrom, next); }} /></label></form>
         <p role="status">{number(pageInfo.total, lang)} {ui.schools}</p>
         <div className="customer-project-schools">{visibleSites.map((site) => (
           <button

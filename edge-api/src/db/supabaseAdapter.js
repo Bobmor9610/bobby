@@ -2609,6 +2609,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         stage = "",
         limit = 20,
         offset = 0,
+        installedFrom = null,
+        installedTo = null,
       } = {}) => {
         const normalizedProjectId = Number(projectId);
         const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
@@ -2616,6 +2618,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const safeQuery = String(query || "").replace(/[,*()]/g, " ").trim().slice(0, 120);
         const validStages = new Set(["unassigned", "assigned", "delivered", "installed", "correction_required", "inspected", "closed"]);
         const safeStage = validStages.has(String(stage || "").trim()) ? String(stage).trim() : "";
+        const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+        const safeInstalledFrom = isoDate.test(String(installedFrom || "")) ? String(installedFrom) : null;
+        const safeInstalledTo = isoDate.test(String(installedTo || "")) ? String(installedTo) : null;
         const access = await first("project_customer_access", {
           select: "id,project_id,user_id,status,can_view_evidence",
           project_id: `eq.${normalizedProjectId}`,
@@ -2636,6 +2641,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_stage: safeStage,
             p_limit: safeLimit,
             p_offset: safeOffset,
+            p_installed_from: safeInstalledFrom,
+            p_installed_to: safeInstalledTo,
           },
         });
         const [project, areasResult, sitePage] = await Promise.all([

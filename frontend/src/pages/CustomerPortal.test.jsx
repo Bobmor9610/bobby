@@ -68,6 +68,19 @@ it('shows real linked project progress and public stage evidence', async () => {
   });
   expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
   expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
+  await act(async () => {
+    const [fromInput] = container.querySelectorAll('input[type="date"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fromInput, '2026-09-01');
+    fromInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    const [, toInput] = container.querySelectorAll('input[type="date"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(toInput, '2026-09-30');
+    toInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, expect.objectContaining({ installedFrom: '2026-09-01', installedTo: '2026-09-30' }));
   await act(async () => root.unmount()); container.remove();
 });
 
