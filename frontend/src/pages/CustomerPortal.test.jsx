@@ -5,12 +5,13 @@ import CustomerPortal from './CustomerPortal';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { email: 'client@example.test' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getCustomerProjectSchool: jest.fn(), getProgress: jest.fn() } } }));
+jest.mock('../repositories/coreRepository', () => ({ __esModule: true, default: { projects: { listCustomerProjects: jest.fn(), getCustomerProject: jest.fn(), getCustomerProjectActivity: jest.fn(), getCustomerProjectSchool: jest.fn(), getProgress: jest.fn(), getCustomerInstallationReport: jest.fn(), exportCustomerInstallationReport: jest.fn() } } }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   jest.resetAllMocks();
   coreRepository.projects.getProgress.mockResolvedValue({ schools: {}, equipment: {} });
   coreRepository.projects.getCustomerProjectActivity.mockResolvedValue({ items: [], page: { limit: 20, offset: 0, total: 0 } });
+  coreRepository.projects.getCustomerInstallationReport.mockResolvedValue({ project: { id: 7, name: 'Schools' }, schools: [] });
 });
 
 it('shows real linked project progress and public stage evidence', async () => {
@@ -47,8 +48,8 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.textContent).toContain('33.3%');
   expect(container.textContent).toContain('Accepted equipment');
   expect(container.textContent).toContain('37.5%');
-  expect(container.querySelectorAll('progress')).toHaveLength(2);
-  expect(container.querySelector('progress').value).toBe(33.3);
+  expect(container.querySelectorAll('.customer-analytics:not(.customer-installation-coverage) progress')).toHaveLength(2);
+  expect(container.querySelector('.customer-analytics:not(.customer-installation-coverage) progress').value).toBe(33.3);
   expect(container.textContent).toContain('School 101');
   expect(container.textContent).toContain('Riyadh');
   expect(container.textContent).toContain('North Riyadh');
@@ -133,6 +134,39 @@ it('shows a photo-count badge on a school card when the site has client-visible 
   });
   const schoolCard = [...container.querySelectorAll('.customer-school-card')].find((item) => item.textContent.includes('School 101'));
   expect(schoolCard.textContent).toContain('3');
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('shows installation coverage stats, per-type totals, and an export button', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' }]);
+  coreRepository.projects.getCustomerProject.mockResolvedValue({
+    project: { id: 7, name: 'School AC 2026', project_code: 'SCH-26' },
+    summary: { unassigned: 0, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 1, completionPercentage: 100 },
+    sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', evidenceCount: 0, execution: { stage: 'closed' } }],
+    page: { limit: 20, offset: 0, total: 1 },
+  });
+  coreRepository.projects.getProgress.mockResolvedValue({ schools: { baseline: 1, closed: 1 }, equipment: { baseline: 4, accepted: 4 } });
+  coreRepository.projects.getCustomerInstallationReport.mockResolvedValue({
+    project: { id: 7, name: 'School AC 2026' },
+    schools: [{
+      id: 1, schoolCode: 'SC-1', schoolName: 'School 101',
+      equipment: [{ code: 'split', nameAr: 'إسبليت', nameEn: 'Split', installedUnitCount: 4 }],
+      serialNumberEvidence: [{ id: 5, fileName: 'serial.jpg' }],
+      installationEvidence: [],
+      oldUnitEvidence: [],
+    }],
+  });
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => {
+    [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(container.textContent).toContain('Split: 4 installed');
+  const exportButton = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('Export report'));
+  expect(exportButton).toBeTruthy();
+  await act(async () => { exportButton.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.exportCustomerInstallationReport).toHaveBeenCalledWith(7);
   await act(async () => root.unmount()); container.remove();
 });
 

@@ -14,9 +14,11 @@ const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_
 const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
   ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب',
-    categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة' },
+    categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة',
+    exportReport: 'تصدير التقرير', exportFailed: 'تعذر تصدير التقرير.', coverage: 'تغطية الأدلة', serialCoverage: 'مدارس بها صور سريال نمبر', installCoverage: 'مدارس بها صور تركيب', installedByType: 'إجمالي التركيب حسب النوع' },
   en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date',
-    categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old units' },
+    categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old units',
+    exportReport: 'Export report', exportFailed: 'Could not export the report.', coverage: 'Evidence coverage', serialCoverage: 'Schools with serial-number photos', installCoverage: 'Schools with installation photos', installedByType: 'Total installed by type' },
 };
 
 const EVIDENCE_SECTIONS = [
@@ -53,6 +55,7 @@ export default function CustomerPortal() {
   const [siteLoading, setSiteLoading] = useState(false);
   const [siteError, setSiteError] = useState('');
   const siteSequence = useRef(0);
+  const [installationReport, setInstallationReport] = useState({ project: null, schools: [] });
 
   const loadProjects = async () => {
     const sequence = ++requestSequence.current;
@@ -77,9 +80,11 @@ export default function CustomerPortal() {
       const params = { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}) };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
-      const [detail, progressReport] = await Promise.all(requests);
+      if (includeProgress) requests.push(coreRepository.projects.getCustomerInstallationReport(projectId));
+      const [detail, progressReport, report] = await Promise.all(requests);
       if (sequence !== requestSequence.current) return;
       setSelected((current) => ({ ...detail, progressReport: includeProgress ? customerSafeProjectSummary(progressReport) : current?.progressReport }));
+      if (includeProgress) setInstallationReport(report || { project: null, schools: [] });
     }
     catch (nextError) { if (sequence === requestSequence.current) setError(ui.failed); }
     finally { if (sequence === requestSequence.current) setLoading(false); }
@@ -115,6 +120,21 @@ export default function CustomerPortal() {
     }
     catch (nextError) { if (sequence === siteSequence.current) setSiteError(ui.schoolFailed); }
     finally { if (sequence === siteSequence.current) setSiteLoading(false); }
+  };
+  const [exportingReport, setExportingReport] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportReport = async () => {
+    setExportingReport(true); setExportError('');
+    try {
+      const blob = await coreRepository.projects.exportCustomerInstallationReport(selected.project.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `installation-report-${selected.project.project_code || selected.project.id}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (nextError) { setExportError(ui.exportFailed); }
+    finally { setExportingReport(false); }
   };
 
   if (loading) return <section className="customer-portal-page" role="status">{ui.loading}</section>;
@@ -200,6 +220,17 @@ export default function CustomerPortal() {
   const activityPageInfo = activity.page || { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 };
   const activityPageCount = Math.max(1, Math.ceil(Number(activityPageInfo.total || 0) / Number(activityPageInfo.limit || CUSTOMER_PAGE_SIZE)));
   const currentActivityPage = Math.min(activityPage, activityPageCount);
+  const reportSchools = installationReport.schools || [];
+  const totalReportSchools = reportSchools.length;
+  const withSerial = reportSchools.filter((school) => (school.serialNumberEvidence || []).length > 0).length;
+  const withInstall = reportSchools.filter((school) => (school.installationEvidence || []).length > 0).length;
+  const installedByType = new Map();
+  for (const school of reportSchools) {
+    for (const line of school.equipment || []) {
+      const key = lang === 'ar' ? (line.nameAr || line.code) : (line.nameEn || line.code);
+      installedByType.set(key, (installedByType.get(key) || 0) + Number(line.installedUnitCount || 0));
+    }
+  }
   return (
     <section className="customer-portal-page customer-project-detail" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <div className="customer-portal-toolbar"><button className="customer-project-back" type="button" onClick={() => { setSelected(null); setSearch(''); setStageFilter('all'); setPage(1); setSelectedSite(null); setSiteDetail(null); }}>{ui.back}</button><button type="button" onClick={() => open(selected.project.id)}><FiRefreshCw /> {lang === 'ar' ? 'تحديث البيانات' : 'Refresh data'}</button></div>
@@ -213,6 +244,16 @@ export default function CustomerPortal() {
           { label: lang === 'ar' ? 'المدارس المغلقة' : 'Closed schools', baseline: selected.progressReport.schools.baseline, completed: selected.progressReport.schools.closed, percentage: selected.progressReport.schoolPercentage },
           { label: lang === 'ar' ? 'الأجهزة المقبولة' : 'Accepted devices', baseline: selected.progressReport.equipment.baseline, completed: selected.progressReport.equipment.accepted, percentage: selected.progressReport.equipmentPercentage },
         ].map((metric) => <article key={metric.label}><h3>{metric.label}</h3>{metric.baseline > 0 ? <><progress max="100" value={metric.percentage} aria-label={metric.label} /><p>{number(metric.completed, lang)} / {number(metric.baseline, lang)} · {lang === 'ar' ? 'المتبقي' : 'Remaining'}: {number(Math.max(0, metric.baseline - metric.completed), lang)}</p>{metric.completed > metric.baseline ? <p role="status">{lang === 'ar' ? 'التنفيذ يتجاوز خط الأساس؛ يلزم مراجعة الخطة مع إدارة المشروع.' : 'Execution exceeds the baseline; review the plan with the project manager.'}</p> : null}</> : <p>{lang === 'ar' ? 'لا يتوفر خط أساس لحساب النسبة.' : 'No baseline is available to calculate progress.'}</p>}</article>)}
+      </section>
+      <section className="customer-analytics customer-installation-coverage" aria-label={ui.coverage}>
+        <h2>{ui.coverage}</h2>
+        <article><h3>{ui.serialCoverage}</h3><progress max="100" value={totalReportSchools ? Math.round((withSerial / totalReportSchools) * 100) : 0} aria-label={ui.serialCoverage} /><p>{number(withSerial, lang)} / {number(totalReportSchools, lang)}</p></article>
+        <article><h3>{ui.installCoverage}</h3><progress max="100" value={totalReportSchools ? Math.round((withInstall / totalReportSchools) * 100) : 0} aria-label={ui.installCoverage} /><p>{number(withInstall, lang)} / {number(totalReportSchools, lang)}</p></article>
+        <article><h3>{ui.installedByType}</h3>{[...installedByType.entries()].map(([typeName, count]) => <p key={typeName}>{typeName}: {number(count, lang)} installed</p>)}</article>
+        <div className="customer-installation-export">
+          {exportError ? <p role="alert">{exportError}</p> : null}
+          <button disabled={exportingReport} type="button" onClick={exportReport}>{ui.exportReport}</button>
+        </div>
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
