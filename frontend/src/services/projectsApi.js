@@ -110,6 +110,8 @@ export function createRemoteProjectsApi(apiClient) {
     getCustomerProjectSchool: (projectId, siteId, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/schools/${encodeURIComponent(String(siteId))}`, config),
     setEvidenceVisibility: (projectId, evidenceId, visibility) =>
       apiClient.patch(`${projectPath(projectId)}/execution/evidence/${encodeURIComponent(String(evidenceId))}/visibility`, { visibility }),
+    getCustomerInstallationReport: (projectId) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/installation-report`),
+    exportCustomerInstallationReport: (projectId) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/installation-report.xlsx`, { responseType: 'blob' }),
     addExecutionSiteEvidence: (projectId, payload = {}, { onUploadProgress } = {}) => {
       const body = new FormData();
       for (const field of ['siteId', 'publicNote', 'visibility', 'evidenceCategory']) {

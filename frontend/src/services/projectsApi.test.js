@@ -287,6 +287,20 @@ describe('remote projects API school registry contract', () => {
     expect(client.patch).toHaveBeenCalledWith('/projects/7/execution/evidence/88/visibility', { visibility: 'client' });
   });
 
+  test('fetches the customer installation report as JSON', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: { project: {}, schools: [] } }) };
+    const api = createRemoteProjectsApi(client);
+    await api.getCustomerInstallationReport(7);
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report');
+  });
+
+  test('exports the customer installation report as a blob', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: new Blob(['xlsx']) }) };
+    const api = createRemoteProjectsApi(client);
+    await api.exportCustomerInstallationReport(7);
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report.xlsx', { responseType: 'blob' });
+  });
+
   test('posts standalone evidence to the execution evidence endpoint with idempotency and progress', async () => {
     const client = { post: jest.fn().mockResolvedValue({ data: {} }) };
     const api = createRemoteProjectsApi(client);
