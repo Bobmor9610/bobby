@@ -90,28 +90,52 @@ needed (a read).
   SheetJS (`xlsx` npm package, community edition) — pure JS, writes to an
   `ArrayBuffer` via `XLSX.write(wb, { type: "array" })`, no filesystem or
   Node-only APIs, so it runs on Cloudflare Workers like the rest of `edge-api`.
-- One row per school. Fixed columns: School code, School name, City, Education
-  office, Stage, Assigned/Delivered/Inspected/Closed dates (school-level).
-  Then, **per equipment type present in the project** (dynamically derived from
-  the report payload — not hardcoded to split/window, though that's what exists
-  today), a repeated column group: "`<Type>` Baseline", "`<Type>` Delivered",
-  "`<Type>` Installed", "`<Type>` Accepted", "`<Type>` Installed Date" — this is
-  what directly answers "how many split vs. window units, and on which day."
-  Finally, three hyperlink cells: "Serial Number Photos (N)", "Installation
-  Photos (N)", "Old Unit Photos (N)". Since a cell can carry only one hyperlink,
-  when a school has multiple photos in a category the link opens the *first* one
-  and the label states the count; viewing every photo still happens in the
-  dashboard/gallery — this is the one place the design intentionally simplifies.
+
+**Layout — matches the customer-supplied reference template
+(`ملخص تركيب مكيفات السبلت بالمنطقة الشرقية.xlsx`) rather than the
+project-wide-CSV shape originally sketched here:**
+
+- **One sheet per equipment type**, not one sheet with pivoted columns — e.g. a
+  "سبلت" (split) sheet and a "شباك" (window) sheet, generated dynamically from
+  whichever equipment types the project actually has (not hardcoded to these
+  two names, though that's what exists today).
+- Each sheet, matching the reference file's structure exactly:
+  - Row 1: merged title across all columns (e.g. "حالة تركيب مكيفات السبلت —
+    [project name]").
+  - Row 2: column headers — م (row number), الرقم الوزاري (school code),
+    اسم المبنى (school name), القطاع (education office), تم تركيبها (installed
+    count for this type), تاريخ التركيب (installed date for this type) — then
+    three more header cells this phase adds beyond the reference template:
+    صور السريال نمبر, صور التركيب, صور الوحدات القديمة (evidence hyperlink
+    columns, scoped to this equipment type's own installation evidence where
+    the evidence itself is type-specific, otherwise the school's shared
+    evidence — see note below).
+  - Row 3: a totals row, with the "تم تركيبها" cell holding a live formula
+    (`SUM(...)` over the data rows), exactly like the reference file's
+    `SUM(E4:E998)` — not a precomputed static number, so the workbook stays
+    self-consistent if a reviewer edits a cell.
+  - Data rows, one per school that has a target for this equipment type,
+    numbered sequentially in column 1, alternating row shading (zebra
+    striping) matching the reference file's banded style.
+- Evidence hyperlinks: serial-number and old-unit evidence are recorded at the
+  school level (not per equipment type in today's data model), so those two
+  columns repeat the same school-level links on every equipment-type sheet
+  that school appears on. Installation-evidence links, where more than one
+  exists for a school, link to the *first* photo and state the count in the
+  label (e.g. "Installation Photos (3)") — viewing every photo stays in the
+  dashboard/gallery; this is the one place the export intentionally
+  simplifies, since a spreadsheet cell can only carry one hyperlink.
 - Links point at the existing authenticated evidence-stream endpoint
-  (`/api/customer/projects/:id/evidence?evidenceId=...`) — same URLs the gallery
-  already uses, so no new streaming path and no change to evidence access
-  control.
+  (`/api/customer/projects/:id/evidence?evidenceId=...`) — same URLs the
+  gallery already uses, so no new streaming path and no change to evidence
+  access control.
 - Response: `Content-Type` for `.xlsx`, `Content-Disposition: attachment;
-  filename="installation-report-<project-code>.xlsx"`, matching the existing CSV
-  export's header conventions (`csvResponse` in `projectReportingService.js`).
+  filename="installation-report-<project-code>.xlsx"`, matching the existing
+  CSV export's header conventions (`csvResponse` in
+  `projectReportingService.js`).
 - Triggered by a plain "Export report" button/link in the customer portal —
-  no confirmation dialog, no background job (project sizes here are hundreds of
-  schools at most, well within a single synchronous request).
+  no confirmation dialog, no background job (project sizes here are hundreds
+  of schools at most, well within a single synchronous request).
 
 ### 3. Dashboard: extend the existing customer portal
 
@@ -170,10 +194,11 @@ is currently rendered (always fetches fresh).
   `read_project_customer_sites`): access gate present, `can_view_evidence` gate on
   evidence arrays, additive/new function (not a body-only replace of anything
   existing).
-- Backend service tests for the `.xlsx` endpoint: role gate, correct row count and
-  hyperlink targets, per-equipment-type columns and installed dates are not
-  collapsed into a project-wide sum, evidence-hidden-when-`can_view_evidence`-false
-  case, empty project produces a valid empty workbook.
+- Backend service tests for the `.xlsx` endpoint: role gate, one sheet per
+  equipment type with the right sheet names, correct row count and hyperlink
+  targets per sheet, the totals-row cell holds a formula (not a static number),
+  evidence-hidden-when-`can_view_evidence`-false case, empty project produces a
+  valid empty workbook (one sheet per known equipment type, header row only).
 - Frontend: `CustomerPortal.test.jsx` — coverage stats render from the new payload,
   per-school badges show the three category counts, "Export report" triggers the
   right request/link.
