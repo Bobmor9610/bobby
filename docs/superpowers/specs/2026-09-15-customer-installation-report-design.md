@@ -115,8 +115,12 @@ project-wide-CSV shape originally sketched here:**
     `SUM(E4:E998)` — not a precomputed static number, so the workbook stays
     self-consistent if a reviewer edits a cell.
   - Data rows, one per school that has a target for this equipment type,
-    numbered sequentially in column 1, alternating row shading (zebra
-    striping) matching the reference file's banded style.
+    numbered sequentially in column 1. (Cell background shading, as in the
+    reference file's zebra striping, is a styling feature the community
+    edition of SheetJS does not write — content and structure match the
+    template; row coloring does not. Column widths, merges, formulas, and
+    hyperlinks — everything that carries information rather than decoration —
+    are all supported and used.)
 - Evidence hyperlinks: serial-number and old-unit evidence are recorded at the
   school level (not per equipment type in today's data model), so those two
   columns repeat the same school-level links on every equipment-type sheet
@@ -178,8 +182,11 @@ is currently rendered (always fetches fresh).
 
 ## Error handling
 
-- RPC access-denied (`PROJECT_CUSTOMER_ACCESS_REQUIRED`) → existing 403 pattern,
-  matching every other customer route.
+- No active `project_customer_access` row → the adapter returns `null` and both
+  endpoints respond 404 "Project access not found" — matching the existing
+  convention on every other customer dashboard endpoint (`getMyProject`,
+  `getMySchool`), which deliberately doesn't distinguish "project doesn't
+  exist" from "you don't have access to it."
 - Empty project (no schools yet) → valid empty report: dashboard shows 0%
   everywhere, Excel export still generates a valid (headers-only) workbook rather
   than erroring — consistent with how an empty CSV export already behaves.
