@@ -71,6 +71,8 @@ const routeDefinitions = [
   { id: "customerProjectActivity", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/activity$/ },
   { id: "customerProjectEvidence", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/evidence$/ },
   { id: "customerProjectSchool", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/schools\/([^/]+)$/, paramNames: ["id", "siteId"] },
+  { id: "customerInstallationReport", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/installation-report$/ },
+  { id: "customerInstallationReportExport", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/installation-report\.xlsx$/ },
   { id: "customerProjectGet", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)$/ },
   { id: "operationsDashboard", method: "GET", path: "/api/operations/dashboard" },
   { id: "operationsDailyReport", method: "GET", path: "/api/operations/daily-report" },
