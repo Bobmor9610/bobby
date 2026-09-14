@@ -91,6 +91,16 @@ export function createProjectCustomerService(deps = {}) {
     return json(mapCustomerSite(data), 200, request, env);
   }
 
+  async function getMyInstallationReport(request, projectId, env) {
+    const actor = await requireRoles(request, env, ['customer']);
+    if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
+    const id = validProjectId(projectId);
+    if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
+    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id);
+    if (!data) return json({ message: 'Project access not found' }, 404, request, env);
+    return json(mapInstallationReport(data), 200, request, env);
+  }
+
   async function getMyEvidence(request, projectId, url, env) {
     const actor = await requireRoles(request, env, ['customer']);
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
@@ -107,7 +117,7 @@ export function createProjectCustomerService(deps = {}) {
     return new Response(stored.body, { status: stored.status || 200, headers });
   }
 
-  return { getMyActivity, getMyEvidence, getMyProject, getMySchool, listMyProjects, listProjectAccess, setProjectAccess };
+  return { getMyActivity, getMyEvidence, getMyInstallationReport, getMyProject, getMySchool, listMyProjects, listProjectAccess, setProjectAccess };
 }
 
 function urlFromRequest(request) {
@@ -233,6 +243,26 @@ function mapCustomerSite(data = {}) {
   };
 }
 
+function mapInstallationReport(data = {}) {
+  return {
+    project: pick(data.project, ['id', 'project_code', 'name']),
+    schools: (data.schools || []).map((school) => ({
+      id: school.id,
+      schoolCode: String(school.schoolCode || '').trim().slice(0, 120),
+      schoolName: String(school.schoolName || '').trim().slice(0, 240),
+      city: safeCity(school.city),
+      educationOffice: String(school.educationOffice || '').trim().slice(0, 200),
+      execution: school.execution ? pick(school.execution, ['stage', 'assignedAt', 'deliveredAt', 'installedAt', 'inspectedAt', 'closedAt']) : null,
+      equipment: (school.equipment || []).map((line) => pick(line, [
+        'code', 'nameAr', 'nameEn', 'baselineUnitCount', 'deliveredUnitCount', 'installedUnitCount', 'acceptedUnitCount', 'installedAt',
+      ])),
+      serialNumberEvidence: (school.serialNumberEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+      installationEvidence: (school.installationEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+      oldUnitEvidence: (school.oldUnitEvidence || []).map((item) => pick(item, ['id', 'fileName'])),
+    })),
+  };
+}
+
 function safeCity(value) {
   const city = Array.isArray(value) ? value[0] || {} : value && typeof value === 'object' ? value : {};
   const catalog = Array.isArray(city.operational_cities) ? city.operational_cities[0] || {} : city.operational_cities || {};
@@ -255,4 +285,4 @@ function safeFileName(value) {
   return (String(value || 'evidence').replace(/[\\/\0\r\n"]/g, '-') || 'evidence').slice(-180);
 }
 
-export { mapCustomerActivity, mapCustomerDashboard, mapCustomerSite };
+export { mapCustomerActivity, mapCustomerDashboard, mapCustomerSite, mapInstallationReport };

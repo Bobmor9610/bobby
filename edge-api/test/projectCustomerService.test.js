@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createProjectCustomerService, mapCustomerDashboard, mapCustomerSite } from '../src/services/projectCustomerService.js';
+import { createProjectCustomerService, mapCustomerDashboard, mapCustomerSite, mapInstallationReport } from '../src/services/projectCustomerService.js';
 
 const responseJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const request = (path = '/api/customer/projects') => new Request(`https://example.test${path}`, { headers: { 'x-request-id': 'req-1' } });
@@ -51,6 +51,44 @@ describe('project customer service', () => {
       evidence: [],
     });
     assert.equal(mapped.site.equipment[0].installed_at, '2026-09-10T08:00:00Z');
+  });
+
+  it('maps the installation report DTO with per-type equipment and split evidence', () => {
+    const mapped = mapInstallationReport({
+      project: { id: 7, project_code: 'SCH-7', name: 'Schools' },
+      schools: [{
+        id: 20, schoolCode: 'A', schoolName: 'School A',
+        city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' },
+        educationOffice: 'شرق الدمام',
+        execution: { stage: 'installed', installedAt: '2026-09-10T08:00:00Z' },
+        equipment: [{ code: 'split', nameAr: 'إسبليت', nameEn: 'Split', baselineUnitCount: 4, deliveredUnitCount: 4, installedUnitCount: 4, acceptedUnitCount: 0, installedAt: '2026-09-10T08:00:00Z' }],
+        serialNumberEvidence: [{ id: 1, fileName: 'serial.jpg' }],
+        installationEvidence: [],
+        oldUnitEvidence: [],
+      }],
+    });
+    assert.equal(mapped.project.name, 'Schools');
+    assert.equal(mapped.schools[0].equipment[0].installedAt, '2026-09-10T08:00:00Z');
+    assert.equal(mapped.schools[0].equipment[0].code, 'split');
+    assert.deepEqual(mapped.schools[0].serialNumberEvidence, [{ id: 1, fileName: 'serial.jpg' }]);
+  });
+
+  it('returns the customer installation report over the service endpoint', async () => {
+    const service = setup({ store: { getCustomerInstallationReport: async () => ({
+      project: { id: 7, project_code: 'SCH-7', name: 'Schools' },
+      schools: [{ id: 20, schoolCode: 'A', schoolName: 'School A', city: {}, educationOffice: '', execution: null, equipment: [], serialNumberEvidence: [], installationEvidence: [], oldUnitEvidence: [] }],
+    }) } });
+    const response = await service.getMyInstallationReport(request('/api/customer/projects/7/installation-report'), '7', {});
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.project.projectCode ?? body.project.project_code, 'SCH-7');
+    assert.equal(body.schools.length, 1);
+  });
+
+  it('reports project access not found when the customer has no active access', async () => {
+    const service = setup({ store: { getCustomerInstallationReport: async () => null } });
+    const response = await service.getMyInstallationReport(request('/api/customer/projects/7/installation-report'), '7', {});
+    assert.equal(response.status, 404);
   });
 
   it('returns only explicitly linked projects for a customer account', async () => {
