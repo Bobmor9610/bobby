@@ -40,6 +40,19 @@ describe('project customer service', () => {
     assert.equal(mapped.evidence[1].category, 'installation');
   });
 
+  it('surfaces each equipment line\'s installed date to the customer', () => {
+    const mapped = mapCustomerSite({
+      site: {
+        id: 20,
+        school_code: 'A',
+        equipment: [{ equipment_type_id: 7, baseline_unit_count: 4, delivered_unit_count: 4, installed_unit_count: 4, accepted_unit_count: 0, installed_at: '2026-09-10T08:00:00Z' }],
+      },
+      events: [],
+      evidence: [],
+    });
+    assert.equal(mapped.site.equipment[0].installed_at, '2026-09-10T08:00:00Z');
+  });
+
   it('returns only explicitly linked projects for a customer account', async () => {
     const calls = [];
     const service = setup({ store: { listCustomerProjects: async (userId) => (calls.push(userId), [{ id: 7, name: 'Schools' }]) } });

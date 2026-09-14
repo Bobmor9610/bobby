@@ -48,6 +48,7 @@ export function equipmentLines(site = {}) {
       delivered: Number(line.delivered_unit_count ?? line.deliveredUnitCount ?? 0),
       installed: Number(line.installed_unit_count ?? line.installedUnitCount ?? 0),
       accepted: Number(line.accepted_unit_count ?? line.acceptedUnitCount ?? 0),
+      installedAt: line.installed_at ?? line.installedAt ?? null,
     };
   });
 }

@@ -2737,7 +2737,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         if (!access) return null;
         const site = await first("project_sites", {
-          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count)",
+          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,installed_at)",
           project_id: `eq.${normalizedProjectId}`,
           id: `eq.${normalizedSiteId}`,
           status: "eq.active",

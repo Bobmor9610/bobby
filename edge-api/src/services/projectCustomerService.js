@@ -222,7 +222,7 @@ function mapCustomerSite(data = {}) {
           : undefined,
       })),
       equipment: (site.equipment || []).map((line) => pick(line, [
-        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count',
+        'equipment_type_id', 'baseline_unit_count', 'delivered_unit_count', 'installed_unit_count', 'accepted_unit_count', 'installed_at',
       ])),
     },
     events: (data.events || []).map((event) => pick(event, ['id', 'project_site_id', 'event_type', 'from_stage', 'to_stage', 'public_note', 'occurred_at'])),

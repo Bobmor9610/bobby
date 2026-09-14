@@ -84,7 +84,7 @@ it('opens a school detail view with equipment progress and history when its card
       school_name: 'School 101',
       execution: { stage: 'installed' },
       project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 4, project_equipment_types: { code: 'window', name_en: 'Window AC' } }],
-      equipment: [{ equipment_type_id: 7, delivered_unit_count: 4, installed_unit_count: 3, accepted_unit_count: 0 }],
+      equipment: [{ equipment_type_id: 7, delivered_unit_count: 4, installed_unit_count: 3, accepted_unit_count: 0, installed_at: '2026-09-10T08:00:00Z' }],
     },
     events: [{ id: 90, project_site_id: 1, event_type: 'stage_changed', to_stage: 'installed', public_note: 'Installed by the crew', occurred_at: '2026-09-01T10:00:00Z' }],
     evidence: [
@@ -104,6 +104,7 @@ it('opens a school detail view with equipment progress and history when its card
   expect(coreRepository.projects.getCustomerProjectSchool).toHaveBeenCalledWith(7, 1);
   expect(container.textContent).toContain('Window AC');
   expect(container.textContent).toContain('Installed by the crew');
+  expect(container.textContent).toContain('Installed date');
   expect(container.querySelector('.evidence-gallery-grid img')).toBeTruthy();
   const sections = [...container.querySelectorAll('.customer-evidence-section')];
   expect(sections).toHaveLength(2);
