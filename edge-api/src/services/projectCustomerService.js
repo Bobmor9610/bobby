@@ -226,6 +226,7 @@ function mapCustomerActivity(data = {}) {
         contentType: evidence.content_type ?? evidence.contentType,
         sizeBytes: Number(evidence.size_bytes ?? evidence.sizeBytes ?? 0),
         createdAt: evidence.created_at ?? evidence.createdAt,
+        category: evidence.evidence_category ?? evidence.category ?? 'installation',
       })),
     };
   });

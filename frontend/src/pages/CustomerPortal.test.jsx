@@ -54,6 +54,7 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.textContent).toContain('Riyadh');
   expect(container.textContent).toContain('North Riyadh');
   expect(container.textContent).toContain('closure.pdf');
+  expect(container.querySelector('.customer-project-activity .evidence-gallery-document')).toBeTruthy();
   expect(container.textContent).not.toContain('internal');
   expect(container.textContent).not.toContain('private');
   expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });

@@ -2707,7 +2707,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const events = Array.isArray(activityPage.body) ? activityPage.body : [];
         const eventIds = events.map((event) => Number(event.id)).filter((id) => Number.isInteger(id) && id > 0);
         const evidenceResult = access.can_view_evidence && eventIds.length ? await all("project_execution_evidence", {
-          select: "id,event_id,file_name,content_type,size_bytes,visibility,created_at",
+          select: "id,event_id,file_name,content_type,size_bytes,evidence_category,visibility,created_at",
           project_id: `eq.${normalizedProjectId}`,
           event_id: `in.(${eventIds.join(",")})`,
           visibility: "eq.client",

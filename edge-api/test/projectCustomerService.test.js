@@ -161,14 +161,14 @@ describe('project customer service', () => {
 
   it('never returns internal notes, private evidence, or team member identities', async () => {
     const service = setup({ store: { getCustomerActivity: async () => ({
-      items: [{ id: 2, project_site_id: 1, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' }, project_sites: { site_code: 'A', name: 'School A' }, evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg' }] }],
+      items: [{ id: 2, project_site_id: 1, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' }, project_sites: { site_code: 'A', name: 'School A' }, evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg', evidence_category: 'installation' }] }],
       page: { limit: 20, offset: 0, total: 1 },
     }) } });
     const response = await service.getMyActivity(request('/api/customer/projects/7/activity'), '7', {});
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(JSON.stringify(body).includes('secret'), false);
-    assert.deepEqual(body.items[0].evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0 }]);
+    assert.deepEqual(body.items[0].evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0, category: 'installation' }]);
   });
 
   it('returns only canonical bilingual city identity and the education office', async () => {
