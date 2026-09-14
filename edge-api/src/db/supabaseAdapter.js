@@ -2776,6 +2776,35 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           evidence: evidenceResult.results || [],
         };
       },
+      getCustomerInstallationReport: async (userId, projectId) => {
+        const normalizedProjectId = Number(projectId);
+        const access = await first("project_customer_access", {
+          select: "id,project_id,user_id,status,can_view_evidence",
+          project_id: `eq.${normalizedProjectId}`,
+          user_id: `eq.${Number(userId)}`,
+          status: "eq.active",
+        });
+        if (!access) return null;
+        const [project, reportResult] = await Promise.all([
+          first("projects", {
+            select: "id,project_code,name",
+            id: `eq.${normalizedProjectId}`,
+          }),
+          request("rpc/read_project_customer_installation_report", {
+            method: "POST",
+            body: {
+              p_project_id: normalizedProjectId,
+              p_customer_user_id: Number(userId),
+            },
+          }),
+        ]);
+        if (!project) return null;
+        const data = Array.isArray(reportResult.body) ? reportResult.body[0] || {} : reportResult.body || {};
+        return {
+          project,
+          schools: Array.isArray(data.schools) ? data.schools : [],
+        };
+      },
       getCustomerEvidence: async (userId, projectId, evidenceId) => {
         const access = await first("project_customer_access", {
           select: "id",
