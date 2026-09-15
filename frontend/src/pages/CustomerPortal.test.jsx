@@ -91,6 +91,7 @@ it('opens a school detail view with equipment progress and history when its card
     summary: { total: 1, closed: 0, completionPercentage: 0 },
     sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', project_area_id: 13, execution: { stage: 'installed' } }],
     page: { limit: 20, offset: 0, total: 1 },
+    installedToday: 2,
   });
   coreRepository.projects.getCustomerProjectSchool.mockResolvedValue({
     site: {
@@ -113,6 +114,8 @@ it('opens a school detail view with equipment progress and history when its card
     [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  expect(container.textContent).toContain('Installed today');
+  expect(container.querySelector('.customer-installed-today').textContent).toContain('2');
   const schoolCard = [...container.querySelectorAll('.customer-school-card')].find((item) => item.textContent.includes('School 101'));
   expect(schoolCard).toBeTruthy();
   await act(async () => { schoolCard.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });

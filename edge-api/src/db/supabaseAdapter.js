@@ -2345,6 +2345,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           stageCounts,
           totalSites: Object.values(stageCounts).reduce((sum, value) => sum + value, 0),
           filteredTotal: Math.max(0, Number(pageData.page?.total) || 0),
+          installedToday: Math.max(0, Number(pageData.installedToday) || 0),
         };
       },
       listTeamIdsForUser: async (projectId, userId) => {
@@ -2687,6 +2688,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           sites,
           summary,
           page: { limit: safeLimit, offset: safeOffset, total: Math.max(0, Number(pageData.page?.total) || 0) },
+          installedToday: Math.max(0, Number(pageData.installedToday) || 0),
         };
       },
       getCustomerActivity: async (userId, projectId, { limit = 20, offset = 0 } = {}) => {

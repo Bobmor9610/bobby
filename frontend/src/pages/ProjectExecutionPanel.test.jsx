@@ -30,6 +30,7 @@ const dashboard = {
   ],
   events: [],
   total: 2,
+  installedToday: 3,
 };
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,6 +53,8 @@ describe('ProjectExecutionPanel', () => {
     });
 
     expect(container.textContent).toContain('School assignment queue');
+    expect(container.textContent).toContain('Installed today');
+    expect(container.textContent).toContain('3');
     expect(container.textContent).toContain('School 101');
     expect(container.textContent).toContain('Riyadh');
     expect(container.textContent).toContain('North Riyadh');

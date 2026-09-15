@@ -28,6 +28,18 @@ describe('project customer service', () => {
     assert.equal(dashboard.sites[0].evidenceCount, 3);
   });
 
+  it('surfaces the store\'s installed-today count on the customer dashboard DTO', () => {
+    const dashboard = mapCustomerDashboard({
+      project: { id: 7, name: 'Schools' },
+      summary: {},
+      areas: [],
+      sites: [],
+      page: { limit: 20, offset: 0, total: 0 },
+      installedToday: 5,
+    });
+    assert.equal(dashboard.installedToday, 5);
+  });
+
   it('tags each evidence item with its content category, defaulting to installation', () => {
     const mapped = mapCustomerSite({
       site: { id: 20, school_code: 'A' },

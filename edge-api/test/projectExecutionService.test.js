@@ -145,6 +145,25 @@ describe("project execution service", () => {
     assert.deepEqual(response.data.sites[1].capabilities.actions, ["admin_override"]);
   });
 
+  it("surfaces the store's installed-today count on the execution dashboard", async () => {
+    const { service } = createHarness({
+      overrides: {
+        getDashboard: async () => ({
+          project: { id: 7, name: "Schools" },
+          totalSites: 1,
+          teams: [],
+          sites: [{ id: 101, project_area_id: 11, site_code: "A", name: "A", execution: null }],
+          events: [],
+          installedToday: 4,
+        }),
+      },
+    });
+    const response = await service.getExecution(new Request("https://example.test/api/projects/7/execution"), "7", new URL("https://example.test/api/projects/7/execution"), {});
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.installedToday, 4);
+  });
+
   it("returns server-owned inspection capabilities and supports an exact school detail filter", async () => {
     const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
     const url = new URL("https://example.test/api/projects/7/execution?siteId=102");

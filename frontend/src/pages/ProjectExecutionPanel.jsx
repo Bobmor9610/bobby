@@ -7,7 +7,7 @@ import { PROJECT_STAGES, STAGE_LABELS, equipmentLines, executionTeamId, localize
 const copy = {
   en: {
     title: 'School assignment queue', eyebrow: 'Execution control', hint: 'Create project teams and assign schools. Stage decisions are handled in the audited inspection and closure queue.',
-    loading: 'Loading execution queue...', failed: 'Could not load execution queue.', retry: 'Retry', completion: 'Closure rate',
+    loading: 'Loading execution queue...', failed: 'Could not load execution queue.', retry: 'Retry', completion: 'Closure rate', installedToday: 'Installed today',
     teams: 'Project teams', createTeam: 'Create team', teamCode: 'Team code', teamName: 'Team name', area: 'Area', save: 'Save team', members: 'Technician team members',
     schools: 'Schools awaiting execution', search: 'Search school name or code', city: 'City code', allStages: 'All stages', allTeams: 'All teams', apply: 'Apply filters',
     select: 'Select', school: 'School', stage: 'Stage', team: 'Team', devices: 'Devices', details: 'Open school', noTeam: 'No team', allAreas: 'All areas', assignSelected: 'Assign selected',
@@ -15,7 +15,7 @@ const copy = {
   },
   ar: {
     title: 'قائمة إسناد المدارس', eyebrow: 'التحكم بالتنفيذ', hint: 'أنشئ فرق المشروع ووزع المدارس. قرارات المراحل تتم من قائمة الفحص والإغلاق المسجلة للتدقيق.',
-    loading: 'جارٍ تحميل قائمة التنفيذ...', failed: 'تعذر تحميل قائمة التنفيذ.', retry: 'إعادة المحاولة', completion: 'نسبة الإغلاق',
+    loading: 'جارٍ تحميل قائمة التنفيذ...', failed: 'تعذر تحميل قائمة التنفيذ.', retry: 'إعادة المحاولة', completion: 'نسبة الإغلاق', installedToday: 'مركّب اليوم',
     teams: 'فرق المشروع', createTeam: 'إنشاء فريق', teamCode: 'كود الفريق', teamName: 'اسم الفريق', area: 'المنطقة', save: 'حفظ الفريق', members: 'أعضاء الفريق الفنيون',
     schools: 'المدارس بانتظار التنفيذ', search: 'ابحث باسم أو كود المدرسة', city: 'كود المدينة', allStages: 'كل المراحل', allTeams: 'كل الفرق', apply: 'تطبيق المرشحات',
     select: 'تحديد', school: 'المدرسة', stage: 'المرحلة', team: 'الفريق', devices: 'الأجهزة', details: 'فتح المدرسة', noTeam: 'بدون فريق', allAreas: 'كل المناطق', assignSelected: 'توزيع المحدد',
@@ -92,7 +92,7 @@ export default function ProjectExecutionPanel({ lang = 'en', projectId, projectP
 
   return <section className="project-execution" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
     <header className="project-panel project-execution-header"><div><p>{ui.eyebrow}</p><h2>{ui.title}</h2><span>{ui.hint}</span></div><div className="project-execution-rate"><strong>{number(summary.completionPercentage, lang)}%</strong><span>{ui.completion}</span></div></header>
-    <div className="project-execution-kpis">{stageItems.map((stage) => <article className="project-panel" key={stage}><span>{localizedLabel(STAGE_LABELS, stage, lang)}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
+    <div className="project-execution-kpis"><article className="project-panel" key="installed-today"><span>{ui.installedToday}</span><strong>{number(data?.installedToday || 0, lang)}</strong></article>{stageItems.map((stage) => <article className="project-panel" key={stage}><span>{localizedLabel(STAGE_LABELS, stage, lang)}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
     {error ? <p className="project-form-error" role="alert">{error}</p> : null}
     {message ? <p className="project-execution-message" role="status"><FiCheckCircle /> {message}</p> : null}
 

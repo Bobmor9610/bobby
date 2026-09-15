@@ -718,6 +718,7 @@ function mapExecutionDashboard(data = {}, actor = {}) {
     }; }),
     events: data.events || [],
     total: Number(data.filteredTotal ?? data.totalSites ?? total) || 0,
+    installedToday: Math.max(0, Number(data.installedToday) || 0),
     summary: {
       total,
       ...counts,

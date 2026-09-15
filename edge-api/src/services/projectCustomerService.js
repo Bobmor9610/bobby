@@ -206,6 +206,7 @@ function mapCustomerDashboard(data = {}) {
       offset: Math.max(0, Math.min(CUSTOMER_MAX_OFFSET, Number(data.page?.offset) || 0)),
       total: Math.max(0, Number(data.page?.total) || 0),
     },
+    installedToday: Math.max(0, Number(data.installedToday) || 0),
   };
 }
 
