@@ -97,7 +97,9 @@ export function createProjectCustomerService(deps = {}) {
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
     const id = validProjectId(projectId);
     if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
-    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id);
+    const range = installedDateRange(urlFromRequest(request));
+    if (range.error) return json({ message: range.error }, 400, request, env);
+    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id, range);
     if (!data) return json({ message: 'Project access not found' }, 404, request, env);
     return json(mapInstallationReport(data), 200, request, env);
   }
@@ -107,7 +109,9 @@ export function createProjectCustomerService(deps = {}) {
     if (!actor) return json({ message: 'Customer project access required' }, 403, request, env);
     const id = validProjectId(projectId);
     if (!id) return json({ message: 'Valid project id is required' }, 400, request, env);
-    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id);
+    const range = installedDateRange(urlFromRequest(request));
+    if (range.error) return json({ message: range.error }, 400, request, env);
+    const data = await storeFor(env).getCustomerInstallationReport(actorId(actor), id, range);
     if (!data) return json({ message: 'Project access not found' }, 404, request, env);
     const mapped = mapInstallationReport(data);
     const origin = new URL(request.url).origin;
@@ -172,6 +176,18 @@ function customerPage(url) {
   if (installedFrom && installedTo && installedFrom > installedTo) return { error: 'installedFrom must not be after installedTo' };
   return {
     query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset,
+    ...(installedFrom ? { installedFrom } : {}),
+    ...(installedTo ? { installedTo } : {}),
+  };
+}
+
+function installedDateRange(url) {
+  const installedFrom = String(url.searchParams.get('installedFrom') || '').trim();
+  const installedTo = String(url.searchParams.get('installedTo') || '').trim();
+  if (installedFrom && !ISO_DATE.test(installedFrom)) return { error: 'installedFrom must be a YYYY-MM-DD date' };
+  if (installedTo && !ISO_DATE.test(installedTo)) return { error: 'installedTo must be a YYYY-MM-DD date' };
+  if (installedFrom && installedTo && installedFrom > installedTo) return { error: 'installedFrom must not be after installedTo' };
+  return {
     ...(installedFrom ? { installedFrom } : {}),
     ...(installedTo ? { installedTo } : {}),
   };

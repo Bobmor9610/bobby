@@ -64,23 +64,25 @@ it('shows real linked project progress and public stage evidence', async () => {
     const filter = container.querySelector('select');
     filter.value = 'correction_required';
     filter.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const [fromInput] = container.querySelectorAll('input[type="date"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fromInput, '2026-09-01');
+    fromInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const [, toInput] = container.querySelectorAll('input[type="date"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(toInput, '2026-09-30');
+    toInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    container.querySelector('form.customer-portal-toolbar').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
   expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
-  await act(async () => {
-    const [fromInput] = container.querySelectorAll('input[type="date"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fromInput, '2026-09-01');
-    fromInput.dispatchEvent(new Event('change', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  await act(async () => {
-    const [, toInput] = container.querySelectorAll('input[type="date"]');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(toInput, '2026-09-30');
-    toInput.dispatchEvent(new Event('change', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, expect.objectContaining({ installedFrom: '2026-09-01', installedTo: '2026-09-30' }));
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, expect.objectContaining({ stage: 'correction_required', installedFrom: '2026-09-01', installedTo: '2026-09-30' }));
   await act(async () => root.unmount()); container.remove();
 });
 
@@ -183,7 +185,35 @@ it('shows installation coverage stats, per-type totals, and an export button', a
   const exportButton = [...container.querySelectorAll('button')].find((item) => item.textContent.includes('Export report'));
   expect(exportButton).toBeTruthy();
   await act(async () => { exportButton.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(coreRepository.projects.exportCustomerInstallationReport).toHaveBeenCalledWith(7);
+  expect(coreRepository.projects.exportCustomerInstallationReport).toHaveBeenCalledWith(7, {});
+  await act(async () => root.unmount()); container.remove();
+});
+
+it('exports a date-scoped report only once an installed-date range is selected', async () => {
+  coreRepository.projects.listCustomerProjects.mockResolvedValue([{ id: 7, name: 'School AC 2026', project_code: 'SCH-26', status: 'active' }]);
+  coreRepository.projects.getCustomerProject.mockResolvedValue({
+    project: { id: 7, name: 'School AC 2026', project_code: 'SCH-26' },
+    summary: { unassigned: 0, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 1, completionPercentage: 100 },
+    sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', evidenceCount: 0, execution: { stage: 'closed' } }],
+    page: { limit: 20, offset: 0, total: 1 },
+  });
+  coreRepository.projects.getProgress.mockResolvedValue({ schools: { baseline: 1, closed: 1 }, equipment: { baseline: 4, accepted: 4 } });
+  const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+  await act(async () => { root.render(<CustomerPortal />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => {
+    [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const dateRangeExportButton = () => [...container.querySelectorAll('button')].find((item) => item.textContent === 'Export report for selected dates');
+  expect(dateRangeExportButton().disabled).toBe(true);
+  const [fromInput] = container.querySelectorAll('input[type="date"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fromInput, '2026-09-01');
+    fromInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(dateRangeExportButton().disabled).toBe(false);
+  await act(async () => { dateRangeExportButton().click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(coreRepository.projects.exportCustomerInstallationReport).toHaveBeenCalledWith(7, { installedFrom: '2026-09-01' });
   await act(async () => root.unmount()); container.remove();
 });
 

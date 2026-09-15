@@ -208,12 +208,12 @@ export const coreRepository = {
       return getPayloadData(await projectsService.setEvidenceVisibility(projectId, evidenceId, visibility));
     },
 
-    async getCustomerInstallationReport(projectId) {
-      return getPayloadData(await projectsService.getCustomerInstallationReport(projectId));
+    async getCustomerInstallationReport(projectId, params = {}) {
+      return getPayloadData(await projectsService.getCustomerInstallationReport(projectId, params));
     },
 
-    async exportCustomerInstallationReport(projectId) {
-      const response = await projectsService.exportCustomerInstallationReport(projectId);
+    async exportCustomerInstallationReport(projectId, params = {}) {
+      const response = await projectsService.exportCustomerInstallationReport(projectId, params);
       return response.data;
     },
 

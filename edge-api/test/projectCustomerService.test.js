@@ -104,6 +104,23 @@ describe('project customer service', () => {
     assert.equal(response.status, 404);
   });
 
+  it('forwards an installed-date range filter to the installation report store call', async () => {
+    const calls = [];
+    const service = setup({ store: { getCustomerInstallationReport: async (userId, projectId, range) => {
+      calls.push(range);
+      return { project: { id: 7, project_code: 'SCH-7', name: 'Schools' }, schools: [] };
+    } } });
+    const response = await service.getMyInstallationReport(request('/api/customer/projects/7/installation-report?installedFrom=2026-09-01&installedTo=2026-09-30'), '7', {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls[0], { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+  });
+
+  it('rejects an invalid or inverted installed-date range before calling the installation report store', async () => {
+    const service = setup({ store: { getCustomerInstallationReport: async () => { throw new Error('should not be called'); } } });
+    const response = await service.getMyInstallationReport(request('/api/customer/projects/7/installation-report?installedFrom=2026-09-30&installedTo=2026-09-01'), '7', {});
+    assert.equal(response.status, 400);
+  });
+
   it('builds one workbook sheet per equipment type with a live total formula and evidence links', () => {
     const report = mapInstallationReport({
       project: { id: 7, project_code: 'SCH-7', name: 'Schools Project' },
@@ -160,6 +177,17 @@ describe('project customer service', () => {
     assert.ok(bytes.byteLength > 0);
     const workbook = XLSX.read(bytes, { type: 'array' });
     assert.deepEqual(workbook.SheetNames, ['إسبليت']);
+  });
+
+  it('forwards an installed-date range filter to the export store call', async () => {
+    const calls = [];
+    const service = setup({ store: { getCustomerInstallationReport: async (userId, projectId, range) => {
+      calls.push(range);
+      return { project: { id: 7, project_code: 'SCH-7', name: 'Schools' }, schools: [] };
+    } } });
+    const response = await service.exportMyInstallationReport(request('/api/customer/projects/7/installation-report.xlsx?installedFrom=2026-09-01&installedTo=2026-09-30'), '7', {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls[0], { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
   });
 
   it('returns only explicitly linked projects for a customer account', async () => {

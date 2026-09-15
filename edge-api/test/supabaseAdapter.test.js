@@ -572,6 +572,24 @@ describe("Supabase adapter", () => {
     assert.equal(body.p_installed_to, null);
   });
 
+  it("forwards a valid installed-date range and drops a malformed one for the installation report", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      const resource = url.pathname.split('/').at(-1);
+      if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: false }]);
+      if (resource === 'projects') return Response.json([{ id: 7, project_code: 'SCH-7', name: 'Schools' }]);
+      if (resource === 'read_project_customer_installation_report') return Response.json({ schools: [] });
+      return Response.json([]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'secret' });
+    await adapter.projectCustomers.getCustomerInstallationReport(17, 7, { installedFrom: '2026-09-01', installedTo: 'not-a-date' });
+    const reportRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_installation_report'));
+    const body = JSON.parse(reportRequest.init.body);
+    assert.deepEqual(body, { p_project_id: 7, p_customer_user_id: 17, p_installed_from: '2026-09-01', p_installed_to: null });
+  });
+
   it("reads customer activity independently from the current school page", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {

@@ -291,14 +291,28 @@ describe('remote projects API school registry contract', () => {
     const client = { get: jest.fn().mockResolvedValue({ data: { project: {}, schools: [] } }) };
     const api = createRemoteProjectsApi(client);
     await api.getCustomerInstallationReport(7);
-    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report');
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report', { params: {} });
+  });
+
+  test('forwards an installed-date range when fetching the customer installation report', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: { project: {}, schools: [] } }) };
+    const api = createRemoteProjectsApi(client);
+    await api.getCustomerInstallationReport(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report', { params: { installedFrom: '2026-09-01', installedTo: '2026-09-30' } });
   });
 
   test('exports the customer installation report as a blob', async () => {
     const client = { get: jest.fn().mockResolvedValue({ data: new Blob(['xlsx']) }) };
     const api = createRemoteProjectsApi(client);
     await api.exportCustomerInstallationReport(7);
-    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report.xlsx', { responseType: 'blob' });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report.xlsx', { params: {}, responseType: 'blob' });
+  });
+
+  test('forwards an installed-date range when exporting the customer installation report', async () => {
+    const client = { get: jest.fn().mockResolvedValue({ data: new Blob(['xlsx']) }) };
+    const api = createRemoteProjectsApi(client);
+    await api.exportCustomerInstallationReport(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+    expect(client.get).toHaveBeenCalledWith('/customer/projects/7/installation-report.xlsx', { params: { installedFrom: '2026-09-01', installedTo: '2026-09-30' }, responseType: 'blob' });
   });
 
   test('posts standalone evidence to the execution evidence endpoint with idempotency and progress', async () => {
