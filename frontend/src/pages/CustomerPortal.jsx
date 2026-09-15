@@ -13,10 +13,10 @@ import '../styles/customer-portal.css';
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
 const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
-  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب', installedToday: 'مركّب اليوم',
+  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب', installedToday: 'مركّب اليوم', exportDateRange: 'تصدير تقرير للتواريخ المحددة',
     categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة',
     exportReport: 'تصدير التقرير', exportFailed: 'تعذر تصدير التقرير.', coverage: 'تغطية الأدلة', serialCoverage: 'مدارس بها صور سريال نمبر', installCoverage: 'مدارس بها صور تركيب', installedByType: 'إجمالي التركيب حسب النوع' },
-  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date', installedToday: 'Installed today',
+  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date', installedToday: 'Installed today', exportDateRange: 'Export report for selected dates',
     categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old units',
     exportReport: 'Export report', exportFailed: 'Could not export the report.', coverage: 'Evidence coverage', serialCoverage: 'Schools with serial-number photos', installCoverage: 'Schools with installation photos', installedByType: 'Total installed by type' },
 };
@@ -130,10 +130,10 @@ export default function CustomerPortal() {
   };
   const [exportingReport, setExportingReport] = useState(false);
   const [exportError, setExportError] = useState('');
-  const exportReport = async () => {
+  const exportReport = async (params = {}) => {
     setExportingReport(true); setExportError('');
     try {
-      const blob = await coreRepository.projects.exportCustomerInstallationReport(selected.project.id);
+      const blob = await coreRepository.projects.exportCustomerInstallationReport(selected.project.id, params);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -145,6 +145,10 @@ export default function CustomerPortal() {
     } catch (nextError) { setExportError(ui.exportFailed); }
     finally { setExportingReport(false); }
   };
+  const exportDateRangeReport = () => exportReport({
+    ...(installedFrom ? { installedFrom } : {}),
+    ...(installedTo ? { installedTo } : {}),
+  });
 
   if (loading) return <section className="customer-portal-page" role="status">{ui.loading}</section>;
   if (error) return <section className="customer-portal-page"><p role="alert">{error}</p><button type="button" onClick={() => requestedProject.current ? open(requestedProject.current) : loadProjects()}><FiRefreshCw /> {ui.retry}</button><button type="button" onClick={() => { setSelected(null); void loadProjects(); }}>{ui.back}</button></section>;
@@ -261,13 +265,20 @@ export default function CustomerPortal() {
         <article><h3>{ui.installedByType}</h3>{[...installedByType.entries()].map(([typeName, count]) => <p key={typeName}>{typeName}: {number(count, lang)} installed</p>)}</article>
         <div className="customer-installation-export">
           {exportError ? <p role="alert">{exportError}</p> : null}
-          <button disabled={exportingReport} type="button" onClick={exportReport}>{ui.exportReport}</button>
+          <button disabled={exportingReport} type="button" onClick={() => exportReport()}>{ui.exportReport}</button>
         </div>
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
         <article className="customer-portal-card customer-installed-today"><span>{ui.installedToday}</span><strong>{number(selected.installedToday || 0, lang)}</strong></article>
-        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label><label>{lang === 'ar' ? 'تركيب من تاريخ' : 'Installed from'}<input type="date" value={installedFrom} onChange={(event) => { const next = event.target.value; setInstalledFrom(next); setPage(1); reloadPage(search, stageFilter, 1, next, installedTo); }} /></label><label>{lang === 'ar' ? 'تركيب إلى تاريخ' : 'Installed to'}<input type="date" value={installedTo} onChange={(event) => { const next = event.target.value; setInstalledTo(next); setPage(1); reloadPage(search, stageFilter, 1, installedFrom, next); }} /></label></form>
+        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1, installedFrom, installedTo); }}>
+          <label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          <label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => setStageFilter(event.target.value)}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label>
+          <label>{lang === 'ar' ? 'تركيب من تاريخ' : 'Installed from'}<input type="date" value={installedFrom} onChange={(event) => setInstalledFrom(event.target.value)} /></label>
+          <label>{lang === 'ar' ? 'تركيب إلى تاريخ' : 'Installed to'}<input type="date" value={installedTo} onChange={(event) => setInstalledTo(event.target.value)} /></label>
+          <button type="submit">{lang === 'ar' ? 'تطبيق الفلترة' : 'Apply filters'}</button>
+          <button disabled={exportingReport || (!installedFrom && !installedTo)} type="button" onClick={exportDateRangeReport}>{ui.exportDateRange}</button>
+        </form>
         <p role="status">{number(pageInfo.total, lang)} {ui.schools}</p>
         <div className="customer-project-schools">{visibleSites.map((site) => (
           <button

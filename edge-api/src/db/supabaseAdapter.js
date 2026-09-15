@@ -2786,8 +2786,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           evidence: evidenceResult.results || [],
         };
       },
-      getCustomerInstallationReport: async (userId, projectId) => {
+      getCustomerInstallationReport: async (userId, projectId, { installedFrom, installedTo } = {}) => {
         const normalizedProjectId = Number(projectId);
+        const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+        const safeInstalledFrom = isoDate.test(String(installedFrom || "")) ? installedFrom : null;
+        const safeInstalledTo = isoDate.test(String(installedTo || "")) ? installedTo : null;
         const access = await first("project_customer_access", {
           select: "id,project_id,user_id,status,can_view_evidence",
           project_id: `eq.${normalizedProjectId}`,
@@ -2805,6 +2808,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             body: {
               p_project_id: normalizedProjectId,
               p_customer_user_id: Number(userId),
+              p_installed_from: safeInstalledFrom,
+              p_installed_to: safeInstalledTo,
             },
           }),
         ]);

@@ -76,7 +76,13 @@ describe('focused operations repository clients', () => {
     projectsService.getCustomerInstallationReport.mockResolvedValue({ data: { project: { id: 7 }, schools: [] } });
     const result = await coreRepository.projects.getCustomerInstallationReport(7);
     expect(result).toEqual({ project: { id: 7 }, schools: [] });
-    expect(projectsService.getCustomerInstallationReport).toHaveBeenCalledWith(7);
+    expect(projectsService.getCustomerInstallationReport).toHaveBeenCalledWith(7, {});
+  });
+
+  test('forwards an installed-date range to getCustomerInstallationReport', async () => {
+    projectsService.getCustomerInstallationReport.mockResolvedValue({ data: { project: { id: 7 }, schools: [] } });
+    await coreRepository.projects.getCustomerInstallationReport(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+    expect(projectsService.getCustomerInstallationReport).toHaveBeenCalledWith(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
   });
 
   test('returns the raw blob from exportCustomerInstallationReport without unwrapping', async () => {
@@ -84,7 +90,14 @@ describe('focused operations repository clients', () => {
     projectsService.exportCustomerInstallationReport.mockResolvedValue({ data: blob });
     const result = await coreRepository.projects.exportCustomerInstallationReport(7);
     expect(result).toBe(blob);
-    expect(projectsService.exportCustomerInstallationReport).toHaveBeenCalledWith(7);
+    expect(projectsService.exportCustomerInstallationReport).toHaveBeenCalledWith(7, {});
+  });
+
+  test('forwards an installed-date range to exportCustomerInstallationReport', async () => {
+    const blob = new Blob(['xlsx']);
+    projectsService.exportCustomerInstallationReport.mockResolvedValue({ data: blob });
+    await coreRepository.projects.exportCustomerInstallationReport(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+    expect(projectsService.exportCustomerInstallationReport).toHaveBeenCalledWith(7, { installedFrom: '2026-09-01', installedTo: '2026-09-30' });
   });
 
   test('normalizes arrays while preserving a null server total', async () => {
