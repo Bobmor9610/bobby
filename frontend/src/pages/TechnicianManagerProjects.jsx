@@ -17,6 +17,7 @@ const copy = {
     assigned: 'بانتظار التنفيذ', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق',
     total: 'إجمالي المدارس', completion: 'نسبة الإغلاق', noSchools: 'لا توجد مدارس مسندة ضمن هذا المشروع.', started: 'بدأ التنفيذ ولا يمكن تغيير الفني من هذه الشاشة.', currentPageFilter: 'الفلترة على المدارس الظاهرة في الصفحة الحالية فقط.', conflict: 'تغير سجل المدرسة؛ تم تحديث الصفحة مرة واحدة. راجع الحالة وحاول مجددًا.', denied: 'لا تملك صلاحية تعديل هذه المدرسة.',
     unassignedQueue: 'غير مسند لفني', todayQueue: 'اليوم', blockedQueue: 'المتعثر', inspectionQueue: 'الفحص', correctionQueue: 'التصحيح', select: 'تحديد', bulkTechnician: 'فني الإسناد الجماعي', bulkAssign: 'إسناد المدارس المحددة', partial: 'تم إسناد {saved} مدرسة، وتعذر إسناد {failed}.', noneSelected: 'حدد مدرسة وفنيًا أولًا.', actions: 'إجراءات المدير',
+    scheduledDate: 'تاريخ التركيب المحدد', dateRequired: 'اختر تاريخ التركيب أولًا.',
   },
   en: {
     title: 'Project orders', eyebrow: 'Project execution management',
@@ -27,6 +28,7 @@ const copy = {
     assigned: 'Awaiting execution', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed',
     total: 'Total schools', completion: 'Closure rate', noSchools: 'No schools are assigned in this project.', started: 'Execution has started; assignment is locked here.', currentPageFilter: 'This filters only schools visible on the current page.', conflict: 'The school record changed; the page was refreshed once. Review and retry.', denied: 'You cannot update this school.',
     unassignedQueue: 'Unassigned to member', todayQueue: 'Today', blockedQueue: 'Blocked', inspectionQueue: 'Inspection', correctionQueue: 'Correction', select: 'Select', bulkTechnician: 'Bulk technician', bulkAssign: 'Assign selected schools', partial: 'Assigned {saved} schools; {failed} failed.', noneSelected: 'Select schools and a technician first.', actions: 'Manager actions',
+    scheduledDate: 'Scheduled installation date', dateRequired: 'Choose an installation date first.',
   },
 };
 
@@ -52,6 +54,8 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
   const [queue, setQueue] = useState('unassigned');
   const [selectedSiteIds, setSelectedSiteIds] = useState([]);
   const [bulkTechnicianId, setBulkTechnicianId] = useState('');
+  const [bulkScheduledDate, setBulkScheduledDate] = useState('');
+  const [rowScheduledDates, setRowScheduledDates] = useState({});
   const [selectedAction, setSelectedAction] = useState(null);
   const [projectReload, setProjectReload] = useState(0);
   const projectRequest = useRef(0);
@@ -121,6 +125,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
         siteId: Number(site.id),
         technicianUserId: Number(technicianUserId),
         expectedVersion: Number(execution.version),
+        scheduledInstallationDate: rowScheduledDates[site.id] || undefined,
       });
       setMessage(ui.saved);
       const controller = new AbortController();
@@ -144,6 +149,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
     setBusySiteId('bulk'); setMessage('');
     const results = await Promise.allSettled(selectedSites.map((site) => coreRepository.projects.assignExecutionTechnician(Number(projectId), {
       siteId: Number(site.id), technicianUserId: Number(bulkTechnicianId), expectedVersion: Number(site.execution?.version),
+      scheduledInstallationDate: bulkScheduledDate || undefined,
     })));
     const saved = results.filter((result) => result.status === 'fulfilled').length;
     setMessage(ui.partial.replace('{saved}', saved).replace('{failed}', results.length - saved));
@@ -192,6 +198,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
           </div>
           {queue === 'unassigned' ? <div className="technician-project-search">
             <label><span>{ui.bulkTechnician}</span><select aria-label={ui.bulkTechnician} value={bulkTechnicianId} onChange={(event) => setBulkTechnicianId(event.target.value)}><option value="">{ui.choose}</option>{technicians.map((eligible) => <option key={technicianUserId(eligible)} value={technicianUserId(eligible)}>{eligible.name || eligible.technicianName || technicianUserId(eligible)}</option>)}</select></label>
+            <label><span>{ui.scheduledDate}</span><input aria-label={ui.scheduledDate} onChange={(event) => setBulkScheduledDate(event.target.value)} type="date" value={bulkScheduledDate} /></label>
             <button aria-label={ui.bulkAssign} disabled={busySiteId === 'bulk'} onClick={bulkAssign} type="button">{ui.bulkAssign}</button>
           </div> : null}
           {technicianFilter ? <p className="tech-manager-project-filter">{ui.currentPageFilter}</p> : null}
@@ -211,7 +218,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
                     <td><strong>{siteName(site)}</strong><small>{site.school_code || site.schoolCode || '—'}</small></td>
                     <td>{teamName(teamById.get(String(execution.team_id || execution.teamId)))}</td>
                     <td><span className={`project-execution-stage project-execution-stage-${stage}`}>{ui[stage]}</span></td>
-                    <td>{assignmentLocked ? <div className="tech-manager-assignment-locked"><strong>{technicianByUserId.get(assignedUserId)?.name || ui.choose}</strong><small>{ui.started}</small></div> : <select aria-label={`${lang === 'ar' ? 'إسناد' : 'Assign'} ${siteName(site)}`} disabled={busySiteId === String(site.id)} value={assignedUserId} onChange={(event) => event.target.value && assign(site, event.target.value)}><option value="">{ui.choose}</option>{technicians.map((eligible) => <option key={technicianUserId(eligible)} value={technicianUserId(eligible)}>{eligible.name || eligible.technicianName || technicianUserId(eligible)}</option>)}</select>}{rowErrors[site.id] ? <p className="tech-manager-project-row-error" role="alert">{rowErrors[site.id]}</p> : null}</td>
+                    <td>{assignmentLocked ? <div className="tech-manager-assignment-locked"><strong>{technicianByUserId.get(assignedUserId)?.name || ui.choose}</strong><small>{ui.started}</small></div> : <><select aria-label={`${lang === 'ar' ? 'إسناد' : 'Assign'} ${siteName(site)}`} disabled={busySiteId === String(site.id)} value={assignedUserId} onChange={(event) => event.target.value && assign(site, event.target.value)}><option value="">{ui.choose}</option>{technicians.map((eligible) => <option key={technicianUserId(eligible)} value={technicianUserId(eligible)}>{eligible.name || eligible.technicianName || technicianUserId(eligible)}</option>)}</select><input aria-label={`${ui.scheduledDate} ${siteName(site)}`} onChange={(event) => setRowScheduledDates((current) => ({ ...current, [site.id]: event.target.value }))} type="date" value={rowScheduledDates[site.id] || ''} /></>}{rowErrors[site.id] ? <p className="tech-manager-project-row-error" role="alert">{rowErrors[site.id]}</p> : null}</td>
                     <td><div className="technician-project-card-actions">{(site.capabilities?.actions || []).filter((action) => ['require_correction', 'approve_inspection'].includes(action)).map((action) => <button key={action} onClick={() => setSelectedAction({ site, action })} type="button">{action === 'require_correction' ? (lang === 'ar' ? 'طلب تصحيح' : 'Require correction') : (lang === 'ar' ? 'اعتماد الفحص' : 'Approve inspection')}</button>)}</div></td>
                   </tr>;
                 })}</tbody>

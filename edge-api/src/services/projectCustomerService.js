@@ -151,6 +151,8 @@ function urlFromRequest(request) {
   }
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 function customerPage(url) {
   const query = String(url.searchParams.get('q') || '').replace(/[,*()]/g, ' ').trim().slice(0, 120);
   const requestedStage = String(url.searchParams.get('stage') || '').trim();
@@ -163,7 +165,16 @@ function customerPage(url) {
   if (!Number.isInteger(requestedOffset) || requestedOffset < 0 || requestedOffset > CUSTOMER_MAX_OFFSET) {
     return { error: 'Customer project offset is invalid' };
   }
-  return { query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset };
+  const installedFrom = String(url.searchParams.get('installedFrom') || '').trim();
+  const installedTo = String(url.searchParams.get('installedTo') || '').trim();
+  if (installedFrom && !ISO_DATE.test(installedFrom)) return { error: 'installedFrom must be a YYYY-MM-DD date' };
+  if (installedTo && !ISO_DATE.test(installedTo)) return { error: 'installedTo must be a YYYY-MM-DD date' };
+  if (installedFrom && installedTo && installedFrom > installedTo) return { error: 'installedFrom must not be after installedTo' };
+  return {
+    query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset,
+    ...(installedFrom ? { installedFrom } : {}),
+    ...(installedTo ? { installedTo } : {}),
+  };
 }
 
 function customerActivityPage(url) {
@@ -195,6 +206,7 @@ function mapCustomerDashboard(data = {}) {
       offset: Math.max(0, Math.min(CUSTOMER_MAX_OFFSET, Number(data.page?.offset) || 0)),
       total: Math.max(0, Number(data.page?.total) || 0),
     },
+    installedToday: Math.max(0, Number(data.installedToday) || 0),
   };
 }
 
@@ -226,6 +238,7 @@ function mapCustomerActivity(data = {}) {
         contentType: evidence.content_type ?? evidence.contentType,
         sizeBytes: Number(evidence.size_bytes ?? evidence.sizeBytes ?? 0),
         createdAt: evidence.created_at ?? evidence.createdAt,
+        category: evidence.evidence_category ?? evidence.category ?? 'installation',
       })),
     };
   });

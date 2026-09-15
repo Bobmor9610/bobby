@@ -164,12 +164,14 @@ export function createProjectExecutionService(deps = {}) {
     const siteId = Number(body.siteId);
     const technicianUserId = Number(body.technicianUserId);
     const expectedVersion = Number(body.expectedVersion);
+    const scheduledInstallationDate = String(body.scheduledInstallationDate || "").trim();
     const valid = Number.isInteger(siteId) && siteId > 0
       && Number.isInteger(technicianUserId) && technicianUserId > 0
       && Number.isInteger(expectedVersion) && expectedVersion > 0
-      && manager.memberUserIds.map(Number).includes(technicianUserId);
+      && manager.memberUserIds.map(Number).includes(technicianUserId)
+      && (!scheduledInstallationDate || /^\d{4}-\d{2}-\d{2}$/.test(scheduledInstallationDate));
     if (!valid) {
-      return json({ message: "Valid linked technician, siteId, and expectedVersion are required" }, 400, request, env);
+      return json({ message: "Valid linked technician, siteId, expectedVersion, and (optionally) a YYYY-MM-DD scheduled installation date are required" }, 400, request, env);
     }
     try {
       const result = await access.store.assignSiteTechnician({
@@ -180,6 +182,7 @@ export function createProjectExecutionService(deps = {}) {
         p_assigned_user_id: technicianUserId,
         p_actor_user_id: actorId(access.actor),
         p_actor: auditActor(access.actor, request),
+        p_scheduled_installation_date: scheduledInstallationDate || null,
       });
       return json(result, 200, request, env);
     } catch (error) {
@@ -715,6 +718,7 @@ function mapExecutionDashboard(data = {}, actor = {}) {
     }; }),
     events: data.events || [],
     total: Number(data.filteredTotal ?? data.totalSites ?? total) || 0,
+    installedToday: Math.max(0, Number(data.installedToday) || 0),
     summary: {
       total,
       ...counts,

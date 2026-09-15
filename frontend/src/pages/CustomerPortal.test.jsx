@@ -54,6 +54,7 @@ it('shows real linked project progress and public stage evidence', async () => {
   expect(container.textContent).toContain('Riyadh');
   expect(container.textContent).toContain('North Riyadh');
   expect(container.textContent).toContain('closure.pdf');
+  expect(container.querySelector('.customer-project-activity .evidence-gallery-document')).toBeTruthy();
   expect(container.textContent).not.toContain('internal');
   expect(container.textContent).not.toContain('private');
   expect(coreRepository.projects.getCustomerProject).toHaveBeenCalledWith(7, { limit: 20, offset: 0 });
@@ -67,6 +68,19 @@ it('shows real linked project progress and public stage evidence', async () => {
   });
   expect(container.querySelector('.customer-project-schools').textContent).toContain('School 102');
   expect(container.querySelector('.customer-project-schools').textContent).not.toContain('School 101');
+  await act(async () => {
+    const [fromInput] = container.querySelectorAll('input[type="date"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(fromInput, '2026-09-01');
+    fromInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    const [, toInput] = container.querySelectorAll('input[type="date"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(toInput, '2026-09-30');
+    toInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(coreRepository.projects.getCustomerProject).toHaveBeenLastCalledWith(7, expect.objectContaining({ installedFrom: '2026-09-01', installedTo: '2026-09-30' }));
   await act(async () => root.unmount()); container.remove();
 });
 
@@ -77,6 +91,7 @@ it('opens a school detail view with equipment progress and history when its card
     summary: { total: 1, closed: 0, completionPercentage: 0 },
     sites: [{ id: 1, school_code: 'SC-1', school_name: 'School 101', project_area_id: 13, execution: { stage: 'installed' } }],
     page: { limit: 20, offset: 0, total: 1 },
+    installedToday: 2,
   });
   coreRepository.projects.getCustomerProjectSchool.mockResolvedValue({
     site: {
@@ -99,6 +114,8 @@ it('opens a school detail view with equipment progress and history when its card
     [...container.querySelectorAll('button')].find((item) => item.textContent.includes('School AC 2026')).click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  expect(container.textContent).toContain('Installed today');
+  expect(container.querySelector('.customer-installed-today').textContent).toContain('2');
   const schoolCard = [...container.querySelectorAll('.customer-school-card')].find((item) => item.textContent.includes('School 101'));
   expect(schoolCard).toBeTruthy();
   await act(async () => { schoolCard.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });

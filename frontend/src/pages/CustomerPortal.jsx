@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FiArrowLeft, FiCheckCircle, FiClock, FiFileText, FiMapPin, FiRefreshCw, FiTool } from 'react-icons/fi';
+import { FiArrowLeft, FiCheckCircle, FiClock, FiMapPin, FiRefreshCw, FiTool } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
@@ -13,10 +13,10 @@ import '../styles/customer-portal.css';
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
 const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
-  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب',
+  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب', installedToday: 'مركّب اليوم',
     categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة',
     exportReport: 'تصدير التقرير', exportFailed: 'تعذر تصدير التقرير.', coverage: 'تغطية الأدلة', serialCoverage: 'مدارس بها صور سريال نمبر', installCoverage: 'مدارس بها صور تركيب', installedByType: 'إجمالي التركيب حسب النوع' },
-  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date',
+  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date', installedToday: 'Installed today',
     categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old units',
     exportReport: 'Export report', exportFailed: 'Could not export the report.', coverage: 'Evidence coverage', serialCoverage: 'Schools with serial-number photos', installCoverage: 'Schools with installation photos', installedByType: 'Total installed by type' },
 };
@@ -45,6 +45,8 @@ export default function CustomerPortal() {
   const requestedProject = useRef(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('all');
+  const [installedFrom, setInstalledFrom] = useState('');
+  const [installedTo, setInstalledTo] = useState('');
   const [page, setPage] = useState(1);
   const [activity, setActivity] = useState({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } });
   const [activityPage, setActivityPage] = useState(1);
@@ -72,12 +74,17 @@ export default function CustomerPortal() {
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { requestSequence.current += 1; activitySequence.current += 1; siteSequence.current += 1; }, []);
 
-  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false) => {
+  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
     const sequence = ++requestSequence.current;
     requestedProject.current = projectId;
     setLoading(true); setError('');
     try {
-      const params = { limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE, ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}) };
+      const params = {
+        limit: CUSTOMER_PAGE_SIZE, offset: (nextPage - 1) * CUSTOMER_PAGE_SIZE,
+        ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}),
+        ...(nextInstalledFrom ? { installedFrom: nextInstalledFrom } : {}),
+        ...(nextInstalledTo ? { installedTo: nextInstalledTo } : {}),
+      };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
       if (includeProgress) requests.push(coreRepository.projects.getCustomerInstallationReport(projectId).catch(() => null));
@@ -101,13 +108,13 @@ export default function CustomerPortal() {
     finally { if (sequence === activitySequence.current) setActivityLoading(false); }
   };
   const open = async (projectId) => {
-    setSearch(''); setStageFilter('all'); setPage(1);
+    setSearch(''); setStageFilter('all'); setInstalledFrom(''); setInstalledTo(''); setPage(1);
     setActivity({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } }); setActivityPage(1);
     void loadActivity(projectId, 1);
-    await loadProjectPage(projectId, '', 'all', 1, true);
+    await loadProjectPage(projectId, '', 'all', 1, true, '', '');
   };
-  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page) => {
-    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage);
+  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
+    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage, false, nextInstalledFrom, nextInstalledTo);
   };
   const openSite = async (site) => {
     setSelectedSite(site);
@@ -259,7 +266,8 @@ export default function CustomerPortal() {
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
-        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label></form>
+        <article className="customer-portal-card customer-installed-today"><span>{ui.installedToday}</span><strong>{number(selected.installedToday || 0, lang)}</strong></article>
+        <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1); }}><label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label><button type="submit">{lang === 'ar' ? 'بحث' : 'Search'}</button><label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => { const nextStage = event.target.value; setStageFilter(nextStage); setPage(1); reloadPage(search, nextStage, 1); }}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label><label>{lang === 'ar' ? 'تركيب من تاريخ' : 'Installed from'}<input type="date" value={installedFrom} onChange={(event) => { const next = event.target.value; setInstalledFrom(next); setPage(1); reloadPage(search, stageFilter, 1, next, installedTo); }} /></label><label>{lang === 'ar' ? 'تركيب إلى تاريخ' : 'Installed to'}<input type="date" value={installedTo} onChange={(event) => { const next = event.target.value; setInstalledTo(next); setPage(1); reloadPage(search, stageFilter, 1, installedFrom, next); }} /></label></form>
         <p role="status">{number(pageInfo.total, lang)} {ui.schools}</p>
         <div className="customer-project-schools">{visibleSites.map((site) => (
           <button
@@ -281,7 +289,7 @@ export default function CustomerPortal() {
       <section className="customer-activity-panel"><h2>{ui.activity}</h2>
         {activityLoading ? <p role="status">{ui.loading}</p> : null}
         {activityError ? <p role="alert">{activityError} <button type="button" onClick={() => void loadActivity(selected.project.id, currentActivityPage)}><FiRefreshCw /> {ui.retry}</button></p> : null}
-        {!activityLoading && !activityError && activityItems.length ? <div className="customer-project-activity">{activityItems.map((item) => <article className="customer-portal-card" key={item.id}><FiCheckCircle /><div><strong>{item.schoolName || item.schoolCode || '—'}</strong><small>{[item.schoolCode, cityLabel(item, lang), item.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[item.toStage] || item.eventType || '—'}{item.occurredAt ? ` · ${new Date(item.occurredAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}` : ''}</span>{item.publicNote ? <p>{item.publicNote}</p> : null}<div>{(item.evidence || []).map((evidence) => <a href={`${API_BASE_URL}/customer/projects/${selected.project.id}/evidence?evidenceId=${evidence.id}`} key={evidence.id} rel="noreferrer" target="_blank"><FiFileText /> {evidence.fileName}<FiCheckCircle /></a>)}</div></div></article>)}</div> : null}
+        {!activityLoading && !activityError && activityItems.length ? <div className="customer-project-activity">{activityItems.map((item) => <article className="customer-portal-card" key={item.id}><FiCheckCircle /><div><strong>{item.schoolName || item.schoolCode || '—'}</strong><small>{[item.schoolCode, cityLabel(item, lang), item.educationOffice].filter(Boolean).join(' · ')}</small><span>{ui[item.toStage] || item.eventType || '—'}{item.occurredAt ? ` · ${new Date(item.occurredAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}` : ''}</span>{item.publicNote ? <p>{item.publicNote}</p> : null}{(item.evidence || []).length ? <EvidenceGallery lang={lang} items={(item.evidence || []).map((evidence) => ({ id: evidence.id, fileName: evidence.fileName, contentType: evidence.contentType, category: evidence.category, url: `${API_BASE_URL}/customer/projects/${selected.project.id}/evidence?evidenceId=${evidence.id}` }))} /> : null}</div></article>)}</div> : null}
         {!activityLoading && !activityError && !activityItems.length ? <p>{ui.noActivity}</p> : null}
         {activityPageCount > 1 ? <nav className="customer-portal-toolbar" aria-label={ui.activity}><button type="button" disabled={currentActivityPage <= 1} onClick={() => void loadActivity(selected.project.id, currentActivityPage - 1)}>{lang === 'ar' ? 'السابق' : 'Previous'}</button><span>{currentActivityPage} / {activityPageCount}</span><button type="button" disabled={currentActivityPage >= activityPageCount} onClick={() => void loadActivity(selected.project.id, currentActivityPage + 1)}>{lang === 'ar' ? 'التالي' : 'Next'}</button></nav> : null}
       </section>

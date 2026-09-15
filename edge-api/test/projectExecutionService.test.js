@@ -145,6 +145,25 @@ describe("project execution service", () => {
     assert.deepEqual(response.data.sites[1].capabilities.actions, ["admin_override"]);
   });
 
+  it("surfaces the store's installed-today count on the execution dashboard", async () => {
+    const { service } = createHarness({
+      overrides: {
+        getDashboard: async () => ({
+          project: { id: 7, name: "Schools" },
+          totalSites: 1,
+          teams: [],
+          sites: [{ id: 101, project_area_id: 11, site_code: "A", name: "A", execution: null }],
+          events: [],
+          installedToday: 4,
+        }),
+      },
+    });
+    const response = await service.getExecution(new Request("https://example.test/api/projects/7/execution"), "7", new URL("https://example.test/api/projects/7/execution"), {});
+
+    assert.equal(response.status, 200);
+    assert.equal(response.data.installedToday, 4);
+  });
+
   it("returns server-owned inspection capabilities and supports an exact school detail filter", async () => {
     const { calls, service } = createHarness({ actor: { sub: "14", role: "technician" } });
     const url = new URL("https://example.test/api/projects/7/execution?siteId=102");
@@ -324,7 +343,34 @@ describe("project execution service", () => {
       p_assigned_user_id: 15,
       p_actor_user_id: 14,
       p_actor: saved.p_actor,
+      p_scheduled_installation_date: null,
     });
+  });
+
+  it("forwards a scheduled installation date when the manager provides one", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "2026-09-20",
+    }), "7", {});
+
+    assert.equal(response.status, 200);
+    const saved = calls.find((call) => call.type === "assignSiteTechnician").input;
+    assert.equal(saved.p_scheduled_installation_date, "2026-09-20");
+  });
+
+  it("rejects a malformed scheduled installation date", async () => {
+    const { service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "not-a-date",
+    }), "7", {});
+
+    assert.equal(response.status, 400);
   });
 
   it("blocks an ordinary technician from distributing project schools", async () => {

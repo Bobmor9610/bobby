@@ -28,6 +28,18 @@ describe('project customer service', () => {
     assert.equal(dashboard.sites[0].evidenceCount, 3);
   });
 
+  it('surfaces the store\'s installed-today count on the customer dashboard DTO', () => {
+    const dashboard = mapCustomerDashboard({
+      project: { id: 7, name: 'Schools' },
+      summary: {},
+      areas: [],
+      sites: [],
+      page: { limit: 20, offset: 0, total: 0 },
+      installedToday: 5,
+    });
+    assert.equal(dashboard.installedToday, 5);
+  });
+
   it('tags each evidence item with its content category, defaulting to installation', () => {
     const mapped = mapCustomerSite({
       site: { id: 20, school_code: 'A' },
@@ -161,14 +173,14 @@ describe('project customer service', () => {
 
   it('never returns internal notes, private evidence, or team member identities', async () => {
     const service = setup({ store: { getCustomerActivity: async () => ({
-      items: [{ id: 2, project_site_id: 1, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' }, project_sites: { site_code: 'A', name: 'School A' }, evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg' }] }],
+      items: [{ id: 2, project_site_id: 1, public_note: 'Installed', internal_note: 'secret', request_metadata: { ip: 'secret' }, project_sites: { site_code: 'A', name: 'School A' }, evidence: [{ id: 3, visibility: 'internal', object_key: 'secret' }, { id: 4, visibility: 'client', file_name: 'photo.jpg', evidence_category: 'installation' }] }],
       page: { limit: 20, offset: 0, total: 1 },
     }) } });
     const response = await service.getMyActivity(request('/api/customer/projects/7/activity'), '7', {});
     const body = await response.json();
     assert.equal(response.status, 200);
     assert.equal(JSON.stringify(body).includes('secret'), false);
-    assert.deepEqual(body.items[0].evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0 }]);
+    assert.deepEqual(body.items[0].evidence, [{ id: 4, fileName: 'photo.jpg', sizeBytes: 0, category: 'installation' }]);
   });
 
   it('returns only canonical bilingual city identity and the education office', async () => {
@@ -200,6 +212,28 @@ describe('project customer service', () => {
     assert.equal(body.summary.closed, 60);
     assert.deepEqual(body.page, { limit: 20, offset: 40, total: 1 });
     assert.equal(body.sites.length, 1);
+  });
+
+  it('forwards an installed-date range filter to the store', async () => {
+    let received;
+    const service = setup({ store: { getCustomerDashboard: async (_userId, _projectId, page) => {
+      received = page;
+      return {
+        project: { id: 7, name: 'Schools' }, access: { can_view_evidence: false }, areas: [], sites: [],
+        summary: { total: 0, unassigned: 0, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 0, completionPercentage: 0 }, page: { limit: 20, offset: 0, total: 0 }, events: [], evidence: [],
+      };
+    } } });
+    const response = await service.getMyProject(request('/api/customer/projects/7?installedFrom=2026-09-01&installedTo=2026-09-30'), '7', {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(received, { query: '', stage: '', limit: 20, offset: 0, installedFrom: '2026-09-01', installedTo: '2026-09-30' });
+  });
+
+  it('rejects an invalid or inverted installed-date range before calling the store', async () => {
+    const service = setup({ store: {} });
+    const malformed = await service.getMyProject(request('/api/customer/projects/7?installedFrom=not-a-date'), '7', {});
+    assert.equal(malformed.status, 400);
+    const inverted = await service.getMyProject(request('/api/customer/projects/7?installedFrom=2026-09-30&installedTo=2026-09-01'), '7', {});
+    assert.equal(inverted.status, 400);
   });
 
   it('forwards an independently bounded customer activity page', async () => {
