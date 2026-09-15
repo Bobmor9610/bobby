@@ -120,6 +120,47 @@ describe('TechnicianManagerProjects', () => {
     await act(async () => root.unmount()); container.remove();
   });
 
+  it('forwards a chosen scheduled installation date when assigning a single school', async () => {
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianManagerProjects lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const dateInput = container.querySelector('input[aria-label="Scheduled installation date مدرسة النور"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(dateInput, '2026-09-25');
+      dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const select = container.querySelector('select[aria-label="Assign مدرسة النور"]');
+    await act(async () => { select.value = '15'; select.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(coreRepository.projects.assignExecutionTechnician).toHaveBeenCalledWith(7, {
+      siteId: 101, technicianUserId: 15, expectedVersion: 1, scheduledInstallationDate: '2026-09-25',
+    });
+    await act(async () => root.unmount()); container.remove();
+  });
+
+  it('forwards a chosen scheduled installation date when bulk-assigning schools', async () => {
+    const container = document.createElement('div'); document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<TechnicianManagerProjects lang="en" />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const school = container.querySelector('input[aria-label="Select مدرسة النور"]');
+    await act(async () => { school.click(); });
+    const bulkDate = container.querySelector('input[aria-label="Scheduled installation date"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(bulkDate, '2026-09-30');
+      bulkDate.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const technician = container.querySelector('select[aria-label="Bulk technician"]');
+    await act(async () => {
+      technician.value = '15';
+      technician.dispatchEvent(new Event('change', { bubbles: true }));
+      container.querySelector('button[aria-label="Assign selected schools"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(coreRepository.projects.assignExecutionTechnician).toHaveBeenCalledWith(7, {
+      siteId: 101, technicianUserId: 15, expectedVersion: 1, scheduledInstallationDate: '2026-09-30',
+    });
+    await act(async () => root.unmount()); container.remove();
+  });
+
   it('retries an initial project-list failure with a real abort signal', async () => {
     coreRepository.projects.listTechnicianManaged
       .mockRejectedValueOnce(new Error('offline'))

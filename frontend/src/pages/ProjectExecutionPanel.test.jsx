@@ -67,4 +67,35 @@ describe('ProjectExecutionPanel', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('lets an admin select an already-assigned school and reassign it to a different team', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<ProjectExecutionPanel lang="en" projectId={7} />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const checkbox = container.querySelector('input[aria-label="Select School 102"]');
+    expect(checkbox).not.toBeNull();
+    await act(async () => { checkbox.click(); });
+    const teamSelects = container.querySelectorAll('select[aria-label="Team"]');
+    const assignmentTeamSelect = teamSelects[teamSelects.length - 1];
+    await act(async () => {
+      assignmentTeamSelect.value = '3';
+      assignmentTeamSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => {
+      [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Assign selected')).click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(coreRepository.projects.assignExecutionSites).toHaveBeenCalledWith(7, {
+      teamId: 3,
+      assignments: [{ siteId: 10, expectedVersion: 1 }],
+    });
+
+    await act(async () => root.unmount());
+    container.remove();
+  });
 });

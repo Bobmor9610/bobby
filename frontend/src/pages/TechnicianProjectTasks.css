@@ -89,6 +89,12 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+.technician-project-scheduled-date {
+  align-items: center;
+  display: flex;
+  gap: 0.35rem;
+  margin: 0;
+}
 .technician-project-facts span,
 .technician-project-equipment span {
   align-items: center;

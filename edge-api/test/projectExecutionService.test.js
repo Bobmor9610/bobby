@@ -324,7 +324,34 @@ describe("project execution service", () => {
       p_assigned_user_id: 15,
       p_actor_user_id: 14,
       p_actor: saved.p_actor,
+      p_scheduled_installation_date: null,
     });
+  });
+
+  it("forwards a scheduled installation date when the manager provides one", async () => {
+    const { calls, service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "2026-09-20",
+    }), "7", {});
+
+    assert.equal(response.status, 200);
+    const saved = calls.find((call) => call.type === "assignSiteTechnician").input;
+    assert.equal(saved.p_scheduled_installation_date, "2026-09-20");
+  });
+
+  it("rejects a malformed scheduled installation date", async () => {
+    const { service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "not-a-date",
+    }), "7", {});
+
+    assert.equal(response.status, 400);
   });
 
   it("blocks an ordinary technician from distributing project schools", async () => {

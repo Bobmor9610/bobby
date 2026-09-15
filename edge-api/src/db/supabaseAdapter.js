@@ -2479,7 +2479,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
           : null;
         const params = {
-          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
+          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,scheduled_installation_date,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
           ...(Number(assignedUserId) > 0 ? { assigned_user_id: `eq.${Number(assignedUserId)}` } : {}),
           ...(Array.isArray(scopedTeamIds)
             ? { team_id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" }
@@ -2522,6 +2522,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
               installedAt: row.installed_at || null,
               inspectedAt: row.inspected_at || null,
               closedAt: row.closed_at || null,
+              scheduledInstallationDate: row.scheduled_installation_date || null,
               correctionReason: row.correction_reason || "",
               correctionRequestedAt: row.correction_requested_at || null,
               updatedAt: row.updated_at || null,

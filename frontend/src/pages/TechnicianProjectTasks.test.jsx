@@ -22,7 +22,7 @@ const task = {
   project: { name: 'Riyadh Schools' },
   baseline: [{ equipment_type_id: 8, baseline_unit_count: 2, project_equipment_types: { name_en: 'Split AC', name_ar: 'مكيف سبليت' } }],
   equipment: [{ equipment_type_id: 8, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 0 }],
-  execution: { stage: 'delivered', version: 3, deliveredAt: '2026-08-30T10:00:00Z', correctionReason: '' },
+  execution: { stage: 'delivered', version: 3, deliveredAt: '2026-08-30T10:00:00Z', correctionReason: '', scheduledInstallationDate: '2026-09-20' },
   capabilities: { actions: ['record_installation', 'approve_inspection'] },
 };
 
@@ -42,6 +42,8 @@ describe('TechnicianProjectTasks', () => {
     expect(container.textContent).toContain('Split AC');
     expect(container.textContent).toContain('Open map');
     expect(container.textContent).toContain('Record installation');
+    expect(container.textContent).toContain('Scheduled installation');
+    expect(container.textContent).toContain(new Date('2026-09-20').toLocaleDateString('en-US'));
     expect(container.textContent).not.toContain('Installation teams');
     expect(container.textContent).not.toContain('Approve inspection');
     expect(container.textContent).not.toContain('Require correction');
