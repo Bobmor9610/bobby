@@ -101,11 +101,14 @@ async function executeAction(page, task, action, { evidence = false, reason = ''
     reason,
     visibility: 'client',
   };
-  if (evidence) multipart.evidence = {
-    name: `${action}.png`,
-    mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
-  };
+  if (evidence) {
+    multipart.evidence = {
+      name: `${action}.png`,
+      mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    };
+    multipart.evidenceCategory = 'installation';
+  }
   return api(page, 'POST', `/api/projects/${state.projectId}/execution/actions`, {
     multipart,
     headers: { 'Idempotency-Key': crypto.randomUUID() },
