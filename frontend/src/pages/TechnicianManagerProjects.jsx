@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FiBriefcase, FiCheckCircle, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import { FiBriefcase, FiCamera, FiCheckCircle, FiRefreshCw, FiUsers } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
 import { ProjectActionDialog } from './ProjectInspectionPanel';
+import AddEvidenceDialog from '../components/AddEvidenceDialog';
 import './TechnicianProjectTasks.css';
+
+const WORKSPACE_BASE_PATH = '/technician';
 
 const STAGES = ['assigned', 'delivered', 'installed', 'inspected', 'closed'];
 
@@ -17,7 +20,7 @@ const copy = {
     assigned: 'بانتظار التنفيذ', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق',
     total: 'إجمالي المدارس', completion: 'نسبة الإغلاق', noSchools: 'لا توجد مدارس مسندة ضمن هذا المشروع.', started: 'بدأ التنفيذ ولا يمكن تغيير الفني من هذه الشاشة.', currentPageFilter: 'الفلترة على المدارس الظاهرة في الصفحة الحالية فقط.', conflict: 'تغير سجل المدرسة؛ تم تحديث الصفحة مرة واحدة. راجع الحالة وحاول مجددًا.', denied: 'لا تملك صلاحية تعديل هذه المدرسة.',
     unassignedQueue: 'غير مسند لفني', todayQueue: 'اليوم', blockedQueue: 'المتعثر', inspectionQueue: 'الفحص', correctionQueue: 'التصحيح', select: 'تحديد', bulkTechnician: 'فني الإسناد الجماعي', bulkAssign: 'إسناد المدارس المحددة', partial: 'تم إسناد {saved} مدرسة، وتعذر إسناد {failed}.', noneSelected: 'حدد مدرسة وفنيًا أولًا.', actions: 'إجراءات المدير',
-    scheduledDate: 'تاريخ التركيب المحدد', dateRequired: 'اختر تاريخ التركيب أولًا.',
+    scheduledDate: 'تاريخ التركيب المحدد', dateRequired: 'اختر تاريخ التركيب أولًا.', open: 'فتح المدرسة', addPhotos: 'إضافة صور',
   },
   en: {
     title: 'Project orders', eyebrow: 'Project execution management',
@@ -28,7 +31,7 @@ const copy = {
     assigned: 'Awaiting execution', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed',
     total: 'Total schools', completion: 'Closure rate', noSchools: 'No schools are assigned in this project.', started: 'Execution has started; assignment is locked here.', currentPageFilter: 'This filters only schools visible on the current page.', conflict: 'The school record changed; the page was refreshed once. Review and retry.', denied: 'You cannot update this school.',
     unassignedQueue: 'Unassigned to member', todayQueue: 'Today', blockedQueue: 'Blocked', inspectionQueue: 'Inspection', correctionQueue: 'Correction', select: 'Select', bulkTechnician: 'Bulk technician', bulkAssign: 'Assign selected schools', partial: 'Assigned {saved} schools; {failed} failed.', noneSelected: 'Select schools and a technician first.', actions: 'Manager actions',
-    scheduledDate: 'Scheduled installation date', dateRequired: 'Choose an installation date first.',
+    scheduledDate: 'Scheduled installation date', dateRequired: 'Choose an installation date first.', open: 'Open school', addPhotos: 'Add photos',
   },
 };
 
@@ -57,6 +60,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
   const [bulkScheduledDate, setBulkScheduledDate] = useState('');
   const [rowScheduledDates, setRowScheduledDates] = useState({});
   const [selectedAction, setSelectedAction] = useState(null);
+  const [addingPhotosSite, setAddingPhotosSite] = useState(null);
   const [projectReload, setProjectReload] = useState(0);
   const projectRequest = useRef(0);
   const dashboardRequest = useRef(0);
@@ -219,7 +223,11 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
                     <td>{teamName(teamById.get(String(execution.team_id || execution.teamId)))}</td>
                     <td><span className={`project-execution-stage project-execution-stage-${stage}`}>{ui[stage]}</span></td>
                     <td>{assignmentLocked ? <div className="tech-manager-assignment-locked"><strong>{technicianByUserId.get(assignedUserId)?.name || ui.choose}</strong><small>{ui.started}</small></div> : <><select aria-label={`${lang === 'ar' ? 'إسناد' : 'Assign'} ${siteName(site)}`} disabled={busySiteId === String(site.id)} value={assignedUserId} onChange={(event) => event.target.value && assign(site, event.target.value)}><option value="">{ui.choose}</option>{technicians.map((eligible) => <option key={technicianUserId(eligible)} value={technicianUserId(eligible)}>{eligible.name || eligible.technicianName || technicianUserId(eligible)}</option>)}</select><input aria-label={`${ui.scheduledDate} ${siteName(site)}`} onChange={(event) => setRowScheduledDates((current) => ({ ...current, [site.id]: event.target.value }))} type="date" value={rowScheduledDates[site.id] || ''} /></>}{rowErrors[site.id] ? <p className="tech-manager-project-row-error" role="alert">{rowErrors[site.id]}</p> : null}</td>
-                    <td><div className="technician-project-card-actions">{(site.capabilities?.actions || []).filter((action) => ['require_correction', 'approve_inspection'].includes(action)).map((action) => <button key={action} onClick={() => setSelectedAction({ site, action })} type="button">{action === 'require_correction' ? (lang === 'ar' ? 'طلب تصحيح' : 'Require correction') : (lang === 'ar' ? 'اعتماد الفحص' : 'Approve inspection')}</button>)}</div></td>
+                    <td><div className="technician-project-card-actions">
+                      <a href={`${WORKSPACE_BASE_PATH}/projects/${projectId}/schools/${site.id}`}>{ui.open}</a>
+                      <button onClick={() => setAddingPhotosSite(site)} type="button"><FiCamera /> {ui.addPhotos}</button>
+                      {(site.capabilities?.actions || []).filter((action) => ['require_correction', 'approve_inspection', 'close_site'].includes(action)).map((action) => <button key={action} onClick={() => setSelectedAction({ site, action })} type="button">{action === 'require_correction' ? (lang === 'ar' ? 'طلب تصحيح' : 'Require correction') : action === 'approve_inspection' ? (lang === 'ar' ? 'اعتماد الفحص' : 'Approve inspection') : (lang === 'ar' ? 'إغلاق المدرسة' : 'Close school')}</button>)}
+                    </div></td>
                   </tr>;
                 })}</tbody>
               </table>
@@ -228,6 +236,7 @@ export default function TechnicianManagerProjects({ lang = 'en', search = typeof
         </>
       )}
       {selectedAction ? <ProjectActionDialog action={selectedAction.action} lang={lang} projectId={projectId} site={selectedAction.site} onCancel={() => setSelectedAction(null)} onSaved={async () => { setSelectedAction(null); const controller = new AbortController(); await loadDashboard(controller.signal); }} /> : null}
+      {addingPhotosSite ? <AddEvidenceDialog lang={lang} projectId={projectId} siteId={addingPhotosSite.id} onCancel={() => setAddingPhotosSite(null)} onSaved={async () => { setAddingPhotosSite(null); const controller = new AbortController(); await loadDashboard(controller.signal); }} /> : null}
     </section>
   );
 }

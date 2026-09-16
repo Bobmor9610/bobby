@@ -22,7 +22,11 @@ const MANAGER_ACTIONS = new Set(["require_correction", "approve_inspection"]);
 
 function technicianTaskActions(task, isManager) {
   const stage = String(task?.execution?.stage || "");
-  if (isManager) return stage === "installed" ? [...MANAGER_ACTIONS] : [];
+  if (isManager) {
+    if (stage === "installed") return [...MANAGER_ACTIONS];
+    if (stage === "inspected") return ["close_site"];
+    return [];
+  }
   if (stage === "assigned") return ["confirm_delivery"];
   if (stage === "delivered") return ["record_installation"];
   if (stage === "correction_required") return ["resubmit_correction"];
@@ -615,7 +619,8 @@ async function actionAllowedForActor({ action, actor, projectId, scope, store, u
   if (actor.role === "operations_manager") return action === "close_site";
   if (actor.role !== "technician") return false;
   if (FIELD_ACTIONS.has(action)) return Number(scope.assignedUserId) === Number(userId);
-  if (!MANAGER_ACTIONS.has(action) || String(scope.membershipRole || "") !== "lead") return false;
+  if (!MANAGER_ACTIONS.has(action) && action !== "close_site") return false;
+  if (String(scope.membershipRole || "") !== "lead") return false;
   const manager = await store.getTechnicianManagerContext(userId);
   if (!manager?.isManager) return false;
   const projects = await store.listManagedProjects(userId);
@@ -689,6 +694,7 @@ function mapExecutionDashboard(data = {}, actor = {}) {
   const total = Math.max(0, Number(data.totalSites ?? Object.values(counts).reduce((sum, value) => sum + value, 0)) || 0);
   return {
     project: data.project,
+    isTechnicianManager: Boolean(actor.isTechnicianManager),
     areas: data.areas || [],
     teams: data.teams || [],
     eligibleTechnicians: data.eligibleTechnicians || [],
@@ -736,8 +742,9 @@ function executionActionsForSite(site = {}, actor = {}) {
   if (actor.role === "operations_manager") {
     return stage === "inspected" ? ["close_site"] : [];
   }
-  if (actor.role === "technician" && actor.isTechnicianManager && stage === "installed") {
-    return ["require_correction", "approve_inspection"];
+  if (actor.role === "technician" && actor.isTechnicianManager) {
+    if (stage === "installed") return ["require_correction", "approve_inspection"];
+    if (stage === "inspected") return ["close_site"];
   }
   return [];
 }

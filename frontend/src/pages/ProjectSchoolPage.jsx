@@ -9,77 +9,23 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { ACTION_LABELS, STAGE_LABELS, equipmentLines, executionAssignee, executionTeamId, localizedLabel } from '../utils/projectExecution';
 import { ProjectActionDialog } from './ProjectInspectionPanel';
 import EvidenceGallery from '../components/EvidenceGallery';
-import EvidenceUploadPreview from '../components/EvidenceUploadPreview';
-import EvidenceCategoryPicker from '../components/EvidenceCategoryPicker';
-import { newIdempotencyKey } from '../utils/projectExecution';
+import AddEvidenceDialog from '../components/AddEvidenceDialog';
 import { exportSchoolContactsPdf } from '../utils/schoolContactsPdfExport';
 import './ProjectWorkspace.css';
 
 const copy = {
   en: { back: 'Back to project', loading: 'Loading school execution record...', failed: 'Could not load this school.', retry: 'Retry', notFound: 'School not found in this project.', baseline: 'Baseline', delivered: 'Delivered', installed: 'Installed', accepted: 'Accepted', equipment: 'Equipment execution', assignment: 'Assignment', team: 'Project team', technician: 'Assigned technician', stage: 'Current stage', blocker: 'Current blocker', noBlocker: 'No recorded blocker', history: 'Execution history', evidence: 'Evidence', noEvidence: 'No evidence attached', actions: 'Next permitted action', noAction: 'No action is currently permitted.', address: 'School address',
-    addPhotos: 'Add photos', addPhotosTitle: 'Add school photos', evidenceFiles: 'Photos or PDF', categoryRequired: 'Choose a photo category before submitting.', tooManyFiles: 'Only the first 20 files were kept; the rest were not added.', visible: 'Visible to project customer', submit: 'Upload', cancel: 'Cancel', uploadFailed: 'Could not upload the photos.', evidenceRequiredForUpload: 'Add at least one photo.',
+    addPhotos: 'Add photos',
     contacts: 'Contacts', engineer: 'Engineer', supervisor: 'Supervisor', guard: 'Guard', noContacts: 'No contacts recorded', exportPdf: 'Export PDF', exportFailed: 'Could not export PDF.' },
   ar: { back: 'العودة إلى المشروع', loading: 'جارٍ تحميل سجل تنفيذ المدرسة...', failed: 'تعذر تحميل المدرسة.', retry: 'إعادة المحاولة', notFound: 'المدرسة غير موجودة في هذا المشروع.', baseline: 'الأساس', delivered: 'المسلّم', installed: 'المركب', accepted: 'المعتمد', equipment: 'تنفيذ الأجهزة', assignment: 'الإسناد', team: 'فريق المشروع', technician: 'الفني المسند', stage: 'المرحلة الحالية', blocker: 'العائق الحالي', noBlocker: 'لا يوجد عائق مسجل', history: 'السجل التنفيذي', evidence: 'الأدلة', noEvidence: 'لا توجد أدلة مرفقة', actions: 'الإجراء التالي المسموح', noAction: 'لا يوجد إجراء مسموح حاليًا.', address: 'عنوان المدرسة',
-    addPhotos: 'إضافة صور', addPhotosTitle: 'إضافة صور للمدرسة', evidenceFiles: 'صور أو PDF', categoryRequired: 'اختر قسم الصور قبل الإرسال.', tooManyFiles: 'تم الاحتفاظ بأول 20 ملفًا فقط، ولم تتم إضافة الباقي.', visible: 'ظاهر لعميل المشروع', submit: 'رفع', cancel: 'إلغاء', uploadFailed: 'تعذر رفع الصور.', evidenceRequiredForUpload: 'أضف صورة واحدة على الأقل.',
+    addPhotos: 'إضافة صور',
     contacts: 'جهات الاتصال', engineer: 'المهندس', supervisor: 'المشرف', guard: 'الحارس', noContacts: 'لا توجد جهات اتصال مسجلة', exportPdf: 'تصدير PDF', exportFailed: 'تعذر تصدير PDF.' },
 };
-
-const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
-
-function AddEvidenceDialog({ lang, onCancel, onSaved, projectId, siteId }) {
-  const ui = copy[lang] || copy.en;
-  const [evidence, setEvidence] = useState([]);
-  const [evidenceCategory, setEvidenceCategory] = useState('');
-  const [visibility, setVisibility] = useState('internal');
-  const [tooManyFiles, setTooManyFiles] = useState(false);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(null);
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!evidence.length) return setError(ui.evidenceRequiredForUpload);
-    if (!EVIDENCE_CATEGORIES.includes(evidenceCategory)) return setError(ui.categoryRequired);
-    setBusy(true); setError('');
-    try {
-      await coreRepository.projects.addExecutionSiteEvidence(projectId, {
-        siteId, evidence, evidenceCategory, visibility, idempotencyKey: newIdempotencyKey(),
-      }, {
-        onUploadProgress: (progressEvent) => {
-          if (progressEvent.total) setUploadProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
-        },
-      });
-      await onSaved();
-    } catch (nextError) {
-      setError(nextError?.response?.data?.message || ui.uploadFailed);
-    } finally { setBusy(false); setUploadProgress(null); }
-  };
-  return (
-    <form className="project-panel project-action-dialog" onSubmit={submit}>
-      <header><div><h3>{ui.addPhotosTitle}</h3></div><button type="button" onClick={onCancel}>×</button></header>
-      {error ? <p className="project-form-error" role="alert">{error}</p> : null}
-      <label className="project-execution-file"><span><FiFileText /> {ui.evidenceFiles}</span><input accept="image/jpeg,image/png,image/webp,application/pdf" multiple type="file" onChange={(event) => {
-        const selected = Array.from(event.target.files || []);
-        setTooManyFiles(selected.length > 20);
-        setEvidence(selected.slice(0, 20));
-      }} /></label>
-      {tooManyFiles ? <p className="project-form-error" role="alert">{ui.tooManyFiles}</p> : null}
-      {evidence.length > 0 ? <EvidenceCategoryPicker lang={lang} value={evidenceCategory} onChange={setEvidenceCategory} /> : null}
-      <EvidenceUploadPreview
-        files={evidence}
-        lang={lang}
-        uploadProgress={uploadProgress}
-        onRemove={(index) => setEvidence((current) => current.filter((_, itemIndex) => itemIndex !== index))}
-      />
-      <label className="project-execution-check"><input checked={visibility === 'client'} type="checkbox" onChange={(event) => setVisibility(event.target.checked ? 'client' : 'internal')} /> {ui.visible}</label>
-      <footer><button type="button" onClick={onCancel}>{ui.cancel}</button><button disabled={busy} type="submit">{ui.submit}</button></footer>
-    </form>
-  );
-}
 
 const roleActions = {
   admin: new Set(['close_site', 'admin_override']),
   operations_manager: new Set(['close_site']),
-  technician: new Set(['require_correction', 'approve_inspection']),
+  technician: new Set(['require_correction', 'approve_inspection', 'close_site']),
 };
 
 export default function ProjectSchoolPage() {
@@ -118,8 +64,10 @@ export default function ProjectSchoolPage() {
   const events = useMemo(() => (data?.events || []).filter((event) => Number(event.project_site_id || event.projectSiteId) === siteId), [data?.events, siteId]);
   const actions = (site?.capabilities?.actions || []).filter((action) => roleActions[user?.role]?.has(action));
   const basePath = getWorkspaceBasePath(user?.role);
+  const backHref = user?.role === 'technician' ? `${basePath}/projects` : `${basePath}/projects/${projectId}?section=execution`;
+  const isTechnicianManager = Boolean(data?.isTechnicianManager);
   const canAddEvidence = user?.role === 'admin' || user?.role === 'operations_manager'
-    || (user?.role === 'technician' && Number(user?.id) === Number(site?.execution?.assignedUserId));
+    || (user?.role === 'technician' && (isTechnicianManager || Number(user?.id) === Number(site?.execution?.assignedUserId)));
   if (loading && !data) return <main className="project-school-page"><section className="project-panel" role="status">{ui.loading}</section></main>;
   if (!site) return <main className="project-school-page"><p className="project-form-error" role="alert">{error || ui.notFound}</p><button type="button" onClick={load}><FiRefreshCw /> {ui.retry}</button></main>;
   const lines = equipmentLines(site);
@@ -142,7 +90,7 @@ export default function ProjectSchoolPage() {
   };
   return (
     <main className="project-school-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <Link className="project-back-link" to={`${basePath}/projects/${projectId}?section=execution`}><FiArrowLeft /> {ui.back}</Link>
+      <Link className="project-back-link" to={backHref}><FiArrowLeft /> {ui.back}</Link>
       {visibilityError ? <p className="project-form-error" role="alert">{visibilityError}</p> : null}
       {exportError ? <p className="project-form-error" role="alert">{exportError}</p> : null}
       <header className="project-hero project-school-hero"><div><p>{site.site_code || site.school_code}</p><h1>{site.name || site.school_name}</h1><span><FiMapPin /> {site.address || ui.address}</span></div><span className={`project-execution-stage project-execution-stage-${site.execution?.stage}`}>{localizedLabel(STAGE_LABELS, site.execution?.stage, lang)}</span><button type="button" disabled={exportingPdf} onClick={handleExportPdf}><FiDownload /> {ui.exportPdf}</button></header>
