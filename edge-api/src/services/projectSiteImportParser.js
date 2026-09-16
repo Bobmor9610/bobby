@@ -20,6 +20,12 @@ export const PROJECT_SITE_HEADER_ALIASES = Object.freeze({
   longitude: ["longitude", "خط الطول"],
   contactName: ["contact_name", "اسم جهة الاتصال"],
   contactPhone: ["contact_phone", "هاتف جهة الاتصال"],
+  engineerName: ["engineer_name", "المهندس"],
+  engineerPhone: ["engineer_phone", "رقم المهندس"],
+  supervisorName: ["supervisor_name", "المشرف"],
+  supervisorPhone: ["supervisor_phone", "رقم المشرف"],
+  guardName: ["guard_name", "الحارس"],
+  guardPhone: ["guard_phone", "رقم التواصل ( الحارس)", "رقم التواصل (الحارس)"],
   notes: ["notes", "ملاحظات"],
 });
 export const MAX_PROJECT_SITE_WORKBOOK_BYTES = 5 * 1024 * 1024;
@@ -380,6 +386,12 @@ const createFingerprint = (row) =>
       row.longitude,
       row.contactName,
       row.contactPhone,
+      row.engineerName,
+      row.engineerPhone,
+      row.supervisorName,
+      row.supervisorPhone,
+      row.guardName,
+      row.guardPhone,
       row.notes,
       row.projectAreaCityId,
       row.cityCode,
@@ -603,6 +615,12 @@ export async function normalizeProjectSiteRows({ headers = [], rows = [], areas 
       longitude,
       contactName: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.contactName)),
       contactPhone: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.contactPhone)),
+      engineerName: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.engineerName)),
+      engineerPhone: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.engineerPhone)),
+      supervisorName: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.supervisorName)),
+      supervisorPhone: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.supervisorPhone)),
+      guardName: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.guardName)),
+      guardPhone: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.guardPhone)),
       notes: normalizeText(getCell(row, PROJECT_SITE_HEADER_ALIASES.notes)),
     };
     normalized.rowFingerprint = await createFingerprint(normalized);
