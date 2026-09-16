@@ -269,6 +269,7 @@ function AppChrome() {
             <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/technician/orders/:orderId" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/technician/project-tasks" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace forcedViewKey="project-tasks" /></ProtectedRoute>} />
+            <Route path="/technician/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['technician']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/technician/:viewKey" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/customer" element={<ProtectedRoute allowedRoles={['customer']}><CustomerPortal /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceRedirect /></ProtectedRoute>} />

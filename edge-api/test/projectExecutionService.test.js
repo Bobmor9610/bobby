@@ -730,7 +730,7 @@ describe("project execution service", () => {
     assert.equal(denied.calls.some((call) => call.type === "executeAction"), false);
   });
 
-  it("keeps inspection and closure duties separated by role", async () => {
+  it("keeps inspection duties away from operations managers while letting a project's technician manager close its own schools", async () => {
     const file = new File([new Uint8Array([1])], "proof.pdf", { type: "application/pdf" });
     const operations = createHarness({ actor: { sub: "19", role: "operations_manager" } });
     assert.equal(
@@ -744,6 +744,15 @@ describe("project execution service", () => {
     });
     assert.equal(
       (await manager.service.executeSiteAction(actionRequest({ action: "close_site" }, [file]), "7", {})).status,
+      200,
+    );
+
+    const outsideManager = createHarness({
+      actor: { sub: "14", role: "technician" },
+      overrides: { getSiteActionScope: async () => ({ teamId: 99, membershipRole: "lead", stage: "inspected" }) },
+    });
+    assert.equal(
+      (await outsideManager.service.executeSiteAction(actionRequest({ action: "close_site" }, [file]), "7", {})).status,
       403,
     );
   });

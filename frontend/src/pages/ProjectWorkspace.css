@@ -484,7 +484,11 @@
 .project-execution-transition { position: fixed; z-index: 50; inset-inline: max(24px, calc((100vw - 760px) / 2)); top: 12vh; max-height: 76vh; overflow: auto; display: grid; gap: 14px; margin: 0; box-shadow: 0 24px 80px rgba(20, 54, 48, .28); }
 .project-execution-transition .project-section-heading { padding: 0; }
 .project-execution-transition .project-section-heading button { background: #eef4f2; color: #294f48; font-size: 1.3rem; }
-.project-execution-file { padding: 14px; border: 1px dashed #9fc8c0; border-radius: 11px; background: #f4faf8; }
+.project-execution-file { position: relative; padding: 14px; border: 1px dashed #9fc8c0; border-radius: 11px; background: #f4faf8; }
+.project-execution-dropzone { display: grid; gap: 4px; justify-items: center; text-align: center; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.project-execution-dropzone small { color: #5b7c76; font-weight: 500; }
+.project-execution-dropzone.is-dragging { background: #e2f3ee; border-color: #2f9c86; }
+.project-execution-dropzone input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .project-execution-check { display: flex !important; grid-template-columns: auto 1fr; align-items: center; }
 .project-execution-check input { width: auto; }
 .project-customer-access { margin-top: 18px; padding: 0; overflow: hidden; }
