@@ -22,16 +22,15 @@ alter table public.project_site_import_rows
   add column guard_name text not null default '',
   add column guard_phone text not null default '';
 
--- Preview: persist the 6 new fields alongside contact_name/contact_phone.
-create or replace function public.create_project_site_import_preview(
-  p_metadata jsonb,
-  p_rows jsonb,
-  p_issues jsonb
-)
-returns jsonb
-language plpgsql
-security invoker
-set search_path = ''
+
+-- Preview (legacy worker): persist the 6 new fields alongside
+-- contact_name/contact_phone. The public create_project_site_import_preview
+-- wrapper (added in 20260909153000+) delegates here unchanged; only the
+-- underlying row insert needs the new columns.
+create or replace function public.create_project_site_import_preview_legacy(p_metadata jsonb, p_rows jsonb, p_issues jsonb)
+ returns jsonb
+ language plpgsql
+ set search_path to ''
 as $$
 declare
   v_import_id uuid;
@@ -418,19 +417,14 @@ begin
 end;
 $$;
 
--- Commit: write the 6 new fields into project_sites on insert/upsert.
-create or replace function public.commit_project_site_import(
-  p_project_id bigint,
-  p_import_id uuid,
-  p_committed_by_user_id bigint,
-  p_variance_reason text,
-  p_expected_source_revision integer,
-  p_actor jsonb
-)
-returns jsonb
-language plpgsql
-security invoker
-set search_path = ''
+-- Commit (legacy worker): upsert the 6 new fields into project_sites
+-- alongside contact_name/contact_phone. The public commit_project_site_import
+-- wrapper and its city-locked/city-validated intermediaries (added in
+-- 20260909153000..20260910200000) delegate here unchanged.
+create or replace function public.commit_project_site_import_legacy(p_project_id bigint, p_import_id uuid, p_committed_by_user_id bigint, p_variance_reason text, p_expected_source_revision integer, p_actor jsonb)
+ returns jsonb
+ language plpgsql
+ set search_path to ''
 as $$
 declare
   v_current_revision integer;
@@ -747,15 +741,6 @@ begin
 end;
 $$;
 
-revoke all on function public.create_project_site_import_preview(jsonb, jsonb, jsonb)
-  from public, anon, authenticated;
-grant execute on function public.create_project_site_import_preview(jsonb, jsonb, jsonb)
-  to service_role;
-
-revoke all on function public.commit_project_site_import(bigint, uuid, bigint, text, integer, jsonb)
-  from public, anon, authenticated;
-grant execute on function public.commit_project_site_import(bigint, uuid, bigint, text, integer, jsonb)
-  to service_role;
 
 -- Surface latitude/longitude and all contact fields (existing + new) through
 -- the execution-sites reader that backs the per-school workspace page.
@@ -879,7 +864,8 @@ begin
       'correction_required', count(*) filter (where execution_stage = 'correction_required'),
       'inspected', count(*) filter (where execution_stage = 'inspected'),
       'closed', count(*) filter (where execution_stage = 'closed')
-    ) as value
+    ) as value,
+    count(*) filter (where installed_at is not null and installed_at::date = current_date) as installed_today
     from base_sites
   ),
   paged_sites as (
@@ -891,6 +877,7 @@ begin
   select jsonb_build_object(
     'rows', page_rows.value,
     'stageCounts', stage_counts.value,
+    'installedToday', stage_counts.installed_today,
     'page', jsonb_build_object('limit', v_limit, 'offset', v_offset, 'total', (select count(*) from filtered_sites))
   ) into v_result
   from stage_counts
