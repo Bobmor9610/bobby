@@ -173,8 +173,8 @@ jobs:
       - name: Preview and apply Staging migrations
         run: |
           node scripts/prepare-staging-migration-history.mjs
-          supabase db push --linked --dry-run
-          supabase db push --linked --yes
+          supabase db push --linked --include-all --dry-run
+          supabase db push --linked --include-all --yes
           supabase db push --linked --dry-run
           supabase db advisors --linked --type all --level warn --fail-on error
           echo "database_check=passed" >> staging-release-gate.log
