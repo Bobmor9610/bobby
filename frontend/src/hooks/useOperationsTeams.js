@@ -97,6 +97,7 @@ export const groupTechnicianWorkloads = (technicians = [], allTechnicians = tech
 export default function useOperationsTeams({ enabled = true, lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders }) {
   const [teamForm, setTeamForm] = useState(() => createTeamForm());
   const [editingTechnicianId, setEditingTechnicianId] = useState('');
+  const [editingCoverageOnly, setEditingCoverageOnly] = useState(false);
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [deletingTechnicianId, setDeletingTechnicianId] = useState('');
   const [updatingTechnicianId, setUpdatingTechnicianId] = useState('');
@@ -126,11 +127,34 @@ export default function useOperationsTeams({ enabled = true, lang, orders, setDa
     catch (error) { toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر تحديث حالة التوفر.' : 'Unable to update availability')); }
     finally { setUpdatingTechnicianId(''); }
   };
-  const handleCreateTeam = async (event) => { event.preventDefault(); try { setCreatingTeam(true); const payload = { ...teamForm, availabilityByCoverage: buildAvailabilityDraftForCoverage({ status: teamForm.status, coverageAvailability: teamForm.availabilityByCoverage }, teamForm.coverageKeys) }; const data = editingTechnicianId ? await coreRepository.technicians.update(editingTechnicianId, payload) : await coreRepository.technicians.create(payload); replaceTechnician(data?.technician); setTeamForm(createTeamForm()); setEditingTechnicianId(''); toast.success(editingTechnicianId ? t.teamUpdated : t.teamCreated); return true; } catch (error) { toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر حفظ بيانات الفني.' : 'Unable to save technician data')); return false; } finally { setCreatingTeam(false); } };
-  const handleDeleteTechnician = async (id) => { if (!window.confirm(t.deleteConfirm)) return; try { setDeletingTechnicianId(String(id)); await coreRepository.technicians.remove(id); setDashboard((current) => current ? { ...current, technicians: (current.technicians || []).filter((item) => String(item.id) !== String(id)) } : current); if (String(editingTechnicianId) === String(id)) { setEditingTechnicianId(''); setTeamForm(createTeamForm()); } toast.success(t.teamDeleted); } catch (error) { toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر حذف الفني.' : 'Unable to delete technician')); } finally { setDeletingTechnicianId(''); } };
-  const startEditingTechnician = (technician) => { const parts = String(technician?.name || '').trim().split(/\s+/); const coverageKeys = technician?.coverageKeys?.length ? technician.coverageKeys : [technician?.zone || 'central']; setEditingTechnicianId(String(technician?.id || '')); setTeamForm({ firstName: parts.slice(0, -1).join(' ') || parts[0] || '', lastName: parts.slice(-1).join(' ') || '', email: technician?.email || '', phone: technician?.phone || '', password: '', excelTechnicianCode: technician?.excelTechnicianCode || '', coverageKeys, availabilityByCoverage: buildAvailabilityDraftForCoverage(technician, coverageKeys), notes: technician?.notes || '', status: technician?.status || 'available', teamRole: String(technician?.teamRole || 'manager') === 'member' ? 'member' : 'manager', managerTechnicianId: technician?.managerTechnicianId ? String(technician.managerTechnicianId) : '' }); };
-  const cancelEditing = () => { setEditingTechnicianId(''); setTeamForm(createTeamForm()); };
+  const handleCreateTeam = async (event) => {
+    event.preventDefault();
+    try {
+      setCreatingTeam(true);
+      const availabilityByCoverage = buildAvailabilityDraftForCoverage({ status: teamForm.status, coverageAvailability: teamForm.availabilityByCoverage }, teamForm.coverageKeys);
+      // Coverage-only edits omit identity fields entirely so the backend keeps the technician's
+      // existing email/name/etc. untouched — the operations manager never has to re-enter them.
+      const payload = editingTechnicianId && editingCoverageOnly
+        ? { coverageKeys: teamForm.coverageKeys, availabilityByCoverage, status: teamForm.status }
+        : { ...teamForm, availabilityByCoverage };
+      const data = editingTechnicianId ? await coreRepository.technicians.update(editingTechnicianId, payload) : await coreRepository.technicians.create(payload);
+      replaceTechnician(data?.technician);
+      setTeamForm(createTeamForm());
+      setEditingTechnicianId('');
+      setEditingCoverageOnly(false);
+      toast.success(editingTechnicianId ? t.teamUpdated : t.teamCreated);
+      return true;
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر حفظ بيانات الفني.' : 'Unable to save technician data'));
+      return false;
+    } finally {
+      setCreatingTeam(false);
+    }
+  };
+  const handleDeleteTechnician = async (id) => { if (!window.confirm(t.deleteConfirm)) return; try { setDeletingTechnicianId(String(id)); await coreRepository.technicians.remove(id); setDashboard((current) => current ? { ...current, technicians: (current.technicians || []).filter((item) => String(item.id) !== String(id)) } : current); if (String(editingTechnicianId) === String(id)) { setEditingTechnicianId(''); setEditingCoverageOnly(false); setTeamForm(createTeamForm()); } toast.success(t.teamDeleted); } catch (error) { toast.error(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر حذف الفني.' : 'Unable to delete technician')); } finally { setDeletingTechnicianId(''); } };
+  const startEditingTechnician = (technician, { coverageOnly = false } = {}) => { const parts = String(technician?.name || '').trim().split(/\s+/); const coverageKeys = technician?.coverageKeys?.length ? technician.coverageKeys : [technician?.zone || 'central']; setEditingTechnicianId(String(technician?.id || '')); setEditingCoverageOnly(Boolean(coverageOnly)); setTeamForm({ firstName: parts.slice(0, -1).join(' ') || parts[0] || '', lastName: parts.slice(-1).join(' ') || '', email: technician?.email || '', phone: technician?.phone || '', password: '', excelTechnicianCode: technician?.excelTechnicianCode || '', coverageKeys, availabilityByCoverage: buildAvailabilityDraftForCoverage(technician, coverageKeys), notes: technician?.notes || '', status: technician?.status || 'available', teamRole: String(technician?.teamRole || 'manager') === 'member' ? 'member' : 'manager', managerTechnicianId: technician?.managerTechnicianId ? String(technician.managerTechnicianId) : '' }); };
+  const cancelEditing = () => { setEditingTechnicianId(''); setEditingCoverageOnly(false); setTeamForm(createTeamForm()); };
   const toggleCoverage = (key) => setTeamForm((current) => { const keys = Array.isArray(current.coverageKeys) ? current.coverageKeys : []; const coverageKeys = toggleTechnicianCoverageSelection(keys, key); return { ...current, coverageKeys, availabilityByCoverage: buildAvailabilityDraftForCoverage({ status: current.status, coverageAvailability: current.availabilityByCoverage }, coverageKeys) }; });
   const updateTeamCapacity = (coverageKey, patch) => setTeamForm((current) => ({ ...current, availabilityByCoverage: { ...(current.availabilityByCoverage || {}), [coverageKey]: { ...((current.availabilityByCoverage || {})[coverageKey] || { isAvailable: String(current.status || 'available') === 'available', dailyAcCapacity: 0 }), ...patch } } }));
-  return { cancelEditing, creatingTeam, deletingTechnicianId, editingTechnicianId, filteredTechnicianWorkloads, groupedTechnicianWorkloads, handleAvailability, handleCreateTeam, handleDeleteTechnician, setTeamCoverageFilter, setTeamForm, setTeamRoleFilter, setTeamSearch, setTeamStatusFilter, startEditingTechnician, teamCoverageFilter, teamForm, teamRoleFilter, teamSearch, teamStatusFilter, teamSummary, technicianWorkloads, toggleCoverage, updateTeamCapacity, updatingTechnicianId };
+  return { cancelEditing, creatingTeam, deletingTechnicianId, editingCoverageOnly, editingTechnicianId, filteredTechnicianWorkloads, groupedTechnicianWorkloads, handleAvailability, handleCreateTeam, handleDeleteTechnician, setTeamCoverageFilter, setTeamForm, setTeamRoleFilter, setTeamSearch, setTeamStatusFilter, startEditingTechnician, teamCoverageFilter, teamForm, teamRoleFilter, teamSearch, teamStatusFilter, teamSummary, technicianWorkloads, toggleCoverage, updateTeamCapacity, updatingTechnicianId };
 }

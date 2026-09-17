@@ -3,6 +3,7 @@ import { coverageRegionMembers, technicianCoverageOptions } from '../../../utils
 import { normalizeTeamCapacityValue, technicianStatusOptions } from '../../../utils/operations/workspace';
 
 export default function TeamForm({
+  coverageOnly,
   creating,
   editingId,
   form,
@@ -44,39 +45,41 @@ export default function TeamForm({
   return (
     <form className="ops-team-form" onSubmit={onSubmit}>
       <div className="panel-header">
-        <h3>{editingId ? t.editingTeam : t.createTeam}</h3>
+        <h3>{coverageOnly ? t.editingCoverageTeam : editingId ? t.editingTeam : t.createTeam}</h3>
         {editingId ? <button className="btn-light" type="button" onClick={onCancel}>{t.cancelEdit}</button> : null}
       </div>
 
-      <div className="ops-team-form-grid">
-        <label className="field"><span className="field-label">{t.firstName}</span><input className="input" value={form.firstName} onChange={(event) => field('firstName', event.target.value)} /></label>
-        <label className="field"><span className="field-label">{t.lastName}</span><input className="input" value={form.lastName} onChange={(event) => field('lastName', event.target.value)} /></label>
-        <label className="field"><span className="field-label">{t.email}</span><input autoComplete="email" className="input" type="email" value={form.email} onChange={(event) => field('email', event.target.value)} /></label>
-        <label className="field"><span className="field-label">{t.phone}</span><input autoComplete="tel" className="input" inputMode="tel" value={form.phone} onChange={(event) => field('phone', event.target.value)} /></label>
-        <label className="field"><span className="field-label">{t.password}</span><input autoComplete="new-password" className="input" name="technician-password" type="password" value={form.password} onChange={(event) => field('password', event.target.value)} /></label>
-        <label className="field"><span className="field-label">{t.excelTechnicianCode}</span><input className="input" placeholder="KH-G or I-R,J-R,H-R" value={form.excelTechnicianCode} onChange={(event) => field('excelTechnicianCode', event.target.value.toUpperCase())} /></label>
-        <label className="field"><span className="field-label">{t.technicianStatus}</span><select className="input" value={form.status} onChange={(event) => field('status', event.target.value)}>{technicianStatusOptions.map((item) => <option key={item.value} value={item.value}>{lang === 'ar' ? item.ar : item.en}</option>)}</select></label>
-        <label className="field">
-          <span className="field-label">{teamRoleCopy.label}</span>
-          <select className="input" value={form.teamRole || 'manager'} onChange={(event) => onChange((current) => ({ ...current, teamRole: event.target.value, managerTechnicianId: event.target.value === 'manager' ? '' : current.managerTechnicianId }))}>
-            <option value="manager">{teamRoleCopy.manager}</option>
-            <option value="member">{teamRoleCopy.member}</option>
-          </select>
-        </label>
-        {isMember ? (
+      {coverageOnly ? <p className="muted">{t.editCoverageHint}</p> : (
+        <div className="ops-team-form-grid">
+          <label className="field"><span className="field-label">{t.firstName}</span><input className="input" value={form.firstName} onChange={(event) => field('firstName', event.target.value)} /></label>
+          <label className="field"><span className="field-label">{t.lastName}</span><input className="input" value={form.lastName} onChange={(event) => field('lastName', event.target.value)} /></label>
+          <label className="field"><span className="field-label">{t.email}</span><input autoComplete="email" className="input" type="email" value={form.email} onChange={(event) => field('email', event.target.value)} /></label>
+          <label className="field"><span className="field-label">{t.phone}</span><input autoComplete="tel" className="input" inputMode="tel" value={form.phone} onChange={(event) => field('phone', event.target.value)} /></label>
+          <label className="field"><span className="field-label">{t.password}</span><input autoComplete="new-password" className="input" name="technician-password" type="password" value={form.password} onChange={(event) => field('password', event.target.value)} /></label>
+          <label className="field"><span className="field-label">{t.excelTechnicianCode}</span><input className="input" placeholder="KH-G or I-R,J-R,H-R" value={form.excelTechnicianCode} onChange={(event) => field('excelTechnicianCode', event.target.value.toUpperCase())} /></label>
+          <label className="field"><span className="field-label">{t.technicianStatus}</span><select className="input" value={form.status} onChange={(event) => field('status', event.target.value)}>{technicianStatusOptions.map((item) => <option key={item.value} value={item.value}>{lang === 'ar' ? item.ar : item.en}</option>)}</select></label>
           <label className="field">
-            <span className="field-label">{teamRoleCopy.managerField}</span>
-            <select className="input" value={form.managerTechnicianId || ''} onChange={(event) => field('managerTechnicianId', event.target.value)}>
-              <option value="">—</option>
-              {(managerOptions || []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            <span className="field-label">{teamRoleCopy.label}</span>
+            <select className="input" value={form.teamRole || 'manager'} onChange={(event) => onChange((current) => ({ ...current, teamRole: event.target.value, managerTechnicianId: event.target.value === 'manager' ? '' : current.managerTechnicianId }))}>
+              <option value="manager">{teamRoleCopy.manager}</option>
+              <option value="member">{teamRoleCopy.member}</option>
             </select>
-            {!(managerOptions || []).length ? <small className="muted">{teamRoleCopy.noManagers}</small> : null}
           </label>
-        ) : null}
-      </div>
+          {isMember ? (
+            <label className="field">
+              <span className="field-label">{teamRoleCopy.managerField}</span>
+              <select className="input" value={form.managerTechnicianId || ''} onChange={(event) => field('managerTechnicianId', event.target.value)}>
+                <option value="">—</option>
+                {(managerOptions || []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </select>
+              {!(managerOptions || []).length ? <small className="muted">{teamRoleCopy.noManagers}</small> : null}
+            </label>
+          ) : null}
+        </div>
+      )}
 
-      <p className="muted">{t.excelTechnicianCodeHint}</p>
-      <p className="muted">{editingId ? t.passwordEditHint : t.coverageHelp}</p>
+      {coverageOnly ? null : <p className="muted">{t.excelTechnicianCodeHint}</p>}
+      {coverageOnly ? null : <p className="muted">{editingId ? t.passwordEditHint : t.coverageHelp}</p>}
       <fieldset className="ops-coverage-scope">
         <legend>{coverageCopy.scope}</legend>
         <div className="ops-coverage-scope-head">
@@ -132,9 +135,9 @@ export default function TeamForm({
         </div>
       ) : null}
 
-      <label className="field"><span className="field-label">{t.notes}</span><textarea className="input" rows="3" value={form.notes} onChange={(event) => field('notes', event.target.value)} /></label>
-      {isMember && !form.managerTechnicianId ? <p className="ops-coverage-warning" role="alert">{teamRoleCopy.managerRequired}</p> : null}
-      <button className="btn-primary" disabled={creating || !coverageKeys.length || (isMember && !form.managerTechnicianId)} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
+      {coverageOnly ? null : <label className="field"><span className="field-label">{t.notes}</span><textarea className="input" rows="3" value={form.notes} onChange={(event) => field('notes', event.target.value)} /></label>}
+      {!coverageOnly && isMember && !form.managerTechnicianId ? <p className="ops-coverage-warning" role="alert">{teamRoleCopy.managerRequired}</p> : null}
+      <button className="btn-primary" disabled={creating || !coverageKeys.length || (!coverageOnly && isMember && !form.managerTechnicianId)} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
     </form>
   );
 }

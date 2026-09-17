@@ -14,6 +14,10 @@ export default function TeamsPanel({ busyTeams, canManage, lang, onOpenTechnicia
     teams.startEditingTechnician(technician);
     setFormOpen(true);
   };
+  const beginEditCoverage = (technician) => {
+    teams.startEditingTechnician(technician, { coverageOnly: true });
+    setFormOpen(true);
+  };
   const closeForm = () => {
     teams.cancelEditing();
     setFormOpen(false);
@@ -89,6 +93,7 @@ export default function TeamsPanel({ busyTeams, canManage, lang, onOpenTechnicia
               </button>
               {formOpen ? (
                 <TeamForm
+                  coverageOnly={teams.editingCoverageOnly}
                   creating={teams.creatingTeam}
                   editingId={teams.editingTechnicianId}
                   form={teams.teamForm}
@@ -117,6 +122,7 @@ export default function TeamsPanel({ busyTeams, canManage, lang, onOpenTechnicia
                   onAvailability={teams.handleAvailability}
                   onDelete={teams.handleDeleteTechnician}
                   onEdit={beginEdit}
+                  onEditCoverage={beginEditCoverage}
                   onOpenTechnician={onOpenTechnician}
                   t={t}
                   updatingId={teams.updatingTechnicianId}
@@ -131,6 +137,7 @@ export default function TeamsPanel({ busyTeams, canManage, lang, onOpenTechnicia
                 onAvailability={teams.handleAvailability}
                 onDelete={teams.handleDeleteTechnician}
                 onEdit={beginEdit}
+                onEditCoverage={beginEditCoverage}
                 onOpenTechnician={onOpenTechnician}
                 t={t}
                 technician={technician}

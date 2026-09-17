@@ -3,7 +3,7 @@ import { FiCheckCircle, FiUsers } from 'react-icons/fi';
 
 import TeamCard from './TeamCard';
 
-export default function InstallationTeamGroup({ canManage, group, lang, onAvailability, onDelete, onEdit, onOpenTechnician, t, deletingId, updatingId }) {
+export default function InstallationTeamGroup({ canManage, group, lang, onAvailability, onDelete, onEdit, onEditCoverage, onOpenTechnician, t, deletingId, updatingId }) {
   const managerName = group.manager?.name || (lang === 'ar' ? 'فريق غير مرتبط بمدير' : 'Team without a linked manager');
   const metrics = [
     [t.groupTodayOrders, group.todayOrdersCount],
@@ -19,6 +19,7 @@ export default function InstallationTeamGroup({ canManage, group, lang, onAvaila
       onAvailability={onAvailability}
       onDelete={onDelete}
       onEdit={onEdit}
+      onEditCoverage={onEditCoverage}
       onOpenTechnician={onOpenTechnician}
       t={t}
       technician={technician}

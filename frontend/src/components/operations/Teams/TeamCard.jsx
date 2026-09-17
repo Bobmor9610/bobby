@@ -3,7 +3,7 @@ import { formatSaudiPhoneDisplay } from '../../../services/api';
 import { getTechnicianCoverageLabel, getTechnicianCoverageLabels } from '../../../utils/technicianCoverage';
 import { getTeamLoadTone, technicianStatusOptions } from '../../../utils/operations/workspace';
 
-export default function TeamCard({ canManage, deletingId, lang, onAvailability, onDelete, onEdit, onOpenTechnician, t, technician, updatingId }) {
+export default function TeamCard({ canManage, deletingId, lang, onAvailability, onDelete, onEdit, onEditCoverage, onOpenTechnician, t, technician, updatingId }) {
   const status = technicianStatusOptions.find((item) => item.value === (technician.status || 'available'));
   const canOpenProfile = typeof onOpenTechnician === 'function';
   const coverageKeys = Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone].filter(Boolean);
@@ -86,6 +86,9 @@ export default function TeamCard({ canManage, deletingId, lang, onAvailability, 
       {canManage ? (
         <div className="ops-team-card-actions">
           <button className="btn-light" type="button" onClick={() => onEdit(technician)}>{t.editTeam}</button>
+          {typeof onEditCoverage === 'function' ? (
+            <button className="btn-light" type="button" onClick={() => onEditCoverage(technician)}>{t.editCoverage}</button>
+          ) : null}
           <button className="btn-danger ops-team-delete-action" disabled={deletingId === String(technician.id)} type="button" onClick={() => onDelete(technician.id)}>
             {deletingId === String(technician.id) ? t.deletingTeam : t.deleteTeam}
           </button>
