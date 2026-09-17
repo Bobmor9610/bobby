@@ -26,6 +26,7 @@ import CustomerComplaints from './pages/CustomerComplaints';
 import CustomerEngagementWorkspace from './pages/CustomerEngagementWorkspace';
 import CustomerEngagementTimeline from './pages/CustomerEngagementTimeline';
 import CustomerFilePage from './pages/CustomerFilePage';
+import TechnicianFilePage from './pages/TechnicianFilePage';
 import InternalDailyTasks from './pages/InternalDailyTasks';
 import InternalWeeklyTasks from './pages/InternalWeeklyTasks';
 import OperationsOrderPage from './pages/OperationsOrderPage';
@@ -226,6 +227,7 @@ function AppChrome() {
             <Route path="/admin/new-order" element={<ProtectedRoute allowedRoles={['admin']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/admin/follow-up" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/customer-service/follow-ups" replace /></ProtectedRoute>} />
             <Route path="/admin/customer-file/:phone" element={<ProtectedRoute allowedRoles={['admin']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/admin/technician-file/:technicianId" element={<ProtectedRoute allowedRoles={['admin']}><TechnicianFilePage /></ProtectedRoute>} />
             <Route path="/admin/daily" element={<ProtectedRoute allowedRoles={['admin']}><InternalDailyTasks /></ProtectedRoute>} />
             <Route path="/admin/weekly" element={<ProtectedRoute allowedRoles={['admin']}><InternalWeeklyTasks /></ProtectedRoute>} />
             <Route path="/admin/monthly" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/operations" replace /></ProtectedRoute>} />
@@ -246,6 +248,7 @@ function AppChrome() {
             <Route path="/operations-manager/daily" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/daily"><InternalDailyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/complaints" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/complaints"><CustomerComplaints /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/customer-file/:phone" element={<ProtectedRoute allowedRoles={['operations_manager']}><CustomerFilePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/technician-file/:technicianId" element={<ProtectedRoute allowedRoles={['operations_manager']}><TechnicianFilePage /></ProtectedRoute>} />
             <Route path="/operations-manager/weekly" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/weekly"><InternalWeeklyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />

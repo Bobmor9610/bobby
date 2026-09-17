@@ -4,11 +4,18 @@ import TeamCard from './TeamCard';
 import TeamForm from './TeamForm';
 import InstallationTeamGroup from './InstallationTeamGroup';
 
-export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, teams }) {
+export default function TeamsPanel({ busyTeams, canManage, lang, onOpenTechnician, sectionRef, t, teams }) {
   const [formOpen, setFormOpen] = useState(false);
+  const managerOptions = (teams.technicianWorkloads || [])
+    .filter((technician) => String(technician.teamRole || 'manager') === 'manager' && String(technician.id) !== String(teams.editingTechnicianId))
+    .map((technician) => ({ id: technician.id, name: technician.name }));
   const formShellRef = useRef(null);
   const beginEdit = (technician) => {
     teams.startEditingTechnician(technician);
+    setFormOpen(true);
+  };
+  const beginEditCoverage = (technician) => {
+    teams.startEditingTechnician(technician, { coverageOnly: true });
     setFormOpen(true);
   };
   const closeForm = () => {
@@ -86,10 +93,12 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
               </button>
               {formOpen ? (
                 <TeamForm
+                  coverageOnly={teams.editingCoverageOnly}
                   creating={teams.creatingTeam}
                   editingId={teams.editingTechnicianId}
                   form={teams.teamForm}
                   lang={lang}
+                  managerOptions={managerOptions}
                   onCancel={closeForm}
                   onChange={teams.setTeamForm}
                   onSubmit={submitTeam}
@@ -113,6 +122,8 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
                   onAvailability={teams.handleAvailability}
                   onDelete={teams.handleDeleteTechnician}
                   onEdit={beginEdit}
+                  onEditCoverage={beginEditCoverage}
+                  onOpenTechnician={onOpenTechnician}
                   t={t}
                   updatingId={teams.updatingTechnicianId}
                 />
@@ -126,6 +137,8 @@ export default function TeamsPanel({ busyTeams, canManage, lang, sectionRef, t, 
                 onAvailability={teams.handleAvailability}
                 onDelete={teams.handleDeleteTechnician}
                 onEdit={beginEdit}
+                onEditCoverage={beginEditCoverage}
+                onOpenTechnician={onOpenTechnician}
                 t={t}
                 technician={technician}
                 updatingId={teams.updatingTechnicianId}

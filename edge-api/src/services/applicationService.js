@@ -9378,6 +9378,21 @@ async function createTechnician(request, env) {
     return json({ message: actingManager ? "All technician fields are required" : "All technician fields and the Excel technician code are required" }, 400, request, env);
   }
 
+  let newTeamRole = actingManager ? "member" : "manager";
+  let newManagerTechnicianId = actingManager ? Number(actingManager.id) : null;
+  if (!actingManager && String(body.teamRole || "manager") === "member") {
+    const requestedManagerId = Number(body.managerTechnicianId || 0);
+    if (!requestedManagerId) {
+      return json({ message: "Choose a valid regional team manager for this technician" }, 400, request, env);
+    }
+    const requestedManager = await readTechnicianAccountById(env, requestedManagerId);
+    if (!requestedManager || String(requestedManager.team_role || "manager") !== "manager" || requestedManager.manager_technician_id) {
+      return json({ message: "The selected technician is not a regional team manager" }, 400, request, env);
+    }
+    newTeamRole = "member";
+    newManagerTechnicianId = requestedManagerId;
+  }
+
   const existing = await readApplicationUserByEmail(env, email);
 
   if (existing) {
@@ -9426,8 +9441,8 @@ async function createTechnician(request, env) {
       technicianStatus: status,
       notes,
       excelTechnicianCode,
-      managerTechnicianId: actingManager ? Number(actingManager.id) : null,
-      teamRole: actingManager ? "member" : "manager",
+      managerTechnicianId: newManagerTechnicianId,
+      teamRole: newTeamRole,
     });
     userId = Number(created?.user_id || 0);
     if (!userId) throw new Error("Technician user id was not returned");
@@ -9444,8 +9459,8 @@ async function createTechnician(request, env) {
       after: {
         userId,
         technicianId: Number(technician?.id || 0) || null,
-        teamRole: actingManager ? "member" : "manager",
-        managerTechnicianId: actingManager ? Number(actingManager.id) : null,
+        teamRole: newTeamRole,
+        managerTechnicianId: newManagerTechnicianId,
       },
       metadata: {
         createdByRegionalManager: Boolean(actingManager),
@@ -9521,6 +9536,38 @@ async function updateTechnician(request, technicianId, env) {
   }
 
   const body = await readJson(request);
+
+  let teamRole = existing.team_role || "manager";
+  let managerTechnicianId = Number(existing.manager_technician_id || 0) || null;
+  if (manager.role !== "technician" && (body.teamRole !== undefined || body.managerTechnicianId !== undefined)) {
+    const requestedTeamRole = String(body.teamRole ?? teamRole) === "member" ? "member" : "manager";
+    const requestedManagerId = requestedTeamRole === "member" ? Number(body.managerTechnicianId || 0) : 0;
+
+    if (requestedTeamRole === "member") {
+      if (!requestedManagerId || requestedManagerId === id) {
+        return json({ message: "Choose a valid regional team manager for this technician" }, 400, request, env);
+      }
+      const newManager = await readTechnicianAccountById(env, requestedManagerId);
+      if (!newManager || String(newManager.team_role || "manager") !== "manager" || newManager.manager_technician_id) {
+        return json({ message: "The selected technician is not a regional team manager" }, 400, request, env);
+      }
+    }
+
+    const isDemotingManager =
+      requestedTeamRole === "member" &&
+      String(existing.team_role || "manager") === "manager" &&
+      !existing.manager_technician_id;
+    if (isDemotingManager) {
+      const remainingMember = await readTechnicianChild(env, id);
+      if (remainingMember) {
+        return json({ message: "Reassign this manager's team members before changing their role" }, 409, request, env);
+      }
+    }
+
+    teamRole = requestedTeamRole;
+    managerTechnicianId = requestedTeamRole === "member" ? requestedManagerId : null;
+  }
+
   const firstName = String(body.firstName || "").trim();
   const lastName = String(body.lastName || "").trim();
   const email = String(body.email || existing.email || "").trim().toLowerCase();
@@ -9612,8 +9659,8 @@ async function updateTechnician(request, technicianId, env) {
       technicianStatus: status,
       notes,
       excelTechnicianCode,
-      managerTechnicianId: Number(existing.manager_technician_id || 0) || null,
-      teamRole: existing.team_role || "manager",
+      managerTechnicianId,
+      teamRole,
     });
 
     if (managedAuthLinked) {

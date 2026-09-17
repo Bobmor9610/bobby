@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import toast from 'react-hot-toast';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import {
   FiAlertTriangle,
@@ -434,6 +434,7 @@ function OperationsLegacyWorkspace() {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const location = useLocation();
+  const navigate = useNavigate();
   const t = copy[lang] || copy.en;
   const workspaceBasePath = getWorkspaceBasePath(user?.role);
   const operationsWorkspacePath = user?.role === 'admin' ? `${workspaceBasePath}/operations` : workspaceBasePath;
@@ -730,6 +731,13 @@ function OperationsLegacyWorkspace() {
   const shouldShowReturnsPanel = workspaceView === 'returns';
   const shouldShowTeamsPanel = workspaceView === 'teams';
   const teams = useOperationsTeams({ enabled: workspaceView === 'teams', lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders });
+  const openTechnicianFile = useCallback((technicianRef) => {
+    const id = technicianRef?.id;
+    if (!id) return;
+    const technician = teams.technicianWorkloads.find((item) => String(item.id) === String(id)) || technicianRef;
+    const technicianOrders = orders.filter((order) => String(order.technicianId || '') === String(id));
+    navigate(`${workspaceBasePath}/technician-file/${id}`, { state: { technician, technicianOrders } });
+  }, [navigate, orders, teams.technicianWorkloads, workspaceBasePath]);
   const syncStatusLabel =
     syncStatus === 'syncing' ? t.syncing : syncStatus === 'error' ? t.syncError : syncStatus === 'synced' ? t.synced : t.refresh;
 
@@ -1064,7 +1072,7 @@ function OperationsLegacyWorkspace() {
         ) : null}
 
         {shouldShowTeamsPanel ? (
-          <TeamsPanel busyTeams={busyTeams} canManage={canManageTeams} lang={lang} sectionRef={(node) => registerSectionNode('operations-teams', node)} t={t} teams={teams} />
+          <TeamsPanel busyTeams={busyTeams} canManage={canManageTeams} lang={lang} onOpenTechnician={openTechnicianFile} sectionRef={(node) => registerSectionNode('operations-teams', node)} t={t} teams={teams} />
         ) : null}
       </div>
 

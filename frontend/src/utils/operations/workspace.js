@@ -39,6 +39,7 @@ export const getTeamLoadTone = (technician) => {
 export const createTeamForm = () => ({
   firstName: '', lastName: '', email: '', phone: '', password: '', excelTechnicianCode: '',
   coverageKeys: ['riyadh'], notes: '', status: 'available', availabilityByCoverage: {},
+  teamRole: 'manager', managerTechnicianId: '',
 });
 
 export const normalizeTeamCapacityValue = (value) =>

@@ -3,8 +3,9 @@ import { formatSaudiPhoneDisplay } from '../../../services/api';
 import { getTechnicianCoverageLabel, getTechnicianCoverageLabels } from '../../../utils/technicianCoverage';
 import { getTeamLoadTone, technicianStatusOptions } from '../../../utils/operations/workspace';
 
-export default function TeamCard({ canManage, deletingId, lang, onAvailability, onDelete, onEdit, t, technician, updatingId }) {
+export default function TeamCard({ canManage, deletingId, lang, onAvailability, onDelete, onEdit, onEditCoverage, onOpenTechnician, t, technician, updatingId }) {
   const status = technicianStatusOptions.find((item) => item.value === (technician.status || 'available'));
+  const canOpenProfile = typeof onOpenTechnician === 'function';
   const coverageKeys = Array.isArray(technician.coverageKeys) ? technician.coverageKeys : [technician.zone].filter(Boolean);
   const loadItems = [
     [t.teamTodayLoad, technician.todayOrdersCount],
@@ -19,12 +20,24 @@ export default function TeamCard({ canManage, deletingId, lang, onAvailability, 
       <div className="ops-team-card-main">
         <div className="ops-team-card-head">
           <div className="ops-team-identity">
-            <strong>{technician.name}</strong>
+            {canOpenProfile ? (
+              <strong><button className="ops-team-name-link" onClick={() => onOpenTechnician(technician)} type="button">{technician.name}</button></strong>
+            ) : <strong>{technician.name}</strong>}
             <div className="ops-team-status-row">
               <span className="ops-team-excel-chip">
-                {technician.managerTechnicianId
-                  ? `${t.teamMemberRole}${technician.managerName ? ` · ${t.managedByRegionalManager}: ${technician.managerName}` : ''}`
-                  : t.regionalManagerRole}
+                {technician.managerTechnicianId ? (
+                  <>
+                    {t.teamMemberRole}
+                    {technician.managerName ? (
+                      <>
+                        {' · '}{t.managedByRegionalManager}:{' '}
+                        {canOpenProfile ? (
+                          <button className="ops-team-name-link" onClick={() => onOpenTechnician({ id: technician.managerTechnicianId, name: technician.managerName })} type="button">{technician.managerName}</button>
+                        ) : technician.managerName}
+                      </>
+                    ) : null}
+                  </>
+                ) : t.regionalManagerRole}
               </span>
               <span className={`ops-team-status-pill ${technician.status || 'available'}`}>{lang === 'ar' ? status?.ar : status?.en}</span>
               {technician.excelTechnicianCode ? <span className="ops-team-excel-chip">{t.excelTechnicianCode}: {technician.excelTechnicianCode}</span> : null}
@@ -73,6 +86,9 @@ export default function TeamCard({ canManage, deletingId, lang, onAvailability, 
       {canManage ? (
         <div className="ops-team-card-actions">
           <button className="btn-light" type="button" onClick={() => onEdit(technician)}>{t.editTeam}</button>
+          {typeof onEditCoverage === 'function' ? (
+            <button className="btn-light" type="button" onClick={() => onEditCoverage(technician)}>{t.editCoverage}</button>
+          ) : null}
           <button className="btn-danger ops-team-delete-action" disabled={deletingId === String(technician.id)} type="button" onClick={() => onDelete(technician.id)}>
             {deletingId === String(technician.id) ? t.deletingTeam : t.deleteTeam}
           </button>
