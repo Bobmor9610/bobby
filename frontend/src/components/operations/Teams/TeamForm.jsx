@@ -7,6 +7,7 @@ export default function TeamForm({
   editingId,
   form,
   lang,
+  managerOptions,
   onCancel,
   onChange,
   onSubmit,
@@ -15,6 +16,14 @@ export default function TeamForm({
   t,
 }) {
   const field = (key, value) => onChange((current) => ({ ...current, [key]: value }));
+  const isMember = form.teamRole === 'member';
+  const teamRoleCopy = lang === 'ar' ? {
+    label: 'دور الفني', manager: 'مدير فريق', member: 'عضو فريق',
+    managerField: 'مدير الفريق التابع له', managerRequired: 'اختر مدير الفريق قبل الحفظ.', noManagers: 'لا يوجد مدراء فرق متاحون بعد',
+  } : {
+    label: 'Team role', manager: 'Team manager', member: 'Team member',
+    managerField: 'Reports to manager', managerRequired: 'Choose a regional manager before saving.', noManagers: 'No team managers available yet',
+  };
   const coverageKeys = Array.isArray(form.coverageKeys) ? form.coverageKeys : [];
   const availabilityByCoverage = form.availabilityByCoverage || {};
   const coverageCopy = lang === 'ar' ? {
@@ -47,6 +56,23 @@ export default function TeamForm({
         <label className="field"><span className="field-label">{t.password}</span><input autoComplete="new-password" className="input" name="technician-password" type="password" value={form.password} onChange={(event) => field('password', event.target.value)} /></label>
         <label className="field"><span className="field-label">{t.excelTechnicianCode}</span><input className="input" placeholder="KH-G or I-R,J-R,H-R" value={form.excelTechnicianCode} onChange={(event) => field('excelTechnicianCode', event.target.value.toUpperCase())} /></label>
         <label className="field"><span className="field-label">{t.technicianStatus}</span><select className="input" value={form.status} onChange={(event) => field('status', event.target.value)}>{technicianStatusOptions.map((item) => <option key={item.value} value={item.value}>{lang === 'ar' ? item.ar : item.en}</option>)}</select></label>
+        <label className="field">
+          <span className="field-label">{teamRoleCopy.label}</span>
+          <select className="input" value={form.teamRole || 'manager'} onChange={(event) => onChange((current) => ({ ...current, teamRole: event.target.value, managerTechnicianId: event.target.value === 'manager' ? '' : current.managerTechnicianId }))}>
+            <option value="manager">{teamRoleCopy.manager}</option>
+            <option value="member">{teamRoleCopy.member}</option>
+          </select>
+        </label>
+        {isMember ? (
+          <label className="field">
+            <span className="field-label">{teamRoleCopy.managerField}</span>
+            <select className="input" value={form.managerTechnicianId || ''} onChange={(event) => field('managerTechnicianId', event.target.value)}>
+              <option value="">—</option>
+              {(managerOptions || []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+            {!(managerOptions || []).length ? <small className="muted">{teamRoleCopy.noManagers}</small> : null}
+          </label>
+        ) : null}
       </div>
 
       <p className="muted">{t.excelTechnicianCodeHint}</p>
@@ -107,7 +133,8 @@ export default function TeamForm({
       ) : null}
 
       <label className="field"><span className="field-label">{t.notes}</span><textarea className="input" rows="3" value={form.notes} onChange={(event) => field('notes', event.target.value)} /></label>
-      <button className="btn-primary" disabled={creating || !coverageKeys.length} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
+      {isMember && !form.managerTechnicianId ? <p className="ops-coverage-warning" role="alert">{teamRoleCopy.managerRequired}</p> : null}
+      <button className="btn-primary" disabled={creating || !coverageKeys.length || (isMember && !form.managerTechnicianId)} type="submit">{creating ? t.creatingTeam : editingId ? t.saveTeam : t.createTeam}</button>
     </form>
   );
 }

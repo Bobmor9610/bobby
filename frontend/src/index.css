@@ -2784,6 +2784,23 @@ body.ui-desktop .daily-tasks-page {
   overflow-wrap: anywhere;
 }
 
+.ops-team-name-link {
+  background: none;
+  border: none;
+  color: var(--brand, #117864);
+  cursor: pointer;
+  font: inherit;
+  font-weight: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ops-team-name-link:hover,
+.ops-team-name-link:focus-visible {
+  text-decoration-thickness: 2px;
+}
+
 .ops-installation-team-icon {
   align-items: center;
   background: rgba(17, 120, 100, 0.1);

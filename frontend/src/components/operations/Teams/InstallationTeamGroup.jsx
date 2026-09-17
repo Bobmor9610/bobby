@@ -3,7 +3,7 @@ import { FiCheckCircle, FiUsers } from 'react-icons/fi';
 
 import TeamCard from './TeamCard';
 
-export default function InstallationTeamGroup({ canManage, group, lang, onAvailability, onDelete, onEdit, t, deletingId, updatingId }) {
+export default function InstallationTeamGroup({ canManage, group, lang, onAvailability, onDelete, onEdit, onOpenTechnician, t, deletingId, updatingId }) {
   const managerName = group.manager?.name || (lang === 'ar' ? 'فريق غير مرتبط بمدير' : 'Team without a linked manager');
   const metrics = [
     [t.groupTodayOrders, group.todayOrdersCount],
@@ -19,6 +19,7 @@ export default function InstallationTeamGroup({ canManage, group, lang, onAvaila
       onAvailability={onAvailability}
       onDelete={onDelete}
       onEdit={onEdit}
+      onOpenTechnician={onOpenTechnician}
       t={t}
       technician={technician}
       updatingId={updatingId}
@@ -30,7 +31,12 @@ export default function InstallationTeamGroup({ canManage, group, lang, onAvaila
       <header className="ops-installation-team-head">
         <div className="ops-installation-team-title">
           <span className="ops-installation-team-icon"><FiUsers aria-hidden="true" /></span>
-          <div><small>{t.regionalManagerRole}</small><h3>{managerName}</h3></div>
+          <div>
+            <small>{t.regionalManagerRole}</small>
+            {group.manager && typeof onOpenTechnician === 'function' ? (
+              <h3><button className="ops-team-name-link" onClick={() => onOpenTechnician(group.manager)} type="button">{managerName}</button></h3>
+            ) : <h3>{managerName}</h3>}
+          </div>
         </div>
         <div className="ops-installation-team-head-meta">
           <span className="ops-installation-member-count">{group.members.length} {t.teamMembersCount}</span>

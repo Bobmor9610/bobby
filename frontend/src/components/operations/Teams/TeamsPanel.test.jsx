@@ -46,7 +46,7 @@ test('shows team operating totals and keeps the creation form collapsed until re
   expect(host.querySelector('.ops-team-form')).toBeNull();
   act(() => host.querySelector('.ops-team-form-toggle').dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(host.querySelector('.ops-team-form')).toBeTruthy();
-  expect(host.querySelectorAll('.ops-team-form-grid .field')).toHaveLength(7);
+  expect(host.querySelectorAll('.ops-team-form-grid .field')).toHaveLength(8);
   act(() => root.unmount());
 });
 
