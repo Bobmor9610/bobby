@@ -25,10 +25,12 @@ const copy = {
   en: {
     title: 'Inspection and closure queue', hint: 'Only actions returned by the server are shown. Every decision is versioned and audited.', loading: 'Loading inspection queue...', empty: 'No schools currently require an inspection or closure decision.', retry: 'Retry', reason: 'Decision reason', internalNote: 'Internal note', publicNote: 'Customer-visible note', evidence: 'Evidence (image or PDF)', visibility: 'Visible to project customer', submit: 'Submit action', cancel: 'Cancel', targetStage: 'Override target stage', incomplete: 'Allow incomplete closure', detailedReason: 'Enter at least 20 characters for an administrative override.', correctionReason: 'Enter at least 10 characters for the correction reason.', evidenceRequired: 'Inspection approval requires evidence.', closureRequired: 'Closure requires evidence or a reason of at least 10 characters.', changed: 'The school changed while you were reviewing it. The queue was refreshed.', saved: 'Decision saved.', failed: 'Could not save the project decision.', devices: 'Equipment', assigned: 'Assigned technician', noAssignee: 'Not assigned', actions: 'Available actions', search: 'Search school or code', allAreas: 'All areas', allTeams: 'All teams', allAssignees: 'All assignees', allStages: 'All stages', allEquipment: 'All equipment', allBlockers: 'All blocker states', blocked: 'Has blocker', clear: 'No blocker', reset: 'Reset filters',
     categoryRequired: 'Choose a photo category before submitting.', tooManyFiles: 'Only the first 20 files were kept; the rest were not added.',
+    overrideQuantities: 'Equipment quantities', overrideDelivered: 'Delivered', overrideInstalled: 'Installed', overrideAccepted: 'Accepted', overrideQuantitiesHint: 'Leave a value unchanged to keep the current count.',
   },
   ar: {
     title: 'قائمة الفحص والإغلاق', hint: 'تظهر فقط الإجراءات التي أعادها الخادم، وكل قرار مرتبط بإصدار ومسجل للتدقيق.', loading: 'جارٍ تحميل قائمة الفحص...', empty: 'لا توجد مدارس تحتاج قرار فحص أو إغلاق حاليًا.', retry: 'إعادة المحاولة', reason: 'سبب القرار', internalNote: 'ملاحظة داخلية', publicNote: 'ملاحظة تظهر للعميل', evidence: 'الدليل (صورة أو PDF)', visibility: 'ظاهر لعميل المشروع', submit: 'تنفيذ الإجراء', cancel: 'إلغاء', targetStage: 'مرحلة التجاوز', incomplete: 'السماح بإغلاق غير مكتمل', detailedReason: 'أدخل 20 حرفًا على الأقل للتجاوز الإداري.', correctionReason: 'أدخل 10 أحرف على الأقل لسبب التصحيح.', evidenceRequired: 'اعتماد الفحص يتطلب دليلًا.', closureRequired: 'الإغلاق يتطلب دليلًا أو سببًا من 10 أحرف على الأقل.', changed: 'تغيرت المدرسة أثناء المراجعة وتم تحديث القائمة.', saved: 'تم حفظ القرار.', failed: 'تعذر حفظ قرار المشروع.', devices: 'الأجهزة', assigned: 'الفني المسند', noAssignee: 'غير مسند', actions: 'الإجراءات المتاحة', search: 'ابحث باسم أو كود المدرسة', allAreas: 'كل المناطق', allTeams: 'كل الفرق', allAssignees: 'كل الفنيين', allStages: 'كل المراحل', allEquipment: 'كل أنواع الأجهزة', allBlockers: 'كل حالات العوائق', blocked: 'يوجد عائق', clear: 'بدون عائق', reset: 'مسح المرشحات',
     categoryRequired: 'اختر قسم الصور قبل الإرسال.', tooManyFiles: 'تم الاحتفاظ بأول 20 ملفًا فقط، ولم تتم إضافة الباقي.',
+    overrideQuantities: 'كميات الأجهزة', overrideDelivered: 'المسلّم', overrideInstalled: 'المركب', overrideAccepted: 'المعتمد', overrideQuantitiesHint: 'اترك القيمة كما هي للإبقاء على العدد الحالي.',
   },
 };
 
@@ -46,6 +48,17 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
   const [publicNote, setPublicNote] = useState('');
   const [targetStage, setTargetStage] = useState('assigned');
   const [allowIncompleteClosure, setAllowIncompleteClosure] = useState(false);
+  const [overrideLines, setOverrideLines] = useState(() => equipmentLines(site)
+    .filter((line) => line.baseline > 0)
+    .map((line) => ({
+      equipmentTypeId: line.equipmentTypeId,
+      name: line.name,
+      code: line.code,
+      baseline: line.baseline,
+      deliveredUnits: line.delivered,
+      installedUnits: line.installed,
+      acceptedUnits: line.accepted,
+    })));
   const [visibility, setVisibility] = useState('internal');
   const [evidence, setEvidence] = useState([]);
   const [evidenceCategory, setEvidenceCategory] = useState('');
@@ -66,7 +79,10 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
     try {
       await coreRepository.projects.executeAction(projectId, {
         siteId: Number(site.id), expectedVersion: Number(site.execution?.version), action,
-        quantities: actionQuantities(site, action), reason: trimmedReason, internalNote, publicNote,
+        quantities: action === 'admin_override'
+          ? overrideLines.map(({ equipmentTypeId, deliveredUnits, installedUnits, acceptedUnits }) => ({ equipmentTypeId, deliveredUnits, installedUnits, acceptedUnits }))
+          : actionQuantities(site, action),
+        reason: trimmedReason, internalNote, publicNote,
         targetStage: action === 'admin_override' ? targetStage : undefined,
         allowIncompleteClosure: action === 'admin_override' ? allowIncompleteClosure : undefined,
         visibility, evidence, evidenceCategory: evidence.length > 0 ? evidenceCategory : undefined, idempotencyKey: newIdempotencyKey(),
@@ -88,6 +104,51 @@ export function ProjectActionDialog({ action, lang = 'en', onCancel, onSaved, pr
       <header><div><small>{site.name || site.site_code}</small><h3>{localizedLabel(ACTION_LABELS, action, lang)}</h3></div><button type="button" onClick={onCancel}>×</button></header>
       {error ? <p className="project-form-error" role="alert">{error}</p> : null}
       {action === 'admin_override' ? <label><span>{ui.targetStage}</span><select value={targetStage} onChange={(event) => setTargetStage(event.target.value)}>{PROJECT_STAGES.filter((stage) => stage !== 'unassigned').map((stage) => <option key={stage} value={stage}>{localizedLabel(STAGE_LABELS, stage, lang)}</option>)}</select></label> : null}
+      {action === 'admin_override' && overrideLines.length ? (
+        <div className="project-override-quantities">
+          <span>{ui.overrideQuantities}</span>
+          <small>{ui.overrideQuantitiesHint}</small>
+          <table className="project-plan-table">
+            <thead><tr><th>{ui.devices}</th><th>{ui.overrideDelivered}</th><th>{ui.overrideInstalled}</th><th>{ui.overrideAccepted}</th></tr></thead>
+            <tbody>{overrideLines.map((line, index) => (
+              <tr key={line.equipmentTypeId}>
+                <td><strong>{line.name}</strong><small>{line.code}</small></td>
+                {['deliveredUnits', 'installedUnits', 'acceptedUnits'].map((field) => (
+                  <td key={field}>
+                    <input
+                      max={line.baseline}
+                      min="0"
+                      type="number"
+                      value={line[field]}
+                      onChange={(event) => {
+                        const nextValue = Math.min(line.baseline, Math.max(0, Number(event.target.value) || 0));
+                        setOverrideLines((current) => current.map((item, itemIndex) => {
+                          if (itemIndex !== index) return item;
+                          // The server requires acceptedUnits <= installedUnits <= deliveredUnits, so
+                          // raising a lower stage pulls the higher stages up with it and lowering a
+                          // higher stage pulls the lower stages down, keeping every edit submittable.
+                          const next = { ...item, [field]: nextValue };
+                          if (field === 'deliveredUnits') {
+                            if (next.installedUnits > nextValue) next.installedUnits = nextValue;
+                            if (next.acceptedUnits > next.installedUnits) next.acceptedUnits = next.installedUnits;
+                          } else if (field === 'installedUnits') {
+                            if (nextValue > next.deliveredUnits) next.deliveredUnits = nextValue;
+                            if (next.acceptedUnits > nextValue) next.acceptedUnits = nextValue;
+                          } else if (nextValue > next.installedUnits) {
+                            next.installedUnits = nextValue;
+                            if (nextValue > next.deliveredUnits) next.deliveredUnits = nextValue;
+                          }
+                          return next;
+                        }));
+                      }}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : null}
       <label><span>{ui.reason}</span><textarea maxLength="2000" value={reason} onChange={(event) => setReason(event.target.value)} /></label>
       <label><span>{ui.publicNote}</span><textarea maxLength="2000" value={publicNote} onChange={(event) => setPublicNote(event.target.value)} /></label>
       <label><span>{ui.internalNote}</span><textarea maxLength="4000" value={internalNote} onChange={(event) => setInternalNote(event.target.value)} /></label>
