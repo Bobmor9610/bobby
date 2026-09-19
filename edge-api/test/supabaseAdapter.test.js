@@ -530,7 +530,7 @@ describe("Supabase adapter", () => {
       if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: false }]);
       if (resource === 'projects') return Response.json([{ id: 7, project_code: 'SCH-7', name: 'Schools' }]);
       if (resource === 'project_areas') return Response.json([{ id: 11, code: 'EST', name: 'Eastern', sort_order: 1 }]);
-      if (resource === 'read_project_customer_sites') return Response.json({
+      if (resource === 'read_project_customer_sites_scheduled') return Response.json({
         rows: [{ id: 20, school_code: 'SCH-20', school_name: 'Dammam school', project_area_id: 11, city: { code: 'dammam', nameAr: 'الدمام', nameEn: 'Dammam' }, education_office: 'شرق الدمام', execution: { stage: 'unassigned' } }],
         stageCounts: { unassigned: 3, assigned: 4, delivered: 5, installed: 6, correction_required: 7, inspected: 8, closed: 9 },
         page: { limit: 20, offset: 40, total: 1 },
@@ -545,10 +545,10 @@ describe("Supabase adapter", () => {
     assert.equal(dashboard.sites[0].education_office, 'شرق الدمام');
     assert.equal(requests.some(({ url }) => url.pathname.endsWith('/project_execution_events')), false);
     assert.equal(requests.some(({ url }) => url.pathname.endsWith('/project_sites')), false);
-    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites'));
+    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites_scheduled'));
     assert.deepEqual(JSON.parse(pageRequest.init.body), {
       p_project_id: 7, p_customer_user_id: 17, p_query: 'Dammam', p_stage: 'assigned', p_limit: 20, p_offset: 40,
-      p_installed_from: null, p_installed_to: null,
+      p_installed_from: null, p_installed_to: null, p_scheduled_date: null,
     });
   });
 
@@ -561,12 +561,12 @@ describe("Supabase adapter", () => {
       if (resource === 'project_customer_access') return Response.json([{ id: 1, project_id: 7, user_id: 17, status: 'active', can_view_evidence: false }]);
       if (resource === 'projects') return Response.json([{ id: 7, project_code: 'SCH-7', name: 'Schools' }]);
       if (resource === 'project_areas') return Response.json([]);
-      if (resource === 'read_project_customer_sites') return Response.json({ rows: [], stageCounts: {}, page: { limit: 20, offset: 0, total: 0 } });
+      if (resource === 'read_project_customer_sites_scheduled') return Response.json({ rows: [], stageCounts: {}, page: { limit: 20, offset: 0, total: 0 } });
       return Response.json([]);
     };
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'secret' });
     await adapter.projectCustomers.getCustomerDashboard(17, 7, { installedFrom: '2026-09-01', installedTo: 'not-a-date' });
-    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites'));
+    const pageRequest = requests.find(({ url }) => url.pathname.endsWith('/rpc/read_project_customer_sites_scheduled'));
     const body = JSON.parse(pageRequest.init.body);
     assert.equal(body.p_installed_from, '2026-09-01');
     assert.equal(body.p_installed_to, null);
@@ -665,6 +665,7 @@ describe("Supabase adapter", () => {
       "/rest/v1/project_sites",
     ]);
     assert.equal(requests[0].url.searchParams.get("limit"), "100");
+    assert.equal(requests[0].url.searchParams.get("status"), "neq.canceled");
     assert.match(requests[0].url.searchParams.get("select"), /source_revision/);
     assert.match(requests[1].url.searchParams.get("select"), /source_revision/);
     assert.equal(requests[2].url.searchParams.get("project_id"), "eq.7");
@@ -810,7 +811,7 @@ describe("Supabase adapter", () => {
       if (resource === "projects") body = [{ id: 7, name: "Schools" }];
       if (resource === "project_areas") body = [{ id: 11, project_id: 7, name: "Jeddah" }];
       if (resource === "project_execution_teams") body = [{ id: 20, project_id: 7, status: "active" }];
-      if (resource === "read_project_execution_sites") body = {
+      if (resource === "read_project_execution_sites_scheduled") body = {
         rows: [{
           id: 101,
           project_id: 7,
@@ -878,10 +879,11 @@ describe("Supabase adapter", () => {
     assert.equal(dashboard.totalSites, 19);
     assert.equal(dashboard.sites[0].execution.stage, "assigned");
     assert.equal(dashboard.sites[0].project_area_cities.city_code, "dammam");
-    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites"));
+    const siteRequest = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites_scheduled"));
     assert.deepEqual(siteRequest.payload, {
       p_project_id: 7, p_site_id: 101, p_area_id: 11, p_team_ids: [20],
       p_stage: "assigned", p_query: "School One", p_city_code: "dammam", p_limit: 50, p_offset: 25,
+      p_assigned_user_id: null, p_scheduled_date: null,
     });
     assert.equal(dashboard.sites[0].equipment[0].equipment_type_id, 71);
     assert.equal(requests.some(({ url }) => url.pathname.endsWith("/project_sites")), false);
@@ -907,7 +909,7 @@ describe("Supabase adapter", () => {
       if (resource === "projects") return Response.json([{ id: 7, name: "Schools" }]);
       if (resource === "project_areas") return Response.json([]);
       if (resource === "project_execution_teams") return Response.json([]);
-      if (resource === "read_project_execution_sites") return Response.json({
+      if (resource === "read_project_execution_sites_scheduled") return Response.json({
         rows: [{ id: 101, execution: { stage: "unassigned" }, project_area_cities: { city_code: "dammam" }, equipment: [] }],
         stageCounts: { unassigned: 2, assigned: 0, delivered: 0, installed: 0, correction_required: 0, inspected: 0, closed: 0 },
         page: { limit: 20, offset: 0, total: 2 },
@@ -918,10 +920,11 @@ describe("Supabase adapter", () => {
     const dashboard = await adapter.projectExecution.getDashboard({ projectId: 7, stage: "unassigned", query: "School", cityCode: "Dammam", limit: 20, offset: 0 });
     assert.equal(dashboard.stageCounts.unassigned, 2);
     assert.equal(dashboard.sites[0].execution.stage, "unassigned");
-    const read = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites"));
+    const read = requests.find(({ url }) => url.pathname.endsWith("/rpc/read_project_execution_sites_scheduled"));
     assert.deepEqual(read.payload, {
       p_project_id: 7, p_site_id: null, p_area_id: null, p_team_ids: null,
       p_stage: "unassigned", p_query: "School", p_city_code: "dammam", p_limit: 20, p_offset: 0,
+      p_assigned_user_id: null, p_scheduled_date: null,
     });
   });
 
