@@ -458,6 +458,12 @@
 .project-action-dialog select { width: 100%; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
 .project-action-dialog footer { position: sticky; bottom: -24px; display: flex; justify-content: flex-end; gap: 9px; margin: 2px -24px -24px; padding: 15px 24px; border-top: 1px solid #dfeae7; background: #fff; }
 .project-action-dialog footer button:first-child { background: #edf4f2; color: #315b54; }
+.project-override-quantities { display: grid; gap: 6px; color: #46625d; font-weight: 700; }
+.project-override-quantities small { font-weight: 500; color: #6a8580; }
+.project-override-quantities .project-plan-table { min-width: 0; }
+.project-override-quantities .project-plan-table th,
+.project-override-quantities .project-plan-table td { padding: 10px 12px; }
+.project-override-quantities .project-plan-table input { width: 72px; box-sizing: border-box; border: 1px solid #cbdcd8; border-radius: 8px; padding: 6px 8px; font: inherit; }
 .project-school-page { display: grid; gap: 18px; width: min(1220px, calc(100% - 32px)); margin: 0 auto; padding: 26px 0 54px; }
 .project-school-hero { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
 .project-school-hero h1 { margin: 5px 0 9px; }
