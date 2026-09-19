@@ -15,6 +15,8 @@ export function mapComplaintCase(row = {}) {
   return {
     id: numericId ? `CMP-${numericId}` : reference,
     numericId,
+    projectId: positiveId(row.project_id),
+    projectSiteId: positiveId(row.project_site_id),
     requestNumber: reference,
     customerName: text(row.customer_name, 160),
     phone: text(row.customer_phone, 40),

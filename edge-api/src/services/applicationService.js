@@ -1,3 +1,4 @@
+import { createProjectCustomerSubmissionService } from './projectCustomerSubmissionService.js';
 /**
  * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
  * For Professional Customer Care
@@ -398,6 +399,9 @@ function createRouteHandlerDependencies() {
     setProjectUploaderAccess,
     listProjectAudit,
     listCustomerProjects,
+    listSchoolCustomerSubmissions,
+    getSchoolCustomerSubmissionFile,
+    submitSchoolCustomerSubmission,
     getCustomerProjectActivity,
     getCustomerProject,
     getCustomerProjectSchool,
@@ -807,6 +811,10 @@ const {
 });
 
 const systemAuthority = createSystemAuthorityService({ getDatabase });
+const schoolCustomerSubmissions = createProjectCustomerSubmissionService({ getDatabase, json, requireRoles });
+const listSchoolCustomerSubmissions = (...args) => schoolCustomerSubmissions.list(...args);
+const getSchoolCustomerSubmissionFile = (...args) => schoolCustomerSubmissions.file(...args);
+const submitSchoolCustomerSubmission = (...args) => schoolCustomerSubmissions.submit(...args);
 const managedAccountAuthority = createManagedAccountAuthorityService({ systemAuthority });
 const managedAccountAuthorityHandler = createManagedAccountAuthorityHandler({
   managedAccountAuthority,

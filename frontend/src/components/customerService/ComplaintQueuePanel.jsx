@@ -1,4 +1,5 @@
 import React from 'react';
+import SchoolCustomerSubmissions from '../SchoolCustomerSubmissions';
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -140,6 +141,7 @@ export default function ComplaintQueuePanel({
   const [filters, setFilters] = React.useState({ query: '', stage: 'all', urgency: 'all', due: 'all' });
   const [workflowNotes, setWorkflowNotes] = React.useState({});
   const [selectedManagers, setSelectedManagers] = React.useState({});
+  const [openedSchoolComplaint, setOpenedSchoolComplaint] = React.useState(null);
   const queue = React.useMemo(() => buildComplaintQueue(complaints, { today }), [complaints, today]);
   const summary = React.useMemo(() => summarizeComplaintQueue(queue), [queue]);
   const visibleComplaints = React.useMemo(() => filterComplaintQueue(queue, filters), [filters, queue]);
@@ -259,6 +261,7 @@ export default function ComplaintQueuePanel({
                 <div className="cs-complaint-row-detail">
                   <span>{getComplaintStageLabel(workflow, lang)}</span>
                   <p>{complaint.details || '—'}</p>
+                  {complaint.projectId && complaint.projectSiteId ? <><button type="button" onClick={() => setOpenedSchoolComplaint((current) => current === complaint.id ? null : complaint.id)}>{lang === 'ar' ? 'صور وشكاوى المدرسة' : 'School photos and complaints'}</button>{openedSchoolComplaint === complaint.id ? <SchoolCustomerSubmissions projectId={complaint.projectId} siteId={complaint.projectSiteId} lang={lang} internal /> : null}</> : null}
                   <small>{t.linkedOrder}: {complaint.linkedOrderReference || '—'}</small>
                 </div>
                 <div className="cs-complaint-row-state">

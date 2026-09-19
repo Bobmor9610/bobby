@@ -24,7 +24,12 @@ const CONTENT_TYPES = new Set([
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 80 * 1024 * 1024;
 const MAX_FILES = 20;
-export const EVIDENCE_CATEGORIES = new Set(["serial_number", "installation", "old_unit"]);
+export const EVIDENCE_CATEGORIES = new Set([
+  "serial_number",
+  "installation",
+  "old_unit",
+  "issues_extra_work",
+]);
 const MAX_QUANTITY_LINES = 200;
 export const IDEMPOTENCY_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -93,7 +98,7 @@ export function parseProjectExecutionAction(formData, headers = new Headers()) {
   if (files.length) {
     evidenceCategory = String(formData.get("evidenceCategory") || "").trim();
     if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
-      fail("Evidence category must be serial_number, installation, or old_unit", 422, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
+      fail("Evidence category must be serial_number, installation, old_unit, or issues_extra_work", 422, "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID");
     }
   }
 

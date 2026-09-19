@@ -7,11 +7,11 @@ const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const copy = {
   en: {
     close: 'Close', next: 'Next', previous: 'Previous', internal: 'Internal', client: 'Visible to customer', broken: 'Could not load image',
-    serial_number: 'Serial number', installation: 'Installation', old_unit: 'Old unit',
+    serial_number: 'Serial number', installation: 'Installation', old_unit: 'Old unit', issues_extra_work: 'Issues and extra work',
   },
   ar: {
     close: 'إغلاق', next: 'التالي', previous: 'السابق', internal: 'داخلي', client: 'مرئي للعميل', broken: 'تعذر تحميل الصورة',
-    serial_number: 'السريال نمبر', installation: 'التركيب', old_unit: 'الوحدات القديمة',
+    serial_number: 'السريال نمبر', installation: 'التركيب', old_unit: 'الوحدات القديمة', issues_extra_work: 'مشاكل وأعمال إضافية',
   },
 };
 

@@ -34,7 +34,7 @@ const copy = {
   },
 };
 
-const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
+const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit', 'issues_extra_work'];
 
 function visibleActions(site, role) {
   const allowedForRole = ROLE_ACTIONS[role] || new Set();

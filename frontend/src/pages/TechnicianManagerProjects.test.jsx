@@ -26,6 +26,7 @@ const dashboard = {
       id: 101,
       name: 'مدرسة النور',
       site_code: 'SCH-101',
+      engineer_phone: '0500000001', supervisor_phone: '0500000002', guard_phone: '0500000003', latitude: 24.7136, longitude: 46.6753,
       execution: { team_id: 20, assigned_user_id: null, stage: 'assigned', version: 1 },
     },
     {
@@ -65,6 +66,10 @@ describe('TechnicianManagerProjects', () => {
     expect(container.textContent).toContain('فني الرياض');
     expect(container.textContent).toContain('غير مسند لفني');
     expect(container.textContent).toContain('الفحص');
+    expect(container.querySelector('a[href="tel:0500000001"]')).toBeTruthy();
+    expect([...container.querySelectorAll('a')].some((link) => link.href.includes('24.7136') && link.href.includes('46.6753'))).toBe(true);
+    expect(container.querySelector('.tech-manager-open-school')).toBeTruthy();
+    expect(container.querySelector('.tech-manager-add-evidence')).toBeTruthy();
     expect(container.textContent).not.toContain('إنشاء فريق');
 
     const select = container.querySelector('select[aria-label="إسناد مدرسة النور"]');

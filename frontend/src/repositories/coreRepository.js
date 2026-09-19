@@ -191,6 +191,8 @@ export const coreRepository = {
       const data = getPayloadData(await projectsService.listCustomerProjects());
       return Array.isArray(data.projects) ? data.projects : [];
     },
+    async getSchoolSubmissions(...args) { return getPayloadData(await projectsService.getSchoolSubmissions(...args)); },
+    async submitSchool(...args) { return getPayloadData(await projectsService.submitSchool(...args)); },
 
     async getCustomerProjectActivity(projectId, params = {}, config = {}) {
       return getPayloadData(await projectsService.getCustomerProjectActivity(projectId, params, config));

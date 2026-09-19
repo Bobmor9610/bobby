@@ -93,6 +93,11 @@ describe("project execution action contract", () => {
     withFiles.set("evidenceCategory", "old_unit");
     assert.equal(parseProjectExecutionAction(withFiles, headers).evidenceCategory, "old_unit");
 
+    const issuesAndExtraWork = actionForm();
+    issuesAndExtraWork.append("evidence", new File([new Uint8Array([1])], "issue.jpg", { type: "image/jpeg" }));
+    issuesAndExtraWork.set("evidenceCategory", "issues_extra_work");
+    assert.equal(parseProjectExecutionAction(issuesAndExtraWork, headers).evidenceCategory, "issues_extra_work");
+
     const missingCategory = actionForm();
     missingCategory.append("evidence", new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" }));
     assert.throws(

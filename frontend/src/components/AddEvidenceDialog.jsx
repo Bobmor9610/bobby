@@ -11,7 +11,7 @@ const copy = {
   ar: { addPhotosTitle: 'إضافة صور للمدرسة', evidenceFiles: 'صور أو PDF', dropHint: 'اضغط للاختيار، أو اسحب الصور هنا', categoryRequired: 'اختر قسم الصور قبل الإرسال.', tooManyFiles: 'تم الاحتفاظ بأول 20 ملفًا فقط، ولم تتم إضافة الباقي.', visible: 'ظاهر لعميل المشروع', submit: 'رفع', submitCount: 'رفع {count} صورة', cancel: 'إلغاء', uploadFailed: 'تعذر رفع الصور.', evidenceRequiredForUpload: 'أضف صورة واحدة على الأقل.' },
 };
 
-const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
+const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit', 'issues_extra_work'];
 
 export default function AddEvidenceDialog({ lang, onCancel, onSaved, projectId, siteId }) {
   const ui = copy[lang] || copy.en;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FiBriefcase, FiCalendar, FiMapPin, FiRefreshCw, FiTool } from 'react-icons/fi';
+import { FiBriefcase, FiCalendar, FiMapPin, FiPhone, FiRefreshCw, FiTool } from 'react-icons/fi';
 import coreRepository from '../repositories/coreRepository';
 import EvidenceUploadPreview from '../components/EvidenceUploadPreview';
 import EvidenceCategoryPicker from '../components/EvidenceCategoryPicker';
@@ -13,17 +13,17 @@ const copy = {
     title: 'Project tasks', eyebrow: 'Assigned school execution', hint: 'Search only after entering a school name or code. Actions are limited by the server to schools assigned to you.',
     search: 'Search assigned project tasks', searchPlaceholder: 'School name or code', submit: 'Search', loading: 'Loading assigned project tasks...', failed: 'Could not load project tasks.', retry: 'Retry', empty: 'No assigned project school matches this view.', devices: 'devices', date: 'Latest execution date', map: 'Open map', action: 'Complete field action', evidence: 'Installation evidence', evidenceHint: 'A photo or PDF is required for installation and correction.', cancel: 'Cancel', save: 'Submit action', saved: 'Project task updated.', changed: 'The school changed. Its latest state was loaded.', correction: 'Correction required', equipment: 'Equipment', project: 'Project', required: 'Add at least one evidence file.',
     categoryRequired: 'Choose a photo category before submitting.', tooManyFiles: 'Only the first 20 files were kept; the rest were not added.',
-    scheduledDate: 'Scheduled installation',
+    scheduledDate: 'Scheduled installation', contacts: 'Contacts', engineer: 'Engineer', supervisor: 'Supervisor', guard: 'Guard',
   },
   ar: {
     title: 'مهام المشروع', eyebrow: 'تنفيذ المدارس المسندة', hint: 'يبدأ البحث بعد إدخال اسم المدرسة أو رمزها والضغط على ابحث. يحدد الخادم الإجراءات للمدارس المسندة لك فقط.',
     search: 'البحث في مهام المشروع المسندة', searchPlaceholder: 'اسم المدرسة أو رمزها', submit: 'ابحث', loading: 'جارٍ تحميل مهام المشروع...', failed: 'تعذر تحميل مهام المشروع.', retry: 'إعادة المحاولة', empty: 'لا توجد مدرسة مشروع مسندة تطابق العرض.', devices: 'جهاز', date: 'آخر تاريخ تنفيذ', map: 'فتح الخريطة', action: 'تنفيذ الإجراء الميداني', evidence: 'دليل التنفيذ', evidenceHint: 'الصورة أو PDF مطلوبة للتركيب وإعادة التصحيح.', cancel: 'إلغاء', save: 'حفظ الإجراء', saved: 'تم تحديث مهمة المشروع.', changed: 'تغير سجل المدرسة وتم تحميل حالته الأحدث.', correction: 'التصحيح المطلوب', equipment: 'الأجهزة', project: 'المشروع', required: 'أضف ملف دليل واحدًا على الأقل.',
     categoryRequired: 'اختر قسم الصور قبل الإرسال.', tooManyFiles: 'تم الاحتفاظ بأول 20 ملفًا فقط، ولم تتم إضافة الباقي.',
-    scheduledDate: 'موعد التركيب المحدد',
+    scheduledDate: 'موعد التركيب المحدد', contacts: 'جهات الاتصال', engineer: 'المهندس', supervisor: 'المشرف', guard: 'الحارس',
   },
 };
 
-const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit'];
+const EVIDENCE_CATEGORIES = ['serial_number', 'installation', 'old_unit', 'issues_extra_work'];
 
 const taskLines = (task = {}) => {
   const byType = new Map();
@@ -51,7 +51,7 @@ const actionQuantities = (task, action) => taskLines(task).map((line) => ({
 }));
 
 const latestDate = (task) => task.execution?.installedAt || task.execution?.deliveredAt || task.execution?.assignedAt || task.execution?.updatedAt;
-const mapUrl = (task) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(task.address || task.name || task.siteCode || '')}`;
+const mapUrl = (task) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(task.latitude != null && task.longitude != null ? `${task.latitude},${task.longitude}` : task.address || task.name || task.siteCode || '')}`;
 
 function FieldActionDialog({ action, lang, onCancel, onSaved, task }) {
   const ui = copy[lang] || copy.en;
@@ -143,6 +143,7 @@ export default function TechnicianProjectTasks({ lang = 'en' }) {
       <div className="technician-project-facts"><span><FiTool /> <strong>{totalDevices(task)} {ui.devices}</strong></span><span><FiCalendar /> {latestDate(task) ? new Date(latestDate(task)).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US') : '—'}</span></div>
       {task.execution?.scheduledInstallationDate ? <p className="technician-project-scheduled-date"><FiCalendar /> <strong>{ui.scheduledDate}:</strong> {new Date(task.execution.scheduledInstallationDate).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US')}</p> : null}
       <div className="technician-project-equipment"><strong>{ui.equipment}</strong>{taskLines(task).map((line) => <span key={line.equipmentTypeId}>{lang === 'ar' ? line.nameAr : line.nameEn}: {line.baseline}</span>)}</div>
+      <div className="technician-project-contacts"><strong><FiPhone /> {ui.contacts}</strong>{[['engineerPhone', 'engineer_phone', ui.engineer], ['supervisorPhone', 'supervisor_phone', ui.supervisor], ['guardPhone', 'guard_phone', ui.guard]].map(([camel, snake, label]) => (task[camel] || task[snake]) ? <a href={`tel:${task[camel] || task[snake]}`} key={snake}>{label}: {task[camel] || task[snake]}</a> : null)}</div>
       {task.execution?.stage === 'correction_required' && task.execution?.correctionReason ? <p className="technician-project-correction"><strong>{ui.correction}:</strong> {task.execution.correctionReason}</p> : null}
       <footer><a href={mapUrl(task)} rel="noreferrer" target="_blank"><FiMapPin /> {ui.map}</a>{actions.map((action) => <button key={action} onClick={() => setSelected({ task, action })} type="button">{localizedLabel(ACTION_LABELS, action, lang)}</button>)}</footer>
     </article>)}</div>

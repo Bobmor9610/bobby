@@ -105,6 +105,13 @@ export function createRemoteProjectsApi(apiClient) {
     listCustomerAccess: (projectId) => apiClient.get(`${projectPath(projectId)}/customer-access`),
     setCustomerAccess: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/customer-access`, payload),
     listCustomerProjects: () => apiClient.get('/customer/projects'),
+    getSchoolSubmissions: (projectId, siteId, params = {}, internal = false) => apiClient.get(internal ? `/projects/${projectId}/schools/${siteId}/customer-submissions` : `/customer/projects/${projectId}/schools/${siteId}/submissions`, { params }),
+    submitSchool: (projectId, siteId, payload) => {
+      const body = new FormData();
+      for (const field of ['kind','details','phone']) body.append(field, payload[field] || '');
+      for (const photo of payload.photos || []) body.append('photos', photo);
+      return apiClient.post(`/customer/projects/${projectId}/schools/${siteId}/submissions`, body, { headers: { 'Content-Type': undefined, 'Idempotency-Key': payload.idempotencyKey } });
+    },
     getCustomerProjectActivity: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/activity`, { ...config, params }),
     getCustomerProject: (projectId, params = {}, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}`, { ...config, params }),
     getCustomerProjectSchool: (projectId, siteId, config = {}) => apiClient.get(`/customer/projects/${encodeURIComponent(String(projectId))}/schools/${encodeURIComponent(String(siteId))}`, config),
