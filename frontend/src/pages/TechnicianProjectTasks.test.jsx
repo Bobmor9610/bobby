@@ -19,6 +19,9 @@ const task = {
   siteCode: 'SCH-102',
   name: 'Al Noor School',
   address: 'Riyadh',
+  latitude: 24.7136,
+  longitude: 46.6753,
+  engineerPhone: '0500000001',
   project: { name: 'Riyadh Schools' },
   baseline: [{ equipment_type_id: 8, baseline_unit_count: 2, project_equipment_types: { name_en: 'Split AC', name_ar: 'مكيف سبليت' } }],
   equipment: [{ equipment_type_id: 8, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 0 }],
@@ -43,6 +46,9 @@ describe('TechnicianProjectTasks', () => {
     expect(container.textContent).toContain('Open map');
     expect(container.textContent).toContain('Record installation');
     expect(container.textContent).toContain('Scheduled installation');
+    expect(container.textContent).toContain('0500000001');
+    expect(container.querySelector('a[href="tel:0500000001"]')).toBeTruthy();
+    expect([...container.querySelectorAll('a')].some((link) => link.href.includes('24.7136') && link.href.includes('46.6753'))).toBe(true);
     expect(container.textContent).toContain(new Date('2026-09-20').toLocaleDateString('en-US'));
     expect(container.textContent).not.toContain('Installation teams');
     expect(container.textContent).not.toContain('Approve inspection');

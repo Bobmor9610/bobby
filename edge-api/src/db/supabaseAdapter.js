@@ -1915,6 +1915,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           select:
             "id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at",
           order: "updated_at.desc,id.desc",
+          status: "neq.canceled",
           limit: String(Math.max(1, Math.min(100, Number(limit) || 100))),
         }),
       listUploaderRows: async (userId) => {
@@ -1922,6 +1923,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           select: "projects!inner(id,project_code,name,description,status,source_revision,transport_methodology,installation_start_date,target_completion_date,created_at,updated_at)",
           user_id: `eq.${Number(userId)}`,
           status: "eq.active",
+          "projects.status": "neq.canceled",
           order: "updated_at.desc,id.desc",
           limit: "100",
         });
@@ -2246,6 +2248,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         cityCode = "",
         limit = 50,
         offset = 0,
+        assignedUserId = null,
+        scheduledDate = null,
       } = {}) => {
         const normalizedProjectId = Number(projectId);
         const safeLimit = Math.max(1, Math.min(100, Number(limit) || 50));
@@ -2263,7 +2267,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         // Own nullable execution, search, city, stage, and count predicates in
         // one relational read model.  Do not represent unassigned with an
         // embedded PostgREST relation OR: it can diverge from the page query.
-        const pageRequest = request("rpc/read_project_execution_sites", {
+        const pageRequest = request("rpc/read_project_execution_sites_scheduled", {
           method: "POST",
           body: {
             p_project_id: normalizedProjectId,
@@ -2275,6 +2279,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_city_code: hasCityFilter ? safeCityCode : "",
             p_limit: safeLimit,
             p_offset: safeOffset,
+            p_scheduled_date: scheduledDate,
+            p_assigned_user_id: Number.isInteger(Number(assignedUserId)) && Number(assignedUserId) > 0
+              ? Number(assignedUserId)
+              : null,
           },
         });
         const eligibleIds = Array.isArray(eligibleUserIds)
@@ -2413,6 +2421,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const projects = await all("projects", {
           select: "id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at",
           id: `in.(${projectIds.join(",")})`,
+          status: "neq.canceled",
           order: "updated_at.desc,id.desc",
           limit: "1000",
         });
@@ -2480,7 +2489,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ? [...new Set(teamIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
           : null;
         const params = {
-          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,scheduled_installation_date,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,status,source_presence_status,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
+          select: "id,project_id,project_site_id,team_id,assigned_user_id,stage,version,assigned_at,delivered_at,installed_at,inspected_at,closed_at,scheduled_installation_date,correction_reason,correction_requested_at,updated_at,project_sites!inner(id,project_id,project_area_id,site_code,name,address,latitude,longitude,status,source_presence_status,education_office,contact_name,contact_phone,engineer_name,engineer_phone,supervisor_name,supervisor_phone,guard_name,guard_phone,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),projects!project_sites_project_fkey!inner(id,project_code,name,status),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en,unit_name)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,version))",
           ...(Number(assignedUserId) > 0 ? { assigned_user_id: `eq.${Number(assignedUserId)}` } : {}),
           ...(Array.isArray(scopedTeamIds)
             ? { team_id: scopedTeamIds.length ? `in.(${scopedTeamIds.join(",")})` : "eq.0" }
@@ -2489,6 +2498,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           ...(safeQuery
             ? { "project_sites.or": `(site_code.ilike.*${safeQuery}*,name.ilike.*${safeQuery}*)` }
             : {}),
+          "project_sites.projects.status": "neq.canceled",
           order: "updated_at.desc,id.desc",
           limit: String(safeLimit),
           offset: String(safeOffset),
@@ -2506,6 +2516,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             siteCode: site.site_code || "",
             name: site.name || "",
             address: site.address || "",
+            latitude: site.latitude ?? null,
+            longitude: site.longitude ?? null,
+            contactName: site.contact_name || "",
+            contactPhone: site.contact_phone || "",
+            engineerName: site.engineer_name || "",
+            engineerPhone: site.engineer_phone || "",
+            supervisorName: site.supervisor_name || "",
+            supervisorPhone: site.supervisor_phone || "",
+            guardName: site.guard_name || "",
+            guardPhone: site.guard_phone || "",
             city: canonicalCity(site.project_area_cities),
             educationOffice: String(site.education_office || "").trim(),
             projectAreaId: Number(site.project_area_id) || null,
@@ -2596,11 +2616,40 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const { body } = await request("rpc/set_project_customer_access", { method: "POST", body: payload });
         return Array.isArray(body) ? body[0] || null : body;
       },
+      canSubmitSchool: async (userId, projectId, siteId, internal = false) => {
+        if (!internal && !await first('project_customer_access', { select: 'id', project_id: `eq.${projectId}`, user_id: `eq.${userId}`, status: 'eq.active' })) return false;
+        if (!await first('projects', { select: 'id', id: `eq.${projectId}`, status: 'neq.canceled' })) return false;
+        return Boolean(await first('project_sites', { select: 'id', id: `eq.${siteId}`, project_id: `eq.${projectId}`, site_type: 'eq.school', status: 'eq.active', source_presence_status: 'eq.present' }));
+      },
+      submitSchool: async (payload) => {
+        const { body } = await request('rpc/submit_project_customer_school', { method: 'POST', body: payload });
+        return body;
+      },
+      listSchoolSubmissions: async (projectId, siteId, userId, offset = 0) => {
+        const { body, headers } = await request('project_customer_submissions', { params: {
+          select: 'id,kind,details,created_at,complaint_case_id,complaint_cases(id,status,resolution_summary),project_customer_submission_files(id,file_name,content_type,size_bytes)',
+          project_id: `eq.${projectId}`, project_site_id: `eq.${siteId}`,
+          ...(userId ? { customer_user_id: `eq.${userId}` } : {}), order: 'created_at.desc,id.desc', limit: '20', offset: String(offset),
+        }, headers: { Prefer: 'count=exact' } });
+        const items = (Array.isArray(body) ? body : []).map((row) => ({
+          id: row.id, kind: row.kind, details: row.details, createdAt: row.created_at,
+          complaintId: row.complaint_case_id,
+          status: row.complaint_cases?.status || '', resolution: row.complaint_cases?.resolution_summary || '',
+          files: (row.project_customer_submission_files || []).map((f) => ({ id:f.id, fileName:f.file_name, contentType:f.content_type, sizeBytes:f.size_bytes })),
+        }));
+        return { items, page: { offset, limit: 20, total: parseSupabaseContentRangeTotal(headers, items.length) } };
+      },
+      getSchoolSubmissionFile: (projectId, siteId, userId, fileId) => first('project_customer_submission_files', {
+        select: 'id,object_key,content_type,project_customer_submissions!inner(project_id,project_site_id,customer_user_id)',
+        id: `eq.${fileId}`, 'project_customer_submissions.project_id': `eq.${projectId}`, 'project_customer_submissions.project_site_id': `eq.${siteId}`,
+        ...(userId ? { 'project_customer_submissions.customer_user_id': `eq.${userId}` } : {}),
+      }),
       listCustomerProjects: async (userId) => {
         const rows = await all("project_customer_access", {
           select: "can_view_evidence,projects!inner(id,project_code,name,description,status,installation_start_date,target_completion_date,updated_at)",
           user_id: `eq.${Number(userId)}`,
           status: "eq.active",
+          "projects.status": "neq.canceled",
           order: "updated_at.desc,id.desc",
           limit: "100",
         });
@@ -2613,6 +2662,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         offset = 0,
         installedFrom = null,
         installedTo = null,
+        scheduledDate = null,
       } = {}) => {
         const normalizedProjectId = Number(projectId);
         const safeLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 20)));
@@ -2634,7 +2684,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         // stage predicate, exact committed-import membership, counts, and page.
         // PostgREST cannot safely express a top-level OR across nullable embeds
         // without allowing nested relation matches to escape the page predicate.
-        const pageRequest = request("rpc/read_project_customer_sites", {
+        const pageRequest = request("rpc/read_project_customer_sites_scheduled", {
           method: "POST",
           body: {
             p_project_id: normalizedProjectId,
@@ -2645,6 +2695,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_offset: safeOffset,
             p_installed_from: safeInstalledFrom,
             p_installed_to: safeInstalledTo,
+            p_scheduled_date: scheduledDate,
           },
         });
         const [project, areasResult, sitePage] = await Promise.all([
@@ -2747,7 +2798,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         if (!access) return null;
         const site = await first("project_sites", {
-          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,installed_at)",
+          select: "id,site_code,name,project_area_id,education_office,project_area_cities(city_code,operational_cities(code,name_ar,name_en)),project_site_executions(stage,scheduled_installation_date,assigned_at,delivered_at,installed_at,inspected_at,closed_at,updated_at),project_site_equipment_targets(equipment_type_id,baseline_unit_count,project_equipment_types(code,name_ar,name_en)),project_site_equipment_executions(equipment_type_id,baseline_unit_count,delivered_unit_count,installed_unit_count,accepted_unit_count,installed_at)",
           project_id: `eq.${normalizedProjectId}`,
           id: `eq.${normalizedSiteId}`,
           status: "eq.active",
@@ -3406,7 +3457,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     complaints: {
       listCases: async ({ phone = "", managerTechnicianId = null, limit = 250 } = {}) => {
         const params = {
-          select: "id,reference,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_manager_technician:technicians!complaint_cases_assigned_manager_technician_id_fkey(name),assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
+          select: "id,reference,project_id,project_site_id,legacy_service_order_id,linked_service_order_id,linked_order_reference,customer_name,customer_phone,city,address_text,category,channel,urgency,contact_preference,preferred_resolution,details,status,stage,follow_up_date,assigned_manager_technician_id,assigned_technician_id,resolution_summary,closed_at,version,created_at,updated_at,assigned_manager_technician:technicians!complaint_cases_assigned_manager_technician_id_fkey(name),assigned_technician:technicians!complaint_cases_assigned_technician_id_fkey(name)",
           order: "updated_at.desc,id.desc",
           limit: String(Math.max(1, Math.min(250, Number(limit) || 250))),
         };

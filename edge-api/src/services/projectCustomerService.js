@@ -158,7 +158,9 @@ function urlFromRequest(request) {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function customerPage(url) {
-  const query = String(url.searchParams.get('q') || '').replace(/[,*()]/g, ' ').trim().slice(0, 120);
+  const scheduledDate = String(url.searchParams.get("scheduledDate") || "").trim();
+  if (scheduledDate && (!ISO_DATE.test(scheduledDate) || !Number.isFinite(Date.parse(scheduledDate)) || new Date(scheduledDate).toISOString().slice(0,10) !== scheduledDate)) return { error: "Invalid scheduled date" };
+  const query = String(url.searchParams.get('q') || '').replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) - (digit <= '٩' ? 1632 : 1776))).replace(/[,*()]/g, ' ').trim().slice(0, 120);
   const requestedStage = String(url.searchParams.get('stage') || '').trim();
   if (requestedStage && !CUSTOMER_STAGES.includes(requestedStage)) return { error: 'Invalid customer project stage' };
   const requestedLimit = Number(url.searchParams.get('limit') || CUSTOMER_PAGE_SIZE);
@@ -176,6 +178,7 @@ function customerPage(url) {
   if (installedFrom && installedTo && installedFrom > installedTo) return { error: 'installedFrom must not be after installedTo' };
   return {
     query, stage: requestedStage, limit: requestedLimit, offset: requestedOffset,
+    ...(scheduledDate ? { scheduledDate } : {}),
     ...(installedFrom ? { installedFrom } : {}),
     ...(installedTo ? { installedTo } : {}),
   };
@@ -214,7 +217,7 @@ function mapCustomerDashboard(data = {}) {
       ...pick(site, ['id', 'school_code', 'school_name', 'project_area_id']),
       city: safeCity(site.city),
       educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
-      execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
+      execution: site.execution ? pick(site.execution, ['stage', 'scheduled_installation_date', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
       evidenceCount: Math.max(0, Number(site.evidence_count ?? site.evidenceCount ?? 0)),
     })),
     page: {
@@ -275,7 +278,7 @@ function mapCustomerSite(data = {}) {
       ...pick(site, ['id', 'school_code', 'school_name', 'project_area_id']),
       city: safeCity(site.city),
       educationOffice: String(site.educationOffice ?? site.education_office ?? '').trim().slice(0, 200),
-      execution: site.execution ? pick(site.execution, ['stage', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
+      execution: site.execution ? pick(site.execution, ['stage', 'scheduled_installation_date', 'assigned_at', 'delivered_at', 'installed_at', 'inspected_at', 'closed_at', 'updated_at']) : null,
       project_site_equipment_targets: (site.project_site_equipment_targets || []).map((target) => ({
         equipment_type_id: target.equipment_type_id,
         baseline_unit_count: target.baseline_unit_count,

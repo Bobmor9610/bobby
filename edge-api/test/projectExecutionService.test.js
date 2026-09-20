@@ -184,6 +184,7 @@ describe("project execution service", () => {
       projectId: 7,
       teamIds: [20],
       eligibleUserIds: [14, 15],
+      assignedUserId: null,
       includeEligibleTechnicians: true,
       siteId: null,
       areaId: null,
@@ -195,7 +196,7 @@ describe("project execution service", () => {
     });
   });
 
-  it("rejects an ordinary technician execution read without leaking team identities", async () => {
+  it("scopes an ordinary technician execution read to their own assigned sites without leaking team identities", async () => {
     const { calls, service } = createHarness({
       actor: { sub: "15", role: "technician" },
       overrides: {
@@ -205,8 +206,16 @@ describe("project execution service", () => {
           isManager: false,
           memberUserIds: [15],
         }),
-        getDashboard: async () => {
-          throw new Error("dashboard must not be read for an ordinary technician");
+        getDashboard: async (input) => {
+          calls.push({ type: "dashboard", input });
+          return {
+            project: { id: 7, name: "Schools" },
+            totalSites: 1,
+            teams: [],
+            sites: [{ id: 101, project_area_id: 11, site_code: "A", name: "A", execution: { assigned_user_id: 15, stage: "assigned" } }],
+            events: [],
+            installedToday: 0,
+          };
         },
       },
     });
@@ -218,9 +227,23 @@ describe("project execution service", () => {
       {},
     );
 
-    assert.equal(response.status, 403);
-    assert.equal(calls.some((call) => call.type === "dashboard"), false);
-    assert.doesNotMatch(JSON.stringify(response.data), /name|email|technicianId|memberUserIds/i);
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls.find((call) => call.type === "dashboard").input, {
+      projectId: 7,
+      teamIds: null,
+      eligibleUserIds: null,
+      assignedUserId: 15,
+      includeEligibleTechnicians: false,
+      siteId: null,
+      areaId: null,
+      teamId: null,
+      stage: "",
+      query: "",
+      limit: 50,
+      offset: 0,
+    });
+    assert.equal(response.data.isTechnicianManager, false);
+    assert.doesNotMatch(JSON.stringify(response.data), /technicianId|memberUserIds/i);
   });
 
   it("rejects a top-level manager who is not a lead on the requested project", async () => {
@@ -317,12 +340,13 @@ describe("project execution service", () => {
     const { calls, service } = createHarness();
     const response = await service.assignSites(requestJson({
       teamId: 20,
+      scheduledInstallationDate: '2026-09-25',
       assignments: [{ siteId: 101, expectedVersion: 0 }, { siteId: 102, expectedVersion: 3 }],
     }), "7", {});
 
     assert.equal(response.status, 200);
     const saved = calls.find((call) => call.type === "assignSites").input;
-    assert.deepEqual(saved.p_assignments, [{ siteId: 101, expectedVersion: 0 }, { siteId: 102, expectedVersion: 3 }]);
+    assert.deepEqual(saved.p_assignments, [{ siteId: 101, expectedVersion: 0, scheduledInstallationDate: '2026-09-25' }, { siteId: 102, expectedVersion: 3, scheduledInstallationDate: '2026-09-25' }]);
   });
 
   it("lets a technician manager distribute an assigned school to a linked team member", async () => {
@@ -368,6 +392,18 @@ describe("project execution service", () => {
       technicianUserId: 15,
       expectedVersion: 1,
       scheduledInstallationDate: "not-a-date",
+    }), "7", {});
+
+    assert.equal(response.status, 400);
+  });
+
+  it("rejects a nonexistent scheduled installation calendar date", async () => {
+    const { service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "2026-02-30",
     }), "7", {});
 
     assert.equal(response.status, 400);
@@ -548,6 +584,26 @@ describe("project execution service", () => {
     assert.equal(saved.p_actor_user_id, 9);
   });
 
+  for (const actor of [
+    { sub: "21", role: "operations_manager", name: "Operations manager" },
+    { sub: "22", role: "admin", name: "System owner admin" },
+  ]) {
+    it(`lets ${actor.name} add evidence without a site assignment check`, async () => {
+      let assignmentChecked = false;
+      const { calls, service } = createHarness({
+        actor,
+        overrides: { isUserAssignedToSite: async () => { assignmentChecked = true; return false; } },
+      });
+      const file = new File([new Uint8Array([1])], "issue.jpg", { type: "image/jpeg" });
+
+      const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "issues_extra_work" }, [file]), "7", {});
+
+      assert.equal(response.status, 200);
+      assert.equal(assignmentChecked, false);
+      assert.equal(calls.find((call) => call.type === "addSiteEvidence").input.p_actor_role, actor.role);
+    });
+  }
+
   it("lets an assigned technician add standalone evidence to their own school", async () => {
     const { calls, service } = createHarness({ actor: { sub: "15", role: "technician" } });
     const file = new File([new Uint8Array([1])], "old.jpg", { type: "image/jpeg" });
@@ -556,6 +612,21 @@ describe("project execution service", () => {
 
     assert.equal(response.status, 200);
     assert.equal(calls.some((call) => call.type === "addSiteEvidence"), true);
+  });
+
+  it("lets an active team lead add issues and extra work evidence for their team school", async () => {
+    const { calls, service } = createHarness({
+      actor: { sub: "14", role: "technician", name: "Team lead" },
+      overrides: { isUserAssignedToSite: async () => true },
+    });
+    const file = new File([new Uint8Array([1])], "issue.jpg", { type: "image/jpeg" });
+
+    const response = await service.addSiteEvidence(addEvidenceRequest({ evidenceCategory: "issues_extra_work" }, [file]), "7", {});
+
+    assert.equal(response.status, 200);
+    const saved = calls.find((call) => call.type === "addSiteEvidence").input;
+    assert.equal(saved.p_actor_role, "technician");
+    assert.equal(saved.p_evidence[0].evidenceCategory, "issues_extra_work");
   });
 
   it("blocks a technician who is not assigned to the school from adding evidence", async () => {

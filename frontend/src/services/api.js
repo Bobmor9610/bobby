@@ -900,6 +900,8 @@ export const projectsService = {
   listCustomerAccess: (projectId) => remoteProjectsService.listCustomerAccess(projectId),
   setCustomerAccess: (projectId, payload) => remoteProjectsService.setCustomerAccess(projectId, payload),
   listCustomerProjects: () => remoteProjectsService.listCustomerProjects(),
+  getSchoolSubmissions: (...args) => remoteProjectsService.getSchoolSubmissions(...args),
+  submitSchool: (...args) => remoteProjectsService.submitSchool(...args),
   getCustomerProjectActivity: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProjectActivity(projectId, params, config),
   getCustomerProject: (projectId, params = {}, config = {}) => remoteProjectsService.getCustomerProject(projectId, params, config),
   getCustomerProjectSchool: (projectId, siteId, config = {}) => remoteProjectsService.getCustomerProjectSchool(projectId, siteId, config),

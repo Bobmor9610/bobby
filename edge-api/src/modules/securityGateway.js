@@ -19,9 +19,11 @@ const EXCEL_RATE_LIMIT_PATHS = new Set([
 ]);
 const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\/preview$/;
 const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;
+const CUSTOMER_SCHOOL_SUBMISSION_PATH = /^\/api\/customer\/projects\/[^/]+\/schools\/[^/]+\/submissions$/;
 const RATE_LIMIT_POLICIES = {
   auth: { binding: "AUTH_RATE_LIMITER", envLimit: "RATE_LIMIT_AUTH", defaultLimit: 10 },
   excel: { binding: "EXCEL_RATE_LIMITER", envLimit: "RATE_LIMIT_EXCEL", defaultLimit: 5 },
+  customerUpload: { binding: "EXCEL_RATE_LIMITER", envLimit: "RATE_LIMIT_CUSTOMER_UPLOAD", defaultLimit: 5 },
   technician: { binding: "TECHNICIAN_RATE_LIMITER", envLimit: "RATE_LIMIT_TECHNICIAN", defaultLimit: 90 },
   api: { binding: "API_RATE_LIMITER", envLimit: "RATE_LIMIT_API", defaultLimit: 100 },
 };
@@ -166,7 +168,7 @@ export async function enforceSecurityRateLimit(request, env = {}) {
     return { allowed: true };
   }
 
-  const policyName = resolveRateLimitPolicy(url.pathname);
+  const policyName = resolveRateLimitPolicy(url.pathname, method);
   if (!policyName) {
     return { allowed: true };
   }
@@ -191,9 +193,10 @@ export async function enforceSecurityRateLimit(request, env = {}) {
   return enforceFallbackKvRateLimit(env, policyName, identity, policy);
 }
 
-function resolveRateLimitPolicy(path) {
+function resolveRateLimitPolicy(path, method = "GET") {
   if (!String(path || "").startsWith("/api/")) return "";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
+  if (method === "POST" && CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path))) return "customerUpload";
   if (
     EXCEL_RATE_LIMIT_PATHS.has(path) ||
     PROJECT_SITE_IMPORT_PREVIEW_PATH.test(String(path)) ||

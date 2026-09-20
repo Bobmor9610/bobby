@@ -8,6 +8,7 @@ import { customerSafeProjectSummary } from '../utils/projectProgress';
 import { STAGE_LABELS, equipmentLines, localizedLabel } from '../utils/projectExecution';
 import ProjectOverviewPanel from './ProjectOverviewPanel';
 import EvidenceGallery from '../components/EvidenceGallery';
+import SchoolCustomerSubmissions from '../components/SchoolCustomerSubmissions';
 import '../styles/customer-portal.css';
 
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
@@ -44,6 +45,8 @@ export default function CustomerPortal() {
   const activitySequence = useRef(0);
   const requestedProject = useRef(null);
   const [search, setSearch] = useState('');
+  const [schoolTab, setSchoolTab] = useState('all');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const [stageFilter, setStageFilter] = useState('all');
   const [installedFrom, setInstalledFrom] = useState('');
   const [installedTo, setInstalledTo] = useState('');
@@ -74,7 +77,7 @@ export default function CustomerPortal() {
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { requestSequence.current += 1; activitySequence.current += 1; siteSequence.current += 1; }, []);
 
-  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
+  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo, nextTab = schoolTab) => {
     const sequence = ++requestSequence.current;
     requestedProject.current = projectId;
     setLoading(true); setError('');
@@ -84,6 +87,7 @@ export default function CustomerPortal() {
         ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}),
         ...(nextInstalledFrom ? { installedFrom: nextInstalledFrom } : {}),
         ...(nextInstalledTo ? { installedTo: nextInstalledTo } : {}),
+        ...(nextTab === 'today' ? { scheduledDate: today } : {}),
       };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
@@ -108,10 +112,11 @@ export default function CustomerPortal() {
     finally { if (sequence === activitySequence.current) setActivityLoading(false); }
   };
   const open = async (projectId) => {
+    setSchoolTab('all');
     setSearch(''); setStageFilter('all'); setInstalledFrom(''); setInstalledTo(''); setPage(1);
     setActivity({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } }); setActivityPage(1);
     void loadActivity(projectId, 1);
-    await loadProjectPage(projectId, '', 'all', 1, true, '', '');
+    await loadProjectPage(projectId, '', 'all', 1, true, '', '', 'all');
   };
   const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
     if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage, false, nextInstalledFrom, nextInstalledTo);
@@ -187,6 +192,7 @@ export default function CustomerPortal() {
                 <tbody>{lines.map((line) => <tr key={line.equipmentTypeId}><td><strong>{line.name}</strong></td><td>{number(line.baseline, lang)}</td><td>{number(line.delivered, lang)}</td><td>{number(line.installed, lang)}</td><td>{number(line.accepted, lang)}</td><td>{line.installedAt ? new Date(line.installedAt).toLocaleDateString(lang === 'ar' ? 'ar-SA' : 'en-US') : '—'}</td></tr>)}</tbody>
               </table></div>
             </section>
+            <SchoolCustomerSubmissions key={`${selected.project.id}-${site.id}`} projectId={selected.project.id} siteId={site.id} lang={lang} />
             <section className="customer-portal-card customer-school-history"><h2><FiClock /> {ui.history}</h2>
               {events.length ? events.map((event) => (
                 <article key={event.id} className="customer-school-event">
@@ -270,9 +276,14 @@ export default function CustomerPortal() {
       </section>
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
+        <div className="customer-school-tabs" role="tablist" aria-label={ui.schools}>{['all','today'].map((tab) => <button key={tab} type="button" role="tab" aria-selected={schoolTab === tab} onClick={() => {
+          setSchoolTab(tab); setPage(1); setInstalledFrom(''); setInstalledTo(''); setStageFilter('all');
+          void loadProjectPage(selected.project.id, search.trim(), 'all', 1, false, '', '', tab);
+        }}>{tab === 'today' ? (lang === 'ar' ? 'مهام تركيب مدارس اليوم' : 'Today’s school installations') : (lang === 'ar' ? 'كل المدارس' : 'All schools')}</button>)}</div>
+        {schoolTab === 'today' ? <p className="customer-scheduled-hint">{lang === 'ar' ? `مهام مجدولة ليوم ${today} بتوقيت الرياض؛ تُعرض حالة التنفيذ الحالية لكل مدرسة.` : `Scheduled for ${today} in Riyadh time, with each school’s current execution status.`}</p> : null}
         <article className="customer-portal-card customer-installed-today"><span>{ui.installedToday}</span><strong>{number(selected.installedToday || 0, lang)}</strong></article>
         <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1, installedFrom, installedTo); }}>
-          <label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          <label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" placeholder={lang === 'ar' ? 'اسم المدرسة أو الرقم الوزاري' : 'School name or ministry number'} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           <label>{lang === 'ar' ? 'مرحلة التنفيذ' : 'Execution stage'}<select value={stageFilter} onChange={(event) => setStageFilter(event.target.value)}><option value="all">{lang === 'ar' ? 'كل المراحل' : 'All stages'}</option>{STAGES.map((stage) => <option key={stage} value={stage}>{ui[stage]}</option>)}</select></label>
           <label>{lang === 'ar' ? 'تركيب من تاريخ' : 'Installed from'}<input type="date" value={installedFrom} onChange={(event) => setInstalledFrom(event.target.value)} /></label>
           <label>{lang === 'ar' ? 'تركيب إلى تاريخ' : 'Installed to'}<input type="date" value={installedTo} onChange={(event) => setInstalledTo(event.target.value)} /></label>
@@ -291,6 +302,7 @@ export default function CustomerPortal() {
             <FiMapPin />
             <div><strong>{site.school_name || site.school_code}</strong><small>{[site.school_code, cityLabel(site, lang), site.educationOffice].filter(Boolean).join(' · ')}</small></div>
             <span className={`customer-stage-badge customer-stage-${site.execution?.stage || 'unassigned'}`}>{ui[site.execution?.stage || 'unassigned'] || '—'}</span>
+            <small className="customer-scheduled-date"><FiClock /> {lang === 'ar' ? 'موعد التركيب: ' : 'Scheduled: '}{site.execution?.scheduled_installation_date || (lang === 'ar' ? 'لم يحدد بعد' : 'Not scheduled')}</small>
             {Number(site.evidenceCount) > 0 ? <span className="customer-photo-count-badge">📷 {number(site.evidenceCount, lang)}</span> : null}
           </button>
         ))}</div>

@@ -91,3 +91,22 @@
 .customer-photo-count-badge { font-size: .78rem; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .customer-installation-coverage { margin-top: 16px; }
 .customer-installation-export { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.customer-school-tabs { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 18px; }
+.customer-school-tabs button { min-height: 46px; padding: 10px 20px; border: 1px solid #b8d7d0; border-radius: 14px; background: #fff; color: #184f46; font: inherit; cursor: pointer; }
+.customer-school-tabs button[aria-selected="true"] { color: #fff; background: #0f766e; border-color: #0f766e; }
+.customer-scheduled-hint { padding: 14px 18px; border-inline-start: 4px solid #0f766e; background: #edf8f5; border-radius: 10px; }
+.customer-scheduled-date { display: flex; align-items: center; gap: 6px; color: #37675d; }
+.school-customer-submissions { margin-block: 20px; min-width: 0; }
+.school-customer-submissions h2 { display: flex; align-items: center; gap: 10px; }
+.school-submission-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-block: 14px; }
+.school-submission-actions button { min-height: 44px; padding: 10px 18px; border: 1px solid #aacfc4; background: #f5fbf8; color: #145748; border-radius: 12px; font: inherit; cursor: pointer; }
+.school-submission-actions button:first-child { background: #0f766e; color: white; }
+.school-submission-actions button:disabled { opacity: .5; cursor: default; }
+.school-submission-form fieldset { border: 0; padding: 0; display: grid; gap: 16px; }
+.school-submission-form label { display: grid; gap: 7px; text-align: start; }
+.school-submission-form input, .school-submission-form select, .school-submission-form textarea { box-sizing: border-box; width: 100%; max-width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #b7cfc8; background: white; color: #183f37; }
+.school-submission-item { border-block-start: 1px solid #deebe6; padding-block: 18px; }
+.school-submission-item header { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.school-submission-item time { font-size: .8rem; color: #667b73; }
+.school-submission-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .customer-school-tabs, .school-submission-actions { display: grid; grid-template-columns: 1fr; } }

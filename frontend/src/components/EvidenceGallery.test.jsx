@@ -55,6 +55,16 @@ it('shows a category badge when the item carries one', async () => {
   container.remove();
 });
 
+it('shows the Arabic issues and extra work category label', async () => {
+  const { container, root } = render();
+  await act(async () => {
+    root.render(<EvidenceGallery items={[{ ...items[0], category: 'issues_extra_work' }]} lang="ar" />);
+  });
+  expect(container.querySelector('.evidence-gallery-category').textContent).toBe('مشاكل وأعمال إضافية');
+  await act(async () => root.unmount());
+  container.remove();
+});
+
 it('shows a visibility toggle only when onChangeVisibility is provided', async () => {
   const onChangeVisibility = jest.fn();
   const { container, root } = render();

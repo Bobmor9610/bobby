@@ -47,30 +47,37 @@ export function createProjectExecutionService(deps = {}) {
     const access = await authorize(request, env, projectId, OPERATION_ROLES);
     if (access.response) return access.response;
     const filters = executionFilters(url);
+    if (filters.error) return json({ message: filters.error }, 400, request, env);
     let teamIds = null;
     let eligibleUserIds = null;
+    let assignedUserId = null;
     let isTechnicianManager = false;
     if (access.actor.role === "technician") {
       const userId = actorId(access.actor);
       const manager = await access.store.getTechnicianManagerContext(userId);
-      if (!manager?.isManager) {
-        return json({ message: "Project technician manager access required" }, 403, request, env);
+      if (manager?.isManager) {
+        const managedProjects = await access.store.listManagedProjects(userId);
+        const managedProject = (managedProjects || []).find((project) => Number(project.id) === access.projectId);
+        teamIds = (managedProject?.teamIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0);
+        if (!teamIds.length) {
+          return json({ message: "Project technician manager access required" }, 403, request, env);
+        }
+        eligibleUserIds = (manager.memberUserIds || []).map(Number)
+          .filter((id) => Number.isInteger(id) && id > 0);
+        isTechnicianManager = true;
+      } else {
+        // A plain field technician is not a team lead: scope the dashboard to
+        // only the sites assigned to them so they can view and add photos
+        // for their own work, without seeing the full project roster.
+        assignedUserId = userId;
       }
-      const managedProjects = await access.store.listManagedProjects(userId);
-      const managedProject = (managedProjects || []).find((project) => Number(project.id) === access.projectId);
-      teamIds = (managedProject?.teamIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0);
-      if (!teamIds.length) {
-        return json({ message: "Project technician manager access required" }, 403, request, env);
-      }
-      eligibleUserIds = (manager.memberUserIds || []).map(Number)
-        .filter((id) => Number.isInteger(id) && id > 0);
-      isTechnicianManager = true;
     }
     const data = await access.store.getDashboard({
       projectId: access.projectId,
       teamIds,
       eligibleUserIds,
-      includeEligibleTechnicians: true,
+      assignedUserId,
+      includeEligibleTechnicians: isTechnicianManager,
       ...filters,
     });
     if (!data?.project) return json({ message: "Project not found" }, 404, request, env);
@@ -137,11 +144,13 @@ export function createProjectExecutionService(deps = {}) {
     const normalized = assignments.slice(0, 500).map((item) => ({
       siteId: Number(item?.siteId),
       expectedVersion: Number(item?.expectedVersion ?? 0),
+      scheduledInstallationDate: String(item?.scheduledInstallationDate || body.scheduledInstallationDate || "").trim(),
     }));
     const valid = Number.isInteger(teamId) && teamId > 0
       && assignments.length >= 1 && assignments.length <= 500
       && normalized.every((item) => Number.isInteger(item.siteId) && item.siteId > 0
-        && Number.isInteger(item.expectedVersion) && item.expectedVersion >= 0);
+        && Number.isInteger(item.expectedVersion) && item.expectedVersion >= 0
+        && validSchoolDate(item.scheduledInstallationDate));
     if (!valid) return json({ message: "Valid teamId and 1-500 versioned assignments are required" }, 400, request, env);
     try {
       const result = await access.store.assignSites({
@@ -173,7 +182,7 @@ export function createProjectExecutionService(deps = {}) {
       && Number.isInteger(technicianUserId) && technicianUserId > 0
       && Number.isInteger(expectedVersion) && expectedVersion > 0
       && manager.memberUserIds.map(Number).includes(technicianUserId)
-      && (!scheduledInstallationDate || /^\d{4}-\d{2}-\d{2}$/.test(scheduledInstallationDate));
+      && (!scheduledInstallationDate || validSchoolDate(scheduledInstallationDate));
     if (!valid) {
       return json({ message: "Valid linked technician, siteId, expectedVersion, and (optionally) a YYYY-MM-DD scheduled installation date are required" }, 400, request, env);
     }
@@ -233,7 +242,7 @@ export function createProjectExecutionService(deps = {}) {
     const files = form.getAll("evidence").filter((item) => item && typeof item.arrayBuffer === "function");
     if (!files.length) return json({ message: "Evidence is required", code: "EXECUTION_EVIDENCE_REQUIRED" }, 422, request, env);
     if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
-      return json({ message: "Evidence category must be serial_number, installation, or old_unit" }, 400, request, env);
+      return json({ message: "Evidence category must be serial_number, installation, old_unit, or issues_extra_work" }, 400, request, env);
     }
     if (files.length > MAX_FILES) return json({ message: `At most ${MAX_FILES} evidence files are allowed` }, 413, request, env);
     const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
@@ -312,7 +321,7 @@ export function createProjectExecutionService(deps = {}) {
       return json({ message: "Evidence visibility must be internal or client", code: "PROJECT_EXECUTION_VISIBILITY_INVALID" }, 422, request, env);
     }
     if (!EVIDENCE_CATEGORIES.has(evidenceCategory)) {
-      return json({ message: "Evidence category must be serial_number, installation, or old_unit", code: "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID" }, 422, request, env);
+      return json({ message: "Evidence category must be serial_number, installation, old_unit, or issues_extra_work", code: "PROJECT_EXECUTION_EVIDENCE_CATEGORY_INVALID" }, 422, request, env);
     }
     if (access.actor.role === "technician"
       && !await access.store.isUserAssignedToSite(access.projectId, siteId, actorId(access.actor))) {
@@ -663,7 +672,13 @@ function deprecatedResponse(response) {
   return response;
 }
 
+function validSchoolDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+}
+
 function executionFilters(url) {
+  const scheduledDate = String(url.searchParams.get("scheduledDate") || "").trim();
+  if (scheduledDate && !validSchoolDate(scheduledDate)) return { error: "Invalid scheduled date" };
   const positive = (name) => {
     const value = Number(url.searchParams.get(name));
     return Number.isInteger(value) && value > 0 ? value : null;
@@ -671,11 +686,12 @@ function executionFilters(url) {
   const stage = String(url.searchParams.get("stage") || "").trim();
   const requestedCityCode = String(url.searchParams.get("cityCode") || "").trim().toLowerCase();
   return {
+    ...(scheduledDate ? { scheduledDate } : {}),
     siteId: positive("siteId"),
     areaId: positive("areaId"),
     teamId: positive("teamId"),
     stage: STAGES.includes(stage) ? stage : "",
-    query: String(url.searchParams.get("q") || "").replace(/[,*()]/g, " ").trim().slice(0, 120),
+    query: String(url.searchParams.get("q") || "").replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) - (digit <= "٩" ? 1632 : 1776))).replace(/[,*()]/g, " ").trim().slice(0, 120),
     // City is a canonical catalog code, never a free-text location fragment.
     ...(/^[a-z0-9][a-z0-9_-]{0,79}$/.test(requestedCityCode) ? { cityCode: requestedCityCode } : {}),
     limit: Math.max(1, Math.min(100, positive("limit") || 50)),

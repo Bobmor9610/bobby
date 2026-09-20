@@ -301,6 +301,30 @@ describe("security gateway helpers", () => {
     assert.equal(apiCalls, 1);
   });
 
+  it("routes customer school photo submissions to the bounded upload limiter", async () => {
+    let uploadCalls = 0;
+    let apiCalls = 0;
+    const env = {
+      EXCEL_RATE_LIMITER: { limit: async () => { uploadCalls += 1; return { success: true }; } },
+      API_RATE_LIMITER: { limit: async () => { apiCalls += 1; return { success: true }; } },
+    };
+
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/customer/projects/47/schools/88/submissions", {
+        method: "POST",
+        headers: { Authorization: "Bearer customer-session" },
+      }),
+      env,
+    );
+    await enforceSecurityRateLimit(
+      new Request("https://api.example.test/api/customer/projects/47/schools/88/submissions"),
+      env,
+    );
+
+    assert.equal(uploadCalls, 1);
+    assert.equal(apiCalls, 1);
+  });
+
 
   it("compares provider sync tokens without accepting empty values", () => {
     assert.equal(constantTimeEqual("sync-secret", "sync-secret"), true);

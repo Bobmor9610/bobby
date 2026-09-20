@@ -35,6 +35,8 @@ describe("complaints service", () => {
     assert.deepEqual(complaints, [{
       id: "CMP-7",
       numericId: 7,
+      projectId: null,
+      projectSiteId: null,
       requestNumber: "CMP-7",
       customerName: "Customer",
       phone: "966500000001",

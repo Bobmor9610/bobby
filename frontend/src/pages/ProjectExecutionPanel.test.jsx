@@ -90,11 +90,17 @@ describe('ProjectExecutionPanel', () => {
       assignmentTeamSelect.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => {
+      const date = container.querySelector('.project-execution-assignment input[type="date"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(date, '2026-09-25');
+      date.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
       [...container.querySelectorAll('button')].find((button) => button.textContent.includes('Assign selected')).click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(coreRepository.projects.assignExecutionSites).toHaveBeenCalledWith(7, {
       teamId: 3,
+      scheduledInstallationDate: '2026-09-25',
       assignments: [{ siteId: 10, expectedVersion: 1 }],
     });
 

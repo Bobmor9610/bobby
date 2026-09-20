@@ -28,7 +28,7 @@ describe('ProjectSchoolPage', () => {
       project: { id: 5, name: 'School AC 2026' },
       teams: [{ id: 4, name: 'Riyadh Team' }],
       sites: [{
-        id: 41, site_code: 'SCH-041', name: 'School 41', address: 'Riyadh',
+        id: 41, site_code: 'SCH-041', name: 'School 41', address: 'Riyadh', latitude: 24.7136, longitude: 46.6753, engineer_name: 'Engineer A', engineer_phone: '0500000001',
         execution: { id: 7, team_id: 4, assigned_user_id: 18, stage: 'correction_required', version: 4, correction_reason: 'Replace damaged drain pipe', users: { name: 'Field Technician' } },
         capabilities: { actions: ['admin_override'] },
         equipment: [{ equipment_type_id: 71, baseline_unit_count: 2, delivered_unit_count: 2, installed_unit_count: 1, accepted_unit_count: 0, project_equipment_types: { name_en: 'Window AC' } }],
@@ -41,6 +41,8 @@ describe('ProjectSchoolPage', () => {
     for (const text of ['School 41', 'SCH-041', 'Window AC', '2', '1', 'Riyadh Team', 'Field Technician', 'Correction required', 'Replace damaged drain pipe', 'inspection.pdf', 'Administrative override', 'Old unit']) {
       expect(container.textContent).toContain(text);
     }
+    expect(container.querySelector('a[href="tel:0500000001"]')).toBeTruthy();
+    expect([...container.querySelectorAll('a')].some((link) => link.href.includes('24.7136') && link.href.includes('46.6753'))).toBe(true);
     await act(async () => root.unmount()); container.remove();
   });
 
