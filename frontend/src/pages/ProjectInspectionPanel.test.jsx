@@ -59,6 +59,7 @@ describe('ProjectInspectionPanel', () => {
     expect(container.textContent).toContain('Close school');
     const overrideButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent.includes('Administrative override'));
     await act(async () => overrideButton.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(container.textContent).toContain('Allow incomplete delivery, installation, or closure');
     const form = container.querySelector('form.project-action-dialog');
     await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(container.textContent).toContain('Enter at least 20 characters');

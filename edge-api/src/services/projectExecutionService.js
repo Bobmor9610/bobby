@@ -182,7 +182,7 @@ export function createProjectExecutionService(deps = {}) {
       && Number.isInteger(technicianUserId) && technicianUserId > 0
       && Number.isInteger(expectedVersion) && expectedVersion > 0
       && manager.memberUserIds.map(Number).includes(technicianUserId)
-      && (!scheduledInstallationDate || /^\d{4}-\d{2}-\d{2}$/.test(scheduledInstallationDate));
+      && (!scheduledInstallationDate || validSchoolDate(scheduledInstallationDate));
     if (!valid) {
       return json({ message: "Valid linked technician, siteId, expectedVersion, and (optionally) a YYYY-MM-DD scheduled installation date are required" }, 400, request, env);
     }

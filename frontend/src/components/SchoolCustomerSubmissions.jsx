@@ -34,13 +34,17 @@ export default function SchoolCustomerSubmissions({ projectId, siteId, lang = 'a
     return () => { active = false; };
   }, [projectId, siteId, offset, reload, internal, failure]);
   const changed = () => { key.current = newIdempotencyKey(); setMessage(''); };
+  const clearDraft = () => {
+    setKind(''); setDetails(''); setPhone(''); setPhotos([]); setError('');
+    key.current = newIdempotencyKey();
+  };
   const submit = async (event) => {
     event.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
       if (kind === 'photos' && !photos.length) throw new Error(ar ? 'أضف صورة واحدة على الأقل.' : 'Add at least one photo.');
       const result = await coreRepository.projects.submitSchool(projectId, siteId, { kind, details, phone, photos, idempotencyKey: key.current });
       setMessage(result.complaintId ? `${ar ? 'تم تسجيل الشكوى برقم' : 'Complaint submitted:'} CMP-${result.complaintId}` : (ar ? 'تم حفظ الصور.' : 'Photos saved.'));
-      setKind(''); setDetails(''); setPhotos([]); setOffset(0); setReload((n) => n + 1); key.current = newIdempotencyKey();
+      clearDraft(); setOffset(0); setReload((n) => n + 1);
     } catch (e) { setError(e.response?.data?.message || e.message || failure); }
     finally { setBusy(false); }
   };
@@ -58,7 +62,7 @@ export default function SchoolCustomerSubmissions({ projectId, siteId, lang = 'a
       }} /></label>
       <EvidenceUploadPreview files={photos} lang={lang} onRemove={(index) => { changed(); setPhotos((items) => items.filter((_, i) => i !== index)); }} />
       {error ? <p role="alert">{error}</p> : null}
-      <div className="school-submission-actions"><button type="submit">{busy ? (ar ? 'جارٍ الإرسال…' : 'Submitting…') : (ar ? 'إرسال' : 'Submit')}</button><button type="button" onClick={() => { setKind(''); setError(''); setPhotos([]); }}>{ar ? 'إلغاء' : 'Cancel'}</button></div>
+      <div className="school-submission-actions"><button type="submit">{busy ? (ar ? 'جارٍ الإرسال…' : 'Submitting…') : (ar ? 'إرسال' : 'Submit')}</button><button type="button" onClick={clearDraft}>{ar ? 'إلغاء' : 'Cancel'}</button></div>
     </fieldset></form> : null}
     {loading ? <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p> : null}
     {readError ? <p role="alert">{readError} <button type="button" onClick={() => setReload((n) => n + 1)}>{ar ? 'إعادة المحاولة' : 'Retry'}</button></p> : null}

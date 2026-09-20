@@ -397,6 +397,18 @@ describe("project execution service", () => {
     assert.equal(response.status, 400);
   });
 
+  it("rejects a nonexistent scheduled installation calendar date", async () => {
+    const { service } = createHarness({ actor: { sub: "14", role: "technician", name: "Lead" } });
+    const response = await service.assignTechnician(requestJson({
+      siteId: 101,
+      technicianUserId: 15,
+      expectedVersion: 1,
+      scheduledInstallationDate: "2026-02-30",
+    }), "7", {});
+
+    assert.equal(response.status, 400);
+  });
+
   it("blocks an ordinary technician from distributing project schools", async () => {
     const { service } = createHarness({
       actor: { sub: "15", role: "technician" },

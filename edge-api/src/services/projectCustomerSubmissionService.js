@@ -5,6 +5,26 @@ const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const id = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
 const fail = (message, status) => Object.assign(new Error(message), { status });
 const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((n) => n.toString(16).padStart(2, '0')).join('');
+const DEFINITIVE_DATABASE_CODES = new Set(['22023','23502','23503','23505','23514','40001','42501','P0002']);
+const DEFINITIVE_HTTP_STATUSES = new Set([400, 401, 403, 404, 409, 422]);
+const definitiveDatabaseFailure = (error) => {
+  const status = Number(error?.status || 0);
+  return DEFINITIVE_DATABASE_CODES.has(String(error?.code || '').trim()) || DEFINITIVE_HTTP_STATUSES.has(status);
+};
+
+async function cleanupObjects(storage, objectKeys) {
+  const failures = [];
+  for (const objectKey of [...new Set(objectKeys)]) {
+    try { await storage.deleteFile(objectKey); }
+    catch (error) { failures.push(error); }
+  }
+  if (failures.length) {
+    console.error('Customer submission cleanup failed', {
+      failedCount: failures.length,
+      message: String(failures[0]?.message || failures[0] || '').slice(0, 200),
+    });
+  }
+}
 
 export async function boundedSchoolForm(request) {
   if (Number(request.headers.get('content-length')) > MAX_BYTES) throw fail('Upload too large', 413);
@@ -91,15 +111,33 @@ export function createProjectCustomerSubmissionService({ getDatabase, requireRol
       const fingerprint = await hash(new TextEncoder().encode(JSON.stringify({ project: a.project, site: a.site, kind, details, phone, files: prepared.map(({ bytes: _bytes, ...f }) => f) })));
       const storage = createStorage(env);
       const uploaded = [];
+      const createdObjectKeys = [];
       // Deterministic keys make an uncertain commit safe to retry. Never delete
       // objects after a timeout: the transaction may already reference them.
-      for (const [index, photo] of prepared.entries()) {
-        const { bytes, ...metadata } = photo;
-        const objectKey = `project-customer/${a.project}/${a.site}/${a.user}/${key}/${fingerprint}/${index}-${photo.sha256}`;
-        await storage.uploadFile(bytes, objectKey, photo.contentType);
-        uploaded.push({ ...metadata, objectKey });
+      try {
+        for (const [index, photo] of prepared.entries()) {
+          const { bytes, ...metadata } = photo;
+          const objectKey = `project-customer/${a.project}/${a.site}/${a.user}/${key}/${fingerprint}/${index}-${photo.sha256}`;
+          const exists = typeof storage.fileExists === 'function' && await storage.fileExists(objectKey);
+          if (!exists) {
+            await storage.uploadFile(bytes, objectKey, photo.contentType);
+            createdObjectKeys.push(objectKey);
+          }
+          uploaded.push({ ...metadata, objectKey });
+        }
+      } catch (error) {
+        await cleanupObjects(storage, createdObjectKeys);
+        throw error;
       }
-      const result = await a.store.submitSchool({ p_project_id:a.project, p_site_id:a.site, p_customer_user_id:a.user, p_kind:kind, p_details:details, p_phone:phone, p_key:key, p_fingerprint:fingerprint, p_files:uploaded });
+      let result;
+      try {
+        result = await a.store.submitSchool({ p_project_id:a.project, p_site_id:a.site, p_customer_user_id:a.user, p_kind:kind, p_details:details, p_phone:phone, p_key:key, p_fingerprint:fingerprint, p_files:uploaded });
+      } catch (error) {
+        if (definitiveDatabaseFailure(error)) {
+          await cleanupObjects(storage, createdObjectKeys);
+        }
+        throw error;
+      }
       return json(result, result.replayed ? 200 : 201, request, env);
     } catch (error) { return errorResponse(error, request, env); }
   }

@@ -67,6 +67,7 @@ SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/sto
 RATE_LIMIT_AUTH = "10"
 RATE_LIMIT_API = "100"
 RATE_LIMIT_EXCEL = "5"
+RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
 
 # Security Headers
@@ -190,6 +191,7 @@ WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work staging"
 RATE_LIMIT_AUTH = "100"
 RATE_LIMIT_API = "500"
 RATE_LIMIT_EXCEL = "5"
+RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
 STRICT_TRANSPORT_SECURITY = "max-age=31536000; includeSubDomains; preload"
 CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:"
