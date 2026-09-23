@@ -11,6 +11,9 @@ jest.mock('../repositories/coreRepository', () => ({
       commitSiteImport: jest.fn(),
       listSites: jest.fn(),
       listSiteImports: jest.fn(),
+      getSchoolFormOptions: jest.fn(),
+      getSchool: jest.fn(),
+      createSchool: jest.fn(),
     },
   },
 }));
@@ -26,6 +29,7 @@ const sitePage = {
     projectId: 7,
     projectAreaId: 11,
     siteCode: 'SCH-001',
+    siteCodeProvisional: true,
     name: 'First School',
     status: 'active',
     sourcePresenceStatus: 'present',
@@ -305,6 +309,40 @@ async function renderRefreshingRegistry(refreshWorkspace) {
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ProjectSchoolRegistry', () => {
+  it('requests active schools by default and all schools when the inactive toggle is on', async () => {
+    const { container, unmount } = await renderRegistry({ lang: 'ar', capabilities: { canBrowseRegistry: true, canCommitSiteImport: true, canPreviewSiteImport: true, canManageSchools: true, canEditSchoolDetails: true } });
+    expect(coreRepository.projects.listSites).toHaveBeenLastCalledWith('7', expect.objectContaining({ status: 'active' }));
+    const toggle = container.querySelector('input[name="includeInactive"]');
+    await act(async () => { toggle.click(); await flush(); });
+    expect(coreRepository.projects.listSites.mock.calls.at(-1)[1]).not.toHaveProperty('status');
+    await unmount();
+  });
+
+  it('shows add and edit actions by capability and marks provisional codes', async () => {
+    const { container, unmount } = await renderRegistry({ lang: 'ar', capabilities: { canBrowseRegistry: true, canManageSchools: false, canEditSchoolDetails: true } });
+    expect(container.querySelector('[data-testid="school-add"]')).toBeNull();
+    expect(container.querySelector('[data-testid="school-edit-51"]')).not.toBeNull();
+    expect(container.textContent).toContain('رقم مؤقت');
+    await unmount();
+  });
+
+  it('opens the form from the add button', async () => {
+    coreRepository.projects.getSchoolFormOptions.mockResolvedValue({ equipmentTypes: [], areas: [] });
+    const { container, unmount } = await renderRegistry({ lang: 'ar', capabilities: { canBrowseRegistry: true, canManageSchools: true, canEditSchoolDetails: true } });
+    await act(async () => { container.querySelector('[data-testid="school-add"]').click(); await flush(); });
+    expect(container.querySelector('.project-school-form-panel')).not.toBeNull();
+    await unmount();
+  });
+
+  it('keeps the excel import inside a collapsed optional section', async () => {
+    const { container, unmount } = await renderRegistry({ lang: 'ar', capabilities: { canBrowseRegistry: true, canPreviewSiteImport: true, canCommitSiteImport: true } });
+    const details = container.querySelector('details.project-import-disclosure');
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary').textContent).toContain('اختياري');
+    await unmount();
+  });
+
   beforeEach(() => {
     jest.restoreAllMocks();
     jest.clearAllMocks();
@@ -508,6 +546,7 @@ describe('ProjectSchoolRegistry', () => {
       q: 'First',
       areaId: '11',
       presence: 'missing_from_latest',
+      status: 'active',
     });
     expect(Array.from(controlByLabel(view.container, 'Rows per page').options).map((option) => option.value)).toEqual(['25', '50', '100']);
 
