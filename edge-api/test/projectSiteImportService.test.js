@@ -788,6 +788,8 @@ describe("project site import service", () => {
       cityName: "",
       educationOffice: "",
       siteCode: "SCH-001",
+      siteCodeProvisional: false,
+      version: 1,
       name: "School One",
       status: "active",
       sourcePresenceStatus: "present",

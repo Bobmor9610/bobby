@@ -2996,6 +2996,42 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
       },
     },
+    projectSchools: {
+      getFormOptions: async (projectId) => {
+        const [types, areas] = await Promise.all([
+          request("project_equipment_types", {
+            params: {
+              select: "id,code,name_ar,name_en,unit_name,sort_order",
+              project_id: `eq.${Number(projectId)}`,
+              status: "eq.active",
+              order: "sort_order.asc,id.asc",
+            },
+          }),
+          request("project_areas", {
+            params: {
+              select: "id,code,name,status,sort_order,project_area_cities(id,city_code,status,operational_cities(name_ar,name_en))",
+              project_id: `eq.${Number(projectId)}`,
+              status: "in.(planned,active,on_hold)",
+              order: "sort_order.asc,id.asc",
+            },
+          }),
+        ]);
+        return {
+          equipmentTypes: Array.isArray(types.body) ? types.body : [],
+          areas: Array.isArray(areas.body) ? areas.body : [],
+        };
+      },
+      getSchool: async (projectId, siteId) => first("project_sites", {
+        select: "id,project_id,project_area_id,project_area_city_id,site_code,site_code_provisional,version,name,status,education_office,address,latitude,longitude,contact_name,contact_phone,engineer_name,engineer_phone,supervisor_name,supervisor_phone,guard_name,guard_phone,notes,project_site_equipment_targets(equipment_type_id,baseline_unit_count,planned_unit_count),project_site_equipment_executions(equipment_type_id,delivered_unit_count,installed_unit_count,accepted_unit_count),project_site_executions(stage)",
+        id: `eq.${Number(siteId)}`,
+        project_id: `eq.${Number(projectId)}`,
+        site_type: "eq.school",
+      }),
+      manage: async (payload) => {
+        const { body } = await request("rpc/manage_project_school", { method: "POST", body: payload });
+        return Array.isArray(body) ? body[0] || null : body;
+      },
+    },
     projectImports: {
       hasUploaderAccess: async ({ projectId, userId }) => Boolean(await first("project_uploader_access", {
         select: "id",
@@ -3048,7 +3084,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const { body, headers } = await request("project_sites", {
           params: {
             select:
-              `id,project_id,project_area_id,project_area_city_id,education_office,site_code,name,status,source_presence_status,source_revision,last_seen_import_id,${citySelection},project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,source_import_id,source_presence_status)`,
+              `id,project_id,project_area_id,project_area_city_id,education_office,site_code,site_code_provisional,version,name,status,source_presence_status,source_revision,last_seen_import_id,${citySelection},project_site_equipment_targets(equipment_type_id,equipment_type_code,planned_unit_count,baseline_unit_count,source_import_id,source_presence_status)`,
             project_id: `eq.${Number(projectId)}`,
             ...(areaId ? { project_area_id: `eq.${Number(areaId)}` } : {}),
             ...(presence ? { source_presence_status: `eq.${presence}` } : {}),
