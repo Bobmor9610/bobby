@@ -204,6 +204,8 @@ function projectCapabilities(role) {
     canBrowseRegistry: isManager,
     canManageUploaderAccess: isAdmin,
     canReadProjectAudit: isAdmin,
+    canManageSchools: isAdmin,
+    canEditSchoolDetails: isManager,
   };
 }
 

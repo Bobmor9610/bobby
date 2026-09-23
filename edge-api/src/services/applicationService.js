@@ -49,6 +49,7 @@ import { createProjectsService } from "./projectsService.js";
 import { createProjectGeographyService } from "./projectGeographyService.js";
 import { createProjectConfigurationService } from "./projectConfigurationService.js";
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
+import { createProjectSchoolService } from "./projectSchoolService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
@@ -375,6 +376,13 @@ function createRouteHandlerDependencies() {
     listProjectSiteImports,
     listProjectSiteImportIssues,
     listProjectSites,
+    getProjectSchoolFormOptions,
+    getProjectSchool,
+    createProjectSchool,
+    updateProjectSchool,
+    setProjectSchoolQuantities,
+    deactivateProjectSchool,
+    reactivateProjectSchool,
     getProjectPlanningProfile,
     updateProjectPlanningProfile,
     createProjectPlanProposal,
@@ -765,6 +773,20 @@ const {
   getDatabase,
   json,
   readJson,
+  requireRoles,
+});
+
+const {
+  getFormOptions: getProjectSchoolFormOptions,
+  getSchool: getProjectSchool,
+  createSchool: createProjectSchool,
+  updateSchool: updateProjectSchool,
+  setSchoolQuantities: setProjectSchoolQuantities,
+  deactivateSchool: deactivateProjectSchool,
+  reactivateSchool: reactivateProjectSchool,
+} = createProjectSchoolService({
+  getDatabase,
+  json,
   requireRoles,
 });
 
