@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const migrationUrl = new URL("../../supabase/migrations/20260923120000_project_manual_school_entry.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20260923213514_project_manual_school_entry.sql", import.meta.url);
 const load = async () => (await readFile(migrationUrl, "utf8")).toLowerCase();
 
 describe("project manual school entry migration", () => {

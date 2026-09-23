@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const migrationUrl = new URL("../../supabase/migrations/20260923120100_project_site_import_additive_commit.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20260923213606_project_site_import_additive_commit.sql", import.meta.url);
 const previousUrl = new URL("../../supabase/migrations/20260916160000_project_site_contacts.sql", import.meta.url);
 
 describe("additive project site import commit migration", () => {

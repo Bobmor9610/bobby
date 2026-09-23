@@ -30,8 +30,8 @@
 
 | File | Responsibility |
 | --- | --- |
-| `supabase/migrations/20260923120000_project_manual_school_entry.sql` (create) | New columns, provisional-code helper, publication helper, `manage_project_school`. |
-| `supabase/migrations/20260923120100_project_site_import_additive_commit.sql` (create) | Redefine `commit_project_site_import_legacy` so absent schools stay present. |
+| `supabase/migrations/20260923213514_project_manual_school_entry.sql` (create) | New columns, provisional-code helper, publication helper, `manage_project_school`. |
+| `supabase/migrations/20260923213606_project_site_import_additive_commit.sql` (create) | Redefine `commit_project_site_import_legacy` so absent schools stay present. |
 | `edge-api/test/projectManualSchoolEntryMigration.test.js` (create) | Static SQL contract tests for the first migration. |
 | `edge-api/test/projectSiteImportAdditiveCommitMigration.test.js` (create) | Static SQL contract test for the second migration. |
 | `edge-api/src/services/projectSchoolContract.js` (create) | Request parsing, validation, body limit, idempotency key, DTO mapping, error mapping. |
@@ -59,7 +59,7 @@
 ### Task 1: Database command migration
 
 **Files:**
-- Create: `supabase/migrations/20260923120000_project_manual_school_entry.sql`
+- Create: `supabase/migrations/20260923213514_project_manual_school_entry.sql`
 - Test: `edge-api/test/projectManualSchoolEntryMigration.test.js`
 
 **Interfaces:**
@@ -76,7 +76,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const migrationUrl = new URL("../../supabase/migrations/20260923120000_project_manual_school_entry.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20260923213514_project_manual_school_entry.sql", import.meta.url);
 const load = async () => (await readFile(migrationUrl, "utf8")).toLowerCase();
 
 describe("project manual school entry migration", () => {
@@ -172,7 +172,7 @@ Expected: FAIL with `ENOENT` for the migration file. (If `--test-name-pattern` i
 
 - [ ] **Step 3: Write the migration**
 
-Create `supabase/migrations/20260923120000_project_manual_school_entry.sql`:
+Create `supabase/migrations/20260923213514_project_manual_school_entry.sql`:
 
 ```sql
 -- Manual school entry for projects. A school can be created, edited, re-quantified,
@@ -746,14 +746,14 @@ Expected: PASS, 10 tests.
 `ls /usr/lib/postgresql/*/bin/initdb 2>/dev/null || echo "no local postgres server"`
 If a server binary exists, run the parser only (no schema needed):
 ```bash
-PGBIN=$(dirname $(ls /usr/lib/postgresql/*/bin/initdb | tail -1)); D=$(mktemp -d); "$PGBIN/initdb" -D "$D" -A trust -U postgres >/dev/null && "$PGBIN/pg_ctl" -D "$D" -o "-k $D -p 55439 -c listen_addresses=''" -w start >/dev/null && psql -h "$D" -p 55439 -U postgres -v ON_ERROR_STOP=1 -c "create table public.project_sites(id bigint);" -f supabase/migrations/20260923120000_project_manual_school_entry.sql; "$PGBIN/pg_ctl" -D "$D" -m fast stop >/dev/null; rm -rf "$D"
+PGBIN=$(dirname $(ls /usr/lib/postgresql/*/bin/initdb | tail -1)); D=$(mktemp -d); "$PGBIN/initdb" -D "$D" -A trust -U postgres >/dev/null && "$PGBIN/pg_ctl" -D "$D" -o "-k $D -p 55439 -c listen_addresses=''" -w start >/dev/null && psql -h "$D" -p 55439 -U postgres -v ON_ERROR_STOP=1 -c "create table public.project_sites(id bigint);" -f supabase/migrations/20260923213514_project_manual_school_entry.sql; "$PGBIN/pg_ctl" -D "$D" -m fast stop >/dev/null; rm -rf "$D"
 ```
 Expected: statements up to the first `alter table ... add column version` succeed, and function creation succeeds because plpgsql bodies are only parsed at call time (`check_function_bodies` validates syntax only). Any `syntax error` output means fix the SQL before continuing. If no server exists, record "local SQL syntax check skipped: no postgres server" in the task report; Task 11 runs the real check on Staging.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/20260923120000_project_manual_school_entry.sql edge-api/test/projectManualSchoolEntryMigration.test.js
+git add supabase/migrations/20260923213514_project_manual_school_entry.sql edge-api/test/projectManualSchoolEntryMigration.test.js
 git commit -m "Add manage_project_school command for manual school entry
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -764,7 +764,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 2: Additive Excel import commit
 
 **Files:**
-- Create: `supabase/migrations/20260923120100_project_site_import_additive_commit.sql`
+- Create: `supabase/migrations/20260923213606_project_site_import_additive_commit.sql`
 - Test: `edge-api/test/projectSiteImportAdditiveCommitMigration.test.js`
 
 **Interfaces:**
@@ -780,7 +780,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
-const migrationUrl = new URL("../../supabase/migrations/20260923120100_project_site_import_additive_commit.sql", import.meta.url);
+const migrationUrl = new URL("../../supabase/migrations/20260923213606_project_site_import_additive_commit.sql", import.meta.url);
 const previousUrl = new URL("../../supabase/migrations/20260916160000_project_site_contacts.sql", import.meta.url);
 
 describe("additive project site import commit migration", () => {
@@ -849,7 +849,7 @@ header = ("-- Excel imports become additive: schools absent from a workbook keep
           "-- (manage_project_school). missing_count stays informational.\n"
           "-- Body copied from 20260916160000_project_site_contacts.sql with only the\n"
           "-- presence update changed; the public wrapper delegates here unchanged.\n\n")
-Path("supabase/migrations/20260923120100_project_site_import_additive_commit.sql").write_text(
+Path("supabase/migrations/20260923213606_project_site_import_additive_commit.sql").write_text(
     header + body.replace(old, new) + "\n", encoding="utf-8")
 EOF
 ```
@@ -867,7 +867,7 @@ Expected: all tests pass. If a runtime import test asserts `missing_from_latest`
 - [ ] **Step 7: Commit**
 
 ```bash
-git add supabase/migrations/20260923120100_project_site_import_additive_commit.sql edge-api/test/projectSiteImportAdditiveCommitMigration.test.js
+git add supabase/migrations/20260923213606_project_site_import_additive_commit.sql edge-api/test/projectSiteImportAdditiveCommitMigration.test.js
 git commit -m "Make school import commit additive
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -2911,7 +2911,7 @@ With the Supabase MCP tool on project `dfxmvsydcjabmlkzmsru` only: `list_migrati
 
 - [ ] **Step 4: Apply the two migrations to Staging**
 
-Use `apply_migration` on `dfxmvsydcjabmlkzmsru` with name `project_manual_school_entry` and the full contents of `supabase/migrations/20260923120000_project_manual_school_entry.sql`; then name `project_site_import_additive_commit` with `supabase/migrations/20260923120100_project_site_import_additive_commit.sql`. Then `list_migrations` again and record the two new versions. Rename the local files to the versions Staging assigned if they differ (so migration parity holds), commit the rename.
+Use `apply_migration` on `dfxmvsydcjabmlkzmsru` with name `project_manual_school_entry` and the full contents of `supabase/migrations/20260923213514_project_manual_school_entry.sql`; then name `project_site_import_additive_commit` with `supabase/migrations/20260923213606_project_site_import_additive_commit.sql`. Then `list_migrations` again and record the two new versions. Rename the local files to the versions Staging assigned if they differ (so migration parity holds), commit the rename.
 
 - [ ] **Step 5: Functional test on Staging inside a rolled-back transaction**
 
