@@ -15,13 +15,30 @@ jest.mock('../context/AuthContext', () => ({ useAuth: () => mockUseAuth() }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
 jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
-  default: { projects: { getExecution: jest.fn(), executeAction: jest.fn(), setEvidenceVisibility: jest.fn(), addExecutionSiteEvidence: jest.fn() } },
+  default: { projects: { getExecution: jest.fn(), executeAction: jest.fn(), setEvidenceVisibility: jest.fn(), addExecutionSiteEvidence: jest.fn(), getSchoolFormOptions: jest.fn(), getSchool: jest.fn() } },
 }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 describe('ProjectSchoolPage', () => {
   beforeEach(() => { mockUseAuth.mockReturnValue({ user: { role: 'admin' } }); });
+
+  it('offers school detail editing to managers only', async () => {
+    const data = {
+      project: { id: 5, name: 'School AC 2026' },
+      teams: [],
+      sites: [{ id: 41, site_code: 'SCH-041', name: 'School 41', address: 'Riyadh', execution: { id: 7, stage: 'assigned', version: 1 }, capabilities: { actions: [] }, equipment: [] }],
+      events: [],
+    };
+    coreRepository.projects.getExecution.mockResolvedValue(data);
+    for (const [role, visible] of [['admin', true], ['operations_manager', true], ['technician', false]]) {
+      mockUseAuth.mockReturnValue({ user: { role, id: 9 } });
+      const container = document.createElement('div'); document.body.appendChild(container); const root = createRoot(container);
+      await act(async () => { root.render(<ProjectSchoolPage />); await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(Boolean(container.querySelector('[data-testid="school-page-edit"]'))).toBe(visible);
+      await act(async () => root.unmount()); container.remove();
+    }
+  });
 
   it('renders one exact school with baseline, actuals, evidence, history, blocker, assignment, and next actions', async () => {
     coreRepository.projects.getExecution.mockResolvedValue({

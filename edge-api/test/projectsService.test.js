@@ -92,7 +92,23 @@ describe("projects service", () => {
       canBrowseRegistry: false,
       canManageUploaderAccess: false,
       canReadProjectAudit: false,
+      canManageSchools: false,
+      canEditSchoolDetails: false,
     });
+  });
+
+  it("grants manual school management to admins and detail edits to operations managers", async () => {
+    const expectations = [
+      ["admin", { canManageSchools: true, canEditSchoolDetails: true }],
+      ["operations_manager", { canManageSchools: false, canEditSchoolDetails: true }],
+    ];
+    for (const [role, expected] of expectations) {
+      const { service } = createService({ actor: { sub: "7", role }, project: projectRow });
+      const response = await service.getProjectWorkspace(new Request("https://example.test/api/projects/7"), "7", {});
+      assert.equal(response.status, 200, role);
+      assert.equal(response.data.capabilities.canManageSchools, expected.canManageSchools, role);
+      assert.equal(response.data.capabilities.canEditSchoolDetails, expected.canEditSchoolDetails, role);
+    }
   });
 
   it("hides unlinked projects from an excel uploader before reading project details", async () => {

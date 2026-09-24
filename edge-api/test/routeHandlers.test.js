@@ -10,6 +10,38 @@ function createJsonRecorder(calls = []) {
 }
 
 describe("route handlers", () => {
+  it("forwards project school routes with project and site ids", async () => {
+    const calls = [];
+    const record = (name) => async (...args) => { calls.push([name, ...args]); return `${name}-response`; };
+    const env = { name: "env" };
+    const request = new Request("https://api.example.test/api/projects/42/sites/902");
+    const handlers = createRouteHandlers({
+      getProjectSchoolFormOptions: record("options"),
+      getProjectSchool: record("get"),
+      createProjectSchool: record("create"),
+      updateProjectSchool: record("update"),
+      setProjectSchoolQuantities: record("quantities"),
+      deactivateProjectSchool: record("deactivate"),
+      reactivateProjectSchool: record("reactivate"),
+    });
+    assert.equal(await handlers.projectSchoolFormOptions({ request, id: "42", env }), "options-response");
+    assert.equal(await handlers.projectSchoolCreate({ request, id: "42", env }), "create-response");
+    assert.equal(await handlers.projectSchoolGet({ request, id: "42", siteId: "902", env }), "get-response");
+    assert.equal(await handlers.projectSchoolUpdate({ request, id: "42", siteId: "902", env }), "update-response");
+    assert.equal(await handlers.projectSchoolQuantitiesSet({ request, id: "42", siteId: "902", env }), "quantities-response");
+    assert.equal(await handlers.projectSchoolDeactivate({ request, id: "42", siteId: "902", env }), "deactivate-response");
+    assert.equal(await handlers.projectSchoolReactivate({ request, id: "42", siteId: "902", env }), "reactivate-response");
+    assert.deepEqual(calls, [
+      ["options", request, "42", env],
+      ["create", request, "42", env],
+      ["get", request, "42", "902", env],
+      ["update", request, "42", "902", env],
+      ["quantities", request, "42", "902", env],
+      ["deactivate", request, "42", "902", env],
+      ["reactivate", request, "42", "902", env],
+    ]);
+  });
+
   it("forwards customer engagement workspace reads with query context", async () => {
     const summaryRequest = new Request("https://api.example.test/api/customer-service/engagement/summary");
     const followUpRequest = new Request("https://api.example.test/api/customer-service/engagement/follow-ups?due=today");

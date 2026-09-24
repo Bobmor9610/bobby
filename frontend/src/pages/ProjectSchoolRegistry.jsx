@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
+import ProjectSchoolForm from './ProjectSchoolForm';
 
 const INITIAL_IMPORT_STATE = Object.freeze({
   phase: 'idle', file: null, preview: null, varianceReason: '', error: '',
@@ -12,6 +13,15 @@ const copy = {
   ar: {
     registryEyebrow: 'المدارس المسجلة',
     registryTitle: 'سجل مدارس المشروع',
+    addSchool: 'إضافة مدرسة',
+    editSchool: 'تعديل',
+    provisionalCode: 'رقم مؤقت',
+    includeInactive: 'إظهار المدارس غير النشطة',
+    inactive: 'غير نشطة',
+    optionalImport: 'استيراد مجمّع من Excel (اختياري)',
+    importNeverRemoves: 'الاستيراد يضيف ويحدّث فقط ولا يحذف أي مدرسة.',
+    schoolSaved: 'تم حفظ بيانات المدرسة.',
+    actions: 'إجراءات',
     registrySubtitle: 'سجل فعلي مستقل عن أعداد المدارس التخطيطية في جداول التوزيع.',
     currentSourceRevision: 'نسخة المصدر الحالية',
     importTitle: 'استيراد سجل المدارس',
@@ -105,6 +115,15 @@ const copy = {
   en: {
     registryEyebrow: 'Registered schools',
     registryTitle: 'Project school registry',
+    addSchool: 'Add school',
+    editSchool: 'Edit',
+    provisionalCode: 'Provisional code',
+    includeInactive: 'Show inactive schools',
+    inactive: 'Inactive',
+    optionalImport: 'Bulk import from Excel (optional)',
+    importNeverRemoves: 'Import only adds and updates; it never removes a school.',
+    schoolSaved: 'School saved.',
+    actions: 'Actions',
     registrySubtitle: 'The actual site registry, kept separate from planned school allocations in distribution tables.',
     currentSourceRevision: 'Current source revision',
     importTitle: 'Import school registry',
@@ -230,10 +249,11 @@ function formatTemplate(template, values) {
   );
 }
 
-function siteParams(page, pageSize, query, areaId, presence, cityCode, educationOffice) {
+function siteParams(page, pageSize, query, areaId, presence, cityCode, educationOffice, includeInactive = false) {
   return {
     page,
     pageSize,
+    ...(includeInactive ? {} : { status: 'active' }),
     ...(query ? { q: query } : {}),
     ...(areaId ? { areaId } : {}),
     ...(presence ? { presence } : {}),
@@ -303,6 +323,8 @@ export default function ProjectSchoolRegistry({
   const [sitesData, setSitesData] = useState({ sites: [], page: 1, pageSize: 25, total: 0, totalPages: 0 });
   const [historyData, setHistoryData] = useState({ imports: [], page: 1, pageSize: HISTORY_PAGE_SIZE, total: 0, totalPages: 0 });
   const [sitePage, setSitePage] = useState(1);
+  const [includeInactive, setIncludeInactive] = useState(false);
+  const [schoolForm, setSchoolForm] = useState(null);
   const [pageSize, setPageSize] = useState(25);
   const [historyPage, setHistoryPage] = useState(1);
   const [draftQuery, setDraftQuery] = useState('');
@@ -352,7 +374,7 @@ export default function ProjectSchoolRegistry({
     setRegistryError('');
     void fetchRegistryPages(
       projectId,
-      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice),
+      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice, includeInactive),
       historyPage
     )
       .then(([nextSites, nextHistory]) => {
@@ -373,7 +395,7 @@ export default function ProjectSchoolRegistry({
         registryRequestSequence.current += 1;
       }
     };
-  }, [access.canBrowseRegistry, projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice, historyPage, registryReloadRevision, ui.loadFailed]);
+  }, [access.canBrowseRegistry, projectId, sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice, historyPage, registryReloadRevision, includeInactive, ui.loadFailed]);
 
   useEffect(() => () => {
     workspaceRefreshSequence.current += 1;
@@ -388,7 +410,7 @@ export default function ProjectSchoolRegistry({
     setWorkspaceRefreshError('');
     const pagesPromise = fetchRegistryPages(
       projectId,
-      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice),
+      siteParams(sitePage, pageSize, appliedQuery, appliedAreaId, appliedPresence, appliedCityCode, appliedEducationOffice, includeInactive),
       historyPage
     );
     const workspacePromise = Promise.resolve().then(() => onWorkspaceRefresh?.());
@@ -519,6 +541,9 @@ export default function ProjectSchoolRegistry({
         </span>
       </div>
 
+      <details className="project-import-disclosure">
+        <summary>{ui.optionalImport}</summary>
+        <p className="project-muted">{ui.importNeverRemoves}</p>
       <article className="project-panel project-import-panel" id="project-school-import">
         <div className="project-section-heading project-registry-section-heading">
           <div><p>{ui.importTitle}</p><h3>{ui.importTitle}</h3></div>
@@ -646,6 +671,7 @@ export default function ProjectSchoolRegistry({
           </div>
         ) : null}
       </article>
+      </details>
 
       <div className="project-registry-message" aria-live="polite" aria-atomic="true">{announcement}</div>
 
@@ -701,6 +727,16 @@ export default function ProjectSchoolRegistry({
         ) : null}
         {registryLoading || workspaceRefreshPending ? <p className="project-registry-loading" role="status">{ui.loadingRegistry}</p> : null}
 
+        <div className="project-registry-toolbar">
+          {access.canManageSchools ? (
+            <button type="button" data-testid="school-add" onClick={() => setSchoolForm({ siteId: null })}>{ui.addSchool}</button>
+          ) : null}
+          <label>
+            <input name="includeInactive" type="checkbox" checked={includeInactive} onChange={(event) => { setSitePage(1); setIncludeInactive(event.target.checked); }} />
+            {ui.includeInactive}
+          </label>
+        </div>
+
         <div className="project-table-wrap project-school-table-wrap">
           <table className="project-plan-table project-school-table" aria-label={ui.registryTitle}>
             <thead>
@@ -714,12 +750,13 @@ export default function ProjectSchoolRegistry({
                 <th>{ui.lastSourceRevision}</th>
                 <th>{ui.city}</th>
                 <th>{ui.educationOffice}</th>
+                <th>{ui.actions}</th>
               </tr>
             </thead>
             <tbody>
               {sites.length ? sites.map((site) => (
                 <tr key={site.id}>
-                  <td><strong>{site.siteCode}</strong></td>
+                  <td><strong>{site.siteCode}</strong>{site.siteCodeProvisional ? <span className="project-school-provisional">{ui.provisionalCode}</span> : null}{site.status === 'inactive' ? <span className="project-muted"> {ui.inactive}</span> : null}</td>
                   <td>{site.name}</td>
                   <td>{areaNames.get(String(site.projectAreaId)) || '—'}</td>
                   <td>{formatNumber(site.windowUnitCount, lang)}</td>
@@ -728,9 +765,10 @@ export default function ProjectSchoolRegistry({
                   <td>{formatNumber(site.sourceRevision, lang)}</td>
                   <td>{lang === 'ar' ? site.cityNameAr || site.cityName || site.city?.nameAr || site.city?.nameEn || site.cityCode || '—' : site.cityNameEn || site.cityName || site.city?.nameEn || site.city?.nameAr || site.cityCode || '—'}</td>
                   <td>{site.educationOffice || '—'}</td>
+                  <td>{access.canEditSchoolDetails ? <button type="button" data-testid={`school-edit-${site.id}`} onClick={() => setSchoolForm({ siteId: site.id })}>{ui.editSchool}</button> : null}</td>
                 </tr>
               )) : (
-                <tr><td className="project-registry-empty" colSpan="9">{ui.noSchools}</td></tr>
+                <tr><td className="project-registry-empty" colSpan="10">{ui.noSchools}</td></tr>
               )}
             </tbody>
           </table>
@@ -789,6 +827,22 @@ export default function ProjectSchoolRegistry({
           ui={ui}
         />
       </article> : null}
+
+      {schoolForm ? (
+        <ProjectSchoolForm
+          projectId={projectId}
+          siteId={schoolForm.siteId}
+          lang={lang}
+          canManageSchools={access.canManageSchools === true}
+          onClose={() => setSchoolForm(null)}
+          onSaved={() => {
+            setSchoolForm(null);
+            setAnnouncement(ui.schoolSaved);
+            setRegistryReloadRevision((current) => current + 1);
+            onWorkspaceRefresh?.();
+          }}
+        />
+      ) : null}
     </section>
   );
 }

@@ -361,3 +361,32 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenNthCalledWith(3, '/technician/project-tasks', { signal, params: { q: 'SCH-1', stage: 'delivered' } });
   });
 });
+
+describe('project school commands', () => {
+  const apiClient = { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn() };
+  const api = createRemoteProjectsApi(apiClient);
+  const key = '3f1c2a9e-8f33-4b3a-9c1d-5e6f7a8b9c0d';
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('reads form options and a school', () => {
+    api.getSchoolFormOptions(10);
+    api.getSchool(10, 902);
+    expect(apiClient.get).toHaveBeenNthCalledWith(1, '/projects/10/sites/form-options');
+    expect(apiClient.get).toHaveBeenNthCalledWith(2, '/projects/10/sites/902');
+  });
+
+  it('sends school commands with an idempotency key', () => {
+    const config = { headers: { 'Idempotency-Key': key } };
+    api.createSchool(10, { name: 'م' }, key);
+    api.updateSchool(10, 902, { expectedVersion: 2 }, key);
+    api.setSchoolQuantities(10, 902, { expectedVersion: 2 }, key);
+    api.deactivateSchool(10, 902, { expectedVersion: 2 }, key);
+    api.reactivateSchool(10, 902, { expectedVersion: 3 }, key);
+    expect(apiClient.post).toHaveBeenCalledWith('/projects/10/sites', { name: 'م' }, config);
+    expect(apiClient.patch).toHaveBeenCalledWith('/projects/10/sites/902', { expectedVersion: 2 }, config);
+    expect(apiClient.put).toHaveBeenCalledWith('/projects/10/sites/902/quantities', { expectedVersion: 2 }, config);
+    expect(apiClient.post).toHaveBeenCalledWith('/projects/10/sites/902/deactivate', { expectedVersion: 2 }, config);
+    expect(apiClient.post).toHaveBeenCalledWith('/projects/10/sites/902/reactivate', { expectedVersion: 3 }, config);
+  });
+});
