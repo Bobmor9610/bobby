@@ -232,7 +232,8 @@ references, customer name, phone, and city. Browser-wide search must use this en
 order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
 supporting reads are `GET /api/operations/analytics`, `GET /api/operations/reference-data`, and the numeric-only
 `GET /api/operations/orders/:id` detail route. Analytics and reference data are separate from the paginated row
-response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
+response. Each technician reference includes `teamRole` and `managerTechnicianId` so team membership is preserved
+without exposing contact details through the reference endpoint. The frontend starts only the reads owned by the active route. Search text is draft state until the
 operator submits the form; a single result is never opened automatically.
 
 Order, technician-dispatch, warehouse, and PDF exports use `SO ID` as the only visible order number. `WO ID`
