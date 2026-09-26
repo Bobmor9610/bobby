@@ -85,7 +85,7 @@ async function signInAsAdmin(page) {
 
 async function uploadAndCommit(page, fileName, buffer) {
   const disclosure = page.locator('details.project-import-disclosure');
-  if (!(await disclosure.getAttribute('open'))) {
+  if ((await disclosure.getAttribute('open')) === null) {
     await disclosure.locator('summary').click();
   }
   await expect(disclosure).toHaveAttribute('open', '');
