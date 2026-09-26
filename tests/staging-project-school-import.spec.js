@@ -121,7 +121,7 @@ test.describe('Staging project school registry import', () => {
   test.describe.configure({ retries: 0, mode: 'serial' });
   test.skip(!appEnabled, 'School import is tested only during the bounded APP_ENABLED=true window.');
 
-  test('refreshes source membership while preserving operational school status', async ({ page }) => {
+  test('imports additively while preserving operational school status', async ({ page }) => {
     test.setTimeout(150_000);
     test.skip(!adminEmail || !adminPassword, 'A Staging-only admin account is required.');
     test.skip(
@@ -215,10 +215,10 @@ test.describe('Staging project school registry import', () => {
       });
 
       const refreshedFirstRow = registry.locator('tbody tr').filter({ hasText: 'SCH-E2E-1' });
-      const missingSecondRow = registry.locator('tbody tr').filter({ hasText: 'SCH-E2E-2' });
+      const retainedSecondRow = registry.locator('tbody tr').filter({ hasText: 'SCH-E2E-2' });
       await expect(refreshedFirstRow).toContainText('Present');
       await expect(refreshedFirstRow).toContainText('E2E School One Refreshed');
-      await expect(missingSecondRow).toContainText('Missing from latest source');
+      await expect(retainedSecondRow).toContainText('Present');
       await expect(registeredMetric.locator('strong')).toHaveText('2');
 
       const { data: sites, error: sitesError } = await client
@@ -238,7 +238,7 @@ test.describe('Staging project school registry import', () => {
         {
           site_code: 'SCH-E2E-2',
           status: 'active',
-          source_presence_status: 'missing_from_latest',
+          source_presence_status: 'present',
           source_revision: 2,
         },
       ]);
