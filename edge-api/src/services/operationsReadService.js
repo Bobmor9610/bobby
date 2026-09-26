@@ -68,9 +68,14 @@ function normalizeTechnicianReference(item) {
   const id = boundedText(item?.id, 32);
   const name = boundedText(item?.name, 160);
   if (!id || !name) return null;
+  const teamRole = String(item?.teamRole || "").trim() === "member" ? "member" : "manager";
+  const managerTechnicianId = teamRole === "member"
+    ? boundedText(item?.managerTechnicianId, 32) || null
+    : null;
   return {
     id, name, status: boundedText(item?.status, 40), coverageKeys: normalizeCoverageKeys(item?.coverageKeys),
-    assignmentEligible: String(item?.teamRole || "manager") === "manager" && !item?.managerTechnicianId,
+    teamRole, managerTechnicianId,
+    assignmentEligible: teamRole === "manager" && !managerTechnicianId,
   };
 }
 

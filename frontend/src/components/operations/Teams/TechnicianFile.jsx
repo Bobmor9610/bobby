@@ -27,7 +27,9 @@ export default function TechnicianFile({ lang = 'ar', technician, technicianOrde
     return <section className="customer-context-state"><FiUser /><p>{t.notFound}</p></section>;
   }
   const status = technicianStatusOptions.find((item) => item.value === (technician.status || 'available'));
-  const isMember = String(technician.teamRole || 'manager') === 'member';
+  const teamRole = String(technician.teamRole || '').trim();
+  const isMember = teamRole === 'member' || Boolean(technician.managerTechnicianId);
+  const roleLabel = isMember ? t.member : teamRole === 'manager' ? t.manager : '—';
 
   return (
     <section className="customer-context-workspace" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -36,7 +38,7 @@ export default function TechnicianFile({ lang = 'ar', technician, technicianOrde
         <div className="customer-context-person">
           <span>{t.profile}</span><h2>{technician.name || '—'}</h2>
           <p>
-            {isMember ? t.member : t.manager}
+            {roleLabel}
             {isMember && technician.managerName ? ` · ${t.reportsTo}: ${technician.managerName}` : ''}
           </p>
           <small>{t.status}: {lang === 'ar' ? status?.ar : status?.en}</small>
