@@ -203,7 +203,7 @@ test.describe('Staging project school registry import', () => {
       if (inactiveError) throw new Error(`Unable to set operational status: ${inactiveError.message}`);
       expect(inactiveSite?.status).toBe('inactive');
       await page.getByLabel('Show inactive schools').check();
-      await expect(registry.locator('tbody tr').filter({ hasText: 'SCH-E2E-1' })).toContainText('inactive');
+      await expect(registry.locator('tbody tr').filter({ hasText: 'SCH-E2E-1' })).toContainText('Inactive');
 
       await uploadAndCommit(page, 'e2e-school-import-refresh.xlsx', refreshedWorkbook, {
         'Unique schools': 1,
