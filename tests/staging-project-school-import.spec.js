@@ -91,13 +91,18 @@ async function signInAsAdmin(page) {
 }
 
 async function uploadAndCommit(page, fileName, buffer, expectedSummary) {
-  await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+  const disclosure = page.locator('details.project-import-disclosure');
+  if (!(await disclosure.getAttribute('open'))) {
+    await disclosure.locator('summary').click();
+  }
+  await expect(disclosure).toHaveAttribute('open', '');
+  await disclosure.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
     name: fileName,
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer,
   });
 
-  const summary = page.locator('.project-import-summary');
+  const summary = disclosure.locator('.project-import-summary');
   await expect(summary).toBeVisible();
   for (const [label, value] of Object.entries(expectedSummary)) {
     const metric = summary.locator('article').filter({ hasText: label });
@@ -301,12 +306,15 @@ test.describe('Staging project school registry import', () => {
       ['E2E-EAST-JAZAN', 'E2E Jazan blocker', 'EST', '', '', 'الجنوبية / جازان', 1, 0],
       ['E2E-EAST-UNKNOWN', 'E2E unknown blocker', 'EST', '', '', 'العديد', 1, 0],
     ]).toBuffer();
-    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+    const disclosure = page.locator('details.project-import-disclosure');
+    await disclosure.locator('summary').click();
+    await expect(disclosure).toHaveAttribute('open', '');
+    await disclosure.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
       name: 'e2e-eastern-preview.xlsx',
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer: workbook,
     });
-    const summary = page.locator('.project-import-summary');
+    const summary = disclosure.locator('.project-import-summary');
     await expect(summary).toBeVisible();
     await expect(summary.locator('article').filter({ hasText: 'Errors' }).locator('strong')).toHaveText('2');
     await expect(page.getByText(/city_outside_project_scope|unknown_city|خارج نطاق المشروع|مدينة غير معروفة/i)).toHaveCount(2);

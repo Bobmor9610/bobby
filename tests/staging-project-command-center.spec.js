@@ -84,12 +84,17 @@ async function signInAsAdmin(page) {
 }
 
 async function uploadAndCommit(page, fileName, buffer) {
-  await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+  const disclosure = page.locator('details.project-import-disclosure');
+  if (!(await disclosure.getAttribute('open'))) {
+    await disclosure.locator('summary').click();
+  }
+  await expect(disclosure).toHaveAttribute('open', '');
+  await disclosure.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
     name: fileName,
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     buffer,
   });
-  await expect(page.locator('.project-import-summary')).toBeVisible();
+  await expect(disclosure.locator('.project-import-summary')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Area quantity reconciliation' })).toContainText('Mismatch');
   await page.getByLabel('Variance approval reason').fill('Approved E2E source baseline variance');
   page.once('dialog', (dialog) => dialog.accept());

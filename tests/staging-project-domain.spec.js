@@ -243,7 +243,10 @@ test.describe('Unified project domain on guarded Staging', () => {
     await signIn(page, accounts.uploader, '/excel-uploader');
     const projectId = await resolveProject(page);
     await page.goto(`/excel-uploader/projects/${projectId}?section=registry`);
-    const input = page.locator('input[type="file"][accept*=".xlsx"]');
+    const disclosure = page.locator('details.project-import-disclosure');
+    await disclosure.locator('summary').click();
+    await expect(disclosure).toHaveAttribute('open', '');
+    const input = disclosure.locator('input[type="file"][accept*=".xlsx"]');
     await expect(input).toBeVisible();
     const workspace = await api(page, 'GET', `/api/projects/${projectId}`);
     const areaCode = workspace.areas?.[0]?.code;
@@ -257,7 +260,7 @@ test.describe('Unified project domain on guarded Staging', () => {
       mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer: workbook,
     });
-    await expect(page.locator('.project-import-summary')).toBeVisible();
+    await expect(disclosure.locator('.project-import-summary')).toBeVisible();
     await expect(page.getByRole('button', { name: /Commit import|اعتماد الاستيراد/ })).toHaveCount(0);
     await api(page, 'POST', `/api/projects/${projectId}/site-imports/commit`, {
       data: { importId: crypto.randomUUID(), expectedSourceRevision: 0 }, expected: 403,
