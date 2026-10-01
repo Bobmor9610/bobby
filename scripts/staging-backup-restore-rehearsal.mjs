@@ -8,10 +8,8 @@ import { fileURLToPath } from "node:url";
 const EXPECTED = Object.freeze({
   environment: "staging",
   sourceRef: "dfxmvsydcjabmlkzmsru",
-  sourceHost: "aws-0-ap-northeast-1.pooler.supabase.com",
   sourceUser: "postgres.dfxmvsydcjabmlkzmsru",
   targetRef: "vujcasxqmzltfmstijwu",
-  targetHost: "aws-0-ap-northeast-1.pooler.supabase.com",
   targetUser: "postgres.vujcasxqmzltfmstijwu",
 });
 
@@ -47,6 +45,11 @@ export function validateRestoreEnvironment(env = process.env) {
     if (actual[name] !== expected) {
       throw new Error(`Refusing unexpected restore ${name}: expected ${expected}`);
     }
+  }
+
+  const poolerHostPattern = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
+  if (!poolerHostPattern.test(actual.sourceHost) || !poolerHostPattern.test(actual.targetHost)) {
+    throw new Error("Refusing restore rehearsal outside Supabase pooler hosts");
   }
 
   if (Object.values(actual).some((value) => value.includes(PRODUCTION_REF))) {

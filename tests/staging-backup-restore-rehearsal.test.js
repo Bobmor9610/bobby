@@ -54,6 +54,16 @@ describe("Staging backup/restore rehearsal guard", () => {
     );
   });
 
+  it("rejects database hosts outside the Supabase pooler boundary", () => {
+    assert.throws(
+      () => validateRestoreEnvironment({
+        ...exactEnvironment,
+        RESTORE_REHEARSAL_SOURCE_HOST: "database.example.com",
+      }),
+      /outside Supabase pooler hosts/,
+    );
+  });
+
   it("produces a stable manifest digest regardless of table order", () => {
     const first = manifestDigest([{ table: "orders", rows: 2 }, { table: "users", rows: 5 }]);
     const second = manifestDigest([{ table: "users", rows: "5" }, { table: "orders", rows: "2" }]);

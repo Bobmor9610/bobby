@@ -12,7 +12,6 @@ concurrency:
 
 env:
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
   STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
 
 jobs:
@@ -48,7 +47,6 @@ jobs:
           set -euo pipefail
           test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
           test "$STAGING_DB_USER" = "postgres.dfxmvsydcjabmlkzmsru"
-          test "$STAGING_DB_HOST" = "aws-0-ap-northeast-1.pooler.supabase.com"
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_ACCESS_TOKEN"
           test -n "$SUPABASE_DB_PASSWORD"
@@ -69,8 +67,7 @@ jobs:
           set -euo pipefail
           node scripts/configure-supabase-link-state.mjs \
             --project-ref "$STAGING_SUPABASE_REF" \
-            --host "$STAGING_DB_HOST" \
-            --user "$STAGING_DB_USER"
+            --github-env-name STAGING_DB_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-load database advisors
@@ -99,9 +96,7 @@ jobs:
           PHASE3_ALLOW_REMOTE: "true"
           PHASE3_ENVIRONMENT: staging
           PHASE3_EXPECTED_PROJECT_REF: dfxmvsydcjabmlkzmsru
-          PHASE3_EXPECTED_DB_HOST: ${{ env.STAGING_DB_HOST }}
           PHASE3_EXPECTED_DB_USER: ${{ env.STAGING_DB_USER }}
-          PHASE3_DB_HOST: ${{ env.STAGING_DB_HOST }}
           PHASE3_DB_USER: ${{ env.STAGING_DB_USER }}
           PHASE3_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PHASE3_BATCH_SIZES: 50,100,250,500
@@ -110,6 +105,8 @@ jobs:
           PHASE3_MAX_BATCH_MS: "15000"
         run: |
           set -euo pipefail
+          export PHASE3_EXPECTED_DB_HOST="$STAGING_DB_HOST"
+          export PHASE3_DB_HOST="$STAGING_DB_HOST"
           npm run ops:assignment-gate 2>&1 | tee staging-assignment-load.json
 
       - name: Run post-load database advisors
