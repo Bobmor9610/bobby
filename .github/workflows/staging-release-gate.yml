@@ -19,6 +19,8 @@ concurrency:
 env:
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
   STAGING_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
+  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
   STAGING_API_URL: https://api-staging.kumeelalnahab.com
   STAGING_FRONTEND_URL: https://staging.kumeelalnahab.com
   E2E_BASE_URL: https://staging.kumeelalnahab.com
@@ -62,9 +64,9 @@ jobs:
           cache: npm
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v2
         with:
-          version: 2.111.0
+          version: 2.119.0
 
       - name: Initialize sanitized release log
         run: |
@@ -165,9 +167,12 @@ jobs:
           npm --prefix frontend run staging:gate:remote
           echo "infrastructure_check=passed" >> staging-release-gate.log
 
-      - name: Link exact Supabase Staging project
+      - name: Configure exact Supabase Staging database link state
         run: |
-          supabase link --project-ref "$STAGING_SUPABASE_REF"
+          node scripts/configure-supabase-link-state.mjs \
+            --project-ref "$STAGING_SUPABASE_REF" \
+            --host "$STAGING_DB_HOST" \
+            --user "$STAGING_DB_USER"
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Preview and apply Staging migrations
