@@ -158,7 +158,8 @@ test('deployment status JSON and captured IDs are never printed to the release l
 
 test('optional Staging runner credential export is encrypted and short-lived', () => {
   assert.match(workflow, /provision_staging_runner_credential:/);
-  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*aws-0-ap-northeast-1\.pooler\.supabase\.com/);
+  assert.match(workflow, /const host = process\.env\.STAGING_DB_HOST/);
+  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*@\$\{host\}:5432/);
   assert.match(workflow, /openssl pkeyutl -encrypt -pubin/);
   assert.match(workflow, /rsa_padding_mode:oaep/);
   assert.match(workflow, /rsa_oaep_md:sha256/);

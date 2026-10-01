@@ -18,7 +18,6 @@ env:
   STAGING_SOAK_API_URL: https://api-staging.kumeelalnahab.com
   STAGING_SOAK_FRONTEND_URL: https://staging.kumeelalnahab.com
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
   STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
   CLOUDFLARE_ACCOUNT_ID: 507f6fe5b3957bfe68fcc7f91534c3c3
   CLOUDFLARE_STAGING_QUEUE: tarkeeb-import-jobs-staging
@@ -81,8 +80,7 @@ jobs:
           set -euo pipefail
           node scripts/configure-supabase-link-state.mjs \
             --project-ref "$STAGING_SUPABASE_REF" \
-            --host "$STAGING_DB_HOST" \
-            --user "$STAGING_DB_USER"
+            --github-env-name STAGING_DB_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-soak Supabase advisors

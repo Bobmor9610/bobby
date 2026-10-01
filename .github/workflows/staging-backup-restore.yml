@@ -13,10 +13,8 @@ concurrency:
 env:
   RESTORE_REHEARSAL_ENVIRONMENT: staging
   RESTORE_REHEARSAL_SOURCE_REF: dfxmvsydcjabmlkzmsru
-  RESTORE_REHEARSAL_SOURCE_HOST: aws-0-ap-northeast-1.pooler.supabase.com
   RESTORE_REHEARSAL_SOURCE_USER: postgres.dfxmvsydcjabmlkzmsru
   RESTORE_REHEARSAL_TARGET_REF: vujcasxqmzltfmstijwu
-  RESTORE_REHEARSAL_TARGET_HOST: aws-0-ap-northeast-1.pooler.supabase.com
   RESTORE_REHEARSAL_TARGET_USER: postgres.vujcasxqmzltfmstijwu
 
 jobs:
@@ -83,8 +81,7 @@ jobs:
           set -euo pipefail
           node scripts/configure-supabase-link-state.mjs \
             --project-ref "$RESTORE_REHEARSAL_SOURCE_REF" \
-            --host "$RESTORE_REHEARSAL_SOURCE_HOST" \
-            --user "$RESTORE_REHEARSAL_SOURCE_USER"
+            --github-env-name RESTORE_REHEARSAL_SOURCE_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_SOURCE_REF"
           supabase db advisors --linked --type all --level warn --fail-on error
 
@@ -103,8 +100,7 @@ jobs:
           set -euo pipefail
           node scripts/configure-supabase-link-state.mjs \
             --project-ref "$RESTORE_REHEARSAL_TARGET_REF" \
-            --host "$RESTORE_REHEARSAL_TARGET_HOST" \
-            --user "$RESTORE_REHEARSAL_TARGET_USER"
+            --github-env-name RESTORE_REHEARSAL_TARGET_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_TARGET_REF"
           supabase db advisors --linked --type all --level warn --fail-on error
 
