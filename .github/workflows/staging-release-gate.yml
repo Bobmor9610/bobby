@@ -107,6 +107,7 @@ jobs:
         run: |
           node scripts/configure-supabase-link-state.mjs \
             --project-ref "$STAGING_SUPABASE_REF" \
+            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
             --github-env-name STAGING_DB_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 

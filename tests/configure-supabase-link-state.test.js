@@ -68,6 +68,19 @@ test("rejects a pooler response for another project", async () => {
   }), /must match/);
 });
 
+test("uses a validated branch pooler fallback when the management API has no primary", async () => {
+  const projectRef = "dfxmvsydcjabmlkzmsru";
+  assert.deepEqual(await fetchSupabasePoolerLinkState({
+    projectRef,
+    accessToken: "test-token",
+    fallbackHost: "aws-1-ap-northeast-1.pooler.supabase.com",
+    fetchImpl: async () => ({ ok: true, json: async () => [] }),
+  }), {
+    host: "aws-1-ap-northeast-1.pooler.supabase.com",
+    user: `postgres.${projectRef}`,
+  });
+});
+
 test("rejects Production and mismatched pooler identities", () => {
   const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), "rentit-link-state-"));
   assert.throws(() => configureSupabaseLinkState({

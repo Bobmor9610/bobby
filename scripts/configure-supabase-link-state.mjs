@@ -9,7 +9,12 @@ const PROJECT_REF_PATTERN = /^[a-z]{20}$/;
 const POOLER_HOST_PATTERN = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
 const GITHUB_ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
 
-export async function fetchSupabasePoolerLinkState({ projectRef, accessToken, fetchImpl = fetch }) {
+export async function fetchSupabasePoolerLinkState({
+  projectRef,
+  accessToken,
+  fallbackHost = "",
+  fetchImpl = fetch,
+}) {
   const normalizedRef = String(projectRef || "").trim();
   const normalizedToken = String(accessToken || "").trim();
   if (!PROJECT_REF_PATTERN.test(normalizedRef) || normalizedRef === PRODUCTION_REF) {
@@ -30,6 +35,13 @@ export async function fetchSupabasePoolerLinkState({ projectRef, accessToken, fe
   const primary = Array.isArray(configs)
     ? configs.find((config) => config?.database_type === "PRIMARY")
     : undefined;
+  if (!primary && fallbackHost) {
+    const host = String(fallbackHost).trim();
+    if (!POOLER_HOST_PATTERN.test(host)) {
+      throw new Error("Refusing unexpected Supabase fallback pooler host");
+    }
+    return { host, user: `postgres.${normalizedRef}` };
+  }
   if (!primary || typeof primary.connection_string !== "string") {
     throw new Error("Supabase did not return a primary pooler connection string");
   }
@@ -88,6 +100,7 @@ async function main() {
     : await fetchSupabasePoolerLinkState({
       projectRef,
       accessToken: process.env.SUPABASE_ACCESS_TOKEN,
+      fallbackHost: readArg("--fallback-host"),
     });
   const result = configureSupabaseLinkState({
     repoRoot,
