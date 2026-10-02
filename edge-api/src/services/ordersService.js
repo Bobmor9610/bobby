@@ -154,7 +154,6 @@ export function createServiceOrdersService(deps = {}) {
     buildTechnicianTaskNotificationBody,
     requestProvider = requestZamilWithEnv,
     uploadServicePhoto = uploadServicePhotoToStorage,
-    isSystemOwner = async () => false,
     now = () => new Date(),
   } = deps;
 
@@ -1059,7 +1058,7 @@ export function createServiceOrdersService(deps = {}) {
           ? await serviceOrderStore(env).getById(Number(normalizedOrderId))
           : null;
         if (!existingOrder) return json({ message: "Order not found" }, 404, request, env);
-        completionDateCheck = await checkOrderClosureDate(request, env, existingOrder, user, { allowOwnerOverride: true });
+        completionDateCheck = await checkOrderClosureDate(request, env, existingOrder);
         if (completionDateCheck.response) return completionDateCheck.response;
       }
       if (requestedStatus === "completed") metadata.completed_at = new Date().toISOString();
@@ -1079,9 +1078,6 @@ export function createServiceOrdersService(deps = {}) {
         isTechnician ? { expectedTechnicianId } : {},
       );
       if (!updated) return json({ message: "Order not found" }, 404, request, env);
-      if (completionDateCheck?.ownerOverride) {
-        await writeClosureDateOverrideAudit(request, env, user, normalizedOrderId, completionDateCheck);
-      }
       if (isTechnician && requestedStatus === "rescheduled") {
         await notifyUsersByRoles(
           env,
@@ -1273,7 +1269,7 @@ export function createServiceOrdersService(deps = {}) {
 
     let closureDateCheck = null;
     if (status === "completed") {
-      closureDateCheck = await checkOrderClosureDate(request, env, order, user, { allowOwnerOverride: true });
+      closureDateCheck = await checkOrderClosureDate(request, env, order);
       if (closureDateCheck.response) return closureDateCheck.response;
       order = closureDateCheck.order;
     }
@@ -1295,9 +1291,6 @@ export function createServiceOrdersService(deps = {}) {
           : `تم تحديث الطلب إلى حالة ${mapOrderStatusLabel(status)}`,
         createdAt: new Date().toISOString(),
       },
-      closureDateCheck?.ownerOverride
-        ? buildClosureDateOverrideAuditEntry(user, closureDateCheck, new Date().toISOString())
-        : null,
     ].filter(Boolean));
     const suspendedAt = status === "suspended" ? new Date().toISOString() : null;
     const suspensionReason =
@@ -3459,7 +3452,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
 
-    const closureDate = await checkOrderClosureDate(request, env, order, user);
+    const closureDate = await checkOrderClosureDate(request, env, order);
     if (closureDate.response) return closureDate.response;
     order = closureDate.order;
 
@@ -3551,7 +3544,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
 
-    const closureDate = await checkOrderClosureDate(request, env, order, user);
+    const closureDate = await checkOrderClosureDate(request, env, order);
     if (closureDate.response) return closureDate.response;
     order = closureDate.order;
 
@@ -3617,7 +3610,7 @@ export function createServiceOrdersService(deps = {}) {
     const existingOrder = await serviceOrderStore(env).getById(orderId);
     if (!existingOrder) return json({ message: "Order not found" }, 404, request, env);
     if (Number(existingOrder.technician_user_id) === Number(user.sub)) {
-      const closureDate = await checkOrderClosureDate(request, env, existingOrder, user);
+      const closureDate = await checkOrderClosureDate(request, env, existingOrder);
       if (closureDate.response) return closureDate.response;
     }
 
@@ -3665,7 +3658,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "OTP has not been submitted yet" }, 409, request, env);
     }
 
-    const closureDate = await checkOrderClosureDate(request, env, order, admin, { allowOwnerOverride: true });
+    const closureDate = await checkOrderClosureDate(request, env, order);
     if (closureDate.response) return closureDate.response;
     order = closureDate.order;
 
@@ -3679,7 +3672,6 @@ export function createServiceOrdersService(deps = {}) {
         message: "اعتمدت الإدارة إغلاق الطلب بعد قبول OTP في بوابة الزامل",
         createdAt: approvedAt,
       },
-      closureDate.ownerOverride ? buildClosureDateOverrideAuditEntry(admin, closureDate, approvedAt) : null,
     ].filter(Boolean));
 
     await serviceOrderStore(env).updateById(orderId, {
@@ -4612,7 +4604,7 @@ export function createServiceOrdersService(deps = {}) {
 
   // Closing is allowed only on the order's scheduled date (Asia/Riyadh). Zamil orders
   // read the live provider date first and store it locally when it changed.
-  async function checkOrderClosureDate(request, env, order, actor, { allowOwnerOverride = false } = {}) {
+  async function checkOrderClosureDate(request, env, order) {
     let current = order;
     const providerSource = isZamilProviderOrder(order);
     let effectiveDate = normalizeClosureDate(order.scheduled_date);
@@ -4632,40 +4624,8 @@ export function createServiceOrdersService(deps = {}) {
       today: getClosureTodayString(now()),
       providerSource,
     });
-    if (!rejection) return { order: current, ownerOverride: false, response: null };
-
-    const ownerOverride = allowOwnerOverride
-      && String(actor?.role || "").trim() === "admin"
-      && await isSystemOwner(env, actor?.sub ?? actor?.id);
-    if (ownerOverride) {
-      return { order: current, ownerOverride: true, overriddenCode: rejection.body.code, response: null };
-    }
-    return { order: current, ownerOverride: false, response: json(rejection.body, rejection.status, request, env) };
-  }
-
-  async function writeClosureDateOverrideAudit(request, env, actor, orderId, closureDate) {
-    if (typeof writeAuditLog !== "function") return;
-    await writeAuditLog(env, request, {
-      eventType: AUDIT_EVENT_TYPES.ORDER_STATUS_CHANGE,
-      actor,
-      action: "order_closure_date_override",
-      targetType: "service_order",
-      targetId: String(orderId),
-      targetLabel: String(closureDate.order?.request_number || orderId),
-      before: { scheduledDate: closureDate.order?.scheduled_date || "" },
-      after: { status: "completed" },
-      metadata: { overriddenCode: closureDate.overriddenCode, authority: "system_owner" },
-    });
-  }
-
-  function buildClosureDateOverrideAuditEntry(actor, closureDate, createdAt) {
-    return {
-      type: "closure_date_override",
-      actor: "system_owner",
-      user: String(actor?.email || actor?.name || actor?.sub || ""),
-      message: `أغلق مالك النظام الطلب رغم أن تاريخه ليس تاريخ اليوم (${closureDate.overriddenCode}).`,
-      createdAt,
-    };
+    if (!rejection) return { order: current, response: null };
+    return { order: current, response: json(rejection.body, rejection.status, request, env) };
   }
 
   function resolveClosureWorkOrderId(order = {}) {

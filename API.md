@@ -316,9 +316,8 @@ Closure date rule (`edge-api/src/services/orderClosureDatePolicy.js`): an order 
 `scheduledDate`, `today`, and `dateSource` (`zamil` or `local`). Zamil is the source of truth for provider order dates:
 the Worker reads the live work order from Zamil before deciding, stores a changed date locally with a
 `zamil_date_sync` audit entry, and falls back to the stored date only when Zamil cannot be read. A Zamil record
-without a real installation, delivery, or pickup date counts as missing. An active system owner may override the rule
-on `/close-approve` and on admin `/status` completion; the override is recorded as a `closure_date_override` audit
-entry. Technicians cannot override. Provider sync and desktop batch-status imports are exempt because they mirror
+without a real installation, delivery, or pickup date counts as missing. No interactive user, including an active
+system owner, can override the closure-date rule. Provider sync and desktop batch-status imports are exempt because they mirror
 closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
 authoritative for open orders, including orders that already have a technician or coordination note.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
