@@ -86,6 +86,14 @@ jobs:
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_SOURCE_REF"
           supabase db advisors --linked --type all --level warn --fail-on error
 
+      - name: Resolve exact restore lab endpoint
+        run: |
+          set -euo pipefail
+          node scripts/configure-supabase-link-state.mjs \
+            --project-ref "$RESTORE_REHEARSAL_TARGET_REF" \
+            --github-env-name RESTORE_REHEARSAL_TARGET_HOST
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_TARGET_REF"
+
       - name: Dump Staging and restore into the disposable project
         env:
           RESTORE_REHEARSAL_ALLOW_REMOTE: "true"
@@ -94,14 +102,11 @@ jobs:
           npm run --silent ops:backup-restore:staging | tee staging-backup-restore-evidence.json
           node --input-type=module -e 'const fs = await import("node:fs/promises"); JSON.parse(await fs.readFile("staging-backup-restore-evidence.json", "utf8"))'
 
-      - name: Configure exact restore lab and run advisors
+      - name: Run restore lab advisors
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_RESTORE_LAB_DB_PASSWORD }}
         run: |
           set -euo pipefail
-          node scripts/configure-supabase-link-state.mjs \
-            --project-ref "$RESTORE_REHEARSAL_TARGET_REF" \
-            --github-env-name RESTORE_REHEARSAL_TARGET_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$RESTORE_REHEARSAL_TARGET_REF"
           supabase db advisors --linked --type all --level warn --fail-on error
 
