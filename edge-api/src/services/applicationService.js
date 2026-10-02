@@ -160,6 +160,7 @@ import {
   uploadExcelToStorage,
 } from "./r2StorageService.js";
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
+import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import {
   buildAssignmentRequestContext,
@@ -5939,6 +5940,7 @@ const {
     readTechnicianAutoAssignmentContext,
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
+    isSystemOwner: (env, userId) => systemAuthority.isSystemOwner(env, userId),
   });
 
 const {
@@ -9077,9 +9079,14 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
   const nextPreferredDate = normalized.preferredDate || existingOrder.preferredDate || existingOrder.scheduledDate || "";
   const nextPreferredTime = normalized.preferredTime || existingOrder.preferredTime || existingOrder.scheduledTime || "";
   const shouldRefreshSchedule = !existingOrder.technicianId && !String(existingOrder.coordinationNote || "").trim();
-  const nextScheduledDate = shouldRefreshSchedule
-    ? normalized.preferredDate || existingOrder.scheduledDate || nextPreferredDate
-    : existingOrder.scheduledDate || nextPreferredDate;
+  // Zamil is the source of truth for schedule dates: a real Zamil date (not the
+  // engine's "today" fallback) always replaces the stored date on open orders.
+  const zamilAuthoritativeDate = resolveZamilAuthoritativeScheduleDate(normalized, previousStatus);
+  const nextScheduledDate = zamilAuthoritativeDate
+    ? zamilAuthoritativeDate
+    : shouldRefreshSchedule
+      ? normalized.preferredDate || existingOrder.scheduledDate || nextPreferredDate
+      : existingOrder.scheduledDate || nextPreferredDate;
   const nextScheduledTime = shouldRefreshSchedule
     ? normalized.preferredTime || existingOrder.scheduledTime || nextPreferredTime
     : existingOrder.scheduledTime || nextPreferredTime;
@@ -9222,8 +9229,17 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
               : `تم تحديث الطلب ${existingOrder.requestNumber} ببيانات واردة من ${normalized.sourceChannel || actorRole} وتغيرت الحالة من ${mapOrderStatusLabel(previousStatus)} إلى ${mapOrderStatusLabel(nextStatus)}.`,
           createdAt: new Date().toISOString(),
         },
+        zamilAuthoritativeDate && String(existingOrder.scheduledDate || "") !== zamilAuthoritativeDate
+          ? {
+              type: "zamil_date_sync",
+              actor: "system",
+              source: "zamil",
+              message: `تم تحديث تاريخ الطلب من موقع الزامل من ${existingOrder.scheduledDate || "بدون تاريخ"} إلى ${zamilAuthoritativeDate}.`,
+              createdAt: new Date().toISOString(),
+            }
+          : null,
         assignmentAuditEntry,
-      ])
+      ].filter(Boolean))
     : normalizeAuditLogEntries(existingOrder.auditLog);
 
   if (hasDataChanges) {
@@ -12146,6 +12162,7 @@ function normalizeServiceOrderInput(body) {
     notes,
     soId: soId || requestNumber,
     woId,
+    sourceDateBasis: String(body.importMeta?.taskDateBasis || body.sourceDateBasis || "").trim().toLowerCase(),
     acDetails,
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
