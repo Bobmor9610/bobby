@@ -55,10 +55,12 @@ export function resolveZamilTaskDate(record = {}) {
 
 export function resolveZamilTaskDateInfo(record = {}) {
   const candidates = [
-    { basis: "installation", value: record.selectedInstallationDate },
-    { basis: "installation", value: record.autoAssignedInstallationDate },
+    // After rescheduling, Zamil can leave the selected/auto-assigned values on
+    // the old date while installationDate contains the current appointment.
     { basis: "installation", value: record.installationDate?.format },
     { basis: "installation", value: record.installationDate },
+    { basis: "installation", value: record.selectedInstallationDate },
+    { basis: "installation", value: record.autoAssignedInstallationDate },
     { basis: "delivery", value: record.selectedDeliveryDate },
     { basis: "delivery", value: record.deliveryDate?.format },
     { basis: "delivery", value: record.deliveryDate },
