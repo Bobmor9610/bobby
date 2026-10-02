@@ -307,6 +307,20 @@ orders use `/complete-internal` and never call the provider or accept an OTP. Bo
 technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
+
+Closure date rule (`edge-api/src/services/orderClosureDatePolicy.js`): an order can be closed only when its
+`scheduled_date` equals today's calendar date in `Asia/Riyadh`. The rule applies to `/close-request`, `/close-otp`,
+`/complete-internal`, `/close-approve`, generic `/status` updates to `completed`, and the technician Zamil middleware
+`installed`/OTP routes. A rejection returns `409` with `code` `ORDER_SCHEDULE_DATE_NOT_TODAY` or
+`ORDER_SCHEDULE_DATE_MISSING`, an Arabic `message` asking the user to update the order date first, and
+`scheduledDate`, `today`, and `dateSource` (`zamil` or `local`). Zamil is the source of truth for provider order dates:
+the Worker reads the live work order from Zamil before deciding, stores a changed date locally with a
+`zamil_date_sync` audit entry, and falls back to the stored date only when Zamil cannot be read. A Zamil record
+without a real installation, delivery, or pickup date counts as missing. An active system owner may override the rule
+on `/close-approve` and on admin `/status` completion; the override is recorded as a `closure_date_override` audit
+entry. Technicians cannot override. Provider sync and desktop batch-status imports are exempt because they mirror
+closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
+authoritative for open orders, including orders that already have a technician or coordination note.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they

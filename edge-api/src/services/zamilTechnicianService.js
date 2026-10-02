@@ -5,6 +5,8 @@ import {
   parseZamilJsonResponse,
   readZamilSettingsFromEnv,
 } from "../zamilChat.js";
+import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
+import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 
 const ZAMIL_AUTH_CACHE_TTL_MS = 45 * 60 * 1000;
 let cachedZamilAuth = null;
@@ -16,7 +18,13 @@ export function createZamilTechnicianService(deps = {}) {
     writeAuditLog,
     requireRoles,
     fetchImpl = fetch,
+    now = () => new Date(),
   } = deps;
+
+  function rejectWhenZamilDateIsNotToday(record, request, env) {
+    const rejection = evaluateZamilRecordClosureDate(record, now());
+    return rejection ? json(rejection.body, rejection.status, request, env) : null;
+  }
 
   async function getTechnicianZamilWorkOrder(request, id, env) {
     const appAuth = await requireTechnicianAccess(request, env, requireRoles);
@@ -88,6 +96,8 @@ export function createZamilTechnicianService(deps = {}) {
       if (validation) {
         return json({ message: validation }, 409, request, env);
       }
+      const dateRejection = rejectWhenZamilDateIsNotToday(before, request, env);
+      if (dateRejection) return dateRejection;
 
       const zamil = await requestZamil(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
         method: "POST",
@@ -142,6 +152,8 @@ export function createZamilTechnicianService(deps = {}) {
         method: "GET",
       });
       const before = beforeResponse.body?.workOrder || beforeResponse.body?.record || null;
+      const dateRejection = before ? rejectWhenZamilDateIsNotToday(before, request, env) : null;
+      if (dateRejection) return dateRejection;
 
       const zamil = await requestZamil(
         env,
@@ -569,6 +581,15 @@ function extractWorkOrderIdFromNotes(notes) {
   const text = cleanString(notes, 20000);
   const match = text.match(/(?:WO ID|Work Order ID|workOrderId)\s*:\s*([0-9]+)/i);
   return match?.[1] ? normalizeZamilWorkOrderId(match[1]) : "";
+}
+
+export function evaluateZamilRecordClosureDate(record, now = new Date()) {
+  const info = resolveZamilTaskDateInfo(record || {});
+  return evaluateOrderClosureDate({
+    scheduledDate: info.basis === "fallback" ? "" : info.date,
+    today: getClosureTodayString(now),
+    providerSource: true,
+  });
 }
 
 function validateInstalledTransition(record) {
