@@ -70,6 +70,30 @@ describe("zamil order source engine", () => {
     assert.equal(resolveZamilCreatedDate({ createdAt: { format: "15-07-2026 09:00" } }), "2026-07-15");
   });
 
+  it("prefers the refreshed installation date over stale selected dates after rescheduling", () => {
+    assert.deepEqual(
+      resolveZamilTaskDateInfo({
+        selectedInstallationDate: "2026-09-30",
+        autoAssignedInstallationDate: "2026-09-30",
+        installationDate: {
+          format: "02-10-2026",
+          text: "Friday, October 2, 2026 at 12:00 AM",
+        },
+        selectedDeliveryDate: "",
+        deliveryDate: {
+          format: "02-10-2026",
+          text: "Friday, October 2, 2026 at 12:00 AM",
+        },
+        selectedPickupDate: "2026-09-30",
+        pickupDate: {
+          format: "30-09-2026",
+          text: "Wednesday, September 30, 2026 at 3:00 AM",
+        },
+      }),
+      { date: "2026-10-02", basis: "installation" },
+    );
+  });
+
   it("maps Zamil API records with explicit taskDate metadata", async () => {
     const engine = createZamilOrderSourceEngine({
       requestZamil: async (_env, path) => {
