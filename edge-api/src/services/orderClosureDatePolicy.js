@@ -38,9 +38,7 @@ export function evaluateOrderClosureDate({
   scheduledDate,
   today,
   providerSource = false,
-  ownerOverride = false,
 } = {}) {
-  if (ownerOverride) return null;
   const date = normalizeClosureDate(scheduledDate);
   const currentDay = normalizeClosureDate(today) || getClosureTodayString();
 
