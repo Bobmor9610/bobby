@@ -1,7 +1,9 @@
+import { buildDailyManagerPerformance } from "./dailyPerformanceEngine.js";
+
 const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
 const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
 const MAX_PAGE_SIZE = 100;
-const DAILY_REPORT_QUERY_KEYS = new Set(["date", "mode", "limit", "cursor", "includeOrders"]);
+const DAILY_REPORT_QUERY_KEYS = new Set(["date", "mode", "limit", "cursor", "carryForwardCursor", "includeOrders"]);
 
 const text = (value) => String(value ?? "").trim();
 const normalized = (value) => text(value).toLowerCase();
@@ -118,6 +120,96 @@ function decodeCursor(cursor) {
   }
 }
 
+function encodeCarryForwardCursor(item) {
+  return btoa(encodeURIComponent(JSON.stringify([item.managerKey, item.id]))).replaceAll("=", "");
+}
+
+function decodeCarryForwardCursor(cursor) {
+  if (!cursor) return null;
+  try {
+    const [managerKey, id] = JSON.parse(decodeURIComponent(atob(String(cursor))));
+    if (!text(managerKey) || !text(id)) return null;
+    return { managerKey: text(managerKey), id: text(id) };
+  } catch {
+    return null;
+  }
+}
+
+function buildExecutiveLayer(performance) {
+  const managerPerformance = performance.managerPerformance || [];
+  const reasonLabels = {
+    customerCanceled: "customer_canceled",
+    customerDeferred: "customer_deferred",
+    customerUnreachable: "customer_unreachable",
+    operationalReason: "operational_reason",
+    unknownReason: "unknown_reason",
+  };
+  const leadingReasons = Object.entries(performance.workload?.reasons || {})
+    .filter(([, count]) => Number(count) > 0)
+    .map(([key, count]) => ({ key: reasonLabels[key] || key, count: Number(count) }))
+    .sort((left, right) => right.count - left.count || left.key.localeCompare(right.key));
+  const directionCounts = managerPerformance.reduce((result, manager) => {
+    const direction = manager.direction?.direction || "insufficient_history";
+    result[direction] = (result[direction] || 0) + 1;
+    return result;
+  }, {});
+  const interventionManagers = managerPerformance
+    .filter((manager) => manager.label === "intervention_required")
+    .map((manager) => ({
+      managerTechnicianId: manager.managerTechnicianId,
+      managerName: manager.managerName,
+      score: manager.score,
+      confidence: manager.confidence,
+    }));
+  const decisionItems = [];
+  if (performance.dataQuality?.unownedOrders) decisionItems.push({ key: "assign_unowned_orders", count: performance.dataQuality.unownedOrders });
+  if (performance.dataQuality?.unclassifiedOrders) decisionItems.push({ key: "classify_unscheduled_work", count: performance.dataQuality.unclassifiedOrders });
+  if (interventionManagers.length) decisionItems.push({ key: "manager_intervention", count: interventionManagers.length });
+  return {
+    workloadTotal: performance.workload?.total || 0,
+    completedTotal: performance.workload?.outcomes?.completed || 0,
+    carryForwardTotal: performance.workload?.carryForward || 0,
+    interventionManagers,
+    leadingReasons,
+    direction: { counts: directionCounts },
+    decisionItems,
+  };
+}
+
+function paginateCarryForward(managerPerformance = [], limit = 40, cursor = "") {
+  const items = managerPerformance.flatMap((manager) => (manager.carryForward || []).map((item) => ({
+    ...item,
+    managerKey: manager.managerKey,
+    managerTechnicianId: manager.managerTechnicianId,
+    managerName: manager.managerName,
+  })));
+  const decoded = decodeCarryForwardCursor(cursor);
+  if (cursor && !decoded) {
+    const error = new Error("Invalid carry-forward cursor");
+    error.status = 400;
+    throw error;
+  }
+  let start = 0;
+  if (decoded) {
+    const index = items.findIndex((item) => item.managerKey === decoded.managerKey && text(item.id) === decoded.id);
+    if (index < 0) {
+      const error = new Error("Daily report changed; refresh carry-forward from the first page");
+      error.status = 409;
+      error.code = "DAILY_REPORT_CURSOR_STALE";
+      throw error;
+    }
+    start = index + 1;
+  }
+  const page = items.slice(start, start + limit);
+  const hasMore = start + limit < items.length;
+  return {
+    total: items.length,
+    items: page,
+    hasMore,
+    nextCursor: hasMore && page.length ? encodeCarryForwardCursor(page.at(-1)) : "",
+  };
+}
+
 export function buildDailyOperationsReport({ operationalDate, orders = [], mode = "end_of_day", limit = 40, cursor = "", includeOrders = false } = {}) {
   const reportMode = mode === "monitoring" ? "monitoring" : "end_of_day";
   const pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(Number(limit) || 40)));
@@ -224,6 +316,7 @@ export function createDailyOperationsReportEndpointService({
   requireRoles,
   readActiveUser,
   readOrdersForDate,
+  readPerformanceInput,
 } = {}) {
   async function getDailyOperationsReport(request, url, env) {
     const user = await requireRoles(request, env, ["admin", "operations_manager"]);
@@ -249,6 +342,7 @@ export function createDailyOperationsReportEndpointService({
     const rawLimit = text(url.searchParams.get("limit") || "40");
     const limit = Number(rawLimit);
     const cursor = text(url.searchParams.get("cursor"));
+    const carryForwardCursor = text(url.searchParams.get("carryForwardCursor"));
     const includeOrders = readBoolean(url.searchParams.get("includeOrders"), false);
     if (!isValidOperationalDate(operationalDate)) {
       return json({ message: "Valid report date is required" }, 400, request, env);
@@ -259,12 +353,21 @@ export function createDailyOperationsReportEndpointService({
     if (!/^\d{1,3}$/.test(rawLimit) || !Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       return json({ message: "Invalid daily report limit" }, 400, request, env);
     }
-    if (cursor.length > 512 || includeOrders === null) {
+    if (cursor.length > 512 || carryForwardCursor.length > 512 || includeOrders === null) {
       return json({ message: "Invalid daily report query" }, 400, request, env);
     }
 
     try {
       const orders = await readOrdersForDate(env, operationalDate);
+      const performanceInput = typeof readPerformanceInput === "function"
+        ? await readPerformanceInput(env, operationalDate)
+        : { operationalDate, candidateCount: orders.length, ownershipMode: "legacy_selected_date", orders, history: [] };
+      const performance = buildDailyManagerPerformance({
+        operationalDate,
+        orders: Array.isArray(performanceInput?.orders) ? performanceInput.orders : [],
+        history: Array.isArray(performanceInput?.history) ? performanceInput.history : [],
+        policy: performanceInput?.policy || {},
+      });
       const report = buildDailyOperationsReport({
         operationalDate,
         orders,
@@ -273,7 +376,22 @@ export function createDailyOperationsReportEndpointService({
         cursor,
         includeOrders,
       });
-      return json(report, 200, request, env);
+      const carryForward = paginateCarryForward(performance.managerPerformance, limit, carryForwardCursor);
+      return json({
+        ...report,
+        executive: buildExecutiveLayer(performance),
+        workload: performance.workload,
+        managerPerformance: performance.managerPerformance,
+        trend: { managerDirections: Object.fromEntries(performance.managerPerformance.map((manager) => [manager.managerKey, manager.direction])) },
+        carryForward,
+        policy: performance.policy,
+        dataQuality: {
+          ...performance.dataQuality,
+          candidateCount: Number(performanceInput?.candidateCount ?? performance.dataQuality.totalOrders),
+          ownershipMode: text(performanceInput?.ownershipMode) || "unknown",
+        },
+        ...(includeOrders ? { allCarryForward: performance.managerPerformance.flatMap((manager) => manager.carryForward || []) } : {}),
+      }, 200, request, env);
     } catch (error) {
       if ([400, 409, 503].includes(Number(error?.status))) {
         return json(

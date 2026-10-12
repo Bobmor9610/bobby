@@ -79,14 +79,14 @@
 **Description:** Extend the focused daily report service to consume the new adapter read, invoke the performance engine, and return executive, workload, manager-performance, trend, carry-forward, policy, and data-quality sections while preserving existing fields.
 
 **Acceptance criteria:**
-- [ ] Existing API consumers continue to receive compatible summary/issues fields.
-- [ ] Manager and executive totals are complete and independent of evidence pagination.
-- [ ] Authentication, role authorization, query validation, request IDs, and rate limits remain enforced.
+- [x] Existing API consumers continue to receive compatible summary/issues fields.
+- [x] Manager and executive totals are complete and independent of evidence pagination.
+- [x] Authentication, role authorization, query validation, request IDs, and rate limits remain enforced.
 
 **Verification:**
-- [ ] `node --test edge-api/test/dailyOperationsReportService.test.js`
-- [ ] `node --test edge-api/test/routeHandlers.test.js edge-api/test/workerFetch.test.js`
-- [ ] Contract test asserts complete totals with more evidence rows than one page.
+- [x] `node --test edge-api/test/dailyOperationsReportService.test.js`
+- [x] `node --test edge-api/test/routeHandlers.test.js edge-api/test/workerFetch.test.js`
+- [x] Contract test asserts complete totals with more evidence rows than one page.
 
 **Dependencies:** Tasks 2-3
 

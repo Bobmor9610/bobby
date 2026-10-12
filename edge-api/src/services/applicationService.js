@@ -5963,6 +5963,20 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   requireRoles,
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
+  readPerformanceInput: async (env, operationalDate) => {
+    const database = getDatabase(env);
+    if (database.provider !== "d1" && typeof database.operations?.readDailyManagerPerformanceInput === "function") {
+      return database.operations.readDailyManagerPerformanceInput({ operationalDate, limit: 5000 });
+    }
+    const orders = await readServiceOrdersForReportDate(env, operationalDate);
+    return {
+      operationalDate,
+      candidateCount: orders.length,
+      ownershipMode: "legacy_selected_date",
+      orders,
+      history: [],
+    };
+  },
 });
 
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({

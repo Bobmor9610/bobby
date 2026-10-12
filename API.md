@@ -194,7 +194,7 @@ Execution and access routes are:
 Project error mapping is stable: malformed IDs/payloads are `400`, missing scoped entities are `404`, role/project/team denial is `403`, stale versions or `Idempotency-Key` reuse are `409`, unmet workflow/evidence prerequisites are `422`, unsupported evidence is `415`, and declared/actual size overflow is `413`. Database exception text and storage keys are never returned. `/api/projects/:id/execution/transition` is compatibility-only and advertises `/execution/actions` as its successor.
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
-- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows.
+- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded legacy issue pagination (`cursor`), bounded carry-forward pagination (`carryForwardCursor`), and optional complete export rows. The additive response preserves `summary`, `issues`, and legacy breakdowns while adding `executive`, `workload`, `managerPerformance`, `trend`, `carryForward`, versioned `policy`, and `dataQuality`. Scores and totals are calculated over the complete bounded Worker read and do not change with evidence pagination.
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
 - Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
