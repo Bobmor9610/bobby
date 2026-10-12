@@ -51,7 +51,7 @@ test('regional manager opens a selectable printable order and can round-trip war
   const printable = await printablePromise;
   await printable.waitForLoadState('domcontentloaded');
   await expect(printable.locator('body')).toContainText('Installation Order / Commissioning Report');
-  await expect(printable.locator('body')).toContainText('Device / Model');
+  await expect(printable.locator('body')).toContainText('Device name / model');
   await expect(printable.locator('body')).toContainText('Capacity (tons)');
   expect(await printable.locator('img, canvas').count(), 'Printable order must remain native selectable text').toBe(0);
 });
