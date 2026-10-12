@@ -282,14 +282,14 @@
 **Description:** Reconcile every output, update canonical documentation, execute all required local gates, inspect diffs for unrelated work, and prepare—but do not apply—Staging migration/deployment steps and rollback evidence.
 
 **Acceptance criteria:**
-- [ ] UI, saved snapshot, Arabic PDF, English PDF, and Excel agree for representative fixtures.
-- [ ] `ARCHITECTURE.md`, `API.md`, and `DATABASE.md` describe the implemented source-of-truth code and persistence.
-- [ ] All required local gates pass; remote actions remain unperformed until separately authorized.
+- [ ] UI, saved snapshot, Arabic PDF, English PDF, and Excel agree for representative fixtures (local artifacts reconcile; snapshot round-trip awaits approved Staging migration).
+- [x] `ARCHITECTURE.md`, `API.md`, and `DATABASE.md` describe the implemented source-of-truth code and persistence.
+- [x] All required local gates pass; remote actions remain unperformed until separately authorized.
 
 **Verification:**
-- [ ] Run every command listed in `tasks/plan.md` under Required repository gates.
-- [ ] `git diff --check` and scoped diff review pass.
-- [ ] Record remaining authenticated Staging, advisor, print, and Production boundaries honestly.
+- [x] Run every command listed in `tasks/plan.md` under Required repository gates.
+- [x] `git diff --check` and scoped diff review pass.
+- [x] Record remaining authenticated Staging, advisor, print, and Production boundaries honestly.
 
 **Dependencies:** Tasks 1-11
 
@@ -303,8 +303,8 @@
 
 ## Checkpoint D: Complete locally
 
-- [ ] All task acceptance criteria are satisfied.
-- [ ] All Worker and frontend required gates pass.
-- [ ] Both PDF languages and Excel have been generated and inspected.
-- [ ] No unrelated user changes were overwritten, reformatted, staged, or committed.
-- [ ] Staging/Production remain unchanged unless the owner separately authorizes exact remote actions.
+- [ ] All task acceptance criteria are satisfied (authenticated Staging round-trip and manual keyboard/responsive review remain).
+- [x] All Worker and frontend required local gates pass.
+- [x] Both PDF languages and Excel have been generated and inspected.
+- [x] No unrelated user changes were overwritten, reformatted, staged, or committed.
+- [x] Staging/Production remain unchanged unless the owner separately authorizes exact remote actions.

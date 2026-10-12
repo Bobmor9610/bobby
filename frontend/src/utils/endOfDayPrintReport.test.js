@@ -17,5 +17,7 @@ test.each([['ar', 'rtl', 'تقرير أداء نهاية اليوم'], ['en', 'l
 if (process.env.GENERATE_END_OF_DAY_PRINT_FIXTURES === 'true') {
   const directory = '../tmp/pdfs';
   mkdirSync(directory, { recursive: true });
-  for (const lang of ['ar', 'en']) writeFileSync(`${directory}/end-of-day-${lang}.html`, buildEndOfDayPrintHtml(report, { lang }));
+  const carryForward = Array.from({ length: 42 }, (_, index) => ({ id: `ORD-${index + 1}`, requestNumber: `REQ-${index + 1}`, cohort: index % 3 === 0 ? 'same_day_emergency' : 'prior_backlog', outcome: 'open', reasonCategory: index % 2 ? 'operational_reason' : 'customer_deferred', risks: index % 4 ? ['sla_exceeded'] : ['overdue_return'] }));
+  const printReport = { ...report, workload: { total: 45, carryForward: 42, outcomes: { completed: 3 } }, managerPerformance: [{ ...report.managerPerformance[0], carryForward }] };
+  for (const lang of ['ar', 'en']) writeFileSync(`${directory}/end-of-day-${lang}.html`, buildEndOfDayPrintHtml(printReport, { lang }));
 }
