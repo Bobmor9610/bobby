@@ -94,6 +94,7 @@ describe('compact operations navigation', () => {
     expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
       '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
     ]);
+    expect(flattenItems(operationsSections).map((entry) => entry.to)).toContain('/operations-manager/system-control');
   });
 
   it('separates the customer-service complaint queue from new complaint intake', () => {

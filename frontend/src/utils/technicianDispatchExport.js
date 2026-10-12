@@ -8,7 +8,7 @@ import {
   getOrderServiceTypeLabel,
   getOrderTaskDate,
 } from './internalOrders';
-import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
+import { createPdfExportRoot } from './pdfExportDom';
 
 const text = (value) => String(value ?? '').trim();
 const escapeHtml = (value) => text(value)
@@ -126,29 +126,36 @@ export function buildTechnicianDispatchPdfElement({ orders, lang = 'ar', fileDat
   return wrapper;
 }
 
-export async function exportTechnicianDispatchPdf({ orders, lang = 'ar', fileDate, filePrefix = 'technician-dispatch', reportTitle }) {
-  const html2pdfModule = await import('html2pdf.js');
-  const html2pdf = html2pdfModule.default || html2pdfModule;
+export function buildTechnicianDispatchPrintDocument({ orders, lang = 'ar', fileDate, reportTitle }) {
   const wrapper = buildTechnicianDispatchPdfElement({ orders, lang, fileDate, reportTitle });
-  const host = document.createElement('div');
-  host.setAttribute('aria-hidden', 'true');
-  host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;';
-  host.appendChild(wrapper);
-  document.body.appendChild(host);
-  try {
-    if (document.fonts?.ready) await document.fonts.ready;
-    await html2pdf().set({
-      filename: `${filePrefix}-${fileDate}.pdf`, margin: 7,
-      image: { type: 'jpeg', quality: 0.98 }, html2canvas: {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: '#fff',
-        windowWidth: 1060,
-        onclone: preparePdfClone,
-      },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }, pagebreak: { mode: ['css', 'legacy'] },
-    }).from(wrapper).save();
-  } finally {
-    host.remove();
-  }
+  Object.assign(wrapper.style, {
+    visibility: 'visible',
+    pointerEvents: 'auto',
+  });
+  return `<!doctype html>
+<html lang="${lang === 'ar' ? 'ar' : 'en'}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}">
+<head><meta charset="utf-8"><title>${escapeHtml(`technician-dispatch-${fileDate}`)}</title>
+<style>
+  @page { size: A4 landscape; margin: 7mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #172033; }
+  body { font-family: Tahoma, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table { break-inside: auto; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; break-after: auto; }
+</style></head><body>${wrapper.outerHTML}</body></html>`;
+}
+
+export async function exportTechnicianDispatchPdf({ orders, lang = 'ar', fileDate, filePrefix = 'technician-dispatch', reportTitle }) {
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) throw new Error(lang === 'ar' ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم حاول مجددًا.' : 'Could not open the print window. Allow pop-ups and try again.');
+  const html = buildTechnicianDispatchPrintDocument({ orders, lang, fileDate, reportTitle });
+  printWindow.document.open();
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.document.title = `${filePrefix}-${fileDate}`;
+  if (printWindow.document.fonts?.ready) await printWindow.document.fonts.ready;
+  await new Promise((resolve) => printWindow.requestAnimationFrame(() => printWindow.requestAnimationFrame(resolve)));
+  printWindow.focus();
+  printWindow.print();
 }
