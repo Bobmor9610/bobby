@@ -1,7 +1,4 @@
 // @ts-check
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import sharp from 'sharp';
 import { expect, test } from '@playwright/test';
 
 test.use({ trace: 'off', video: 'off' });
@@ -22,7 +19,7 @@ async function signIn(page) {
   await expect(page).toHaveURL(/\/technician(?:[/?#]|$)/, { timeout: 20_000 });
 }
 
-test('regional manager exports a rendered order PDF and can round-trip warehouse receipt', async ({ page }, testInfo) => {
+test('regional manager opens a selectable printable order and can round-trip warehouse receipt', async ({ page }) => {
   await signIn(page);
   const row = page.locator('.technician-order-row').first();
   await expect(row).toBeVisible();
@@ -49,15 +46,12 @@ test('regional manager exports a rendered order PDF and can round-trip warehouse
   await page.getByRole('button', { name: 'All details' }).click();
   const exportButton = page.getByRole('button', { name: 'Export order' }).first();
   await expect(exportButton).toBeVisible();
-  const downloadPromise = page.waitForEvent('download');
+  const printablePromise = page.waitForEvent('popup');
   await exportButton.click();
-  const download = await downloadPromise;
-  const pdfPath = testInfo.outputPath('regional-manager-order.pdf');
-  await download.saveAs(pdfPath);
-  expect(fs.statSync(pdfPath).size).toBeGreaterThan(10_000);
-
-  const imagePrefix = testInfo.outputPath('regional-manager-order-page');
-  execFileSync('pdftoppm', ['-f', '1', '-singlefile', '-png', '-r', '72', pdfPath, imagePrefix]);
-  const stats = await sharp(`${imagePrefix}.png`).stats();
-  expect(stats.entropy, 'Rendered PDF page must contain visible non-white information').toBeGreaterThan(0.01);
+  const printable = await printablePromise;
+  await printable.waitForLoadState('domcontentloaded');
+  await expect(printable.locator('body')).toContainText('Installation Order / Commissioning Report');
+  await expect(printable.locator('body')).toContainText('Device / Model');
+  await expect(printable.locator('body')).toContainText('Capacity (tons)');
+  expect(await printable.locator('img, canvas').count(), 'Printable order must remain native selectable text').toBe(0);
 });
