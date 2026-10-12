@@ -135,12 +135,12 @@
 **Description:** Extend the API client/repository boundary and extract page state into focused hooks/utilities so executive, operational, print, and Excel consumers share one normalized server payload.
 
 **Acceptance criteria:**
-- [ ] React performs no authoritative cohort, score, or trend calculation.
-- [ ] Abort/stale-response handling protects date switches and background refreshes.
-- [ ] Optional closure inputs and idempotency/fingerprint fields are forwarded exactly.
+- [x] React performs no authoritative cohort, score, or trend calculation.
+- [x] Abort/stale-response handling protects date switches and background refreshes.
+- [x] Optional closure inputs and idempotency/fingerprint fields are forwarded exactly.
 
 **Verification:**
-- [ ] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/services/operationsApi.test.js src/repositories/coreRepository.test.js src/hooks/useEndOfDayReport.test.js`
+- [x] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/services/operationsApi.test.js src/repositories/coreRepository.test.js src/hooks/useEndOfDayReport.test.js`
 
 **Dependencies:** Tasks 4-5
 

@@ -1055,10 +1055,10 @@ export const operationsService = {
       () => remoteOperationsService.listEndOfDaySnapshots(params),
       async () => ({ data: { snapshots: [] } })
     ),
-  createEndOfDaySnapshot: (data = {}) =>
+  createEndOfDaySnapshot: (data = {}, config = {}) =>
     withFallback(
       async () => {
-        const response = await remoteOperationsService.createEndOfDaySnapshot(data);
+        const response = await remoteOperationsService.createEndOfDaySnapshot(data, config);
         window.dispatchEvent(new CustomEvent('operations-updated'));
         return response;
       },
