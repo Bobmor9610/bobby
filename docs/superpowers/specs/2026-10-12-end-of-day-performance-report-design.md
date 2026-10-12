@@ -250,7 +250,7 @@ Selecting a manager opens an in-page detail section with:
 
 ### 10.1 Printable report
 
-Add a dedicated semantic print document and print stylesheet. The primary official output uses browser printing (`window.print`) so users can print directly or choose Save as PDF while retaining real searchable/selectable text.
+Add dedicated Arabic and English semantic print documents and print stylesheets. The user explicitly selects Arabic or English before printing. The primary official output uses browser printing (`window.print`) so users can print directly or choose Save as PDF while retaining real searchable/selectable text in either language.
 
 The print document includes:
 
@@ -260,7 +260,7 @@ The print document includes:
 4. optional explanations and actions;
 5. report metadata and scoring-policy version.
 
-Arabic fonts must be embedded or loaded before printing, and the generated result must be visually inspected for shaping, RTL alignment, clipping, and page breaks. The existing canvas-based `html2pdf` export may remain temporarily for legacy order-list exports but is not the official management report path.
+The Arabic document uses RTL layout and bilingual-safe Arabic fonts. The English document uses LTR layout, English labels, and locale-appropriate number/date presentation. Both outputs contain the same facts, totals, score evidence, and policy version. Fonts must be embedded or loaded before printing, and representative outputs in both languages must be visually inspected for text shaping, alignment, clipping, and page breaks. The existing canvas-based `html2pdf` export may remain temporarily for legacy order-list exports but is not the official management report path.
 
 ### 10.2 Excel workbook
 
@@ -339,8 +339,8 @@ The first release requires no external AI service and incurs no model cost.
 
 ### Artifacts
 
-- searchable/selectable Arabic PDF produced through the print path;
-- visual review of representative multi-page Arabic output;
+- searchable/selectable Arabic and English PDFs produced through the print path;
+- visual review of representative multi-page Arabic RTL and English LTR outputs;
 - Excel sheet names, filters, totals, and manager/order reconciliation;
 - UI, print, Excel, and stored snapshot totals match exactly.
 
