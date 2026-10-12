@@ -470,7 +470,17 @@ export const coreRepository = {
 
     async getDailyReport(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getDailyReport(params, config));
-      return data.report || null;
+      const report = data.report || data || null;
+      if (!report) return null;
+      return {
+        ...report,
+        executive: report.executive || {},
+        workload: report.workload || { total: 0, cohorts: {}, outcomes: {}, reasons: {}, carryForward: 0 },
+        managerPerformance: Array.isArray(report.managerPerformance) ? report.managerPerformance : [],
+        carryForward: report.carryForward || { total: 0, items: [], hasMore: false, nextCursor: '' },
+        policy: report.policy || {},
+        dataQuality: report.dataQuality || {},
+      };
     },
 
     async getAssignmentSettings() {
@@ -490,8 +500,11 @@ export const coreRepository = {
       return Array.isArray(data.snapshots) ? data.snapshots : [];
     },
 
-    async createEndOfDaySnapshot(payload = {}) {
-      return getPayloadData(await operationsService.createEndOfDaySnapshot(payload));
+    async createEndOfDaySnapshot(payload = {}, { idempotencyKey = '', signal } = {}) {
+      return getPayloadData(await operationsService.createEndOfDaySnapshot(payload, {
+        ...(signal ? { signal } : {}),
+        headers: { 'Idempotency-Key': idempotencyKey },
+      }));
     },
 
     async getAssignmentReview(params = {}) {

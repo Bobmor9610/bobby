@@ -172,6 +172,18 @@ does not auto-open one search result. Manager project and team endpoints are dis
 the ordinary technician never receives those navigation entries or permissions. Legacy technician date routes are
 normalized to inline query scopes so they do not restore the removed eager daily/weekly workspaces.
 
+The end-of-day performance path is a focused exception to the single-date task shell: the backend-only
+`read_daily_manager_performance_input` read model supplies a bounded complete population for today's commitments,
+actionable prior backlog, and same-day emergencies. `dailyPerformanceEngine.js` assigns exactly one cohort and one
+outcome per order, aggregates accountability at the top-level technical-manager identity, applies the versioned
+35/25/20/20 policy with explicit unavailable-weight redistribution, and returns evidence, confidence, and comparable
+seven-day direction. `dailyOperationsReportService.js` adds those executive and operational sections to the existing
+daily-report contract while independently cursor-paginating browser evidence. React does not recalculate scores.
+Arabic RTL and English LTR print views use semantic HTML, and the five-sheet workbook uses the same frozen payload.
+Closure recomputes and fingerprints the authoritative report, rejects a stale browser fingerprint, and persists a
+version-2 immutable snapshot through the UUID-idempotent service-role RPC. The closure does not update orders,
+assignments, schedules, or the selected operational date, and it fails closed when migrated snapshot storage is absent.
+
 The operations all-orders route and regional technician-manager list push multi-value status, city, technician, and
 AC-type filters plus warehouse-receipt state into the bounded Worker query before pagination. Regional search is a
 separate submitted query across only that manager's direct-team scope; it does not inherit the visible list filters.

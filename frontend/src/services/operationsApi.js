@@ -15,7 +15,7 @@ export function createRemoteOperationsApi(apiClient) {
     getAssignmentSettings: () => apiClient.get('/operations/assignment-settings'),
     updateAssignmentSettings: (data = {}) => apiClient.put('/operations/assignment-settings', data),
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),
-    createEndOfDaySnapshot: (data = {}) => apiClient.post('/operations/end-of-day-snapshots', data),
+    createEndOfDaySnapshot: (data = {}, config = {}) => apiClient.post('/operations/end-of-day-snapshots', data, config),
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
     getTechnicianOrders: (params = {}, config = {}) => apiClient.get('/technician/orders', { ...config, params }),
     getTechnicianOrderById: (orderId, config = {}) => apiClient.get(`/technician/orders/${String(orderId).replace(/^ORD-/, '')}`, { ...config }),

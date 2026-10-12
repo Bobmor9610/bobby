@@ -37,7 +37,7 @@ The repository should remain linked to Staging during Staging work. Always verif
   application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
-- `assignment_settings`, `operations_day_snapshots`.
+- `assignment_settings`, `operations_day_snapshots`. End-of-day rows created by the version-2 closure path freeze the executive/manager payload, policy, optional management actions, report fingerprint, request ID, and UUID idempotency key. `create_end_of_day_performance_snapshot(...)` is the service-role-only atomic writer: an exact replay returns the original row, while reuse with a changed date or fingerprint fails. Legacy version-1 rows remain readable; the new closure path never falls back to runtime flags when migrated storage is unavailable.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
 ### Customer complaints

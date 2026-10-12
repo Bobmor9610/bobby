@@ -1,6 +1,16 @@
 import { createRemoteOperationsApi } from './operationsApi';
 
 describe('focused operations API client', () => {
+  test('forwards the closure idempotency header without changing the payload', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({
+      post: async (...args) => { calls.push(args); return { data: {} }; },
+    });
+    const payload = { operationalDate: '2026-10-12', reportFingerprint: 'a'.repeat(64), managementActions: [] };
+    await api.createEndOfDaySnapshot(payload, { headers: { 'Idempotency-Key': 'key-1' } });
+    expect(calls).toEqual([['/operations/end-of-day-snapshots', payload, { headers: { 'Idempotency-Key': 'key-1' } }]]);
+  });
+
   test('passes AbortSignal through every focused GET request', async () => {
     const calls = [];
     const api = createRemoteOperationsApi({
