@@ -4,6 +4,7 @@ import {
   TERMINAL_ORDER_STATUSES,
   buildOrdersReportPayload,
   getOrderDisplayStatus,
+  getDetailedOrderDevices,
   getOrderExternalStatus,
   getOrderManagerStatusOptions,
   getOrderReportReference,
@@ -44,7 +45,22 @@ test('uses SO ID as the only visible order identity in Excel and PDF reports', (
   expect(element.textContent).not.toContain('WO-659200');
 });
 
-test('builds the single-order PDF source in normal flow so html2canvas receives visible content', () => {
+test('keeps device model, inferred tonnage, and quantity in the individual task form', () => {
+  expect(getDetailedOrderDevices({ serviceSummary: '2 x ZAMIL TDZ24CCXRD - TCZ24CDBCIRD\n1 x ZAMIL 18000 BTU Window' })).toEqual([
+    { name: 'ZAMIL TDZ24CCXRD - TCZ24CDBCIRD', tons: 2, quantity: 2 },
+    { name: 'ZAMIL 18000 BTU Window', tons: 1.5, quantity: 1 },
+  ]);
+
+  const element = internalOrders.buildSingleOrderInstallationElement({
+    requestNumber: 'SO-55', serviceSummary: '2 x ZAMIL TDZ24CCXRD - TCZ24CDBCIRD', status: 'scheduled',
+  }, 'ar');
+  expect(element.textContent).toContain('اسم الجهاز / الموديل');
+  expect(element.textContent).toContain('ZAMIL TDZ24CCXRD - TCZ24CDBCIRD');
+  expect(element.textContent).toContain('2 طن');
+  expect(element.textContent).toContain('2');
+});
+
+test('builds the single-order installation and commissioning form with selectable source text', () => {
   expect(typeof internalOrders.buildOrdersPdfElement).toBe('function');
 
   const element = internalOrders.buildOrdersPdfElement({
@@ -69,6 +85,17 @@ test('builds the single-order PDF source in normal flow so html2canvas receives 
   expect(element.style.maxWidth).toBe('1060px');
   expect(element.textContent).toContain('SO-41');
   expect(element.textContent).toContain('Regional customer');
+
+  const singleOrderElement = internalOrders.buildSingleOrderInstallationElement({
+    id: 'ord-41', requestNumber: 'SO-41', customerName: 'Regional customer', phone: '0500000041',
+    status: 'scheduled', scheduledDate: '2026-08-24', city: 'Riyadh', technicianName: 'Field tech',
+    serviceSummary: '1 x Window AC',
+  }, 'en');
+  expect(singleOrderElement.textContent).toContain('Installation Order / Commissioning Report');
+  expect(singleOrderElement.textContent).toContain('Operation / Performance Check');
+  expect(singleOrderElement.textContent).toContain('Acknowledgement and Sign-off');
+  expect(singleOrderElement.textContent).toContain('SO-41');
+  expect(singleOrderElement.querySelectorAll('canvas,img')).toHaveLength(0);
 });
 
 describe('order status semantics', () => {
