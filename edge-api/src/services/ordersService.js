@@ -6,6 +6,13 @@ import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
 import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
+import {
+  evaluateOrderClosureDate,
+  getClosureTodayString,
+  isZamilProviderOrder,
+  normalizeClosureDate,
+} from "./orderClosureDatePolicy.js";
+import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -147,6 +154,7 @@ export function createServiceOrdersService(deps = {}) {
     buildTechnicianTaskNotificationBody,
     requestProvider = requestZamilWithEnv,
     uploadServicePhoto = uploadServicePhotoToStorage,
+    now = () => new Date(),
   } = deps;
 
   function serviceOrderStore(env) {
@@ -1044,6 +1052,15 @@ export function createServiceOrdersService(deps = {}) {
         metadata.suspended_at = new Date().toISOString();
         metadata.exception_status = "rescheduled";
       }
+      let completionDateCheck = null;
+      if (requestedStatus === "completed") {
+        const existingOrder = /^\d+$/.test(normalizedOrderId)
+          ? await serviceOrderStore(env).getById(Number(normalizedOrderId))
+          : null;
+        if (!existingOrder) return json({ message: "Order not found" }, 404, request, env);
+        completionDateCheck = await checkOrderClosureDate(request, env, existingOrder);
+        if (completionDateCheck.response) return completionDateCheck.response;
+      }
       if (requestedStatus === "completed") metadata.completed_at = new Date().toISOString();
       if (requestedStatus === "canceled") {
         metadata.canceled_at = new Date().toISOString();
@@ -1091,7 +1108,7 @@ export function createServiceOrdersService(deps = {}) {
     const requestedReturnPhase = String(body.returnPhase ?? body.return_phase ?? "").trim().toLowerCase();
     const requestedStatus = String(body.status || "").trim();
 
-    const order = await serviceOrderStore(env).getById(orderId);
+    let order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -1250,6 +1267,13 @@ export function createServiceOrdersService(deps = {}) {
       );
     }
 
+    let closureDateCheck = null;
+    if (status === "completed") {
+      closureDateCheck = await checkOrderClosureDate(request, env, order);
+      if (closureDateCheck.response) return closureDateCheck.response;
+      order = closureDateCheck.order;
+    }
+
     if (isTechnician && Number(order.technician_user_id) !== Number(user.sub)) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
@@ -1267,7 +1291,7 @@ export function createServiceOrdersService(deps = {}) {
           : `تم تحديث الطلب إلى حالة ${mapOrderStatusLabel(status)}`,
         createdAt: new Date().toISOString(),
       },
-    ]);
+    ].filter(Boolean));
     const suspendedAt = status === "suspended" ? new Date().toISOString() : null;
     const suspensionReason =
       status === "suspended"
@@ -3405,7 +3429,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await serviceOrderStore(env).getById(orderId);
+    let order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3427,6 +3451,10 @@ export function createServiceOrdersService(deps = {}) {
     if (!workOrderId) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
+
+    const closureDate = await checkOrderClosureDate(request, env, order);
+    if (closureDate.response) return closureDate.response;
+    order = closureDate.order;
 
     const body = await readJson(request);
     const delayNote = String(body.delayNote || "").trim();
@@ -3484,7 +3512,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await serviceOrderStore(env).getById(orderId);
+    let order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3515,6 +3543,10 @@ export function createServiceOrdersService(deps = {}) {
     if (!workOrderId) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
+
+    const closureDate = await checkOrderClosureDate(request, env, order);
+    if (closureDate.response) return closureDate.response;
+    order = closureDate.order;
 
     try {
       await requestProvider(
@@ -3575,6 +3607,13 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Direct internal completion is unavailable" }, 503, request, env);
     }
 
+    const existingOrder = await serviceOrderStore(env).getById(orderId);
+    if (!existingOrder) return json({ message: "Order not found" }, 404, request, env);
+    if (Number(existingOrder.technician_user_id) === Number(user.sub)) {
+      const closureDate = await checkOrderClosureDate(request, env, existingOrder);
+      if (closureDate.response) return closureDate.response;
+    }
+
     const result = await database.operations.completeInternalOrder({
       orderId,
       actorUserId: Number(user.sub),
@@ -3609,7 +3648,7 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
 
-    const order = await serviceOrderStore(env).getById(orderId);
+    let order = await serviceOrderStore(env).getById(orderId);
 
     if (!order) {
       return json({ message: "Order not found" }, 404, request, env);
@@ -3618,6 +3657,10 @@ export function createServiceOrdersService(deps = {}) {
     if (String(order.zamil_closure_status || "idle") !== "otp_submitted") {
       return json({ message: "OTP has not been submitted yet" }, 409, request, env);
     }
+
+    const closureDate = await checkOrderClosureDate(request, env, order);
+    if (closureDate.response) return closureDate.response;
+    order = closureDate.order;
 
     const approvedAt = new Date().toISOString();
     const adminName = String(admin.name || admin.email || "admin").trim();
@@ -3629,7 +3672,7 @@ export function createServiceOrdersService(deps = {}) {
         message: "اعتمدت الإدارة إغلاق الطلب بعد قبول OTP في بوابة الزامل",
         createdAt: approvedAt,
       },
-    ]);
+    ].filter(Boolean));
 
     await serviceOrderStore(env).updateById(orderId, {
       status: "completed",
@@ -4512,6 +4555,77 @@ export function createServiceOrdersService(deps = {}) {
   function normalizeExternalWorkOrderId(value) {
     const normalized = String(value || "").replace(/\D+/g, "").trim();
     return /^\d{10,14}$/.test(normalized) ? normalized : "";
+  }
+
+  async function readZamilScheduleDate(env, workOrderId) {
+    try {
+      const response = await requestProvider(
+        env,
+        `installation-teams/work-orders/${encodeURIComponent(workOrderId)}`,
+        { method: "GET" }
+      );
+      const body = response?.body;
+      const record = body && typeof body === "object" ? body.workOrder || body.record || body : null;
+      if (!record || typeof record !== "object" || !Object.keys(record).length) {
+        return { ok: false, date: "" };
+      }
+      const info = resolveZamilTaskDateInfo(record);
+      return { ok: true, date: info.basis === "fallback" ? "" : normalizeClosureDate(info.date) };
+    } catch (error) {
+      console.warn("Zamil schedule date read failed; using the stored order date", {
+        workOrderId,
+        message: String(error?.message || error || "").slice(0, 300),
+      });
+      return { ok: false, date: "" };
+    }
+  }
+
+  async function syncOrderScheduleDateFromZamil(env, order, zamilDate) {
+    const localDate = normalizeClosureDate(order.scheduled_date);
+    if (!zamilDate || zamilDate === localDate) return order;
+    const syncedAt = now().toISOString();
+    const auditLog = normalizeAuditLogEntries([
+      ...parseJsonArray(order.audit_log_json),
+      {
+        type: "zamil_date_sync",
+        actor: "system",
+        source: "zamil",
+        message: `تم تحديث تاريخ الطلب من موقع الزامل من ${localDate || "بدون تاريخ"} إلى ${zamilDate}.`,
+        createdAt: syncedAt,
+      },
+    ]);
+    await serviceOrderStore(env).updateById(Number(order.id), {
+      scheduled_date: zamilDate,
+      preferred_date: zamilDate,
+      audit_log_json: auditLog,
+    });
+    return { ...order, scheduled_date: zamilDate, preferred_date: zamilDate, audit_log_json: auditLog };
+  }
+
+  // Closing is allowed only on the order's scheduled date (Asia/Riyadh). Zamil orders
+  // read the live provider date first and store it locally when it changed.
+  async function checkOrderClosureDate(request, env, order) {
+    let current = order;
+    const providerSource = isZamilProviderOrder(order);
+    let effectiveDate = normalizeClosureDate(order.scheduled_date);
+    if (providerSource) {
+      const workOrderId = resolveClosureWorkOrderId(order);
+      if (workOrderId) {
+        const live = await readZamilScheduleDate(env, workOrderId);
+        if (live.ok) {
+          effectiveDate = live.date;
+          if (live.date) current = await syncOrderScheduleDateFromZamil(env, order, live.date);
+        }
+      }
+    }
+
+    const rejection = evaluateOrderClosureDate({
+      scheduledDate: effectiveDate,
+      today: getClosureTodayString(now()),
+      providerSource,
+    });
+    if (!rejection) return { order: current, response: null };
+    return { order: current, response: json(rejection.body, rejection.status, request, env) };
   }
 
   function resolveClosureWorkOrderId(order = {}) {

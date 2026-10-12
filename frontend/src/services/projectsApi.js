@@ -26,6 +26,18 @@ export function createRemoteProjectsApi(apiClient) {
       apiClient.post(`/projects/${encodeURIComponent(String(projectId))}/site-imports/commit`, payload),
     listSites: (projectId, params = {}, config = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/sites`, { ...config, params }),
+    getSchoolFormOptions: (projectId) => apiClient.get(`${projectPath(projectId)}/sites/form-options`),
+    getSchool: (projectId, siteId) => apiClient.get(`${projectPath(projectId)}/sites/${encodeURIComponent(String(siteId))}`),
+    createSchool: (projectId, payload, idempotencyKey = createKey()) =>
+      apiClient.post(`${projectPath(projectId)}/sites`, payload, commandConfig(idempotencyKey)),
+    updateSchool: (projectId, siteId, payload, idempotencyKey = createKey()) =>
+      apiClient.patch(`${projectPath(projectId)}/sites/${encodeURIComponent(String(siteId))}`, payload, commandConfig(idempotencyKey)),
+    setSchoolQuantities: (projectId, siteId, payload, idempotencyKey = createKey()) =>
+      apiClient.put(`${projectPath(projectId)}/sites/${encodeURIComponent(String(siteId))}/quantities`, payload, commandConfig(idempotencyKey)),
+    deactivateSchool: (projectId, siteId, payload, idempotencyKey = createKey()) =>
+      apiClient.post(`${projectPath(projectId)}/sites/${encodeURIComponent(String(siteId))}/deactivate`, payload, commandConfig(idempotencyKey)),
+    reactivateSchool: (projectId, siteId, payload, idempotencyKey = createKey()) =>
+      apiClient.post(`${projectPath(projectId)}/sites/${encodeURIComponent(String(siteId))}/reactivate`, payload, commandConfig(idempotencyKey)),
     listSiteImports: (projectId, params = {}) =>
       apiClient.get(`/projects/${encodeURIComponent(String(projectId))}/site-imports`, { params }),
     listSiteImportIssues: (projectId, params = {}) =>

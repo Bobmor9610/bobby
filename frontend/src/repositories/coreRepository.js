@@ -48,6 +48,34 @@ export const coreRepository = {
       return getPayloadData(await projectsService.listSites(projectId, params, config));
     },
 
+    async getSchoolFormOptions(projectId) {
+      return getPayloadData(await projectsService.getSchoolFormOptions(projectId));
+    },
+
+    async getSchool(projectId, siteId) {
+      return getPayloadData(await projectsService.getSchool(projectId, siteId));
+    },
+
+    async createSchool(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.createSchool(projectId, payload, idempotencyKey));
+    },
+
+    async updateSchool(projectId, siteId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.updateSchool(projectId, siteId, payload, idempotencyKey));
+    },
+
+    async setSchoolQuantities(projectId, siteId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.setSchoolQuantities(projectId, siteId, payload, idempotencyKey));
+    },
+
+    async deactivateSchool(projectId, siteId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.deactivateSchool(projectId, siteId, payload, idempotencyKey));
+    },
+
+    async reactivateSchool(projectId, siteId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.reactivateSchool(projectId, siteId, payload, idempotencyKey));
+    },
+
     async listSiteImports(projectId, params = {}) {
       return getPayloadData(await projectsService.listSiteImports(projectId, params));
     },

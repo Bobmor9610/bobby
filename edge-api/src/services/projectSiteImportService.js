@@ -442,6 +442,8 @@ function mapSiteDto(row = {}) {
     ...(String(row.city_name_en || canonicalCity.name_en || "") ? { cityNameEn: String(row.city_name_en || canonicalCity.name_en || "") } : {}),
     educationOffice: String(row.education_office || ""),
     siteCode: String(row.site_code || ""),
+    siteCodeProvisional: row.site_code_provisional === true,
+    version: Number(row.version || 1),
     name: String(row.name || ""),
     status: String(row.status || ""),
     sourcePresenceStatus: String(row.source_presence_status || ""),

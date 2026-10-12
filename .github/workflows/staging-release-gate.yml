@@ -19,6 +19,7 @@ concurrency:
 env:
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
   STAGING_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
+  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
   STAGING_API_URL: https://api-staging.kumeelalnahab.com
   STAGING_FRONTEND_URL: https://staging.kumeelalnahab.com
   E2E_BASE_URL: https://staging.kumeelalnahab.com
@@ -62,9 +63,9 @@ jobs:
           cache: npm
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v2
         with:
-          version: 2.111.0
+          version: 2.119.0
 
       - name: Initialize sanitized release log
         run: |
@@ -102,6 +103,14 @@ jobs:
           fi
           echo "environment_check=passed" >> staging-release-gate.log
 
+      - name: Resolve and configure exact Supabase Staging database endpoint
+        run: |
+          node scripts/configure-supabase-link-state.mjs \
+            --project-ref "$STAGING_SUPABASE_REF" \
+            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
+            --github-env-name STAGING_DB_HOST
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
+
       - name: Seal isolated Staging runner database credential
         if: ${{ inputs.provision_staging_runner_credential == true }}
         env:
@@ -119,7 +128,9 @@ jobs:
           const password = process.env.SUPABASE_DB_PASSWORD || '';
           if (!password) throw new Error('SUPABASE_DB_PASSWORD is required');
           const ref = process.env.STAGING_SUPABASE_REF;
-          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require`;
+          const host = process.env.STAGING_DB_HOST || '';
+          if (!host) throw new Error('STAGING_DB_HOST is required');
+          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@${host}:5432/postgres?sslmode=require`;
           fs.writeFileSync(
             process.env.RUNNER_TEMP + '/staging-runner.env',
             `STAGING_SUPABASE_REF=${ref}\nDATABASE_URL=${connection}\n`,
@@ -164,11 +175,6 @@ jobs:
           npm --prefix frontend run lint
           npm --prefix frontend run staging:gate:remote
           echo "infrastructure_check=passed" >> staging-release-gate.log
-
-      - name: Link exact Supabase Staging project
-        run: |
-          supabase link --project-ref "$STAGING_SUPABASE_REF"
-          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Preview and apply Staging migrations
         run: |

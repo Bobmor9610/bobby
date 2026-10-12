@@ -18,7 +18,6 @@ env:
   STAGING_SOAK_API_URL: https://api-staging.kumeelalnahab.com
   STAGING_SOAK_FRONTEND_URL: https://staging.kumeelalnahab.com
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
   STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
   CLOUDFLARE_ACCOUNT_ID: 507f6fe5b3957bfe68fcc7f91534c3c3
   CLOUDFLARE_STAGING_QUEUE: tarkeeb-import-jobs-staging
@@ -47,9 +46,9 @@ jobs:
           cache: npm
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v1
+        uses: supabase/setup-cli@v2
         with:
-          version: 2.111.0
+          version: 2.119.0
 
       - name: Verify exact Staging target and credential presence
         shell: bash
@@ -76,10 +75,13 @@ jobs:
           npm run ops:staging-gate:remote
           npm run staging:wait:locked
 
-      - name: Link exact Supabase Staging project
+      - name: Configure exact Supabase Staging database link state
         run: |
           set -euo pipefail
-          supabase link --project-ref "$STAGING_SUPABASE_REF"
+          node scripts/configure-supabase-link-state.mjs \
+            --project-ref "$STAGING_SUPABASE_REF" \
+            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
+            --github-env-name STAGING_DB_HOST
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-soak Supabase advisors

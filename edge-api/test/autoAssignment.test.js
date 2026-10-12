@@ -186,6 +186,68 @@ describe("auto assignment helpers", () => {
     assert.equal(result.technician?.id, 1);
   });
 
+  it("routes city coverage to the top-level team manager instead of a lower-load member", () => {
+    const manager = {
+      ...technicians[0],
+      id: 36,
+      numericId: 36,
+      name: "Ali Ali",
+      coverageKeys: ["riyadh"],
+      zone: "riyadh",
+      teamRole: "manager",
+      managerTechnicianId: null,
+    };
+    const member = {
+      ...technicians[1],
+      id: 70,
+      numericId: 70,
+      name: "nadeem ahmed",
+      coverageKeys: ["riyadh"],
+      zone: "riyadh",
+      teamRole: "member",
+      managerTechnicianId: "36",
+    };
+    const context = createEmptyAutoAssignmentContext([manager, member], areaClusters);
+    const cityDeps = {
+      ...deps,
+      doesTechnicianCoverCity: () => true,
+      isRegionalLeadTechnician: () => false,
+    };
+    applyTechnicianOrderLoadToContext(
+      context,
+      { technicianId: 36, city: "Riyadh", district: "Al Olaya" },
+      areaClusters,
+      cityDeps
+    );
+
+    const result = resolveSmartTechnicianForImportedOrder(
+      { city: "Riyadh", district: "Al Malaz" },
+      context,
+      cityDeps
+    );
+
+    assert.equal(result.technician?.id, 36);
+    assert.equal(result.technician?.teamRole, "manager");
+  });
+
+  it("leaves coverage unassigned when only team members cover the city", () => {
+    const member = {
+      ...technicians[0],
+      teamRole: "member",
+      managerTechnicianId: "36",
+    };
+    const context = createEmptyAutoAssignmentContext([member], areaClusters);
+
+    const result = resolveSmartTechnicianForImportedOrder(
+      { city: "Dammam", district: "Al Shatea" },
+      context,
+      { ...deps, isRegionalLeadTechnician: () => false }
+    );
+
+    assert.equal(result.technician, null);
+    assert.equal(result.source, "");
+  });
+
   it("can disable smart district coverage without disabling city assignment", () => {
     const context = createEmptyAutoAssignmentContext(technicians.slice(0, 2), areaClusters);
     context.assignmentSettings = { smartCoverageEnabled: false, respectTeamAvailability: false };
