@@ -68,6 +68,7 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
   });
 
   expect(host.textContent).toContain('محادثة داخلية للطلب');
+  expect(Array.from(host.querySelectorAll('button')).some((button) => button.textContent.includes('تصدير المهمة'))).toBe(true);
   const changeButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('تغيير التعيين'));
   expect(changeButton).toBeTruthy();
   expect(coreRepository.operations.getReferenceData).not.toHaveBeenCalled();
@@ -106,6 +107,19 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
   expect(mutationOrigins).toEqual([coreRepository.orders.update.mock.calls[0][2].eventOriginToken]);
   expect(updates).toHaveLength(1);
   expect(host.textContent).toContain('Riyadh Team');
+});
+
+it('hides task export when the viewer cannot manage assignments', async () => {
+  await act(async () => {
+    root.render(
+      <OperationsOrderDetails
+        lang="ar"
+        order={{ id: 8, customerName: 'Customer', status: 'scheduled' }}
+      />
+    );
+  });
+
+  expect(host.textContent).not.toContain('تصدير المهمة');
 });
 
 it('excludes and rejects an assignment-eligible team outside the order city coverage', async () => {
