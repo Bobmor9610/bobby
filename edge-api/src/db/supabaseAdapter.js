@@ -3630,6 +3630,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         }
         return result;
       },
+      readDailyManagerPerformanceInput: async ({ operationalDate = "", limit = 5000 } = {}) => {
+        const { body } = await request("rpc/read_daily_manager_performance_input", {
+          method: "POST",
+          body: {
+            p_operational_date: String(operationalDate || "").slice(0, 10),
+            p_limit: Math.max(1, Math.min(5000, Number(limit) || 5000)),
+          },
+        });
+        return body || { operationalDate, candidateCount: 0, ownershipMode: "current_hierarchy_reconstruction", orders: [] };
+      },
       listEndOfDaySnapshotRows: async ({ operationalDate = "", limit = 20 } = {}) => {
         try {
           const { results } = await all("operations_day_snapshots", {

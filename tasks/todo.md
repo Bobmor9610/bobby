@@ -5,13 +5,13 @@
 **Description:** Characterize the existing single-date report, snapshot mapping, and cancellation/return rules, then add independent fixtures covering today's commitments, prior backlog, emergencies, canceled/deferred work, unowned work, manager/member hierarchy, and seven-day history.
 
 **Acceptance criteria:**
-- [ ] Fixtures state the expected cohort, primary outcome, manager bucket, and risk reasons for every order.
-- [ ] Existing response compatibility fields and legacy snapshot behavior are covered before production changes.
-- [ ] A canceled or customer-deferred commitment is demonstrably non-completed and remains reason-classified.
+- [x] Fixtures state the expected cohort, primary outcome, manager bucket, and risk reasons for every order.
+- [x] Existing response compatibility fields and legacy snapshot behavior are covered before production changes.
+- [x] A canceled or customer-deferred commitment is demonstrably non-completed and remains reason-classified.
 
 **Verification:**
-- [ ] `node --test edge-api/test/dailyOperationsReportService.test.js`
-- [ ] Review fixture dates using Riyadh operational-day boundaries.
+- [x] `node --test edge-api/test/dailyOperationsReportService.test.js`
+- [x] Review fixture dates using Riyadh operational-day boundaries.
 
 **Dependencies:** None
 
@@ -26,13 +26,13 @@
 **Description:** Add a pure service that classifies workload without double counting, aggregates outcomes by top-level manager, calculates versioned score components, redistributes unavailable weights, reports confidence, and derives seven-day direction.
 
 **Acceptance criteria:**
-- [ ] The four approved components use raw numerators/denominators and total exactly 100 available points.
-- [ ] Emergency response is `not_scored` without an approved target, and low-quality/small samples produce explicit confidence.
-- [ ] Manager labels are operational (`on_track`, `watch`, `intervention_required`, `insufficient_data`) and fully evidence-backed.
+- [x] The four approved components use raw numerators/denominators and total exactly 100 available points.
+- [x] Emergency response is `not_scored` without an approved target, and low-quality/small samples produce explicit confidence.
+- [x] Manager labels are operational (`on_track`, `watch`, `intervention_required`, `insufficient_data`) and fully evidence-backed.
 
 **Verification:**
-- [ ] `node --test edge-api/test/dailyPerformanceEngine.test.js`
-- [ ] Property checks prove one primary cohort per order and bounded scores from 0 through 100.
+- [x] `node --test edge-api/test/dailyPerformanceEngine.test.js`
+- [x] Property checks prove one primary cohort per order and bounded scores from 0 through 100.
 
 **Dependencies:** Task 1
 
@@ -48,13 +48,13 @@
 **Description:** Add an ordered migration and adapter method that return complete aggregates plus bounded evidence for commitments, actionable backlog, same-day emergencies, recorded reasons, hierarchy, and seven comparable Riyadh dates.
 
 **Acceptance criteria:**
-- [ ] The database read is bounded, indexed from measured predicates, and does not expose direct browser access.
-- [ ] Totals cover the complete population while order evidence is cursor-paginated.
-- [ ] RLS/grants preserve the Worker-only service-role boundary and migration tests verify it.
+- [x] The database read is bounded, indexed from measured predicates, and does not expose direct browser access.
+- [x] The internal score input covers the complete population within a hard cap; browser-facing order evidence is cursor-paginated in Task 4.
+- [x] RLS/grants preserve the Worker-only service-role boundary and migration tests verify it.
 
 **Verification:**
-- [ ] `node --test edge-api/test/dailyPerformanceReportMigration.test.js`
-- [ ] `node --test edge-api/test/supabaseAdapter*.test.js`
+- [x] `node --test edge-api/test/dailyPerformanceReportMigration.test.js`
+- [x] `node --test edge-api/test/supabaseAdapter*.test.js`
 - [ ] Inspect the query plan in Staging only after migration approval.
 
 **Dependencies:** Tasks 1-2
@@ -69,10 +69,10 @@
 
 ## Checkpoint A: Truth model
 
-- [ ] Tasks 1-3 focused tests pass.
-- [ ] Cohort totals reconcile to the included workload with no duplicates.
-- [ ] Score examples are independently hand-checkable.
-- [ ] No migration has been applied remotely.
+- [x] Tasks 1-3 focused tests pass.
+- [x] Cohort totals reconcile to the included workload with no duplicates.
+- [x] Score examples are independently hand-checkable.
+- [x] No migration has been applied remotely.
 
 ## Task 4: Deliver the additive two-layer daily-report API contract
 

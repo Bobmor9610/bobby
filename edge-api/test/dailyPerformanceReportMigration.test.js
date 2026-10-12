@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { describe, it } from "node:test";
+
+const migrationUrl = new URL("../../supabase/migrations/20261012090000_daily_manager_performance_report.sql", import.meta.url);
+
+describe("daily manager performance report migration", () => {
+  it("defines a bounded backend-only Riyadh report read", async () => {
+    const sql = await readFile(migrationUrl, "utf8");
+    assert.match(sql, /read_daily_manager_performance_input/);
+    assert.match(sql, /p_limit[^;]+5000/i);
+    assert.match(sql, /at time zone 'Asia\/Riyadh'/i);
+    assert.match(sql, /raise exception[\s\S]+54000/i);
+    assert.match(sql, /revoke all on function[\s\S]+from public, anon, authenticated/i);
+    assert.match(sql, /grant execute[\s\S]+to service_role/i);
+  });
+
+  it("returns manager hierarchy and audit evidence without direct browser policy", async () => {
+    const sql = await readFile(migrationUrl, "utf8");
+    for (const field of ["managerTechnicianId", "managerName", "ownershipReconstructed", "completedOnDate", "actionableAtStart", "statusMismatch"]) {
+      assert.match(sql, new RegExp(`'${field}'`));
+    }
+    assert.doesNotMatch(sql, /create policy/i);
+  });
+});

@@ -5,6 +5,7 @@ import {
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
 } from "../src/services/dailyOperationsReportService.js";
+import { OPERATIONAL_DATE, performanceOrders } from "./fixtures/dailyPerformanceReportFixtures.js";
 
 const openOrder = (id, extra = {}) => ({ id: `ORD-${id}`, numericId: id, status: "pending", technicianId: "T-1", technicianName: "Ali", taskDate: "2026-08-10", acCount: 1, ...extra });
 
@@ -43,6 +44,17 @@ describe("daily operations report", () => {
     assert.throws(() => buildDailyOperationsReport({ ...args, cursor: "not-a-cursor" }), (error) => error?.status === 400);
     const stale = btoa(encodeURIComponent(JSON.stringify([1, "missing-order"])));
     assert.throws(() => buildDailyOperationsReport({ ...args, cursor: stale }), (error) => error?.status === 409 && error?.code === "DAILY_REPORT_CURSOR_STALE");
+  });
+
+  it("keeps canceled and customer-deferred commitments as non-completed evidence", () => {
+    const commitments = performanceOrders.filter((order) => order.expectedCohort === "today_commitment");
+    const report = buildDailyOperationsReport({ operationalDate: OPERATIONAL_DATE, orders: commitments, includeOrders: true });
+    assert.equal(report.summary.total, 5);
+    assert.equal(report.summary.completed, 1);
+    assert.equal(report.summary.canceled, 1);
+    assert.equal(report.summary.completionRate, 20);
+    assert.equal(report.orders.some((order) => order.id === "ORD-2"), true);
+    assert.equal(report.orders.some((order) => order.id === "ORD-3"), true);
   });
 });
 
