@@ -250,7 +250,7 @@ export function buildDailyPerformanceReport({ operationalDate, performanceInput 
       candidateCount: Number(performanceInput?.candidateCount ?? performance.dataQuality.totalOrders),
       ownershipMode: text(performanceInput?.ownershipMode) || "unknown",
     },
-    ...(includeOrders ? { allCarryForward: performance.managerPerformance.flatMap((manager) => manager.carryForward || []) } : {}),
+    ...(includeOrders ? { allCarryForward: performance.managerPerformance.flatMap((manager) => (manager.carryForward || []).map((item) => ({ ...item, managerKey: manager.managerKey, managerTechnicianId: manager.managerTechnicianId, managerName: manager.managerName }))) } : {}),
   };
 }
 

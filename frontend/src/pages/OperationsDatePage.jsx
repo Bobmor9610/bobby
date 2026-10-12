@@ -15,6 +15,8 @@ import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
 import ManagerDetail from '../components/endOfDay/ManagerDetail';
+import { printEndOfDayReport } from '../utils/endOfDayPrintReport';
+import { exportEndOfDayWorkbook } from '../utils/endOfDayWorkbook';
 import './OperationsDatePage.css';
 
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
@@ -39,6 +41,8 @@ const copy = {
     date: 'Operational date',
     updateDate: 'Load date',
     exportDayPdf: 'Export PDF report',
+    exportDayPdfAr: 'Arabic PDF',
+    exportDayPdfEn: 'English PDF',
     exportDayExcel: 'Export Excel report',
     saveSnapshot: 'Save end-of-day snapshot',
     savingSnapshot: 'Saving...',
@@ -90,6 +94,8 @@ const copy = {
     date: 'تاريخ التشغيل',
     updateDate: 'تحميل التاريخ',
     exportDayPdf: 'تصدير تقرير PDF',
+    exportDayPdfAr: 'PDF عربي',
+    exportDayPdfEn: 'PDF إنجليزي',
     exportDayExcel: 'تصدير تقرير إكسل',
     saveSnapshot: 'حفظ لقطة تقرير نهاية اليوم',
     savingSnapshot: 'جارٍ الحفظ...',
@@ -331,14 +337,13 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 100,
         includeOrders: true,
       });
-      await exportOrdersReport({
-        orders: exportReport?.orders || [],
-        lang,
-        scopeLabel: isMonitoring ? 'daily-monitoring-report' : 'end-of-day-report',
-        fileDate: operationalDate,
-        format,
-        reportTitle,
-      });
+      if (!isMonitoring && format.startsWith('pdf-')) {
+        printEndOfDayReport(exportReport, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
+      } else if (!isMonitoring && format === 'excel') {
+        await exportEndOfDayWorkbook(exportReport, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
+      } else {
+        await exportOrdersReport({ orders: exportReport?.orders || [], lang, scopeLabel: 'daily-monitoring-report', fileDate: operationalDate, format, reportTitle });
+      }
       if (showToast) {
         toast.success(t.dayExported);
       }
@@ -439,9 +444,10 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
           </button>
           {canPrintReports ? (
             <>
-              <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf')}>
-                {exportingFormat === 'pdf' ? '...' : t.exportDayPdf}
-              </button>
+              {isMonitoring ? <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf')}>{exportingFormat === 'pdf' ? '...' : t.exportDayPdf}</button> : <>
+                <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf-ar')}>{exportingFormat === 'pdf-ar' ? '...' : t.exportDayPdfAr}</button>
+                <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf-en')}>{exportingFormat === 'pdf-en' ? '...' : t.exportDayPdfEn}</button>
+              </>}
               <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('excel')}>
                 {exportingFormat === 'excel' ? '...' : t.exportDayExcel}
               </button>

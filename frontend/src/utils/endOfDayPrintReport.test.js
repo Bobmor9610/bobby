@@ -1,0 +1,21 @@
+import { buildEndOfDayPrintHtml } from './endOfDayPrintReport';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const report = { operationalDate: '2026-10-12', reportFingerprint: 'abc', workload: { total: 8, carryForward: 5, outcomes: { completed: 3 } }, managerPerformance: [{ managerKey: '10', managerName: 'Manager Alpha', score: 72.5, label: 'watch', confidence: 'medium', direction: { direction: 'improving' }, components: [{ key: 'backlog_recovery', score: 50, numerator: 1, denominator: 2, appliedWeight: 31.25 }], carryForward: [{ id: 'ORD-7', requestNumber: 'REQ-7', cohort: 'prior_backlog', outcome: 'open', reasonCategory: 'operational_reason', risks: ['sla_exceeded'] }] }], policy: { version: 1, weights: { backlog_recovery: 25 } } };
+
+test.each([['ar', 'rtl', 'تقرير أداء نهاية اليوم'], ['en', 'ltr', 'End-of-Day Performance Report']])('builds semantic %s print HTML with identical facts', (lang, dir, heading) => {
+  const html = buildEndOfDayPrintHtml(report, { lang });
+  expect(html).toContain(`<html lang="${lang}" dir="${dir}">`);
+  expect(html).toContain(heading);
+  expect(html).toContain('Manager Alpha');
+  expect(html).toContain('72.5');
+  expect(html).toContain('REQ-7');
+  expect(html).not.toContain('<canvas');
+  expect(html).not.toContain('<img');
+});
+
+if (process.env.GENERATE_END_OF_DAY_PRINT_FIXTURES === 'true') {
+  const directory = '../tmp/pdfs';
+  mkdirSync(directory, { recursive: true });
+  for (const lang of ['ar', 'en']) writeFileSync(`${directory}/end-of-day-${lang}.html`, buildEndOfDayPrintHtml(report, { lang }));
+}

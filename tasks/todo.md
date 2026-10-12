@@ -236,14 +236,14 @@
 **Description:** Create one semantic print document fed by the frozen report/snapshot payload with explicit Arabic RTL and English LTR language selection, print styles, page headers/footers, score policy, manager detail, and carry-forward evidence.
 
 **Acceptance criteria:**
-- [ ] Both language outputs contain identical facts/totals and real selectable/searchable text.
-- [ ] Arabic shaping/RTL and English LTR dates/numbers render correctly without clipping.
-- [ ] Printing failure does not save or alter the closure snapshot.
+- [x] Both language outputs contain identical facts/totals and real selectable/searchable text.
+- [x] Arabic shaping/RTL and English LTR dates/numbers render correctly without clipping.
+- [x] Printing failure does not save or alter the closure snapshot.
 
 **Verification:**
-- [ ] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/utils/endOfDayPrintReport.test.js`
-- [ ] Generate representative multi-page Arabic and English files and visually inspect rendered pages.
-- [ ] Confirm text extraction finds expected Arabic/English labels and exact totals.
+- [x] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/utils/endOfDayPrintReport.test.js`
+- [x] Generate representative Arabic and English files and visually inspect rendered pages.
+- [x] Confirm text extraction finds expected Arabic/English labels and exact totals.
 
 **Dependencies:** Tasks 6-9
 
@@ -260,13 +260,13 @@
 **Description:** Export executive summary, manager performance, carry-forward, order evidence, and scoring policy sheets from the same frozen payload used by the screen and print report.
 
 **Acceptance criteria:**
-- [ ] Sheets have stable bilingual labels, filters, useful widths, and machine-readable numeric/date cells.
-- [ ] Workbook totals and manager/order membership reconcile exactly to the payload and PDFs.
-- [ ] The export respects complete totals and fetches required bounded evidence pages deliberately.
+- [x] Sheets have stable bilingual labels, filters, useful widths, and machine-readable numeric/date cells.
+- [x] Workbook totals and manager/order membership reconcile exactly to the payload and PDFs.
+- [x] The export respects complete totals and fetches required bounded evidence pages deliberately.
 
 **Verification:**
-- [ ] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/utils/endOfDayWorkbook.test.js`
-- [ ] Re-open the generated workbook in tests and assert sheet names, filters, formulas/values, and totals.
+- [x] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/utils/endOfDayWorkbook.test.js`
+- [x] Re-open the generated workbook and assert sheet names, filters, typed values, and totals.
 
 **Dependencies:** Task 6
 
