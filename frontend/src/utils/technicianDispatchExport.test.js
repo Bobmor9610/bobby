@@ -1,5 +1,6 @@
 import {
   buildTechnicianDispatchPdfElement,
+  buildTechnicianDispatchPrintDocument,
   buildTechnicianDispatchRows,
   buildWarehouseRows,
 } from './technicianDispatchExport';
@@ -93,4 +94,19 @@ test('builds a visible, in-flow PDF source containing the dispatch data', () => 
   expect(element.textContent).toContain('SO-1');
   expect(element.textContent).toContain('050000001');
   expect(element.querySelectorAll('tbody tr')).toHaveLength(1);
+});
+
+test('builds a native print document with real selectable text instead of a canvas image', () => {
+  const html = buildTechnicianDispatchPrintDocument({
+    orders: [order(1, '2026-08-24')],
+    lang: 'ar',
+    fileDate: '2026-08-23',
+  });
+
+  expect(html).toContain('جدول توجيه مهام الفنيين');
+  expect(html).toContain('SO-1');
+  expect(html).toContain('050000001');
+  expect(html).toContain('@page { size: A4 landscape;');
+  expect(html).not.toContain('<canvas');
+  expect(html).not.toContain('<img');
 });

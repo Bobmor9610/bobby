@@ -216,6 +216,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.reports,
         grouped: true,
         items: [
+          item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield'),
           item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
