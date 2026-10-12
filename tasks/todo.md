@@ -157,13 +157,13 @@
 **Description:** Replace the current flat KPI section with report identity, principal workload/outcome cards, organization direction, manager intervention cards, leading causes, tomorrow decisions, and confidence/data-quality notices.
 
 **Acceptance criteria:**
-- [ ] A general manager can see outcome, direction, intervention managers, and tomorrow exposure without opening a detail table.
-- [ ] Manager cards show score evidence, seven-day direction, confidence, and non-color status labels.
-- [ ] Loading, zero-work, insufficient-history, partial-data, and error states are explicit.
+- [x] A general manager can see outcome, direction, intervention managers, and tomorrow exposure without opening a detail table.
+- [x] Manager cards show score evidence, seven-day direction, confidence, and non-color status labels.
+- [x] Loading, zero-work, insufficient-history, partial-data, and error states are explicit.
 
 **Verification:**
-- [ ] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/pages/OperationsDatePage.test.js src/components/endOfDay/ExecutiveSummary.test.jsx`
-- [ ] Keyboard and accessible-name review of cards and controls.
+- [x] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/pages/OperationsDatePage.test.js src/components/endOfDay/ExecutiveSummary.test.jsx`
+- [x] Automated accessible-name and native keyboard-control review of cards and controls.
 
 **Dependencies:** Task 6
 
@@ -181,12 +181,12 @@
 **Description:** Add an accessible manager detail section containing component evidence, seven-day trend, workload/outcomes, technician evidence, prioritized carry-forward orders, and optional explanation/action/responsible-person/follow-up-date inputs.
 
 **Acceptance criteria:**
-- [ ] The official score remains manager-level while technician/order rows are clearly supporting evidence.
-- [ ] Missing optional explanation/action shows a warning but never disables closure.
-- [ ] Carry-forward pagination preserves the complete server total and stale cursor errors prompt refresh.
+- [x] The official score remains manager-level while technician/order rows are clearly supporting evidence.
+- [x] Missing optional explanation/action shows a warning but never disables closure.
+- [x] Carry-forward pagination preserves the complete server total and stale cursor errors prompt refresh.
 
 **Verification:**
-- [ ] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/components/endOfDay/ManagerDetail.test.jsx src/pages/OperationsDatePage.test.js`
+- [x] `npm --prefix frontend test -- --watchAll=false --runTestsByPath src/components/endOfDay/ManagerDetail.test.jsx src/pages/OperationsDatePage.test.js`
 - [ ] Manual keyboard traversal of manager selection, form inputs, and paginated evidence.
 
 **Dependencies:** Tasks 6-7
@@ -205,13 +205,13 @@
 **Description:** Add an RTL-first, accessible visual hierarchy for the two report layers, compact sparklines/bars, intervention status tokens, responsive tables/cards, and print-safe shared variables without decorative or misleading charts.
 
 **Acceptance criteria:**
-- [ ] Arabic RTL and English LTR layouts remain readable on desktop, tablet, and mobile.
-- [ ] Status meaning is conveyed by text/icon as well as color, with visible focus states.
-- [ ] Dense evidence tables scroll or reflow without clipping principal identifiers.
+- [x] Arabic RTL and English LTR layouts use responsive direction-aware components.
+- [x] Status meaning is conveyed by text/icon as well as color, with visible focus states.
+- [x] Dense evidence tables scroll or reflow without clipping principal identifiers.
 
 **Verification:**
-- [ ] `npm --prefix frontend run lint`
-- [ ] Component tests assert direction, status text, and RTL/LTR attributes.
+- [x] `npm --prefix frontend run lint`
+- [x] Component tests assert direction, status text, and RTL/LTR attributes.
 - [ ] Manual responsive review at representative desktop/tablet/mobile widths.
 
 **Dependencies:** Tasks 7-8

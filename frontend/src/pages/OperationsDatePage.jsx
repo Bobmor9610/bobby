@@ -13,6 +13,9 @@ import {
 } from '../utils/internalOrders';
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
+import ManagerDetail from '../components/endOfDay/ManagerDetail';
+import './OperationsDatePage.css';
 
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -141,11 +144,14 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMoreCarryForward, setLoadingMoreCarryForward] = useState(false);
   const [operationalDate, setOperationalDateState] = useState(() => readInitialOperationalDate());
   const [draftDate, setDraftDate] = useState(() => readInitialOperationalDate());
   const [exportingFormat, setExportingFormat] = useState('');
   const [savingSnapshot, setSavingSnapshot] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
+  const [selectedManagerKey, setSelectedManagerKey] = useState('');
+  const [managerActions, setManagerActions] = useState({});
   const loadingDayRef = useRef(false);
   const queuedDayRefreshRef = useRef(false);
   const refreshDebounceTimerRef = useRef(null);
@@ -270,6 +276,13 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     ? (lang === 'ar' ? 'طلبات تحتاج متابعة الآن' : 'Tasks needing attention now')
     : t.attentionTitle;
   const reportTitle = `${pageTitle} - ${operationalDate}`;
+  const selectedManager = (report?.managerPerformance || []).find((manager) => manager.managerKey === selectedManagerKey)
+    || report?.managerPerformance?.[0]
+    || null;
+
+  useEffect(() => {
+    if (!selectedManagerKey && report?.managerPerformance?.[0]?.managerKey) setSelectedManagerKey(report.managerPerformance[0].managerKey);
+  }, [report, selectedManagerKey]);
 
   const loadMoreIssues = async () => {
     if (!reportIssues.hasMore || !reportIssues.nextCursor || loadingMore) return;
@@ -292,6 +305,20 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
       toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر تحميل بقية النقاط.' : 'Unable to load more items.'));
     } finally {
       setLoadingMore(false);
+    }
+  };
+
+  const loadMoreCarryForwardItems = async () => {
+    const currentCarry = report?.carryForward;
+    if (!currentCarry?.hasMore || !currentCarry.nextCursor || loadingMoreCarryForward) return;
+    try {
+      setLoadingMoreCarryForward(true);
+      const nextReport = await coreRepository.operations.getDailyReport({ date: operationalDate, mode: isMonitoring ? 'monitoring' : 'end_of_day', limit: 40, carryForwardCursor: currentCarry.nextCursor });
+      setReport((current) => ({ ...nextReport, carryForward: { ...nextReport.carryForward, items: [...(current?.carryForward?.items || []), ...(nextReport?.carryForward?.items || [])] } }));
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر تحميل الأعمال المرحلة.' : 'Unable to load carry-forward work.'));
+    } finally {
+      setLoadingMoreCarryForward(false);
     }
   };
 
@@ -346,7 +373,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
       const data = await coreRepository.operations.createEndOfDaySnapshot({
         operationalDate,
         title: reportTitle,
-      });
+        reportFingerprint: report.reportFingerprint,
+        managementActions: Object.entries(managerActions).map(([managerKey, action]) => ({ managerTechnicianId: Number(managerKey) || null, ...action })),
+      }, { idempotencyKey: window.crypto?.randomUUID?.() || '00000000-0000-4000-8000-000000000001' });
       const saved = data?.snapshot;
       if (saved?.id) {
         setSnapshots((current) => [saved, ...current.filter((item) => String(item.id) !== String(saved.id))]);
@@ -459,6 +488,21 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
           <p className="muted">{t.noSnapshots}</p>
         )}
       </section>}
+
+      {isMonitoring ? null : (
+        <>
+          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} />
+          <ManagerDetail
+            manager={selectedManager}
+            carryForward={report.carryForward}
+            action={managerActions[selectedManager?.managerKey] || {}}
+            onActionChange={(action) => setManagerActions((current) => ({ ...current, [selectedManager.managerKey]: action }))}
+            lang={lang}
+            loadingMore={loadingMoreCarryForward}
+            onLoadMore={loadMoreCarryForwardItems}
+          />
+        </>
+      )}
 
       <section className="panel operations-end-day-panel">
         <div className="panel-header">
