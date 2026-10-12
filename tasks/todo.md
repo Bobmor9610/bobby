@@ -103,14 +103,14 @@
 **Description:** Add migrated snapshot fields/child rows for the executive report, manager evidence, score policy, hierarchy labels, report fingerprint, optional explanations/actions, and an idempotent stale-report-safe closure command. Keep legacy snapshots readable.
 
 **Acceptance criteria:**
-- [ ] Exact idempotent replay returns the original snapshot; changed replay or stale fingerprint returns conflict.
-- [ ] Snapshot creation never mutates orders, assignments, schedules, or operational date.
-- [ ] New closure fails closed when migrated durable storage is unavailable; it does not acknowledge a reduced runtime-flag fallback.
+- [x] Exact idempotent replay returns the original snapshot; changed replay or stale fingerprint returns conflict.
+- [x] Snapshot creation never mutates orders, assignments, schedules, or operational date.
+- [x] New closure fails closed when migrated durable storage is unavailable; it does not acknowledge a reduced runtime-flag fallback.
 
 **Verification:**
-- [ ] `node --test edge-api/test/endOfDaySnapshotMigration.test.js`
-- [ ] `node --test edge-api/test/dailyOperationsReportService.test.js edge-api/test/routeHandlers.test.js`
-- [ ] Legacy snapshot mapping test remains green.
+- [x] `node --test edge-api/test/endOfDaySnapshotMigration.test.js`
+- [x] `node --test edge-api/test/dailyOperationsReportService.test.js edge-api/test/routeHandlers.test.js`
+- [x] Legacy snapshot fields remain readable with version-1 defaults.
 
 **Dependencies:** Task 4
 
@@ -125,10 +125,10 @@
 
 ## Checkpoint B: Backend vertical slice
 
-- [ ] Tasks 4-5 focused tests pass.
-- [ ] One API payload can be saved and read back without changed totals or scores.
-- [ ] Authorization and stale/idempotent command cases pass.
-- [ ] Full `edge-api` test and lint commands pass.
+- [x] Tasks 4-5 focused tests pass.
+- [ ] One API payload can be saved and read back without changed totals or scores (requires approved Staging migration).
+- [x] Authorization and stale/idempotent command cases pass.
+- [x] Full `edge-api` test and lint commands pass.
 
 ## Task 6: Normalize the frontend report and closure contracts
 

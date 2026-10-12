@@ -10,6 +10,27 @@ const normalized = (value) => text(value).toLowerCase();
 const isYes = (value) => ["yes", "true", "1", "نعم"].includes(normalized(value));
 const isTerminal = (status) => TERMINAL_STATUSES.has(normalized(status));
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export async function fingerprintDailyReport(report = {}) {
+  const identity = {
+    operationalDate: report.operationalDate,
+    summary: report.summary,
+    workload: report.workload,
+    managerPerformance: report.managerPerformance,
+    policy: report.policy,
+    dataQuality: report.dataQuality,
+  };
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(identity)));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function isOpenReturn(order = {}) {
   const status = normalized(order.status);
   const externalStatus = normalized(order.externalStatus || order.zamilStatus);
@@ -210,6 +231,29 @@ function paginateCarryForward(managerPerformance = [], limit = 40, cursor = "") 
   };
 }
 
+export function buildDailyPerformanceReport({ operationalDate, performanceInput = {}, limit = 40, carryForwardCursor = "", includeOrders = false } = {}) {
+  const performance = buildDailyManagerPerformance({
+    operationalDate,
+    orders: Array.isArray(performanceInput?.orders) ? performanceInput.orders : [],
+    history: Array.isArray(performanceInput?.history) ? performanceInput.history : [],
+    policy: performanceInput?.policy || {},
+  });
+  return {
+    executive: buildExecutiveLayer(performance),
+    workload: performance.workload,
+    managerPerformance: performance.managerPerformance,
+    trend: { managerDirections: Object.fromEntries(performance.managerPerformance.map((manager) => [manager.managerKey, manager.direction])) },
+    carryForward: paginateCarryForward(performance.managerPerformance, limit, carryForwardCursor),
+    policy: performance.policy,
+    dataQuality: {
+      ...performance.dataQuality,
+      candidateCount: Number(performanceInput?.candidateCount ?? performance.dataQuality.totalOrders),
+      ownershipMode: text(performanceInput?.ownershipMode) || "unknown",
+    },
+    ...(includeOrders ? { allCarryForward: performance.managerPerformance.flatMap((manager) => manager.carryForward || []) } : {}),
+  };
+}
+
 export function buildDailyOperationsReport({ operationalDate, orders = [], mode = "end_of_day", limit = 40, cursor = "", includeOrders = false } = {}) {
   const reportMode = mode === "monitoring" ? "monitoring" : "end_of_day";
   const pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(Number(limit) || 40)));
@@ -362,12 +406,7 @@ export function createDailyOperationsReportEndpointService({
       const performanceInput = typeof readPerformanceInput === "function"
         ? await readPerformanceInput(env, operationalDate)
         : { operationalDate, candidateCount: orders.length, ownershipMode: "legacy_selected_date", orders, history: [] };
-      const performance = buildDailyManagerPerformance({
-        operationalDate,
-        orders: Array.isArray(performanceInput?.orders) ? performanceInput.orders : [],
-        history: Array.isArray(performanceInput?.history) ? performanceInput.history : [],
-        policy: performanceInput?.policy || {},
-      });
+      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput, limit, carryForwardCursor, includeOrders });
       const report = buildDailyOperationsReport({
         operationalDate,
         orders,
@@ -376,22 +415,12 @@ export function createDailyOperationsReportEndpointService({
         cursor,
         includeOrders,
       });
-      const carryForward = paginateCarryForward(performance.managerPerformance, limit, carryForwardCursor);
-      return json({
+      const responseReport = {
         ...report,
-        executive: buildExecutiveLayer(performance),
-        workload: performance.workload,
-        managerPerformance: performance.managerPerformance,
-        trend: { managerDirections: Object.fromEntries(performance.managerPerformance.map((manager) => [manager.managerKey, manager.direction])) },
-        carryForward,
-        policy: performance.policy,
-        dataQuality: {
-          ...performance.dataQuality,
-          candidateCount: Number(performanceInput?.candidateCount ?? performance.dataQuality.totalOrders),
-          ownershipMode: text(performanceInput?.ownershipMode) || "unknown",
-        },
-        ...(includeOrders ? { allCarryForward: performance.managerPerformance.flatMap((manager) => manager.carryForward || []) } : {}),
-      }, 200, request, env);
+        ...performanceReport,
+      };
+      responseReport.reportFingerprint = await fingerprintDailyReport(responseReport);
+      return json(responseReport, 200, request, env);
     } catch (error) {
       if ([400, 409, 503].includes(Number(error?.status))) {
         return json(

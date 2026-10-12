@@ -3644,7 +3644,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         try {
           const { results } = await all("operations_day_snapshots", {
             select:
-              "id,operational_date,title,summary_json,technician_rows_json,city_rows_json,status_rows_json,attention_orders_json,orders_json,created_by_user_id,created_by_role,created_by_email,created_at",
+              "id,operational_date,title,summary_json,technician_rows_json,city_rows_json,status_rows_json,attention_orders_json,orders_json,created_by_user_id,created_by_role,created_by_email,created_at,report_version,report_fingerprint,idempotency_key,performance_json,management_actions_json,policy_json,request_id",
             operational_date: `eq.${String(operationalDate || "").slice(0, 10)}`,
             order: "id.desc",
             limit: String(Math.max(1, Math.min(50, Number(limit) || 20))),
@@ -3680,6 +3680,31 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           if (!isMissingRelationError(error)) throw error;
           return createEndOfDaySnapshotInFlags(row);
         }
+      },
+      createEndOfDayPerformanceSnapshot: async (snapshot = {}) => {
+        const { body } = await request("rpc/create_end_of_day_performance_snapshot", {
+          method: "POST",
+          body: {
+            p_operational_date: snapshot.operationalDate,
+            p_title: snapshot.title,
+            p_report_fingerprint: snapshot.reportFingerprint,
+            p_idempotency_key: snapshot.idempotencyKey,
+            p_summary_json: safeJsonParse(snapshot.summaryJson || "{}"),
+            p_technician_rows_json: safeJsonParse(snapshot.technicianRowsJson || "[]"),
+            p_city_rows_json: safeJsonParse(snapshot.cityRowsJson || "[]"),
+            p_status_rows_json: safeJsonParse(snapshot.statusRowsJson || "[]"),
+            p_attention_orders_json: safeJsonParse(snapshot.attentionOrdersJson || "[]"),
+            p_orders_json: safeJsonParse(snapshot.ordersJson || "[]"),
+            p_performance_json: snapshot.performance || {},
+            p_management_actions_json: snapshot.managementActions || [],
+            p_policy_json: snapshot.policy || {},
+            p_created_by_user_id: Number(snapshot.createdByUserId || 0) || null,
+            p_created_by_role: snapshot.createdByRole || "",
+            p_created_by_email: snapshot.createdByEmail || "",
+            p_request_id: snapshot.requestId || "",
+          },
+        });
+        return body || null;
       },
       listDashboardServiceOrderRows,
       getOperationsSummaryRow,

@@ -4,6 +4,7 @@ import {
   buildDailyOperationsReport,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
+  fingerprintDailyReport,
 } from "../src/services/dailyOperationsReportService.js";
 import { OPERATIONAL_DATE, performanceOrders } from "./fixtures/dailyPerformanceReportFixtures.js";
 
@@ -55,6 +56,12 @@ describe("daily operations report", () => {
     assert.equal(report.summary.completionRate, 20);
     assert.equal(report.orders.some((order) => order.id === "ORD-2"), true);
     assert.equal(report.orders.some((order) => order.id === "ORD-3"), true);
+  });
+
+  it("fingerprints only authoritative report facts", async () => {
+    const base = { operationalDate: OPERATIONAL_DATE, summary: { total: 2 }, workload: { total: 2 }, managerPerformance: [], policy: { version: 1 }, dataQuality: { totalOrders: 2 } };
+    assert.equal(await fingerprintDailyReport({ ...base, generatedAt: "first", issues: { items: [1] } }), await fingerprintDailyReport({ ...base, generatedAt: "second", issues: { items: [2] } }));
+    assert.notEqual(await fingerprintDailyReport(base), await fingerprintDailyReport({ ...base, workload: { total: 3 } }));
   });
 });
 
