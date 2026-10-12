@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 const migrationUrl = new URL("../../supabase/migrations/20261012090000_daily_manager_performance_report.sql", import.meta.url);
+const timestampCompatibilityMigrationUrl = new URL("../../supabase/migrations/20261013090000_daily_manager_performance_text_timestamp_compatibility.sql", import.meta.url);
 
 describe("daily manager performance report migration", () => {
   it("defines a bounded backend-only Riyadh report read", async () => {
@@ -21,5 +22,16 @@ describe("daily manager performance report migration", () => {
       assert.match(sql, new RegExp(`'${field}'`));
     }
     assert.doesNotMatch(sql, /create policy/i);
+  });
+
+  it("keeps the report compatible with legacy text completion timestamps", async () => {
+    const sql = await readFile(timestampCompatibilityMigrationUrl, "utf8");
+    assert.match(sql, /parse_service_order_instant\s*\(\s*p_value text/i);
+    assert.match(sql, /exception\s+when others then\s+return null/i);
+    assert.match(sql, /parse_service_order_instant\(orders\.completed_at::text\)/i);
+    assert.match(sql, /parse_service_order_instant\(orders\.canceled_at::text\)/i);
+    assert.match(sql, /parse_service_order_date\(orders\.return_deadline::text\)/i);
+    assert.doesNotMatch(sql, /orders\.(?:completed_at|canceled_at)\s+at time zone/i);
+    assert.doesNotMatch(sql, /orders\.return_deadline\s*<\s*p_operational_date/i);
   });
 });
