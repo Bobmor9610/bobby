@@ -183,3 +183,52 @@ describe("frontend staging proxy", () => {
     assert.notEqual(firstNonce, secondNonce);
   });
 });
+
+describe("legacy domain transition", () => {
+  const legacyEnv = (fetchSpy) => ({
+    INTERNAL_PROXY_SECRET: "production-proxy-secret",
+    API_ORIGIN: "https://edge-api.internal",
+    CANONICAL_ORIGIN: "https://trkeebpro.app",
+    LEGACY_REDIRECT_HOSTS: "legacy.example, www.legacy.example",
+    EDGE_API: { fetch: fetchSpy },
+    ASSETS: { fetch: async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } }) },
+  });
+
+  it("permanently redirects legacy page requests to the canonical origin with path and query", async () => {
+    const response = await worker.fetch(
+      new Request("https://www.legacy.example/orders/12?tab=history", { headers: { Accept: "text/html" } }),
+      legacyEnv(async () => assert.fail("API must not be called"))
+    );
+
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get("Location"), "https://trkeebpro.app/orders/12?tab=history");
+  });
+
+  it("keeps API traffic on legacy hosts working for webhooks and non-browser clients", async () => {
+    let upstreamRequest;
+    const response = await worker.fetch(
+      new Request("https://legacy.example/api/whatsapp/webhook", { method: "POST", body: "{}" }),
+      legacyEnv(async (request) => {
+        upstreamRequest = request;
+        return Response.json({ ok: true });
+      })
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(new URL(upstreamRequest.url).pathname, "/api/whatsapp/webhook");
+  });
+
+  it("does not redirect canonical hosts or when no legacy hosts are configured", async () => {
+    const canonical = await worker.fetch(
+      new Request("https://trkeebpro.app/", { headers: { Accept: "text/html" } }),
+      legacyEnv(async () => Response.json({}))
+    );
+    assert.equal(canonical.status, 200);
+
+    const unconfigured = await worker.fetch(
+      new Request("https://legacy.example/", { headers: { Accept: "text/html" } }),
+      { ...legacyEnv(async () => Response.json({})), LEGACY_REDIRECT_HOSTS: "" }
+    );
+    assert.equal(unconfigured.status, 200);
+  });
+});

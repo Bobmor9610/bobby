@@ -8,6 +8,10 @@ preview_urls = true
 routes = [
   { pattern = "trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
   { pattern = "www.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
+  # Transitional legacy hosts: pages redirect to CANONICAL_ORIGIN, /api/* keeps
+  # serving webhooks until docs/TRKEEBPRO_DOMAIN_CUTOVER.md releases the old domain.
+  { pattern = "kumeelalnahab.com", custom_domain = true },
+  { pattern = "www.kumeelalnahab.com", custom_domain = true },
 ]
 
 [assets]
@@ -41,6 +45,8 @@ persist = false
 API_ORIGIN = "https://edge-api.internal"
 API_FALLBACK_ORIGIN = "https://api.trkeebpro.app"
 EXCEL_UPLOAD_ORIGIN = ""
+CANONICAL_ORIGIN = "https://trkeebpro.app"
+LEGACY_REDIRECT_HOSTS = "kumeelalnahab.com,www.kumeelalnahab.com"
 ENABLE_SECURITY_HEADERS = "true"
 ENABLE_RATE_LIMITING = "true"
 CACHE_CONTROL_HTML = "public, max-age=300"

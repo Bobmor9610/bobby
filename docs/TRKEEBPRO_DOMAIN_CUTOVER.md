@@ -51,6 +51,15 @@ Production mutation requires exact owner approval and fresh same-revision Stagin
 
 Rollback restores the captured Worker versions on the new domain. It does not reclaim `kumeelalnahab.com` after that domain has been assigned to the other platform.
 
+## Transitional legacy routing
+
+Wrangler deploys custom domains with `override_scope: true`, so any hostname missing from `routes` is detached on deploy. To avoid an outage, Production keeps the legacy hostnames attached during the transition:
+
+- `kumeelalnahab.com` and `www.kumeelalnahab.com` stay on the frontend Worker. Page requests return `308` to `CANONICAL_ORIGIN` (`https://trkeebpro.app`) with path and query preserved; `/api/*` is still proxied so the registered Meta webhook keeps working.
+- `api.kumeelalnahab.com` stays on the API Worker for desktop, automation, and webhook clients.
+
+The redirect is driven only by the `CANONICAL_ORIGIN` and `LEGACY_REDIRECT_HOSTS` Production vars; Staging does not set them.
+
 ## Old-domain release gate
 
 Detach the old frontend, API, and Staging custom domains from RentIT only after:
@@ -62,3 +71,5 @@ Detach the old frontend, API, and Staging custom domains from RentIT only after:
 - the Production SLO monitor is healthy on the new hostnames.
 
 Users will sign in again on the new domain because the browser authentication cookies are host-only.
+
+To release the old domain, remove the three legacy `routes` entries and `LEGACY_REDIRECT_HOSTS`, then redeploy the API Worker and the frontend Worker.
