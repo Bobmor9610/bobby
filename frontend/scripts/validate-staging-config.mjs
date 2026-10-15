@@ -11,6 +11,8 @@ const configPath = path.join(frontendDir, "wrangler.toml");
 const source = fs.readFileSync(configPath, "utf8");
 const remote = process.argv.includes("--remote");
 const checks = [];
+const EXPECTED_CLOUDFLARE_ACCOUNT_ID = "507f6fe5b3957bfe68fcc7f91534c3c3";
+const EXPECTED_CLOUDFLARE_ZONE_ID = "1e0a73e4f26e6556d73b2c27cab9df27";
 
 function addCheck(name, ok, value) {
   checks.push({ name, ok: Boolean(ok), value });
@@ -56,7 +58,13 @@ function readQuotedList(body, key) {
 }
 
 function readCustomDomains(body) {
-  return [...body.matchAll(/pattern\s*=\s*"([^"]+)"\s*,\s*custom_domain\s*=\s*true/g)].map((entry) => entry[1]);
+  return [...body.matchAll(/\{([^{}]+)\}/g)]
+    .map((entry) => entry[1])
+    .filter((route) => /(?:^|,)\s*custom_domain\s*=\s*true(?:\s*,|\s*$)/.test(route))
+    .map((route) => ({
+      pattern: route.match(/(?:^|,)\s*pattern\s*=\s*"([^"]+)"/)?.[1] || "",
+      zoneId: route.match(/(?:^|,)\s*zone_id\s*=\s*"([^"]+)"/)?.[1] || "",
+    }));
 }
 
 async function listRemoteSecrets() {
@@ -71,6 +79,7 @@ async function listRemoteSecrets() {
 
 async function main() {
   const productionName = readTopLevelString("name");
+  const accountId = readTopLevelString("account_id");
   const staging = readSection("env.staging");
   const stagingAssets = readSection("env.staging.assets");
   const stagingService = readArraySection("env.staging.services");
@@ -82,7 +91,14 @@ async function main() {
   const requiredSecrets = readQuotedList(stagingSecrets, "required");
 
   addCheck("staging_frontend_name", stagingName === "tarkeeb-pro-frontend-staging" && stagingName !== productionName, stagingName || "missing");
-  addCheck("staging_frontend_domain", domains.length === 1 && domains[0] === "staging.trkeebpro.app", domains.join(",") || "missing");
+  addCheck("cloudflare_account_id", accountId === EXPECTED_CLOUDFLARE_ACCOUNT_ID, accountId || "missing");
+  addCheck(
+    "staging_frontend_domain",
+    domains.length === 1 &&
+      domains[0].pattern === "staging.trkeebpro.app" &&
+      domains[0].zoneId === EXPECTED_CLOUDFLARE_ZONE_ID,
+    domains.length ? `${domains[0].pattern}@${domains[0].zoneId || "missing-zone"}` : "missing",
+  );
   addCheck("staging_api_service", service === "tarkeeb-pro-edge-api-staging", service || "missing");
   addCheck("staging_api_origin", readString(stagingVars, "API_ORIGIN") === "https://edge-api-staging.internal", readString(stagingVars, "API_ORIGIN") || "missing");
   addCheck("staging_api_fallback", readString(stagingVars, "API_FALLBACK_ORIGIN") === "https://api-staging.trkeebpro.app", readString(stagingVars, "API_FALLBACK_ORIGIN") || "missing");
@@ -93,8 +109,8 @@ async function main() {
     "production_identifiers_absent_from_staging",
     !stagingService.includes('service = "tarkeeb-pro-edge-api"') &&
       !stagingVars.includes('"https://api.trkeebpro.app"') &&
-      !domains.includes("trkeebpro.app") &&
-      !domains.includes("www.trkeebpro.app"),
+      !domains.some(({ pattern }) => pattern === "trkeebpro.app") &&
+      !domains.some(({ pattern }) => pattern === "www.trkeebpro.app"),
     "checked"
   );
 

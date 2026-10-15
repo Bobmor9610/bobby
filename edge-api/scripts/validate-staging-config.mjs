@@ -11,6 +11,8 @@ const configPath = path.join(edgeApiDir, "wrangler.toml");
 const source = fs.readFileSync(configPath, "utf8");
 const remote = process.argv.includes("--remote");
 const checks = [];
+const EXPECTED_CLOUDFLARE_ACCOUNT_ID = "507f6fe5b3957bfe68fcc7f91534c3c3";
+const EXPECTED_CLOUDFLARE_ZONE_ID = "1e0a73e4f26e6556d73b2c27cab9df27";
 
 const REQUIRED_SECRETS = [
   "INTERNAL_PROXY_SECRET",
@@ -78,8 +80,13 @@ function hasExplicitEmptyList(body, key) {
 }
 
 function readCustomDomainRoutes(body) {
-  return [...body.matchAll(/pattern\s*=\s*"([^"]+)"\s*,\s*custom_domain\s*=\s*true/g)]
-    .map((entry) => entry[1]);
+  return [...body.matchAll(/\{([^{}]+)\}/g)]
+    .map((entry) => entry[1])
+    .filter((route) => /(?:^|,)\s*custom_domain\s*=\s*true(?:\s*,|\s*$)/.test(route))
+    .map((route) => ({
+      pattern: route.match(/(?:^|,)\s*pattern\s*=\s*"([^"]+)"/)?.[1] || "",
+      zoneId: route.match(/(?:^|,)\s*zone_id\s*=\s*"([^"]+)"/)?.[1] || "",
+    }));
 }
 
 function supabaseProjectRef(value) {
@@ -108,6 +115,7 @@ async function runWrangler(args) {
 
 function validateLocalConfig() {
   const productionName = readTopLevelString("name");
+  const cloudflareAccountId = readTopLevelString("account_id");
   const staging = readSection("env.staging");
   const stagingTriggers = readSection("env.staging.triggers");
   const stagingVars = readSection("env.staging.vars");
@@ -138,10 +146,19 @@ function validateLocalConfig() {
   addCheck("staging_worker_name", stagingName.includes("staging") && stagingName !== productionName, {
     value: stagingName || "missing",
   });
+  addCheck("cloudflare_account_id", cloudflareAccountId === EXPECTED_CLOUDFLARE_ACCOUNT_ID, {
+    value: cloudflareAccountId || "missing",
+  });
   addCheck(
     "staging_has_dedicated_domain",
-    stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.trkeebpro.app",
-    { value: stagingCustomDomains.join(",") || "missing-or-invalid" }
+    stagingCustomDomains.length === 1 &&
+      stagingCustomDomains[0].pattern === "api-staging.trkeebpro.app" &&
+      stagingCustomDomains[0].zoneId === EXPECTED_CLOUDFLARE_ZONE_ID,
+    {
+      value: stagingCustomDomains.length
+        ? `${stagingCustomDomains[0].pattern}@${stagingCustomDomains[0].zoneId || "missing-zone"}`
+        : "missing-or-invalid",
+    }
   );
   addCheck("staging_has_no_cron", hasExplicitEmptyList(stagingTriggers, "crons"), {
     value: "explicitly disabled",

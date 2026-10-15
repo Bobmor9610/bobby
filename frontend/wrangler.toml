@@ -6,8 +6,8 @@ workers_dev = true
 preview_urls = true
 
 routes = [
-  { pattern = "trkeebpro.app", custom_domain = true },
-  { pattern = "www.trkeebpro.app", custom_domain = true },
+  { pattern = "trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
+  { pattern = "www.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
 ]
 
 [assets]
@@ -51,7 +51,7 @@ CACHE_CONTROL_STATIC = "public, max-age=31536000, immutable"
 name = "tarkeeb-pro-frontend-staging"
 workers_dev = true
 preview_urls = true
-routes = [{ pattern = "staging.trkeebpro.app", custom_domain = true }]
+routes = [{ pattern = "staging.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true }]
 
 [env.staging.assets]
 binding = "ASSETS"

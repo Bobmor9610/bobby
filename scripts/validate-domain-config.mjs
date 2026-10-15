@@ -5,6 +5,8 @@ import process from "node:process";
 
 const root = process.cwd();
 const legacyUrlPattern = /https?:\/\/(?:[a-z0-9-]+\.)*kumeelalnahab\.com/gi;
+const cloudflareAccountId = "507f6fe5b3957bfe68fcc7f91534c3c3";
+const cloudflareZoneId = "1e0a73e4f26e6556d73b2c27cab9df27";
 
 const networkFiles = [
   ".env.example",
@@ -37,6 +39,10 @@ const networkFiles = [
 ];
 
 const requirements = [
+  ["edge-api/wrangler.toml", `account_id = "${cloudflareAccountId}"`],
+  ["frontend/wrangler.toml", `account_id = "${cloudflareAccountId}"`],
+  ["edge-api/wrangler.toml", `zone_id = "${cloudflareZoneId}"`],
+  ["frontend/wrangler.toml", `zone_id = "${cloudflareZoneId}"`],
   ["frontend/wrangler.toml", 'pattern = "trkeebpro.app"'],
   ["frontend/wrangler.toml", 'pattern = "www.trkeebpro.app"'],
   ["frontend/wrangler.toml", 'pattern = "staging.trkeebpro.app"'],
