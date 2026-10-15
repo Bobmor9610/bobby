@@ -3,13 +3,13 @@ import apiClient, { getErrorStatus, isExcelPreviewGatewayError } from './api';
 
 describe('API base URL safety', () => {
   test.each([
-    'kumeelalnahab.com',
-    'www.kumeelalnahab.com',
-    'staging.kumeelalnahab.com',
+    'trkeebpro.app',
+    'www.trkeebpro.app',
+    'staging.trkeebpro.app',
   ])('forces %s through the same-origin Worker gateway', (hostname) => {
     expect(
       resolveApiBaseUrl({
-        configuredUrl: 'https://api.kumeelalnahab.com',
+        configuredUrl: 'https://api.trkeebpro.app',
         hostname,
         isLocalhost: false,
       })

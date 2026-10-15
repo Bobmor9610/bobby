@@ -33,8 +33,8 @@ rentit/
 
 ## تشغيل الإنتاج
 
-- الواجهة: `kumeelalnahab.com`
-- الـ API: `api.kumeelalnahab.com`
+- الواجهة: `trkeebpro.app`
+- الـ API: `api.trkeebpro.app`
 - الأجهزة المستهدفة:
   - Linux Mint
   - Windows 11

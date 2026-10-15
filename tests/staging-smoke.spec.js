@@ -12,7 +12,7 @@ test.describe('Staging safety and smoke', () => {
 
     expect(response?.status()).toBe(200);
     await expect(page.locator('main')).toBeVisible();
-    expect(new URL(page.url()).hostname).toBe('staging.kumeelalnahab.com');
+    expect(new URL(page.url()).hostname).toBe('staging.trkeebpro.app');
     expect(pageErrors).toEqual([]);
 
     const headers = response?.headers() || {};
@@ -20,7 +20,7 @@ test.describe('Staging safety and smoke', () => {
     expect(headers['x-robots-tag']).toContain('noindex');
     expect(headers['x-frame-options']).toBe('DENY');
     expect(headers['content-security-policy']).toContain("default-src 'self'");
-    expect(headers['content-security-policy']).not.toContain('https://api.kumeelalnahab.com');
+    expect(headers['content-security-policy']).not.toContain('https://api.trkeebpro.app');
   });
 
   test('proxies the Staging API health endpoint', async ({ request }) => {

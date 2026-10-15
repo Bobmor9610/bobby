@@ -63,17 +63,17 @@ curl http://localhost:8787/api/health
 
 **4. Configure Custom Domains in Cloudflare Dashboard**
 - رابط: https://dash.cloudflare.com/
-- اختر domain: kumeelalnahab.com
+- اختر domain: trkeebpro.app
 - اذهب إلى: Workers → Routes
 - أضف:
-  - Pattern: `kumeelalnahab.com/*` → Service: `tarkeeb-pro-frontend`
-  - Pattern: `www.kumeelalnahab.com/*` → Service: `tarkeeb-pro-frontend`
-  - Pattern: `api.kumeelalnahab.com/*` → Service: `tarkeeb-pro-edge-api`
+  - Pattern: `trkeebpro.app/*` → Service: `tarkeeb-pro-frontend`
+  - Pattern: `www.trkeebpro.app/*` → Service: `tarkeeb-pro-frontend`
+  - Pattern: `api.trkeebpro.app/*` → Service: `tarkeeb-pro-edge-api`
 
 **5. Verify DNS Records**
 ```bash
-nslookup kumeelalnahab.com
-nslookup api.kumeelalnahab.com
+nslookup trkeebpro.app
+nslookup api.trkeebpro.app
 # يجب أن تظهر Cloudflare nameservers
 ```
 
@@ -130,10 +130,10 @@ git push origin develop/supabase-staging
 **2. Verify Staging Deployment**
 ```bash
 # انتظر حتى ينتهي الـ workflow
-curl https://kumeelalnahab.com
+curl https://trkeebpro.app
 # يجب أن تحصل على 200 OK
 
-curl https://api.kumeelalnahab.com/api/health
+curl https://api.trkeebpro.app/api/health
 # يجب أن تحصل على 200 أو 401
 ```
 
@@ -162,23 +162,23 @@ gh release create v1.0.0 --title "Release 1.0.0" --notes "Production deployment"
 
 ```bash
 # 1. Frontend Check
-curl -I https://kumeelalnahab.com
+curl -I https://trkeebpro.app
 # يجب: 200 OK + Security Headers
 
 # 2. API Health
-curl https://api.kumeelalnahab.com/api/health
+curl https://api.trkeebpro.app/api/health
 # يجب: 200 أو 401
 
 # 3. Security Headers
-curl -I https://kumeelalnahab.com | grep -i "strict-transport\|x-frame\|csp"
+curl -I https://trkeebpro.app | grep -i "strict-transport\|x-frame\|csp"
 
 # 4. SSL/TLS Check
-openssl s_client -connect kumeelalnahab.com:443 -servername kumeelalnahab.com < /dev/null | grep -i "issuer\|subject"
+openssl s_client -connect trkeebpro.app:443 -servername trkeebpro.app < /dev/null | grep -i "issuer\|subject"
 
 # 5. CORS Test
-curl -H "Origin: https://kumeelalnahab.com" \
+curl -H "Origin: https://trkeebpro.app" \
   -H "Access-Control-Request-Method: GET" \
-  https://api.kumeelalnahab.com
+  https://api.trkeebpro.app
 ```
 
 ---
@@ -249,8 +249,8 @@ gh workflow run deploy-production.yml --ref main
 
 ✅ Deployment is complete when:
 1. GitHub Actions workflow passes (green checkmark)
-2. `https://kumeelalnahab.com` loads (200 OK)
-3. `https://api.kumeelalnahab.com/api/health` responds
+2. `https://trkeebpro.app` loads (200 OK)
+3. `https://api.trkeebpro.app/api/health` responds
 4. Security headers are present
 5. SSL certificate is valid (HTTPS only)
 

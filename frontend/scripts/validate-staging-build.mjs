@@ -10,9 +10,9 @@ const frontendDir = path.resolve(
 const buildDir = path.join(frontendDir, "build");
 const productionMarkers = [
   "ebpdlfweiojtqwrragzc",
-  "https://api.kumeelalnahab.com",
+  "https://api.trkeebpro.app",
 ];
-const forbiddenBrowserApiOrigins = ["https://api-staging.kumeelalnahab.com"];
+const forbiddenBrowserApiOrigins = ["https://api-staging.trkeebpro.app"];
 const stagingMarkers = ["dfxmvsydcjabmlkzmsru"];
 
 function listFiles(directory) {

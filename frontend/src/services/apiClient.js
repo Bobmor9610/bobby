@@ -1,9 +1,9 @@
 import axios from 'axios';
 
 const FIRST_PARTY_FRONTEND_HOSTS = new Set([
-  'kumeelalnahab.com',
-  'www.kumeelalnahab.com',
-  'staging.kumeelalnahab.com',
+  'trkeebpro.app',
+  'www.trkeebpro.app',
+  'staging.trkeebpro.app',
 ]);
 
 const normalizeLocalApiBaseUrl = (value, port, isLocalhost, hostname) => {

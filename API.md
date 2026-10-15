@@ -1,16 +1,16 @@
 # API Contract
 
-Last reviewed: 2026-09-20
+Last reviewed: 2026-10-15
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
 ## Base URLs
 
 - Local: `http://127.0.0.1:8787`
-- Production API: `https://api.kumeelalnahab.com`
-- Production same-origin gateway: `https://kumeelalnahab.com/api/*`
-- Staging: `https://api-staging.kumeelalnahab.com` (isolated Worker and resources; kept fail-closed until readiness checks pass).
-- Staging same-origin gateway: `https://staging.kumeelalnahab.com/api/*` through the isolated frontend Worker Service Binding.
+- Production API: `https://api.trkeebpro.app`
+- Production same-origin gateway: `https://trkeebpro.app/api/*`
+- Staging: `https://api-staging.trkeebpro.app` (isolated Worker and resources; kept fail-closed until readiness checks pass).
+- Staging same-origin gateway: `https://staging.trkeebpro.app/api/*` through the isolated frontend Worker Service Binding.
 
 ## Common Conventions
 

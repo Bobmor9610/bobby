@@ -83,14 +83,14 @@ This creates table `whatsapp_messages`.
 
 | Field | Value |
 |---|---|
-| Callback URL | `https://kumeelalnahab.com/api/whatsapp/webhook` |
+| Callback URL | `https://trkeebpro.app/api/whatsapp/webhook` |
 | Verify token | same as `WHATSAPP_VERIFY_TOKEN` |
 | Subscribe to | `messages` |
 
 Test:
 
 ```bash
-curl -i "https://kumeelalnahab.com/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=YOUR_TOKEN&hub.challenge=12345"
+curl -i "https://trkeebpro.app/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=YOUR_TOKEN&hub.challenge=12345"
 ```
 
 Expected: HTTP `200` and body `12345`.
@@ -108,7 +108,7 @@ npx wrangler deploy
 
 ## 7. Use from website
 
-1. Open `https://kumeelalnahab.com/admin`
+1. Open `https://trkeebpro.app/admin`
 2. Open any order
 3. Use panel **واتساب Cloud**
 4. Click **إرسال تذكير**
@@ -116,7 +116,7 @@ npx wrangler deploy
 ## 8. Use from Android app
 
 1. Open app **Settings**
-2. Sign in with your `kumeelalnahab.com` email/password
+2. Sign in with your authorized account email/password
 3. Open an order
 4. Tap **واتساب Cloud**
 

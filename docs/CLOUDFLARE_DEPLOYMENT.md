@@ -4,7 +4,7 @@
 
 - ✅ Cloudflare account with Workers plan
 - ✅ GitHub account with access to repository
-- ✅ Domain `kumeelalnahab.com` configured in Cloudflare
+- ✅ Domain `trkeebpro.app` configured in Cloudflare
 - ✅ Supabase credentials configured
 - ✅ All secrets set up (see below)
 
@@ -105,8 +105,8 @@ Referrer-Policy: strict-origin-when-cross-origin
 ### CORS Configuration
 
 Allowed Origins:
-- `https://kumeelalnahab.com`
-- `https://www.kumeelalnahab.com`
+- `https://trkeebpro.app`
+- `https://www.trkeebpro.app`
 - `https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev`
 - Local development (for testing)
 
@@ -236,8 +236,8 @@ npx wrangler deploy --env production
 cd ..
 
 echo "✅ Deployment complete!"
-echo "Frontend: https://kumeelalnahab.com"
-echo "API: https://api.kumeelalnahab.com"
+echo "Frontend: https://trkeebpro.app"
+echo "API: https://api.trkeebpro.app"
 ```
 
 ---
@@ -247,14 +247,14 @@ echo "API: https://api.kumeelalnahab.com"
 ### 1. Check Frontend
 
 ```bash
-curl -I https://kumeelalnahab.com
+curl -I https://trkeebpro.app
 # Should return 200 OK with security headers
 ```
 
 ### 2. Check API Health
 
 ```bash
-curl https://api.kumeelalnahab.com/api/health
+curl https://api.trkeebpro.app/api/health
 # Should return 200 or 401 (unauthenticated is ok)
 ```
 
@@ -262,10 +262,10 @@ curl https://api.kumeelalnahab.com/api/health
 
 ```bash
 # Visit in browser
-https://kumeelalnahab.com
+https://trkeebpro.app
 
 # Check certificate
-openssl s_client -connect kumeelalnahab.com:443 -servername kumeelalnahab.com
+openssl s_client -connect trkeebpro.app:443 -servername trkeebpro.app
 ```
 
 ### 4. Test Rate Limiting
@@ -273,7 +273,7 @@ openssl s_client -connect kumeelalnahab.com:443 -servername kumeelalnahab.com
 ```bash
 # Make multiple requests quickly
 for i in {1..15}; do
-  curl https://api.kumeelalnahab.com/api/users/login
+  curl https://api.trkeebpro.app/api/users/login
 done
 # After ~10 requests, should get 429 (Too Many Requests)
 ```
@@ -281,7 +281,7 @@ done
 ### 5. Check Security Headers
 
 ```bash
-curl -I https://kumeelalnahab.com | grep -E "Strict-Transport|X-Frame|CSP"
+curl -I https://trkeebpro.app | grep -E "Strict-Transport|X-Frame|CSP"
 ```
 
 ---
@@ -306,7 +306,7 @@ npx wrangler tail --env production
 ### Monitor Frontend
 
 1. Go to: https://dash.cloudflare.com/
-2. Select domain `kumeelalnahab.com`
+2. Select domain `trkeebpro.app`
 3. Go to "Analytics" tab
 
 ---

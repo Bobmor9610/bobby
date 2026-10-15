@@ -1,7 +1,7 @@
 # Staging end-to-end testing
 
 The Playwright suite is fail-closed: `playwright.config.js` accepts only
-`https://staging.kumeelalnahab.com`. Production and arbitrary origins are
+`https://staging.trkeebpro.app`. Production and arbitrary origins are
 rejected before a browser starts.
 
 ## Locked Staging check
@@ -97,7 +97,7 @@ The guarded seed also provisions two deterministic, exact-code geography fixture
 
 The geography journey proves national canonical-region availability; the eight approved Eastern cities; exact server-derived registry/configuration totals (2 schools, 2 window units, and 4 split units); and that all nine historical Western codes (`JED,TIF,MED,YNB,MAH,ULA,MKK,QNF,LTH`) are absent from active geography and planning filters. It also compares canonical Dammam and education-office values across execution, customer tracking, and the progress report, then proves explicit Jazan/unknown-city preview blockers. The deliberately blocking workbook is never committed. The workflow still relocks in its `always()` path even if provisioning or any assertion fails.
 
-The uploader identity uses `E2E_EXCEL_UPLOADER_EMAIL` and `E2E_EXCEL_UPLOADER_PASSWORD`; the password may fall back to the existing shared `E2E_STAGING_PASSWORD`, while the email remains an explicit Staging-only identity. The guarded seed recreates the exact `E2E-PROJECT-DOMAIN-STAGING` graph, including two immutable baselines, uploader/customer grants, one led installation team, and one technician-assigned school; the acceptance suite selects that code by default instead of the first visible project. `E2E_PROJECT_DOMAIN_CODE` may override it only for another explicitly isolated fixture. Production is prohibited for this specification: the Playwright origin gate accepts only `staging.kumeelalnahab.com`, the Supabase setup key must resolve to `dfxmvsydcjabmlkzmsru`, and the suite never opens, migrates, seeds, or cleans Production.
+The uploader identity uses `E2E_EXCEL_UPLOADER_EMAIL` and `E2E_EXCEL_UPLOADER_PASSWORD`; the password may fall back to the existing shared `E2E_STAGING_PASSWORD`, while the email remains an explicit Staging-only identity. The guarded seed recreates the exact `E2E-PROJECT-DOMAIN-STAGING` graph, including two immutable baselines, uploader/customer grants, one led installation team, and one technician-assigned school; the acceptance suite selects that code by default instead of the first visible project. `E2E_PROJECT_DOMAIN_CODE` may override it only for another explicitly isolated fixture. Production is prohibited for this specification: the Playwright origin gate accepts only `staging.trkeebpro.app`, the Supabase setup key must resolve to `dfxmvsydcjabmlkzmsru`, and the suite never opens, migrates, seeds, or cleans Production.
 
 ## Local browser dependencies
 

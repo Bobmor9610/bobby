@@ -82,19 +82,19 @@ async function main() {
   const requiredSecrets = readQuotedList(stagingSecrets, "required");
 
   addCheck("staging_frontend_name", stagingName === "tarkeeb-pro-frontend-staging" && stagingName !== productionName, stagingName || "missing");
-  addCheck("staging_frontend_domain", domains.length === 1 && domains[0] === "staging.kumeelalnahab.com", domains.join(",") || "missing");
+  addCheck("staging_frontend_domain", domains.length === 1 && domains[0] === "staging.trkeebpro.app", domains.join(",") || "missing");
   addCheck("staging_api_service", service === "tarkeeb-pro-edge-api-staging", service || "missing");
   addCheck("staging_api_origin", readString(stagingVars, "API_ORIGIN") === "https://edge-api-staging.internal", readString(stagingVars, "API_ORIGIN") || "missing");
-  addCheck("staging_api_fallback", readString(stagingVars, "API_FALLBACK_ORIGIN") === "https://api-staging.kumeelalnahab.com", readString(stagingVars, "API_FALLBACK_ORIGIN") || "missing");
-  addCheck("staging_excel_origin", readString(stagingVars, "EXCEL_UPLOAD_ORIGIN") === "https://api-staging.kumeelalnahab.com", readString(stagingVars, "EXCEL_UPLOAD_ORIGIN") || "missing");
+  addCheck("staging_api_fallback", readString(stagingVars, "API_FALLBACK_ORIGIN") === "https://api-staging.trkeebpro.app", readString(stagingVars, "API_FALLBACK_ORIGIN") || "missing");
+  addCheck("staging_excel_origin", readString(stagingVars, "EXCEL_UPLOAD_ORIGIN") === "https://api-staging.trkeebpro.app", readString(stagingVars, "EXCEL_UPLOAD_ORIGIN") || "missing");
   addCheck("staging_assets", readString(stagingAssets, "binding") === "ASSETS" && readString(stagingAssets, "directory") === "./build", readString(stagingAssets, "directory") || "missing");
   addCheck("staging_proxy_secret_declared", requiredSecrets.length === 1 && requiredSecrets[0] === "INTERNAL_PROXY_SECRET", requiredSecrets.join(",") || "missing");
   addCheck(
     "production_identifiers_absent_from_staging",
     !stagingService.includes('service = "tarkeeb-pro-edge-api"') &&
-      !stagingVars.includes('"https://api.kumeelalnahab.com"') &&
-      !domains.includes("kumeelalnahab.com") &&
-      !domains.includes("www.kumeelalnahab.com"),
+      !stagingVars.includes('"https://api.trkeebpro.app"') &&
+      !domains.includes("trkeebpro.app") &&
+      !domains.includes("www.trkeebpro.app"),
     "checked"
   );
 

@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
-  apiUrl: "https://api-staging.kumeelalnahab.com",
-  frontendUrl: "https://staging.kumeelalnahab.com",
+  apiUrl: "https://api-staging.trkeebpro.app",
+  frontendUrl: "https://staging.trkeebpro.app",
   supabaseRef: "dfxmvsydcjabmlkzmsru",
   dbUser: "postgres.dfxmvsydcjabmlkzmsru",
   cloudflareAccountId: "507f6fe5b3957bfe68fcc7f91534c3c3",
