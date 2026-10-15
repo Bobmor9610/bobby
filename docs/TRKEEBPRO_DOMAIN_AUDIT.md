@@ -6,6 +6,8 @@ The owner explicitly approved the Production runner origin change and legacy-dom
 
 **Completed:** all three legacy hostname bindings were detached through the Workers Domains API. The remaining five bindings are the new Production frontend (`trkeebpro.app`, `www.trkeebpro.app`), Production API (`api.trkeebpro.app`), and the two new Staging hosts. All three new Production hosts returned API health `200` after detachment. No Worker application version was uploaded and no database was changed. Wrangler route declarations were updated to match, preventing a future deployment of this revision from reattaching the old hosts.
 
+Final DNS inspection also discovered a separate R2 custom-domain binding: `kumeelalnahab.com` → bucket `rentit-files`, enabled in legacy zone `00873301882bafdb200472dc92a6afc4` (observed minimum TLS 1.0). That old-domain binding was removed using Wrangler's R2 domain command, and listing confirmed the bucket has no remaining custom domains. The bucket, its objects, native Worker binding, Supabase storage configuration, and other access settings were not deleted or changed. Restoring this former domain binding, if ever required before reuse by another platform, uses the R2 Custom Domains API with that bucket/domain/zone combination; do not restore it as part of routine rollback once the old domain hosts the new platform.
+
 Legacy Cloudflare domain rollback metadata captured before detachment:
 
 - Account: `507f6fe5b3957bfe68fcc7f91534c3c3`; legacy zone: `00873301882bafdb200472dc92a6afc4`.
