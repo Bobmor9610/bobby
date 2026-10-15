@@ -172,7 +172,7 @@ async function signIn(page, account) {
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
   const destination = new URL(page.url());
-  expect(destination.hostname).toBe('staging.kumeelalnahab.com');
+  expect(destination.hostname).toBe('staging.trkeebpro.app');
   expect(destination.pathname.startsWith(account.expectedPathPrefix)).toBe(true);
 }
 
@@ -266,7 +266,7 @@ test.describe('Staging authenticated journey', () => {
       });
 
       const userContext = await browser.newContext({
-        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
       const userPage = await userContext.newPage();
       try {
@@ -370,7 +370,7 @@ test.describe('Staging authenticated journey', () => {
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, initialPassword)).status()).toBe(200);
 
       const rotationContext = await browser.newContext({
-        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
       const rotationPage = await rotationContext.newPage();
       try {

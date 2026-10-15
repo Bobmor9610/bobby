@@ -7,6 +7,9 @@ workers_dev = true
 preview_urls = true
 
 routes = [
+  { pattern = "api.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
+  # Transitional legacy host for desktop, automation, and webhook clients until
+  # docs/TRKEEBPRO_DOMAIN_CUTOVER.md releases the old domain.
   { pattern = "api.kumeelalnahab.com", custom_domain = true },
 ]
 
@@ -33,7 +36,7 @@ crons = ["*/5 * * * *"]
 
 # CORS & Security Headers configured in code
 [vars]
-CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://kumeelalnahab.com,https://www.kumeelalnahab.com,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
+CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://trkeebpro.app,https://www.trkeebpro.app,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
 WEB_PUSH_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 DB_PROVIDER = "supabase"
@@ -150,7 +153,7 @@ max_batch_timeout = 5
 name = "tarkeeb-pro-edge-api-staging"
 workers_dev = true
 preview_urls = true
-routes = [{ pattern = "api-staging.kumeelalnahab.com", custom_domain = true }]
+routes = [{ pattern = "api-staging.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true }]
 
 [env.staging.triggers]
 crons = []
@@ -172,7 +175,7 @@ AUTH_ACCOUNT_LIFECYCLE_ENABLED = "true"
 # Staging enforces the final header-only credential transport before Production
 # compatibility is retired.
 LEGACY_QUERY_CREDENTIALS_ENABLED = "false"
-CORS_ALLOWED_ORIGINS = "https://staging.kumeelalnahab.com"
+CORS_ALLOWED_ORIGINS = "https://staging.trkeebpro.app"
 WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ-fPqVGUywen_3eAbZNbOTfGSvWmwmQ"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"

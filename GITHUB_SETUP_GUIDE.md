@@ -8,7 +8,7 @@
 
 1. Click "New environment"
    - Name: `production`
-   - URL: `https://kumeelalnahab.com`
+   - URL: `https://trkeebpro.app`
 
 2. ✅ Click "Create environment"
 
@@ -163,8 +163,8 @@ git push origin v1.0.0
 - https://github.com/Bobmor9610/bobby/actions
 
 **Verify deployment:**
-- Frontend: https://kumeelalnahab.com (should load ✓)
-- API: https://api.kumeelalnahab.com/api/health (should respond ✓)
+- Frontend: https://trkeebpro.app (should load ✓)
+- API: https://api.trkeebpro.app/api/health (should respond ✓)
 
 ---
 

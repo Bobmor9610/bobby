@@ -15,8 +15,8 @@ concurrency:
 
 env:
   PRODUCTION_MONITOR_ENVIRONMENT: production
-  PRODUCTION_MONITOR_API_URL: https://api.kumeelalnahab.com
-  PRODUCTION_MONITOR_FRONTEND_URL: https://kumeelalnahab.com
+  PRODUCTION_MONITOR_API_URL: https://api.trkeebpro.app
+  PRODUCTION_MONITOR_FRONTEND_URL: https://trkeebpro.app
   PRODUCTION_SUPABASE_REF: ebpdlfweiojtqwrragzc
   PRODUCTION_DB_HOST: aws-1-ap-northeast-1.pooler.supabase.com
   PRODUCTION_DB_USER: postgres.ebpdlfweiojtqwrragzc
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: production
-      url: https://kumeelalnahab.com
+      url: https://trkeebpro.app
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -50,8 +50,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$PRODUCTION_MONITOR_ENVIRONMENT" = "production"
-          test "$PRODUCTION_MONITOR_API_URL" = "https://api.kumeelalnahab.com"
-          test "$PRODUCTION_MONITOR_FRONTEND_URL" = "https://kumeelalnahab.com"
+          test "$PRODUCTION_MONITOR_API_URL" = "https://api.trkeebpro.app"
+          test "$PRODUCTION_MONITOR_FRONTEND_URL" = "https://trkeebpro.app"
           test "$PRODUCTION_SUPABASE_REF" = "ebpdlfweiojtqwrragzc"
           test "$PRODUCTION_DB_USER" = "postgres.ebpdlfweiojtqwrragzc"
           test "$CLOUDFLARE_ACCOUNT_ID" = "507f6fe5b3957bfe68fcc7f91534c3c3"

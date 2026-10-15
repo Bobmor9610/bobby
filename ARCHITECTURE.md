@@ -1,6 +1,6 @@
 # System Architecture
 
-Last reviewed: 2026-09-03
+Last reviewed: 2026-10-15
 
 ## Purpose
 
@@ -238,14 +238,14 @@ later manual channels or business sources can be added without mixing them with 
 | Resource | Production | Staging |
 |---|---|---|
 | Frontend Worker | `tarkeeb-pro-frontend` | `tarkeeb-pro-frontend-staging` |
-| Frontend domain | `kumeelalnahab.com` | `staging.kumeelalnahab.com` |
+| Frontend domain | `trkeebpro.app` | `staging.trkeebpro.app` |
 | API Worker | `tarkeeb-pro-edge-api` | `tarkeeb-pro-edge-api-staging` |
 | Supabase ref | `ebpdlfweiojtqwrragzc` | `dfxmvsydcjabmlkzmsru` (`staging` branch) |
 | Queue | `tarkeeb-import-jobs` | `tarkeeb-import-jobs-staging` |
 | R2 bucket | `rentit-files` | `rentit-files-staging` |
 | App switch | enabled | disabled until verification |
 
-KV namespace IDs, Durable Object namespaces, and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.kumeelalnahab.com`. Build verification rejects embedded Production Supabase/API identifiers.
+KV namespace IDs, Durable Object namespaces, and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.trkeebpro.app`. Build verification rejects embedded Production Supabase/API identifiers.
 
 ## Reliability and Scale
 

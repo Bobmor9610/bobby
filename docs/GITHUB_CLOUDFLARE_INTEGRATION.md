@@ -100,47 +100,47 @@ npx wrangler whoami
 
 ### 4. Custom Domain Configuration
 
-#### 4.1 Frontend Domain (`kumeelalnahab.com`)
+#### 4.1 Frontend Domain (`trkeebpro.app`)
 
 ```toml
 # frontend/wrangler.toml
 routes = [
-  { pattern = "kumeelalnahab.com", custom_domain = true },
-  { pattern = "www.kumeelalnahab.com", custom_domain = true },
+  { pattern = "trkeebpro.app", custom_domain = true },
+  { pattern = "www.trkeebpro.app", custom_domain = true },
 ]
 ```
 
 **Cloudflare Dashboard:**
 1. Go to: `https://dash.cloudflare.com/`
-2. Select domain: `kumeelalnahab.com`
+2. Select domain: `trkeebpro.app`
 3. Go to: **Workers** → **Routes**
 4. Add route:
-   - Pattern: `kumeelalnahab.com/*`
+   - Pattern: `trkeebpro.app/*`
    - Service: `tarkeeb-pro-frontend`
-5. Repeat for `www.kumeelalnahab.com`
+5. Repeat for `www.trkeebpro.app`
 
-#### 4.2 API Domain (`api.kumeelalnahab.com`)
+#### 4.2 API Domain (`api.trkeebpro.app`)
 
 ```toml
 # edge-api/wrangler.toml
 routes = [
-  { pattern = "api.kumeelalnahab.com", custom_domain = true },
+  { pattern = "api.trkeebpro.app", custom_domain = true },
 ]
 ```
 
 **Cloudflare Dashboard:**
 1. Go to: `https://dash.cloudflare.com/`
-2. Select domain: `kumeelalnahab.com`
+2. Select domain: `trkeebpro.app`
 3. Go to: **Workers** → **Routes**
 4. Add route:
-   - Pattern: `api.kumeelalnahab.com/*`
+   - Pattern: `api.trkeebpro.app/*`
    - Service: `tarkeeb-pro-edge-api`
 
 #### 4.3 Verify DNS Records
 
 ```bash
-nslookup kumeelalnahab.com
-nslookup api.kumeelalnahab.com
+nslookup trkeebpro.app
+nslookup api.trkeebpro.app
 
 # Both should resolve to Cloudflare nameservers
 ```
@@ -204,8 +204,8 @@ nslookup api.kumeelalnahab.com
 3. Watch the deployment workflow
 4. Once complete, verify:
    ```bash
-   curl https://kumeelalnahab.com
-   curl https://api.kumeelalnahab.com/api/health
+   curl https://trkeebpro.app
+   curl https://api.trkeebpro.app/api/health
    ```
 
 ---
@@ -227,7 +227,7 @@ Push to `main` or create release:
 git push origin main
 # or
 gh release create v1.0.0 --title "Release 1.0.0"
-# Deploys to: https://kumeelalnahab.com
+# Deploys to: https://trkeebpro.app
 ```
 
 ### Manual Workflow Trigger

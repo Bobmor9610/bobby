@@ -111,33 +111,33 @@ Vars:
 - `EXCEL_UPLOAD_ORIGIN`
 - `EDGE_API` كـ Service Binding
 
-إذا أردت أن يبقى الموقع عامًا على `kumeelalnahab.com` لكن تمر طلبات رفع Excel عبر جهازك:
+إذا أردت أن يبقى الموقع عامًا على `trkeebpro.app` لكن تمر طلبات رفع Excel عبر جهازك:
 
 - اترك `EDGE_API` كـ Service Binding، واجعل `API_ORIGIN` داخليًا وليس دومين API عام.
-- اضبط `EXCEL_UPLOAD_ORIGIN` على عنوان عام يصل إلى جهازك مثل `https://excel-upload.kumeelalnahab.com`.
+- اضبط `EXCEL_UPLOAD_ORIGIN` على عنوان عام يصل إلى جهازك مثل `https://excel-upload.trkeebpro.app`.
 - هذا العنوان يجب أن يوجّه إلى `edge-api` العامل على جهازك محليًا.
 - المسارات التي ستنتقل إلى جهازك فقط هي:
   - `/api/operations/excel-import/preview-upload`
   - `/api/operations/excel-import/upload`
 - بقية الطلبات ستبقى على Cloudflare كالمعتاد.
 
-## 5. إعداد الدومين `kumeelalnahab.com`
+## 5. إعداد الدومين `trkeebpro.app`
 
 ملفات التهيئة أصبحت مهيأة على النطاقات التالية:
 
-- `https://kumeelalnahab.com` للواجهة
-- `https://www.kumeelalnahab.com` كاسم إضافي للواجهة
-- `https://kumeelalnahab.com/api` لمسارات المتصفح عبر الواجهة و`EDGE_API`
+- `https://trkeebpro.app` للواجهة
+- `https://www.trkeebpro.app` كاسم إضافي للواجهة
+- `https://trkeebpro.app/api` لمسارات المتصفح عبر الواجهة و`EDGE_API`
 
 بعد ذلك داخل Cloudflare:
 
-- اربط الدومين أو الـ zone الخاصة بـ `kumeelalnahab.com`
+- اربط الدومين أو الـ zone الخاصة بـ `trkeebpro.app`
 - تأكد أن Worker الواجهة مربوط على الدومينين:
-  - `kumeelalnahab.com`
-  - `www.kumeelalnahab.com`
+  - `trkeebpro.app`
+  - `www.trkeebpro.app`
 - تأكد أن Worker الـ API مربوط على:
-  - `api.kumeelalnahab.com`
-- لا تستخدم سياسات Zero Trust/Access أمام `kumeelalnahab.com` أو `api.kumeelalnahab.com`؛ الحماية تكون من Worker والجلسات الداخلية حتى لا تتعطل طلبات المتصفح ورفع الملفات.
+  - `api.trkeebpro.app`
+- لا تستخدم سياسات Zero Trust/Access أمام `trkeebpro.app` أو `api.trkeebpro.app`؛ الحماية تكون من Worker والجلسات الداخلية حتى لا تتعطل طلبات المتصفح ورفع الملفات.
 
 ## 6. PWA والإشعارات
 
@@ -163,7 +163,7 @@ npm run dev
 
 إذا كان هذا الخادم سيستقبل رفع Excel من المستخدمين عبر الموقع العام:
 
-- اجعل `JWT_SECRET` في [edge-api/.env](/home/bobby/Desktop/rentit/edge-api/.env:1) مطابقًا لسر الإنتاج حتى تُقبل توكنات تسجيل الدخول القادمة من `kumeelalnahab.com`.
+- اجعل `JWT_SECRET` في [edge-api/.env](/home/bobby/Desktop/rentit/edge-api/.env:1) مطابقًا لسر الإنتاج حتى تُقبل توكنات تسجيل الدخول القادمة من `trkeebpro.app`.
 - انشره بعنوان عام عبر Tunnel أو reverse proxy ثم ضع هذا العنوان في `EXCEL_UPLOAD_ORIGIN` داخل [frontend/wrangler.toml](/home/bobby/Desktop/rentit/frontend/wrangler.toml:1) قبل نشر الواجهة.
 
 ### Frontend
@@ -201,7 +201,7 @@ npm run cf:deploy
 ## 9. التحقق بعد النشر
 
 - افتح `/login`
-- افتح `https://kumeelalnahab.com/api/health` وتأكد أن الرد `ok`
+- افتح `https://trkeebpro.app/api/health` وتأكد أن الرد `ok`
 - سجّل الدخول بحساب منطقة أو خدمة العملاء أو مدير العمليات
 - فعّل `Add to Home Screen` من الجوال
 - فعّل الإشعارات من الشريط العلوي داخل التطبيق

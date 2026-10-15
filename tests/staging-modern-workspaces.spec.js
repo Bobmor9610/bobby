@@ -45,12 +45,12 @@ async function signIn(page, role, { lang = 'en' } = {}) {
   await page.locator('input[name="password"]').fill(account.password);
   await page.locator('button[type="submit"]').click();
   await expect(page).toHaveURL(new RegExp(`${account.path}(?:[/?#]|$)`), { timeout: 20_000 });
-  expect(new URL(page.url()).hostname).toBe('staging.kumeelalnahab.com');
+  expect(new URL(page.url()).hostname).toBe('staging.trkeebpro.app');
 }
 
 const apiPath = (request) => {
   const url = new URL(request.url());
-  return url.hostname === 'staging.kumeelalnahab.com' && url.pathname.startsWith('/api/')
+  return url.hostname === 'staging.trkeebpro.app' && url.pathname.startsWith('/api/')
     ? `${url.pathname}${url.search}`
     : '';
 };

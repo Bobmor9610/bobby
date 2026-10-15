@@ -11,7 +11,7 @@ const workspaceRole = String(env.WORKSPACE_ROLE || 'excel_uploader').trim();
 const excelFile = String(env.EXCEL_FILE || process.argv[2] || '').trim();
 
 const usage = `Usage:
-  API_BASE_URL=https://kumeelalnahab.com/api \\
+  API_BASE_URL=https://trkeebpro.app/api \\
   AUTH_TOKEN=<bearer-token> \\
   WORKSPACE_ROLE=excel_uploader \\
   EXCEL_FILE=/path/to/file.xlsx \\

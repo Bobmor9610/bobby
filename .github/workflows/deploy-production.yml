@@ -76,6 +76,7 @@ jobs:
 
       - name: Run Worker verification
         run: |
+          npm run ops:domain-gate
           npm --prefix edge-api test
           npm --prefix edge-api run lint
           npm --prefix edge-api run observability:gate
@@ -102,7 +103,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: production
-      url: https://kumeelalnahab.com
+      url: https://trkeebpro.app
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -164,8 +165,8 @@ jobs:
       - name: Verify production endpoints
         id: production_smoke
         run: |
-          curl --fail --silent --show-error --location --retry 3 https://kumeelalnahab.com/ >/dev/null
-          curl --fail --silent --show-error --retry 3 https://api.kumeelalnahab.com/api/health >/dev/null
+          curl --fail --silent --show-error --location --retry 3 https://trkeebpro.app/ >/dev/null
+          curl --fail --silent --show-error --retry 3 https://api.trkeebpro.app/api/health >/dev/null
 
       - name: Roll back both Workers after a failed deployment or smoke check
         id: automatic_rollback
@@ -180,9 +181,9 @@ jobs:
           frontend_rollback=$?
           (cd edge-api && npx wrangler rollback "${{ steps.rollback.outputs.api_version }}" --yes --message "Automatic rollback after failed production release $GITHUB_SHA")
           api_rollback=$?
-          curl --fail --silent --show-error --location --retry 5 https://kumeelalnahab.com/ >/dev/null
+          curl --fail --silent --show-error --location --retry 5 https://trkeebpro.app/ >/dev/null
           frontend_health=$?
-          curl --fail --silent --show-error --retry 5 https://api.kumeelalnahab.com/api/health >/dev/null
+          curl --fail --silent --show-error --retry 5 https://api.trkeebpro.app/api/health >/dev/null
           api_health=$?
           test "$frontend_rollback" -eq 0 && test "$api_rollback" -eq 0 && test "$frontend_health" -eq 0 && test "$api_health" -eq 0
 

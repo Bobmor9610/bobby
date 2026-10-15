@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 30
     environment:
       name: staging
-      url: https://staging.kumeelalnahab.com
+      url: https://staging.trkeebpro.app
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -78,7 +78,7 @@ jobs:
         env:
           STAGING_LOAD_ALLOW_REMOTE: "true"
           STAGING_LOAD_ENVIRONMENT: staging
-          STAGING_LOAD_URL: https://api-staging.kumeelalnahab.com/api/health
+          STAGING_LOAD_URL: https://api-staging.trkeebpro.app/api/health
         run: |
           set -euo pipefail
           node scripts/staging-http-load.mjs | tee staging-http-direct.json
@@ -87,7 +87,7 @@ jobs:
         env:
           STAGING_LOAD_ALLOW_REMOTE: "true"
           STAGING_LOAD_ENVIRONMENT: staging
-          STAGING_LOAD_URL: https://staging.kumeelalnahab.com/api/health
+          STAGING_LOAD_URL: https://staging.trkeebpro.app/api/health
         run: |
           set -euo pipefail
           node scripts/staging-http-load.mjs | tee staging-http-proxy.json

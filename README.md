@@ -17,9 +17,9 @@ Current runtime note: the API uses Supabase Postgres. Cloudflare D1 is retained 
 
 ## Domains
 
-- `https://kumeelalnahab.com`
-- `https://www.kumeelalnahab.com`
-- `https://api.kumeelalnahab.com`
+- `https://trkeebpro.app`
+- `https://www.trkeebpro.app`
+- `https://api.trkeebpro.app`
 
 ## Operational Flow
 

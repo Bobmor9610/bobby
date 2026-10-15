@@ -15,8 +15,8 @@ concurrency:
 
 env:
   STAGING_SOAK_ENVIRONMENT: staging
-  STAGING_SOAK_API_URL: https://api-staging.kumeelalnahab.com
-  STAGING_SOAK_FRONTEND_URL: https://staging.kumeelalnahab.com
+  STAGING_SOAK_API_URL: https://api-staging.trkeebpro.app
+  STAGING_SOAK_FRONTEND_URL: https://staging.trkeebpro.app
   STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
   STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
   CLOUDFLARE_ACCOUNT_ID: 507f6fe5b3957bfe68fcc7f91534c3c3
@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: staging
-      url: https://staging.kumeelalnahab.com
+      url: https://staging.trkeebpro.app
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -55,8 +55,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$STAGING_SOAK_ENVIRONMENT" = "staging"
-          test "$STAGING_SOAK_API_URL" = "https://api-staging.kumeelalnahab.com"
-          test "$STAGING_SOAK_FRONTEND_URL" = "https://staging.kumeelalnahab.com"
+          test "$STAGING_SOAK_API_URL" = "https://api-staging.trkeebpro.app"
+          test "$STAGING_SOAK_FRONTEND_URL" = "https://staging.trkeebpro.app"
           test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
           test "$STAGING_DB_USER" = "postgres.dfxmvsydcjabmlkzmsru"
           test "$CLOUDFLARE_STAGING_QUEUE" = "tarkeeb-import-jobs-staging"

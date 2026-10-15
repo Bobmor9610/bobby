@@ -1,8 +1,8 @@
 import process from "node:process";
 
 const allowedTargets = new Set([
-  "https://api-staging.kumeelalnahab.com/api/health",
-  "https://staging.kumeelalnahab.com/api/health",
+  "https://api-staging.trkeebpro.app/api/health",
+  "https://staging.trkeebpro.app/api/health",
 ]);
 const targetUrl = String(process.env.STAGING_LOAD_URL || "").trim();
 const requests = boundedInteger(
@@ -69,7 +69,7 @@ function assertStagingTarget(value) {
     );
   }
   const hostname = new URL(value).hostname;
-  if (!hostname.includes("staging") || hostname === "api.kumeelalnahab.com") {
+  if (!hostname.includes("staging") || hostname === "api.trkeebpro.app") {
     throw new Error("HTTP load gate refused a non-Staging target");
   }
 }

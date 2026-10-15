@@ -9,11 +9,11 @@ if (fs.existsSync(envFile)) {
   process.loadEnvFile(envFile);
 }
 
-const stagingOrigin = 'https://staging.kumeelalnahab.com';
+const stagingOrigin = 'https://staging.trkeebpro.app';
 const configuredBaseUrl = process.env.E2E_BASE_URL || stagingOrigin;
 const target = new URL(configuredBaseUrl);
 
-if (target.protocol !== 'https:' || target.hostname !== 'staging.kumeelalnahab.com') {
+if (target.protocol !== 'https:' || target.hostname !== 'staging.trkeebpro.app') {
   throw new Error(
     `E2E safety gate rejected ${target.origin}. Tests may target only ${stagingOrigin}.`,
   );

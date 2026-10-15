@@ -9,8 +9,8 @@ import {
 const exactStaging = {
   STAGING_SOAK_ALLOW_REMOTE: "true",
   STAGING_SOAK_ENVIRONMENT: "staging",
-  STAGING_SOAK_API_URL: "https://api-staging.kumeelalnahab.com",
-  STAGING_SOAK_FRONTEND_URL: "https://staging.kumeelalnahab.com",
+  STAGING_SOAK_API_URL: "https://api-staging.trkeebpro.app",
+  STAGING_SOAK_FRONTEND_URL: "https://staging.trkeebpro.app",
   STAGING_SUPABASE_REF: "dfxmvsydcjabmlkzmsru",
   STAGING_DB_HOST: "aws-0-ap-northeast-1.pooler.supabase.com",
   STAGING_DB_USER: "postgres.dfxmvsydcjabmlkzmsru",
@@ -24,7 +24,7 @@ describe("Staging soak observability gate", () => {
   it("accepts only the exact Staging topology", () => {
     assert.equal(validateSoakEnvironment(exactStaging).supabaseRef, "dfxmvsydcjabmlkzmsru");
     assert.throws(
-      () => validateSoakEnvironment({ ...exactStaging, STAGING_SOAK_API_URL: "https://api.kumeelalnahab.com" }),
+      () => validateSoakEnvironment({ ...exactStaging, STAGING_SOAK_API_URL: "https://api.trkeebpro.app" }),
       /Refusing non-Staging apiUrl/
     );
   });
