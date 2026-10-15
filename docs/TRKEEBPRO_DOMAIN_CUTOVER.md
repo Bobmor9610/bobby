@@ -13,6 +13,14 @@ Canonical hostnames:
 - Staging frontend: `https://staging.trkeebpro.app`
 - Staging API: `https://api-staging.trkeebpro.app`
 
+## Repeatable surface verification
+
+`node scripts/audit-domain-surfaces.mjs` inventories React routes and Worker method/route definitions and scans runtime sources, desktop configuration, automation, and workflows for outbound HTTP origins on the old domain. Add `--remote` to GET every declared React document path on the new Staging hostname. Document-shell success does not prove authenticated access or business behavior.
+
+The Staging Release Gate also runs `scripts/staging-excel-gateway-check.mjs` during its guarded enabled window. It signs in with the seeded admin, checks authenticated operations/projects/complaints/notifications/source/WhatsApp status reads, and sends a valid synthetic workbook through both Excel preview aliases. Each response must contain a server-owned preview token and one valid row. It never commits these preview orders or sends provider messages. The run creates two Staging preview records and configured storage copies named `e2e-domain-gateway-*.xlsx`; these are test artifacts, not Production data. `--fixture-check` validates the workbook locally without network access.
+
+Source ingestion, project school imports, manual intake, customer submissions, and technician flows remain covered by their respective authenticated E2E and Worker tests. A configured WhatsApp status or healthy source endpoint does not establish external callback delivery, deployed VPS environment values, installed Android/desktop origins, or Web Push delivery; those require provider/runtime evidence before the old domain is detached.
+
 The old domain is reserved for another platform. It must not remain a RentIT route after final cutover, and it must not be treated as a rollback hostname.
 
 ## Stage 1: prepare and validate without Production mutation
