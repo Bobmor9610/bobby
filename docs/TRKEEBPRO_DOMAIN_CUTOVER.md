@@ -70,12 +70,14 @@ The redirect is driven only by the `CANONICAL_ORIGIN` and `LEGACY_REDIRECT_HOSTS
 
 ## Old-domain release gate
 
+Owner clarification (2026-10-15): WhatsApp Cloud API, browser Web Push, and desktop integration are not currently used. The owner will build a replacement Android application and explicitly directs that the retiring Android application must not delay migration. Consequently neither that application's update nor its remaining old-host traffic blocks release of the legacy API. The replacement application must use `https://api.trkeebpro.app`. Only required enabled integrations need external delivery evidence. See `docs/TRKEEBPRO_DOMAIN_AUDIT.md` for current verification limits.
+
 Detach the old frontend, API, and Staging custom domains from RentIT only after:
 
 - employee access on `trkeebpro.app` is confirmed;
 - operational logs show no required client still calling the old API;
-- WhatsApp webhook verification and message delivery pass on the new callback;
-- desktop/mobile clients and automation use the new API;
+- required enabled webhook integrations pass verification and delivery on the new callback;
+- required automation uses the new API; the retiring Android application is an explicitly accepted exception and unused integrations are not blockers;
 - the Production SLO monitor is healthy on the new hostnames.
 
 Users will sign in again on the new domain because the browser authentication cookies are host-only.
