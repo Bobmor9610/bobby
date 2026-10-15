@@ -2,6 +2,8 @@
 
 Last reviewed: 2026-10-15
 
+Completed state: the owner-approved runner origin change and detachment of the old root/`www`/API Worker domains are recorded in `docs/TRKEEBPRO_DOMAIN_AUDIT.md`. Wrangler configuration now declares only the new domain. The transitional procedure below describes the earlier handover phase, not the current live routing.
+
 ## Scope
 
 This runbook moves RentIT network access from `kumeelalnahab.com` to `trkeebpro.app` without moving Supabase data, R2 objects, KV data, queues, secrets, or Worker identities.
