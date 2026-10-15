@@ -8,9 +8,6 @@ preview_urls = true
 
 routes = [
   { pattern = "api.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
-  # Transitional legacy host for desktop, automation, and webhook clients until
-  # docs/TRKEEBPRO_DOMAIN_CUTOVER.md releases the old domain.
-  { pattern = "api.kumeelalnahab.com", custom_domain = true },
 ]
 
 # Persist privacy-safe structured application logs in Production. Automatic

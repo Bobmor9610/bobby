@@ -241,6 +241,9 @@ jobs:
           set -o pipefail
           npm run staging:wait:locked | tee -a staging-release-gate.log
 
+      - name: Inventory migrated routes and verify all Staging document paths
+        run: node scripts/audit-domain-surfaces.mjs --remote
+
       - name: Install Chromium and host dependencies
         run: |
           npx playwright install --with-deps chromium
@@ -270,6 +273,11 @@ jobs:
           # This flag is deliberately set only after the guarded seed command above succeeds.
           E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
+
+      - name: Verify migrated API surfaces and both Excel upload aliases
+        env:
+          E2E_APP_ENABLED: "true"
+        run: node scripts/staging-excel-gateway-check.mjs
 
       - name: Relock successful Staging candidate
         working-directory: edge-api
