@@ -141,7 +141,22 @@ async function createFixture(size, kind) {
       )}
       returning id, request_number
     `;
-    return { label, userId: Number(user.id), technicianId: Number(technician.id), orders };
+    // Intake notifications commit with fixture creation, before assignment starts.
+    // Preserve them while checking that the assignment adds exactly its own rows.
+    const orderIds = orders.map((order) => Number(order.id));
+    const initialNotifications = await transaction`
+      select id from public.notifications where related_order_id in ${transaction(orderIds)}
+    `;
+    const initialOutbox = await transaction`
+      select o.id from public.assignment_push_outbox o
+      join public.notifications n on n.id = o.notification_id
+      where n.related_order_id in ${transaction(orderIds)}
+    `;
+    return {
+      label, userId: Number(user.id), technicianId: Number(technician.id), orders,
+      initialNotificationIds: initialNotifications.map((row) => Number(row.id)),
+      initialOutboxIds: initialOutbox.map((row) => Number(row.id)),
+    };
   });
 }
 
@@ -209,13 +224,13 @@ async function verifyFixture(fixture, expectedAssigned) {
     from public.audit_logs
     where target_type = 'service_order' and target_id in ${sql(targetIds)}
   `;
-  const [notifications] = await sql`
-    select count(*)::int as count
+  const notifications = await sql`
+    select id
     from public.notifications
     where related_order_id in ${sql(orderIds)}
   `;
-  const [outbox] = await sql`
-    select count(*)::int as count
+  const outbox = await sql`
+    select assignment_outbox.id
     from public.assignment_push_outbox assignment_outbox
     join public.notifications notification on notification.id = assignment_outbox.notification_id
     where notification.related_order_id in ${sql(orderIds)}
@@ -224,11 +239,15 @@ async function verifyFixture(fixture, expectedAssigned) {
     assignedCount: Number(state.assigned_count),
     orderAuditCount: Number(state.order_audit_count),
     centralAuditCount: Number(audit.count),
-    notificationCount: Number(notifications.count),
-    outboxCount: Number(outbox.count),
+    notificationCount: notifications.length - fixture.initialNotificationIds.length,
+    outboxCount: outbox.length - fixture.initialOutboxIds.length,
   };
-  const ok = Object.values(actual).every((count) => count === expectedAssigned);
-  return { ok, ...actual };
+  const notificationIds = new Set(notifications.map((row) => Number(row.id)));
+  const outboxIds = new Set(outbox.map((row) => Number(row.id)));
+  const intakePreserved = fixture.initialNotificationIds.every((id) => notificationIds.has(id)) &&
+    fixture.initialOutboxIds.every((id) => outboxIds.has(id));
+  const ok = intakePreserved && Object.values(actual).every((count) => count === expectedAssigned);
+  return { ok, ...actual, intakePreserved };
 }
 
 async function cleanupFixture(fixture) {
