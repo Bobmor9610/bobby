@@ -4123,6 +4123,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const scope = {
           select: "id,title,body,kind,related_order_id,is_read,created_at,target_role",
           user_id: `eq.${Number(userId || 0)}`,
+          or: `(target_role.eq.${formatPostgrestFilterValue(role)},target_role.eq."")`,
           order: "id.desc",
           limit: "40",
           ...(Number(sinceId) > 0 ? { id: `gt.${Number(sinceId)}` } : {}),
@@ -4139,7 +4140,6 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         }
         return {
           results: filterNotificationRows([...byId.values()], role, sinceId),
-          or: `(target_role.eq.${formatPostgrestFilterValue(role)},target_role.eq."")`,
         };
       },
       getUnreadCountForUser: async ({ userId, role } = {}) => {
