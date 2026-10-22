@@ -168,9 +168,9 @@ import { readMonitoringSummary } from "./monitoringService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
+  dispatchAssignmentPushOutbox,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
-  dispatchAssignmentPushOutbox,
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -920,6 +920,7 @@ const notificationsHelpers = createNotificationHelpers({
   createNotificationRecord,
   sendPushToUser,
   getDatabase,
+  dispatchNotificationPush: dispatchAssignmentPushOutbox,
 });
 
 const {
@@ -933,7 +934,6 @@ const {
 } = notificationsHelpers;
 
 async function register(request, env) {
-  dispatchNotificationPush: dispatchAssignmentPushOutbox,
   const body = await readJson(request);
   const name = (body.name || "").trim();
   const email = (body.email || "").toLowerCase().trim();

@@ -422,23 +422,6 @@ bounded JSON returns a safe `400 CUSTOMER_ENGAGEMENT_REQUEST_INVALID` and never 
 
 Web Push and FCM credentials are server secrets. Expired device tokens are disabled after provider rejection.
 
-## Settings and Administration
-
-Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
-
-`GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
-
-`GET /api/operations/orders/:id` includes `orderControl.capabilities`. The list is derived by the Worker from the
-authenticated actor's active database authority and the current order lifecycle; it is empty for ordinary admins and
-for project execution context. The order DTO includes the server-owned `controlVersion`.
-
-`POST /api/admin/orders/:id/control-actions` executes one system-owner command. Its body is
-`{ action, reason, confirmationReference, expectedVersion, payload }`. The Worker rechecks `admin` plus the active
-database authority and validates an action-specific payload; the Postgres RPC repeats the authority check, locks the
-order, compares `control_version`, mutates it, and writes both before/after control history and the global audit in one
-transaction. Supported commands are core-field edit, top-level regional-manager assignment, non-terminal status
-change, cancellation, proof approval, provider-closure override, and reference correction. Project orders are denied.
-Archive and restore remain in the approved registry but are not advertised or executable until dependent rows and
 Device subscription requires an active authenticated user. New operations arrivals use `new_order_today` when the
 persisted scheduled/preferred date equals the actual Riyadh date, otherwise `new_order`; the browser's selected
 operational date does not determine alert urgency. Unread same-day arrivals retain a visible alert in the operations
@@ -465,6 +448,23 @@ notification menu and allow the browser prompt. Native FCM registration uses the
 a member's suspended task, and a new same-day order with separate Staging role accounts/devices; a successful
 subscription response or Queue enqueue alone does not prove device receipt.
 
+## Settings and Administration
+
+Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
+
+`GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
+
+`GET /api/operations/orders/:id` includes `orderControl.capabilities`. The list is derived by the Worker from the
+authenticated actor's active database authority and the current order lifecycle; it is empty for ordinary admins and
+for project execution context. The order DTO includes the server-owned `controlVersion`.
+
+`POST /api/admin/orders/:id/control-actions` executes one system-owner command. Its body is
+`{ action, reason, confirmationReference, expectedVersion, payload }`. The Worker rechecks `admin` plus the active
+database authority and validates an action-specific payload; the Postgres RPC repeats the authority check, locks the
+order, compares `control_version`, mutates it, and writes both before/after control history and the global audit in one
+transaction. Supported commands are core-field edit, top-level regional-manager assignment, non-terminal status
+change, cancellation, proof approval, provider-closure override, and reference correction. Project orders are denied.
+Archive and restore remain in the approved registry but are not advertised or executable until dependent rows and
 files can be preserved losslessly.
 
 The legacy `PUT /api/operations/orders/:id` rejects workflow, proof, provider-closure, reference, source, and audit
