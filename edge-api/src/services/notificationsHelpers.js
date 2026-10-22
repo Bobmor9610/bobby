@@ -1,5 +1,8 @@
 import { createReturnsService } from "./returnsService.js";
 
+const isTerminalArrival = (order) => ['completed', 'canceled', 'cancelled', 'returned', 'refunded']
+  .includes(String(order?.status || '').trim().toLowerCase());
+
 export function createNotificationHelpers(deps = {}) {
   const {
     normalizeRoleList,
@@ -11,10 +14,21 @@ export function createNotificationHelpers(deps = {}) {
     createNotificationRecord,
     sendPushToUser,
     getDatabase,
+    dispatchNotificationPush,
   } = deps;
 
   async function createNotification(env, userId, title, body, kind = "info", relatedOrderId = null, targetRole = "") {
     const created = await createNotificationRecord(env, userId, title, body, kind, relatedOrderId, targetRole);
+
+    if (created?.outboxId) {
+      // The durable replay will recover a queue outage. Do not also send directly.
+      try {
+        await dispatchNotificationPush(env, { outboxIds: [created.outboxId] });
+      } catch {
+        console.warn('notification_push_dispatch_pending', { notificationId: created.lastRowId });
+      }
+      return;
+    }
 
     try {
       await sendPushToUser(env, userId, {
@@ -91,8 +105,8 @@ export function createNotificationHelpers(deps = {}) {
       return "";
     }
 
-    const todayLine = `مهام اليوم: ${summary.todayOrders} طلب${summary.todayDevices ? ` / ${summary.todayDevices} جهاز` : ""}.`;
-    const tomorrowLine = `مهام الغد: ${summary.tomorrowOrders} طلب${summary.tomorrowDevices ? ` / ${summary.tomorrowDevices} جهاز` : ""}.`;
+    const todayLine = `Today: ${summary.todayOrders} tasks${summary.todayDevices ? ` / ${summary.todayDevices} devices` : ""}.`;
+    const tomorrowLine = `Tomorrow: ${summary.tomorrowOrders} tasks${summary.tomorrowDevices ? ` / ${summary.tomorrowDevices} devices` : ""}.`;
     return [todayLine, tomorrowLine].join("\n");
   }
 
@@ -112,14 +126,15 @@ export function createNotificationHelpers(deps = {}) {
 
   async function appendOperationsRemainingSummary(env, body) {
     const summary = await readOperationsRemainingTodaySummary(env);
-    const suffix = `المتبقي في مهام اليوم: ${summary.remainingOrders} طلب${summary.remainingDevices ? ` / ${summary.remainingDevices} جهاز` : ""}.`;
+    const suffix = `Remaining today: ${summary.remainingOrders} tasks${summary.remainingDevices ? ` / ${summary.remainingDevices} devices` : ""}.`;
     return [String(body || "").trim(), suffix].filter(Boolean).join("\n");
   }
 
   async function notifyOperationsManagersAboutNewOrder(env, normalized, relatedOrderId) {
+    if (isTerminalArrival(normalized)) return;
     const notification = buildOperationsNewOrderNotification(normalized);
     const body = await appendOperationsRemainingSummary(env, notification.body);
-    return notifyUsersByRoles(env, ["operations_manager"], notification.title, body, relatedOrderId, "new_order");
+    return notifyUsersByRoles(env, ["operations_manager"], notification.title, body, relatedOrderId, notification.kind || "new_order");
   }
 
   async function notifyImportedOrderStakeholders(env, normalized, relatedOrderId, options = {}) {
@@ -127,12 +142,15 @@ export function createNotificationHelpers(deps = {}) {
     const sharedBody = await appendOperationsRemainingSummary(env, notification.body);
     await notifyUsersByRoles(
       env,
-      ["admin", "operations_manager", "customer_service", "excel_uploader"],
+      ["admin", "customer_service", "excel_uploader"],
       notification.title,
       sharedBody,
       relatedOrderId,
       "new_order"
     );
+    if (!isTerminalArrival(normalized)) {
+      await notifyUsersByRoles(env, ["operations_manager"], notification.title, sharedBody, relatedOrderId, notification.kind || "new_order");
+    }
 
     if (options.notifyTechnicians !== true) {
       return;
@@ -151,9 +169,9 @@ export function createNotificationHelpers(deps = {}) {
       await createNotification(
         env,
         technicianUserId,
-        "تمت إضافة مهمة جديدة لك",
-        await buildTechnicianTaskNotificationBody(env, technician.id, `تمت إضافة الطلب رقم ${reference} إلى مهامك.`),
-        "assignment",
+        "New task received",
+        await buildTechnicianTaskNotificationBody(env, technician.id, `Task ${reference} was added to your tasks.`),
+        "task_received",
         relatedOrderId,
         "technician"
       );

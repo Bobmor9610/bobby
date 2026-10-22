@@ -15,3 +15,16 @@ test("system owner order date health is aggregate, read-only, and backend-only",
   assert.match(migration, /grant execute[\s\S]*to service_role/i);
   assert.doesNotMatch(migration, /insert\s+into|update\s+service_orders|delete\s+from/i);
 });
+
+test("system monitoring permits operations managers without opening system-owner commands", () => {
+  const service = fs.readFileSync(
+    path.resolve("../edge-api/src/services/applicationService.js"),
+    "utf8"
+  );
+  const handler = service.match(/async function getAdminSystemControlOverview[\s\S]*?\n}\n\nasync function readSystemOwnerOrderDateHealth/)?.[0] || "";
+
+  assert.match(handler, /requireRoles\(request, env, \["admin", "operations_manager"\]\)/);
+  assert.match(handler, /actor\.role === "operations_manager"/);
+  assert.match(handler, /systemAuthority\.requireSystemOwner\(env, actor\)/);
+  assert.doesNotMatch(handler, /readJson\(|\bupdate\b|\binsert\b|\bdelete\b/i);
+});

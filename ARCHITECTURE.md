@@ -70,6 +70,32 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - Automatic Workers Traces remain disabled while that compatibility path exists because Cloudflare trace attributes include `url.query`. Remove the fallback and rotate affected credentials before enabling sampled Production traces.
 - Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
 
+Operational notification arrival is database-owned: `operational_order_notifications` runs after a new open
+`service_orders` row, including bulk ingestion that suppresses application per-row announcements. It resolves active
+operations recipients from primary/workspace roles, classifies same-day urgency using Riyadh calendar time, and
+commits the inbox row plus push intent with the new order. Application intake calls share the same arrival identity
+under the order row lock, preventing a second inbox arrival for the same order/user/workspace.
+Status changes notify the active assigned manager or a member's direct manager through the persisted technician
+hierarchy. Unchanged statuses do not notify. Other Worker-created notifications persist inbox and delivery intent
+atomically through `create_operational_notification`; existing assignment transaction RPCs keep their own contracts.
+The existing `assignment_push_outbox` table, queue consumer, leases, bounded retries and scheduled replay are reused
+for these payloads. Its historical name does not restrict it to assignment events. Push delivery remains at least
+once; provider acceptance followed by a lost database acknowledgement can cause a repeated device alert.
+
+New orders already containing an assignee also persist an English `task_received` inbox/outbox receipt for the
+active assignee and its direct top-level manager, including notification-suppressed bulk imports. The receipt RPC
+deduplicates these initial receipts independently of subsequent reassignment events. Task notification system text
+is English; user-authored names/reasons and historical records are retained.
+The technician task-list and authoritative-summary hooks subscribe to operational notification invalidation,
+cross-tab update events, focus, and visibility restoration with debouncing. They do not poll. Previously only
+announcements consumed `operations-updated`, leaving an open task list stale until search/manual refresh.
+
+The installation-team file reloads the selected operational day's orders and the current technician hierarchy,
+then shows nonterminal orders for the selected technician and, for a manager, direct members. It refreshes every
+minute and after operational updates. It displays SO identity and copy controls on every loaded order instead of a
+five-order preview; the existing paged day read is bounded to 5,000 rows, and an incomplete read is labelled partial.
+This view uses the existing authorized operations read API and does not add a browser database path.
+
 ## Application Boundaries
 
 - `routeMatcher.js`: HTTP contract and parameter extraction.

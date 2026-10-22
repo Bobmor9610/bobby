@@ -964,8 +964,8 @@ export function createServiceOrdersService(deps = {}) {
     if (user.role !== "operations_manager") {
       await notifyOperationsManagersAboutStatusChange(
         env,
-        "تم إلغاء الطلب",
-        `تم إلغاء الطلب #${orderId}${reason ? ` بسبب: ${reason}` : ""}.`,
+        "Order canceled",
+        `Order canceled #${orderId}${reason ? `. Reason: ${reason}` : ""}.`,
         orderId
       );
     }
@@ -1082,14 +1082,14 @@ export function createServiceOrdersService(deps = {}) {
         await notifyUsersByRoles(
           env,
           ["admin", "customer_service"],
-          "طلب إعادة جدولة من الفني",
-          `طلب الفني إعادة جدولة الطلب بسبب: ${suspensionReason}.`,
+          "Technician requested rescheduling",
+          `The technician requested rescheduling. Reason: ${suspensionReason}.`,
           normalizedOrderId
         );
         await notifyOperationsManagersAboutStatusChange(
           env,
-          "طلب إعادة جدولة من الفني",
-          `طلب الفني إعادة جدولة الطلب بسبب: ${suspensionReason}.`,
+          "Technician requested rescheduling",
+          `The technician requested rescheduling. Reason: ${suspensionReason}.`,
           normalizedOrderId
         );
       }
@@ -1339,8 +1339,8 @@ export function createServiceOrdersService(deps = {}) {
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "الطلب في الطريق",
-        `الطلب رقم ${order.request_number || order.customer_name} في الطريق للعميل الآن.`,
+        "Task en route",
+        `Task ${order.request_number || order.customer_name} is now en route to the customer.`,
         orderId
       );
     }
@@ -1349,8 +1349,8 @@ export function createServiceOrdersService(deps = {}) {
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "تم إنهاء الطلب من الفني",
-        `قام الفني بإنهاء الطلب رقم ${order.request_number || order.customer_name}.`,
+        "Task completed by technician",
+        `The technician completed task ${order.request_number || order.customer_name}.`,
         orderId
       );
     }
@@ -1359,8 +1359,8 @@ export function createServiceOrdersService(deps = {}) {
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "طلب إعادة جدولة من الفني",
-        `طلب الفني إعادة جدولة الطلب رقم ${order.request_number || order.customer_name}${suspensionReason ? ` بسبب: ${suspensionReason}` : ""}.`,
+        "Technician requested rescheduling",
+        `The technician requested rescheduling for task ${order.request_number || order.customer_name}${suspensionReason ? `. Reason: ${suspensionReason}` : ""}.`,
         orderId
       );
     }
@@ -1368,10 +1368,10 @@ export function createServiceOrdersService(deps = {}) {
     if (status !== String(order.status || "").trim()) {
       await notifyOperationsManagersAboutStatusChange(
         env,
-        requestedStatus === "rescheduled" ? "طلب إعادة جدولة من الفني" : "تم تحديث حالة الطلب",
+        requestedStatus === "rescheduled" ? "Technician requested rescheduling" : "Order status updated",
         requestedStatus === "rescheduled"
-          ? `طلب الفني إعادة جدولة الطلب رقم ${order.request_number || order.customer_name}${suspensionReason ? ` بسبب: ${suspensionReason}` : ""}.`
-          : `تم تحديث حالة الطلب رقم ${order.request_number || order.customer_name} إلى ${mapOrderStatusLabel(status)}${suspensionReason ? ` بسبب: ${suspensionReason}` : ""}.`,
+          ? `The technician requested rescheduling for task ${order.request_number || order.customer_name}${suspensionReason ? `. Reason: ${suspensionReason}` : ""}.`
+          : `Task ${order.request_number || order.customer_name} status: ${status}${suspensionReason ? `. Reason: ${suspensionReason}` : ""}.`,
         orderId
       );
     }
@@ -1742,7 +1742,7 @@ export function createServiceOrdersService(deps = {}) {
     };
   }
 
-  async function notifyTechnicianAboutDesktopAssignment(env, technician, order, message) {
+  async function notifyTechnicianAboutDesktopAssignment(env, technician, order, message, kind = "assignment") {
     const technicianUserId = Number(technician?.userId || 0);
     if (!technicianUserId || typeof createNotification !== "function") {
       return;
@@ -1754,9 +1754,9 @@ export function createServiceOrdersService(deps = {}) {
     await createNotification(
       env,
       technicianUserId,
-      "تم إسناد مهمة لك تلقائيًا",
+      "Task automatically assigned",
       body,
-      "assignment",
+      kind,
       Number(order?.id || 0),
       "technician"
     );
@@ -1805,7 +1805,7 @@ export function createServiceOrdersService(deps = {}) {
       env,
       assignment.technician,
       order,
-      `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا من مزامنة سطح المكتب.`
+      `Task ${order.request_number || order.id} was automatically assigned to you by desktop synchronization.`
     );
 
     return {
@@ -1952,7 +1952,8 @@ export function createServiceOrdersService(deps = {}) {
         env,
         assignment.technician,
         { id: createdId, request_number: soId },
-        `تم إسناد الطلب رقم ${soId} لك تلقائيًا من مزامنة سطح المكتب.`
+        `Task SO ID ${soId} was automatically assigned to you by desktop synchronization.`,
+        "task_received"
       );
     }
 
@@ -2944,10 +2945,10 @@ export function createServiceOrdersService(deps = {}) {
     if (status !== String(order.status || "").trim()) {
       await notifyOperationsManagersAboutStatusChange(
         env,
-        desktopSync ? "تحديث حالة من سطح المكتب" : "تحديث حالة من تطبيق الجوال",
+        desktopSync ? "Desktop status update" : "Mobile status update",
         desktopSync
-          ? `تم تحديث حالة الطلب رقم ${order.request_number || order.customer_name} إلى ${mapOrderStatusLabel(status)} من برنامج سطح المكتب.`
-          : `تم تحديث حالة الطلب رقم ${order.request_number || order.customer_name} إلى ${mapOrderStatusLabel(status)} من تطبيق الجوال.`,
+          ? `Task ${order.request_number || order.customer_name} status: ${status} via desktop synchronization.`
+          : `Task ${order.request_number || order.customer_name} status: ${status} via the mobile app.`,
         Number(order.id)
       );
     }
@@ -3398,8 +3399,8 @@ export function createServiceOrdersService(deps = {}) {
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "تمت إعادة جدولة الطلب",
-        `تمت إعادة جدولة الطلب رقم ${order.request_number || order.customer_name}.`,
+        "Task rescheduled",
+        `Task rescheduled: ${order.request_number || order.customer_name}.`,
         orderId
       );
     }
@@ -3408,8 +3409,8 @@ export function createServiceOrdersService(deps = {}) {
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "تم إنهاء الطلب",
-        `تم الانتهاء من الطلب رقم ${order.request_number || order.customer_name} بنجاح.`,
+        "Task completed",
+        `Task ${order.request_number || order.customer_name} was completed successfully.`,
         orderId
       );
     }
@@ -3690,8 +3691,8 @@ export function createServiceOrdersService(deps = {}) {
       await createNotification(
         env,
         order.technician_user_id,
-        "تم إغلاق المهمة",
-        `تم اعتماد الطلب #${orderId} ويمكنك مغادرة الموقع الآن.`,
+        "Task closed",
+        `Task #${orderId} has been approved. You may leave the site.`,
         "status_update",
         orderId,
         "technician"

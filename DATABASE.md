@@ -40,6 +40,16 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `assignment_settings`, `operations_day_snapshots`. End-of-day rows created by the version-2 closure path freeze the executive/manager payload, policy, optional management actions, report fingerprint, request ID, and UUID idempotency key. `create_end_of_day_performance_snapshot(...)` is the service-role-only atomic writer: an exact replay returns the original row, while reuse with a changed date or fingerprint fails. Legacy version-1 rows remain readable; the new closure path never falls back to runtime flags when migrated storage is unavailable.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
+Migration `20261022165650_operational_notification_outbox.sql` adds the backend-only invoker RPC
+`create_operational_notification(...)` and the invoker trigger `operational_order_notifications` on service-order
+inserts/status changes. New open-order arrivals commit an operations inbox notification and an existing
+`assignment_push_outbox` delivery intent in the order transaction, including bulk imports. Repeated application
+arrival calls serialize on the order and reuse the same user's workspace arrival. Status changes resolve the
+assigned top-level technician manager/direct parent manager and notify only an active technician workspace identity.
+The migration grants no browser access. It adds a partial arrival lookup index after a local 20,000-row synthetic
+probe showed a full scan for the missing-order deduplication query. Existing table RLS and assignment outbox
+lease/retry/replay semantics remain in effect. No historical orders are replayed by the migration itself.
+
 ### Customer complaints
 
 - `complaint_cases`: independent complaint identity, customer snapshot, optional linked service order, operational

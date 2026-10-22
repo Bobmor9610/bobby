@@ -97,6 +97,17 @@ describe('compact operations navigation', () => {
     expect(flattenItems(operationsSections).map((entry) => entry.to)).toContain('/operations-manager/system-control');
   });
 
+  it('shows the read-only system monitor to the operations manager', () => {
+    const operationsItems = flattenItems(
+      getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {})
+    );
+
+    expect(operationsItems).toContainEqual(expect.objectContaining({
+      to: '/operations-manager/system-control',
+      label: 'System owner control',
+    }));
+  });
+
   it('separates the customer-service complaint queue from new complaint intake', () => {
     const customerServiceItems = flattenItems(
       getWorkspaceNavSections('customer_service', {
