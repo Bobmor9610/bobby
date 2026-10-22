@@ -394,3 +394,24 @@ describe("operational notification delivery", () => {
     assert.equal(response.status, 401);
   });
 });
+
+it('sends the canonical SO ID and English assignment text through both device channels', async () => {
+  const payloads = [];
+  const service = createNotificationService({
+    getWorkspacePathForRole: () => '/technician',
+    webpushImpl: { setVapidDetails() {}, sendNotification: async (_subscription, message) => { payloads.push(JSON.parse(message)); return { statusCode: 201 }; } },
+    getDatabase: () => ({ notifications: {
+      getOrderPushReference: async ({ orderId }) => { assert.equal(orderId, 42); return { external_order_id: '987654321', request_number: 'REQUEST-42' }; },
+      listPushSubscriptions: async () => ({ results: [{ endpoint: 'https://push.example.test/fixture', p256dh: 'fixture', auth: 'fixture' }] }),
+      listFcmDeviceTokensForUser: async () => ({ results: [{ token: 'fixture-token' }] }),
+    } }),
+    fcmSender: { sendToToken: async (_env, _token, payload) => { payloads.push(payload); return { status: 'sent' }; } },
+  });
+  const result = await service.sendPushToUser({ WEB_PUSH_PUBLIC_KEY: 'fixture-public', WEB_PUSH_PRIVATE_KEY: 'fixture-private' }, 7, { kind: 'assignment', title: 'طلب جديد', body: 'طلب 42', relatedOrderId: 42 });
+  assert.equal(result.outcome, 'delivered');
+  assert.equal(payloads.length, 2);
+  for (const payload of payloads) {
+    assert.match(payload.body, /SO ID 987654321/);
+    assert.doesNotMatch(payload.body, /REQUEST-42|[ء-ي]/);
+  }
+});

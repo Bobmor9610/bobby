@@ -1,4 +1,5 @@
 import { createReturnsService } from "./returnsService.js";
+import { getNotificationSoId } from "./operationalNotificationPolicy.js";
 
 const isTerminalArrival = (order) => ['completed', 'canceled', 'cancelled', 'returned', 'refunded']
   .includes(String(order?.status || '').trim().toLowerCase());
@@ -165,12 +166,12 @@ export function createNotificationHelpers(deps = {}) {
     const technician = assignmentTarget.technician;
     const technicianUserId = Number(technician?.userId || technician?.user_id || 0);
     if (technicianUserId && technician?.id) {
-      const reference = normalized?.requestNumber || normalized?.soId || normalized?.woId || String(relatedOrderId || "").trim() || "-";
+      const reference = getNotificationSoId(normalized);
       await createNotification(
         env,
         technicianUserId,
         "New task received",
-        await buildTechnicianTaskNotificationBody(env, technician.id, `Task ${reference} was added to your tasks.`),
+        await buildTechnicianTaskNotificationBody(env, technician.id, `Task SO ID ${reference} was added to your tasks.`),
         "task_received",
         relatedOrderId,
         "technician"

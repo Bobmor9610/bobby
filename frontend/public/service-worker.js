@@ -30,7 +30,7 @@ const resolveNotificationUrl = (payload = {}) => {
     operations_manager: '/operations-manager',
     excel_uploader: '/excel-uploader',
     technician: '/technician',
-    customer_service: '/operations-manager',
+    customer_service: '/customer-service',
   };
 
   const role = String(payload.role || '').trim();
@@ -53,8 +53,8 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Professional Customer Care';
   const targetUrl = resolveNotificationUrl(payload);
   const options = {
-    body: payload.body || payload.message || 'لديك تحديث جديد.',
-    icon: '/favicon.svg',
+    body: payload.body || payload.message || 'You have a new update.',
+    icon: '/meta-app-icon-1024.png',
     badge: '/favicon.svg',
     tag: payload.tag || 'tarkeeb-notification',
     data: {

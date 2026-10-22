@@ -86,10 +86,14 @@ export const subscribeBrowserPush = async (publicKey) => {
     return null;
   }
 
-  const registration = await getAppServiceWorkerRegistration();
+  let registration = await getAppServiceWorkerRegistration();
   if (!registration) {
     return null;
   }
+
+  // First installation can return a registration before its worker is active.
+  // PushManager.subscribe requires the active worker, including on iOS PWAs.
+  if (!registration.active) registration = await navigator.serviceWorker.ready;
 
   const existingSubscription = await registration.pushManager.getSubscription();
   const applicationServerKey = urlBase64ToUint8Array(publicKey);

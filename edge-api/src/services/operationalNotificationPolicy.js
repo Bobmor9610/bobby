@@ -1,8 +1,28 @@
 // Calendar dates arrive normalized by order intake. Never compare them to the
 // browser's selected operational date: urgency follows the actual Riyadh day.
+export function getNotificationSoId(order = {}) {
+  return [order.soId, order.external_order_id, order.externalOrderId, order.requestNumber, order.request_number]
+    .map(value => String(value || '').trim()).find(Boolean) || 'unavailable';
+}
+
+export function formatAssignmentPushPayload(payload, order) {
+  const soId = getNotificationSoId(order);
+  const title = String(payload.title || '');
+  const body = String(payload.body || '');
+  const displayedReference = body.match(/\bSO ID:?\s+(\S+)/)?.[1]?.replace(/[.,;]$/, '');
+  const hasReference = displayedReference === soId;
+  return {
+    ...payload,
+    title: title && !/[ء-ي]/.test(title) ? title : 'Task assignment updated',
+    body: hasReference && !/[ء-ي]/.test(body) ? body
+      : `Task SO ID ${soId} has an assignment update. Open the task for current details.`,
+    soId,
+  };
+}
+
 export function buildOperationsNewOrderNotification(order, today) {
   const date = String(order.taskDate || order.installationDate || order.scheduledDate || order.preferredDate || order.deliveryDate || order.pickupDate || '').trim().slice(0, 10);
-  const reference = order.soId || order.requestNumber || '-';
+  const reference = getNotificationSoId(order);
   const sameDay = Boolean(date && date === today);
   const deliveryHint = order.deliveryType === 'express_24h'
     ? '; express delivery within 24 hours'

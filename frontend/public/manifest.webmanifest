@@ -11,6 +11,12 @@
   "lang": "ar",
   "icons": [
     {
+      "src": "/meta-app-icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
       "src": "/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
@@ -38,5 +44,6 @@
       "short_name": "العمليات",
       "url": "/operations-manager"
     }
-  ]
+  ],
+  "id": "/"
 }

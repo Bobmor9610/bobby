@@ -8,7 +8,7 @@ describe('browser push activation after a VAPID key change', () => {
   beforeEach(() => {
     pushManager = { getSubscription: jest.fn(), subscribe: jest.fn().mockResolvedValue({ endpoint: 'new-device' }) };
     Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true, value: { getRegistration: jest.fn().mockResolvedValue({ pushManager }) },
+      configurable: true, value: { getRegistration: jest.fn().mockResolvedValue({ pushManager, active: {} }) },
     });
     Object.defineProperty(window, 'PushManager', { configurable: true, value: function PushManager() {} });
   });
@@ -26,6 +26,18 @@ describe('browser push activation after a VAPID key change', () => {
     expect(await subscribeBrowserPush('AQID')).toBe(subscription);
     expect(subscription.unsubscribe).not.toHaveBeenCalled();
     expect(pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
+  test('waits for the service worker to activate on first installation', async () => {
+    let activate;
+    navigator.serviceWorker.getRegistration.mockResolvedValue({ pushManager, active: null });
+    navigator.serviceWorker.ready = new Promise(resolve => { activate = resolve; });
+    const subscription = subscribeBrowserPush('AQID');
+    await Promise.resolve(); await Promise.resolve();
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+    activate({ pushManager, active: {} });
+    expect(await subscription).toEqual({ endpoint: 'new-device' });
+    expect(pushManager.subscribe).toHaveBeenCalledTimes(1);
   });
 
   test.each([new Uint8Array([3, 2, 1]).buffer, null])('renews a subscription with a different or unknown key', async (key) => {

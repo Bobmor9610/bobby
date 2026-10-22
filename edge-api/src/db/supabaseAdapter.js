@@ -3616,6 +3616,33 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return { results: Array.isArray(body) ? body : [] };
       },
+      listPendingAssignmentPushOutbox: async ({ limit = 500 } = {}) => {
+        const { body } = await request("rpc/list_pending_assignment_push_outbox", {
+          method: "POST", body: { p_limit: Math.max(1, Math.min(500, Number(limit) || 500)) },
+        });
+        return Array.isArray(body) ? body : [];
+      },
+      recordAssignmentPushEnqueued: async ({ outboxIds = [] } = {}) => {
+        const { body } = await request("rpc/record_assignment_push_enqueued", {
+          method: "POST", body: { p_outbox_ids: outboxIds },
+        });
+        return body;
+      },
+      claimAssignmentPushOutbox: async ({ outboxId, leaseToken, leaseSeconds = 120 }) => {
+        const { body } = await request("rpc/claim_assignment_push_outbox", {
+          method: "POST", body: { p_outbox_id: Number(outboxId), p_lease_token: leaseToken, p_lease_seconds: leaseSeconds },
+        });
+        return body;
+      },
+      finishAssignmentPushOutbox: async ({ outboxId, leaseToken, outcome, deliverySummary = {}, error = "", retryDelaySeconds = 60 }) => {
+        const { body } = await request("rpc/finish_assignment_push_outbox", {
+          method: "POST", body: {
+            p_outbox_id: Number(outboxId), p_lease_token: leaseToken, p_outcome: outcome,
+            p_delivery_summary: deliverySummary, p_error: error, p_retry_delay_seconds: retryDelaySeconds,
+          },
+        });
+        return body;
+      },
       applyAutoAssignmentBatch: async ({ assignments = [], reviews = [], actor = {}, requestContext = {} } = {}) => {
         const { body } = await request("rpc/apply_auto_assignment_batch", {
           method: "POST",
@@ -4028,6 +4055,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         }),
     },
     notifications: {
+      getOrderPushReference: ({ orderId }) => first("service_orders", {
+        select: "external_order_id,request_number",
+        id: `eq.${Number(orderId)}`,
+      }),
       createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
         const { body: created } = await request("rpc/create_operational_notification", {
           method: "POST",
