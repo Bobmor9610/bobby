@@ -4,6 +4,9 @@ import { createClient } from '@supabase/supabase-js';
 import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
+// One propagation-aware attempt fits inside the guarded release job; retries
+// would outlive its cleanup window and hide a genuine replay failure.
+test.describe.configure({ retries: 0 });
 test.skip(process.env.E2E_APP_ENABLED !== 'true', 'Requires the guarded enabled Staging window.');
 
 async function login(page, role, prefix) {
