@@ -58,7 +58,9 @@ test('central device catalog lifecycle preserves historical orders and city filt
     expect(activateResponse.status()).toBe(200);
 
     await login(request, accounts.customerService);
-    const intakeReferencesResponse = await request.get('/api/order-intake/reference-data');
+    // Retry connection resets on this read only; business/HTTP failures and
+    // catalog/order mutations retain their original assertions and semantics.
+    const intakeReferencesResponse = await request.get('/api/order-intake/reference-data', { maxRetries: 2 });
     expect(intakeReferencesResponse.status()).toBe(200);
     const intakeReferences = await intakeReferencesResponse.json();
     expect(intakeReferences.deviceTypes.some((item) => item.code === code)).toBe(true);

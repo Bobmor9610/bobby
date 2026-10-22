@@ -27,7 +27,27 @@ async function assertNoHorizontalOverflow(page) {
   expect(overflow.document).toBeLessThanOrEqual(1);
 }
 
+async function searchFollowUp(page, reference) {
+  const response = page.waitForResponse((result) => result.request().method() === 'GET'
+    && result.url().includes('/api/customer-service/engagement/follow-ups')
+    && new URL(result.url()).searchParams.get('search') === reference);
+  await page.locator('#customer-engagement-search').fill(reference);
+  await page.locator('.ces-search-bar button[type="submit"]').click();
+  expect((await response).status()).toBe(200);
+}
+
+async function selectScope(page, index, scope) {
+  await expect(page.locator('.ces-loader')).toBeHidden();
+  const response = page.waitForResponse((result) => result.request().method() === 'GET'
+    && result.url().includes('/api/customer-service/engagement/follow-ups')
+    && new URL(result.url()).searchParams.get('scope') === scope);
+  await page.locator('.ces-segmented button').nth(index).click();
+  expect((await response).status()).toBe(200);
+  await expect(page.locator('.ces-loader')).toBeHidden();
+}
+
 test('customer service completes a real contact outcome from the responsive follow-up workspace', async ({ page }) => {
+  test.setTimeout(90000);
   test.skip(!appEnabled, 'Authenticated Staging workflow runs only while the guarded window is open.');
 
   const consoleErrors = [];
@@ -77,7 +97,7 @@ test('customer service completes a real contact outcome from the responsive foll
   const materializeResponse = await page.context().request.post('/api/customer-service/engagement/follow-ups/materialize');
   expect(materializeResponse.status()).toBe(200);
   expect((await materializeResponse.json()).outcome).toBe('materialized');
-  const automatedQueueResponse = await page.context().request.get('/api/customer-service/engagement/follow-ups?scope=workspace&due=all&limit=100');
+  const automatedQueueResponse = await page.context().request.get(`/api/customer-service/engagement/follow-ups?scope=workspace&due=all&limit=100&search=${encodeURIComponent(automatedComplaintReference)}`);
   expect(automatedQueueResponse.status()).toBe(200);
   const automatedQueue = await automatedQueueResponse.json();
   expect(automatedQueue.results.some((item) => item.subjectReference === automatedComplaintReference
@@ -122,11 +142,16 @@ test('customer service completes a real contact outcome from the responsive foll
 
   await page.goto('/customer-service?due=all');
 
-  await page.locator('.ces-segmented button').nth(1).click();
+  await selectScope(page, 1, 'workspace');
+  // Persistent Staging can contain more than one page of earlier E2E tasks.
+  // Locate this run's fixture through the real search flow instead of assuming
+  // it sorts into the first 50 rows of the shared queue.
+  await searchFollowUp(page, automatedComplaintReference);
   const automatedCard = page.locator('.ces-followup-card').filter({ hasText: automatedComplaintReference });
   await expect(automatedCard).toBeVisible();
   await expect(automatedCard.locator('.is-automatic')).toBeVisible();
-  await page.locator('.ces-segmented button').first().click();
+  await selectScope(page, 0, 'mine');
+  await searchFollowUp(page, soId);
 
   const card = page.locator('.ces-followup-card').filter({ hasText: soId });
   await expect(card).toBeVisible();
