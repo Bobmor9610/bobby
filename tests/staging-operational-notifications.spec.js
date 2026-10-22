@@ -32,8 +32,8 @@ test('new assigned task becomes visible without search and produces English role
   const secret = String(process.env.SUPABASE_STAGING_SECRET_KEY || '');
   expect(secret).not.toBe('');
   const database = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
-  const managerContext = await browser.newContext();
-  const operationsContext = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  const managerContext = await browser.newContext({ baseURL: 'https://staging.trkeebpro.app' });
+  const operationsContext = await browser.newContext({ baseURL: 'https://staging.trkeebpro.app', permissions: ['clipboard-read', 'clipboard-write'] });
   const manager = await managerContext.newPage(); const operations = await operationsContext.newPage();
   const reference = `E2E-NOTIFICATION-${Date.now()}`;
   let orderId = 0;
