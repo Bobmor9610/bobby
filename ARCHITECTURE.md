@@ -326,3 +326,5 @@ Queue messages with type `assignmentPushOutbox` execute the leased delivery hand
 legacy `assignmentPush` messages use the same outcome classification. A no-recipient
 result is recorded explicitly and is never logged as successful delivery. Browser push
 activation waits for an active Service Worker before subscribing on first installation.
+
+The Staging release gate temporarily attaches the production five-minute Cron schedule during authenticated E2E so notification replay is exercised through the deployed scheduler and Queue. The checked-in Staging schedule stays empty; an unconditional trigger cleanup removes the temporary schedule after success or rollback. The replay assertion allows up to 21 minutes for Cloudflare Cron propagation and the first five-minute tick.

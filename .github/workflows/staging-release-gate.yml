@@ -258,7 +258,7 @@ jobs:
 
       - name: Open Staging temporarily
         working-directory: edge-api
-        run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
+        run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --triggers "*/5 * * * *" --message "Temporary Staging E2E window ${GITHUB_SHA}"
 
       - name: Wait for stable enabled Staging
         run: |
@@ -299,6 +299,13 @@ jobs:
           echo "candidate_rollback_attempted=true" >> staging-release-gate.log
           test "$frontend_rollback" -eq 0
           test "$api_rollback" -eq 0
+
+      # Rollback restores code, not Cron Trigger configuration. Remove the
+      # temporary schedule even when E2E, relock or rollback fails.
+      - name: Always remove temporary Staging cron
+        if: ${{ always() && steps.rollback.outputs.api_version != '' }}
+        working-directory: edge-api
+        run: npx wrangler triggers deploy --env staging --config wrangler.toml
 
       - name: Always verify five locked 503 checks
         if: ${{ always() }}
