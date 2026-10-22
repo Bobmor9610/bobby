@@ -167,3 +167,15 @@ test('optional Staging runner credential export is encrypted and short-lived', (
   assert.match(workflow, /retention-days: 1/);
   assert.doesNotMatch(workflow, /echo[^\n]*SUPABASE_DB_PASSWORD/);
 });
+
+
+test('notification replay cron is temporary and removed even after a rollback', () => {
+  const open = workflow.slice(workflow.indexOf('name: Open Staging temporarily'), workflow.indexOf('name: Wait for stable enabled Staging'));
+  assert.match(open, /--triggers "\*\/5 \* \* \* \*"/);
+  assert.match(workerConfig, /\[env\.staging\.triggers\]\s+crons = \[\]/);
+  const cleanup = workflow.indexOf('name: Always remove temporary Staging cron');
+  assert.ok(cleanup > workflow.indexOf('name: Roll back both Staging Workers'));
+  assert.ok(cleanup < workflow.indexOf('name: Always verify five locked 503 checks'));
+  assert.match(workflow.slice(cleanup), /if: \$\{\{ always\(\) && steps\.rollback\.outputs\.api_version != '' \}\}/);
+  assert.match(workflow.slice(cleanup), /npx wrangler triggers deploy --env staging --config wrangler\.toml/);
+});

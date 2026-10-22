@@ -26,7 +26,7 @@ async function readApi(page, path) {
 }
 
 test('new assigned task becomes visible without search and produces English role-scoped alerts', async ({ browser }) => {
-  test.setTimeout(450000);
+  test.setTimeout(1350000);
   const url = String(process.env.STAGING_SUPABASE_URL || '');
   expect(url.replace(/\/$/, '')).toBe('https://dfxmvsydcjabmlkzmsru.supabase.co');
   const secret = String(process.env.SUPABASE_STAGING_SECRET_KEY || '');
@@ -79,6 +79,8 @@ test('new assigned task becomes visible without search and produces English role
     await card.getByRole('button', { name: 'Copy SO ID' }).click();
     expect(await operations.evaluate(() => navigator.clipboard.readText())).toBe(reference);
     // Exercise the deployed cron -> Queue -> lease -> delivery-result path.
+    // A newly enabled Cloudflare Cron Trigger can take 15 minutes to propagate
+    // before its first five-minute tick; keep this bounded by that real SLA.
     // These synthetic role accounts have no phone subscriptions, so a truthful
     // no_recipients result is valid; leaving records pending is never valid.
     await expect.poll(async () => {
@@ -90,7 +92,7 @@ test('new assigned task becomes visible without search and produces English role
       expect(delivery.error?.message || '').toBe('');
       return delivery.data?.length === ids.length && delivery.data.every(item =>
         item.attempt_count > 0 && ['delivered', 'no_recipients'].includes(item.status));
-    }, { timeout: 360000, intervals: [2000, 5000, 10000] }).toBe(true);
+    }, { timeout: 1260000, intervals: [2000, 5000, 10000] }).toBe(true);
 
   } finally {
     if (orderId) {
