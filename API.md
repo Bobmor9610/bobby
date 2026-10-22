@@ -443,7 +443,8 @@ Keep application intake and import processing paused across the migration/Worker
 inserts inbox rows directly and would bypass the new arrival deduplication RPC during a mixed-version window.
 For browser activation, configure the matching `WEB_PUSH_PUBLIC_KEY`/`WEB_PUSH_PRIVATE_KEY` pair and
 `WEB_PUSH_CONTACT_EMAIL` in the intended environment, then select **Enable notifications on this device** in the
-notification menu and allow the browser prompt. Native FCM registration uses the backend-only
+notification menu and allow the browser prompt. Browser activation renews a stored subscription when its
+VAPID public key differs from the current key or cannot be verified. Native FCM registration uses the backend-only
 `FIREBASE_SERVICE_ACCOUNT_JSON` plus the signed-in device's token-registration route. Verify an actual assignment,
 a member's suspended task, and a new same-day order with separate Staging role accounts/devices; a successful
 subscription response or Queue enqueue alone does not prove device receipt.
