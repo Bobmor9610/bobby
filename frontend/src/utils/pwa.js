@@ -92,12 +92,21 @@ export const subscribeBrowserPush = async (publicKey) => {
   }
 
   const existingSubscription = await registration.pushManager.getSubscription();
+  const applicationServerKey = urlBase64ToUint8Array(publicKey);
   if (existingSubscription) {
-    return existingSubscription;
+    const existingKey = existingSubscription.options?.applicationServerKey;
+    const keyBytes = existingKey ? new Uint8Array(existingKey) : null;
+    if (keyBytes?.length === applicationServerKey.length &&
+        keyBytes.every((byte, index) => byte === applicationServerKey[index])) {
+      return existingSubscription;
+    }
+    // A subscription is bound to its VAPID key. Reusing an old subscription
+    // after key activation/rotation would save an endpoint we cannot deliver to.
+    await existingSubscription.unsubscribe();
   }
 
   return registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(publicKey),
+    applicationServerKey,
   });
 };
