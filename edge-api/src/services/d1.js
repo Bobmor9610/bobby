@@ -1280,6 +1280,7 @@ export function createD1DatabaseAdapter(env = {}) {
         first("SELECT id, name, email, role FROM users WHERE id = ?", [Number(userId || 0)]),
     },
     notifications: {
+      getOrderPushReference: ({ orderId }) => first("SELECT * FROM service_orders WHERE id = ?", [Number(orderId)]),
       createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
         const result = await db.prepare(
           `INSERT INTO notifications (user_id, title, body, kind, related_order_id, is_read, target_role)

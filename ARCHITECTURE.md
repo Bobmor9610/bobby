@@ -320,3 +320,9 @@ Privileged writes enter through `POST /api/admin/orders/:id/control-actions` and
 The transaction locks the current row, rejects stale versions, enforces source-specific action rules, applies exactly
 one mutation, and appends immutable control history plus the global audit. The current phase intentionally excludes
 archive/restore and UI buttons; no fallback to the generic update route is permitted.
+
+The scheduled Worker replays the durable push outbox independently of browser polling.
+Queue messages with type `assignmentPushOutbox` execute the leased delivery handler;
+legacy `assignmentPush` messages use the same outcome classification. A no-recipient
+result is recorded explicitly and is never logged as successful delivery. Browser push
+activation waits for an active Service Worker before subscribing on first installation.

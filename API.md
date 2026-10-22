@@ -526,3 +526,15 @@ When adding a route, update `routeMatcher.js`, its tests, and this document in t
 - `GET /api/order-intake/reference-data` returns the active city, source, intake-channel, import-method, and device-type catalogs to authorized order-intake workspaces.
 - `GET /api/admin/order-intake/device-types` returns every device type, the current catalog revision, and recent audit events to administrators.
 - `PUT /api/admin/order-intake/device-types` atomically replaces the administrative view using `expectedRevision`; stale writes return `409` and omitted entries are deactivated rather than deleted.
+
+Push delivery is consumed by the Worker `assignmentPushOutbox` Queue branch and recovered
+by the scheduled handler every five minutes. The Supabase adapter must expose the four
+outbox dispatch/claim/finish RPCs; creating durable rows alone does not send a notification.
+Apply `20261022225854_expire_stale_push_outbox.sql` before the runtime repair: pending push
+attempts older than 24 hours, and expired leases of that age, become `failed_permanent`
+with an expiry reason while inbox records remain unchanged. Active leases are preserved.
+Assignment delivery resolves the canonical SO ID from the linked order; database IDs remain
+routing metadata. Legacy queued assignment text is normalized to English on delivery.
+The guarded Staging E2E waits for real cron/Queue consumption and a truthful terminal result,
+not merely inbox creation or Queue enqueue. Provider acceptance still requires a phone test
+for visible lock-screen receipt.

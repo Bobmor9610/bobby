@@ -388,3 +388,8 @@ admin identity and `system_owner` grant inside the transaction, locks the order,
 the exact confirmation reference and action payload, and writes the order mutation plus both audit records atomically.
 It supports seven dependency-safe actions. Archive and restore fail closed until all order-owned records and files have
 a lossless transaction/outbox contract.
+
+Migration `20261022225854_expire_stale_push_outbox.sql` adds `createdAt` to the existing
+backend-only outbox claim result. Listing pending pushes expires records older than
+24 hours without deleting inbox history or changing read state, and preserves unexpired
+processing leases. Function access remains limited to `service_role`.

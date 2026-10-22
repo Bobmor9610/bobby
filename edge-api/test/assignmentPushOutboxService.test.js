@@ -296,3 +296,16 @@ function deferred() {
   const promise = new Promise((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+it('expires a delayed push without contacting a provider or deleting its inbox record', async () => {
+  const fixture = createFixture({
+    claim: async () => ({ ...claimedRow(), createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString() }),
+    sendPushToUser: async () => { throw new Error('Expired push must never be sent'); },
+    finishResult: { status: 'failed_permanent' },
+  });
+  const message = fixture.message();
+  await handleAssignmentPushOutboxMessage(message, {}, fixture.deps);
+  assert.equal(fixture.finishes[0].outcome, 'permanent_failure');
+  assert.match(fixture.finishes[0].error, /expired/);
+  assert.deepEqual(message.decisions, [['ack']]);
+});

@@ -1,4 +1,4 @@
-import { buildOperationsNewOrderNotification as buildNewOrderNotification } from './operationalNotificationPolicy.js';
+import { buildOperationsNewOrderNotification as buildNewOrderNotification, getNotificationSoId } from './operationalNotificationPolicy.js';
 import { createProjectCustomerSubmissionService } from './projectCustomerSubmissionService.js';
 /**
  * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
@@ -171,6 +171,11 @@ import {
   dispatchAssignmentPushOutbox,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
+import {
+  handleAssignmentPushOutboxMessage,
+  handleLegacyAssignmentPushMessage,
+  scheduleAssignmentPushOutboxReplay,
+} from "./assignmentPushOutboxService.js";
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -239,36 +244,13 @@ export default {
       }
 
       const messageType = String(message?.body?.type || "").trim();
+      if (messageType === "assignmentPushOutbox") {
+        await handleAssignmentPushOutboxMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
+        continue;
+      }
+
       if (messageType === "assignmentPush") {
-        const pushStartedAtMs = Date.now();
-        const requestId = String(message.body?.requestId || "").slice(0, 100);
-        try {
-          const userId = Number(message.body?.userId || 0);
-          if (userId > 0) {
-            await sendPushToUser(createRuntimeDatabaseEnv(env), userId, message.body?.payload || {});
-          }
-          console.log(JSON.stringify({
-            event: "assignment_push_delivered",
-            requestId,
-            userId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            createdAt: new Date().toISOString(),
-          }));
-          message.ack();
-        } catch (error) {
-          console.error(JSON.stringify({
-            event: "assignment_push_failed",
-            requestId,
-            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
-            attempt: Number(message.attempts || 1),
-            durationMs: Date.now() - pushStartedAtMs,
-            error: String(error?.message || error || "").slice(0, 300),
-            createdAt: new Date().toISOString(),
-          }));
-          message.retry();
-        }
+        await handleLegacyAssignmentPushMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
         continue;
       }
 
@@ -315,6 +297,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
     ctx.waitUntil(
       Promise.all([
         processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
@@ -7595,7 +7578,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
         ? {
             userId: technicianUserId,
             title: "Task automatically assigned",
-            body: `Task ${order.request_number || order.id} was automatically assigned to you.`,
+            body: `Task SO ID ${getNotificationSoId(order)} was automatically assigned to you.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -7929,7 +7912,7 @@ async function rematchExcelTechnicianCodes(request, env) {
         ? {
             userId: technicianUserId,
             title: "Task assigned after Excel code verification",
-            body: `Task ${order.request_number || order.id} was assigned to you after Excel code verification.`,
+            body: `Task SO ID ${getNotificationSoId(order)} was assigned to you after Excel code verification.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -9366,7 +9349,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyOperationsManagersAboutStatusChange(
         env,
         "Order status updated",
-        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
+        `Task SO ID ${getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder)} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9376,18 +9359,18 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
         env,
         ["admin", "customer_service"],
         "Order status updated",
-        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
+        `Task SO ID ${getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder)} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
 
     if (actorRole === "excel_uploader" && hasDataChanges) {
-      const reference = normalized.requestNumber || existingOrder.requestNumber;
+      const reference = getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder);
       await notifyUsersByRoles(
         env,
         ["admin", "operations_manager", "customer_service", "excel_uploader"],
         "Order updated from Excel",
-        `Task ${reference} was updated from an Excel upload.`,
+        `Task SO ID ${reference || "unavailable"} was updated from an Excel upload.`,
         orderId,
         "order_update"
       );
@@ -9401,7 +9384,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
           await buildTechnicianTaskNotificationBody(
             env,
             linkedTechnician.id,
-            `Task ${reference} in your task list was updated from Excel.`
+            `Task SO ID ${reference || "unavailable"} in your task list was updated from Excel.`
           ),
           "assignment",
           orderId
@@ -9995,7 +9978,7 @@ async function updateServiceOrderAssignment({
       body: await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `Task ${requestNumber} was assigned to you.`
+        `Task SO ID ${getNotificationSoId(existing)} was assigned to you.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -10012,7 +9995,7 @@ async function updateServiceOrderAssignment({
       body: await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `Task ${requestNumber} was removed from your task list.`
+        `Task SO ID ${getNotificationSoId(existing)} was removed from your task list.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -10640,7 +10623,7 @@ async function updateServiceOrder(request, id, env) {
       await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `Task ${requestNumber || orderId} was assigned to you.`
+        `Task SO ID ${getNotificationSoId(existing)} was assigned to you.`
       ),
       "assignment",
       orderId,
@@ -10656,7 +10639,7 @@ async function updateServiceOrder(request, id, env) {
       await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `Task ${requestNumber || orderId} was removed from your task list.`
+        `Task SO ID ${getNotificationSoId(existing)} was removed from your task list.`
       ),
       "assignment",
       orderId,
@@ -10668,7 +10651,7 @@ async function updateServiceOrder(request, id, env) {
     await notifyOperationsManagersAboutStatusChange(
       env,
       "Order status updated",
-      `Task ${requestNumber} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
+      `Task SO ID ${getNotificationSoId(existing)} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
       orderId
     );
   }
@@ -10678,7 +10661,7 @@ async function updateServiceOrder(request, id, env) {
       env,
         ["admin", "customer_service"],
         "Task appointment scheduled",
-        `Task ${requestNumber} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
+        `Task SO ID ${getNotificationSoId(existing)} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
         orderId
     );
 
@@ -10690,7 +10673,7 @@ async function updateServiceOrder(request, id, env) {
         await buildTechnicianTaskNotificationBody(
           env,
           technician.id,
-          `Task ${requestNumber || orderId} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
+          `Task SO ID ${getNotificationSoId(existing)} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
         ),
         "status_update",
         orderId
@@ -10703,7 +10686,7 @@ async function updateServiceOrder(request, id, env) {
       env,
         ["admin", "customer_service"],
         "Order status updated",
-        `Task ${requestNumber} status: ${status}.`,
+        `Task SO ID ${getNotificationSoId(existing)} status: ${status}.`,
         orderId
     );
   }
@@ -12313,7 +12296,7 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
     return;
   }
 
-  const reference = normalized?.requestNumber || normalized?.soId || normalized?.woId || String(relatedOrderId || "").trim() || "-";
+  const reference = getNotificationSoId(normalized);
   const customer = String(normalized?.customerName || "").trim() || "customer";
   const issueSummary = [
     issues.missingAreaCode ? `Area code ${issues.areaCode || "-"} is missing` : "",
@@ -12327,7 +12310,7 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
     env,
     ["admin", "operations_manager", "customer_service", "excel_uploader"],
     "Technician assignment review required",
-    `Task ${reference}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
+    `Task SO ID ${reference || "unavailable"}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
     relatedOrderId,
     "assignment_review"
   );

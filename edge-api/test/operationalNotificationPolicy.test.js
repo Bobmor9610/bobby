@@ -18,3 +18,12 @@ test('future, missing and past dates do not raise the same-day arrival alert', (
     assert.doesNotMatch(`${notification.title} ${notification.body}`, /[\u0600-\u06ff]/);
   }
 });
+
+test('assignment delivery displays the external SO ID and keeps the internal ID only as routing metadata', async () => {
+  const { formatAssignmentPushPayload, getNotificationSoId } = await import('../src/services/operationalNotificationPolicy.js');
+  const result = formatAssignmentPushPayload({ title: 'طلب جديد', body: 'الطلب 42', kind: 'assignment', relatedOrderId: 42 }, { external_order_id: '987654321', request_number: 'INTERNAL-REQUEST' });
+  assert.match(result.body, /SO ID 987654321/);
+  assert.doesNotMatch(result.body, /INTERNAL-REQUEST|42|[ء-ي]/);
+  assert.equal(result.relatedOrderId, 42);
+  assert.equal(getNotificationSoId({ id: 42, woId: 'WO-9' }), 'unavailable');
+});
