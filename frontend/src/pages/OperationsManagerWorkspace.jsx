@@ -735,9 +735,8 @@ function OperationsLegacyWorkspace() {
     const id = technicianRef?.id;
     if (!id) return;
     const technician = teams.technicianWorkloads.find((item) => String(item.id) === String(id)) || technicianRef;
-    const technicianOrders = orders.filter((order) => String(order.technicianId || '') === String(id));
-    navigate(`${workspaceBasePath}/technician-file/${id}`, { state: { technician, technicianOrders } });
-  }, [navigate, orders, teams.technicianWorkloads, workspaceBasePath]);
+    navigate(`${workspaceBasePath}/technician-file/${id}`, { state: { technician, operationalDate } });
+  }, [navigate, operationalDate, teams.technicianWorkloads, workspaceBasePath]);
   const syncStatusLabel =
     syncStatus === 'syncing' ? t.syncing : syncStatus === 'error' ? t.syncError : syncStatus === 'synced' ? t.synced : t.refresh;
 

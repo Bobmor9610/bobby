@@ -352,3 +352,45 @@ function createAggregateNotificationFixture({ webStatuses = [], fcmStatuses = []
   });
   return { service, env, disabled };
 }
+
+
+describe("operational notification delivery", () => {
+  it("does not raise a new-task arrival for an already terminal imported order", async () => {
+    const helpers = createNotificationHelpers({
+      getDatabase: () => { throw new Error('Terminal arrivals must not notify'); },
+    });
+    for (const status of ['completed', 'canceled', 'returned', 'refunded']) {
+      await helpers.notifyOperationsManagersAboutNewOrder({}, { status, preferredDate: '2026-10-22' }, 7);
+    }
+  });
+  it("queues durable notifications without a second direct push", async () => {
+    const calls = [];
+    const helpers = createNotificationHelpers({
+      createNotificationRecord: async () => ({ lastRowId: 7, outboxId: 8 }),
+      dispatchNotificationPush: async (_env, input) => calls.push(input),
+      sendPushToUser: async () => { throw new Error("Direct send duplicates the outbox"); },
+    });
+    await helpers.createNotification({}, 3, "Today task", "SO-7", "new_order_today", 4, "operations_manager");
+    assert.deepEqual(calls, [{ outboxIds: [8] }]);
+  });
+
+  it("keeps the durable record recoverable when queue dispatch throws", async () => {
+    const helpers = createNotificationHelpers({
+      createNotificationRecord: async () => ({ lastRowId: 7, outboxId: 8 }),
+      dispatchNotificationPush: async () => { throw new Error("Queue unavailable"); },
+      sendPushToUser: async () => { throw new Error("Should not send directly"); },
+    });
+    await helpers.createNotification({}, 3, "Task", "SO-7");
+  });
+
+  it("rejects anonymous device subscriptions", async () => {
+    const service = createNotificationService({
+      readJson: async () => ({ endpoint: 'https://example.test/push', keys: { p256dh: 'key', auth: 'auth' } }),
+      readActiveUser: async () => null,
+      json: (body, status) => Response.json(body, { status }),
+      getDatabase: () => { throw new Error('Must not store an anonymous subscription'); },
+    });
+    const response = await service.subscribe(new Request('https://example.test/api/notifications/subscribe'), {});
+    assert.equal(response.status, 401);
+  });
+});

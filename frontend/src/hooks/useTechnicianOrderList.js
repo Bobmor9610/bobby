@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
 import { buildTechnicianOrderParams, getTechnicianOrderQueryKey } from '../utils/technicianOrderQuery';
+import { subscribeToTechnicianWorkspaceUpdates } from '../utils/technicianWorkspaceUpdates';
 
 const isAbort = (error) => error?.name === 'AbortError' || error?.code === 'ERR_CANCELED';
 
@@ -44,6 +45,8 @@ export default function useTechnicianOrderList(submittedQuery, { enabled = true 
     );
     return () => { generation.current += 1; controller.abort(); };
   }, [enabled, key, params]);
+
+  useEffect(() => enabled ? subscribeToTechnicianWorkspaceUpdates(load) : undefined, [enabled, load]);
 
   const replaceOrder = useCallback((nextOrder) => {
     if (!nextOrder?.id) return;

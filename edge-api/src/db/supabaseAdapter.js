@@ -4029,21 +4029,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     },
     notifications: {
       createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
-        const { body: created } = await request("notifications", {
+        const { body: created } = await request("rpc/create_operational_notification", {
           method: "POST",
-          headers: { Prefer: "return=representation" },
           body: {
-            user_id: Number(userId || 0),
-            title,
-            body,
-            kind,
-            related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
-            is_read: false,
-            target_role: String(targetRole || "").trim(),
+            p_user_id: Number(userId || 0),
+            p_title: title,
+            p_body: body,
+            p_kind: kind,
+            p_related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
+            p_target_role: String(targetRole || "").trim(),
           },
         });
-        const row = Array.isArray(created) ? created[0] || null : created;
-        return { lastRowId: row?.id || null };
+        return { lastRowId: created?.notificationId || null, outboxId: created?.outboxId || null };
       },
       listActiveUsersByRoles: async ({ roles = [] } = {}) => {
         const normalizedRoles = Array.from(new Set(roles.map((role) => String(role || "").trim()).filter(Boolean)));
@@ -4123,14 +4120,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           headers: { Prefer: "return=minimal" },
         }),
       listRowsForUser: async ({ userId, role, sinceId = 0 } = {}) => {
-        const { results } = await all("notifications", {
+        const scope = {
           select: "id,title,body,kind,related_order_id,is_read,created_at,target_role",
           user_id: `eq.${Number(userId || 0)}`,
+          or: `(target_role.eq.${formatPostgrestFilterValue(role)},target_role.eq."")`,
           order: "id.desc",
-          limit: "100",
-        });
+          limit: "40",
+          ...(Number(sinceId) > 0 ? { id: `gt.${Number(sinceId)}` } : {}),
+        };
+        const [recent, urgent] = await Promise.all([
+          all("notifications", scope),
+          role === "operations_manager" ? all("notifications", {
+            ...scope, kind: "eq.new_order_today", is_read: "eq.false",
+          }) : Promise.resolve({ results: [] }),
+        ]);
+        const byId = new Map();
+        for (const row of [...urgent.results, ...recent.results]) {
+          byId.set(String(row.id), row);
+        }
         return {
-          results: filterNotificationRows(results, role, sinceId).slice(0, 40),
+          results: filterNotificationRows([...byId.values()], role, sinceId),
         };
       },
       getUnreadCountForUser: async ({ userId, role } = {}) => {

@@ -2334,3 +2334,38 @@ describe("Supabase adapter", () => {
     assert.deepEqual(audit, { results: [{ id: 8, action: "publish" }], total: 1 });
   });
 });
+
+
+it("persists the notification and delivery intent through one RPC", async () => {
+  let captured;
+  globalThis.fetch = async (input, init) => {
+    captured = { path: new URL(String(input)).pathname, body: JSON.parse(init.body) };
+    return Response.json({ notificationId: 7, outboxId: 8 });
+  };
+  const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "test-only" });
+  const result = await adapter.notifications.createRow({ userId: 5, title: "Today task", body: "SO-7", kind: "new_order_today", relatedOrderId: 7, targetRole: "operations_manager" });
+  assert.equal(captured.path, "/rest/v1/rpc/create_operational_notification");
+  assert.deepEqual(captured.body, { p_user_id: 5, p_title: "Today task", p_body: "SO-7", p_kind: "new_order_today", p_related_order_id: 7, p_target_role: "operations_manager" });
+  assert.deepEqual(result, { lastRowId: 7, outboxId: 8 });
+});
+
+
+it("retains unread same-day alerts outside the recent notification window", async () => {
+  const requests = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    return Response.json(url.searchParams.get('kind') ? [
+      { id: 7, kind: 'new_order_today', target_role: 'operations_manager', is_read: false },
+    ] : [{ id: 100, kind: 'new_order', target_role: 'operations_manager', is_read: false }]);
+  };
+  const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'test-only' });
+  const result = await adapter.notifications.listRowsForUser({ userId: 5, role: 'operations_manager' });
+  assert.deepEqual(result.results.map((row) => row.id), [7, 100]);
+  assert.equal(requests.length, 2);
+  for (const url of requests) {
+    assert.equal(url.searchParams.get('user_id'), 'eq.5');
+    assert.equal(url.searchParams.get('or'), '(target_role.eq."operations_manager",target_role.eq."")');
+    assert.equal(url.searchParams.get('limit'), '40');
+  }
+});

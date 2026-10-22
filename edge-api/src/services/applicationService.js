@@ -1,3 +1,4 @@
+import { buildOperationsNewOrderNotification as buildNewOrderNotification } from './operationalNotificationPolicy.js';
 import { createProjectCustomerSubmissionService } from './projectCustomerSubmissionService.js';
 /**
  * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
@@ -167,6 +168,7 @@ import { readMonitoringSummary } from "./monitoringService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
+  dispatchAssignmentPushOutbox,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 
@@ -918,6 +920,7 @@ const notificationsHelpers = createNotificationHelpers({
   createNotificationRecord,
   sendPushToUser,
   getDatabase,
+  dispatchNotificationPush: dispatchAssignmentPushOutbox,
 });
 
 const {
@@ -3374,13 +3377,14 @@ async function getAdminMonitoringSummary(request, env) {
 }
 
 async function getAdminSystemControlOverview(request, env) {
-  const admin = await requireAdmin(request, env);
-  if (!admin) {
-    return json({ message: "Admin access required", code: "admin_required" }, 403, request, env);
+  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "System monitoring access required", code: "system_monitoring_required" }, 403, request, env);
   }
 
-  const owner = await systemAuthority.requireSystemOwner(env, admin);
-  if (!owner) {
+  const isOperationsManager = actor.role === "operations_manager";
+  const owner = isOperationsManager ? null : await systemAuthority.requireSystemOwner(env, actor);
+  if (!isOperationsManager && !owner) {
     return json({ message: "System owner access required", code: "system_owner_required" }, 403, request, env);
   }
 
@@ -3400,7 +3404,7 @@ async function getAdminSystemControlOverview(request, env) {
 
   return json({
     checkedAt: new Date().toISOString(),
-    authority: "system_owner",
+    authority: isOperationsManager ? "operations_manager" : "system_owner",
     monitoring: await readMonitoringSummary(env),
     synchronization: {
       source: zamilSource,
@@ -7356,27 +7360,27 @@ async function notifyImportSummary(env, report = {}, actor = {}) {
   const actorRole = resolveImportActorRole(actor);
   const actorLabel =
     actorRole === "admin"
-      ? "الإدارة"
+      ? "admin"
       : actorRole === "operations_manager"
-        ? "مدير العمليات"
+        ? "operations manager"
         : actorRole === "excel_uploader"
-          ? "رافع الإكسل"
-          : "حساب داخلي";
+          ? "Excel uploader"
+          : "internal user";
 
   const detailLines = [
-    `الملف: ${fileName}`,
-    `المعالجة: ${importedCount} طلب`,
-    `جديد: ${createdCount}، تحديث: ${updatedCount}، أرشفة: ${archivedCount}، استعادة: ${restoredCount}`,
-    unchangedCount ? `بدون تغيير: ${unchangedCount}` : "",
-    skippedCount ? `صفوف متجاوزة: ${skippedCount}` : "",
-    assignmentReviewCount ? `تحتاج مراجعة تعيين فني: ${assignmentReviewCount}` : "",
-    `تم التنفيذ بواسطة: ${actorLabel}`,
+    `File: ${fileName}`,
+    `Processed: ${importedCount} orders`,
+    `New: ${createdCount}, updated: ${updatedCount}, archived: ${archivedCount}, restored: ${restoredCount}`,
+    unchangedCount ? `Unchanged: ${unchangedCount}` : "",
+    skippedCount ? `Skipped rows: ${skippedCount}` : "",
+    assignmentReviewCount ? `Assignment review required: ${assignmentReviewCount}` : "",
+    `Executed by: ${actorLabel}`,
   ].filter(Boolean);
 
   await notifyUsersByRoles(
     env,
     ["admin", "operations_manager", "excel_uploader"],
-    "ملخص مزامنة ملف الإكسل",
+    "Excel synchronization summary",
     detailLines.join("\n"),
     null,
     assignmentReviewCount || skippedCount ? "assignment_review" : "order_update"
@@ -7590,8 +7594,8 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       notification: technicianUserId > 0
         ? {
             userId: technicianUserId,
-            title: "تم إسناد مهمة لك تلقائيًا",
-            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`,
+            title: "Task automatically assigned",
+            body: `Task ${order.request_number || order.id} was automatically assigned to you.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -7924,8 +7928,8 @@ async function rematchExcelTechnicianCodes(request, env) {
       notification: technicianUserId > 0
         ? {
             userId: technicianUserId,
-            title: "تم قبول مطابقة الإكسل وإسناد مهمة لك",
-            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`,
+            title: "Task assigned after Excel code verification",
+            body: `Task ${order.request_number || order.id} was assigned to you after Excel code verification.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -8310,7 +8314,7 @@ async function createOperationsAnnouncement(request, env) {
     return json({ message: "Announcement message is required" }, 400, request, env);
   }
 
-  await notifyUsersByRoles(env, ["technician"], title || "تعميم من مدير العمليات", message, null, "announcement");
+  await notifyUsersByRoles(env, ["technician"], title || "Operations announcement", message, null, "announcement");
   await writeAuditLog(env, request, {
     eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
     actor,
@@ -9067,23 +9071,7 @@ function isSameDayInstallationDate(dateValue) {
 }
 
 function buildOperationsNewOrderNotification(normalized) {
-  const sameDayInstallation = isSameDayInstallationDate(normalized.preferredDate);
-  const deliveryHint =
-    normalized.deliveryType === "express_24h"
-      ? " ويتضمن توصيلاً سريعاً خلال 24 ساعة"
-      : normalized.deliveryType === "standard"
-        ? " ويتضمن طلب توصيل"
-        : "";
-
-  return sameDayInstallation
-    ? {
-        title: "تنبيه عاجل: طلب تركيب لنفس اليوم",
-        body: `الطلب رقم ${normalized.requestNumber} للعميل ${normalized.customerName} موعد تركيبه اليوم ${normalized.preferredDate}${deliveryHint}. يرجى الانتباه والمتابعة العاجلة.`,
-      }
-    : {
-        title: "طلب جديد بانتظار العمليات",
-        body: `تمت إضافة الطلب رقم ${normalized.requestNumber} للعميل ${normalized.customerName} وموعد التركيب ${normalized.preferredDate || "-"}.${deliveryHint}`,
-      };
+  return buildNewOrderNotification(normalized, getRiyadhTodayString());
 }
 
 function mergeImportedOrderStatus(currentStatus, incomingStatus) {
@@ -9377,8 +9365,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
     if (actorRole === "customer_service" && previousStatus !== nextStatus) {
       await notifyOperationsManagersAboutStatusChange(
         env,
-        "تم تحديث حالة طلب موجود",
-        `تمت مزامنة الطلب رقم ${normalized.requestNumber || existingOrder.requestNumber} وتحديث حالته إلى ${mapOrderStatusLabel(nextStatus)}.`,
+        "Order status updated",
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9387,8 +9375,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "تم تحديث حالة طلب موجود",
-        `تمت مزامنة الطلب رقم ${normalized.requestNumber || existingOrder.requestNumber} وتحديث حالته إلى ${mapOrderStatusLabel(nextStatus)}.`,
+        "Order status updated",
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9398,8 +9386,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyUsersByRoles(
         env,
         ["admin", "operations_manager", "customer_service", "excel_uploader"],
-        "تم تحديث طلب من ملف الإكسل",
-        `تم تحديث الطلب رقم ${reference} من خلال ملف الإكسل المرفوع بواسطة حساب رافع الإكسل.`,
+        "Order updated from Excel",
+        `Task ${reference} was updated from an Excel upload.`,
         orderId,
         "order_update"
       );
@@ -9409,11 +9397,11 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
         await createNotification(
           env,
           technicianUserId,
-          "تم تحديث مهمة من ملف الإكسل",
+          "Task updated from Excel",
           await buildTechnicianTaskNotificationBody(
             env,
             linkedTechnician.id,
-            `تم تحديث الطلب رقم ${reference} ضمن مهامك من خلال ملف الإكسل.`
+            `Task ${reference} in your task list was updated from Excel.`
           ),
           "assignment",
           orderId
@@ -10003,11 +9991,11 @@ async function updateServiceOrderAssignment({
   if (technician && previousTechnicianId !== Number(technician.id) && Number(technician.user_id || 0) > 0) {
     notifications.push({
       userId: Number(technician.user_id),
-      title: "تم إسناد الطلب لك",
+      title: "Task assigned to you",
       body: await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `تم إسناد الطلب رقم ${requestNumber} لك.`
+        `Task ${requestNumber} was assigned to you.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -10020,11 +10008,11 @@ async function updateServiceOrderAssignment({
   ) {
     notifications.push({
       userId: Number(previousTechnician.user_id),
-      title: "تم نقل الطلب من قائمتك",
+      title: "Task removed from your list",
       body: await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `تم سحب الطلب رقم ${requestNumber} من قائمة مهامك.`
+        `Task ${requestNumber} was removed from your task list.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -10648,11 +10636,11 @@ async function updateServiceOrder(request, id, env) {
     await createNotification(
       env,
       technician.user_id,
-      "تم إسناد الطلب لك",
+      "Task assigned to you",
       await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `تم إسناد الطلب رقم ${requestNumber || orderId} لك.`
+        `Task ${requestNumber || orderId} was assigned to you.`
       ),
       "assignment",
       orderId,
@@ -10664,11 +10652,11 @@ async function updateServiceOrder(request, id, env) {
     await createNotification(
       env,
       previousTechnician.user_id,
-      "تم نقل الطلب من قائمتك",
+      "Task removed from your list",
       await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `تم سحب الطلب رقم ${requestNumber || orderId} من قائمة مهامك.`
+        `Task ${requestNumber || orderId} was removed from your task list.`
       ),
       "assignment",
       orderId,
@@ -10679,8 +10667,8 @@ async function updateServiceOrder(request, id, env) {
   if (isCustomerService && status !== String(existing.status || "").trim()) {
     await notifyOperationsManagersAboutStatusChange(
       env,
-      "تم تحديث حالة الطلب",
-      `تم تحديث حالة الطلب رقم ${requestNumber} إلى ${mapOrderStatusLabel(status)}${status === "canceled" && cancellationReason ? ` بسبب: ${cancellationReason}` : ""}.`,
+      "Order status updated",
+      `Task ${requestNumber} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
       orderId
     );
   }
@@ -10689,8 +10677,8 @@ async function updateServiceOrder(request, id, env) {
     await notifyUsersByRoles(
       env,
         ["admin", "customer_service"],
-        "تم تنسيق موعد الطلب",
-        `تم تحديد موعد الطلب رقم ${requestNumber} بتاريخ ${scheduledDate || "-"} الساعة ${scheduledTime || "-"}.`,
+        "Task appointment scheduled",
+        `Task ${requestNumber} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
         orderId
     );
 
@@ -10698,11 +10686,11 @@ async function updateServiceOrder(request, id, env) {
       await createNotification(
         env,
         technician.user_id,
-        "تم تحديث موعد المهمة",
+        "Task appointment updated",
         await buildTechnicianTaskNotificationBody(
           env,
           technician.id,
-          `تم تحديث موعد الطلب رقم ${requestNumber || orderId} إلى ${scheduledDate || "-"} الساعة ${scheduledTime || "-"}.`
+          `Task ${requestNumber || orderId} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
         ),
         "status_update",
         orderId
@@ -10714,8 +10702,8 @@ async function updateServiceOrder(request, id, env) {
     await notifyUsersByRoles(
       env,
         ["admin", "customer_service"],
-        "تم تحديث حالة الطلب",
-        `تم تحديث حالة الطلب رقم ${requestNumber} إلى ${mapOrderStatusLabel(status)}.`,
+        "Order status updated",
+        `Task ${requestNumber} status: ${status}.`,
         orderId
     );
   }
@@ -12326,20 +12314,20 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
   }
 
   const reference = normalized?.requestNumber || normalized?.soId || normalized?.woId || String(relatedOrderId || "").trim() || "-";
-  const customer = String(normalized?.customerName || "").trim() || "العميل";
+  const customer = String(normalized?.customerName || "").trim() || "customer";
   const issueSummary = [
-    issues.missingAreaCode ? `رمز المنطقة ${issues.areaCode || "-"} غير موجود` : "",
-    issues.missingTechCode ? `رمز الفني ${issues.techCode || "-"} غير موجود` : "",
-    !issues.needsReview && hasAssignmentCode && !technician ? `لا يوجد فني مربوط داخل النظام للكود ${assignment.techId || "-"}` : "",
+    issues.missingAreaCode ? `Area code ${issues.areaCode || "-"} is missing` : "",
+    issues.missingTechCode ? `Technician code ${issues.techCode || "-"} is missing` : "",
+    !issues.needsReview && hasAssignmentCode && !technician ? `No linked technician exists for code ${assignment.techId || "-"}` : "",
   ]
     .filter(Boolean)
-    .join("، ");
+    .join(", ");
 
   await notifyUsersByRoles(
     env,
     ["admin", "operations_manager", "customer_service", "excel_uploader"],
-    "مراجعة تعيين الفني مطلوبة",
-    `الطلب رقم ${reference} للعميل ${customer} يحتوي على كود تعيين يحتاج مراجعة (${issues.techId || "-"}). ${issueSummary}. يرجى تعيين الفني يدويًا لهذا الطلب.`,
+    "Technician assignment review required",
+    `Task ${reference}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
     relatedOrderId,
     "assignment_review"
   );

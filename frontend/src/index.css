@@ -4089,6 +4089,15 @@ body.ui-mobile .home-highlight-pill {
   background: rgba(217, 107, 39, 0.08);
 }
 
+.notification-today-alert {
+  border: 1px solid #b45309;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  padding: 8px 12px;
+  font-weight: 700;
+}
+
 .notification-item p {
   margin-bottom: 0;
 }

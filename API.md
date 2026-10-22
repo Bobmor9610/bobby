@@ -422,6 +422,32 @@ bounded JSON returns a safe `400 CUSTOMER_ENGAGEMENT_REQUEST_INVALID` and never 
 
 Web Push and FCM credentials are server secrets. Expired device tokens are disabled after provider rejection.
 
+Device subscription requires an active authenticated user. New operations arrivals use `new_order_today` when the
+persisted scheduled/preferred date equals the actual Riyadh date, otherwise `new_order`; the browser's selected
+operational date does not determine alert urgency. Unread same-day arrivals retain a visible alert in the operations
+notification menu. `team_status_update` identifies a status change in the receiving manager's persisted direct team.
+System-generated task notification titles/bodies are English regardless of the interface language; names and
+operator-authored notes retain their original text. Existing historical inbox records are not rewritten.
+`task_received` covers an order created with an assignee already present: the active assignee and its direct
+top-level manager receive one receipt each. Application import/desktop receipt calls reuse that same identity;
+later reassignment events remain separate `assignment` events.
+The notification menu exposes device activation even after the initial install/notification banner was dismissed.
+The operations inbox merges up to 40 unread same-day alerts with the 40 most recent role-visible notifications, so
+an unread urgent arrival is not hidden merely because a later import produced ordinary notifications.
+
+Notification persistence and push intent use one backend-only `create_operational_notification` RPC. The Worker
+dispatches the resulting ID through the existing leased push outbox; scheduled replay recovers queue dispatch
+outages. Provider acceptance is distinct from a notification being visible on a device. Apply migration
+`20261022165650_operational_notification_outbox.sql` before deploying this Worker revision.
+Keep application intake and import processing paused across the migration/Worker switch: an old Worker still
+inserts inbox rows directly and would bypass the new arrival deduplication RPC during a mixed-version window.
+For browser activation, configure the matching `WEB_PUSH_PUBLIC_KEY`/`WEB_PUSH_PRIVATE_KEY` pair and
+`WEB_PUSH_CONTACT_EMAIL` in the intended environment, then select **Enable notifications on this device** in the
+notification menu and allow the browser prompt. Native FCM registration uses the backend-only
+`FIREBASE_SERVICE_ACCOUNT_JSON` plus the signed-in device's token-registration route. Verify an actual assignment,
+a member's suspended task, and a new same-day order with separate Staging role accounts/devices; a successful
+subscription response or Queue enqueue alone does not prove device receipt.
+
 ## Settings and Administration
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
