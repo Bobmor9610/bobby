@@ -1,7 +1,7 @@
 // @ts-check
 import { expect, test } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
-import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+import { buildStagingAuthPassword, executeStagingFixtureCleanupSql } from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });
 // One propagation-aware attempt fits inside the guarded release job; retries
@@ -100,10 +100,23 @@ test('new assigned task becomes visible without search and produces English role
     }, { timeout: 1260000, intervals: [2000, 5000, 10000] }).toBe(true);
 
   } finally {
-    if (orderId) {
-      const cleanup = await database.from('service_orders').delete().eq('id', orderId).eq('request_number', reference);
-      expect(cleanup.error?.message || '').toBe('');
+    try {
+      if (orderId) {
+        expect(Number.isSafeInteger(orderId) && orderId > 0).toBe(true);
+        expect(reference).toMatch(/^E2E-NOTIFICATION-[0-9]+$/);
+        // The real cron can schedule a follow-up for the blocked fixture. Its
+        // history deliberately denies service-role DELETE; reuse the guarded
+        // linked-Staging fixture path without broadening application grants.
+        await executeStagingFixtureCleanupSql(`begin;
+          delete from public.customer_follow_ups f using public.service_orders o
+          where f.service_order_id = o.id and o.id = ${orderId}
+            and o.request_number = '${reference}' and o.source = 'e2e_staging';
+          delete from public.service_orders where id = ${orderId}
+            and request_number = '${reference}' and source = 'e2e_staging';
+          commit;`, 'Exact isolated notification E2E cleanup');
+      }
+    } finally {
+      await managerContext.close(); await operationsContext.close();
     }
-    await managerContext.close(); await operationsContext.close();
   }
 });
