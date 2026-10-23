@@ -111,25 +111,47 @@ test('operations search fixture replaces only its exact Staging reference', asyn
   assert.equal(calls[2][1].technician_id, 21);
 });
 
-test('customer service intake cleanup is restricted to its isolated Staging prefix', async () => {
+test('customer service intake cleanup removes only exact fixture follow-ups before complaints', async () => {
   const calls = [];
   const client = {
     supabaseUrl: STAGING_SUPABASE_URL,
     from(table) {
+      let operation = '';
       return {
-        delete() { calls.push([table, 'delete']); return this; },
-        like(column, value) { calls.push([table, 'like', column, value]); return Promise.resolve({ error: null }); },
+        select(columns) { operation = 'select'; calls.push([table, 'select', columns]); return this; },
+        delete() { operation = 'delete'; calls.push([table, 'delete']); return this; },
+        like(column, value) {
+          calls.push([table, 'like', column, value]);
+          return Promise.resolve({ data: operation === 'select' ? [{ id: 17 }, { id: 19 }] : null, error: null });
+        },
+        in(column, ids) { calls.push([table, 'in', column, ids]); return Promise.resolve({ error: null }); },
       };
     },
   };
-
   await stagingSeed.cleanupStagingCustomerServiceOrders(client);
   assert.deepEqual(calls, [
+    ['complaint_cases', 'select', 'id'],
+    ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
+    ['customer_follow_ups', 'delete'],
+    ['customer_follow_ups', 'in', 'complaint_case_id', [17, 19]],
     ['complaint_cases', 'delete'],
     ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
     ['service_orders', 'delete'],
     ['service_orders', 'like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
   ]);
+});
+
+test('customer service cleanup stops before deletion when fixture lookup fails', async () => {
+  let deletes = 0;
+  await assert.rejects(() => stagingSeed.cleanupStagingCustomerServiceOrders({
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from() { return {
+      select() { return this; },
+      like() { return Promise.resolve({ error: { message: 'lookup unavailable' } }); },
+      delete() { deletes += 1; throw new Error('unexpected deletion'); },
+    }; },
+  }), /find isolated customer service E2E complaints/);
+  assert.equal(deletes, 0);
 });
 
 test('customer service intake cleanup rejects a Production client before mutation', async () => {
