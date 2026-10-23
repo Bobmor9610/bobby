@@ -476,6 +476,20 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
 
 export async function cleanupStagingCustomerServiceOrders(client) {
   assertStagingTarget(client?.supabaseUrl);
+  const { data: complaints, error: lookupError } = await client
+    .from('complaint_cases')
+    .select('id')
+    .like('reference', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
+  failOn(lookupError, 'find isolated customer service E2E complaints');
+  const complaintIds = (complaints || []).map((item) => item.id);
+  if (complaintIds.length) {
+    // Complaint intake schedules follow-ups with an ON DELETE RESTRICT FK.
+    // Remove children of the exact isolated complaint IDs before their parents.
+    const { error: followUpError } = await client.from('customer_follow_ups')
+      .delete().in('complaint_case_id', complaintIds);
+    failOn(followUpError, 'clean isolated customer service E2E complaint follow-ups');
+  }
+
   const { error: complaintError } = await client
     .from('complaint_cases')
     .delete()
