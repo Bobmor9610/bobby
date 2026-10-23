@@ -474,7 +474,7 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
   return { orderId, ...stagingOperationsOrderSummary() };
 }
 
-export async function cleanupStagingCustomerServiceOrders(client) {
+export async function cleanupStagingCustomerServiceOrders(client, { executeSql } = {}) {
   assertStagingTarget(client?.supabaseUrl);
   const { data: complaints, error: lookupError } = await client
     .from('complaint_cases')
@@ -485,9 +485,18 @@ export async function cleanupStagingCustomerServiceOrders(client) {
   if (complaintIds.length) {
     // Complaint intake schedules follow-ups with an ON DELETE RESTRICT FK.
     // Remove children of the exact isolated complaint IDs before their parents.
-    const { error: followUpError } = await client.from('customer_follow_ups')
-      .delete().in('complaint_case_id', complaintIds);
-    failOn(followUpError, 'clean isolated customer service E2E complaint follow-ups');
+    if (complaintIds.some((id) => !/^[1-9][0-9]*$/.test(String(id)))) {
+      throw new Error('Invalid isolated customer service E2E complaint id.');
+    }
+    // Engagement history deliberately denies service-role DELETE. Use the
+    // existing linked-Staging administrative fixture path, never broader grants.
+    const idsSql = complaintIds.map((id) => `${quoteSqlLiteral(id)}::bigint`).join(',');
+    await executeStagingFixtureCleanupSql(`begin;
+      delete from public.customer_follow_ups f using public.complaint_cases c
+      where f.complaint_case_id = c.id
+        and c.id in (${idsSql})
+        and c.reference like ${quoteSqlLiteral(`${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`)};
+      commit;`, 'Exact isolated Staging complaint follow-up cleanup', { executeSql });
   }
 
   const { error: complaintError } = await client

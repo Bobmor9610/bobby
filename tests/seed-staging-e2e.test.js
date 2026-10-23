@@ -128,12 +128,19 @@ test('customer service intake cleanup removes only exact fixture follow-ups befo
       };
     },
   };
-  await stagingSeed.cleanupStagingCustomerServiceOrders(client);
+  const statements = [];
+  await stagingSeed.cleanupStagingCustomerServiceOrders(client, { executeSql: async (sql) => {
+    calls.push(['administrative SQL']); statements.push(sql);
+  } });
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /delete from public\.customer_follow_ups f using public\.complaint_cases c/);
+  assert.match(statements[0], /f\.complaint_case_id = c\.id/);
+  assert.match(statements[0], /c\.id in \('17'::bigint,'19'::bigint\)/);
+  assert.ok(statements[0].includes(`c.reference like '${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%'`));
   assert.deepEqual(calls, [
     ['complaint_cases', 'select', 'id'],
     ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
-    ['customer_follow_ups', 'delete'],
-    ['customer_follow_ups', 'in', 'complaint_case_id', [17, 19]],
+    ['administrative SQL'],
     ['complaint_cases', 'delete'],
     ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
     ['service_orders', 'delete'],
