@@ -1,0 +1,69 @@
+import { PAGE_GUIDES, getWorkspaceGuide, resolveWorkspaceGuideKey } from './workspaceGuides';
+
+describe('resolveWorkspaceGuideKey', () => {
+  it.each([
+    ['/admin', 'admin-home'],
+    ['/admin/accounts', 'admin-accounts'],
+    ['/admin/audit-logs', 'admin-system'],
+    ['/admin/operations', 'operations-board'],
+    ['/admin/operations/orders', 'operations-orders'],
+    ['/admin/operations/orders/42', 'operations-order'],
+    ['/admin/operations/returns', 'operations-returns'],
+    ['/admin/operations/customer-service-orders', 'cs-orders'],
+    ['/admin/excel-import', 'excel-sync'],
+    ['/admin/closure-monitor', 'closure-monitor'],
+    ['/admin/complaints/new', 'cs-new-complaint'],
+    ['/admin/customer-service/zamil', 'cs-zamil'],
+    ['/admin/customer-file/0500000000', 'customer-file-page'],
+    ['/admin/projects', 'projects-list'],
+    ['/admin/projects/new', 'project-setup'],
+    ['/admin/projects/7', 'project-workspace'],
+    ['/admin/projects/7/schools/3', 'project-school'],
+    ['/operations-manager', 'operations-board'],
+    ['/operations-manager/assignments', 'operations-assignments'],
+    ['/operations-manager/operations-date', 'end-of-day'],
+    ['/operations-manager/complaints', 'cs-complaints'],
+    ['/operations-manager/system-control', 'system-control'],
+    ['/operations-manager/technician-file/9', 'technician-file-page'],
+    ['/customer-service', 'cs-follow-up'],
+    ['/customer-service/new-order', 'cs-new-order'],
+    ['/customer-service/interactions', 'cs-interactions'],
+    ['/customer-service/returns', 'cs-returns'],
+    ['/excel-uploader', 'excel-sync'],
+    ['/excel-uploader/projects/7', 'project-workspace'],
+    ['/technician', 'tech-home'],
+    ['/technician/closure', 'tech-closure'],
+    ['/technician/projects', 'tech-projects'],
+    ['/technician/project-tasks', 'tech-project-tasks'],
+    ['/technician/orders/5', 'tech-order'],
+    ['/technician/projects/7/schools/3', 'project-school'],
+    ['/customer', 'customer-portal'],
+  ])('maps %s to %s', (pathname, key) => {
+    expect(resolveWorkspaceGuideKey(pathname)).toBe(key);
+  });
+
+  it('returns an empty key outside workspaces', () => {
+    expect(resolveWorkspaceGuideKey('/about')).toBe('');
+  });
+});
+
+describe('guide content', () => {
+  it('has complete Arabic and English copy for every page', () => {
+    Object.entries(PAGE_GUIDES).forEach(([key, guide]) => {
+      ['ar', 'en'].forEach((lang) => {
+        const page = guide[lang];
+        expect({ key, lang, ok: Boolean(page?.title && page.purpose) }).toEqual({ key, lang, ok: true });
+        ['steps', 'warnings', 'tips', 'navigation', 'mobile'].forEach((field) => {
+          expect({ key, lang, field, ok: Array.isArray(page[field]) && page[field].length > 0 }).toEqual({ key, lang, field, ok: true });
+        });
+      });
+    });
+  });
+
+  it('adds the project section note from the query string', () => {
+    const guide = getWorkspaceGuide({ pathname: '/admin/projects/7', search: '?section=registry', role: 'admin', lang: 'en' });
+    expect(guide.page.title).toBe('Project workspace');
+    expect(guide.sectionNote).toMatch(/School registry/);
+    expect(guide).not.toHaveProperty('role');
+  });
+});

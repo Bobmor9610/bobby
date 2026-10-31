@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LangProvider } from './context/LangContext';
 import Navbar from './components/Navbar';
 import WorkspaceSidebar from './components/WorkspaceSidebar';
+import WorkspaceGuide from './components/WorkspaceGuide';
 import Footer from './components/Footer';
 import AppAccessBanner from './components/AppAccessBanner';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -293,7 +294,9 @@ function AppChrome() {
         </div>
       </main>
       {hideFooter ? null : <Footer />}
+      {showSidebar ? <WorkspaceGuide /> : null}
       <Toaster
+        containerStyle={showSidebar && !isMobileUi ? { bottom: 84 } : undefined}
         position={isMobileUi ? 'top-center' : 'bottom-right'}
         toastOptions={{ style: { background: '#103b2d', color: '#fff', border: '1px solid rgba(255,255,255,0.12)' } }}
       />

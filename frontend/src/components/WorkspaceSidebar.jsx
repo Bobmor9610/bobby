@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { FiGlobe, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
+import { FiGlobe, FiHelpCircle, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
+import { openWorkspaceGuide } from './WorkspaceGuide';
 import { getOperationalDate } from '../utils/internalOrders';
 import { getWorkspaceNavSections } from '../utils/workspaceNavigation';
 import { getWorkspaceBasePath, getWorkspaceRoleLabel } from '../utils/workspaceRoles';
@@ -69,6 +70,7 @@ export default function WorkspaceSidebar() {
             excelSync: 'مزامنة الإكسل',
             activeDate: 'تاريخ التشغيل',
             language: 'English',
+            guide: 'دليل الاستخدام',
             homepage: 'الصفحة الرئيسية',
             settings: 'الإعدادات',
             auditLogs: 'سجل التدقيق',
@@ -144,6 +146,7 @@ export default function WorkspaceSidebar() {
             excelSync: 'Excel sync',
             activeDate: 'Operational date',
             language: 'العربية',
+            guide: 'User guide',
             homepage: 'Homepage editor',
             settings: 'Settings',
             auditLogs: 'Audit logs',
@@ -310,6 +313,17 @@ export default function WorkspaceSidebar() {
       </div>
 
       <div className="workspace-sidebar-footer">
+        <button
+          className="workspace-sidebar-footer-btn"
+          type="button"
+          onClick={() => {
+            if (isMobile) setIsExpanded(false);
+            openWorkspaceGuide();
+          }}
+        >
+          <FiHelpCircle aria-hidden="true" />
+          <span>{labels.guide}</span>
+        </button>
         <button className="workspace-sidebar-footer-btn" type="button" onClick={toggleLang}>
           <FiGlobe aria-hidden="true" />
           <span>{labels.language}</span>
