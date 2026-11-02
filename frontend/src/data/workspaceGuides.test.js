@@ -60,6 +60,19 @@ describe('guide content', () => {
     });
   });
 
+  it('keeps assignment execution and physical return handling explicit in both languages', () => {
+    const assignmentAr = PAGE_GUIDES['operations-assignments'].ar;
+    const assignmentEn = PAGE_GUIDES['operations-assignments'].en;
+    expect(assignmentAr.warnings.join(' ')).toContain('حفظ الإعدادات ليس تنفيذًا');
+    expect(assignmentEn.warnings.join(' ')).toContain('Saving settings does not run assignment');
+    expect(assignmentEn.purpose).toContain('technician manager');
+    ['ar', 'en'].forEach((lang) => {
+      const warnings = PAGE_GUIDES['operations-returns'][lang].warnings.join(' ');
+      expect(warnings).toContain('Return Request');
+      expect(warnings).toContain('Return Request Accepted');
+    });
+  });
+
   it('adds the project section note from the query string', () => {
     const guide = getWorkspaceGuide({ pathname: '/admin/projects/7', search: '?section=registry', role: 'admin', lang: 'en' });
     expect(guide.page.title).toBe('Project workspace');

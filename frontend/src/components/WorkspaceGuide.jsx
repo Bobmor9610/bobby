@@ -50,6 +50,19 @@ const COPY = {
 
 const TABS = ['instructions', 'warnings', 'navigation', 'mobile'];
 
+const isVisible = (element) => {
+  if (!element?.isConnected) return false;
+  for (let node = element; node instanceof HTMLElement; node = node.parentElement) {
+    const style = window.getComputedStyle(node);
+    if (node.hidden || node.inert || style.display === 'none' || style.visibility === 'hidden') return false;
+  }
+  return true;
+};
+
+const focusableElements = (panel) => Array.from(panel.querySelectorAll(
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]'
+)).filter((element) => element.tabIndex >= 0 && isVisible(element));
+
 const isTypingTarget = (target) => {
   const tag = String(target?.tagName || '').toLowerCase();
   return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
@@ -84,6 +97,8 @@ export default function WorkspaceGuide() {
   const [showHint, setShowHint] = useState(false);
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
+  const openerRef = useRef(null);
+  const openRef = useRef(false);
   const copy = COPY[lang] || COPY.ar;
 
   const guide = useMemo(
@@ -105,17 +120,23 @@ export default function WorkspaceGuide() {
 
   const openGuide = useCallback(() => {
     if (!hasGuide) return;
+    if (!openRef.current) openerRef.current = document.activeElement;
+    openRef.current = true;
     setTab('instructions');
     setOpen(true);
     dismissHint();
   }, [dismissHint, hasGuide]);
 
   const closeGuide = useCallback(() => {
+    openRef.current = false;
     setOpen(false);
-    triggerRef.current?.focus();
+    const opener = openerRef.current;
+    if (opener instanceof HTMLElement && opener !== document.body && isVisible(opener) && !opener.disabled) opener.focus();
+    if (document.activeElement !== opener || opener === document.body || !isVisible(opener)) triggerRef.current?.focus();
   }, []);
 
   useEffect(() => {
+    openRef.current = false;
     setOpen(false);
   }, [location.pathname]);
 
@@ -144,8 +165,31 @@ export default function WorkspaceGuide() {
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     document.body.classList.toggle('workspace-guide-open', open);
-    if (open) panelRef.current?.focus();
-    return () => document.body.classList.remove('workspace-guide-open');
+    if (!open) return () => document.body.classList.remove('workspace-guide-open');
+    const panel = panelRef.current;
+    panel?.focus();
+    const containFocus = (event) => {
+      if (openRef.current && panel && !panel.contains(event.target)) panel.focus();
+    };
+    const trapTab = (event) => {
+      if (event.key !== 'Tab' || !panel) return;
+      const targets = focusableElements(panel);
+      const current = targets.indexOf(document.activeElement);
+      if (!targets.length) {
+        event.preventDefault();
+        panel.focus();
+      } else if (current < 0 || (!event.shiftKey && current === targets.length - 1) || (event.shiftKey && current === 0)) {
+        event.preventDefault();
+        targets[event.shiftKey ? targets.length - 1 : 0].focus();
+      }
+    };
+    document.addEventListener('keydown', trapTab);
+    document.addEventListener('focusin', containFocus);
+    return () => {
+      document.body.classList.remove('workspace-guide-open');
+      document.removeEventListener('keydown', trapTab);
+      document.removeEventListener('focusin', containFocus);
+    };
   }, [open]);
 
   if (!hasGuide) return null;
@@ -205,7 +249,20 @@ export default function WorkspaceGuide() {
                   id={`workspace-guide-tabbtn-${key}`}
                   key={key}
                   onClick={() => setTab(key)}
+                  onKeyDown={(event) => {
+                    const index = TABS.indexOf(key);
+                    let next;
+                    if (event.key === 'Home') next = 0;
+                    else if (event.key === 'End') next = TABS.length - 1;
+                    else if (event.key === 'ArrowRight') next = (index + (isRTL ? -1 : 1) + TABS.length) % TABS.length;
+                    else if (event.key === 'ArrowLeft') next = (index + (isRTL ? 1 : -1) + TABS.length) % TABS.length;
+                    else return;
+                    event.preventDefault();
+                    setTab(TABS[next]);
+                    panelRef.current?.querySelector(`#workspace-guide-tabbtn-${TABS[next]}`)?.focus();
+                  }}
                   role="tab"
+                  tabIndex={tab === key ? 0 : -1}
                   type="button"
                 >
                   {copy.tabs[key]}
@@ -218,6 +275,7 @@ export default function WorkspaceGuide() {
               className="workspace-guide-body"
               id={`workspace-guide-tab-${tab}`}
               role="tabpanel"
+              tabIndex={0}
             >
               {tab === 'instructions' ? (
                 <>
