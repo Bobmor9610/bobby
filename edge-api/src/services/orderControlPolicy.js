@@ -62,6 +62,32 @@ export function classifyOrderControlDomain(order = {}) {
   return "manual";
 }
 
+function dateOnly(value) {
+  const text = String(value ?? "").trim();
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : text;
+}
+
+/** Owner decision 2026-11-12: a Zamil order's appointment date is owned by Zamil and only
+ *  reaches RentIT through the sync. Returns the first payload field that would change that
+ *  date locally ("scheduledDate" or "preferredDate"), or "" when the change is allowed:
+ *  non-Zamil orders, unchanged dates, and time/coordination edits. */
+export function findZamilOrderDateChange(order = {}, payload = {}) {
+  if (classifyOrderControlDomain(order) !== "zamil" || !payload || typeof payload !== "object") return "";
+  const fields = [
+    ["scheduledDate", "scheduled_date"],
+    ["preferredDate", "preferred_date"],
+  ];
+  for (const [camel, snake] of fields) {
+    const provided = Object.prototype.hasOwnProperty.call(payload, camel) ? payload[camel]
+      : Object.prototype.hasOwnProperty.call(payload, snake) ? payload[snake] : undefined;
+    if (provided === undefined) continue;
+    const current = order[snake] ?? order[camel];
+    if (dateOnly(provided) !== dateOnly(current)) return camel;
+  }
+  return "";
+}
+
 export function getOrderControlCapabilities({ isSystemOwner, order = {}, archived = false } = {}) {
   if (!isSystemOwner || classifyOrderControlDomain(order) === "project") return [];
   // Keep archive/restore in the approved registry, but do not advertise them

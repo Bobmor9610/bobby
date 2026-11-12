@@ -128,7 +128,7 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
-import { isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
+import { findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -10203,7 +10203,7 @@ async function updateServiceOrder(request, id, env) {
       customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status, approved_at,
       approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
       zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, copper_meters, base_included,
-      service_items_json
+      service_items_json, closure_policy, order_source_code, project_id
      FROM service_orders
      WHERE id = ?`
   )
@@ -10216,6 +10216,18 @@ async function updateServiceOrder(request, id, env) {
 
   if (schedulingUpdate && ["completed", "canceled"].includes(String(existing.status || "").trim())) {
     return json({ message: "Closed orders cannot be rescheduled" }, 409, request, env);
+  }
+
+  // Owner decision 2026-11-12: a Zamil order's appointment is owned by Zamil and reaches RentIT
+  // through the sync. No role may change its date locally; time slots and coordination notes
+  // remain editable.
+  const zamilDateChange = findZamilOrderDateChange(existing, body);
+  if (zamilDateChange) {
+    return json({
+      message: "This is a Zamil order: its appointment date is set in Zamil and synchronized to RentIT",
+      code: "ZAMIL_DATE_SOURCE_OWNED",
+      field: zamilDateChange,
+    }, 409, request, env);
   }
 
   const previousTechnician =

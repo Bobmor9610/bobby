@@ -329,6 +329,21 @@ on `/close-approve` and on admin `/status` completion; the override is recorded 
 entry. Technicians cannot override. Provider sync and desktop batch-status imports are exempt because they mirror
 closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
 authoritative for open orders, including orders that already have a technician or coordination note.
+
+Scheduling authority (owner decision 2026-11-12):
+- The source sync (`scripts/zamil-sync-policy.mjs::reconcileZamilOperationalFields`) applies a changed Zamil date to an
+  open order even when it is assigned or annotated, keeps the assignment, and stores
+  `zamil_history_json.review = { code: "SOURCE_SCHEDULE_CHANGED", proposedDate, localDate, assignmentReview }`. The
+  order detail shows this above the Zamil history so the assignment and capacity can be reviewed. The assignment guard
+  does not block such a move for work the same manager already owns. A same-day Zamil date keeps the local time slot.
+  Closed orders are never re-dated or reopened; a differing Zamil date on them, or a missing Zamil date, is recorded as
+  `SOURCE_SCHEDULE_DIFFERS` and the local date is kept.
+- No role may change a Zamil order's date locally: `PUT /api/operations/orders/:id` and the system-owner
+  `order.edit_core` command return `409` `ZAMIL_DATE_SOURCE_OWNED` (with `field`) for a changed `scheduledDate` or
+  `preferredDate`. Time slots and coordination notes stay editable; non-Zamil orders are unaffected.
+- Technicians can neither request nor perform rescheduling: `PUT /api/operations/orders/:id/status` with
+  `status: "rescheduled"` returns `403` `TECHNICIAN_RESCHEDULE_FORBIDDEN` before any writer, on every path. The
+  technician command accepts only `in_transit`, and the technician workspace no longer offers the action.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they

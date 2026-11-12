@@ -1,5 +1,6 @@
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
 import {
+  findZamilOrderDateChange,
   validateOrderControlCommand,
 } from "./orderControlPolicy.js";
 
@@ -151,6 +152,16 @@ export function createOrderControlService({
       payload = normalizeOrderControlPayload(action, body?.payload);
     } catch (error) {
       return json({ message: error.message, code: error.code }, error.status || 400, request, env);
+    }
+    // Owner decision 2026-11-12: the system owner's authority over this command does not make
+    // the local field a substitute for Zamil's appointment date.
+    const zamilDateChange = action === "order.edit_core" ? findZamilOrderDateChange(order, payload) : "";
+    if (zamilDateChange) {
+      return json({
+        message: "This is a Zamil order: its appointment date is set in Zamil and synchronized to RentIT",
+        code: "ZAMIL_DATE_SOURCE_OWNED",
+        field: zamilDateChange,
+      }, 409, request, env);
     }
 
     let result;

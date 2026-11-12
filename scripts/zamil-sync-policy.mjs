@@ -162,19 +162,50 @@ export function zamilOldHistoryBackfillDue(existing={},nowMs=Date.now()) {
 }
 
 // A source snapshot may propose a schedule, but cannot silently undo local planning or reopen a terminal order.
+// Owner decision 2026-11-12: for Zamil orders the authoritative appointment is Zamil's own
+// date, not the date stored in RentIT. An assignment or coordination note never keeps an
+// old local date: the new Zamil date is applied and the change is recorded for assignment
+// and capacity review (SOURCE_SCHEDULE_CHANGED). Closed orders are never re-dated or reopened;
+// a differing Zamil date on them is only recorded (SOURCE_SCHEDULE_DIFFERS).
 export function reconcileZamilOperationalFields(existing={},incoming={}) {
   const next={...incoming};
   const terminal=['completed','canceled'].includes(clean(existing.status));
   const planned=Boolean(existing.technician_id || clean(existing.coordination_note));
   const currentDate=normalizeDate(existing.scheduled_date || existing.preferred_date);
-  if ((planned||terminal) && currentDate) {
-    if (normalizeDate(incoming.scheduledDate)!==currentDate) next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:normalizeDate(incoming.scheduledDate),localDate:currentDate};
+  const sourceDate=normalizeDate(incoming.scheduledDate);
+  const keepLocalSchedule=()=>{
     next.scheduledDate=currentDate;
     next.preferredDate=normalizeDate(existing.preferred_date)||currentDate;
     next.scheduledTime=clean(existing.scheduled_time)||incoming.scheduledTime;
     next.preferredTime=clean(existing.preferred_time)||incoming.preferredTime;
+  };
+  if (terminal) {
+    if (currentDate) {
+      if (sourceDate!==currentDate) next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:sourceDate,localDate:currentDate};
+      keepLocalSchedule();
+    }
+    next.status=existing.status;
+    return next;
   }
-  if (terminal) next.status=existing.status;
+  if (planned && currentDate) {
+    // No usable Zamil date: there is nothing authoritative to apply, keep the local plan.
+    if (!sourceDate) {
+      next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:'',localDate:currentDate};
+      keepLocalSchedule();
+    } else if (sourceDate===currentDate) {
+      // Same appointment: keep the locally coordinated time slot.
+      keepLocalSchedule();
+    } else {
+      next.scheduledDate=sourceDate;
+      next.preferredDate=normalizeDate(incoming.preferredDate)||sourceDate;
+      next.sourceReview={
+        code:'SOURCE_SCHEDULE_CHANGED',
+        proposedDate:sourceDate,
+        localDate:currentDate,
+        assignmentReview:Boolean(existing.technician_id),
+      };
+    }
+  }
   return next;
 }
 

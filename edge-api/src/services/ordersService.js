@@ -1033,7 +1033,8 @@ export function createServiceOrdersService(deps = {}) {
     return json({ order: updated }, 200, request, env);
   }
 
-  /** Start (in_transit) and reschedule (suspended + reason) for the assigned technician.
+  /** Start (in_transit) for the assigned technician. Technicians cannot reschedule
+   *  (owner decision 2026-11-12), so this command no longer suspends an order.
    *  An optional Idempotency-Key is stored as the audit entry id in the same conditional
    *  write, so a repeated command returns the stored outcome without a second effect. */
   async function applyTechnicianStatusCommand(request, env, user, id, body) {
@@ -1041,7 +1042,13 @@ export function createServiceOrdersService(deps = {}) {
     if (requested === "completed") {
       return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
     }
-    if (!["in_transit", "rescheduled"].includes(requested)) {
+    if (requested.toLowerCase() === "rescheduled") {
+      return json({
+        message: "Technicians cannot request or perform rescheduling; operations or customer service reschedule orders",
+        code: "TECHNICIAN_RESCHEDULE_FORBIDDEN",
+      }, 403, request, env);
+    }
+    if (requested !== "in_transit") {
       return json({ message: "Invalid technician status", code: "INVALID_TECHNICIAN_STATUS" }, 400, request, env);
     }
     const rawKey = request.headers.get("Idempotency-Key");
@@ -1053,14 +1060,9 @@ export function createServiceOrdersService(deps = {}) {
     if (!Number.isSafeInteger(orderId) || orderId <= 0) {
       return json({ message: "Invalid order id" }, 400, request, env);
     }
-    const suspensionReason = requested === "rescheduled" ? String(body.suspensionReason || "").trim() : "";
-    const suspensionNote = requested === "rescheduled" ? String(body.suspensionNote || "").trim() : "";
-    if (requested === "rescheduled" && (!suspensionReason || suspensionReason.length > 120 || suspensionNote.length > 1000)) {
-      return json({ message: "A valid suspension reason is required" }, 422, request, env);
-    }
     const commandId = key ? `cmd:${key}:${requested}` : "";
     const store = serviceOrderStore(env);
-    const allowedFrom = requested === "in_transit" ? ["scheduled"] : ["scheduled", "in_transit"];
+    const allowedFrom = ["scheduled"];
     const conflict = async (order) => json({
       code: "ORDER_STATUS_CONFLICT",
       message: "The order status no longer allows this action",
@@ -1088,25 +1090,23 @@ export function createServiceOrdersService(deps = {}) {
       if (!allowedFrom.includes(currentStatus)) return conflict(order);
 
       const now = new Date().toISOString();
-      const nextStatus = requested === "in_transit" ? "in_transit" : "suspended";
+      const nextStatus = "in_transit";
       const nextAudit = normalizeAuditLogEntries([
         ...audit,
         {
           ...(commandId ? { id: commandId } : {}),
           type: "status",
           actor: "technician",
-          message: requested === "rescheduled"
-            ? "قام الفني بطلب إعادة جدولة المهمة"
-            : `قام الفني بتحديث المهمة إلى حالة ${mapOrderStatusLabel(nextStatus)}`,
+          message: `قام الفني بتحديث المهمة إلى حالة ${mapOrderStatusLabel(nextStatus)}`,
           createdAt: now,
         },
       ]);
       const updated = await store.updateById(orderId, {
         status: nextStatus,
-        suspension_reason: suspensionReason,
-        suspension_note: suspensionNote,
-        suspended_at: nextStatus === "suspended" ? now : null,
-        exception_status: nextStatus === "suspended" ? "rescheduled" : "none",
+        suspension_reason: "",
+        suspension_note: "",
+        suspended_at: null,
+        exception_status: "none",
         audit_log_json: nextAudit,
       }, {
         expect: { updated_at: order.updated_at, status: order.status, technician_id: order.technician_id },
@@ -1123,18 +1123,12 @@ export function createServiceOrdersService(deps = {}) {
           targetLabel: order.request_number || order.customer_name || String(orderId),
           before: { status: currentStatus },
           after: { status: nextStatus, requestedStatus: requested },
-          metadata: { suspensionReason, suspensionNote, idempotent: Boolean(key) },
+          metadata: { idempotent: Boolean(key) },
         });
       }
       const label = order.request_number || order.customer_name;
-      if (nextStatus === "in_transit") {
-        await notifyUsersByRoles(env, ["admin", "customer_service"], "Task en route", `Task ${label} is now en route to the customer.`, orderId);
-        await notifyOperationsManagersAboutStatusChange(env, "Order status updated", `Task ${label} status: in_transit`, orderId);
-      } else {
-        const text = `The technician requested rescheduling for task ${label}. Reason: ${suspensionReason}`;
-        await notifyUsersByRoles(env, ["admin", "customer_service"], "Technician requested rescheduling", text, orderId);
-        await notifyOperationsManagersAboutStatusChange(env, "Technician requested rescheduling", text, orderId);
-      }
+      await notifyUsersByRoles(env, ["admin", "customer_service"], "Task en route", `Task ${label} is now en route to the customer.`, orderId);
+      await notifyOperationsManagersAboutStatusChange(env, "Order status updated", `Task ${label} status: in_transit`, orderId);
       return json({ order: await readServiceOrderById(env, orderId), applied: true }, 200, request, env);
     }
     // Two conditional writes lost to concurrent changes: report the state as it is now.
@@ -1152,6 +1146,15 @@ export function createServiceOrdersService(deps = {}) {
     const isOperationsLead = user.role === "operations_manager" || user.role === "admin";
 
     const body = await readJson(request);
+    // Owner decision 2026-11-12: technicians may neither request nor perform rescheduling.
+    // Refused here, before every writer branch (command, fallback and legacy), so no path
+    // turns a technician "rescheduled" into a suspension or a date change.
+    if (isTechnician && String(body?.status || "").trim().toLowerCase() === "rescheduled") {
+      return json({
+        message: "Technicians cannot request or perform rescheduling; operations or customer service reschedule orders",
+        code: "TECHNICIAN_RESCHEDULE_FORBIDDEN",
+      }, 403, request, env);
+    }
     const database = getDatabase(env);
     const hasSupabaseStatusWriter =
       database.provider !== "d1" && typeof database.operations.updateOrderStatus === "function";
