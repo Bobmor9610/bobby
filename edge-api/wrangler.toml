@@ -6,8 +6,10 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = true
 
+# Live Production API host since the 2026-10-15 cutover. kumeelalnahab.com is retired
+# and belongs to another Cloudflare account; never route it here.
 routes = [
-  { pattern = "api.kumeelalnahab.com", custom_domain = true },
+  { pattern = "api.trkeebpro.app", custom_domain = true },
 ]
 
 # Persist privacy-safe structured application logs in Production. Automatic
@@ -33,8 +35,9 @@ crons = ["*/5 * * * *"]
 
 # CORS & Security Headers configured in code
 [vars]
-CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://kumeelalnahab.com,https://www.kumeelalnahab.com,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
-WEB_PUSH_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo"
+CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://trkeebpro.app,https://www.trkeebpro.app,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
+# Must pair with the live WEB_PUSH_PRIVATE_KEY secret (live value, read 2026-11-13).
+WEB_PUSH_PUBLIC_KEY = "BAhfKEvezYIBQqsabsT0g8oj872J11B877f0FU1H53R0JXxqnY3Fnq9d41TTBmTBnx1YySYu7MLC65KpMPaN1-E"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "production"
@@ -56,6 +59,10 @@ WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
 WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
 WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work"
 APP_ENABLED = "true"
+# Live Production runs the assignment policy (owner-approved 2026-11-06/07).
+ASSIGNMENT_POLICY_HTTP_ENABLED = "true"
+ASSIGNMENT_POLICY_WRITES_ENABLED = "true"
+ASSIGNMENT_POLICY_QUEUE_ENABLED = "true"
 # Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
 ADDITIONAL_WORKS_HTTP_ENABLED = "false"
 ADDITIONAL_WORKS_WRITES_ENABLED = "false"
@@ -69,6 +76,7 @@ SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/sto
 # Fallback limits for local development if Cloudflare bindings are unavailable.
 RATE_LIMIT_AUTH = "10"
 RATE_LIMIT_API = "100"
+RATE_LIMIT_IP = "600"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
@@ -102,6 +110,15 @@ binding = "FILES_BUCKET"
 bucket_name = "rentit-files"
 
 # Production rate limiting. Namespace IDs must remain unique in this account.
+# IP admission limit (2c32cbd) with RATE_LIMIT_IP: not yet live in Production as of 2026-11-13.
+[[ratelimits]]
+name = "SECURITY_IP_RATE_LIMITER"
+namespace_id = "2026110605"
+
+  [ratelimits.simple]
+  limit = 600
+  period = 60
+
 [[ratelimits]]
 name = "AUTH_RATE_LIMITER"
 namespace_id = "2026080201"
@@ -164,6 +181,7 @@ NODE_ENV = "production"
 APP_ENABLED = "false"
 ASSIGNMENT_POLICY_HTTP_ENABLED = "false"
 ASSIGNMENT_POLICY_WRITES_ENABLED = "false"
+ASSIGNMENT_POLICY_QUEUE_ENABLED = "false"
 # Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
 ADDITIONAL_WORKS_HTTP_ENABLED = "false"
 ADDITIONAL_WORKS_WRITES_ENABLED = "false"
