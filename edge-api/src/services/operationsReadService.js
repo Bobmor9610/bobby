@@ -174,8 +174,10 @@ export function createOperationsReadService({
   }
 
   async function getOperationsReferenceData(request, env) {
-    const access = await requireOperationsAccess(request, env);
+    const access = await requireOrderIntakeAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
+    // Customer-service order filters need catalogs, never the operations team directory.
+    if (access.user.role === "customer_service") return getOrderIntakeReferenceData(request, env);
     const [technicians, areas, catalogs] = await Promise.all([
       readTechnicians(env),
       readInternalAreaClusters(env),
@@ -211,7 +213,7 @@ export function createOperationsReadService({
   }
 
   async function getOperationsOrderById(request, id, env) {
-    const access = await requireOperationsAccess(request, env);
+    const access = await requireOrderIntakeAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
     const order = await readServiceOrderById(env, readOrderId(id));
     if (!order) return json({ message: "Order not found" }, 404, request, env);

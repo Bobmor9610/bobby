@@ -52,7 +52,7 @@ function createService(overrides = {}) {
 describe("operations read service", () => {
   it("rejects technician access to every focused operations read", async () => {
     const { service } = createService({ requireRoles: async (_request, _env, roles) => {
-      assert.deepEqual(roles, ["admin", "operations_manager"]);
+      assert.ok(!roles.includes("technician"));
       return null;
     } });
     const request = new Request("https://example.test/api/operations/analytics?dateFrom=2026-08-01&dateTo=2026-08-09");
@@ -153,6 +153,22 @@ describe("operations read service", () => {
       id: "70", name: "nadeem ahmed", status: "busy", coverageKeys: ["dammam"],
       teamRole: "member", managerTechnicianId: "36", assignmentEligible: false,
     }]);
+  });
+
+  it("lets customer service read order details and catalog filters without the team directory or analytics", async () => {
+    const { service } = createService({
+      requireRoles: async (_request, _env, roles) => roles.includes("customer_service") ? { id:11,role:"customer_service" } : null,
+      readTechnicians: async () => { throw Error("customer service must not read teams"); },
+      readInternalAreaClusters: async () => { throw Error("customer service must not read areas"); },
+    });
+    const request=new Request("https://example.test/api/operations/reference-data");
+    const refs=await service.getOperationsReferenceData(request, {});
+    assert.equal(refs.status,200);
+    assert.equal(refs.data.technicians,undefined);
+    assert.equal(refs.data.areas,undefined);
+    assert.equal(refs.data.cities[0].code,"riyadh");
+    assert.equal((await service.getOperationsOrderById(request,"42",{})).status,200);
+    assert.equal((await service.getOperationsAnalytics(request,new URL(request.url),{})).status,403);
   });
 
   it("returns catalog-only intake references to customer service without leaking technicians", async () => {
