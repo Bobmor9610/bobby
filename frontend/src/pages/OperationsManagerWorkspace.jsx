@@ -69,7 +69,7 @@ import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
 } from '../utils/technicianCoverage';
-import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 import { createOperationsEventOrigin } from '../utils/operations/events';
 import { buildTaskListParams } from '../utils/operations/taskQuery';
 import {
@@ -284,6 +284,7 @@ function OperationsDashboardWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -410,6 +411,7 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
       />
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -1123,6 +1125,7 @@ function OperationsLegacyWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canManageTeams}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}

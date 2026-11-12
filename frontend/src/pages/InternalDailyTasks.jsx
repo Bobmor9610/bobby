@@ -14,7 +14,7 @@ import { exportOrdersReport, getOperationalDate } from '../utils/internalOrders'
 import { fetchBoundedTaskExport } from '../utils/operations/taskExport';
 import { buildTaskFilterReplacement, normalizeTaskSearchParams } from '../utils/operations/taskQuery';
 import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
-import { canUserManageOperationsTeams, canUserPrintTaskReports } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserPrintTaskReports, canUserRescheduleOrders } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 const MOBILE_QUERY = '(max-width: 820px)';
@@ -178,6 +178,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       />
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedOrder(null)}

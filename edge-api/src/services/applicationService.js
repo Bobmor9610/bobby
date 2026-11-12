@@ -10183,7 +10183,9 @@ async function updateServiceOrder(request, id, env) {
     });
   }
 
-  const schedulingUpdate = isOperationsManager && isDedicatedSchedulingUpdate(body);
+  // Owner decision 2026-11-12: operations (including admin and the system owner) and customer
+  // service reschedule orders. Zamil-owned dates are refused below for every role.
+  const schedulingUpdate = (isOperationsManager || isCustomerService) && isDedicatedSchedulingUpdate(body);
   const legacyBoundary = validateLegacyOrderUpdateKeys(
     schedulingUpdate ? touchedKeys.filter((key) => key !== "status") : touchedKeys
   );

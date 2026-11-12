@@ -15696,6 +15696,29 @@ textarea:focus {
   min-width: 0;
 }
 
+/* Owner decision 2026-11-12: operations and customer service reschedule from the order details. */
+.ops-order-reschedule-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ops-order-reschedule-form > * {
+  min-width: 0;
+}
+
+.ops-order-reschedule-form label:has(textarea),
+.ops-order-reschedule-actions {
+  grid-column: 1 / -1;
+}
+
+.ops-order-reschedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* tasks */
 .operations-task-page {
   display: grid;

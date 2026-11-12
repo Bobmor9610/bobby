@@ -33,4 +33,11 @@ describe("Zamil appointment ownership in the order update route", () => {
     const guardLine = route.slice(guard - 60, guard + 60);
     assert.doesNotMatch(guardLine, /isOperationsManager|isCustomerService|schedulingUpdate/);
   });
+
+  it("lets operations and customer service use the dedicated scheduling update, never technicians", async () => {
+    const route = routeSource(await readFile(applicationUrl, "utf8"));
+    assert.match(route, /const schedulingUpdate = \(isOperationsManager \|\| isCustomerService\) && isDedicatedSchedulingUpdate\(body\);/);
+    assert.match(route, /const isOperationsManager = actor\.role === "operations_manager" \|\| isAdmin;/);
+    assert.match(route, /Technicians can only update the client signature from this endpoint/);
+  });
 });

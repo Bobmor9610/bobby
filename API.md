@@ -331,6 +331,10 @@ closures that already happened at the provider. The scheduled Zamil source sync 
 authoritative for open orders, including orders that already have a technician or coordination note.
 
 Scheduling authority (owner decision 2026-11-12):
+- Operations managers, admins and customer service reschedule orders with the dedicated scheduling update
+  (`PUT /api/operations/orders/:id` with `scheduledDate` and only `scheduledTime`, `coordinationNote`, `customerAction`
+  and `status: "scheduled"`), from the reschedule panel in the order details. Senior management is the system-owner
+  authority (an admin with an active grant); the plain `admin` role keeps its existing operations powers.
 - The source sync (`scripts/zamil-sync-policy.mjs::reconcileZamilOperationalFields`) applies a changed Zamil date to an
   open order even when it is assigned or annotated, keeps the assignment, and stores
   `zamil_history_json.review = { code: "SOURCE_SCHEDULE_CHANGED", proposedDate, localDate, assignmentReview }`. The
