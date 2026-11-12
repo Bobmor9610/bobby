@@ -6,7 +6,7 @@ import { AUDIT_ACTIONS, AUDIT_EVENT_TYPES } from "./auditService.js";
 import { buildCorsHeaders, buildSecurityHeaders, hasValidProviderSyncToken } from "../modules/securityGateway.js";
 import { INPUT_METHODS, ORDER_STATUSES, SOURCE_COMPANIES, USER_ROLES } from "../constants/index.js";
 import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFieldsFromSyncItem } from "./returnsService.js";
-import { readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
+import { createR2BindingClient, readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
 import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
 import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
@@ -28,6 +28,45 @@ import {
 const MAX_INSTALLATION_PHOTOS_PER_UPLOAD = 8;
 const MAX_INSTALLATION_PHOTO_BYTES = 8 * 1024 * 1024;
 const SAFE_PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+// Field-app uploads: one photo per request, at most this many photos per order.
+const MAX_PHOTOS_PER_ORDER = 10;
+const PHOTO_FORM_OVERHEAD_BYTES = 64 * 1024;
+const PHOTO_UPLOAD_KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const PHOTO_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+/** Reads the multipart body with a hard byte cap, whatever Content-Length says. */
+async function readBoundedPhotoForm(request, maxBytes) {
+  const tooLarge = () => Object.assign(new Error("Upload too large"), { status: 413 });
+  if (Number(request.headers.get("content-length") || 0) > maxBytes) throw tooLarge();
+  const reader = request.body?.getReader();
+  if (!reader) throw Object.assign(new Error("Multipart form required"), { status: 400 });
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    return await new Response(new globalThis.Blob(chunks), { headers: { "content-type": request.headers.get("content-type") || "" } }).formData();
+  } catch {
+    throw Object.assign(new Error("Multipart form required"), { status: 400 });
+  }
+}
 
 function photoBytesMatchMimeType(bytes, mimeType) {
   if (!(bytes instanceof Uint8Array)) return false;
@@ -172,6 +211,7 @@ export function createServiceOrdersService(deps = {}) {
     buildTechnicianTaskNotificationBody,
     requestProvider = requestZamilWithEnv,
     uploadServicePhoto = uploadServicePhotoToStorage,
+    createPhotoStorage = createR2BindingClient,
     isSystemOwner = async () => false,
     now = () => new Date(),
   } = deps;
@@ -993,6 +1033,115 @@ export function createServiceOrdersService(deps = {}) {
     return json({ order: updated }, 200, request, env);
   }
 
+  /** Start (in_transit) and reschedule (suspended + reason) for the assigned technician.
+   *  An optional Idempotency-Key is stored as the audit entry id in the same conditional
+   *  write, so a repeated command returns the stored outcome without a second effect. */
+  async function applyTechnicianStatusCommand(request, env, user, id, body) {
+    const requested = String(body.status || "").trim();
+    if (requested === "completed") {
+      return json({ message: "Technician completion requires the Zamil OTP closure flow" }, 409, request, env);
+    }
+    if (!["in_transit", "rescheduled"].includes(requested)) {
+      return json({ message: "Invalid technician status", code: "INVALID_TECHNICIAN_STATUS" }, 400, request, env);
+    }
+    const rawKey = request.headers.get("Idempotency-Key");
+    const key = rawKey === null ? "" : String(rawKey).trim();
+    if (rawKey !== null && !/^[A-Za-z0-9-]{16,64}$/.test(key)) {
+      return json({ message: "Invalid idempotency key", code: "INVALID_IDEMPOTENCY_KEY" }, 400, request, env);
+    }
+    const orderId = Number(String(id || "").trim().replace(/^ORD-/i, ""));
+    if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+      return json({ message: "Invalid order id" }, 400, request, env);
+    }
+    const suspensionReason = requested === "rescheduled" ? String(body.suspensionReason || "").trim() : "";
+    const suspensionNote = requested === "rescheduled" ? String(body.suspensionNote || "").trim() : "";
+    if (requested === "rescheduled" && (!suspensionReason || suspensionReason.length > 120 || suspensionNote.length > 1000)) {
+      return json({ message: "A valid suspension reason is required" }, 422, request, env);
+    }
+    const commandId = key ? `cmd:${key}:${requested}` : "";
+    const store = serviceOrderStore(env);
+    const allowedFrom = requested === "in_transit" ? ["scheduled"] : ["scheduled", "in_transit"];
+    const conflict = async (order) => json({
+      code: "ORDER_STATUS_CONFLICT",
+      message: "The order status no longer allows this action",
+      currentStatus: String(order.status || "").trim(),
+      order: await readServiceOrderById(env, orderId),
+    }, 409, request, env);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const order = await store.getById(orderId);
+      if (!order) return json({ message: "Order not found" }, 404, request, env);
+      if (Number(order.technician_user_id) !== Number(user.sub)) {
+        return json({ message: "This order is not assigned to you" }, 403, request, env);
+      }
+      const audit = normalizeAuditLogEntries(parseJsonArray(order.audit_log_json));
+      if (key) {
+        const prior = audit.find((entry) => String(entry?.id || "").startsWith(`cmd:${key}:`));
+        if (prior) {
+          if (prior.id !== commandId) {
+            return json({ message: "This idempotency key was used for a different command", code: "IDEMPOTENCY_KEY_REUSED" }, 409, request, env);
+          }
+          return json({ order: await readServiceOrderById(env, orderId), replayed: true }, 200, request, env);
+        }
+      }
+      const currentStatus = String(order.status || "").trim();
+      if (!allowedFrom.includes(currentStatus)) return conflict(order);
+
+      const now = new Date().toISOString();
+      const nextStatus = requested === "in_transit" ? "in_transit" : "suspended";
+      const nextAudit = normalizeAuditLogEntries([
+        ...audit,
+        {
+          ...(commandId ? { id: commandId } : {}),
+          type: "status",
+          actor: "technician",
+          message: requested === "rescheduled"
+            ? "قام الفني بطلب إعادة جدولة المهمة"
+            : `قام الفني بتحديث المهمة إلى حالة ${mapOrderStatusLabel(nextStatus)}`,
+          createdAt: now,
+        },
+      ]);
+      const updated = await store.updateById(orderId, {
+        status: nextStatus,
+        suspension_reason: suspensionReason,
+        suspension_note: suspensionNote,
+        suspended_at: nextStatus === "suspended" ? now : null,
+        exception_status: nextStatus === "suspended" ? "rescheduled" : "none",
+        audit_log_json: nextAudit,
+      }, {
+        expect: { updated_at: order.updated_at, status: order.status, technician_id: order.technician_id },
+      });
+      if (!updated) continue;
+
+      if (typeof writeAuditLog === "function") {
+        await writeAuditLog(env, request, {
+          eventType: AUDIT_EVENT_TYPES.ORDER_STATUS_CHANGE,
+          actor: user,
+          action: AUDIT_ACTIONS.CHANGED_STATUS,
+          targetType: "service_order",
+          targetId: String(orderId),
+          targetLabel: order.request_number || order.customer_name || String(orderId),
+          before: { status: currentStatus },
+          after: { status: nextStatus, requestedStatus: requested },
+          metadata: { suspensionReason, suspensionNote, idempotent: Boolean(key) },
+        });
+      }
+      const label = order.request_number || order.customer_name;
+      if (nextStatus === "in_transit") {
+        await notifyUsersByRoles(env, ["admin", "customer_service"], "Task en route", `Task ${label} is now en route to the customer.`, orderId);
+        await notifyOperationsManagersAboutStatusChange(env, "Order status updated", `Task ${label} status: in_transit`, orderId);
+      } else {
+        const text = `The technician requested rescheduling for task ${label}. Reason: ${suspensionReason}`;
+        await notifyUsersByRoles(env, ["admin", "customer_service"], "Technician requested rescheduling", text, orderId);
+        await notifyOperationsManagersAboutStatusChange(env, "Technician requested rescheduling", text, orderId);
+      }
+      return json({ order: await readServiceOrderById(env, orderId), applied: true }, 200, request, env);
+    }
+    // Two conditional writes lost to concurrent changes: report the state as it is now.
+    const latest = await store.getById(orderId);
+    return latest ? conflict(latest) : json({ message: "Order not found" }, 404, request, env);
+  }
+
   async function updateServiceOrderStatus(request, id, env) {
     const user = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "technician"]);
     if (!user) {
@@ -1009,6 +1158,16 @@ export function createServiceOrdersService(deps = {}) {
     const hasReturnTransition =
       Object.prototype.hasOwnProperty.call(body, "returnPhase")
       || Object.prototype.hasOwnProperty.call(body, "return_phase");
+    // Technician start and reschedule write service_orders directly. The Opsio writer
+    // targets orders/order_status tables that this schema does not have.
+    if (
+      isTechnician
+      && !hasReturnTransition
+      && typeof database.serviceOrders?.getById === "function"
+      && typeof database.serviceOrders?.updateById === "function"
+    ) {
+      return applyTechnicianStatusCommand(request, env, user, id, body);
+    }
     if (hasSupabaseStatusWriter && !hasReturnTransition) {
       const requestedStatus = String(body.status || "").trim();
       if (!["pending", "scheduled", "in_transit", "completed", "canceled", "return_request", "rescheduled"].includes(requestedStatus)) {
@@ -3560,7 +3719,8 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Order not found" }, 404, request, env);
     }
 
-    if (Number(order.technician_user_id) !== Number(user.sub)) {
+    const closureActor = await authorizeClosureActor(env, user, order);
+    if (!closureActor.allowed) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
@@ -3643,7 +3803,7 @@ export function createServiceOrdersService(deps = {}) {
       ...parseJsonArray(order.audit_log_json),
       {
         type: "zamil_request",
-        actor: "technician",
+        actor: closureActor.actor,
         message: decision.providerAlreadyInstalled
           ? "طلب الفني بدء إغلاق الزامل؛ الطلب في حالة تم التركيب لدى الزامل مسبقاً فلم تُرسل الحالة مرة أخرى"
           : "طلب الفني بدء إغلاق الزامل",
@@ -3688,7 +3848,8 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Order not found" }, 404, request, env);
     }
 
-    if (Number(order.technician_user_id) !== Number(user.sub)) {
+    const closureActor = await authorizeClosureActor(env, user, order);
+    if (!closureActor.allowed) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
     }
 
@@ -3774,6 +3935,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     await finalizeProviderClosure(env, order, now().toISOString(), {
+      actor: closureActor.actor,
       type: "zamil_otp",
       message: "تحقق الفني من رمز OTP وأغلق المهمة لدى المزود",
     });
@@ -3887,7 +4049,7 @@ export function createServiceOrdersService(deps = {}) {
   }) {
     const nextAuditLog = normalizeAuditLogEntries([
       ...parseJsonArray(order.audit_log_json),
-      { ...entry, actor: entry.type === "zamil_otp" ? "technician" : "system", createdAt: closedAt },
+      { ...entry, actor: entry.actor || (entry.type === "zamil_otp" ? "technician" : "system"), createdAt: closedAt },
     ]);
     await serviceOrderStore(env).updateById(Number(order.id), {
       status: "completed",
@@ -3938,10 +4100,11 @@ export function createServiceOrdersService(deps = {}) {
 
     const existingOrder = await serviceOrderStore(env).getById(orderId);
     if (!existingOrder) return json({ message: "Order not found" }, 404, request, env);
-    if (Number(existingOrder.technician_user_id) === Number(user.sub)) {
-      const closureDate = await checkOrderClosureDate(request, env, existingOrder, user);
-      if (closureDate.response) return closureDate.response;
-    }
+    const closureActor = await authorizeClosureActor(env, user, existingOrder);
+    if (!closureActor.allowed) return json({ message: "This order is not assigned to you" }, 403, request, env);
+    // The appointment-day rule applies to every closer, not only the assigned technician.
+    const closureDate = await checkOrderClosureDate(request, env, existingOrder, user);
+    if (closureDate.response) return closureDate.response;
 
     const result = await database.operations.completeInternalOrder({
       orderId,
@@ -4196,6 +4359,170 @@ export function createServiceOrdersService(deps = {}) {
     return json({ order, photos: uploaded }, 201, request, env);
   }
 
+  /**
+   * One logical photo upload from the field app (POST /api/technician/orders/:id/photos).
+   *
+   * The Idempotency-Key is a client UUID stored with the photo row and bound to the
+   * uploading account, the order and the content hash. A retry with the same key
+   * returns the first result; the same key with other content or another order is
+   * rejected. The object key is derived from (order, account, key, hash), so two
+   * concurrent requests write the same object, and the database function decides
+   * under the order row lock that only one row exists.
+   */
+  async function uploadTechnicianOrderPhoto(request, id, env) {
+    const user = await requireRoles(request, env, ["technician"]);
+    if (!user) return json({ message: "Technician access required", code: "PHOTO_FORBIDDEN" }, 403, request, env);
+    const actorUserId = Number(user.sub || user.id || 0);
+
+    const orderId = Number(String(id || "").replace(/^ORD-/i, ""));
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return json({ message: "Invalid order id", code: "ORDER_NOT_FOUND" }, 400, request, env);
+    }
+
+    const uploadKey = String(request.headers.get("idempotency-key") || "").trim().toLowerCase();
+    if (!PHOTO_UPLOAD_KEY_PATTERN.test(uploadKey)) {
+      return json({ message: "A UUID Idempotency-Key is required", code: "PHOTO_KEY_REQUIRED" }, 400, request, env);
+    }
+
+    const contentType = String(request.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("multipart/form-data")) {
+      return json({ message: "multipart/form-data is required", code: "PHOTO_REQUIRED" }, 415, request, env);
+    }
+
+    let form;
+    try {
+      form = await readBoundedPhotoForm(request, MAX_INSTALLATION_PHOTO_BYTES + PHOTO_FORM_OVERHEAD_BYTES);
+    } catch (error) {
+      if (error?.status === 413) return json({ message: "Photo must be 8 MB or smaller", code: "PHOTO_TOO_LARGE" }, 413, request, env);
+      return json({ message: "Multipart form required", code: "PHOTO_REQUIRED" }, 400, request, env);
+    }
+    const files = [...form.getAll("photo"), ...form.getAll("photos")].filter((item) => item && typeof item.arrayBuffer === "function");
+    if (files.length !== 1) {
+      return json({ message: "Send exactly one photo per request", code: "PHOTO_REQUIRED" }, 400, request, env);
+    }
+    const photo = files[0];
+    const mimeType = String(photo.type || "").toLowerCase();
+    if (!SAFE_PHOTO_MIME_TYPES.has(mimeType)) {
+      return json({ message: "Only JPEG, PNG, or WebP images are allowed", code: "PHOTO_TYPE_NOT_ALLOWED" }, 415, request, env);
+    }
+    const bytes = new Uint8Array(await photo.arrayBuffer());
+    if (!bytes.byteLength || bytes.byteLength > MAX_INSTALLATION_PHOTO_BYTES) {
+      return json({ message: "Photo must be 8 MB or smaller", code: "PHOTO_TOO_LARGE" }, 413, request, env);
+    }
+    if (!photoBytesMatchMimeType(bytes, mimeType)) {
+      return json({ message: "Photo content does not match its image type", code: "PHOTO_TYPE_NOT_ALLOWED" }, 415, request, env);
+    }
+    const sha256 = await sha256Hex(bytes);
+    const imageName = sanitizePhotoFileName(photo.name || `photo.${PHOTO_EXTENSIONS[mimeType]}`);
+
+    const store = serviceOrderStore(env);
+    if (typeof store.registerPhotoUpload !== "function") {
+      return json({ message: "Photo upload is unavailable", code: "PHOTO_STORAGE_UNAVAILABLE" }, 503, request, env);
+    }
+
+    // Preflight: an earlier result for this key is returned without touching storage.
+    const prior = await store.getPhotoUpload(actorUserId, uploadKey);
+    if (prior) {
+      if (Number(prior.order_id) === orderId && prior.content_sha256 === sha256) {
+        return json(photoUploadResult(prior, true), 200, request, env);
+      }
+      return json({ message: "This upload key was already used for a different photo", code: "PHOTO_KEY_CONFLICT" }, 409, request, env);
+    }
+
+    const order = await store.getById(orderId);
+    if (!order) return json({ message: "Order not found", code: "ORDER_NOT_FOUND" }, 404, request, env);
+    const technician = await getDatabase(env).operations?.getTechnicianRowForUser?.(actorUserId);
+    if (!technician?.id || !["available", "busy"].includes(String(technician.status || "available"))) {
+      return json({ message: "An active technician profile is required", code: "PHOTO_FORBIDDEN" }, 403, request, env);
+    }
+    const actor = await authorizeClosureActor(env, user, order);
+    if (!actor.allowed) return json({ message: "This order is not assigned to you", code: "PHOTO_FORBIDDEN" }, 403, request, env);
+    if (["canceled", "cancelled"].includes(String(order.status || ""))) {
+      return json({ message: "This order is canceled", code: "ORDER_INACTIVE" }, 409, request, env);
+    }
+    if (await store.countPhotos(orderId) >= MAX_PHOTOS_PER_ORDER) {
+      return json({ message: `An order can hold up to ${MAX_PHOTOS_PER_ORDER} photos`, code: "PHOTO_LIMIT_REACHED", maxPhotos: MAX_PHOTOS_PER_ORDER }, 409, request, env);
+    }
+
+    let storage;
+    try {
+      storage = createPhotoStorage(env);
+    } catch {
+      return json({ message: "Photo storage is unavailable", code: "PHOTO_STORAGE_UNAVAILABLE" }, 503, request, env);
+    }
+    const objectKey = `service-photos/orders/${orderId}/uploads/${actorUserId}/${uploadKey}/${sha256}.${PHOTO_EXTENSIONS[mimeType]}`;
+    let createdObject = false;
+    let imageUrl;
+    try {
+      // Same key and content always map to the same object: a concurrent duplicate
+      // overwrites identical bytes instead of adding a second object.
+      const exists = typeof storage.fileExists === "function" && await storage.fileExists(objectKey);
+      const stored = await storage.uploadFile(bytes, objectKey, mimeType);
+      createdObject = !exists;
+      imageUrl = String(stored?.url || "").trim();
+    } catch (error) {
+      console.warn("Field photo storage failed", { orderId, message: String(error?.message || error).slice(0, 200) });
+      return json({ message: "Photo storage is unavailable", code: "PHOTO_STORAGE_UNAVAILABLE" }, 503, request, env);
+    }
+    if (!imageUrl || imageUrl.startsWith("data:")) {
+      return json({ message: "Photo storage is unavailable", code: "PHOTO_STORAGE_UNAVAILABLE" }, 503, request, env);
+    }
+
+    let result;
+    try {
+      result = await store.registerPhotoUpload({
+        orderId, actorUserId, actorTechnicianId: Number(technician.id), uploadKey, sha256,
+        sizeBytes: bytes.byteLength, contentType: mimeType, imageName, objectKey, imageUrl,
+        maxPhotos: MAX_PHOTOS_PER_ORDER,
+      });
+    } catch (error) {
+      // The row may exist already. Keep the object: a retry with the same key
+      // replays or completes against it.
+      console.warn("Field photo registration outcome unknown", { orderId, message: String(error?.message || error).slice(0, 200) });
+      return json({ message: "Could not confirm the photo; retry with the same key", code: "PHOTO_OUTCOME_UNKNOWN", outcomeUnknown: true }, 503, request, env);
+    }
+
+    const outcome = String(result?.outcome || "");
+    if (outcome === "created" || outcome === "replayed") {
+      return json(photoUploadResult(result.photo, outcome === "replayed", result.photoCount), outcome === "created" ? 201 : 200, request, env);
+    }
+
+    // A definitive rejection: remove the object this request added, unless a row uses it.
+    if (createdObject) {
+      try {
+        if (!await store.photoObjectReferenced(objectKey)) await storage.deleteFile(objectKey);
+      } catch (error) {
+        console.warn("Field photo cleanup failed", { orderId, message: String(error?.message || error).slice(0, 200) });
+      }
+    }
+    const rejection = {
+      key_conflict: [409, "PHOTO_KEY_CONFLICT", "This upload key was already used for a different photo"],
+      limit_reached: [409, "PHOTO_LIMIT_REACHED", `An order can hold up to ${MAX_PHOTOS_PER_ORDER} photos`],
+      forbidden: [403, "PHOTO_FORBIDDEN", "This order is not assigned to you"],
+      not_found: [404, "ORDER_NOT_FOUND", "Order not found"],
+      inactive: [409, "ORDER_INACTIVE", "This order is canceled"],
+    }[outcome] || [503, "PHOTO_OUTCOME_UNKNOWN", "Could not confirm the photo; retry with the same key"];
+    return json({ message: rejection[2], code: rejection[1], ...(rejection[1] === "PHOTO_LIMIT_REACHED" ? { maxPhotos: MAX_PHOTOS_PER_ORDER } : {}), ...(rejection[0] === 503 ? { outcomeUnknown: true } : {}) }, rejection[0], request, env);
+  }
+
+  function photoUploadResult(row, replayed, photoCount) {
+    return {
+      replayed: Boolean(replayed),
+      ...(Number.isInteger(photoCount) ? { photoCount } : {}),
+      photo: {
+        id: `photo-${row.id}`,
+        uploadKey: row.upload_key,
+        orderId: Number(row.order_id),
+        name: row.image_name,
+        sizeBytes: Number(row.size_bytes || 0),
+        contentType: row.content_type,
+        sha256: row.content_sha256,
+        uploadedAt: row.created_at,
+        accessUrl: `/api/operations/order-photos/${row.id}/view`,
+      },
+    };
+  }
+
   async function viewServiceOrderPhoto(request, id, env) {
     const user = await requireRoles(request, env, ["admin", "operations_manager", "customer_service", "technician"]);
     if (!user) {
@@ -4408,7 +4735,6 @@ export function createServiceOrdersService(deps = {}) {
       zamilClosureStatus: row.zamil_closure_status || "idle",
       closurePolicy: row.closure_policy || "provider_otp",
       zamilCloseRequestedAt: row.zamil_close_requested_at,
-      zamilOtpCode: row.zamil_otp_code || "",
       zamilOtpSubmittedAt: row.zamil_otp_submitted_at,
       zamilClosedAt: row.zamil_closed_at,
       suspensionReason: row.suspension_reason || "",
@@ -4810,6 +5136,26 @@ export function createServiceOrdersService(deps = {}) {
       .slice(0, 120);
   }
 
+  /** The assigned technician, or the top-level team manager when the order belongs to the
+   *  manager or to a direct member of the manager's team. The internal completion function
+   *  re-checks the same rule inside its row lock. */
+  async function authorizeClosureActor(env, user, order) {
+    if (Number(order.technician_user_id) === Number(user.sub)) return { allowed: true, actor: "technician" };
+    const operations = getDatabase(env).operations || {};
+    if (typeof operations.getTechnicianRowForUser !== "function") return { allowed: false };
+    const actor = await operations.getTechnicianRowForUser(user.sub || user.id);
+    const orderTechnicianId = Number(order.technician_id || 0);
+    if (!actor || !isTechnicianTeamManager(actor) || !orderTechnicianId) return { allowed: false };
+    if (orderTechnicianId === Number(actor.id)) return { allowed: true, actor: "technician_manager" };
+    const team = typeof operations.listTeamTechnicianRows === "function"
+      ? (await operations.listTeamTechnicianRows(actor.id)).results || []
+      : [];
+    const isDirectMember = team.some((member) => Number(member.id) === orderTechnicianId
+      && String(member.team_role || "") === "member"
+      && Number(member.manager_technician_id || 0) === Number(actor.id));
+    return isDirectMember ? { allowed: true, actor: "technician_manager" } : { allowed: false };
+  }
+
   function isTechnicianTeamManager(technician = {}) {
     return (
       String(technician.team_role || "") === "manager" &&
@@ -5087,6 +5433,7 @@ export function createServiceOrdersService(deps = {}) {
     updateServiceOrderExtras,
     uploadServiceOrderPhoto,
     uploadTechnicianInstallationPhotos,
+    uploadTechnicianOrderPhoto,
     viewServiceOrderPhoto,
     readServiceOrderById,
     readDashboardServiceOrders,

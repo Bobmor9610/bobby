@@ -51,6 +51,9 @@ export function isTrustedApiRequest(request, env = {}) {
     return true;
   }
   if (url.pathname === "/api/kumeeltech/app-status") {
+    // The field app's POST control check carries no shared secret; it only reads a decision
+    // and records the installation. The legacy GET keeps its token requirement.
+    if (String(request.method || "GET").toUpperCase() === "POST") return true;
     return hasValidTechnicianAppToken(request, env) || hasValidKillSwitchToken(request, env);
   }
   if (isTrustedTechnicianAppGatewayRequest(request, env)) {

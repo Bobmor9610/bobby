@@ -22,6 +22,21 @@ function canonicalJson(value) {
   return value ?? null;
 }
 
+// The Staging runner may only reach its loopback fixture. A database connection
+// to the Staging project with any other provider host stops before the first cycle.
+export function assertRunnerProviderIsolation({ connectionString = "", stagingRef = "", baseUrl = "" } = {}) {
+  if (!String(stagingRef).trim() && !String(connectionString).includes("vujcasxqmzltfmstijwu")) return;
+  let url = null;
+  try {
+    url = new URL(String(baseUrl));
+  } catch {
+    url = null;
+  }
+  if (!url || url.protocol !== "http:" || url.username || url.password || !["127.0.0.1", "localhost"].includes(url.hostname)) {
+    throw new Error("The Staging runner requires a loopback Zamil fixture.");
+  }
+}
+
 export function resolveZamilSyncMode({
   requestedMode = "",
   trigger = "automatic",

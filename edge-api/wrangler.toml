@@ -205,6 +205,10 @@ X_CONTENT_TYPE_OPTIONS = "nosniff"
 X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
 
+[[env.staging.services]]
+binding = "ZAMIL_SIMULATOR"
+service = "tarkeeb-zamil-simulator-staging"
+
 [env.staging.secrets]
 required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "WEB_PUSH_PRIVATE_KEY", "WHATSAPP_VERIFY_TOKEN", "FIREBASE_SERVICE_ACCOUNT_JSON"]
 

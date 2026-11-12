@@ -1338,6 +1338,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     });
     const params = { id: `eq.${String(orderId)}` };
     if (options.onlyIfUnassigned) params.technician_id = "is.null";
+    // Compare-and-set: the write applies only if these columns still hold what was read.
+    for (const [column, value] of Object.entries(options.expect || {})) {
+      if (!SERVICE_ORDER_WRITE_COLUMNS.has(column) && column !== "updated_at") throw new Error(`Unsupported expectation: ${column}`);
+      params[column] = value === null || value === undefined || value === "" ? "is.null" : `eq.${String(value)}`;
+    }
     if (options.closureClaim) {
       const statuses = (options.closureClaim.statuses || []).map((status) => formatPostgrestInValue(status));
       params.zamil_closure_status = `in.(${statuses.join(",")})`;
@@ -1925,6 +1930,43 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const row = Array.isArray(body) ? body[0] || null : body;
         return { id: Number(row?.id || 0) || null, row };
       },
+      // Field-app uploads: one row per (uploader, upload key), decided under the order lock.
+      registerPhotoUpload: async (upload = {}) => {
+        const { body } = await request("rpc/register_service_order_photo_upload", {
+          method: "POST",
+          body: {
+            p_order_id: Number(upload.orderId || 0),
+            p_actor_user_id: Number(upload.actorUserId || 0),
+            p_actor_technician_id: Number(upload.actorTechnicianId || 0),
+            p_upload_key: String(upload.uploadKey || ""),
+            p_content_sha256: String(upload.sha256 || ""),
+            p_size_bytes: Number(upload.sizeBytes || 0),
+            p_content_type: String(upload.contentType || ""),
+            p_image_name: String(upload.imageName || ""),
+            p_object_key: String(upload.objectKey || ""),
+            p_image_url: String(upload.imageUrl || ""),
+            p_max_photos: Number(upload.maxPhotos || 0),
+          },
+        });
+        return body || { outcome: "not_found" };
+      },
+      getPhotoUpload: async (userId, uploadKey) => first("service_order_photos", {
+        select: "id,order_id,image_name,uploaded_by_user_id,upload_key,content_sha256,size_bytes,content_type,object_key,created_at",
+        uploaded_by_user_id: `eq.${Number(userId || 0)}`,
+        upload_key: `eq.${String(uploadKey || "")}`,
+      }),
+      countPhotos: async (orderId) => {
+        const { results } = await all("service_order_photos", {
+          select: "id",
+          order_id: `eq.${Number(orderId || 0)}`,
+          limit: "1000",
+        });
+        return (results || []).length;
+      },
+      photoObjectReferenced: async (objectKey) => Boolean(await first("service_order_photos", {
+        select: "id",
+        object_key: `eq.${String(objectKey || "")}`,
+      })),
       getPhoto: async (photoId) => {
         const id = Number(photoId || 0);
         if (!Number.isInteger(id) || id <= 0) return null;

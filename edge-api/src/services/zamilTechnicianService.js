@@ -8,6 +8,11 @@ import {
 import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
+import {
+  assertSimulatorResponse,
+  resolveZamilProviderTarget,
+  ZAMIL_SIMULATOR_SETTINGS,
+} from "./zamilProviderTarget.js";
 
 const ZAMIL_AUTH_CACHE_TTL_MS = 45 * 60 * 1000;
 let cachedZamilAuth = null;
@@ -216,11 +221,12 @@ export function createZamilTechnicianService(deps = {}) {
   }
 
   async function requestZamil(env, path, options = {}) {
-    const settings = await resolveZamilSettings(env, fetchImpl);
-    const url = `${getZamilApiBaseUrl()}/${String(path || "").replace(/^\/+/, "")}`;
+    const target = resolveZamilProviderTarget(env, fetchImpl);
+    const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetchImpl);
+    const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
     let response;
     try {
-      response = await fetchImpl(url, {
+      response = await target.fetch(url, {
         method: options.method || "GET",
         headers: {
           ...buildZamilApiHeaders(settings),
@@ -232,6 +238,7 @@ export function createZamilTechnicianService(deps = {}) {
       error.retryable = true;
       throw error;
     }
+    assertSimulatorResponse(target, response);
     const body = parseZamilJsonResponse(await response.text());
     if (!response.ok) {
       const error = createZamilHttpError(response.status, body);
@@ -430,11 +437,12 @@ async function processQueuedSyncRow(env, row = {}) {
 }
 
 export async function requestZamilWithEnv(env, path, options = {}) {
-  const settings = await resolveZamilSettings(env, fetch);
-  const url = `${getZamilApiBaseUrl()}/${String(path || "").replace(/^\/+/, "")}`;
+  const target = resolveZamilProviderTarget(env, fetch);
+  const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
+  const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
   let response;
   try {
-    response = await fetch(url, {
+    response = await target.fetch(url, {
       method: options.method || "GET",
       headers: {
         ...buildZamilApiHeaders(settings),
@@ -446,6 +454,7 @@ export async function requestZamilWithEnv(env, path, options = {}) {
     error.retryable = true;
     throw error;
   }
+  assertSimulatorResponse(target, response);
   const body = parseZamilJsonResponse(await response.text());
   if (!response.ok) {
     const error = createZamilHttpError(response.status, body);

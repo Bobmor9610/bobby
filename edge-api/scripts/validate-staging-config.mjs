@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { findStagingProviderIsolationViolations } from "../src/services/zamilProviderTarget.js";
 
 const execFileAsync = promisify(execFile);
 const edgeApiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -210,6 +211,14 @@ function validateLocalConfig() {
     missing: missingSecretDeclarations,
   });
 
+  const declaredProviderVars = Object.fromEntries(
+    [...stagingVars.matchAll(/^\s*(ZAMIL_[A-Z0-9_]*)\s*=\s*"([^"]*)"/gm)].map((match) => [match[1], match[2]]),
+  );
+  const simulatorBinding = source.match(/\[\[env\.staging\.services\]\]\s*binding\s*=\s*"ZAMIL_SIMULATOR"\s*service\s*=\s*"([^"]+)"/);
+  const providerServices = simulatorBinding ? { ZAMIL_SIMULATOR: simulatorBinding[1] } : {};
+  const providerViolations = findStagingProviderIsolationViolations({ vars: declaredProviderVars, services: providerServices });
+  addCheck("staging_provider_isolation", providerViolations.length === 0, { violations: providerViolations });
+
   return { stagingQueue, stagingKv, stagingR2Bucket, requiredSecrets };
 }
 
@@ -223,6 +232,8 @@ async function validateRemoteResources(expected) {
   const listedSecrets = JSON.parse(secretOutput).map((entry) => entry.name);
   const missingSecrets = expected.requiredSecrets.filter((name) => !listedSecrets.includes(name));
   addCheck("remote_staging_secrets", missingSecrets.length === 0, { missing: missingSecrets });
+  const providerSecretViolations = listedSecrets.filter((name) => /^ZAMIL_/.test(name));
+  addCheck("remote_staging_provider_secrets", providerSecretViolations.length === 0, { violations: providerSecretViolations });
   addCheck("remote_staging_queue", queueOutput.includes(expected.stagingQueue), { value: expected.stagingQueue });
   addCheck("remote_staging_kv", kvOutput.includes(expected.stagingKv), { value: expected.stagingKv });
   addCheck("remote_staging_r2", r2Output.includes(expected.stagingR2Bucket), { value: expected.stagingR2Bucket });

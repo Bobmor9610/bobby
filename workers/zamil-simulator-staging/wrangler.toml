@@ -1,0 +1,15 @@
+name = "tarkeeb-zamil-simulator-staging"
+main = "src/index.js"
+compatibility_date = "2026-07-01"
+account_id = "507f6fe5b3957bfe68fcc7f91534c3c3"
+workers_dev = false
+preview_urls = false
+routes = []
+
+[vars]
+SIMULATOR_ENVIRONMENT = "staging"
+
+[[d1_databases]]
+binding = "SIMULATOR_DB"
+database_name = "tarkeeb-zamil-simulator-staging"
+database_id = "57ec7805-3d73-4340-adbb-da7ddc141f39"

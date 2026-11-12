@@ -146,8 +146,10 @@ import {
   buildCorsHeaders,
   buildSecurityHeaders,
   hasValidVpsAutomationToken,
+  isApplicationEnabled,
 } from "../modules/securityGateway.js";
 import { json, readJson } from "../modules/responseHelpers.js";
+import { createKumeeltechAppStatusService } from "./kumeeltechAppStatusService.js";
 import { createWorkerFetchHandler } from "../workerFetch.js";
 import { withCloudflareSupabase } from "../middleware/supabaseRequest.js";
 import { createSupabaseSqlCompatBinding } from "../db/supabaseAdapter.js";
@@ -545,6 +547,7 @@ function createRouteHandlerDependencies() {
     uploadServiceOrderPhoto,
     viewServiceOrderPhoto,
     uploadTechnicianInstallationPhotos,
+    uploadTechnicianOrderPhoto,
     pushNotification,
     subscribe,
     updateServiceOrder,
@@ -570,6 +573,7 @@ function createRouteHandlerDependencies() {
     getAdminMonitoringSummary,
     getAdminSystemControlOverview,
     getKumeeltechAppStatus,
+    postKumeeltechAppStatus,
     getAdminKumeeltechAppControl,
     updateAdminKumeeltechAppControl,
     listAdminKumeeltechDevices,
@@ -2589,6 +2593,20 @@ async function getKumeeltechAppStatus(request, url, env) {
   }
 }
 
+/** POST /api/kumeeltech/app-status, decided in kumeeltechAppStatusService.js. */
+async function postKumeeltechAppStatus(request, env) {
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  return createKumeeltechAppStatusService({
+    json,
+    readJson,
+    readActiveUser,
+    isApplicationEnabled,
+    readControl: () => readKumeeltechAppControl(runtimeEnv),
+    upsertDevice: (device) => upsertKumeeltechAppDevice(runtimeEnv, device),
+    defaultDisabledMessage: KUMEELTECH_DEFAULT_DISABLED_MESSAGE,
+  }).post(request, env);
+}
+
 async function getAdminKumeeltechAppControl(request, env) {
   const admin = await requireAdmin(request, env);
   if (!admin) {
@@ -2840,6 +2858,7 @@ async function upsertKumeeltechAppDevice(env, device = {}) {
       last_ip: cleanString(device.ipAddress || "", 120),
       last_user_agent: cleanString(device.userAgent || "", 300),
       updated_at: new Date().toISOString(),
+      ...(Number(device.lastUserId) > 0 ? { last_user_id: Number(device.lastUserId), last_bound_at: new Date().toISOString() } : {}),
     };
     const result = await supabaseRestRequest(env, "kumeeltech_app_devices", {
       method: "POST",
@@ -3003,6 +3022,8 @@ function mapKumeeltechDeviceRow(row = {}) {
     lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300),
     updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
     updatedAt: row.updated_at || row.updatedAt || null,
+    lastUserId: Number(row.last_user_id ?? row.lastUserId ?? 0) || null,
+    lastBoundAt: row.last_bound_at || row.lastBoundAt || null,
   };
 }
 
@@ -5976,6 +5997,7 @@ const {
   uploadServiceOrderPhoto,
   viewServiceOrderPhoto,
   uploadTechnicianInstallationPhotos,
+  uploadTechnicianOrderPhoto,
   readServiceOrderById,
   readDashboardServiceOrders,
   mapServiceOrderRow,
