@@ -59,6 +59,19 @@ select pg_temp.expect_error($$select public.report_order_site_issue(999999, 9400
 select pg_temp.expect_error($$select public.report_order_site_issue(960002, 940002, 'site_not_ready', '', gen_random_uuid())$$, 'SITE_ISSUE_ORDER_CLOSED');
 select pg_temp.eq((select count(*)::int from public.order_site_issues), 0, 'refused reports write nothing');
 
+-- A failed inbox write rolls back the report, chat, audit and delivery intent.
+create function pg_temp.fail_site_issue_notification() returns trigger language plpgsql as $$
+begin
+  if new.kind = 'site_issue' then raise exception 'synthetic_notification_failure'; end if;
+  return new;
+end; $$;
+create trigger site_issue_test_notification_failure before insert on public.notifications
+for each row execute function pg_temp.fail_site_issue_notification();
+select pg_temp.expect_error($$select public.report_order_site_issue(960001,940002,'site_not_ready','',gen_random_uuid())$$, 'synthetic_notification_failure');
+select pg_temp.eq((select count(*)::int from public.order_site_issues), 0, 'notification failure rolls back report');
+select pg_temp.eq((select count(*)::int from public.order_messages where order_id=960001 and metadata_json->>'action'='site_issue_reported'), 0, 'notification failure rolls back chat');
+drop trigger site_issue_test_notification_failure on public.notifications;
+
 -- 2. Reporting by the technician and by the top-level manager ----------------------
 do $$
 declare r jsonb; m jsonb; replay jsonb;
@@ -71,6 +84,11 @@ begin
   replay := public.report_order_site_issue(960001, 940002, 'customer_unreachable', 'Called twice, no answer', '00000000-0000-0000-0000-0000000000a1', 'req-1b');
   perform pg_temp.eq((replay->>'replayed')::boolean, true, 'exact retry replays');
   perform pg_temp.eq(replay->>'id', r->>'id', 'replay returns the same issue');
+  perform pg_temp.eq(replay->'deliveryOutboxIds', r->'deliveryOutboxIds', 'replay recovers persisted push intents');
+  perform pg_temp.eq((select count(*)::int from public.notifications where related_order_id = 960001 and kind = 'site_issue' and user_id = 940004), 1, 'one ops inbox record after replay');
+  perform pg_temp.eq((select count(*)::int from public.notifications where related_order_id = 960001 and kind = 'site_issue' and user_id = 940005), 1, 'one customer service inbox record after replay');
+  perform pg_temp.eq((select count(*)::int from public.notifications where related_order_id = 960001 and kind = 'site_issue' and body like '%: العميل لا يرد / غير موجود — Called twice, no answer'), 2, 'inbox text uses the Arabic category label');
+  perform pg_temp.eq((select count(*)::int from public.assignment_push_outbox where payload_json->>'kind' = 'site_issue' and payload_json->>'body' like '%customer_unreachable%'), 0, 'push text never shows the raw category code');
   m := public.report_order_site_issue(960001, 940001, 'missing_parts', 'Need a longer copper pipe', '00000000-0000-0000-0000-0000000000a2');
   perform pg_temp.eq(m->>'reporterRole', 'technician_manager', 'top-level manager role');
   perform pg_temp.eq((select count(*)::int from public.order_site_issues where service_order_id = 960001), 2, 'two issues');

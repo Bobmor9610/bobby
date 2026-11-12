@@ -12,13 +12,13 @@ function harness({ role = "technician", store = {} } = {}) {
     requireRoles: async (_request, _env, roles) => (roles.includes(role) ? { sub: "41", role } : null),
     getDatabase: () => ({
       siteIssues: {
-        report: async (input) => { calls.report.push(input); return store.report ? store.report(input) : { id: 9, category: input.category, note: input.note, status: "open", replayed: false }; },
+        report: async (input) => { calls.report.push(input); return store.report ? store.report(input) : { id: 9, category: input.category, note: input.note, status: "open", replayed: false, deliveryOutboxIds: [81] }; },
         resolve: async (input) => { calls.resolve.push(input); return store.resolve ? store.resolve(input) : { id: input.issueId, status: "resolved" }; },
         readForOrder: async () => [{ id: 9 }],
         readOpen: async ({ limit }) => [{ id: 9, limit }],
       },
     }),
-    notifyUsersByRoles: async (...args) => { calls.notify.push(args); },
+    dispatchAssignmentPushOutbox: async (...args) => { calls.notify.push(args); return { status: "complete" }; },
   });
   return { service, calls };
 }
@@ -40,14 +40,14 @@ describe("order site issues service", () => {
     assert.throws(() => normalizeReportBody({ category: "site_not_ready", status: "suspended" }), /SITE_ISSUE_CATEGORY_INVALID/);
   });
 
-  it("lets a technician report with an idempotency key and notifies operations and customer service once", async () => {
+  it("lets a technician report with an idempotency key and dispatches its persisted delivery intents", async () => {
     const { service, calls } = harness();
     const response = await service.report(post("https://api.test/api/technician/orders/77/site-issues", { category: "customer_unreachable", note: "No answer" }, { "Idempotency-Key": KEY }), { id: "77" }, {});
     assert.equal(response.status, 201);
     assert.deepEqual(calls.report[0], { orderId: 77, actorUserId: 41, category: "customer_unreachable", note: "No answer", idempotencyKey: KEY, workerRequestId: "" });
     assert.equal(calls.notify.length, 1);
-    assert.deepEqual(calls.notify[0][1], ["admin", "operations_manager", "customer_service"]);
-    assert.equal(calls.notify[0][4], 77);
+    assert.deepEqual(calls.notify[0][1], { outboxIds: [81], requestId: "" });
+    assert.equal(response.body.issue.deliveryOutboxIds, undefined);
   });
 
   it("does not notify again for a replayed report", async () => {
@@ -55,6 +55,36 @@ describe("order site issues service", () => {
     const response = await service.report(post("https://api.test/x", { category: "site_not_ready" }, { "Idempotency-Key": KEY }), { id: "77" }, {});
     assert.equal(response.status, 200);
     assert.equal(calls.notify.length, 0);
+  });
+
+  it("retries persisted delivery on replay after queue failure without exposing handles", async () => {
+    const reports = [];
+    const dispatches = [];
+    const service = createOrderSiteIssuesService({
+      json: (body, status) => ({ body, status }), requireRoles: async () => ({ sub: "41", role: "technician" }),
+      getDatabase: () => ({ siteIssues: { report: async () => {
+        const replayed = reports.length > 0; reports.push(9);
+        return { id: 9, replayed, deliveryOutboxIds: [81] };
+      } } }),
+      dispatchAssignmentPushOutbox: async (_env, options) => { dispatches.push(options.outboxIds); if (dispatches.length === 1) throw new Error("queue unavailable"); return { status: "complete" }; },
+    });
+    for (const expected of [503, 200]) {
+      const r = await service.report(post("https://api.test/x", { category: "site_not_ready" }, { "Idempotency-Key": KEY }), { id: "77" }, {});
+      assert.equal(r.status, expected);
+      assert.equal(r.body.issue?.deliveryOutboxIds, undefined);
+    }
+    assert.deepEqual(dispatches, [[81], [81]]);
+  });
+
+  it("returns a retryable status for partial dispatch rather than acknowledging delivery", async () => {
+    const service = createOrderSiteIssuesService({
+      json: (body, status) => ({body, status}), requireRoles: async () => ({sub:"41",role:"technician"}),
+      getDatabase: () => ({ siteIssues: {report: async () => ({id:9,replayed:false,deliveryOutboxIds:[81]})} }),
+      dispatchAssignmentPushOutbox: async () => ({status:"partial",pendingCount:1}),
+    });
+    const r=await service.report(post("https://api.test/x", {category:"site_not_ready"}, {"Idempotency-Key":KEY}), {id:"77"}, {});
+    assert.equal(r.status,503);
+    assert.equal(r.body.code,"SITE_ISSUES_DELIVERY_PENDING");
   });
 
   it("refuses non-technicians, a missing key and a malformed order id before the database", async () => {

@@ -866,7 +866,7 @@ const {
 } = createSchoolOperationsService({ getDatabase, json, requireRoles });
 
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
-const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, notifyUsersByRoles: (...args) => notifyUsersByRoles(...args) });
+const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
 
 const {
   getExecution: getProjectExecution,

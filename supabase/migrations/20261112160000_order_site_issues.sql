@@ -142,6 +142,16 @@ begin
 end;
 $$;
 
+-- Internal delivery handles are returned only to the Worker, never to clients.
+create or replace function public.site_issue_delivery_outbox_ids(p_issue_id bigint, p_order_id bigint)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select coalesce(jsonb_agg(o.id order by o.id), '[]'::jsonb)
+  from public.notifications n join public.assignment_push_outbox o on o.notification_id = n.id
+  where n.related_order_id = p_order_id and n.kind = 'site_issue'
+    and o.payload_json->>'siteIssueId' = p_issue_id::text
+    and o.status = 'pending';
+$$;
+
 create or replace function public.report_order_site_issue(
   p_order_id bigint,
   p_actor_user_id bigint,
@@ -166,6 +176,8 @@ declare
   v_role text;
   existing public.order_site_issues;
   created public.order_site_issues;
+  recipient record;
+  delivery jsonb;
 begin
   if p_idempotency_key is null then
     raise exception 'SITE_ISSUE_IDEMPOTENCY_INVALID';
@@ -188,16 +200,20 @@ begin
     raise exception 'SITE_ISSUE_ACTOR_INVALID';
   end if;
 
+  -- Serialize identical reporter/key retries before the existence check. A losing
+  -- concurrent request sees the committed result instead of a unique violation.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'site-issue:' || p_actor_user_id::text || ':' || p_idempotency_key::text, 0));
   select * into existing from public.order_site_issues
   where reported_by_user_id = p_actor_user_id and idempotency_key = p_idempotency_key;
   if found then
     if existing.service_order_id = p_order_id and existing.category = p_category and existing.note = v_note then
-      return public.order_site_issue_json(existing) || jsonb_build_object('replayed', true);
+      return public.order_site_issue_json(existing) || jsonb_build_object('replayed', true, 'deliveryOutboxIds', public.site_issue_delivery_outbox_ids(existing.id, existing.service_order_id));
     end if;
     raise exception 'SITE_ISSUE_IDEMPOTENCY_KEY_REUSED';
   end if;
 
-  select o.id, o.status, o.technician_id into current_order from public.service_orders o where o.id = p_order_id;
+  select o.id, o.status, o.technician_id into current_order from public.service_orders o where o.id = p_order_id for update;
   if not found or current_order.technician_id is null then
     raise exception 'SITE_ISSUE_ORDER_NOT_FOUND';
   end if;
@@ -243,7 +259,28 @@ begin
     p_worker_request_id
   );
 
-  return public.order_site_issue_json(created) || jsonb_build_object('replayed', false);
+  -- Inbox and durable push intent commit with the report. One recipient per user,
+  -- including workspace roles, even when a user has several management roles.
+  for recipient in
+    select distinct on (u.id) u.id, r.role
+    from public.users u
+    cross join lateral (
+      select u.role union select w.role from public.user_workspace_roles w where w.user_id = u.id
+    ) r
+    where u.status = 'active' and r.role in ('admin', 'operations_manager', 'customer_service')
+    order by u.id, case r.role when 'admin' then 1 when 'operations_manager' then 2 else 3 end
+  loop
+    delivery := public.create_operational_notification(
+      recipient.id, 'مشكلة في موقع العمل',
+      'أبلغ الفني عن مشكلة في موقع الطلب #' || p_order_id::text || ': ' || p_category
+        || case when v_note <> '' then ' — ' || v_note else '' end,
+      'site_issue', p_order_id, recipient.role);
+    update public.assignment_push_outbox
+      set payload_json = payload_json || jsonb_build_object('siteIssueId', created.id)
+      where id = (delivery->>'outboxId')::bigint;
+  end loop;
+  return public.order_site_issue_json(created) || jsonb_build_object('replayed', false,
+    'deliveryOutboxIds', public.site_issue_delivery_outbox_ids(created.id, created.service_order_id));
 end;
 $$;
 
@@ -346,7 +383,7 @@ begin
     select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in (
       'guard_order_site_issue', 'order_site_issue_json', 'record_order_site_issue_event',
-      'report_order_site_issue', 'resolve_order_site_issue', 'read_order_site_issues', 'read_open_site_issues'
+      'site_issue_delivery_outbox_ids', 'report_order_site_issue', 'resolve_order_site_issue', 'read_order_site_issues', 'read_open_site_issues'
     )
   loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);

@@ -100,18 +100,7 @@ function workerRequestId(request) {
   return String(request.headers.get("x-request-id") || "").slice(0, 200);
 }
 
-const CATEGORY_LABELS = Object.freeze({
-  customer_unreachable: "العميل لا يرد / غير موجود",
-  site_not_ready: "الموقع غير جاهز",
-  access_refused: "تعذر الدخول للموقع",
-  missing_parts: "نقص قطع أو معدات",
-  customer_refused: "العميل رفض التنفيذ",
-  wrong_address: "العنوان غير صحيح",
-  safety_hazard: "خطر على السلامة",
-  other: "سبب آخر",
-});
-
-export function createOrderSiteIssuesService({ getDatabase, requireRoles, json, notifyUsersByRoles }) {
+export function createOrderSiteIssuesService({ getDatabase, requireRoles, json, dispatchAssignmentPushOutbox }) {
   async function access(request, env, roles) {
     const actor = await requireRoles(request, env, roles);
     if (!actor || !roles.includes(actor.role)) throw new SiteIssueError("SITE_ISSUE_ACTOR_INVALID", 403);
@@ -149,16 +138,20 @@ export function createOrderSiteIssuesService({ getDatabase, requireRoles, json, 
         orderId, actorUserId: a.userId, category: body.category, note: body.note, idempotencyKey: key,
         workerRequestId: workerRequestId(request),
       });
-      if (!issue?.replayed && typeof notifyUsersByRoles === "function") {
-        const label = CATEGORY_LABELS[issue?.category] || issue?.category || body.category;
-        const text = `أبلغ الفني عن مشكلة في موقع الطلب #${orderId}: ${label}${issue?.note ? ` — ${issue.note}` : ""}`;
+      const { deliveryOutboxIds = [], ...publicIssue } = issue || {};
+      if (deliveryOutboxIds.length) {
         try {
-          await notifyUsersByRoles(env, [...SITE_ISSUE_ROLES.manage], "مشكلة في موقع العمل", text, orderId);
-        } catch (error) {
-          console.error("Site issue notification failed", { requestId: workerRequestId(request), error: String(error?.message || error).slice(0, 200) });
+          const dispatch = await dispatchAssignmentPushOutbox(env, {
+            outboxIds: deliveryOutboxIds, requestId: workerRequestId(request),
+          }, getDatabase(env));
+          if (dispatch?.status !== "complete") throw new Error("delivery pending");
+        } catch {
+          // Keep the mobile retry alive even when Staging has no scheduled trigger.
+          console.error("Site issue push dispatch deferred", { requestId: workerRequestId(request) });
+          return json({ code: "SITE_ISSUES_DELIVERY_PENDING", message: "SITE_ISSUES_DELIVERY_PENDING" }, 503, request, env);
         }
       }
-      return json({ issue }, issue?.replayed ? 200 : 201, request, env);
+      return json({ issue: publicIssue }, issue?.replayed ? 200 : 201, request, env);
     }),
 
     listForOrder: handle(async (request, params, env) => {

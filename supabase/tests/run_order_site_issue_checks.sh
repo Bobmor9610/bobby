@@ -17,7 +17,14 @@ project="$(docker inspect "$container" --format '{{index .Config.Labels "com.sup
 if [ "$project" != "rentit" ]; then echo "unexpected local Supabase project" >&2; exit 2; fi
 {
   echo "begin;"
+  # The lightweight local fixture may predate the existing notification helper.
+  # Load only that dependency inside this rolled-back transaction when absent.
+  exists="$(docker exec "$container" psql -U postgres -d postgres -Atqc "select to_regprocedure('public.create_operational_notification(bigint,text,text,text,bigint,text)') is not null")"
+  if [ "$exists" = "f" ]; then
+    sed -n '/^create function public.create_operational_notification(/,/^-- Runs even/p' "$root/supabase/migrations/20261022165650_operational_notification_outbox.sql" | sed '$d'
+  fi
   cat "$root/supabase/migrations/20261112160000_order_site_issues.sql"
+  cat "$root/supabase/migrations/20261113090000_site_issue_notification_labels.sql"
   cat "$root/supabase/tests/order_site_issues.sql"
   echo "rollback;"
 } | docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -At
