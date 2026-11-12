@@ -273,6 +273,9 @@ const resolveWorkspaceRole = (requestedRole, roles = [], fallbackRole = '') => {
   if (workspaceRoles.includes('excel_uploader')) {
     return 'excel_uploader';
   }
+  if (workspaceRoles.includes('accountant')) {
+    return 'accountant';
+  }
   if (workspaceRoles.includes('technician')) {
     return 'technician';
   }

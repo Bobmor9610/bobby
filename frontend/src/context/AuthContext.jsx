@@ -8,7 +8,7 @@ const normalizeRole = (role) => {
   return role || '';
 };
 
-const ACTIVE_WORKSPACE_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer'];
+const ACTIVE_WORKSPACE_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'accountant', 'technician', 'customer'];
 
 const normalizeWorkspaceRoles = (roles = [], fallbackRole = '') => {
   const merged = [...(Array.isArray(roles) ? roles : [roles]), fallbackRole]
@@ -34,6 +34,9 @@ const resolveWorkspaceRole = (requestedRole, roles = [], fallbackRole = '') => {
   }
   if (workspaceRoles.includes('excel_uploader')) {
     return 'excel_uploader';
+  }
+  if (workspaceRoles.includes('accountant')) {
+    return 'accountant';
   }
   if (workspaceRoles.includes('technician')) {
     return 'technician';

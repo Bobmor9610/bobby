@@ -416,7 +416,30 @@ service is authorized to use that dedicated cancellation route for its manual-or
 
 `POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
 
-Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.
+## Additional works and accounting approval
+
+All routes are served by `edge-api/src/services/additionalWorksService.js` over the service-role RPCs in `20261111140000_additional_works_commands.sql`. They return `503 ADDITIONAL_WORKS_DISABLED` unless `ADDITIONAL_WORKS_HTTP_ENABLED=true`, and every mutation also requires `ADDITIONAL_WORKS_WRITES_ENABLED=true` (`503 ADDITIONAL_WORKS_WRITES_DISABLED`); both are `false` in Production and Staging configuration. Role lists are exact (an admin is not let into technician routes). JSON bodies are `application/json`, at most 64 KiB, and reject unknown fields. Prices, quantities, and amounts are JSON numbers with at most two decimals, and all prices exclude VAT; the database computes every total and the 15% VAT snapshot.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/api/additional-works/catalog` | technician, accountant, admin, operations_manager | Active items; `?includeInactive=1` for accountant/admin. Returns `catalogVersion` and `vatRate`. |
+| GET | `/api/technician/additional-works` | technician | Own and direct-team requests. Filters below. |
+| GET | `/api/technician/additional-works/:id` | technician | Detail with lines, files (without object keys), events. |
+| POST | `/api/technician/orders/:orderId/additional-works` | technician | UUID `Idempotency-Key` required. Body `{ lines, collectedAmount, technicianNote? }`. Line: `{ catalogItemId, quantity, proposedUnitPrice?, overrideReason? }` or custom `{ labelAr, unitAr, labelEn?, unitEn?, quantity, proposedUnitPrice, overrideReason? }`. `201` on create, `200` on an exact replay. |
+| POST | `/api/technician/additional-works/:id/resubmit` | technician | Body `{ expectedVersion, lines, collectedAmount, technicianNote? }`, only when returned for correction. |
+| POST | `/api/technician/additional-works/:id/files` | technician | `multipart/form-data` with one `photo` (JPEG/PNG/WebP, content-verified, at most 5 MiB) and `kind` (`before`/`after`/`other`); UUID `Idempotency-Key`. Stored in private R2 under a deterministic key; a definitive database refusal removes the new object, an uncertain failure keeps it. |
+| GET | `/api/additional-works/:id/files/:fileId` | technician (scope), accountant, admin, operations_manager | Streams the photo with `Cache-Control: private, no-store`. |
+| GET | `/api/accounting/additional-works` | accountant, admin, operations_manager | Queue. Filters below. |
+| GET | `/api/accounting/additional-works/:id` | accountant, admin, operations_manager | Detail including `canDecide`. |
+| POST | `/api/accounting/additional-works/:id/decision` | accountant, admin | Body `{ expectedVersion, action: approve|reject|return, note?, linePrices? }`; `note` required for reject/return; `linePrices: [{ lineId, approvedUnitPrice, reason }]` only for approve, reason required when the price differs. |
+| POST | `/api/accounting/additional-works/:id/void` | admin | Body `{ expectedVersion, reason }`, approved requests only. |
+| PUT | `/api/accounting/additional-works/catalog` | accountant, admin | Body `{ expectedCatalogVersion, items }`; upsert without deletes. |
+
+List filters: `status`, `technicianId`, `from`/`to` (`YYYY-MM-DD`, Asia/Riyadh), `limit` (1-100, default 50), and the keyset pair `cursorSubmittedAt` + `cursorId` taken from `nextCursor`. Unknown parameters return `400 ADDITIONAL_WORK_QUERY_INVALID`.
+
+Errors are `{ code, message }` with stable `ADDITIONAL_WORK_*` codes: `403` actor or self-decision, `404` not found or out of scope, `409` version/state/idempotency/open-request/catalog conflicts and file limits, `422` `ADDITIONAL_WORK_PHOTO_REQUIRED`, `400` validation, `413`/`415` envelope errors, and `503 ADDITIONAL_WORKS_UNAVAILABLE` for an uncertain outcome that is safe to retry with the same `Idempotency-Key`.
+
+Managed user routes are `GET|POST /api/admin/users` and `PUT|DELETE /api/admin/users/:id`. Managed roles are `admin`, `customer_service`, `operations_manager`, `excel_uploader`, `accountant`, `technician`, and `customer`. `accountant` and `technician` cannot be combined on one account (`400`), so the person who submits additional works is never the person who approves them. The `accountant` workspace lands on `/accountant` and uses the additional-works routes in the section above. Account deletion rejects the currently authenticated administrator, technician managers with members, and technicians with active orders.
 
 ### Tarkib Pro Android control
 

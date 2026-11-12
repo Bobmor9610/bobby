@@ -251,6 +251,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
+      item(`${workspaceBasePath}/additional-works`, labels.additionalWorks, 'fileText'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
     if (canManageTechnicianTeam(user)) {
@@ -293,6 +294,20 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         id: 'portal',
         title: labels.workspace,
         items: [item(workspaceBasePath, labels.customerOverview, 'home', { end: true })],
+      },
+    ];
+  }
+
+  if (role === 'accountant') {
+    return [
+      {
+        id: 'accounting',
+        title: labels.accounting,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.accountingOverview, 'barChart', { end: true }),
+          item(`${workspaceBasePath}/additional-works`, labels.additionalWorks, 'fileText'),
+        ],
       },
     ];
   }

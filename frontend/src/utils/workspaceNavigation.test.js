@@ -67,8 +67,8 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
-    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
+    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/additional-works', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
+    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/additional-works', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(memberSections).map((entry) => entry.to)).toEqual(ordinary);
@@ -263,5 +263,18 @@ describe('project workspace navigation', () => {
     expect(links).toContain('/operations-manager/projects/7?section=inspection');
     expect(links).toContain('/operations-manager/projects/7?section=reports');
     expect(links).not.toContain('/operations-manager/projects/7?section=customers-audit');
+  });
+});
+
+describe('accountant navigation', () => {
+  const accountantLabels = { ...labels, accounting: 'Accounting', accountingOverview: 'Accounting summary', additionalWorks: 'Additional works' };
+
+  it('shows only the accounting section with the additional-works queue', () => {
+    const sections = getWorkspaceNavSections('accountant', accountantLabels, '/accountant');
+    expect(sections.map((section) => section.id)).toEqual(['accounting']);
+    expect(sections[0].items.map((entry) => [entry.to, entry.label])).toEqual([
+      ['/accountant', 'Accounting summary'],
+      ['/accountant/additional-works', 'Additional works'],
+    ]);
   });
 });

@@ -1,0 +1,10 @@
+.aw-technician-form, .aw-draft-line, .aw-technician-detail { display: grid; gap: 12px; min-width: 0; }
+.aw-technician-form fieldset { display: grid; gap: 14px; padding: 0; border: 0; min-width: 0; }
+.aw-technician-form label { display: grid; gap: 5px; min-width: 0; }
+.aw-draft-line, .aw-estimate { border: 1px solid #bed7ce; border-radius: 12px; padding: 14px; background: #f6fbf8; }
+.aw-draft-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.aw-technician-list { display: grid; gap: 12px; }
+.aw-technician-list article { display: grid; gap: 8px; padding: 14px; border: 1px solid #bed7ce; border-radius: 12px; }
+.aw-technician-files { display: flex; flex-wrap: wrap; gap: 10px; }
+.aw-technician-files img { max-width: 100%; width: 180px; max-height: 180px; object-fit: contain; }
+@media (max-width: 640px) { .aw-draft-grid { grid-template-columns: minmax(0, 1fr); } }

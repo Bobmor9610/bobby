@@ -241,6 +241,7 @@ export default function Navbar() {
     location.pathname.startsWith('/admin') ||
     location.pathname.startsWith('/operations-manager') ||
     location.pathname.startsWith('/excel-uploader') ||
+    location.pathname.startsWith('/accountant') ||
     location.pathname.startsWith('/technician') ||
     location.pathname.startsWith('/customer') ||
     location.pathname.startsWith('/dashboard');

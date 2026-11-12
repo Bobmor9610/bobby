@@ -51,6 +51,7 @@ import { createProjectConfigurationService } from "./projectConfigurationService
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createAdditionalWorksService } from "./additionalWorksService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
 import { createProjectAccessService } from "./projectAccessService.js";
@@ -382,6 +383,7 @@ function createRouteHandlerDependencies() {
     approveProjectPlanVersion,
     getProjectCommandCenter,
     getProjectExecution,
+    additionalWorks,
     listTechnicianProjects,
     getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
@@ -647,6 +649,7 @@ function getWorkspacePathForRole(role, options = {}) {
       admin: "/admin",
       operations_manager: "/operations-manager",
       excel_uploader: "/excel-uploader",
+      accountant: "/accountant",
       technician: "/technician",
       customer_service: "/operations-manager",
     }[normalizedRole] || "/signin";
@@ -767,6 +770,8 @@ const {
   readJson,
   requireRoles,
 });
+
+const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
 
 const {
   getExecution: getProjectExecution,
@@ -4820,6 +4825,10 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid role" }, 400, request, env);
   }
 
+  if (hasConflictingManagedRoles(workspaceRoles)) {
+    return json({ message: "Accountant and technician roles cannot be combined" }, 400, request, env);
+  }
+
   if (!["active", "inactive"].includes(status)) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
@@ -5000,6 +5009,10 @@ async function updateAdminUser(request, id, env) {
 
   if (!isAllowedManagedRole(role) || !workspaceRoles.length || workspaceRoles.some((item) => !isAllowedManagedRole(item))) {
     return json({ message: "Invalid role" }, 400, request, env);
+  }
+
+  if (hasConflictingManagedRoles(workspaceRoles)) {
+    return json({ message: "Accountant and technician roles cannot be combined" }, 400, request, env);
   }
 
   if (!["active", "inactive"].includes(status)) {
@@ -5286,7 +5299,13 @@ async function updateManagedUserAndRevokeSessions(
 }
 
 function isAllowedManagedRole(role) {
-  return ["admin", "customer_service", "operations_manager", "excel_uploader", "technician", "customer"].includes(normalizeServerRole(role));
+  return ["admin", "customer_service", "operations_manager", "excel_uploader", "accountant", "technician", "customer"].includes(normalizeServerRole(role));
+}
+
+// Separation of duties: technicians submit additional works; accountants approve them.
+function hasConflictingManagedRoles(roles = []) {
+  const normalizedRoles = normalizeRoleList(roles);
+  return normalizedRoles.includes("accountant") && normalizedRoles.includes("technician");
 }
 
 function normalizeManagedWorkspaceRoles(primaryRole = "", roles = []) {
@@ -11179,6 +11198,10 @@ function resolveRequestedWorkspaceRole(requestedRole, availableRoles = []) {
 
   if (normalizedRoles.includes("excel_uploader")) {
     return "excel_uploader";
+  }
+
+  if (normalizedRoles.includes("accountant")) {
+    return "accountant";
   }
 
   if (normalizedRoles.includes("technician")) {

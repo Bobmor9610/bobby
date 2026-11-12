@@ -36,7 +36,7 @@ export const PAGE_GUIDES = {
     },
     en: {
       title: 'Accounts and permissions',
-      purpose: 'Create accounts, link each to its role (admin, operations manager, customer service, Excel uploader, technician manager, customer) and review technician files.',
+      purpose: 'Create accounts, link each to its role (admin, operations manager, customer service, Excel uploader, accountant, technician manager, customer) and review technician files.',
       steps: ['Search for the user first to avoid duplicates.', 'Create the account and pick the correct role.', 'For a technician: link it to a technician record and the regional manager.', 'For a customer: link it to the project so the portal shows it.'],
       warnings: ['The role controls everything a user sees; a wrong role exposes data that is not theirs.', 'Deleting a user is final and audited; prefer disabling.'],
       tips: ['A technician account without a technician record sees "account not linked" and no orders.'],
@@ -894,6 +894,86 @@ export const PAGE_GUIDES = {
       mobile: ['Take photos straight from the camera; up to 20 files per upload.'],
     },
   },
+  'accounting-home': {
+    ar: {
+      title: 'المحاسبة',
+      purpose: 'مساحة المحاسب: نقطة الدخول لمراجعة الأعمال الإضافية واعتمادها نهائيًا.',
+      steps: ['افتح "الأعمال الإضافية" من القائمة أو من البطاقة.', 'راجع الطلبات بانتظار الاعتماد أولًا.'],
+      warnings: ['الاعتماد نهائي ولا يمكن تعديله بعد ذلك؛ راجع البنود والكميات قبل الاعتماد.'],
+      tips: ['لا يمكن أن يجمع حساب واحد دور المحاسب ودور الفني.'],
+      navigation: ['قسم "المحاسبة" في القائمة يحتوي الملخص وطابور الأعمال الإضافية.'],
+      mobile: ['البطاقات تظهر بعمود واحد على الجوال.'],
+    },
+    en: {
+      title: 'Accounting',
+      purpose: 'The accountant workspace: the entry point for reviewing and finally approving additional works.',
+      steps: ['Open "Additional works" from the menu or the card.', 'Review requests awaiting approval first.'],
+      warnings: ['Approval is final and cannot be edited afterwards; check items and quantities before approving.'],
+      tips: ['One account cannot hold both the accountant and technician roles.'],
+      navigation: ['The "Accounting" menu section holds the summary and the additional-works queue.'],
+      mobile: ['Cards stack in one column on mobile.'],
+    },
+  },
+  'accounting-additional-works': {
+    ar: {
+      title: 'الأعمال الإضافية',
+      purpose: 'طابور طلبات الأعمال الإضافية التي رفعها الفنيون ومديروهم، مقسم حسب الحالة.',
+      steps: ['اختر الحالة من التبويبات.', 'افتح الطلب وراجع البنود والصور.', 'اعتمد أو أعد للتصحيح أو ارفض مع كتابة السبب.'],
+      warnings: ['الرفض والإعادة للتصحيح يتطلبان سببًا واضحًا يراه الفني.', 'لا يمكنك اعتماد طلب رفعته بنفسك.'],
+      tips: ['لكل بند ثلاثة أسعار: المرجعي من القائمة، والمقترح من الفني، والمعتمد منك. أي سعر مقترح يخالف المرجعي يأتي مع سبب الفني.', 'الأسعار لا تشمل الضريبة؛ تضاف 15% على المجموع.'],
+      navigation: ['التبويبات: بانتظار الاعتماد، مُعاد للتصحيح، معتمد، مرفوض.'],
+      mobile: ['مرّر التبويبات أفقيًا إذا لم تظهر كلها.'],
+    },
+    en: {
+      title: 'Additional works',
+      purpose: 'The queue of additional-works requests submitted by technicians and their managers, split by state.',
+      steps: ['Pick a state from the tabs.', 'Open a request and review its items and photos.', 'Approve, return for correction, or reject with a reason.'],
+      warnings: ['Rejecting or returning requires a clear reason the technician can see.', 'You cannot approve a request you submitted.'],
+      tips: ['Each line has three prices: the catalog reference, the technician proposal, and your approved price. Any proposal that differs from the reference carries the technician reason.', 'Prices exclude VAT; 15% is added on the subtotal.'],
+      navigation: ['Tabs: awaiting approval, returned for correction, approved, rejected.'],
+      mobile: ['Scroll the tabs sideways if they do not all fit.'],
+    },
+  },
+  'tech-additional-works': {
+    ar: {
+      title: 'الأعمال الإضافية',
+      purpose: 'طلبات الأعمال الإضافية التي رفعتها أنت أو فريقك وحالة اعتمادها من المحاسبة.',
+      steps: ['اختر الحالة لتصفية القائمة.', 'افتح الطلب لرؤية البنود والصور وملاحظة المحاسبة.', 'إذا أُعيد الطلب للتصحيح، اضغط "تصحيح وإعادة إرسال".'],
+      warnings: ['الإيصال المبدئي غير معتمد ولا يعتبر شهادة نهائية.', 'الشهادة المعتمدة تظهر فقط بعد اعتماد المحاسبة.'],
+      tips: ['ترفع الطلب الجديد من صفحة أمر الخدمة نفسه عبر "رفع أعمال إضافية".'],
+      navigation: ['"العودة للمهام" يرجعك لمساحة الفني.'],
+      mobile: ['الطلبات تظهر كبطاقات بعمود واحد.'],
+    },
+    en: {
+      title: 'Additional works',
+      purpose: 'Additional-works requests you or your team submitted and their accounting approval state.',
+      steps: ['Pick a state to filter the list.', 'Open a request to see its lines, photos and the accounting note.', 'If it was returned for correction, press "Correct and resubmit".'],
+      warnings: ['The provisional receipt is not approved and is not a final certificate.', 'The approved certificate appears only after accounting approves.'],
+      tips: ['Submit a new request from the service order page via "Submit additional works".'],
+      navigation: ['"Back to tasks" returns to the technician workspace.'],
+      mobile: ['Requests stack as single-column cards.'],
+    },
+  },
+  'tech-additional-work-new': {
+    ar: {
+      title: 'رفع أعمال إضافية',
+      purpose: 'تسجيل الأعمال الإضافية المنفذة على أمر خدمة في الطريق أو مكتمل لإرسالها للمحاسبة.',
+      steps: ['اختر البنود من القائمة وحدد الكمية.', 'إذا اختلف السعر عن المرجعي اكتب السبب، أو أضف "بند غير مدرج".', 'أدخل المبلغ المستلم شاملًا الضريبة وأرفق الصور ثم أرسل.'],
+      warnings: ['الأسعار لا تشمل الضريبة؛ المجموع المعروض تقديري حتى تعتمده المحاسبة.', 'لا ترسل الطلب مرتين؛ إعادة المحاولة بعد خطأ شبكة تستخدم نفس الطلب.'],
+      tips: ['يمكنك تحميل إيصال مبدئي بعد الإرسال مباشرة.'],
+      navigation: ['"قائمة الأعمال الإضافية" تعرض كل طلباتك.'],
+      mobile: ['التقط صور الأعمال من الجوال مباشرة عند الإرفاق.'],
+    },
+    en: {
+      title: 'Submit additional works',
+      purpose: 'Record extra work on an in-transit or completed service order and send it to accounting.',
+      steps: ['Pick catalog items and set quantities.', 'If a price differs from the reference, give a reason, or add a custom line.', 'Enter the collected amount including VAT, attach photos and submit.'],
+      warnings: ['Prices exclude VAT; the total shown is an estimate until accounting approves it.', 'Do not submit twice; retrying after a network error reuses the same request.'],
+      tips: ['A provisional receipt is available right after submission.'],
+      navigation: ['"Additional works list" shows all your requests.'],
+      mobile: ['Take work photos directly from the phone when attaching.'],
+    },
+  },
   'customer-portal': {
     ar: {
       title: 'بوابة متابعة المشروع',
@@ -926,6 +1006,7 @@ const TECHNICIAN_VIEWS = {
   projects: 'tech-projects',
   team: 'tech-team',
   'project-tasks': 'tech-project-tasks',
+  'additional-works': 'tech-additional-works',
   account: 'tech-account',
 };
 
@@ -990,9 +1071,12 @@ export function resolveWorkspaceGuideKey(pathname) {
 
   if (path === '/customer') return 'customer-portal';
   if (path === '/excel-uploader') return 'excel-sync';
+  if (path === '/accountant') return 'accounting-home';
+  if (path === '/accountant/additional-works') return 'accounting-additional-works';
 
   if (path.startsWith('/technician')) {
     if (/^\/technician\/orders\/[^/]+$/.test(path)) return 'tech-order';
+    if (/^\/technician\/orders\/[^/]+\/additional-works$/.test(path)) return 'tech-additional-work-new';
     const view = trimSlashes(path.slice('/technician'.length));
     return TECHNICIAN_VIEWS[view] || 'tech-home';
   }

@@ -1410,6 +1410,24 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
           />
         </article>
 
+        {['in_transit', 'completed'].includes(String(selectedOrder.status || '').trim()) ? (
+          <article className="detail-card">
+            <div className="task-detail-head compact">
+              <div>
+                <h4>{lang === 'ar' ? 'أعمال إضافية' : 'Additional works'}</h4>
+                <p className="muted">{lang === 'ar' ? 'سجّل الأعمال الإضافية المنفذة على هذا الطلب لاعتمادها من المحاسبة.' : 'Record extra work done on this order for accounting approval.'}</p>
+              </div>
+            </div>
+            <button
+              className="btn-secondary"
+              onClick={() => navigate(`/technician/orders/${encodeURIComponent(selectedOrder.id)}/additional-works`)}
+              type="button"
+            >
+              {lang === 'ar' ? 'رفع أعمال إضافية' : 'Submit additional works'}
+            </button>
+          </article>
+        ) : null}
+
         {isRegionalLead && teamTechnicians.length && String(selectedOrder.status || '').trim() !== 'completed' ? (
           <article className="detail-card support-request-panel">
             <div className="task-detail-head compact">

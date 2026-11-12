@@ -138,6 +138,7 @@ const copy = {
       customer_service: 'خدمة العملاء',
       operations_manager: 'مدير العمليات',
       excel_uploader: 'رافع الإكسل',
+      accountant: 'المحاسب',
       technician: 'الفني',
       customer: 'العميل',
     },
@@ -267,13 +268,15 @@ const copy = {
       customer_service: 'Customer service',
       operations_manager: 'Operations manager',
       excel_uploader: 'Excel uploader',
+      accountant: 'Accountant',
       technician: 'Technician',
       customer: 'Customer',
     },
   },
 };
 
-const MANAGED_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer'];
+const MANAGED_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'accountant', 'technician', 'customer'];
+
 const getPrimaryRole = (roles = [], fallback = 'customer') => {
   const normalizedRoles = (Array.isArray(roles) ? roles : [roles]).filter((role) => MANAGED_ROLES.includes(role));
   return MANAGED_ROLES.find((role) => normalizedRoles.includes(role)) || fallback;

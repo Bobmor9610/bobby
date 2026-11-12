@@ -2234,6 +2234,110 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    // Additional works: service-role RPCs only (20261111140000_additional_works_commands.sql).
+    additionalWorks: {
+      readCatalog: async ({ includeInactive = false } = {}) =>
+        (await request("rpc/read_additional_work_catalog", { method: "POST", body: { p_include_inactive: Boolean(includeInactive) } })).body,
+      saveCatalog: async ({ expectedCatalogVersion, items, actorUserId, actorRole, workerRequestId = "" }) =>
+        (await request("rpc/save_additional_work_catalog", {
+          method: "POST",
+          body: {
+            p_expected_catalog_version: expectedCatalogVersion,
+            p_items: items,
+            p_actor_user_id: actorUserId,
+            p_actor_role: actorRole,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+      list: async ({ actorUserId, actorRole, status = null, technicianId = null, city = null, from = null, to = null, cursorSubmittedAt = null, cursorId = null, limit = 50 }) =>
+        (await request("rpc/read_additional_work_requests", {
+          method: "POST",
+          body: {
+            p_actor_user_id: actorUserId,
+            p_actor_role: actorRole,
+            p_status: status,
+            p_technician_id: technicianId,
+            p_city: city,
+            p_submitted_from: from,
+            p_submitted_to: to,
+            p_cursor_submitted_at: cursorSubmittedAt,
+            p_cursor_id: cursorId,
+            p_limit: limit,
+          },
+        })).body,
+      get: async ({ requestId, actorUserId, actorRole }) =>
+        (await request("rpc/read_additional_work_request", {
+          method: "POST",
+          body: { p_request_id: requestId, p_actor_user_id: actorUserId, p_actor_role: actorRole },
+        })).body,
+      submit: async ({ serviceOrderId, lines, collectedAmount, technicianNote, idempotencyKey, fingerprint, actorUserId, workerRequestId = "" }) =>
+        (await request("rpc/submit_additional_work_request", {
+          method: "POST",
+          body: {
+            p_service_order_id: serviceOrderId,
+            p_lines: lines,
+            p_collected_amount: collectedAmount,
+            p_technician_note: technicianNote,
+            p_idempotency_key: idempotencyKey,
+            p_fingerprint: fingerprint,
+            p_actor_user_id: actorUserId,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+      resubmit: async ({ requestId, expectedVersion, lines, collectedAmount, technicianNote, actorUserId, workerRequestId = "" }) =>
+        (await request("rpc/resubmit_additional_work_request", {
+          method: "POST",
+          body: {
+            p_request_id: requestId,
+            p_expected_version: expectedVersion,
+            p_lines: lines,
+            p_collected_amount: collectedAmount,
+            p_technician_note: technicianNote,
+            p_actor_user_id: actorUserId,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+      decide: async ({ requestId, expectedVersion, action, note, linePrices, actorUserId, actorRole, workerRequestId = "" }) =>
+        (await request("rpc/decide_additional_work_request", {
+          method: "POST",
+          body: {
+            p_request_id: requestId,
+            p_expected_version: expectedVersion,
+            p_action: action,
+            p_note: note,
+            p_line_prices: linePrices,
+            p_actor_user_id: actorUserId,
+            p_actor_role: actorRole,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+      void: async ({ requestId, expectedVersion, reason, actorUserId, workerRequestId = "" }) =>
+        (await request("rpc/void_additional_work_request", {
+          method: "POST",
+          body: {
+            p_request_id: requestId,
+            p_expected_version: expectedVersion,
+            p_reason: reason,
+            p_actor_user_id: actorUserId,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+      attachFile: async ({ requestId, objectKey, fileName, contentType, sizeBytes, sha256, kind, actorUserId, workerRequestId = "" }) =>
+        (await request("rpc/attach_additional_work_request_file", {
+          method: "POST",
+          body: {
+            p_request_id: requestId,
+            p_object_key: objectKey,
+            p_file_name: fileName,
+            p_content_type: contentType,
+            p_size_bytes: sizeBytes,
+            p_sha256: sha256,
+            p_kind: kind,
+            p_actor_user_id: actorUserId,
+            p_worker_request_id: workerRequestId,
+          },
+        })).body,
+    },
     projectExecution: {
       getDashboard: async ({
         projectId,

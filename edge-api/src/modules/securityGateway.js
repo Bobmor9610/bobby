@@ -16,6 +16,7 @@ const DEVELOPMENT_ORIGIN_PATTERNS = [/^https?:\/\/localhost(?::\d+)?$/i, /^https
 const EXCEL_RATE_LIMIT_PATHS = new Set([
   "/api/operations/excel-import/preview-upload",
   "/api/operations/excel-import/upload",
+  "/api/accounting/additional-works/export",
 ]);
 const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\/preview$/;
 const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;
