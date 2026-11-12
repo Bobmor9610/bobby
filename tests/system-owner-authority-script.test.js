@@ -11,7 +11,7 @@ import {
   validateReason,
 } from "../scripts/system-owner-authority.mjs";
 
-const STAGING_REF = "dfxmvsydcjabmlkzmsru";
+const STAGING_REF = "vujcasxqmzltfmstijwu";
 const OWNER_EMAIL = "bobmorgann1@gmail.com";
 const BASE_ENV = {
   SUPABASE_STAGING_URL: `https://${STAGING_REF}.supabase.co`,

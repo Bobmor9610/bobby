@@ -2,8 +2,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-export const STAGING_FRONTEND_URL = "https://staging.kumeelalnahab.com";
-export const STAGING_API_URL = "https://api-staging.kumeelalnahab.com";
+export const STAGING_FRONTEND_URL = "https://staging.trkeebpro.app";
+export const STAGING_API_URL = "https://api-staging.trkeebpro.app";
 
 const expectedApiStatus = Object.freeze({ enabled: 200, disabled: 503 });
 

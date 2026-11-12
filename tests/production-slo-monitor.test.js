@@ -31,7 +31,7 @@ describe("Production SLO monitor", () => {
       () =>
         validateProductionMonitorEnvironment({
           ...exactProduction,
-          PRODUCTION_SUPABASE_REF: "dfxmvsydcjabmlkzmsru",
+          PRODUCTION_SUPABASE_REF: "vujcasxqmzltfmstijwu",
         }),
       /Refusing unexpected Production supabaseRef/,
     );
@@ -47,7 +47,7 @@ describe("Production SLO monitor", () => {
       () =>
         validateProductionMonitorEnvironment({
           ...exactProduction,
-          PRODUCTION_MONITOR_API_URL: "https://api-staging.kumeelalnahab.com",
+          PRODUCTION_MONITOR_API_URL: "https://api-staging.trkeebpro.app",
         }),
       /Refusing unexpected Production apiUrl/,
     );

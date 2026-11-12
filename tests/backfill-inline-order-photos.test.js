@@ -45,7 +45,7 @@ test("uploads, verifies, and replaces an inline row without exposing image bytes
 
 test("refuses to run against a non-production project", async () => {
   await assert.rejects(() => backfillInlinePhotos({
-    supabaseUrl: "https://dfxmvsydcjabmlkzmsru.supabase.co",
+    supabaseUrl: "https://vujcasxqmzltfmstijwu.supabase.co",
     serviceKey: "test-secret",
   }), /Refusing unexpected Supabase project/);
 });

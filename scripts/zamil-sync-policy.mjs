@@ -24,7 +24,7 @@ function canonicalJson(value) {
 
 // The Staging runner may only reach its loopback fixture. A database connection
 // to the Staging project with any other provider host stops before the first cycle.
-export function assertRunnerProviderIsolation({ connectionString = "", stagingRef = "", baseUrl = "" } = {}) {
+export function assertRunnerProviderIsolation({ connectionString = "", stagingRef = "", baseUrl = "", apiOrigin } = {}) {
   if (!String(stagingRef).trim() && !String(connectionString).includes("vujcasxqmzltfmstijwu")) return;
   let url = null;
   try {
@@ -34,6 +34,10 @@ export function assertRunnerProviderIsolation({ connectionString = "", stagingRe
   }
   if (!url || url.protocol !== "http:" || url.username || url.password || !["127.0.0.1", "localhost"].includes(url.hostname)) {
     throw new Error("The Staging runner requires a loopback Zamil fixture.");
+  }
+  // The runner's default API origin is Production, so a Staging runner must name its own.
+  if (apiOrigin !== undefined && String(apiOrigin).replace(/\/+$/, "") !== "https://api-staging.trkeebpro.app") {
+    throw new Error("The Staging runner must report to the Staging API.");
   }
 }
 

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 import { loadEnvFiles } from "./load-env.mjs";
 import {
+  assertRunnerProviderIsolation,
   resolveZamilSyncMode,
 } from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
@@ -47,6 +48,7 @@ const connectionString = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL
 if (!connectionString) {
   throw new Error("DATABASE_URL or SUPABASE_DB_URL is required");
 }
+assertRunnerProviderIsolation({ connectionString, stagingRef: process.env.STAGING_SUPABASE_REF, baseUrl: zamilBaseUrl, apiOrigin: process.env.TARKEEB_API_ORIGIN || "" });
 
 const sql = postgres(connectionString, {
   max: 3,

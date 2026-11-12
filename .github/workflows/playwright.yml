@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 20
     environment: staging
     env:
-      E2E_BASE_URL: https://staging.kumeelalnahab.com
+      E2E_BASE_URL: https://staging.trkeebpro.app
       E2E_APP_ENABLED: ${{ inputs.expected_app_enabled }}
       E2E_STAGING_EMAIL: ${{ secrets.E2E_STAGING_EMAIL }}
       E2E_STAGING_PASSWORD: ${{ secrets.E2E_STAGING_PASSWORD }}

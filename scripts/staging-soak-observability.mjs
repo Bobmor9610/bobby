@@ -3,11 +3,11 @@ import { fileURLToPath } from "node:url";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
-  apiUrl: "https://api-staging.kumeelalnahab.com",
-  frontendUrl: "https://staging.kumeelalnahab.com",
-  supabaseRef: "dfxmvsydcjabmlkzmsru",
+  apiUrl: "https://api-staging.trkeebpro.app",
+  frontendUrl: "https://staging.trkeebpro.app",
+  supabaseRef: "vujcasxqmzltfmstijwu",
   dbHost: "aws-0-ap-northeast-1.pooler.supabase.com",
-  dbUser: "postgres.dfxmvsydcjabmlkzmsru",
+  dbUser: "postgres.vujcasxqmzltfmstijwu",
   cloudflareAccountId: "507f6fe5b3957bfe68fcc7f91534c3c3",
   queueName: "tarkeeb-import-jobs-staging",
 });

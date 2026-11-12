@@ -172,7 +172,7 @@ async function signIn(page, account) {
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
 
   const destination = new URL(page.url());
-  expect(destination.hostname).toBe('staging.kumeelalnahab.com');
+  expect(destination.hostname).toBe('staging.trkeebpro.app');
   expect(destination.pathname.startsWith(account.expectedPathPrefix)).toBe(true);
 }
 
@@ -266,7 +266,7 @@ test.describe('Staging authenticated journey', () => {
       });
 
       const userContext = await browser.newContext({
-        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
       const userPage = await userContext.newPage();
       try {
@@ -370,7 +370,7 @@ test.describe('Staging authenticated journey', () => {
       expect((await directPasswordLogin(request, STAGING_LIFECYCLE_EMAIL, initialPassword)).status()).toBe(200);
 
       const rotationContext = await browser.newContext({
-        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.kumeelalnahab.com'),
+        baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
       const rotationPage = await rotationContext.newPage();
       try {
@@ -896,6 +896,25 @@ test.describe('Staging authenticated journey', () => {
     await page.goto('/technician/projects');
     await expect(page.getByText(/طلبات المشاريع|Project orders/i).first()).toBeVisible();
     await expect(page.getByText(/مهامي|My tasks|جميع الطلبات|All tasks/i).first()).toBeVisible();
+  });
+
+  test('admin can load the assignment policy section', async ({ page }) => {
+    const account = accounts.find(({ role }) => role === 'admin');
+    test.skip(!account?.email || !account?.password, 'Set Staging-only admin credentials.');
+
+    await signIn(page, account);
+
+    const policies = await pageApi(page, '/api/operations/assignment-policies');
+    expect(policies.status, JSON.stringify(policies.body)).toBe(200);
+    expect(policies.body.engine?.httpEnabled).toBe(true);
+    expect(policies.body.engine?.writesEnabled).toBe(true);
+    expect(Array.isArray(policies.body.cities)).toBe(true);
+    expect(Array.isArray(policies.body.managers)).toBe(true);
+
+    await page.goto('/admin/operations/assignments');
+    await page.getByRole('tab', { name: /سياسات المناطق|Area policies/ }).click();
+    await expect(page.locator('.assignment-policies-panel')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /سياسات المناطق|Area policies/ })).toBeVisible();
   });
 
 });

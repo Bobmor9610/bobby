@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 
-export const STAGING_REF = 'dfxmvsydcjabmlkzmsru';
+export const STAGING_REF = 'vujcasxqmzltfmstijwu';
 export const PRODUCTION_REF = 'ebpdlfweiojtqwrragzc';
 export const EXPECTED_PROJECT_CODE = 'SCHOOL-AC-2026';
 export const EASTERN_AREA_CODE = 'EST';

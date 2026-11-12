@@ -131,6 +131,14 @@ describe("Zamil provider target", () => {
     assert.throws(() => assertRunnerProviderIsolation({ connectionString: "postgres://other/postgres", stagingRef: "vujcasxqmzltfmstijwu", baseUrl: LIVE }), /loopback/);
     assert.doesNotThrow(() => assertRunnerProviderIsolation({ connectionString: "postgres://other/postgres", baseUrl: LIVE }));
   });
+
+  it("stops the Staging runner unless it reports to the Staging API", () => {
+    const staging = { stagingRef: "vujcasxqmzltfmstijwu", baseUrl: "http://127.0.0.1:4317" };
+    assert.doesNotThrow(() => assertRunnerProviderIsolation({ ...staging, apiOrigin: "https://api-staging.trkeebpro.app" }));
+    for (const apiOrigin of ["", "https://api.kumeelalnahab.com", "https://api-staging.kumeelalnahab.com", "http://api-staging.trkeebpro.app"]) {
+      assert.throws(() => assertRunnerProviderIsolation({ ...staging, apiOrigin }), /Staging API/, apiOrigin);
+    }
+  });
 });
 
 function closureHarness(workOrderId, otpBody) {

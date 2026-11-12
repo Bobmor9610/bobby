@@ -1,8 +1,8 @@
 import process from "node:process";
 
 const allowedTargets = new Set([
-  "https://api-staging.kumeelalnahab.com/api/health",
-  "https://staging.kumeelalnahab.com/api/health",
+  "https://api-staging.trkeebpro.app/api/health",
+  "https://staging.trkeebpro.app/api/health",
 ]);
 const targetUrl = String(process.env.STAGING_LOAD_URL || "").trim();
 const requests = boundedInteger(

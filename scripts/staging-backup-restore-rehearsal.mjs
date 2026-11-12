@@ -7,12 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
-  sourceRef: "dfxmvsydcjabmlkzmsru",
+  sourceRef: "vujcasxqmzltfmstijwu",
   sourceHost: "aws-0-ap-northeast-1.pooler.supabase.com",
-  sourceUser: "postgres.dfxmvsydcjabmlkzmsru",
-  targetRef: "vujcasxqmzltfmstijwu",
+  sourceUser: "postgres.vujcasxqmzltfmstijwu",
+  targetRef: "mmgjclxdzxiwtfdrbdhp",
   targetHost: "aws-0-ap-northeast-1.pooler.supabase.com",
-  targetUser: "postgres.vujcasxqmzltfmstijwu",
 });
 
 const PRODUCTION_REF = "ebpdlfweiojtqwrragzc";
@@ -43,17 +42,28 @@ export function validateRestoreEnvironment(env = process.env) {
     targetUser: text(env.RESTORE_REHEARSAL_TARGET_USER),
   };
 
+  if (Object.values(actual).some((value) => value.includes(PRODUCTION_REF))) {
+    throw new Error("Refusing restore rehearsal involving the Production project");
+  }
+  if (actual.sourceRef === actual.targetRef || actual.sourceUser === actual.targetUser) {
+    throw new Error("Restore target must be independent from the Staging source");
+  }
+
   for (const [name, expected] of Object.entries(EXPECTED)) {
     if (actual[name] !== expected) {
       throw new Error(`Refusing unexpected restore ${name}: expected ${expected}`);
     }
   }
 
-  if (Object.values(actual).some((value) => value.includes(PRODUCTION_REF))) {
-    throw new Error("Refusing restore rehearsal involving the Production project");
+  const restoreLabRef = required(env, "SUPABASE_RESTORE_LAB_REF");
+  if (!/^[a-z0-9]{20}$/.test(actual.targetRef)) {
+    throw new Error("Restore target must be a valid Supabase project ref.");
   }
-  if (actual.sourceRef === actual.targetRef || actual.sourceUser === actual.targetUser) {
-    throw new Error("Restore target must be independent from the Staging source");
+  if (actual.targetRef !== restoreLabRef) {
+    throw new Error("Restore target must match SUPABASE_RESTORE_LAB_REF.");
+  }
+  if (actual.targetUser !== `postgres.${actual.targetRef}`) {
+    throw new Error("Restore target database user must match its project ref.");
   }
 
   required(env, "RESTORE_REHEARSAL_SOURCE_PASSWORD");

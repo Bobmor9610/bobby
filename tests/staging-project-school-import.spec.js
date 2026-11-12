@@ -86,7 +86,7 @@ async function signInAsAdmin(page) {
   await page.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/(?:login|signin)(?:[/?#]|$)/, { timeout: 20_000 });
   const destination = new URL(page.url());
-  expect(destination.hostname).toBe('staging.kumeelalnahab.com');
+  expect(destination.hostname).toBe('staging.trkeebpro.app');
   expect(destination.pathname.startsWith('/admin')).toBe(true);
 }
 

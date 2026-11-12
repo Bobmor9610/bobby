@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 loadEnvFiles([path.join(repoRoot, ".env.local"), path.join(repoRoot, ".env")]);
 
-const expectedRef = "dfxmvsydcjabmlkzmsru";
+const expectedRef = "vujcasxqmzltfmstijwu";
 const fixtureWorkOrderId = "990000000001";
 const fixtureStateFile = process.env.ZAMIL_STAGING_FIXTURE_STATE
   || "/var/lib/tarkeeb-zamil-runner-staging/fixture-state.json";
