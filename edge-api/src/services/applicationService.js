@@ -10208,7 +10208,7 @@ async function updateServiceOrder(request, id, env) {
       customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status, approved_at,
       approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
       zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, copper_meters, base_included,
-      service_items_json, closure_policy, order_source_code, project_id
+      service_items_json, closure_policy, order_source_code
      FROM service_orders
      WHERE id = ?`
   )

@@ -19,7 +19,7 @@ function routeSource(source) {
 describe("Zamil appointment ownership in the order update route", () => {
   it("reads the order domain and refuses a local Zamil date change before any write", async () => {
     const route = routeSource(await readFile(applicationUrl, "utf8"));
-    assert.match(route, /service_items_json, closure_policy, order_source_code, project_id\s+FROM service_orders/);
+    assert.match(route, /service_items_json, closure_policy, order_source_code\s+FROM service_orders/);
     const read = route.indexOf("FROM service_orders");
     const guard = route.indexOf("findZamilOrderDateChange(existing, body)");
     const refusal = route.indexOf('code: "ZAMIL_DATE_SOURCE_OWNED"');
