@@ -267,7 +267,7 @@ async function openDirtyAssignmentPolicy() {
   const reason = host.querySelector('textarea');
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Keep this draft');
-    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
     await flush();
   });
 }

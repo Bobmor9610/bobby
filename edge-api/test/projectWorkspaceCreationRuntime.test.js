@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { constants, readFileSync } from "node:fs";
-import { access, mkdtemp, readdir } from "node:fs/promises";
+import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, it } from "node:test";
@@ -152,6 +152,7 @@ async function withDatabase(callback) {
     await callback({ execute: (sql) => execute(`set role service_role;\n${sql}`), query: async (sql) => (await execute(sql)).stdout.trim() });
   } finally {
     await run(pg("pg_ctl"), ["-D", dataDir, "-m", "immediate", "-w", "stop"]).catch(() => {});
+    await rm(dataDir, { recursive: true, force: true });
   }
 }
 

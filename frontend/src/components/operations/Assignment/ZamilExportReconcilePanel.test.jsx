@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import coreRepository from '../../../repositories/coreRepository';
 import ZamilExportReconcilePanel from './ZamilExportReconcilePanel';
 
-jest.mock('react-router-dom', () => ({ Link: ({ to, children }) => <a href={to}>{children}</a> }), { virtual: true });
+jest.mock('react-router-dom', () => ({ Link: ({ to, children }) => <a href={to}>{children}</a> }));
 jest.mock('../../../repositories/coreRepository', () => ({
   __esModule: true,
   default: { operations: { reconcileZamilExport: jest.fn() } },

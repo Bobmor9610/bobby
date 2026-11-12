@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import coreRepository from '../../../repositories/coreRepository';
 import OrdersAttentionPanel from './OrdersAttentionPanel';
 
-jest.mock('react-router-dom', () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }), { virtual: true });
+jest.mock('react-router-dom', () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }));
 jest.mock('../../../repositories/coreRepository', () => ({
   __esModule: true,
   default: { operations: { getOrdersAttention: jest.fn() } },
