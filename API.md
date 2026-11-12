@@ -348,6 +348,21 @@ Scheduling authority (owner decision 2026-11-12):
 - Technicians can neither request nor perform rescheduling: `PUT /api/operations/orders/:id/status` with
   `status: "rescheduled"` returns `403` `TECHNICIAN_RESCHEDULE_FORBIDDEN` before any writer, on every path. The
   technician command accepts only `in_transit`, and the technician workspace no longer offers the action.
+
+Technician site problems (owner decision 2026-11-12; `edge-api/src/services/orderSiteIssuesService.js`, migration
+`20261112160000_order_site_issues.sql`). A report never changes the order's status, date or assignment.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| POST | `/api/technician/orders/:id/site-issues` | technician (assigned, or the top-level manager of the assigned direct member) | UUID `Idempotency-Key` required. Body `{ category, note? }`; `category` is one of `customer_unreachable`, `site_not_ready`, `access_refused`, `missing_parts`, `customer_refused`, `wrong_address`, `safety_hazard`, `other` (note required). `201` new, `200` exact replay. Notifies admin, operations managers and customer service once. Also used by the Android app. |
+| GET | `/api/operations/orders/:id/site-issues` | admin, operations_manager, customer_service | Issues for one order, newest first (at most 50). |
+| GET | `/api/operations/site-issues` | admin, operations_manager, customer_service | Open issues with order reference, customer, city, status and date; `limit` 1-200, default 50. |
+| POST | `/api/operations/site-issues/:id/resolve` | admin, operations_manager, customer_service | Body `{ resolutionNote }` (required, at most 1000). |
+
+Errors are `{ code, message }`: `403` `SITE_ISSUE_ACTOR_INVALID`; `404` `SITE_ISSUE_ORDER_NOT_FOUND` (also out of scope)
+or `SITE_ISSUE_NOT_FOUND`; `409` `SITE_ISSUE_ORDER_CLOSED`, `SITE_ISSUE_ALREADY_RESOLVED`,
+`SITE_ISSUE_IDEMPOTENCY_KEY_REUSED`; `400` `SITE_ISSUE_CATEGORY_INVALID`, `SITE_ISSUE_NOTE_REQUIRED`,
+`SITE_ISSUE_NOTE_TOO_LONG`, `SITE_ISSUE_IDEMPOTENCY_INVALID`.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they

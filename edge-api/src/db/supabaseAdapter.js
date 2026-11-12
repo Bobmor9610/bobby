@@ -2305,6 +2305,23 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return Array.isArray(body) ? body[0] || null : body;
       },
     },
+    // Technician site problems: service-role RPCs only (20261112160000_order_site_issues.sql).
+    siteIssues: {
+      report: async ({ orderId, actorUserId, category, note, idempotencyKey, workerRequestId = "" }) =>
+        (await request("rpc/report_order_site_issue", { method: "POST", body: {
+          p_order_id: orderId, p_actor_user_id: actorUserId, p_category: category, p_note: note,
+          p_idempotency_key: idempotencyKey, p_worker_request_id: workerRequestId,
+        } })).body,
+      resolve: async ({ issueId, actorUserId, actorRole, resolutionNote, workerRequestId = "" }) =>
+        (await request("rpc/resolve_order_site_issue", { method: "POST", body: {
+          p_issue_id: issueId, p_actor_user_id: actorUserId, p_actor_role: actorRole,
+          p_resolution_note: resolutionNote, p_worker_request_id: workerRequestId,
+        } })).body,
+      readForOrder: async ({ orderId }) =>
+        (await request("rpc/read_order_site_issues", { method: "POST", body: { p_order_id: orderId } })).body,
+      readOpen: async ({ limit = 50 } = {}) =>
+        (await request("rpc/read_open_site_issues", { method: "POST", body: { p_limit: limit } })).body,
+    },
     // Additional works: service-role RPCs only (20261111140000_additional_works_commands.sql).
     additionalWorks: {
       readCatalog: async ({ includeInactive = false } = {}) =>

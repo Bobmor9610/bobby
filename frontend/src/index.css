@@ -15719,6 +15719,51 @@ textarea:focus {
   gap: 8px;
 }
 
+/* Owner decision 2026-11-12: technician site-problem reports. */
+.technician-site-issue-form,
+.order-site-issue-resolve {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.technician-site-issue-actions,
+.order-site-issue-actions,
+.ops-open-site-issues-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ops-open-site-issues-head {
+  justify-content: space-between;
+}
+
+.order-site-issues-open,
+.ops-open-site-issues ul {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-site-issues-open > li,
+.ops-open-site-issues li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.ops-open-site-issues {
+  margin: 12px 0;
+}
+
 /* tasks */
 .operations-task-page {
   display: grid;

@@ -17,6 +17,7 @@ import CopySoIdButton from '../components/CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
 import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
+import TechnicianSiteIssueCard from '../components/technician/TechnicianSiteIssueCard';
 import TechnicianClosureCenter from '../components/technician/TechnicianClosureCenter';
 import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
@@ -1698,6 +1699,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
             </button>
           </article>
         ) : null}
+
+        <TechnicianSiteIssueCard lang={lang} order={selectedOrder} />
 
         {isRegionalLead && teamTechnicians.length && String(selectedOrder.status || '').trim() !== 'completed' ? (
           <article className="detail-card support-request-panel">

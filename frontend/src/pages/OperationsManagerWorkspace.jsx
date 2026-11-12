@@ -19,6 +19,7 @@ import OperationsGlobalSearch from '../components/operations/OperationsGlobalSea
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
 import OrdersAttentionPanel from '../components/operations/Assignment/OrdersAttentionPanel';
+import OpenSiteIssuesPanel from '../components/operations/Assignment/OpenSiteIssuesPanel';
 import ZamilExportReconcilePanel from '../components/operations/Assignment/ZamilExportReconcilePanel';
 import AssignmentPoliciesPanel, { getAssignmentPoliciesCopy } from '../components/operations/Assignment/AssignmentPoliciesPanel';
 import AssignmentSettingsPanel, { AssignmentRunLogPanel } from '../components/operations/Assignment/AssignmentSettingsPanel';
@@ -969,6 +970,7 @@ function OperationsLegacyWorkspace() {
           </div>
 
           <OrdersAttentionPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
+          <OpenSiteIssuesPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
           <ZamilExportReconcilePanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
 
           <nav className="assignment-section-tabs" aria-label={t.assignmentsTitle} role="tablist">

@@ -4,6 +4,7 @@ import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../
 import OrderInternalChatPanel from '../../OrderInternalChatPanel';
 import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
 import OrderReschedulePanel from './OrderReschedulePanel';
+import OrderSiteIssuesPanel from './OrderSiteIssuesPanel';
 import OrderControlCenter from './OrderControlCenter';
 import coreRepository from '../../../repositories/coreRepository';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
@@ -95,6 +96,7 @@ export default function OperationsOrderDetails({ canManageAssignment = false, ca
           order={displayOrder}
         />
       ) : null}
+      {canReschedule ? <OrderSiteIssuesPanel lang={lang} order={displayOrder} /> : null}
       {canReschedule ? (
         <OrderReschedulePanel
           lang={lang}
