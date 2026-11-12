@@ -6,8 +6,8 @@ workers_dev = true
 preview_urls = true
 
 routes = [
-  { pattern = "kumeelalnahab.com", custom_domain = true },
-  { pattern = "www.kumeelalnahab.com", custom_domain = true },
+  { pattern = "trkeebpro.app", custom_domain = true },
+  { pattern = "www.trkeebpro.app", custom_domain = true },
 ]
 
 [assets]
@@ -39,7 +39,8 @@ persist = false
 # Frontend-specific security
 [vars]
 API_ORIGIN = "https://edge-api.internal"
-API_FALLBACK_ORIGIN = "https://api.kumeelalnahab.com"
+API_FALLBACK_ORIGIN = "https://api.trkeebpro.app"
+CANONICAL_ORIGIN = "https://trkeebpro.app"
 EXCEL_UPLOAD_ORIGIN = ""
 ENABLE_SECURITY_HEADERS = "true"
 ENABLE_RATE_LIMITING = "true"
