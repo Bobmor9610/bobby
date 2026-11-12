@@ -1,6 +1,6 @@
 # API Contract
 
-Last reviewed: 2026-09-20
+Last reviewed: 2026-09-24
 
 The executable route inventory is `edge-api/src/routeMatcher.js`; this document explains the stable families and security conventions.
 
@@ -9,8 +9,8 @@ The executable route inventory is `edge-api/src/routeMatcher.js`; this document 
 - Local: `http://127.0.0.1:8787`
 - Production API: `https://api.kumeelalnahab.com`
 - Production same-origin gateway: `https://kumeelalnahab.com/api/*`
-- Staging: `https://api-staging.kumeelalnahab.com` (isolated Worker and resources; kept fail-closed until readiness checks pass).
-- Staging same-origin gateway: `https://staging.kumeelalnahab.com/api/*` through the isolated frontend Worker Service Binding.
+- Staging: `https://api-staging.trkeebpro.app` (isolated Worker and resources; kept fail-closed until readiness checks pass).
+- Staging same-origin gateway: `https://staging.trkeebpro.app/api/*` through the isolated frontend Worker Service Binding.
 
 ## Common Conventions
 
@@ -55,7 +55,7 @@ Cloudflare bindings are authoritative in deployed environments. KV is only the f
 - `POST /api/mobile/auth/logout` — accepts the current refresh token in JSON, uses the bearer access token to request Supabase session revocation, and always permits local client cleanup.
 - `POST /api/auth/login` — legacy custom/Supabase bearer-token compatibility contract; blocked by the browser gateway and no longer used by the current Android application.
 - `GET /api/auth/session`
-- `POST /api/auth/password` — one-time browser password rotation for an authenticated managed account. Requires matching `newPassword` and `confirmPassword` values that satisfy the strong-password policy. A successful response persists the Supabase Auth password, clears `users.must_change_password`, revokes refresh sessions, clears both browser cookies, and requires login with the new password.
+- `POST /api/auth/password` — one-time password rotation for an authenticated managed account, from a browser or a native Bearer session. When `AUTH_BEARER_PASSWORD_CHANGE_ENFORCED=true`, Bearer sessions with a required change receive `403 PASSWORD_CHANGE_REQUIRED` on every other API route except session, refresh and logout; the flag is off until native clients are tested. Requires matching `newPassword` and `confirmPassword` values that satisfy the strong-password policy. A successful response persists the Supabase Auth password, clears `users.must_change_password`, revokes refresh sessions, clears both browser cookies, and requires login with the new password.
 - `POST /api/auth/refresh`
 - `POST /api/auth/logout`
 
@@ -135,6 +135,7 @@ Preview `sourceRevision` is an optimistic-concurrency token, not a client-select
 
 - `GET /api/projects/:id/configuration` returns the project configuration DTO with `project.catalogVersion`, the current bounded equipment catalog, and the selected/latest configuration snapshot. `configurationVersionId`, when supplied, must be canonical positive base-10 text; an invalid value is `400` and a valid scoped ID that does not exist is `404`.
 - `PUT /api/projects/:id/configuration/catalog` is admin-only. It accepts `{ expectedCatalogVersion, areas, equipmentTypes }`, where the version is an explicit positive JSON integer and both arrays contain at most 200 items. An existing item carries its stable positive `projectAreaId` or `equipmentTypeId`; a new item uses a null or absent ID and receives its allocated stable ID in the response. Area text is capped at code 80, name 160, and parallel-group code 40 characters; equipment code/name/unit caps are 80/160/40. Dates, non-negative integer counts/order, and catalog statuses are validated. The complete payload must include every existing item. Omitted records are never deleted: callers explicitly use area `canceled` or equipment `inactive`. Success returns the allocated catalog plus its incremented `catalogVersion`.
+- `POST /api/projects/:id/configuration/baseline-adjustments` is restricted to an active `admin` holding the active `system_owner` authority. It requires `Idempotency-Key` and `{ siteId, equipmentTypeId, expectedSourceRevision, expectedBaselineUnits, newBaselineUnits, reason }`, with non-negative integer quantities and a trimmed reason of at least 10 characters. The database locks the project/site/target, rejects stale source or baseline values and any decrease below delivered, installed, or accepted facts, advances the source revision, and appends adjustment history and a global audit event atomically. The UI then saves a new configuration draft; delivered execution still requires the normal quantity change-request path before publication.
 
 Catalog, configuration-draft save, and configuration validation requests are read through an actual-byte stream cap of 5 MiB. A declared oversized body is rejected early, while an absent, chunked, or understated `Content-Length` cannot bypass the same `413` limit; malformed bounded JSON returns `400`. Duplicate payloads return `400`, unauthorized roles including `operations_manager` return `403`, an unknown project or cross-project/nonexistent item ID returns `404`, and stale/incomplete full payloads return `409`. Once an equipment type is referenced by a source/site or configuration target, changing its code, bilingual labels, or unit returns `409`; semantic metadata is not accepted by this command. Its status and sort order may still change and describe only the current catalog. Historical configuration inclusion comes from that version's targets, never the current catalog status. The optional `Idempotency-Key` is bound to a Worker-generated SHA-256 fingerprint of the normalized project/version/catalog command: a semantically identical replay returns the original result, while reuse with a different command returns `409 PROJECT_IDEMPOTENCY_KEY_REUSED` without a write. Configuration-draft `equipmentTypes` are validation/reference context for the snapshot matrix; they do not mutate the equipment catalog. Catalog changes use only the catalog command.
 
@@ -172,6 +173,7 @@ The official plan always uses the saved baseline, initially 7 window and 4 split
 |---|---:|---:|---:|---:|---:|---:|
 | Read/draft configuration | yes | yes | no | no | no | no |
 | Publish configuration and manage uploader access/audit | yes | no | no | no | no | no |
+| Increase/decrease a school baseline | system owner admin only | no | no | no | no | no |
 | Assign project teams / close an inspected school | yes | yes | scoped inspection only | no | no | no |
 | Execute assigned field work | override only | no | led-team scope | assigned site only | no | no |
 | Read safe progress | yes | yes | no | no | linked project only | no |
@@ -194,13 +196,16 @@ Execution and access routes are:
 Project error mapping is stable: malformed IDs/payloads are `400`, missing scoped entities are `404`, role/project/team denial is `403`, stale versions or `Idempotency-Key` reuse are `409`, unmet workflow/evidence prerequisites are `422`, unsupported evidence is `415`, and declared/actual size overflow is `413`. Database exception text and storage keys are never returned. `/api/projects/:id/execution/transition` is compatibility-only and advertises `/execution/actions` as its successor.
 
 - Dashboard and summary: `GET /api/operations/dashboard`, `GET /api/operations/summary`
-- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows.
+- Live daily report: `GET /api/operations/daily-report` with a required `date`, `mode=monitoring|end_of_day`, bounded issue pagination, and optional complete export rows. The response is the report object directly (`summary`, `issues`, `technicianRows`, `cityRows`, `statusRows`), without a `report` wrapper. Technician aggregation uses technician IDs so identical names remain separate. Device counts consistently use `acCount` (including zero), falling back to `devices` only when absent; negative or nonfinite values count as zero. The frontend rejects malformed payloads, displays recoverable errors, limits the report request to 30 seconds, and cancels obsolete date loads. The report date is independent of the global operational date: the date picker, previous/next day and today actions update the shareable `?date=YYYY-MM-DD` URL without changing operational settings. Historical reports recompute current order records for the selected day; only saved snapshots preserve save-time values.
+
+  Deployment status (2026-11-09): the frontend payload/loading repair and independent report-date navigation are published as version `7ab69e4b-459d-4a42-9f39-eed192ae5552`. The API remains on `a6302045-9d65-4aea-b36f-fed76e7dcdb6`; technician-ID grouping and normalized device-count changes described above remain a local source candidate. See `docs/handoffs/2026-11-09-end-of-day-report-release.md` for served-asset and UI evidence and its authentication limits.
+
 - Daily snapshots: `GET|POST /api/operations/end-of-day-snapshots`
 - Orders: `GET|POST /api/operations/orders`, `GET /api/orders`
 - Order update: `PUT /api/operations/orders/:id`, `PATCH /api/orders/:id`
 - Status and lifecycle: `/status`, `/close-request`, `/close-otp`, `/close-approve`, `/cancel`
-- Assignment: `/auto-assign`, `/auto-unassign`, `/assignment-review`, `/rematch-excel-codes`
-- Assignment configuration: `GET|PUT /api/operations/assignment-settings`
+- Assignment: `/auto-assign`, `/auto-unassign`, `/assignment-review`, `/attention` (open unassigned orders with the reason each stopped), `/zamil-export/reconcile` (read-only comparison of a Zamil CSV's work orders and statuses), `/rematch-excel-codes`
+- Assignment configuration: `GET|PUT /api/operations/assignment-settings`; `GET|PUT /api/operations/assignment-policies`; `GET /api/operations/assignment-runs`
 - Planning reference data: `GET|PUT /api/operations/time-standards`, `GET|PUT /api/operations/area-clusters`
 - Announcements: `POST /api/operations/announcements`
 - Internal messages and WhatsApp chat: `/api/operations/orders/:id/messages` and `/whatsapp-chat`
@@ -214,7 +219,8 @@ references, customer name, phone, and city. Browser-wide search must use this en
 order history into memory. The focused operations workspace uses 50 rows by default and accepts at most 100. Its
 supporting reads are `GET /api/operations/analytics`, `GET /api/operations/reference-data`, and the numeric-only
 `GET /api/operations/orders/:id` detail route. Analytics and reference data are separate from the paginated row
-response, and the frontend starts only the reads owned by the active route. Search text is draft state until the
+response. Each technician reference includes `teamRole` and `managerTechnicianId` so team membership is preserved
+without exposing contact details through the reference endpoint. The frontend starts only the reads owned by the active route. Search text is draft state until the
 operator submits the form; a single result is never opened automatically.
 
 Order, technician-dispatch, warehouse, and PDF exports use `SO ID` as the only visible order number. `WO ID`
@@ -223,7 +229,7 @@ operational reports.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
-Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
+Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Coverage-derived automatic assignment considers only top-level technician managers, so a team member receives an order only through an explicit Excel technician code or a later manual delegation by that manager. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
 
 ## Imports and Provider Synchronization
 
@@ -249,6 +255,7 @@ When an incoming business reference matches an archived order, restoration is in
 - Manager project portfolio: `GET /api/technician/projects`; individual school distribution: `POST /api/projects/:id/execution/assign-technician`
 - Work-order lookup: `GET /api/technician/work-orders/search` and `GET /api/technician/work-orders/:id`
 - Installation: `POST .../:id/installed`, `/verify-installation-otp`, `/installation-photos`
+- Field-app photo: `POST /api/technician/orders/:id/photos` takes one multipart `photo` (signature-valid JPEG, PNG or WebP, at most 8 MiB; the body is read with a hard cap) and a UUID `Idempotency-Key` that is bound to the uploading account, the order and the content SHA-256. Allowed for the assigned technician and the top-level manager of that member's team; canceled orders and orders holding 10 photos are refused. A new upload returns `201`, a repeat of the same key and content returns `200` with `replayed: true` and the first photo, and the same key with other content or another order returns `409 PHOTO_KEY_CONFLICT`. Concurrent repeats produce one row and one storage object. `503 PHOTO_OUTCOME_UNKNOWN` means the result could not be confirmed; retry with the same key. Error `code`s: `PHOTO_KEY_REQUIRED`, `PHOTO_REQUIRED`, `PHOTO_TYPE_NOT_ALLOWED`, `PHOTO_TOO_LARGE`, `PHOTO_FORBIDDEN`, `ORDER_NOT_FOUND`, `ORDER_INACTIVE`, `PHOTO_LIMIT_REACHED`, `PHOTO_STORAGE_UNAVAILABLE`.
 - Internal-order completion: `POST /api/operations/orders/:id/complete-internal`
 - Operations management: `POST /api/operations/technicians`, `PUT|DELETE /api/operations/technicians/:id`
 - Availability: `PUT /api/operations/technicians/:id/status`
@@ -272,7 +279,10 @@ fallback writes are rejected. Authorized photo reads remain proxied through
 The technician order list defaults to 50 rows and caps a requested page size at 100. Its submitted query supports
 `page`, `pageSize`, `search`, `source`, comma-separated `status`, `technicianIds`, `cities`, and `acTypes`, single
 `technicianId`, `assignmentState`, `city`, `district`, `warehouseReceipt`, `dateFrom`, `dateTo`, `workQueue`,
-`operationalDate`, and `slaRisk`. Search is submitted independently from the manager's list filters and still stays
+`operationalDate`, and `slaRisk`. `workQueue=closure` backs the technician closure center (`/technician/closure`):
+open, non-return orders due on `operationalDate` plus every order whose `zamilClosureStatus` is `requested` or
+`otp_submitted`, excluding canceled and suspended orders. The OTP closure action lives in that center; order details
+link to it. Search is submitted independently from the manager's list filters and still stays
 inside the authenticated manager/direct-team scope. A normal technician is always restricted to the resolved
 self scope. A top-level technician manager may request only itself or a directly linked member, and receives the
 manager-only team summary; ordinary technicians receive `403` from that summary route. Ordinary service orders,
@@ -285,9 +295,40 @@ Technician screens use SO ID as the primary visible order reference; WO ID remai
 Installation photos are optional for the closure flow. A server-owned `closurePolicy` selects exactly one path.
 `provider_otp` orders change the provider work order to `installed`, then verify `/close-otp`; `internal_direct`
 orders use `/complete-internal` and never call the provider or accept an OTP. Both routes require the active assigned
-technician and reject the opposite policy. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
+technician and reject the opposite policy.
+Provider OTP closure is idempotent (`edge-api/src/services/zamilClosureEngine.js`): each step first reads the live Zamil
+work order. `/close-request` sends `installed` only when Zamil is not already `installed`, and only after an atomic
+60-second claim on `zamil_close_requested_at`; a lost claim returns `409` `ZAMIL_CLOSURE_IN_PROGRESS`. When Zamil is
+already `completed`, `/close-request` and `/close-otp` close the local order without another provider write
+(`closed: true`). A lost `/close-otp` response is re-checked against Zamil before returning `outcomeUnknown`. When Zamil
+is no longer `installed`, `/close-otp` resets the local request and returns `409` `ZAMIL_OTP_REQUEST_REQUIRED`. A
+canceled Zamil order returns `409` `ZAMIL_ORDER_CANCELED`.
+Operations closure monitor (admin and `operations_manager`): `GET /api/operations/closure-monitor` returns up to 200
+provider orders whose `zamilClosureStatus` is `requested` or `otp_submitted`, oldest request first.
+`POST /api/operations/orders/:id/closure-reconcile` reads the live Zamil work order and never writes to Zamil. It
+returns `outcome`: `close` (Zamil completed; closed locally), `reopen_awaiting_otp` (Zamil still `installed`; a
+locally completed order returns to `in_transit` with `zamilClosureStatus=requested`), `reset_request` (Zamil no
+longer `installed`), `report_canceled` (no change), or `in_sync` (no change). An unreadable Zamil record returns `503`.
+Changes are written to the order log and the audit log (`order_closure_reconcile`). Reconciliation mirrors the
+provider state, so the closure date rule does not apply to it. The middleware `/installed` route and its sync queue also skip
+`installed` when Zamil already reports it. Every import and sync path maps Zamil `installed` to `in_transit` (awaiting the
+customer OTP), never to `completed`; only Zamil `completed` or a verified OTP completes a provider order. Direct generic status updates to `completed` return `409`. Only a top-level technician manager may update warehouse
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
+
+Closure date rule (`edge-api/src/services/orderClosureDatePolicy.js`): an order can be closed only when its
+`scheduled_date` equals today's calendar date in `Asia/Riyadh`. The rule applies to `/close-request`, `/close-otp`,
+`/complete-internal`, `/close-approve`, generic `/status` updates to `completed`, and the technician Zamil middleware
+`installed`/OTP routes. A rejection returns `409` with `code` `ORDER_SCHEDULE_DATE_NOT_TODAY` or
+`ORDER_SCHEDULE_DATE_MISSING`, an Arabic `message` asking the user to update the order date first, and
+`scheduledDate`, `today`, and `dateSource` (`zamil` or `local`). Zamil is the source of truth for provider order dates:
+the Worker reads the live work order from Zamil before deciding, stores a changed date locally with a
+`zamil_date_sync` audit entry, and falls back to the stored date only when Zamil cannot be read. A Zamil record
+without a real installation, delivery, or pickup date counts as missing. An active system owner may override the rule
+on `/close-approve` and on admin `/status` completion; the override is recorded as a `closure_date_override` audit
+entry. Technicians cannot override. Provider sync and desktop batch-status imports are exempt because they mirror
+closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
+authoritative for open orders, including orders that already have a technician or coordination note.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they
@@ -390,11 +431,37 @@ bounded JSON returns a safe `400 CUSTOMER_ENGAGEMENT_REQUEST_INVALID` and never 
 
 Web Push and FCM credentials are server secrets. Expired device tokens are disabled after provider rejection.
 
+Device subscription requires an active authenticated user. New operations arrivals use `new_order_today` when the
+persisted scheduled/preferred date equals the actual Riyadh date, otherwise `new_order`; the browser's selected
+operational date does not determine alert urgency. Unread same-day arrivals retain a visible alert in the operations
+notification menu. `team_status_update` identifies a status change in the receiving manager's persisted direct team.
+System-generated task notification titles/bodies are English regardless of the interface language; names and
+operator-authored notes retain their original text. Existing historical inbox records are not rewritten.
+`task_received` covers an order created with an assignee already present: the active assignee and its direct
+top-level manager receive one receipt each. Application import/desktop receipt calls reuse that same identity;
+later reassignment events remain separate `assignment` events.
+The notification menu exposes device activation even after the initial install/notification banner was dismissed.
+The operations inbox merges up to 40 unread same-day alerts with the 40 most recent role-visible notifications, so
+an unread urgent arrival is not hidden merely because a later import produced ordinary notifications.
+
+Notification persistence and push intent use one backend-only `create_operational_notification` RPC. The Worker
+dispatches the resulting ID through the existing leased push outbox; scheduled replay recovers queue dispatch
+outages. Provider acceptance is distinct from a notification being visible on a device. Apply migration
+`20261022165650_operational_notification_outbox.sql` before deploying this Worker revision.
+Keep application intake and import processing paused across the migration/Worker switch: an old Worker still
+inserts inbox rows directly and would bypass the new arrival deduplication RPC during a mixed-version window.
+For browser activation, configure the matching `WEB_PUSH_PUBLIC_KEY`/`WEB_PUSH_PRIVATE_KEY` pair and
+`WEB_PUSH_CONTACT_EMAIL` in the intended environment, then select **Enable notifications on this device** in the
+notification menu and allow the browser prompt. Native FCM registration uses the backend-only
+`FIREBASE_SERVICE_ACCOUNT_JSON` plus the signed-in device's token-registration route. Verify an actual assignment,
+a member's suspended task, and a new same-day order with separate Staging role accounts/devices; a successful
+subscription response or Queue enqueue alone does not prove device receipt.
+
 ## Settings and Administration
 
 Public reads include `GET /api/footer` and `GET /api/home-settings`. Administrative routes under `/api/admin/*` cover users, products, settings, audits, monitoring, order-source control, bookings, and technician-app controls. They require authenticated administrative authorization, not merely the `/admin` path.
 
-`GET /api/admin/system-control/overview` is additionally restricted to an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows.
+`GET /api/admin/system-control/overview` is available to an active `operations_manager` or an admin with an active database-backed `system_owner` grant. It is read-only and returns monitoring counters, Zamil synchronization health, and aggregate order-date quality without exposing order rows. Ordinary admins remain denied.
 
 `GET /api/operations/orders/:id` includes `orderControl.capabilities`. The list is derived by the Worker from the
 authenticated actor's active database authority and the current order lifecycle; it is empty for ordinary admins and
@@ -490,3 +557,157 @@ When adding a route, update `routeMatcher.js`, its tests, and this document in t
 - `GET /api/order-intake/reference-data` returns the active city, source, intake-channel, import-method, and device-type catalogs to authorized order-intake workspaces.
 - `GET /api/admin/order-intake/device-types` returns every device type, the current catalog revision, and recent audit events to administrators.
 - `PUT /api/admin/order-intake/device-types` atomically replaces the administrative view using `expectedRevision`; stale writes return `409` and omitted entries are deactivated rather than deleted.
+
+## Assignment policy persistence foundation
+
+The initial persistence phase exposed only the backend adapter; guarded HTTP routes are documented below. The backend-only adapter exposes `assignmentPolicies.readCapacitySnapshot({dateFrom,dateTo})`, `assignmentPolicies.readSnapshot()` and `saveAreaPolicy({expectedVersion, actorUserId, reason, policy, managers, managerLimits})`. Payload rows use database snake_case fields. The save RPC returns `{outcome:"saved",snapshot}` or `{outcome:"conflict",version}` and rechecks an active admin/operations-manager actor. Future HTTP handlers must independently authorize the authenticated actor and derive actorUserId on the server. These methods are Supabase-only; the explicit legacy D1 adapter does not implement them. Existing assignment endpoints keep their behavior.
+
+### Assignment city resolution (internal, no HTTP change)
+
+`createAssignmentCityResolver(cities)` exposes `resolveOrder({city,cityCode,city_code})` and `resolveCoverageCity(key)`. Results contain `{action,cityCode,reasonCode}`. Unknown, absent, colliding aliases, conflicting city codes, and inconsistent code/name pairs return review. Qassim retains its canonical code but returns `CITY_REQUIRES_PRECISION`; it is never silently converted to Buraidah. Legacy region keys return `COVERAGE_NOT_CITY` and must be handled by the future coverage resolver. No public endpoint or existing import behavior changes in this step.
+
+### Internal assignment decision contract
+
+`evaluateAssignment({order,policySnapshot,managers,capacitySnapshot,cityResolver})` returns `{action,managerId,policyKey,policyVersion,reasonCodes,capacityBefore,capacityAfter,rejectedCandidates}`. `previewAssignmentBatch({orders,...context})` returns decisions with orderId for at most 500 unique positive order IDs, sorted by ID. These are internal proposal functions, not HTTP endpoints or a commit API. Manager facts use `id,teamRole,managerTechnicianId,accountStatus,status,coverageCityCodes`; Excel candidates must be resolved on the server. Missing/inconsistent dates, invalid quantities and incomplete loads prevent automatic assignment. No existing API behavior changes in this step.
+
+### Atomic policy preview persistence (backend only)
+
+The guarded workflow below consumes these backend adapter methods. `assignmentPolicies.createPreview({actorUserId,expectedPolicyVersion,assignments})` calls `create_assignment_policy_preview`; each candidate includes orderId, managerId, policyKey and expectedOrderVersion. It returns created/previewId/expiresInSeconds or a conflict. `commitPreview({actorUserId,previewId,idempotencyKey})` calls `commit_assignment_policy_preview` and returns committed/assignments or conflict/reason. The caller must derive actor from the authenticated server session and proposals from the policy engine; the browser may not supply trusted manager candidates. All successful assignment writes and replay results commit together. Queue dispatch must occur after commit using the returned outbox IDs; this adapter does not dispatch.
+
+## Assignments section: area policies, engine settings, run log
+
+The assignments section (`/admin/operations/assignments`, `/operations-manager/assignments`) hosts four tabs selected by
+`?tab=`: `orders` (default), `policies`, `settings`, `runs`. Engine settings moved here from `/admin/settings`; the old
+`#admin-settings-assignment` anchor redirects to `?tab=settings`. Settings and policies have one source each, and
+moving the UI grants no new permission: every route below requires admin or operations_manager, and the policy save RPC
+re-checks the actor in the database.
+
+| Method | Route | Body / query | Result |
+|---|---|---|---|
+| GET | `/api/operations/assignment-policies` | `date=YYYY-MM-DD` | version, writeGuardEnabled, policies, managerLimits, top-level managers with coverageCityCodes, active cities, capacity for that date (per manager, summed across areas, with per-area split and incompleteCount), engine flags |
+| PUT | `/api/operations/assignment-policies` | expectedVersion, reason, policy, managers, managerLimits | version and snapshot |
+| GET | `/api/operations/assignment-runs` | — | the last 20 durable automation runs; counts are summed from committed pages only |
+
+The save body is strict: unknown keys are rejected, the actor comes from the session, and every limit is a whole number
+(zero means not allowed; a missing limit is rejected). Each policy manager must be an active top-level manager, and an
+enabled manager must already cover the policy city: choosing a manager never widens coverage. Errors: 422 with `code`
+(`INVALID_POLICY*`, `MANAGER_NOT_COVERING_CITY`, `ASSIGNMENT_POLICY_OVERLAP`, `ASSIGNMENT_POLICY_MANAGER_INVALID`,
+`ASSIGNMENT_POLICY_MANAGER_REQUIRED`, `ASSIGNMENT_POLICY_LIMITS_REQUIRED`, `ASSIGNMENT_POLICY_CITY_INVALID`), 409
+`ASSIGNMENT_POLICY_VERSION_CONFLICT` with the current version, 403 for other roles. Saving a policy never runs or enables
+assignment; these routes are not gated by the policy flags, so policies can be prepared before activation.
+
+`GET /api/operations/assignment-settings` also returns `assignmentEngine: { policyModeEnabled, policyWritesEnabled }`.
+In policy mode the settings tab labels the legacy-only options (mode, strictness, smart coverage, availability,
+capacity, over-capacity fallback, uncertain review) as rollback-only, the run log reads durable runs instead of the
+legacy `lastAutomaticRun*` fields, and the review panel hides the legacy Excel re-match action. The unused legacy
+priority key `selected_city` (no comparator implemented it) is no longer stored. The legacy engine itself stays as the
+rollback path while `ASSIGNMENT_POLICY_HTTP_ENABLED` is not `true`.
+
+## Guarded assignment policy workflow
+
+| Method | Route | Authorized roles | Body |
+|---|---|---|---|
+| POST | `/api/operations/assignment-policy/preview` | admin, operations_manager | dateFrom, dateTo, optional afterOrderId and cityCode |
+| POST | `/api/operations/assignment-policy/commit` | admin, operations_manager | previewId, idempotencyKey |
+
+Both routes remain behind `ASSIGNMENT_POLICY_HTTP_ENABLED=false`; commit additionally requires `ASSIGNMENT_POLICY_WRITES_ENABLED=true`, which must stay false until database guard activation, source-row conflict handling and Staging integration checks are complete. Existing securityGateway proxy/session/request-size/rate-limit handling applies. The server derives actor, manager candidates, Excel matches, quantities, versions and capacities. Unknown body fields are rejected (400); access denied is 403; stale snapshots are 409; disabled workflow is 503.
+
+Preview returns decisions with SO ID and before/after capacities, previewId when assignable proposals exist, policyVersion, completionStatus, hasMoreCandidates and nextAfterOrderId. Each page handles at most 500 candidates. No automatic pagination is implied; each persisted preview is its own atomic batch. Missing canonical city codes or order versions produce review. Commit returns the persisted result plus pushDispatch; a pending dispatch does not roll back committed orders.
+
+The backend createPreview assignment entry now also requires expectedFactsFingerprint from readManagerFacts contextFingerprint. This context is checked at creation and commit to reject concurrent manager/code-lookup changes. No client actorUserId or assignments payload is accepted by these HTTP routes.
+
+### Legacy-writer quota guard
+
+The backend adapter now offers `assignmentPolicies.setWriteGuard({actorUserId,expectedVersion,enabled,reason})` for the admin-only versioned RPC. No HTTP activation route is exposed. `readSnapshot` includes writeGuardEnabled; commit rejects new work with ASSIGNMENT_WRITE_GUARD_DISABLED when false even if Worker flags are true.
+
+When enabled, database checks also cover legacy order writes. Domain failures use PT409 (PostgREST HTTP 409), with constant reason messages such as DAILY_ORDER_LIMIT, DAILY_DEVICE_LIMIT, ASSIGNMENT_WRITE_BUSY and TEAM_REASSIGNMENT_REQUIRES_REVIEW. Busy/stale attempts require a fresh read and bounded retry; capacity or policy conflicts require review. The guard does not silently reassign or clear imported assignments. Import persistence now records known terminal PT409 assignment conflicts in skippedOrders with action=assignment_review, reasonCode and safe source provenance; chunk completion retains these entries in the existing job report. Busy/stale and unknown errors retain chunk retry semantics. Archive restoration remains a multi-step failure rather than a rolled-back row review. Import synchronization preserves an existing technician assignment even when Excel has no match or a different match. UI review flows, scheduler identity and full-schema Staging validation remain required before activation; provider-date conflict handling is described below.
+
+Closure flows that synchronize a live Zamil date now return HTTP 409 with code `ZAMIL_SCHEDULE_ASSIGNMENT_CONFLICT` when the database assignment guard rejects that update. The payload includes orderId, localScheduledDate, proposedScheduledDate, reasonCode and retryable. Busy/stale conflicts are retryable after refreshing; capacity/policy conflicts require review. A required `zamil_schedule_sync_conflict` audit event records the proposed source date without claiming a successful local update. No provider closure/OTP mutation follows this rejection, including for a system owner. Audit persistence failure remains an error. This is an audit record, not a new review-queue workflow.
+
+With `ASSIGNMENT_POLICY_HTTP_ENABLED=true`, `POST /api/operations/orders/auto-assign` uses the policy workflow rather than legacy ranking. It accepts required dateFrom/dateTo, optional cityCode/afterOrderId, and boolean previewOnly/dryRun. Legacy mode/Excel overrides and client manager/actor candidates are rejected. Assignment execution additionally requires the writes flag and database guard. The response retains basic counts and previewItems, adds policy decisions/version and partial-page cursor; assignedCount is committed work except during explicit preview. This combined action generates its commit key from its newly saved preview, so replay of a full HTTP request is not replay of an earlier run; use the separate preview/commit contract for that guarantee. Role identity comes from session sub, with id compatibility and mismatch rejection.
+
+In policy mode, legacy Excel rematching returns 409 `ASSIGNMENT_POLICY_EXCEL_OPTION_REQUIRED`. The VPS internal action uses the durable policy scheduler described below; a configured, current automation delegation and database guard are required in addition to both Worker flags. These checks do not activate policy mode; policy-mode intake selection is described below.
+
+In policy mode, Excel import and desktop status-batch intake (source `INPUT_METHODS.DESKTOP_SYNC`) persist source data before assigning the saved order through the internal `assignPersistedOrder` policy workflow. Incoming technician IDs do not bypass area policy on these automatic intake paths. Existing assignments and terminal orders are preserved. New canonical city codes come from the active server catalog; old missing codes require review. Automatic intake additionally requires enabled/runOnNewOrders and an authorized admin/operations-manager actor; uploader/system identities are not promoted.
+
+Excel preview confirmation accepts native Postgres JSONB arrays as well as legacy JSON/compressed storage text. Queued chunks consume their stored JSON arrays. Persisted intake reads the stored control_version for atomic validation; missing versions still require review, and the order update allowlist does not permit clients to write that version.
+
+Direct Excel reports add assignmentResults without counting assignment-only reviews as skipped source rows. Required `assignment_intake_review` audit evidence links the saved order to the source/job; import_jobs does not gain a new persisted assignment-results field. Desktop batch items include assignmentResult; post-persistence infrastructure errors report sourceSaved=true/evidenceSaved=false rather than notFound. Source persistence and assignment are separate transactions, so task retry must reconcile an already-saved source. The separate Android synchronization endpoint follows the policy-mode contract below.
+
+In policy mode, `POST /api/operations/orders/sync-from-android` now persists source data before calling the shared assignment intake workflow for the saved ID. New rows are unassigned initially; updates omit technician_id to preserve current/concurrent ownership. Explicit city changes update canonical city_code with the text. Incoming technician names/codes become stored hints for server policy evaluation, not direct assignments.
+
+Policy-mode Android rows require a valid source task date and a positive safe-integer device count (acCount/devCount, or explicit quantities in device items). Missing/invalid facts produce per-row INVALID_TASK_DATE/INVALID_DEVICE_COUNT before persistence; no current-day or one-device default is used. Response assigned and per-item assignmentResult separate committed assignment, review and infrastructure uncertainty from created/updated/unchanged source results. A post-source assignment error has sourceSaved=true/evidenceSaved=false and requires reconciliation. Off-flag compatibility remains unchanged; the endpoint still requires admin/operations_manager authentication.
+
+Backend-only automation delegation methods now exist on assignmentPolicies: readAutomationIdentity(), setAutomationIdentity({actorUserId,expectedVersion,userId,enabled,expiresAt,reason}), createAutomationPreview({expectedIdentityVersion,expectedPolicyVersion,assignments}), and commitAutomationPreview({previewId,idempotencyKey}). Create/commit derive the operational account in SQL rather than accepting an automation caller's actor ID. Delegation changes are admin-only, versioned, expiring and audited; an automation-marked preview is revalidated even through the general commit RPC. A human preview cannot be submitted to the automation commit RPC. Same-key cached results remain read-only replay for an otherwise authorized owner after delegation revocation.
+
+No HTTP identity configuration or activation route is exposed. Installing the identity/run migrations neither configures a real account nor enables scheduling. Both policy flags remain false by default.
+
+### Policy scheduler page contract
+
+In policy mode, `POST /api/internal/operations/orders/auto-assign` retains its VPS-token boundary. Authentication precedes body/storage work; both `ASSIGNMENT_POLICY_HTTP_ENABLED` and `ASSIGNMENT_POLICY_WRITES_ENABLED` must be literal `true`. Body accepts only optional `trigger` (`interval` by default, or `new_orders`). Actor, dates, candidate/manager IDs, lease tokens, preview IDs and cursors cannot be supplied by the caller. Off-flag behavior remains the legacy path pending cleanup.
+
+Each call claims at most one server-owned page. SQL determines cadence, actual Riyadh day, today/today_tomorrow scope, explicit delegated account, and cursor. A live competing lease or a not-due/disabled configuration is a skipped response, not a completed run. A prepared page is resumed without replacing its preview; otherwise the shared engine plans from current database facts and journals its server-derived proposals. Business conflicts do not advance the cursor. Infrastructure failure permits matching-owner release or expiry recovery; raw database errors and private lease/fingerprint data are not returned.
+
+Success describes the committed page with run/page/preview identifiers, actual assigned/scanned/review counts, date scope and `completionStatus` (`partial` or `complete`), `hasMoreCandidates` and the persisted next cursor. The cursor is informational; the next call derives it from SQL. Post-commit outbox enqueue failure reports pending dispatch without changing a committed database outcome. Successful enqueue does not prove delivery to a device. There is no public route for selecting the automation identity or activating the guard; those operational controls remain separately authorized.
+
+Outbox delivery uses the Worker Queue handler for `assignmentPushOutbox` and the backend-only
+`list_pending_assignment_push_outbox`, `record_assignment_push_enqueued`, `claim_assignment_push_outbox` and
+`finish_assignment_push_outbox` RPCs. The scheduled Supabase/Postgres entry registers replay of at most 500
+pending IDs per invocation; no new HTTP endpoint or cron schedule is created by this wiring. Processing errors
+retry the Queue message, and an unrecognized pending-list response fails closed. A `no_recipients` completion
+means that no eligible Web Push or FCM recipients were found, not delivery to a device.
+
+
+### Order city persistence and maintenance
+
+No new HTTP route is added for city repair. Once the canonical-city migration is deployed, existing order writes acquire a canonical city_code from an unambiguous active catalog name/alias when no code is supplied; unknown or ambiguous labels remain unresolved for assignment review. Maintenance uses the backend-only PostgreSQL RPC `repair_service_order_city_codes`, not browser/direct-client access. Its named arguments are `p_actor_user_id`, `p_operation_id` (UUID), `p_reason` and `p_items` (1..500 objects with orderId, expectedVersion, expectedCity, expectedCityCode and targetCityCode). The operation is atomic, refuses stale/conflicting snapshots and records before/after metadata in audit_logs. Repeating the same operation and payload reports replayed without another write; this is not a fresh assertion about later order state. See DATABASE.md for persistence/guard rules and the dated audit for deployment status.
+
+The city resolver’s 20261104000200 forward fix applies the same compatibility spellings as the policy planner (for example Al-hassa -> ahsa), always gated by an existing active catalog identity and unique match. No route or repair-request shape changes.
+
+## Automatic assignment claim contention
+
+A PostgreSQL `55P03` lock timeout during the claim RPC is returned as HTTP 200 with `automatic: true`, `skipped: true`, and `reason: RUN_BUSY`. The claim transaction has rolled back; the caller may defer using the existing bounded retry policy. This handling applies only before a lease is returned. Errors during planning, preparation or commit, and unknown claim errors, retain the unavailable/error path and require reconciliation; they must not be treated as a harmless skipped claim.
+
+Internal failure telemetry records only the scheduler phase and an allowlisted database/protocol code. Raw error messages, request bodies, credentials and order details are excluded. Unknown codes are recorded as `UNKNOWN`; logging failure does not change recovery behavior.
+
+Scheduler failure diagnostics additionally use fixed categories for invalid returned contexts and error types. Categories never contain raw exception messages; the public error response and recovery decisions remain unchanged.
+
+If a database gateway supplies a valid HTTP status without a recognized database code, diagnostics record the numeric upstream status and a fixed category; the response body and exception text remain excluded.
+
+An upstream HTTP 401 during automation claim remains a backend-unavailable HTTP 503 with bounded status-only diagnostics. It is not a caller-authentication response or a RUN_BUSY skip; no automatic claim replay is introduced. See `docs/handoffs/2026-11-05-assignment-upstream-auth-diagnosis.md` for the Staging evidence and remaining provider investigation.
+
+For `PGRST303`, automation failure telemetry preserves the protocol code and optionally classifies exact recognized JWT messages as `ISSUED_IN_FUTURE`, `EXPIRED`, `NOT_YET_VALID`, or `AUDIENCE_INVALID`; all other messages become `UNCLASSIFIED`. Only fixed labels are emitted. Raw JWT diagnostics and credentials remain excluded, and HTTP/recovery behavior is unchanged.
+
+Operational geography follows the active catalog for Qassim and Buraidah as separate identities. City/source label `QAS` resolves to internal `qassim`; it never implies Buraidah. Callers do not need an Excel technician code or a canonical city-code column. Disabled Excel matching uses city policy priority and actual remaining capacity. Recognized Qassim labels no longer trigger a special precision-review requirement; unknown/inactive/ambiguous cities and code/name conflicts still require review. A known city alone does not authorize assignment without its enabled policy, covered manager and available capacity.
+
+
+## Production assignment activation — 2026-11-06
+
+Owner-approved R7 was deployed to Production with all nine reviewed assignment migrations and five active city policies (Dammam, Riyadh, Jeddah, Makkah, Yanbu). This first window covers 2026-11-06 only, with automation delegation expiring at 2026-11-06T21:00:00Z. Periodic VPS execution retains the 60-minute cadence; `runOnNewOrders=false` fences immediate intake paths for this bounded pilot. Shared device caps remain hard and Excel matching is disabled. See `docs/handoffs/2026-11-06-assignment-production-five-city-activation.md` for exact deployment IDs, database/audit evidence, existing advisor findings, closure semantics and rollback. Historical inactive/review sections above describe earlier stages, not the current deployment. The deployment preserves live Production domains, CORS and Web Push values through an isolated deployment configuration; do not overwrite them with historical Wrangler values.
+
+
+## Reactive assignment candidate — 2026-11-06
+
+The next candidate adds `assignmentAutomationQueueService.js` behind `ASSIGNMENT_POLICY_QUEUE_ENABLED` (false by default in both configurations). Worker Excel/desktop/Android intake now reports `action=queued` after source persistence; this is not a completed assignment and does not increment assigned counts. Disabled/unavailable queues produce audited assignment review without turning source persistence into failure. The queue payload contains only `type=assignmentAutomationWake`, `trigger=interval|new_orders`, and a delegation version; it contains no credentials, caller identity, manager choice or order data. Existing authenticated VPS HTTP calls remain compatible and use the same durable runner directly. No public internal-execution route or forged HTTP token was added.
+
+The queue consumer and five-minute cron enqueue path share enabled/settings/delegation checks. Delayed or old-version wakes are acknowledged without assignment; infrastructure failures, contention, cooldown and partial pages retry deliberately. SQL leases and atomic page results remain the source of deduplication, continuation, cap validation, audit and push-outbox effects. The first minute after a completed run may be coalesced by the existing new-order cooldown; this is prompt queued work, not a guaranteed zero-latency SLA. If publication fails, periodic recovery rescans pending orders. The cron runs every five minutes in Production configuration; activation must explicitly set `automationIntervalMinutes=5`, enable `runOnNewOrders`, and enable the queue flag after validation. Stage bootstrap cron remains empty outside an exclusive rehearsal.
+
+Migration `20261106120948_assignment_reactive_automation_fence.sql` adds backend-only, invoker-rights `claim_assignment_automation_wake(text,integer)`: a delegation-version mismatch rolls back the claim atomically. It also strengthens the existing run assertion so disabling new-order automation rejects already-prepared new-order pages at commit. It activates no policy, changes no operational limit, and provisions no database scheduler or account. The original nine migration files remain unchanged. Production applied these two reviewed forward migrations on 2026-11-06 under explicit owner approval; the original nine migration hashes and all prior history were preserved.
+
+Migration `20261106122558_assignment_revoked_intake_run_recovery.sql` is a forward follow-up: when immediate intake is disabled mid-cycle, the next claim fails that intake cycle and clears its lease so periodic recovery is not stuck resuming a forbidden page. It preserves the original claim lock order, existing cadence and backend-only grants. The reactive candidate therefore adds two forward migrations to the nine-migration Production baseline; applied history is not edited.
+
+
+Production release evidence (2026-11-06): API version `890ed04d-ddbc-451d-9b80-37ac6b7a0bfd` enables the tested reactive queue, `runOnNewOrders=true` and `automationIntervalMinutes=5`, preserving the five-city policy version 11 and existing limits. Delegation expiry remains `2026-11-06T21:00:00Z`; deployment does not extend it. Existing frontend version `12781259-d58c-4d05-8dc8-fecc40354522` includes the reviewed closure monitor, technician workspaces and operational guide; all 13 served build assets matched the saved Production build. These are dated release facts, not source defaults. See `docs/handoffs/2026-11-06-assignment-reactive-production-release.md` for rollback, live checks and limits.
+
+Owner-approved Production extension at 2026-11-06T12:57:19Z supersedes the earlier expiry: delegation version 2 expires at `2026-11-07T21:00:00Z` (00:00 start of 8 November, Asia/Riyadh), and the same five active city policies are valid through 7 November, policy version 16. Manager caps, priority, disabled Excel mode, five-minute cadence and published runtime versions are unchanged. No automatic renewal. See `docs/handoffs/2026-11-06-assignment-production-extension.md`.
+
+
+Local security candidate (not deployed, 2026-11-06): `/api/operations/summary` now uses operationsReadService authorization (admin/operations_manager; unauthenticated 401, other roles 403 before data access). Native `SECURITY_IP_RATE_LIMITER` adds a 600/minute per-source admission budget before existing credential budgets; CF-Connecting-IP is authoritative, not client X-Forwarded-For. `/app-status` is throttled and `/admin/api/*` uses the auth IP limiter. KV fallback is approximate. See `docs/security/2026-11-06-security-hardening-phase-1.md` for rollout and remaining risks.
+
+## Reasoned manual assignment repair — local candidate, 2026-11-07
+
+Operations/admin manual assignment uses the existing order update route with exactly `{ technicianId, assignmentReason }`. Assignment and unassignment require a trimmed reason of 10–1000 characters; unrelated fields cannot accompany the command. Regional technician delegation retains its existing team ownership rules. Missing/invalid reasons return `400 MANUAL_ASSIGNMENT_REASON_REQUIRED`. A known assignment write conflict returns `409` with `code` and `retryable`; unknown infrastructure errors retain their failure semantics.
+
+Manual operations do not depend on automatic engine activation, city-policy enablement, pool membership, or automatic capacity ceilings. The selected manager must remain active, available, a top-level manager, and cover the canonical order city. Terminal orders and concurrent changes remain protected. Manual work stays in the same capacity accounting, so an intentional manual overage prevents further automatic allocation at that capacity. Reasons are retained in the order audit and central audit. System-owner `order.assign` retains its separate authority, confirmation and expected-version contract and records the same scoped manual exception.
+
+The frontend collects reasons in the operations assignment confirmation, order assignment panel and legacy dashboard. This section describes the local candidate; it does not establish deployment. Existing clients without the new reason must refresh after rollout. Database/API/frontend rollout must be coordinated and verified on Staging before owner-approved Production deployment.

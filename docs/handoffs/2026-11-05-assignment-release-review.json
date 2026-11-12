@@ -1,0 +1,90 @@
+{
+  "kind": "assignment-release-review",
+  "observedOn": "2026-11-05",
+  "readyForActivation": false,
+  "productionMutationApproved": false,
+  "candidateDirectory": ".superpowers/release-2026-11-05",
+  "baselineHead": "47f8cacbb2a0dbba0a84e969975e02e941e2870f",
+  "requiredAssignmentMigrations": [
+    {
+      "version": "20261031002951",
+      "path": "supabase/migrations/20261031002951_assignment_policy_foundation.sql",
+      "sha256": "8f8398df2a6850869fbf9fab2ecb16e3724335f21256d2b13b14bd70a1cea1f4"
+    },
+    {
+      "version": "20261031005136",
+      "path": "supabase/migrations/20261031005136_assignment_preview_atomic_commit.sql",
+      "sha256": "f2f4009f1e8f4fb238f226b158a1856447cf020dd55406a8af0e1fba1802275d"
+    },
+    {
+      "version": "20261031005844",
+      "path": "supabase/migrations/20261031005844_assignment_policy_manager_facts.sql",
+      "sha256": "f742ec90e4f0f6e95ca4f0051afc090a30f9d3e1ae6471811ca4216eeaed785c"
+    },
+    {
+      "version": "20261031011449",
+      "path": "supabase/migrations/20261031011449_assignment_legacy_writer_guard.sql",
+      "sha256": "c32fa5f536d346ccd0cec3a79583fe643a06755d1d280e975491e77b3579edf4"
+    },
+    {
+      "version": "20261031020000",
+      "path": "supabase/migrations/20261031020000_assignment_automation_identity.sql",
+      "sha256": "065f34ef1a58d3cb900e4d99fa6a44e9ea842aeb4f3e36dbc30a0df1ac7e28ea"
+    },
+    {
+      "version": "20261031160453",
+      "path": "supabase/migrations/20261031160453_assignment_automation_runs.sql",
+      "sha256": "caf5f5e7c66a3b2ef807203de91ecb1efc570e52fa3176325c90a3dc38c89b2d"
+    },
+    {
+      "version": "20261104000100",
+      "path": "supabase/migrations/20261104000100_service_order_canonical_city.sql",
+      "sha256": "6fe971fe7a7e13d8822ae50b53e11aee34ec1edd1d78a186f2e331b373bad992"
+    },
+    {
+      "version": "20261104000200",
+      "path": "supabase/migrations/20261104000200_assignment_city_resolver_compatibility.sql",
+      "sha256": "0712e7b78c71e0f8fe03315175588eec299c907407bada87630f0ea4c641f48c"
+    }
+  ],
+  "productionReadOnlyAggregate": {
+    "assignedAllDates": 2868,
+    "missingCityCode": 1562,
+    "missingCityCompleted": 1516,
+    "missingCityOtherStatuses": 46,
+    "uniqueActiveCityMatch": 1542,
+    "requiresActualCityPrecision": 20,
+    "precisionRegion": "qassim",
+    "repairPerformed": false
+  },
+  "unapprovedSettings": [
+    "activation date range",
+    "Excel option",
+    "policy version at save",
+    "activation switches"
+  ],
+  "remaining": [
+    "review exact isolated candidate",
+    "deploy/test exact candidate on Staging after remote safety gate",
+    "approved Production backup and recovery verification before any approved mutation",
+    "owner-approved version-checked city repair; clarify Qassim actual cities",
+    "fresh all-date guard readiness",
+    "exact owner approval for Production actions"
+  ],
+  "verification": {
+    "workerTests": 1337,
+    "frontendTests": 614,
+    "frontendWorkerTests": 10,
+    "rootReleasePlaceholderTests": 8,
+    "localCityPostgresChecks": 55,
+    "localHistoryChecks": 6,
+    "atomicPostgresIntegration": "passed",
+    "syntheticBackupRestore": "passed",
+    "browser": {
+      "passed": 568,
+      "failed": 0,
+      "api": "local mocks",
+      "android": "viewport emulation only"
+    }
+  }
+}

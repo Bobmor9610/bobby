@@ -35,6 +35,14 @@ The frontend is not a trusted security boundary. Authentication, authorization, 
 
 The public root is an entrance to a private operations workspace, not a sales surface. Its philosophical identity is documented in `BRAND_IDENTITY.md`; it uses sign-in and methodology actions and excludes customer data and public contact CTAs. The identity may name the system and code owner, while operational-data ownership and contractual rights remain separate and are stated only in the legal boundary copy.
 
+The technician and team-manager workspace uses `/technician` for the operations overview and
+`/technician?scope=today|tomorrow|week` for distinct dated task views. The overview alone renders the
+operations board; dated views send their own date range to the existing paged orders API. Their
+readiness, team-load and week-plan figures describe the loaded page and show a partial-data notice
+when more pages exist; they do not replace authoritative workspace totals. The shared page guide
+positions its compact-layout launcher below the measured header height so wrapped mobile headers
+cannot cover the control.
+
 ### API Worker
 
 `edge-api/` owns HTTP routing, authentication, workspace authorization, orders, technicians, assignment, imports, notifications, monitoring, settings, licensing, and provider integrations.
@@ -69,6 +77,39 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - Desktop-license clients use `X-App-Password`; administration uses bearer or `X-Admin-Token` headers. Production temporarily accepts the legacy query-string transport and emits only value-free accepted/rejected metadata; Staging rejects it. Set `LEGACY_QUERY_CREDENTIALS_ENABLED=false` in Production only after a clean observation window confirms all installed clients use headers.
 - Automatic Workers Traces remain disabled while that compatibility path exists because Cloudflare trace attributes include `url.query`. Remove the fallback and rotate affected credentials before enabling sampled Production traces.
 - Firebase FCM HTTP v1 uses a Staging-only service account secret for mobile notifications; Web Push remains independently configured through VAPID keys.
+
+Operational notification arrival is database-owned: `operational_order_notifications` runs after a new open
+`service_orders` row, including bulk ingestion that suppresses application per-row announcements. It resolves active
+operations recipients from primary/workspace roles, classifies same-day urgency using Riyadh calendar time, and
+commits the inbox row plus push intent with the new order. Application intake calls share the same arrival identity
+under the order row lock, preventing a second inbox arrival for the same order/user/workspace.
+Status changes notify the active assigned manager or a member's direct manager through the persisted technician
+hierarchy. Unchanged statuses do not notify. Other Worker-created notifications persist inbox and delivery intent
+atomically through `create_operational_notification`; existing assignment transaction RPCs keep their own contracts.
+The existing `assignment_push_outbox` table, queue consumer, leases, bounded retries and scheduled replay are reused
+for these payloads. Its historical name does not restrict it to assignment events. Push delivery remains at least
+once; provider acceptance followed by a lost database acknowledgement can cause a repeated device alert.
+
+The Worker explicitly routes `assignmentPushOutbox` messages to the leased outbox handler before import-job
+handling. The Supabase operations adapter owns pending-list, enqueue-record, claim and finish RPC calls;
+malformed pending-list responses fail instead of appearing empty. The scheduled entry registers bounded outbox
+replay in its execution context for the supported Supabase/Postgres runtime. Legacy `assignmentPush` messages
+retain their separate compatibility handler. Queue acceptance, persisted completion and handset receipt are
+separate observations.
+
+New orders already containing an assignee also persist an English `task_received` inbox/outbox receipt for the
+active assignee and its direct top-level manager, including notification-suppressed bulk imports. The receipt RPC
+deduplicates these initial receipts independently of subsequent reassignment events. Task notification system text
+is English; user-authored names/reasons and historical records are retained.
+The technician task-list and authoritative-summary hooks subscribe to operational notification invalidation,
+cross-tab update events, focus, and visibility restoration with debouncing. They do not poll. Previously only
+announcements consumed `operations-updated`, leaving an open task list stale until search/manual refresh.
+
+The installation-team file reloads the selected operational day's orders and the current technician hierarchy,
+then shows nonterminal orders for the selected technician and, for a manager, direct members. It refreshes every
+minute and after operational updates. It displays SO identity and copy controls on every loaded order instead of a
+five-order preview; the existing paged day read is bounded to 5,000 rows, and an incomplete read is labelled partial.
+This view uses the existing authorized operations read API and does not add a browser database path.
 
 ## Application Boundaries
 
@@ -143,6 +184,8 @@ The project planning lifecycle begins only after a school source revision is com
 
 Canonical Saudi geography remains owned solely by `operational_regions` and `operational_cities`. `projects.scope_type/country_code/scope_region_code`, `project_areas.region_code`, and `project_area_cities` describe a project's allowed operational geography; a project area is a scheduling/execution unit, not a city. `project_sites.project_area_city_id` stores the canonical city identity and `education_office` is a distinct source label. Technician coverage remains a workforce-scoping concept and must never be inferred from project geography. Registry and configuration counts are derived only from active, present, school rows in the latest committed import and their equipment baselines; browser counts and manual planning totals are not authoritative.
 
+The sole manual exception is the audited system-owner school-baseline command. The Worker and database both require an active admin with the active `system_owner` grant; the database locks the expected source revision, refuses a decrease below delivered, installed, or accepted facts, advances source revision, and records append-only history. React exposes one-unit increase/decrease controls with a mandatory reason and immediately creates a new derived configuration draft. Published snapshots remain immutable, and projects with delivered execution still use the existing quantity change-request approval before publication.
+
 The one-off `SCHOOL-AC-2026` Eastern conversion is an operational script outside the Worker request path. It validates the exact local target ref and immutable version pins before calling only three audited RPCs. First, `provision_project_eastern_area` creates a missing `EST` identity or proves an existing semantic match. Next, the catalog call retains the nine western execution-area identities as `canceled`; the following geography call retains only the approved Eastern city identities under `EST`. Exactly one stored code must resolve per semantic group: `JED`, `TAI|TIF`, `MED`, `YNB`, `MHD|MAH`, `ULA`, `MAK|MKK`, `QNF`, `LTH`. Codes are preserved, never renamed. The script has no direct table mutation path. Provisioning replays its exact receipt; completed catalog/geography steps are skipped only after validating their pinned post-command state. It must run dry first, then only inside the guarded Staging/Production release sequence; a successful local test or dry-run never opens Staging or authorizes Production.
 
 Planning persistence separates mutable assumptions from immutable results. A profile update uses its integer `version` as an optimistic-concurrency token. A proposal snapshots the exact profile version, school source revision/import, assumptions, summary, and area rows. Approval locks the project and candidate version, rejects a stale source revision, and a database trigger locks the current profile row and rejects a candidate whose profile snapshot is no longer current. It then supersedes the prior approved plan, applies documented area overrides, and approves exactly one version atomically. The React planning panel does not calculate operational dates; it presents the Worker result, exposes source/profile version metadata, and disables stale or internally invalid approvals. The project command center prefers the approved plan, exposes stale-source and deadline decisions, and labels a proposal as unapproved.
@@ -181,7 +224,22 @@ is an assigned-technician-only atomic database command with order and global aud
 warehouse Excel exports page through the same authorized list contract with a hard 1,000-order ceiling instead of
 loading global order history.
 
-Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Before any technician update or delete DB/Auth mutation, the Worker rechecks the database-backed `system_owner` grant against the numeric application user linked to that technician profile. Non-owners therefore cannot rename, re-email, password-reset, deactivate, or delete the active owner through the technician lifecycle, while non-owner technicians remain manageable by admin and operations-manager routes. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
+Task, order-list, and technician-dispatch PDF exports download directly in the browser using
+`frontend/src/utils/downloadTextPdf.js`. The renderer writes selectable text and vector table borders
+with a locally served jsPDF runtime and embedded Arabic/Latin font under `frontend/public/pdf/`;
+`prepare:pdf` refreshes the runtime assets before development/build. It does not rasterize report text
+or send report contents to an external PDF service. Individual task export is available in the
+admin/operations detail actions and retains the task date, SO identity, and equipment breakdown.
+
+Supabase services use named adapter operations backed by scoped PostgREST requests or purpose-specific RPCs. The SQL-text compatibility binding is a temporary migration boundary, is created only when `SUPABASE_SQL_COMPAT_ENABLED=true`, and must not be used by new services. Audit, notification, `ordersService`, order conversations, assignment lifecycle, managed identity and technician lifecycle reads/writes, and the complete Excel import lifecycle now live outside that boundary. Internal order-message creation and its audit entry commit in one transaction. Assignment candidate reads are bounded by the effective task date. Automatic assignment/review and automatic unassignment use guarded batch RPCs; coverage-derived automatic assignment targets top-level technician managers and leaves member distribution to an explicit Excel technician code or the manager's later manual delegation. Manual assignment or regional delegation commits the order assignment, audit rows, notifications, and push outbox records together while checking the previously observed technician. Technician conversation access is limited to the assigned technician; a regional technician manager may also access orders assigned to members linked to that manager. A normal technician cannot delegate orders, while a regional manager can delegate only an order already owned by that manager or a linked team member and only to that same team. The `identity` adapter owns application-user lookup, workspace-role lookup, technician linkage and constraints, managed-profile deletion, and role replacement. Managed technician creation writes the user, workspace roles, and technician profile in one transaction; updates preserve regional-manager/member ownership while updating both profiles and incrementing `session_version`. Before any technician update or delete DB/Auth mutation, the Worker rechecks the database-backed `system_owner` grant against the numeric application user linked to that technician profile. Non-owners therefore cannot rename, re-email, password-reset, deactivate, or delete the active owner through the technician lifecycle, while non-owner technicians remain manageable by admin and operations-manager routes. Supabase Auth mutation remains in the orchestration layer and restores the previous database state with a newer session version if the provider rejects the change. Import preview/read operations use named adapter methods; job plus chunk creation is one transaction; claim/completion/failure use service-role-only RPCs so Queue concurrency cannot duplicate a claim or lose aggregate counters. Remaining provider-integration and desktop-control callers are migrated in bounded stages before the compatibility RPC is dropped. D1 keeps equivalent SQL inside the explicitly selected D1 adapter.
+
+Manual assignment forms share `frontend/src/constants/manualAssignmentReasons.js`: users select a required reason
+instead of typing one. The operations detail panel, operations confirmation dialog, legacy dashboard and system-owner
+assignment command persist the selected Arabic reason text through the existing audit contract, with English labels
+available in the English UI. Other order-control reasons remain free text. The assignment form uses a single column at every viewport width
+so the reason field cannot collapse the team selector inside an order drawer. Production release evidence is in
+`docs/audits/2026-11-11-order-82810394637-assignment.md`; backend reason validation, authorization and transactional
+assignment rules remain unchanged.
 
 Customer engagement also lives outside the SQL-text compatibility boundary. Unlike the older provider-neutral domains,
 it has no equivalent SQL in the explicitly selected D1 adapter; absence of the Supabase adapter is a `503`, not a
@@ -224,14 +282,14 @@ later manual channels or business sources can be added without mixing them with 
 | Resource | Production | Staging |
 |---|---|---|
 | Frontend Worker | `tarkeeb-pro-frontend` | `tarkeeb-pro-frontend-staging` |
-| Frontend domain | `kumeelalnahab.com` | `staging.kumeelalnahab.com` |
+| Frontend domain | `kumeelalnahab.com` | `staging.trkeebpro.app` |
 | API Worker | `tarkeeb-pro-edge-api` | `tarkeeb-pro-edge-api-staging` |
-| Supabase ref | `ebpdlfweiojtqwrragzc` | `dfxmvsydcjabmlkzmsru` (`staging` branch) |
+| Supabase ref | `ebpdlfweiojtqwrragzc` | `vujcasxqmzltfmstijwu` |
 | Queue | `tarkeeb-import-jobs` | `tarkeeb-import-jobs-staging` |
 | R2 bucket | `rentit-files` | `rentit-files-staging` |
 | App switch | enabled | disabled until verification |
 
-KV namespace IDs, Durable Object namespaces, and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.kumeelalnahab.com`. Build verification rejects embedded Production Supabase/API identifiers.
+KV namespace IDs, Durable Object namespaces, and all secrets are also separate. The Staging frontend uses a Service Binding to `tarkeeb-pro-edge-api-staging`; its Excel fallback is restricted to `api-staging.trkeebpro.app`. Build verification rejects embedded Production Supabase/API identifiers.
 
 ## Reliability and Scale
 
@@ -280,3 +338,79 @@ Privileged writes enter through `POST /api/admin/orders/:id/control-actions` and
 The transaction locks the current row, rejects stale versions, enforces source-specific action rules, applies exactly
 one mutation, and appends immutable control history plus the global audit. The current phase intentionally excludes
 archive/restore and UI buttons; no fallback to the generic update route is permitted.
+
+## Assignment policy foundation (inactive)
+
+The additive assignment policy foundation separates canonical-city/district scopes, multiple manager memberships, and global manager limits from the legacy assignment settings. `assignmentPolicies` in the Supabase adapter uses named invoker RPCs with a catalog-wide optimistic version and atomic audit snapshots. The guarded policy workflow routes consume these policies; the legacy assignment runner remains unchanged. City defaults and district overrides are separate scopes; the future resolver must choose the district scope first. School project areas are not reused.
+
+The capacity ledger is a protected migration-time shadow table with `ledger_ready=false` enforced by a check constraint. It is seeded only from existing valid dated assignments at migration time and cannot be enabled or mutated by the application backend in this phase. A separate bounded RPC reads live capacity from orders and reports incomplete facts rather than guessing dates, quantities, or cities. Existing assignments remain the only operational truth until reconciliation and every assignment writer are integrated in the atomic-capacity phase.
+
+### Assignment geography boundary
+
+`edge-api/src/services/assignmentGeographyService.js` resolves assignment geography from the active `operational_cities` catalog. Its compatibility vocabulary maps provider spellings and legacy coverage keys to existing canonical codes; it never creates cities or rewrites provider fields. `readAssignmentGeographyContext(database)` reads the active catalog and policy snapshot for the future policy engine. The guarded policy preview workflow consumes this boundary; it is not wired into the legacy assignment runner. Region coverage keys are explicitly distinguished from city identities, without changing existing regional coverage behavior.
+
+### Pure assignment policy decision and preview
+
+`assignmentPolicyEngine.js` and `assignmentCapacityService.js` implement the inactive policy decision boundary. The engine consumes server-owned policy and live-capacity snapshots plus verified canonical manager coverage facts. It applies district-before-city policy selection, hard area/global order and device limits, optional Excel preference/match-only behavior, and deterministic balanced/priority selection. A bounded batch preview projects preceding decisions into copied loads. It neither reserves capacity nor changes existing assignment routes. Atomic commit and migration of existing callers remain prerequisites to activation.
+
+### Inactive atomic assignment preview commit
+
+The policy preview commit RPC adds ten-minute, actor-owned, version/fingerprint-bound previews and replay-safe results. It revalidates live policy, identity, explicit city coverage and area/global daily capacity, then calls the existing assignment batch RPC for transactional audit/notification/outbox writes. Initial correctness uses a bounded coarse service_orders write lock under READ COMMITTED, not the stale shadow ledger. Existing entry points are unchanged and still require integration before enabling the new engine; old standalone writers do not acquire new policy-limit checks merely because this RPC exists. See `docs/audits/2026-10-31-assignment-atomic-commit.md` for limitations.
+
+### Guarded policy workflow routes and shared coverage
+
+`assignmentPolicyWorkflowService.js` orchestrates server-owned catalogs, policy versions, candidate cursors, canonical manager facts, the pure engine, persisted previews, atomic commit and post-commit outbox dispatch. New HTTP routes use the standard security gateway and admin/operations-manager authorization, reject actor/candidate injection, and remain disabled by explicit HTTP/write flags in both Worker environments. Legacy intake/delegation/sync paths remain independent and must be guarded or migrated before write activation.
+
+The database coverage resolver is shared by manager-fact reads and commit, including an explicit compatibility table for existing regional coverage groups. This preserves their old membership without assigning regional-manager priority or treating broad legacy groups as administrative regions. Preview creation and commit bind a manager/code-context fingerprint, invalidating stale Excel mappings as well as changed manager facts.
+
+### Opt-in guard for every legacy order writer
+
+`20261031011449_assignment_legacy_writer_guard.sql` adds a disabled-by-default database guard around service_orders INSERT/UPDATE/DELETE, with transition-table checks of final global/area daily consumption. It covers legacy manual, Excel, provider/import and reschedule/quantity mutations without relying on every Worker caller to invoke the pure engine. Completed work remains consumed, cancellation/unassignment frees usage, and decreases/metadata edits may proceed under an existing overload. Hierarchy changes with non-canceled work require review instead of silently moving capacity ownership.
+
+Guard activation is admin-only, versioned, audited, serialized with order writes and blocked by incomplete assignment facts. New policy commit requires this database guard as well as the Worker flags. Initial correctness uses coarse locks and NOWAIT conflict/retry behavior; no throughput readiness is claimed. Legacy selection/conflict handling, full-schema Staging verification and UI work remain separate from the database quota guarantee.
+
+Zamil closure-date synchronization uses the shared `assignmentWriteConflict.js` classifier. A rejected schedule update stops the closure path before provider mutation and records a required audit event; it never substitutes the stored date to continue closure after a known conflict. `writeAuditLog` supports an opt-in server-side `required` event flag that propagates persistence failure. Existing best-effort audit callers retain their behavior. No new persistence boundary or remote activation is introduced by this change.
+
+The existing automatic-assignment HTTP action selects the shared policy workflow only under the explicit policy HTTP flag. Preview and automatic execution share planning code; commit and the automatic action share the atomic commit/outbox path. The legacy Excel rematch is blocked in that mode, and VPS execution uses explicit delegation and the durable scheduler described below. Both policy flags remain false by default; explicit configuration and operational checks still gate activation.
+
+Policy-mode Excel and desktop intake now separate source persistence from automatic assignment. New orders are inserted unassigned; the shared internal intake seam loads the stored row and, in the reactive candidate, enqueues a delegation-version-fenced wake rather than committing under the uploader identity. The durable runner selects server-owned pending candidates and revalidates identity, policy and capacity at atomic commit. Assignment-only reviews are required audit records independent of import success. New city codes are resolved from active catalog facts before insertion; existing missing codes are not silently repaired. The independent Android writer follows the policy-mode contract below; explicit scheduler account configuration and operational validation remain required before activation.
+
+The independent Android synchronization writer now follows the shared persisted-order policy intake seam when policy mode is enabled. It omits technician_id from source updates, resolves new/explicitly changed cities on the server, validates task-day/device facts before defaults, and treats code/name data as optional policy hints. Source persistence and atomic assignment remain separate transactions; response items distinguish assignment uncertainty from source failure. Explicit scheduler account configuration and operational rollout checks remain outstanding.
+
+Automation identity now has a separate database delegation foundation, with an explicit existing account, expiry, version and immutable change history. Automation-owned previews bind to that version, and the ordinary atomic commit rechecks it so a revoked delegation cannot be bypassed by another commit entry point. Human workflow ownership remains distinct. No account is provisioned or selected; the later durable scheduler uses this delegation only when explicitly configured and enabled.
+
+### Durable policy scheduler
+
+`assignmentAutomationService.js` owns policy-mode orchestration for the existing VPS action. It authenticates the automation token, checks both exact opt-in flags, accepts only a bounded trigger, claims SQL-owned scope/identity/lease, then reuses a prepared page or invokes the shared policy workflow planner without creating a human preview. The runner prepares and commits one page through named adapter methods; it never synthesizes an administrative actor or uses settings JSON as a lock/cursor. Private lease tokens and manager fingerprints stay within backend calls.
+
+The database serializes claims, fences old owners inside the assignment transaction, and journals page decisions/results and cursor advancement atomically with assignment/audit/outbox effects. Both review-only and assignment-bearing pages are recoverable and idempotent, including concurrent retries after an orders-lock wait. A run may remain partial; the next external invocation continues its stored scope before completion cadence applies. Required outbox rows are transactional; queue dispatch follows commit and can remain pending independently. The external VPS runner still has local request cadence and must be verified during legacy cleanup and Staging rollout.
+
+All scheduler tables/functions remain backend-only; defaults remain disabled, no real delegate is configured, and no configuration/activation HTTP route is added. Local tests and dry-run are separate from full-schema Staging parity, advisors, smoke/concurrency/load evidence and owner-approved activation.
+
+### Assignment policy draft lifecycle
+
+The assignment policy editor reports dirty state to its workspace. Switching assignment-section tabs asks for discard confirmation before removing a dirty editor; declining keeps its fields intact. An assignment workspace refresh retains its mounted editor when a snapshot or dirty policy draft exists, including viewport page-size changes after an initial workspace read failure; initial loading without either still shows the loading shell. Browser unload and explicit editor cancellation retain their existing warnings. This UI behavior does not save a policy or trigger assignment.
+
+
+Canonical service-order geography is enforced at persistence by the ordered canonical-city migration, rather than depending on the assignment feature flag or individual intake clients. Exact active catalog resolution fills missing city_code values; unresolved names stay available for review without guessing. Existing explicit code/name conflicts remain assignment rejections. Historical metadata repair is a separate backend maintenance command with bounded scope, optimistic versions, operation replay, the closed assignment guard and atomic audit. Its implementation does not activate policies or change assignments.
+
+Technician order-list results belong to a specific submitted query and normalized route/day scope. Switching scope hides previous rows, pagination and selections during loading or failure; retrying the same scope can retain its last successful results. Late responses are fenced by generation. The workspace tags its local editable payload with that ownership so it cannot redisplay another day’s rows under a new title.
+
+
+## Reactive assignment candidate — 2026-11-06
+
+The next candidate adds `assignmentAutomationQueueService.js` behind `ASSIGNMENT_POLICY_QUEUE_ENABLED` (false by default in both configurations). Worker Excel/desktop/Android intake now reports `action=queued` after source persistence; this is not a completed assignment and does not increment assigned counts. Disabled/unavailable queues produce audited assignment review without turning source persistence into failure. The queue payload contains only `type=assignmentAutomationWake`, `trigger=interval|new_orders`, and a delegation version; it contains no credentials, caller identity, manager choice or order data. Existing authenticated VPS HTTP calls remain compatible and use the same durable runner directly. No public internal-execution route or forged HTTP token was added.
+
+The queue consumer and five-minute cron enqueue path share enabled/settings/delegation checks. Delayed or old-version wakes are acknowledged without assignment; infrastructure failures, contention, cooldown and partial pages retry deliberately. SQL leases and atomic page results remain the source of deduplication, continuation, cap validation, audit and push-outbox effects. The first minute after a completed run may be coalesced by the existing new-order cooldown; this is prompt queued work, not a guaranteed zero-latency SLA. If publication fails, periodic recovery rescans pending orders. The cron runs every five minutes in Production configuration; activation must explicitly set `automationIntervalMinutes=5`, enable `runOnNewOrders`, and enable the queue flag after validation. Stage bootstrap cron remains empty outside an exclusive rehearsal.
+
+Migration `20261106120948_assignment_reactive_automation_fence.sql` adds backend-only, invoker-rights `claim_assignment_automation_wake(text,integer)`: a delegation-version mismatch rolls back the claim atomically. It also strengthens the existing run assertion so disabling new-order automation rejects already-prepared new-order pages at commit. It activates no policy, changes no operational limit, and provisions no database scheduler or account. The original nine migration files remain unchanged. Production applied these two reviewed forward migrations on 2026-11-06 under explicit owner approval; the original nine migration hashes and all prior history were preserved.
+
+Migration `20261106122558_assignment_revoked_intake_run_recovery.sql` is a forward follow-up: when immediate intake is disabled mid-cycle, the next claim fails that intake cycle and clears its lease so periodic recovery is not stuck resuming a forbidden page. It preserves the original claim lock order, existing cadence and backend-only grants. The reactive candidate therefore adds two forward migrations to the nine-migration Production baseline; applied history is not edited.
+
+
+Production release evidence (2026-11-06): API version `890ed04d-ddbc-451d-9b80-37ac6b7a0bfd` enables the tested reactive queue, `runOnNewOrders=true` and `automationIntervalMinutes=5`, preserving the five-city policy version 11 and existing limits. Delegation expiry remains `2026-11-06T21:00:00Z`; deployment does not extend it. Existing frontend version `12781259-d58c-4d05-8dc8-fecc40354522` includes the reviewed closure monitor, technician workspaces and operational guide; all 13 served build assets matched the saved Production build. These are dated release facts, not source defaults. See `docs/handoffs/2026-11-06-assignment-reactive-production-release.md` for rollback, live checks and limits.
+
+Owner-approved Production extension at 2026-11-06T12:57:19Z supersedes the earlier expiry: delegation version 2 expires at `2026-11-07T21:00:00Z` (00:00 start of 8 November, Asia/Riyadh), and the same five active city policies are valid through 7 November, policy version 16. Manager caps, priority, disabled Excel mode, five-minute cadence and published runtime versions are unchanged. No automatic renewal. See `docs/handoffs/2026-11-06-assignment-production-extension.md`.
+
+
+Security hardening candidate (local only, 2026-11-06): the API adds a separate ingress IP rate-limit binding before credential-derived limits, preserving individual office-session budgets while bounding token rotation. Business summary authorization moved into the focused operations read service. Production has not received this candidate. Public attachment-storage migration and session/secret hardening remain separate work; see `docs/security/2026-11-06-security-hardening-phase-1.md`.

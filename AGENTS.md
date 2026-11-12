@@ -36,9 +36,9 @@ Documentation must describe these files; it must not become an alternative speci
 
 ### Staging
 
-- Staging Supabase ref is `dfxmvsydcjabmlkzmsru` (persistent preview branch `staging`).
+- Staging Supabase ref is `vujcasxqmzltfmstijwu`. Keep its database, Storage, and credentials isolated from Production.
 - Staging Worker is `tarkeeb-pro-edge-api-staging`.
-- Staging frontend Worker is `tarkeeb-pro-frontend-staging` on `staging.kumeelalnahab.com` and must bind only to the Staging API Worker.
+- Staging API is `api-staging.trkeebpro.app`; frontend Worker `tarkeeb-pro-frontend-staging` is on `staging.trkeebpro.app` and must bind only to the Staging API Worker.
 - Staging KV, Queue, R2, Storage, domains, and secrets must remain distinct from production.
 - Keep `APP_ENABLED=false` for bootstrap deployments. Enable it only after remote safety, smoke, and load checks pass.
 - Run `npm run ops:staging-gate:remote` before a normal Staging deployment.

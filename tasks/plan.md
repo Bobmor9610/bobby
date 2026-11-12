@@ -106,7 +106,7 @@ Use `/home/bob/.nvm/versions/node/v24.21.0/bin` on `PATH` when plain `npm` is un
 
 ### Staging-only evidence after separate approval
 
-- verify migration parity against `dfxmvsydcjabmlkzmsru`;
+- verify migration parity against `vujcasxqmzltfmstijwu`;
 - run Supabase security and performance advisors;
 - confirm the Staging frontend binds only to `tarkeeb-pro-edge-api-staging`;
 - run authenticated report/closure smoke tests with realistic manager hierarchy, backlog, emergency, cancellation, and unowned-order fixtures;

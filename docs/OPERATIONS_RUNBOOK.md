@@ -106,10 +106,11 @@ Do not restore into production until you have verified the target database URL.
 ### Staging restore rehearsal
 
 Run the GitHub `Staging Backup Restore Rehearsal` workflow on demand. It is
-hard-coded to read from Staging ref `dfxmvsydcjabmlkzmsru` and to drop/recreate
-only `public` in the disposable Restore Lab ref `vujcasxqmzltfmstijwu`. The
-workflow refuses Production identifiers, verifies that Staging remains locked,
-runs database advisors, and passes only when the source and restored table/row
+hard-coded to read from Staging ref `vujcasxqmzltfmstijwu` and to drop/recreate
+only `public` in a separately provisioned Restore Lab. The workflow fails
+closed unless `SUPABASE_RESTORE_LAB_REF` identifies a project distinct from
+both Staging and Production. It verifies that Staging remains locked, runs
+database advisors, and passes only when the source and restored table/row
 fingerprints match, every restored public table has RLS enabled, linked Auth
 identifier counts match, and no restored `auth_user_id` is orphaned. The
 rehearsal creates identifier-only, non-login Auth placeholders in the isolated
@@ -119,7 +120,10 @@ password hashes, sessions, refresh tokens, or recovery tokens.
 Required `staging` Environment configuration:
 
 - Secret `SUPABASE_RESTORE_LAB_DB_PASSWORD`.
-- Variable `SUPABASE_RESTORE_LAB_REF`, exactly `vujcasxqmzltfmstijwu`.
+- Variable `SUPABASE_RESTORE_LAB_REF`, exactly `mmgjclxdzxiwtfdrbdhp`. The
+  workflow also pins this target in code and refuses to run if the variable
+  differs; ensure the separate lab's database password is stored in the
+  protected Environment before dispatching.
 
 The temporary custom-format dump is deleted even after failure and is never an
 artifact. Evidence contains only hashes, byte/table counts, timestamps, and
@@ -156,9 +160,11 @@ Do not commit VPS credentials or generated tokens to git.
 The isolated Staging runner is intentionally separate from this Production
 service. It runs from `/opt/tarkeeb-pro-staging` as
 `tarkeeb-zamil-runner-staging.service`, connects only to Supabase ref
-`dfxmvsydcjabmlkzmsru`, and requires the localhost-only synthetic provider
-`tarkeeb-zamil-fixture-staging.service`. Never copy the Production runner env or
-live Zamil customer payloads into this Staging path.
+`vujcasxqmzltfmstijwu`, and requires the localhost-only synthetic provider
+`tarkeeb-zamil-fixture-staging.service`. Verify the deployed runner environment
+before use; this repository update does not change the remote VPS service.
+Never copy the Production runner env or live Zamil customer payloads into this
+Staging path.
 
 ## Zamil Sync Operating Model
 
@@ -226,3 +232,15 @@ rollback; the historical D1 rollback notes apply only to the completed legacy
 database cutover and must not be used for the current Supabase runtime. Inspect
 the sanitized `production-release-evidence-*` workflow artifact when reviewing
 or diagnosing an attempted release.
+
+## Assignment candidate review — 2026-11-05
+
+See [isolated release evidence and rollback sequence](handoffs/2026-11-05-assignment-release-candidate.md). It is not deployment authorization. The all-date city-code guard remains an activation blocker. Public frontend builds generate an empty Excel placeholder without reading local workbooks; actual intake requires authentication.
+
+## Closed Staging candidate — 2026-11-05
+
+The assignment candidate is now deployed with all activation flags closed. See [deployed versions, bootstrap evidence and city-repair plan](handoffs/2026-11-05-assignment-staging-closed-release.md). Authenticated HTTP and scheduler/load evidence on these versions remains pending; the closed-gate request burst does not prove assignment capacity.
+
+## Authenticated assignment rehearsal — 2026-11-05
+
+See [actual UI, concurrency failure/correction, final cleanup and residual risk](handoffs/2026-11-05-assignment-authenticated-staging-rehearsal.md). The latest 501-order/ten-client run passed, but a prior isolated 503 remains unexplained. Staging is closed; Production activation remains unapproved.

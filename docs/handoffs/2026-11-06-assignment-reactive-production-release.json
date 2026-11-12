@@ -1,0 +1,120 @@
+{
+  "productionReleased": true,
+  "productionRef": "ebpdlfweiojtqwrragzc",
+  "apiVersion": "890ed04d-ddbc-451d-9b80-37ac6b7a0bfd",
+  "frontendVersion": "12781259-d58c-4d05-8dc8-fecc40354522",
+  "frontendAlreadyDeployed": true,
+  "frontendServedAssets": 13,
+  "frontendAssetHashesMatch": true,
+  "activation": {
+    "ref": "ebpdlfweiojtqwrragzc",
+    "mode": "activate",
+    "at": "2026-11-06T12:49:47.334Z",
+    "settings": {
+      "mode": "excel_then_coverage",
+      "enabled": true,
+      "dateRange": "today",
+      "updatedAt": "2026-11-06T11:28:25.729Z",
+      "strictness": "aggressive",
+      "executionMode": "vps_automatic",
+      "priorityOrder": [
+        "area_availability",
+        "smart_coverage",
+        "remaining_capacity",
+        "lowest_load",
+        "technician_availability"
+      ],
+      "runOnNewOrders": true,
+      "lastAutomaticRunAt": "2026-11-06T11:28:15.575Z",
+      "respectDailyCapacity": true,
+      "smartCoverageEnabled": true,
+      "lastAutomaticRunError": "",
+      "lastAutomaticRunStatus": "success",
+      "reviewUncertainMatches": true,
+      "lastAutomaticRunSummary": {
+        "mode": "excel_then_coverage",
+        "dateTo": "2026-11-07",
+        "dateFrom": "2026-11-06",
+        "failedCount": 0,
+        "reviewCount": 0,
+        "afterOrderId": 0,
+        "retryPending": false,
+        "scannedCount": 6,
+        "assignedCount": 0,
+        "unassignedCount": 6,
+        "nextAfterOrderId": null,
+        "hasMoreCandidates": false
+      },
+      "respectAreaAvailability": true,
+      "respectTeamAvailability": true,
+      "allowOverCapacityFallback": false,
+      "automationIntervalMinutes": 5
+    },
+    "identity": {
+      "role": "admin",
+      "userId": 52,
+      "enabled": true,
+      "outcome": "ready",
+      "version": 1,
+      "expiresAt": "2026-11-06T21:00:00+00:00"
+    },
+    "policyVersion": 11,
+    "activity": {
+      "active_imports": 19,
+      "active_leases": 0
+    }
+  },
+  "databaseVerification": {
+    "productionRef": "ebpdlfweiojtqwrragzc",
+    "verifiedAt": "2026-11-06T12:51:25.538Z",
+    "migrationCount": 9,
+    "historyHashesMatch": true,
+    "policyVersion": 11,
+    "activeCities": [
+      "dammam",
+      "jeddah",
+      "makkah",
+      "riyadh",
+      "yanbu"
+    ],
+    "limitsMatchOwner": true,
+    "settings": {
+      "enabled": true,
+      "dateRange": "today",
+      "runOnNewOrders": true,
+      "automationIntervalMinutes": 5
+    },
+    "identity": {
+      "role": "admin",
+      "userId": 52,
+      "enabled": true,
+      "outcome": "ready",
+      "version": 1,
+      "expiresAt": "2026-11-06T21:00:00+00:00"
+    },
+    "safety": {
+      "no_rls": 0,
+      "unsafe_rpc": 0
+    },
+    "runs": {
+      "runs": 2,
+      "completed": 2,
+      "live_leases": 0,
+      "assigned": 0
+    }
+  },
+  "migrationCountTotal": 141,
+  "migrationCountAssignmentRelease": 11,
+  "sourceManifestSha256": "f973d1ab87654494e6f17634f668473e99f405bd74cc571c2e3b140da57ee230",
+  "cron": "*/5 * * * *",
+  "frontendFeatures": [
+    "closure monitor",
+    "manager and technician scoped workspaces",
+    "updated Arabic and English operational guide"
+  ],
+  "newBackendPreservesClosureLogic": true,
+  "noProductionSyntheticOrders": true,
+  "productionNewAssignmentsDuringSmoke": 0,
+  "remaining": "Delegation expires at 2026-11-06T21:00:00Z; no extension authorized in this release",
+  "report": "docs/handoffs/2026-11-06-assignment-reactive-production-release.md"
+}

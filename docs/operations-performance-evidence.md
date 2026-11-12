@@ -46,6 +46,6 @@ Absolute latency ceilings and the relative no-regression rule must both pass.
 
 ## Remote evidence still required
 
-Task 9 Step 5 remains deliberately unexecuted. In a separately approved, controlled Staging window, first verify the linked Supabase ref is exactly `dfxmvsydcjabmlkzmsru`; stop if any command resolves to Production ref `ebpdlfweiojtqwrragzc`. Then collect comparable baseline/candidate measurements, representative `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` evidence, migration parity, and Supabase security/performance advisors. Keep `APP_ENABLED=false` outside the approved measurement window.
+Task 9 Step 5 remains deliberately unexecuted. In a separately approved, controlled Staging window, first verify the linked Supabase ref is exactly `vujcasxqmzltfmstijwu`; stop if any command resolves to Production ref `ebpdlfweiojtqwrragzc`. Then collect comparable baseline/candidate measurements, representative `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` evidence, migration parity, and Supabase security/performance advisors. Keep `APP_ENABLED=false` outside the approved measurement window.
 
 Do not describe this work as performance-verified until the resulting report passes every budget and the required remote database/runtime evidence is retained.
