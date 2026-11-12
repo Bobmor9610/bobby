@@ -32,6 +32,7 @@ export function createWorkerFetchHandler(options = {}) {
     rateLimit = enforceSecurityRateLimit,
     jsonResponse = json,
     match = matchRoute,
+    enforcePasswordChange = async () => null,
   } = options;
 
   return async function fetchHandler(request, env, executionContext, supabaseContext) {
@@ -127,7 +128,7 @@ export function createWorkerFetchHandler(options = {}) {
         );
       }
 
-      if (path.startsWith("/api/")) {
+      if (path.startsWith("/api/") || path === "/app-status" || path.startsWith("/admin/api/")) {
         const rate = await rateLimit(request, runtimeEnv);
         if (!rate.allowed) {
           return observeResponse(
@@ -145,6 +146,11 @@ export function createWorkerFetchHandler(options = {}) {
             observation
           );
         }
+      }
+
+      const passwordChangeResponse = await enforcePasswordChange(request, runtimeEnv);
+      if (passwordChangeResponse) {
+        return observeResponse(passwordChangeResponse, request, runtimeEnv, executionContext, null, observation);
       }
 
       const response = await dispatch(match(path, request.method), createHandlers(getRouteHandlerDependencies()), {

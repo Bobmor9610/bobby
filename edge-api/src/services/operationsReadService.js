@@ -1,4 +1,5 @@
 import { readAnalyticsQuery } from "./operationsReadContract.js";
+import { readOperationsSummary } from "./dashboardService.js";
 import { getOrderConfirmationReference } from "./orderControlPolicy.js";
 
 const OPERATIONS_ROLES = ["admin", "operations_manager"];
@@ -140,6 +141,13 @@ export function createOperationsReadService({
     return json({ message }, status, request, env);
   }
 
+  async function getOperationsSummary(request, env) {
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
+    const summary = await readOperationsSummary(env, getDatabase(env));
+    return json({ summary }, 200, request, env);
+  }
+
   async function getOperationsAnalytics(request, url, env) {
     const access = await requireOperationsAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
@@ -220,5 +228,5 @@ export function createOperationsReadService({
     }, 200, request, env);
   }
 
-  return { getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
+  return { getOperationsSummary, getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
 }

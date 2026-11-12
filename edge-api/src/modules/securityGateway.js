@@ -178,6 +178,13 @@ export async function enforceSecurityRateLimit(request, env = {}) {
   }
 
   const policy = RATE_LIMIT_POLICIES[policyName];
+  // Credential text is caller-controlled until route authentication. Bound
+  // aggregate ingress first, so token rotation cannot create unlimited buckets.
+  // Keep the higher IP ceiling separate from office users' individual budgets.
+  if (policyName !== "auth") {
+    const admission = await enforceIpAdmission(request, env);
+    if (!admission.allowed) return admission;
+  }
   const identity = await buildRateLimitIdentity(request, policyName);
   const limiter = env[policy.binding];
   if (limiter?.limit) {
@@ -197,7 +204,31 @@ export async function enforceSecurityRateLimit(request, env = {}) {
   return enforceFallbackKvRateLimit(env, policyName, identity, policy);
 }
 
+async function enforceIpAdmission(request, env) {
+  const identity = `ip:${readClientIp(request)}`;
+  const limiter = env.SECURITY_IP_RATE_LIMITER;
+  if (limiter?.limit) {
+    try {
+      const result = await limiter.limit({ key: `ingress:${identity}` });
+      return result?.success ? { allowed: true } : { allowed: false, retryAfterSeconds: 60 };
+    } catch {
+      console.error("Cloudflare ingress limiter failed; using KV fallback");
+    }
+  }
+  return enforceFallbackKvRateLimit(env, "ingress", identity, {
+    envLimit: "RATE_LIMIT_IP", defaultLimit: 600,
+  });
+}
+
+function readClientIp(request) {
+  // Cloudflare supplies this header at the edge. Do not trust caller-provided
+  // X-Forwarded-For on direct requests.
+  return String(request.headers.get("CF-Connecting-IP") || "unknown").trim().slice(0, 80);
+}
+
 function resolveRateLimitPolicy(path, method = "GET") {
+  if (path === "/app-status") return "api";
+  if (String(path || "").startsWith("/admin/api/")) return "auth";
   if (!String(path || "").startsWith("/api/")) return "";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
   if (method === "POST" && CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path))) return "customerUpload";
@@ -215,10 +246,7 @@ function resolveRateLimitPolicy(path, method = "GET") {
 }
 
 async function buildRateLimitIdentity(request, policyName) {
-  const ip = String(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown")
-    .split(",")[0]
-    .trim()
-    .slice(0, 80);
+  const ip = readClientIp(request);
 
   if (policyName === "auth") {
     return `ip:${ip}`;

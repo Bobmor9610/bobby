@@ -198,6 +198,7 @@ WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work staging"
 # being mistaken for abusive Production traffic.
 RATE_LIMIT_AUTH = "100"
 RATE_LIMIT_API = "500"
+RATE_LIMIT_IP = "600"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
@@ -226,6 +227,14 @@ class_name = "MonitoringCounter"
 [[env.staging.r2_buckets]]
 binding = "FILES_BUCKET"
 bucket_name = "rentit-files-staging"
+
+[[env.staging.ratelimits]]
+name = "SECURITY_IP_RATE_LIMITER"
+namespace_id = "2026110606"
+
+  [env.staging.ratelimits.simple]
+  limit = 600
+  period = 60
 
 [[env.staging.ratelimits]]
 name = "AUTH_RATE_LIMITER"

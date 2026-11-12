@@ -152,6 +152,7 @@ import {
 import { json, readJson } from "../modules/responseHelpers.js";
 import { createKumeeltechAppStatusService } from "./kumeeltechAppStatusService.js";
 import { createWorkerFetchHandler } from "../workerFetch.js";
+import { createPasswordChangeGate } from "../middleware/passwordChangeGate.js";
 import { withCloudflareSupabase } from "../middleware/supabaseRequest.js";
 import { createSupabaseSqlCompatBinding } from "../db/supabaseAdapter.js";
 import { EmailMessage } from "cloudflare:email";
@@ -211,6 +212,8 @@ const DEFAULT_PRODUCT_IMAGE =
 
 const applicationFetchHandler = createWorkerFetchHandler({
   getRouteHandlerDependencies: createRouteHandlerDependencies,
+  enforcePasswordChange: (request, env) =>
+    createPasswordChangeGate({ readAuthUser, json })(request, env),
 });
 
 const fetchHandler = withCloudflareSupabase(
@@ -6058,6 +6061,7 @@ const {
   });
 
 const {
+  getOperationsSummary,
   getOperationsAnalytics,
   getOperationsReferenceData,
   getOrderIntakeReferenceData,
@@ -6295,12 +6299,6 @@ function isMissingOperationsSnapshotStorage(error) {
   return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(
     String(error?.message || error || "")
   );
-}
-
-async function getOperationsSummary(request, env) {
-  const summary = await readOperationsSummary(env);
-
-  return json({ summary }, 200, request, env);
 }
 
 async function getServiceTimeStandards(request, env) {
