@@ -14,10 +14,10 @@ import '../styles/customer-portal.css';
 const STAGES = ['unassigned', 'assigned', 'delivered', 'installed', 'correction_required', 'inspected', 'closed'];
 const CUSTOMER_PAGE_SIZE = 20;
 const copy = {
-  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب', installedToday: 'مركّب اليوم', exportDateRange: 'تصدير تقرير للتواريخ المحددة',
+  ar: { title: 'متابعة مشروع المدارس', subtitle: 'النسب والمراحل أدناه محسوبة من التنفيذ المسجل فعليًا.', loading: 'جارٍ تحميل مشاريعك...', failed: 'تعذر تحميل بيانات المشروع.', retry: 'إعادة المحاولة', projects: 'مشاريعك', empty: 'لا يوجد مشروع مرتبط بحسابك بعد. تواصل مع مدير المشروع لربط الحساب.', open: 'فتح المتابعة', back: 'العودة للمشاريع', schools: 'المدارس', activity: 'سجل التنفيذ والأدلة', noActivity: 'لا توجد تحديثات منشورة للعميل بعد.', unassigned: 'غير موزع', assigned: 'موزع', delivered: 'تم التسليم', installed: 'تم التركيب', inspected: 'تم الفحص', closed: 'مغلق', completion: 'نسبة الإغلاق', backToSchools: 'العودة لقائمة المدارس', equipment: 'تنفيذ المعدات', baseline: 'المخطط', history: 'السجل الزمني', noHistory: 'لا يوجد سجل بعد لهذه المدرسة.', viewSchool: 'عرض تفاصيل المدرسة', schoolFailed: 'تعذر تحميل تفاصيل المدرسة.', schoolNotFound: 'لم يتم العثور على هذه المدرسة ضمن مشروعك.', schoolNetworkFailed: 'تعذّر الوصول إلى الخادم. تحقّق من اتصال الإنترنت وأعد المحاولة.', accepted: 'المقبول', installedDate: 'تاريخ التركيب', installedToday: 'مركّب اليوم', exportDateRange: 'تصدير تقرير للتواريخ المحددة',
     categorySerialNumber: 'السريال نمبر', categoryInstallation: 'التركيب', categoryOldUnit: 'الوحدات القديمة',
     exportReport: 'تصدير التقرير', exportFailed: 'تعذر تصدير التقرير.', coverage: 'تغطية الأدلة', serialCoverage: 'مدارس بها صور سريال نمبر', installCoverage: 'مدارس بها صور تركيب', installedByType: 'إجمالي التركيب حسب النوع' },
-  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', accepted: 'Accepted', installedDate: 'Installed date', installedToday: 'Installed today', exportDateRange: 'Export report for selected dates',
+  en: { title: 'School project tracking', subtitle: 'The percentages and stages below come from actual persisted execution.', loading: 'Loading your projects...', failed: 'Could not load project data.', retry: 'Retry', projects: 'Your projects', empty: 'No project is linked to your account yet. Ask the project manager to link it.', open: 'Open tracking', back: 'Back to projects', schools: 'Schools', activity: 'Execution activity and evidence', noActivity: 'No customer-visible updates have been published yet.', unassigned: 'Unassigned', assigned: 'Assigned', delivered: 'Delivered', installed: 'Installed', inspected: 'Inspected', closed: 'Closed', completion: 'Closure rate', backToSchools: 'Back to schools', equipment: 'Equipment execution', baseline: 'Baseline', history: 'History', noHistory: 'No history recorded for this school yet.', viewSchool: 'View school details', schoolFailed: 'Could not load this school.', schoolNotFound: 'This school was not found in your project.', schoolNetworkFailed: 'Could not reach the server. Check your internet connection and try again.', accepted: 'Accepted', installedDate: 'Installed date', installedToday: 'Installed today', exportDateRange: 'Export report for selected dates',
     categorySerialNumber: 'Serial number', categoryInstallation: 'Installation', categoryOldUnit: 'Old units',
     exportReport: 'Export report', exportFailed: 'Could not export the report.', coverage: 'Evidence coverage', serialCoverage: 'Schools with serial-number photos', installCoverage: 'Schools with installation photos', installedByType: 'Total installed by type' },
 };
@@ -47,6 +47,7 @@ export default function CustomerPortal() {
   const [search, setSearch] = useState('');
   const [schoolTab, setSchoolTab] = useState('all');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [scheduledDateFilter, setScheduledDateFilter] = useState(today);
   const [stageFilter, setStageFilter] = useState('all');
   const [installedFrom, setInstalledFrom] = useState('');
   const [installedTo, setInstalledTo] = useState('');
@@ -77,7 +78,7 @@ export default function CustomerPortal() {
   useEffect(() => { void loadProjects(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { requestSequence.current += 1; activitySequence.current += 1; siteSequence.current += 1; }, []);
 
-  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo, nextTab = schoolTab) => {
+  const loadProjectPage = async (projectId, nextSearch, nextStage, nextPage, includeProgress = false, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo, nextTab = schoolTab, nextScheduledDate = scheduledDateFilter) => {
     const sequence = ++requestSequence.current;
     requestedProject.current = projectId;
     setLoading(true); setError('');
@@ -87,7 +88,7 @@ export default function CustomerPortal() {
         ...(nextSearch ? { q: nextSearch } : {}), ...(nextStage !== 'all' ? { stage: nextStage } : {}),
         ...(nextInstalledFrom ? { installedFrom: nextInstalledFrom } : {}),
         ...(nextInstalledTo ? { installedTo: nextInstalledTo } : {}),
-        ...(nextTab === 'today' ? { scheduledDate: today } : {}),
+        ...(nextTab === 'today' ? { scheduledDate: nextScheduledDate || today } : {}),
       };
       const requests = [coreRepository.projects.getCustomerProject(projectId, params)];
       if (includeProgress) requests.push(coreRepository.projects.getProgress(projectId));
@@ -113,13 +114,13 @@ export default function CustomerPortal() {
   };
   const open = async (projectId) => {
     setSchoolTab('all');
-    setSearch(''); setStageFilter('all'); setInstalledFrom(''); setInstalledTo(''); setPage(1);
+    setSearch(''); setStageFilter('all'); setInstalledFrom(''); setInstalledTo(''); setPage(1); setScheduledDateFilter(today);
     setActivity({ items: [], page: { limit: CUSTOMER_PAGE_SIZE, offset: 0, total: 0 } }); setActivityPage(1);
     void loadActivity(projectId, 1);
-    await loadProjectPage(projectId, '', 'all', 1, true, '', '', 'all');
+    await loadProjectPage(projectId, '', 'all', 1, true, '', '', 'all', today);
   };
-  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo) => {
-    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage, false, nextInstalledFrom, nextInstalledTo);
+  const reloadPage = (nextSearch = search, nextStage = stageFilter, nextPage = page, nextInstalledFrom = installedFrom, nextInstalledTo = installedTo, nextScheduledDate = scheduledDateFilter) => {
+    if (selected?.project?.id) void loadProjectPage(selected.project.id, nextSearch, nextStage, nextPage, false, nextInstalledFrom, nextInstalledTo, schoolTab, nextScheduledDate);
   };
   const openSite = async (site) => {
     setSelectedSite(site);
@@ -130,7 +131,17 @@ export default function CustomerPortal() {
       if (sequence !== siteSequence.current) return;
       setSiteDetail(detail);
     }
-    catch (nextError) { if (sequence === siteSequence.current) setSiteError(ui.schoolFailed); }
+    catch (nextError) {
+      if (sequence === siteSequence.current) {
+        const status = Number(nextError?.response?.status || 0);
+        const message = !nextError?.response
+          ? ui.schoolNetworkFailed
+          : status === 404
+            ? ui.schoolNotFound
+            : ui.schoolFailed;
+        setSiteError(message);
+      }
+    }
     finally { if (sequence === siteSequence.current) setSiteLoading(false); }
   };
   const [exportingReport, setExportingReport] = useState(false);
@@ -277,10 +288,23 @@ export default function CustomerPortal() {
       <div className="customer-project-stages">{STAGES.map((stage) => <article className="customer-portal-card" key={stage}><span>{ui[stage]}</span><strong>{number(summary[stage], lang)}</strong></article>)}</div>
       <section className="customer-school-panel"><h2>{ui.schools}</h2>
         <div className="customer-school-tabs" role="tablist" aria-label={ui.schools}>{['all','today'].map((tab) => <button key={tab} type="button" role="tab" aria-selected={schoolTab === tab} onClick={() => {
-          setSchoolTab(tab); setPage(1); setInstalledFrom(''); setInstalledTo(''); setStageFilter('all');
-          void loadProjectPage(selected.project.id, search.trim(), 'all', 1, false, '', '', tab);
-        }}>{tab === 'today' ? (lang === 'ar' ? 'مهام تركيب مدارس اليوم' : 'Today’s school installations') : (lang === 'ar' ? 'كل المدارس' : 'All schools')}</button>)}</div>
-        {schoolTab === 'today' ? <p className="customer-scheduled-hint">{lang === 'ar' ? `مهام مجدولة ليوم ${today} بتوقيت الرياض؛ تُعرض حالة التنفيذ الحالية لكل مدرسة.` : `Scheduled for ${today} in Riyadh time, with each school’s current execution status.`}</p> : null}
+          setSchoolTab(tab); setPage(1); setInstalledFrom(''); setInstalledTo(''); setStageFilter('all'); setScheduledDateFilter(today);
+          void loadProjectPage(selected.project.id, search.trim(), 'all', 1, false, '', '', tab, today);
+        }}>{tab === 'today' ? (lang === 'ar' ? 'مهام تركيب المدارس المجدولة' : 'Scheduled school installations') : (lang === 'ar' ? 'كل المدارس' : 'All schools')}</button>)}</div>
+        {schoolTab === 'today' ? <form className="customer-portal-toolbar customer-scheduled-toolbar" onSubmit={(event) => {
+          event.preventDefault(); setPage(1);
+          void loadProjectPage(selected.project.id, search.trim(), 'all', 1, false, '', '', 'today', scheduledDateFilter);
+        }}>
+          <label>{lang === 'ar' ? 'تاريخ التركيب المجدول' : 'Scheduled installation date'}<input type="date" value={scheduledDateFilter} onChange={(event) => setScheduledDateFilter(event.target.value)} /></label>
+          <button type="submit">{lang === 'ar' ? 'عرض هذا التاريخ' : 'Show this date'}</button>
+          <button type="button" onClick={() => {
+            setScheduledDateFilter(today); setPage(1);
+            void loadProjectPage(selected.project.id, search.trim(), 'all', 1, false, '', '', 'today', today);
+          }}>{lang === 'ar' ? 'اليوم' : 'Today'}</button>
+          <p className="customer-scheduled-hint">{scheduledDateFilter === today
+            ? (lang === 'ar' ? `مهام مجدولة ليوم ${today} بتوقيت الرياض؛ تُعرض حالة التنفيذ الحالية لكل مدرسة.` : `Scheduled for ${today} in Riyadh time, with each school’s current execution status.`)
+            : (lang === 'ar' ? `مهام مجدولة بتاريخ ${scheduledDateFilter}؛ تُعرض حالة التنفيذ الحالية لكل مدرسة.` : `Scheduled for ${scheduledDateFilter}, with each school’s current execution status.`)}</p>
+        </form> : null}
         <article className="customer-portal-card customer-installed-today"><span>{ui.installedToday}</span><strong>{number(selected.installedToday || 0, lang)}</strong></article>
         <form className="customer-portal-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); reloadPage(search.trim(), stageFilter, 1, installedFrom, installedTo); }}>
           <label>{lang === 'ar' ? 'بحث ضمن المدارس' : 'Search schools'}<input type="search" placeholder={lang === 'ar' ? 'اسم المدرسة أو الرقم الوزاري' : 'School name or ministry number'} value={search} onChange={(event) => setSearch(event.target.value)} /></label>
