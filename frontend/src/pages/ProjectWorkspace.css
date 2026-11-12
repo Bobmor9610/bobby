@@ -726,6 +726,15 @@
 .project-configuration-row > small { grid-column: 1 / -1; }
 .project-configuration-row > small { color: #687d79; }
 .project-long-row { content-visibility: auto; contain-intrinsic-size: 210px; }
+.project-baseline-control { display: grid; grid-template-columns: minmax(220px, .8fr) minmax(280px, 1.2fr); gap: 16px; align-items: end; padding: 16px; border: 1px solid #d8c486; border-radius: 14px; background: #fffaf0; }
+.project-baseline-control p { margin: 6px 0 0; color: #6f6040; line-height: 1.6; }
+.project-baseline-control label { display: grid; gap: 6px; color: #5e4d24; font-size: .88rem; font-weight: 800; }
+.project-baseline-control textarea { width: 100%; min-height: 76px; box-sizing: border-box; resize: vertical; border: 1px solid #d8c486; border-radius: 10px; padding: 10px 11px; background: #fff; color: #183b35; font: inherit; }
+.project-baseline-control textarea:focus { outline: 3px solid rgba(164, 120, 20, .15); border-color: #a47814; }
+.project-baseline-stepper { grid-column: 1 / -1; display: grid; grid-template-columns: 44px minmax(58px, auto) 44px; justify-content: start; align-items: center; gap: 8px; }
+.project-baseline-stepper button { width: 44px; min-height: 40px; border: 0; border-radius: 10px; background: #8a6412; color: #fff; font: inherit; font-size: 1.25rem; font-weight: 900; cursor: pointer; }
+.project-baseline-stepper button:disabled { cursor: not-allowed; opacity: .45; }
+.project-baseline-stepper output { min-width: 58px; text-align: center; color: #5e4d24; font-size: 1.05rem; font-weight: 900; }
 .project-configuration-toolbar,
 .project-configuration-actions,
 .project-configuration-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; }
@@ -809,6 +818,7 @@
   .project-configuration-comparison,
   .project-change-comparison,
   .project-change-form-grid { grid-template-columns: 1fr; }
+  .project-baseline-control { grid-template-columns: 1fr; }
   .project-change-wide { grid-column: auto; }
   .project-progress-dual,
   .project-overview-grid { grid-template-columns: 1fr; }

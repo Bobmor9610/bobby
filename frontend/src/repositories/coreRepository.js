@@ -97,7 +97,9 @@ export const coreRepository = {
       return getPayloadData(await projectsService.saveCatalog(projectId, payload, idempotencyKey));
     },
 
-    
+    async adjustBaseline(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.adjustBaseline(projectId, payload, idempotencyKey));
+    },
 
     async saveDraft(projectId, payload) {
       return getPayloadData(await projectsService.saveDraft(projectId, payload));

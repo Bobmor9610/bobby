@@ -881,7 +881,7 @@ export const projectsService = {
   exportProgress: (projectId, params = {}) => remoteProjectsService.exportProgress(projectId, params),
   getConfiguration: (projectId, params = {}, config = {}) => remoteProjectsService.getConfiguration(projectId, params, config),
   saveCatalog: (projectId, payload, idempotencyKey) => remoteProjectsService.saveCatalog(projectId, payload, idempotencyKey),
-  
+  adjustBaseline: (projectId, payload, idempotencyKey) => remoteProjectsService.adjustBaseline(projectId, payload, idempotencyKey),
   saveDraft: (projectId, payload) => remoteProjectsService.saveDraft(projectId, payload),
   validateDraft: (projectId, payload) => remoteProjectsService.validateDraft(projectId, payload),
   proposeDraft: (projectId, payload) => remoteProjectsService.proposeDraft(projectId, payload),

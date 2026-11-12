@@ -2277,7 +2277,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
       },
       saveDraft: (payload) => projectConfigurationRpc("save_project_configuration_draft", payload),
-      
+      adjustBaseline: (payload) => projectConfigurationRpc("adjust_project_site_baseline", payload),
       saveCatalog: (payload) => projectConfigurationRpc("save_project_configuration_catalog", payload),
       proposeDraft: (payload) => projectConfigurationRpc("propose_project_configuration", payload),
       publishVersion: (payload) => projectConfigurationRpc("publish_project_configuration", payload),
@@ -2408,6 +2408,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_worker_request_id: workerRequestId,
           },
         })).body,
+    },
+    schoolOperations: {
+      read: async (payload) => (await request('rpc/read_school_operations', { method: 'POST', body: payload })).body,
+      command: async (payload) => (await request('rpc/command_school_operations', { method: 'POST', body: payload })).body,
     },
     projectExecution: {
       getDashboard: async ({

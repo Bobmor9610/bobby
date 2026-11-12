@@ -65,6 +65,7 @@ import { createProjectConfigurationService } from "./projectConfigurationService
 import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createSchoolOperationsService } from "./schoolOperationsService.js";
 import { createAdditionalWorksService } from "./additionalWorksService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
@@ -403,7 +404,7 @@ function createRouteHandlerDependencies() {
     saveProjectGeography,
     getProjectConfiguration,
     saveProjectConfigurationCatalog,
-    
+    adjustProjectConfigurationBaseline,
     saveProjectConfigurationDraft,
     validateProjectConfigurationDraft,
     proposeProjectConfigurationDraft,
@@ -427,6 +428,9 @@ function createRouteHandlerDependencies() {
     approveProjectPlanVersion,
     getProjectCommandCenter,
     getProjectExecution,
+    readSchoolOperations,
+    commandSchoolOperations,
+    readCustomerSchoolOperations,
     additionalWorks,
     listTechnicianProjects,
     getTechnicianProjectTasks,
@@ -780,7 +784,7 @@ const {
 const {
   getConfiguration: getProjectConfiguration,
   saveCatalog: saveProjectConfigurationCatalog,
-  
+  adjustBaseline: adjustProjectConfigurationBaseline,
   saveDraft: saveProjectConfigurationDraft,
   validateDraft: validateProjectConfigurationDraft,
   proposeDraft: proposeProjectConfigurationDraft,
@@ -849,6 +853,12 @@ const {
   readJson,
   requireRoles,
 });
+
+const {
+  read: readSchoolOperations,
+  command: commandSchoolOperations,
+  readCustomer: readCustomerSchoolOperations,
+} = createSchoolOperationsService({ getDatabase, json, requireRoles });
 
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
 

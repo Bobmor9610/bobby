@@ -20,6 +20,9 @@ const routeDefinitions = [
   { id: "authPasswordChange", method: "POST", path: "/api/auth/password" },
   { id: "authRefresh", method: "POST", path: "/api/auth/refresh" },
   { id: "logout", method: "POST", path: "/api/auth/logout" },
+  { id: "schoolOperationsRead", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/school-operations$/ },
+  { id: "schoolOperationsCommand", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/school-operations\/commands$/ },
+  { id: "customerSchoolOperationsRead", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)\/school-operations$/ },
   { id: "additionalWorksReceipt", method: "GET", pattern: /^\/api\/additional-works\/([1-9]\d{0,15})\/receipt$/ },
   { id: "additionalWorksCertificate", method: "GET", pattern: /^\/api\/additional-works\/([1-9]\d{0,15})\/certificate$/ },
   { id: "accountingAdditionalWorksExport", method: "GET", path: "/api/accounting/additional-works/export" },
@@ -42,7 +45,7 @@ const routeDefinitions = [
   { id: "projectGeographySave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/geography$/ },
   { id: "projectConfigurationGet", method: "GET", pattern: /^\/api\/projects\/([^/]+)\/configuration$/ },
   { id: "projectConfigurationCatalogSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/catalog$/ },
-  
+  { id: "projectConfigurationBaselineAdjust", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/baseline-adjustments$/ },
   { id: "projectConfigurationDraftSave", method: "PUT", pattern: /^\/api\/projects\/([^/]+)\/configuration\/draft$/ },
   { id: "projectConfigurationValidate", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/validate$/ },
   { id: "projectConfigurationPropose", method: "POST", pattern: /^\/api\/projects\/([^/]+)\/configuration\/propose$/ },
