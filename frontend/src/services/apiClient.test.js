@@ -5,7 +5,7 @@ describe('API base URL safety', () => {
   test.each([
     'kumeelalnahab.com',
     'www.kumeelalnahab.com',
-    'staging.kumeelalnahab.com',
+    'staging.trkeebpro.app',
   ])('forces %s through the same-origin Worker gateway', (hostname) => {
     expect(
       resolveApiBaseUrl({

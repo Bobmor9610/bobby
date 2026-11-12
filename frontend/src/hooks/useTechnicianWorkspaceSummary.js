@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import coreRepository from '../repositories/coreRepository';
+import { subscribeToTechnicianWorkspaceUpdates } from '../utils/technicianWorkspaceUpdates';
 
 const isAbort = (error) => error?.name === 'AbortError' || error?.code === 'ERR_CANCELED';
 
@@ -33,6 +34,8 @@ export default function useTechnicianWorkspaceSummary(operationalDate, { enabled
     );
     return () => { generation.current += 1; controller.abort(); };
   }, [enabled, operationalDate]);
+
+  useEffect(() => enabled ? subscribeToTechnicianWorkspaceUpdates(load) : undefined, [enabled, load]);
 
   return { ...state, retry: load };
 }

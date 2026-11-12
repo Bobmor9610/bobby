@@ -4089,6 +4089,15 @@ body.ui-mobile .home-highlight-pill {
   background: rgba(217, 107, 39, 0.08);
 }
 
+.notification-today-alert {
+  border: 1px solid #b45309;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  padding: 8px 12px;
+  font-weight: 700;
+}
+
 .notification-item p {
   margin-bottom: 0;
 }
@@ -16691,3 +16700,832 @@ button.ops-bi-kpi-card:focus-visible {
 .admin-device-catalog-row { display: grid; grid-template-columns: minmax(7rem,.8fr) 1.2fr 1.2fr minmax(7rem,.8fr) auto; gap: .5rem; align-items: center; }
 .admin-device-active { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
 @media (max-width: 1050px) { .admin-device-catalog-row { grid-template-columns: 1fr 1fr; } }
+
+/* Technician closure center */
+.closure-center {
+  display: grid;
+  gap: 16px;
+}
+
+.closure-center-group {
+  display: grid;
+  gap: 10px;
+}
+
+.closure-center-group header h4 {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.closure-center-group header p {
+  margin: 4px 0 0;
+}
+
+.closure-center-group.is-pending header h4 strong {
+  background: rgba(196, 120, 0, 0.14);
+  border-radius: 999px;
+  color: #8a5300;
+  padding: 2px 10px;
+}
+
+.closure-center-row {
+  align-items: center;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.closure-center-row.tone-otp {
+  border-inline-start: 4px solid #c47800;
+}
+
+.closure-center-row-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.closure-center-reference {
+  font-size: 1.05rem;
+}
+
+.closure-center-meta {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.closure-center-meta span {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.closure-center-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.closure-center-steps li {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding: 2px 10px;
+}
+
+.closure-center-steps li.is-done {
+  background: rgba(17, 120, 100, 0.1);
+  border-color: transparent;
+  color: var(--brand-dark);
+}
+
+.closure-center-steps li.is-current {
+  border-color: var(--brand-dark);
+  color: var(--brand-dark);
+  font-weight: 800;
+}
+
+.closure-center-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.closure-center-row-actions .btn-primary {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.closure-center-done {
+  align-items: center;
+  color: var(--brand-dark);
+  display: inline-flex;
+  font-weight: 800;
+  gap: 6px;
+}
+
+.closure-center-banner {
+  align-items: center;
+  background: rgba(196, 120, 0, 0.12);
+  border: 1px solid rgba(196, 120, 0, 0.35);
+  border-radius: 14px;
+  color: #6b4100;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  text-align: start;
+  width: 100%;
+}
+
+.closure-center-banner span {
+  margin-inline-start: auto;
+  text-decoration: underline;
+}
+
+.closure-center-handoff {
+  display: grid;
+  gap: 8px;
+}
+
+.closure-center-handoff p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .closure-center-row-actions,
+  .closure-center-row-actions .btn-primary {
+    width: 100%;
+  }
+
+  .closure-center-row-actions .btn-primary {
+    justify-content: center;
+  }
+}
+
+/* Operations closure monitor */
+.closure-monitor {
+  display: grid;
+  gap: 14px;
+}
+
+.closure-monitor-head {
+  align-items: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.closure-monitor-head h1,
+.closure-monitor-head p {
+  margin: 0;
+}
+
+.closure-monitor-summary {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.closure-monitor-summary > div {
+  align-items: center;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  border-radius: 14px;
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.closure-monitor-summary strong {
+  font-size: 1.3rem;
+  margin-inline-start: auto;
+}
+
+.closure-monitor-summary .tone-danger {
+  border-color: rgba(190, 40, 40, 0.35);
+}
+
+.closure-monitor-summary .tone-warning {
+  border-color: rgba(196, 120, 0, 0.35);
+}
+
+.closure-monitor-list {
+  display: grid;
+  gap: 10px;
+}
+
+.closure-center-row.tone-danger {
+  border-inline-start: 4px solid #be2828;
+}
+
+/* Assignments section: tabs, area policies, engine settings */
+.assignment-section-tabs {
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+
+.assignment-section-tabs button {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+.assignment-section-tabs button.active {
+  border-bottom-color: var(--brand-dark);
+  color: var(--brand-dark);
+}
+
+.assignment-section-tabs button:focus-visible {
+  outline: 2px solid var(--brand-dark);
+  outline-offset: 2px;
+}
+
+.assignment-policies-toolbar {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assignment-policies-notes {
+  background: rgba(17, 120, 100, 0.06);
+  border-radius: 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+}
+
+.assignment-policies-notes p {
+  margin: 6px 0 0;
+}
+
+.assignment-policy-list {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.assignment-policy-card {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+  border-radius: 14px;
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.assignment-policy-card.is-enabled {
+  border-inline-start: 4px solid var(--brand-dark);
+}
+
+.assignment-policy-card header {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.assignment-policy-card ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.assignment-policy-card p {
+  margin: 0;
+}
+
+.assignment-policy-editor {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+  border-radius: 14px;
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 14px;
+}
+
+.assignment-policy-managers {
+  border: 1px dashed var(--border, rgba(0, 0, 0, 0.15));
+  border-radius: 12px;
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.assignment-policy-manager {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.assignment-policy-manager header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.assignment-policy-capacity {
+  color: var(--muted);
+  display: grid;
+  font-size: 0.9rem;
+  gap: 2px;
+}
+
+.assignment-capacity-line.is-over {
+  color: #a32020;
+}
+
+.assignment-legacy-options {
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.12));
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: 10px 12px;
+}
+
+.assignment-legacy-options legend {
+  font-weight: 800;
+  padding: 0 6px;
+}
+
+.assignment-legacy-options.is-inactive {
+  opacity: 0.7;
+}
+
+@media (max-width: 640px) {
+  .assignment-policies-toolbar,
+  .assignment-policies-toolbar .btn-primary,
+  .assignment-policies-toolbar .btn-light {
+    width: 100%;
+  }
+
+  .assignment-policy-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.assignment-run-list {
+  display: grid;
+  gap: 10px;
+}
+
+/* Technician workspace: one header per section, overview-only board, and
+   scope pages (today / tomorrow / week) with their own insights. */
+.technician-page-header {
+  align-items: end;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  display: grid;
+  gap: 10px 20px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  text-align: start;
+}
+
+.technician-page-heading {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.technician-page-heading h1,
+.technician-page-heading p {
+  margin: 0;
+}
+
+.technician-page-heading h1 {
+  font-size: clamp(1.4rem, 2.2vw, 2rem);
+}
+
+.technician-scope-chip {
+  align-items: center;
+  background: rgba(20, 73, 54, 0.08);
+  border: 1px solid rgba(20, 73, 54, 0.18);
+  border-radius: 14px;
+  color: var(--brand-dark);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 10px 14px;
+}
+
+.technician-scope-chip bdi {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.technician-page-header-tools {
+  grid-column: 1 / -1;
+}
+
+.technician-day-picker {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.technician-day-picker label {
+  display: grid;
+  gap: 4px;
+}
+
+.technician-day-picker span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.technician-operations-board {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  text-align: start;
+}
+
+.technician-operations-board .technician-board-tile,
+.technician-operations-board .technician-board-links button {
+  background: #fbfcfb;
+}
+
+.technician-board-group h2,
+.technician-board-links h2,
+.technician-insight-head h2 {
+  font-size: 1rem;
+  margin: 0 0 8px;
+}
+
+.technician-board-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.technician-board-tile {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid rgba(20, 73, 54, 0.35);
+  border-radius: 14px;
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  gap: 4px;
+  min-height: 96px;
+  padding: 12px 14px;
+  text-align: start;
+}
+
+.technician-board-tile span {
+  font-weight: 700;
+}
+
+.technician-board-tile strong {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.technician-board-tile small {
+  color: var(--muted);
+}
+
+.technician-board-tile.tone-warning { border-inline-start-color: #c27a17; }
+.technician-board-tile.tone-info { border-inline-start-color: #176b87; }
+.technician-board-tile.tone-success { border-inline-start-color: #2f8a57; }
+.technician-board-tile.tone-primary { border-inline-start-color: var(--brand); }
+
+.technician-board-tile:hover,
+.technician-board-tile:focus-visible {
+  border-color: rgba(20, 73, 54, 0.4);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(20, 73, 54, 0.15);
+}
+
+.technician-board-links > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.technician-board-links button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--brand-dark);
+  display: inline-flex;
+  font-weight: 700;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+.technician-board-links button strong {
+  background: rgba(20, 73, 54, 0.1);
+  border-radius: 999px;
+  min-width: 24px;
+  padding: 0 6px;
+  text-align: center;
+}
+
+.technician-scope-insights {
+  display: grid;
+  gap: 14px;
+  text-align: start;
+}
+
+.technician-scope-stats {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  margin: 0;
+}
+
+.technician-scope-stats > div {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.technician-scope-stats dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.technician-scope-stats dd {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  margin: 2px 0 0;
+}
+
+.technician-scope-stats > div.tone-warning {
+  background: rgba(194, 122, 23, 0.08);
+  border-color: rgba(194, 122, 23, 0.3);
+}
+
+.technician-scope-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.technician-insight-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.technician-insight-head h2 {
+  margin: 0;
+}
+
+.technician-insight-head p {
+  margin: 0;
+}
+
+.technician-week-plan ol,
+.technician-team-load ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.technician-week-plan ol {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.technician-team-load ul {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.technician-week-plan button,
+.technician-team-load button {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 10px;
+  text-align: start;
+  width: 100%;
+}
+
+.technician-week-plan button span,
+.technician-team-load button span {
+  font-weight: 700;
+}
+
+.technician-week-plan button strong {
+  font-size: 1.3rem;
+}
+
+.technician-week-plan button small,
+.technician-team-load button small {
+  color: var(--muted);
+}
+
+.technician-week-plan button.has-orders {
+  border-color: rgba(20, 73, 54, 0.3);
+  background: rgba(20, 73, 54, 0.05);
+}
+
+.technician-team-load button[aria-pressed='true'] {
+  border-color: var(--brand-dark);
+  box-shadow: 0 0 0 2px rgba(20, 73, 54, 0.2);
+}
+
+.technician-week-plan button:focus-visible,
+.technician-team-load button:focus-visible,
+.technician-board-links button:focus-visible,
+.technician-filter-disclosure summary:focus-visible {
+  outline: 3px solid rgba(20, 73, 54, 0.4);
+  outline-offset: 2px;
+}
+
+.technician-filter-disclosure {
+  text-align: start;
+}
+
+.technician-filter-disclosure summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  font-weight: 700;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.technician-filter-disclosure summary strong {
+  background: rgba(194, 122, 23, 0.14);
+  border-radius: 999px;
+  color: #8a5410;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+}
+
+.technician-day-group {
+  display: grid;
+  gap: 8px;
+}
+
+.technician-day-group + .technician-day-group {
+  margin-top: 12px;
+}
+
+.technician-day-group h3 {
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 1rem;
+  margin: 0;
+  padding-bottom: 6px;
+}
+
+.technician-day-group h3 bdi {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.technician-day-group h3 strong {
+  background: rgba(20, 73, 54, 0.1);
+  border-radius: 999px;
+  margin-inline-start: auto;
+  padding: 0 8px;
+}
+
+@media (max-width: 768px) {
+  .technician-page-header {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .technician-page-heading h1 {
+    font-size: 1.3rem;
+  }
+
+  .technician-page-heading p.muted {
+    display: -webkit-box;
+    font-size: 0.88rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .technician-scope-chip {
+    padding: 8px 12px;
+  }
+
+  .technician-operations-board {
+    padding: 12px;
+  }
+
+  .technician-board-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .technician-board-tile {
+    min-height: 84px;
+    padding: 10px 12px;
+  }
+
+  .technician-board-tile strong {
+    font-size: 1.35rem;
+  }
+
+  .technician-scope-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .technician-scope-stats dd {
+    font-size: 1.15rem;
+  }
+
+  .technician-week-plan ol {
+    grid-auto-columns: minmax(104px, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+
+  .technician-week-plan li {
+    scroll-snap-align: start;
+  }
+
+  .technician-team-load ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Keep search and export compact so the task list starts high on phones. */
+  .technician-app-shell .technician-global-search {
+    gap: 8px;
+    margin-block: 8px;
+    padding: 10px 12px;
+  }
+
+  .technician-app-shell .technician-global-search > div:first-child,
+  .technician-app-shell .technician-export-panel .eyebrow,
+  .technician-app-shell .technician-export-panel p.muted {
+    display: none;
+  }
+
+  .technician-app-shell .technician-global-search h2,
+  .technician-app-shell .technician-export-panel h2 {
+    font-size: 0.95rem;
+    margin: 0;
+  }
+
+  .technician-app-shell .technician-global-search form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .technician-app-shell .technician-export-panel {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .technician-app-shell .technician-export-buttons {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    gap: 6px;
+  }
+
+  .technician-app-shell .technician-export-buttons button {
+    font-size: 0.82rem;
+    min-height: 44px;
+    padding-inline: 6px;
+  }
+}

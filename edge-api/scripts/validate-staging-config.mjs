@@ -140,7 +140,7 @@ function validateLocalConfig() {
   });
   addCheck(
     "staging_has_dedicated_domain",
-    stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.kumeelalnahab.com",
+    stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.trkeebpro.app",
     { value: stagingCustomDomains.join(",") || "missing-or-invalid" }
   );
   addCheck("staging_has_no_cron", hasExplicitEmptyList(stagingTriggers, "crons"), {

@@ -87,8 +87,8 @@ export function createReturnsService(deps = {}) {
       await createNotification(
         env,
         recipient.id,
-        "تنبيه: استرجاعات متأخرة",
-        `يوجد ${overdueCount} طلب استرجاع متجاوز لمهلة الـ 3 أيام. راجع لوحة مدير العمليات.`,
+        "Alert: overdue returns",
+        `${overdueCount} return requests exceeded the 3-day deadline. Review the operations dashboard.`,
         "return_overdue",
         null,
         recipient.targetRole

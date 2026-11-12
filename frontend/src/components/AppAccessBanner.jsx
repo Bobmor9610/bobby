@@ -44,7 +44,7 @@ const writeFlag = (key, value) => {
 };
 
 export default function AppAccessBanner() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { lang } = useLang();
   const [permission, setPermission] = useState('prompt');
   const [installDismissed, setInstallDismissed] = useState(() => readFlag(INSTALL_DISMISS_KEY));
@@ -54,6 +54,21 @@ export default function AppAccessBanner() {
   const [installing, setInstalling] = useState(false);
   const [enablingAlerts, setEnablingAlerts] = useState(false);
   const [subscriptionReady, setSubscriptionReady] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    setSubscriptionReady(false);
+  }, [token, user?.id, user?.role]);
+
+  useEffect(() => {
+    const showSettings = () => {
+      setSettingsOpen(true);
+      setAlertsDismissed(false);
+      writeFlag(ALERTS_DISMISS_KEY, false);
+    };
+    window.addEventListener('open-notification-settings', showSettings);
+    return () => window.removeEventListener('open-notification-settings', showSettings);
+  }, []);
 
   const copy = useMemo(
     () =>
@@ -61,7 +76,7 @@ export default function AppAccessBanner() {
         ? {
             title: 'ثبت النظام على جوالك وفعّل التنبيهات',
             subtitle:
-              'افتحه كتطبيق من الشاشة الرئيسية حتى تصل تحديثات الطلبات بسرعة إلى الإدارة ومدير العمليات والحسابات الداخلية.',
+              'فعّل الإشعارات على هذا الجهاز لمتابعة المهام لمدير العمليات ومدراء الفنيين والفنيين.',
             install: 'إضافة إلى الشاشة',
             enableAlerts: 'تفعيل الإشعارات',
             close: 'إخفاء',
@@ -78,7 +93,7 @@ export default function AppAccessBanner() {
         : {
             title: 'Install the workspace and enable alerts',
             subtitle:
-              'Open it like a phone app so order updates reach admin and operations faster.',
+              'Enable notifications on this device for operations managers, team managers and technicians.',
             install: 'Add to home screen',
             enableAlerts: 'Enable notifications',
             close: 'Hide',
@@ -128,6 +143,7 @@ export default function AppAccessBanner() {
     if (!token || permission !== 'granted' || subscriptionReady) {
       return;
     }
+    let cancelled = false;
 
     const syncPushSubscription = async () => {
       if (!supportsBrowserPush()) {
@@ -136,16 +152,19 @@ export default function AppAccessBanner() {
 
       try {
         const response = await notificationsService.getConfig();
+        if (cancelled) return;
         if (!response.data?.enabled || !response.data?.publicKey) {
           return;
         }
 
         const subscription = await subscribeBrowserPush(response.data.publicKey);
+        if (cancelled) return;
         if (!subscription) {
           return;
         }
 
         await notificationsService.subscribe(subscription.toJSON ? subscription.toJSON() : subscription);
+        if (cancelled) return;
         setSubscriptionReady(true);
         setAlertsDismissed(true);
         writeFlag(ALERTS_DISMISS_KEY, true);
@@ -155,10 +174,11 @@ export default function AppAccessBanner() {
     };
 
     syncPushSubscription();
+    return () => { cancelled = true; };
   }, [alertsDismissed, permission, subscriptionReady, token]);
 
   const showInstallAction = !isStandalone && !installDismissed && (Boolean(deferredPrompt) || isIosInstallableDevice());
-  const showAlertsAction = Boolean(token) && permission !== 'granted' && !alertsDismissed;
+  const showAlertsAction = Boolean(token) && (permission !== 'granted' || !subscriptionReady || settingsOpen) && !alertsDismissed;
 
   if (!showInstallAction && !showAlertsAction) {
     return null;
@@ -211,9 +231,7 @@ export default function AppAccessBanner() {
       }
 
       if (!supportsBrowserPush()) {
-        setAlertsDismissed(true);
-        writeFlag(ALERTS_DISMISS_KEY, true);
-        toast.success(copy.alertsDone);
+        toast.error(copy.alertsUnavailable);
         return;
       }
 
@@ -231,6 +249,7 @@ export default function AppAccessBanner() {
 
       await notificationsService.subscribe(subscription.toJSON ? subscription.toJSON() : subscription);
       setSubscriptionReady(true);
+      setSettingsOpen(false);
       setAlertsDismissed(true);
       writeFlag(ALERTS_DISMISS_KEY, true);
       toast.success(copy.alertsDone);

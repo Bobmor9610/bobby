@@ -66,3 +66,8 @@ describe('local order normalization', () => {
     expect(mapped.importMeta.soId).toBe('SO-10');
   });
 });
+
+it('retains the structured Zamil timeline across the remote-order normalization boundary',()=>{
+ const history={version:1,workOrderId:'123',statuses:[{id:'1',status:'scheduled'}],messages:[{id:'2',message:'Source message'}]};
+ expect(normalization.mapRemoteOrder({id:'ORD-42',zamilHistory:history}).zamilHistory).toEqual(history);
+});

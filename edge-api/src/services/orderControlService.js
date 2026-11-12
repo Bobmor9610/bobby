@@ -1,3 +1,4 @@
+import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
 import {
   validateOrderControlCommand,
 } from "./orderControlPolicy.js";
@@ -152,22 +153,31 @@ export function createOrderControlService({
       return json({ message: error.message, code: error.code }, error.status || 400, request, env);
     }
 
-    const result = await database.orderControl.applyCommand({
-      orderId,
-      action,
-      expectedVersion: Number(body.expectedVersion),
-      actorUserId: Number(actor.id || actor.sub),
-      reason: String(body.reason).trim(),
-      confirmationReference: String(body.confirmationReference).trim(),
-      payload,
-      actor: {
-        id: Number(actor.id || actor.sub),
-        name: String(actor.name || "").trim(),
-        email: String(actor.email || "").trim(),
-        role: "admin",
-      },
-      requestMetadata: commandRequestMetadata(request),
-    });
+    let result;
+    try {
+      result = await database.orderControl.applyCommand({
+        orderId,
+        action,
+        expectedVersion: Number(body.expectedVersion),
+        actorUserId: Number(actor.id || actor.sub),
+        reason: String(body.reason).trim(),
+        confirmationReference: String(body.confirmationReference).trim(),
+        payload,
+        actor: {
+          id: Number(actor.id || actor.sub),
+          name: String(actor.name || "").trim(),
+          email: String(actor.email || "").trim(),
+          role: "admin",
+        },
+        requestMetadata: commandRequestMetadata(request),
+      });
+    } catch (error) {
+      const conflict = readAssignmentWriteConflict(error);
+      if (!conflict) throw error;
+      return json({code:conflict.reasonCode,retryable:conflict.retryable,
+        message:conflict.retryable ? "Orders are being updated; retry in a moment" : "Check order facts and manager eligibility and coverage",
+      },409,request,env);
+    }
 
     if (result?.outcome === "version_conflict") {
       return json({

@@ -6,7 +6,7 @@ describe("frontend staging proxy", () => {
   it("uses the Staging API service binding and injects only the Worker secret", async () => {
     let upstreamRequest;
     const response = await worker.fetch(
-      new Request("https://staging.kumeelalnahab.com/api/health"),
+      new Request("https://staging.trkeebpro.app/api/health"),
       {
         INTERNAL_PROXY_SECRET: "staging-proxy-secret",
         API_ORIGIN: "https://edge-api-staging.internal",
@@ -31,7 +31,7 @@ describe("frontend staging proxy", () => {
     body.set("siteId", "42");
     body.set("action", "confirm_delivery");
     const response = await worker.fetch(
-      new Request("https://staging.kumeelalnahab.com/api/projects/7/execution/actions", {
+      new Request("https://staging.trkeebpro.app/api/projects/7/execution/actions", {
         method: "POST",
         headers: { "Idempotency-Key": "4d8e1d20-3ad4-4ae2-a46d-39ff251ba084" },
         body,
@@ -58,7 +58,7 @@ describe("frontend staging proxy", () => {
     upstreamHeaders.append("Set-Cookie", "tarkeeb_refresh=refresh; Path=/api/auth; HttpOnly");
 
     const response = await worker.fetch(
-      new Request("https://staging.kumeelalnahab.com/api/auth/refresh", { method: "POST" }),
+      new Request("https://staging.trkeebpro.app/api/auth/refresh", { method: "POST" }),
       {
         INTERNAL_PROXY_SECRET: "staging-proxy-secret",
         EDGE_API: {
@@ -80,7 +80,7 @@ describe("frontend staging proxy", () => {
     it(`blocks the legacy bearer response at the browser gateway for ${legacyPath}`, async () => {
       let serviceBindingCalled = false;
       const response = await worker.fetch(
-        new Request(`https://staging.kumeelalnahab.com${legacyPath}`, { method: "POST" }),
+        new Request(`https://staging.trkeebpro.app${legacyPath}`, { method: "POST" }),
         {
           EDGE_API: {
             fetch: async () => {
@@ -103,7 +103,7 @@ describe("frontend staging proxy", () => {
   it("proxies the native mobile auth contract without treating it as a browser login", async () => {
     let upstreamRequest;
     const response = await worker.fetch(
-      new Request("https://staging.kumeelalnahab.com/api/mobile/auth/login", {
+      new Request("https://staging.trkeebpro.app/api/mobile/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: "mobile@example.test", password: "password" }),
@@ -137,16 +137,16 @@ describe("frontend staging proxy", () => {
 
   it("sends Excel uploads only to the configured Staging origin", async () => {
     const fetchMock = mock.method(globalThis, "fetch", async (request) => {
-      assert.equal(new URL(request.url).origin, "https://api-staging.kumeelalnahab.com");
+      assert.equal(new URL(request.url).origin, "https://api-staging.trkeebpro.app");
       assert.equal(request.headers.get("X-Tarkeeb-Pro-Proxy-Secret"), "staging-proxy-secret");
       return Response.json({ accepted: true }, { status: 202 });
     });
 
     const response = await worker.fetch(
-      new Request("https://staging.kumeelalnahab.com/api/operations/excel-import/upload"),
+      new Request("https://staging.trkeebpro.app/api/operations/excel-import/upload"),
       {
         INTERNAL_PROXY_SECRET: "staging-proxy-secret",
-        EXCEL_UPLOAD_ORIGIN: "https://api-staging.kumeelalnahab.com",
+        EXCEL_UPLOAD_ORIGIN: "https://api-staging.trkeebpro.app",
       }
     );
 
@@ -163,7 +163,7 @@ describe("frontend staging proxy", () => {
       },
     };
     const request = () =>
-      new Request("https://staging.kumeelalnahab.com/", {
+      new Request("https://staging.trkeebpro.app/", {
         headers: { Accept: "text/html" },
       });
     const firstResponse = await worker.fetch(request(), env);

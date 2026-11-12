@@ -124,7 +124,8 @@ describe("operations read service", () => {
     );
     assert.equal(response.status, 200);
     assert.deepEqual(response.data.technicians, [{
-      id: "7", name: "Technician", status: "available", coverageKeys: ["riyadh"], assignmentEligible: true,
+      id: "7", name: "Technician", status: "available", coverageKeys: ["riyadh"],
+      teamRole: "manager", managerTechnicianId: null, assignmentEligible: true,
     }]);
     assert.deepEqual(response.data.areas, [{
       key: "riyadh-central", label: "Riyadh Central", arLabel: "وسط الرياض", city: "Riyadh", district: "Central",
@@ -135,6 +136,23 @@ describe("operations read service", () => {
     assert.deepEqual(response.data.orderSources, [{ code: "customer_service", nameAr: "خدمة العملاء", nameEn: "Customer service" }]);
     assert.deepEqual(response.data.intakeChannels, [{ code: "phone", nameAr: "هاتف", nameEn: "Phone" }]);
     assert.deepEqual(response.data.importMethods, [{ code: "manual", nameAr: "يدوي", nameEn: "Manual" }]);
+  });
+
+  it("preserves technician team ownership in operations references", async () => {
+    const { service } = createService({
+      readTechnicians: async () => [{
+        id: "70", name: "nadeem ahmed", status: "busy", coverageKeys: ["dammam"],
+        teamRole: "member", managerTechnicianId: "36", phone: "private",
+      }],
+    });
+    const response = await service.getOperationsReferenceData(
+      new Request("https://example.test/api/operations/reference-data"),
+      {}
+    );
+    assert.deepEqual(response.data.technicians, [{
+      id: "70", name: "nadeem ahmed", status: "busy", coverageKeys: ["dammam"],
+      teamRole: "member", managerTechnicianId: "36", assignmentEligible: false,
+    }]);
   });
 
   it("returns catalog-only intake references to customer service without leaking technicians", async () => {

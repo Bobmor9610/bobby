@@ -12,8 +12,8 @@ const productionMarkers = [
   "ebpdlfweiojtqwrragzc",
   "https://api.kumeelalnahab.com",
 ];
-const forbiddenBrowserApiOrigins = ["https://api-staging.kumeelalnahab.com"];
-const stagingMarkers = ["dfxmvsydcjabmlkzmsru"];
+const forbiddenBrowserApiOrigins = ["https://api-staging.trkeebpro.app"];
+const stagingMarkers = ["vujcasxqmzltfmstijwu"];
 
 function listFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

@@ -15,9 +15,12 @@ const writeClipboardText = async (text) => {
   input.style.position = 'fixed';
   input.style.opacity = '0';
   document.body.appendChild(input);
-  input.select();
-  document.execCommand('copy');
-  document.body.removeChild(input);
+  try {
+    input.select();
+    if (!document.execCommand('copy')) throw new Error('Clipboard copy rejected');
+  } finally {
+    document.body.removeChild(input);
+  }
 };
 
 /**

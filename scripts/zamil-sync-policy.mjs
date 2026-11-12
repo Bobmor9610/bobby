@@ -37,11 +37,23 @@ export function resolveZamilSyncMode({
   if (clean(trigger).toLowerCase() === "manual") return "smart";
 
   const latestFullMs = Date.parse(latestFullStartedAt || "");
-  const intervalMs = Math.max(1, Number(fullSyncIntervalHours) || 24) * 60 * 60 * 1000;
-  if (!Number.isFinite(latestFullMs) || Number(nowMs) - latestFullMs >= intervalMs) {
-    return "full";
-  }
-  return "smart";
+  if (!Number.isFinite(latestFullMs)) return "full";
+  // An active full audit blocks smart syncs, so it belongs in the quiet window. The elapsed floor
+  // stops it repeating within one night; twice the interval catches up after a missed night.
+  const hourMs = 60 * 60 * 1000;
+  const elapsedMs = Number(nowMs) - latestFullMs;
+  const intervalMs = Math.max(1, Number(fullSyncIntervalHours) || 24) * hourMs;
+  if (elapsedMs >= 2 * intervalMs) return "full";
+  return isZamilQuietHour(nowMs) && elapsedMs >= Math.min(12 * hourMs, intervalMs) ? "full" : "smart";
+}
+
+const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
+const QUIET_FROM_HOUR = 1;
+const QUIET_TO_HOUR = 5;
+
+export function isZamilQuietHour(nowMs = Date.now()) {
+  const hour = new Date(Number(nowMs) + RIYADH_OFFSET_MS).getUTCHours();
+  return hour >= QUIET_FROM_HOUR && hour < QUIET_TO_HOUR;
 }
 
 export function sourceOrderChanged(existing = {}, incoming = {}) {
@@ -106,4 +118,57 @@ export function sourceOrderChanged(existing = {}, incoming = {}) {
     zamilStatus: clean(incoming.zamilStatus),
   };
   return JSON.stringify(current) !== JSON.stringify(next);
+}
+
+// syncedAt moves on every fetch, so it alone is not a change worth a guarded write.
+export function zamilHistorySnapshotChanged(existing={},next={}) {
+  const facts=({syncedAt:_syncedAt,...rest}={})=>canonicalJson(rest);
+  return JSON.stringify(facts(existing||{}))!==JSON.stringify(facts(next||{}));
+}
+
+const ACTIVE_WINDOW_DAYS_AFTER_CLOSE=30;
+
+// Every full audit visits ~10k long-closed orders. Writing them takes the service_orders lock that
+// all order writes need, so past this window only a provider status change justifies a write.
+export function zamilOrderInActiveWindow(existing={},nowMs=Date.now()) {
+  if (!['completed','canceled'].includes(clean(existing.status))) return true;
+  const closedAt=Date.parse(existing.completed_at||existing.canceled_at||existing.scheduled_date||'');
+  return Number.isFinite(closedAt)&&nowMs-closedAt<=ACTIVE_WINDOW_DAYS_AFTER_CLOSE*86_400_000;
+}
+
+// Fills provider history once for long-closed orders, only while nobody is working. An interrupted
+// night is harmless: filled rows become no-ops and the next night's audit continues from the rest.
+export function zamilOldHistoryBackfillDue(existing={},nowMs=Date.now()) {
+  return !zamilOrderInActiveWindow(existing,nowMs) && isZamilQuietHour(nowMs) && existing.zamil_history_json?.version!==1;
+}
+
+// A source snapshot may propose a schedule, but cannot silently undo local planning or reopen a terminal order.
+export function reconcileZamilOperationalFields(existing={},incoming={}) {
+  const next={...incoming};
+  const terminal=['completed','canceled'].includes(clean(existing.status));
+  const planned=Boolean(existing.technician_id || clean(existing.coordination_note));
+  const currentDate=normalizeDate(existing.scheduled_date || existing.preferred_date);
+  if ((planned||terminal) && currentDate) {
+    if (normalizeDate(incoming.scheduledDate)!==currentDate) next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:normalizeDate(incoming.scheduledDate),localDate:currentDate};
+    next.scheduledDate=currentDate;
+    next.preferredDate=normalizeDate(existing.preferred_date)||currentDate;
+    next.scheduledTime=clean(existing.scheduled_time)||incoming.scheduledTime;
+    next.preferredTime=clean(existing.preferred_time)||incoming.preferredTime;
+  }
+  if (terminal) next.status=existing.status;
+  return next;
+}
+
+export function classifyZamilRowFailure(error) {
+  const code=String(error?.code||'');
+  const reason=String(error?.message||'');
+  if(code==='55P03')return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
+  if(reason==='ZAMIL_HISTORY_WORK_ORDER_MISMATCH') return {retryable:false,code:'SOURCE_WORK_ORDER_MISMATCH'};
+  if (code==='PT409') {
+    if (/ASSIGNMENT_WRITE_BUSY|ASSIGNMENT_SNAPSHOT_STALE/.test(reason)) return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
+    const known=reason.match(/INVALID_ASSIGNMENT_FACTS|ASSIGNMENT_POLICY_REQUIRES_REVIEW|MANAGER_OUTSIDE_POOL|MANAGER_INELIGIBLE|CAPACITY_INCOMPLETE|INVALID_MANAGER_LIMITS|DAILY_ORDER_LIMIT|DAILY_DEVICE_LIMIT/);
+    if(known)return {retryable:false,code:known[0]};
+  }
+  if (/^(22|23)/.test(code))return {retryable:false,code:'SOURCE_ROW_INVALID'};
+  return {retryable:true,code:'SOURCE_INFRASTRUCTURE_ERROR'};
 }

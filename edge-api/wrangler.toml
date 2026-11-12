@@ -153,7 +153,7 @@ max_batch_timeout = 5
 name = "tarkeeb-pro-edge-api-staging"
 workers_dev = true
 preview_urls = true
-routes = [{ pattern = "api-staging.kumeelalnahab.com", custom_domain = true }]
+routes = [{ pattern = "api-staging.trkeebpro.app", custom_domain = true }]
 
 [env.staging.triggers]
 crons = []
@@ -162,14 +162,13 @@ crons = []
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"
-# Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
-ADDITIONAL_WORKS_HTTP_ENABLED = "false"
-ADDITIONAL_WORKS_WRITES_ENABLED = "false"
+ASSIGNMENT_POLICY_HTTP_ENABLED = "false"
+ASSIGNMENT_POLICY_WRITES_ENABLED = "false"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"
-SUPABASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co"
-SUPABASE_JWKS_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_URL = "https://vujcasxqmzltfmstijwu.supabase.co"
+SUPABASE_JWKS_URL = "https://vujcasxqmzltfmstijwu.supabase.co/auth/v1/.well-known/jwks.json"
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
@@ -178,15 +177,15 @@ AUTH_ACCOUNT_LIFECYCLE_ENABLED = "true"
 # Staging enforces the final header-only credential transport before Production
 # compatibility is retired.
 LEGACY_QUERY_CREDENTIALS_ENABLED = "false"
-CORS_ALLOWED_ORIGINS = "https://staging.kumeelalnahab.com"
+CORS_ALLOWED_ORIGINS = "https://staging.trkeebpro.app"
 WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ-fPqVGUywen_3eAbZNbOTfGSvWmwmQ"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files-staging"
-SUPABASE_STORAGE_S3_ENDPOINT = "https://dfxmvsydcjabmlkzmsru.storage.supabase.co/storage/v1/s3"
+SUPABASE_STORAGE_S3_ENDPOINT = "https://vujcasxqmzltfmstijwu.storage.supabase.co/storage/v1/s3"
 SUPABASE_STORAGE_S3_REGION = "ap-northeast-1"
 SUPABASE_STORAGE_S3_BUCKET = "rentit-files-staging"
-SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/storage/v1/object/public"
+SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://vujcasxqmzltfmstijwu.supabase.co/storage/v1/object/public"
 WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
 WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"

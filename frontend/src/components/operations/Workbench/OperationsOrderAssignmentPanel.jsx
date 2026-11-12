@@ -39,6 +39,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [reason, setReason] = useState('');
   const [technicians, setTechnicians] = useState([]);
   const [selectedId, setSelectedId] = useState(String(order?.technicianId || ''));
   const terminal = isOrderTerminalStatus(order?.status);
@@ -57,6 +58,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
 
   const openAssignment = async () => {
     setExpanded(true);
+    setReason('');
     setSelectedId(String(order?.technicianId || ''));
     if (technicians.length || loading) return;
     try {
@@ -73,6 +75,10 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
 
   const saveAssignment = async () => {
     if (!order?.id || terminal || saving || selectedId === String(order.technicianId || '')) return;
+    if (reason.trim().length < 10 || reason.trim().length > 1000) {
+      setError(lang === 'ar' ? 'اكتب سببًا من 10 إلى 1000 حرف' : 'Enter a reason of 10 to 1000 characters');
+      return;
+    }
     const selectedTechnician = technicians.find((technician) => String(technician.id) === selectedId);
     if (selectedId && (
       selectedTechnician?.assignmentEligible !== true
@@ -88,7 +94,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
       onMutationOrigin?.(eventOriginToken);
       const data = await coreRepository.orders.update(
         order.id,
-        { technicianId: selectedId || null },
+        { technicianId: selectedId || null, assignmentReason: reason.trim() },
         { eventOriginToken }
       );
       if (data?.order) {
@@ -135,6 +141,10 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
               ))}
             </select>
           )}
+          <label>
+            {lang === 'ar' ? 'سبب الإسناد اليدوي (يسمح بتجاوز الحدود التلقائية)' : 'Manual assignment reason (allows exceeding automatic limits)'}
+            <textarea className="input" disabled={saving} minLength={10} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
+          </label>
           <button
             className="btn-primary"
             disabled={loading || saving || selectedId === String(order?.technicianId || '')}

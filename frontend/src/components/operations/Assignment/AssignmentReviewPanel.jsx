@@ -12,6 +12,7 @@ export default function AssignmentReviewPanel({
   assignmentSettings,
   assignmentSettingsLoading,
   assignmentSettingsPath,
+  policyModeEnabled = false,
   eligibleCount,
   handleAccept,
   handleAssign,
@@ -112,6 +113,8 @@ export default function AssignmentReviewPanel({
               {t.openAssignmentSettings}
             </Link>
           ) : null}
+          {/* Policy mode decides Excel codes per area policy; the legacy re-match route rejects it. */}
+          {policyModeEnabled ? null : (
           <button
             className="btn-secondary"
             disabled={rematching || previewingAutoAssignment || runningAutoAssignment}
@@ -123,6 +126,7 @@ export default function AssignmentReviewPanel({
               ? t.assignmentReviewRematching
               : t.assignmentReviewRematch}
           </button>
+          )}
         </div>
       </div>
       <div className={`ops-auto-assignment-settings-state ${assignmentEnabled ? "enabled" : "disabled"}`}>

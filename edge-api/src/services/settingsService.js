@@ -1,7 +1,7 @@
 import { getDatabase } from "../db/index.js";
 
+// "selected_city" was removed: no comparator implemented it, so stored values are dropped on read.
 export const DEFAULT_ASSIGNMENT_PRIORITY_ORDER = Object.freeze([
-  "selected_city",
   "area_availability",
   "smart_coverage",
   "remaining_capacity",

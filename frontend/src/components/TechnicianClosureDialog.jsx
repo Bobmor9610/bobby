@@ -137,10 +137,21 @@ export default function TechnicianClosureDialog({
     try {
       const updatedOrder = await onRequest(order);
       if (updatedOrder) onOrderUpdated(updatedOrder);
-      setPhase('otp');
+      // Zamil may already have completed the order; the server reconciles it instead of re-requesting.
+      setPhase(getTechnicianClosureAction(updatedOrder) === 'closed' ? 'success' : 'otp');
     } catch (error) {
       const classified = classifyTechnicianClosureError(error, copy.requestFailed);
-      setFeedback({ kind: 'error', message: classified.message || copy.requestFailed });
+      if (classified.outcomeUnknown) {
+        try {
+          await onRefresh();
+        } catch (_refreshError) {
+          // A retry stays safe: the server re-reads Zamil before sending any transition.
+        }
+      }
+      setFeedback({
+        kind: classified.outcomeUnknown ? 'unknown' : 'error',
+        message: classified.message || copy.requestFailed,
+      });
       setPhase('confirm');
     }
   };

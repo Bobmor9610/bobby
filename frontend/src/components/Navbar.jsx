@@ -17,7 +17,7 @@ function resolveNotificationTargetPath(role, relatedOrderId) {
   return basePath;
 }
 
-function NotificationMenu() {
+export function NotificationMenu() {
   const { token, user } = useAuth();
   const { lang } = useLang();
   const location = useLocation();
@@ -31,17 +31,16 @@ function NotificationMenu() {
   const loadingRef = useRef(false);
   const refreshDebounceTimerRef = useRef(null);
   const rateLimitedUntilRef = useRef(0);
+  const accountScope = `${token || ''}:${user?.id || ''}:${user?.role || ''}`;
+  const accountScopeRef = useRef(accountScope);
+  accountScopeRef.current = accountScope;
 
   useEffect(() => {
-    if (token && !user?.mustChangePassword) {
-      return;
-    }
-
     setItems([]);
     setUnreadCount(0);
     initializedRef.current = false;
     seenIdsRef.current = new Set();
-  }, [token, user?.mustChangePassword]);
+  }, [token, user?.id, user?.role, user?.mustChangePassword]);
 
   const loadNotifications = useCallback(async () => {
     if (!token || user?.mustChangePassword) {
@@ -51,13 +50,14 @@ function NotificationMenu() {
       return null;
     }
 
-    if (loadingRef.current) {
+    if (loadingRef.current === accountScope) {
       return null;
     }
 
     try {
-      loadingRef.current = true;
+      loadingRef.current = accountScope;
       const response = await notificationsService.list();
+      if (accountScopeRef.current !== accountScope) return null;
       const notifications = response.data?.notifications || [];
       const nextUnreadCount = Number(response.data?.unreadCount || 0);
       setItems(notifications);
@@ -66,6 +66,11 @@ function NotificationMenu() {
       if (!initializedRef.current) {
         notifications.forEach((item) => seenIdsRef.current.add(item.id));
         initializedRef.current = true;
+        // The list request may have completed before this first inbox request.
+        // Refresh data without replaying historical notifications as toasts.
+        if (notifications.some((item) => item.relatedOrderId)) {
+          window.dispatchEvent(new CustomEvent('operations-updated'));
+        }
         return { notifications, unreadCount: nextUnreadCount };
       }
 
@@ -74,9 +79,10 @@ function NotificationMenu() {
 
       newNotifications.forEach((item) => {
         seenIdsRef.current.add(item.id);
-        toast(item.title, { duration: 4500 });
-        sendAppNotification({ key: `navbar-notification-${item.id}`, title: item.title, body: item.body });
         shouldRefreshOperations = shouldRefreshOperations || Boolean(item.relatedOrderId);
+        if (item.isRead) return;
+        toast(item.title, { duration: item.kind === 'new_order_today' ? 12000 : 4500 });
+        sendAppNotification({ key: `navbar-notification-${item.id}`, title: item.title, body: item.body });
       });
 
       if (shouldRefreshOperations) {
@@ -90,9 +96,9 @@ function NotificationMenu() {
       }
       return null;
     } finally {
-      loadingRef.current = false;
+      if (loadingRef.current === accountScope) loadingRef.current = false;
     }
-  }, [token, user?.mustChangePassword]);
+  }, [accountScope, token, user?.mustChangePassword]);
 
   useEffect(() => {
     setOpen(false);
@@ -199,15 +205,24 @@ function NotificationMenu() {
         <span>{lang === 'ar' ? 'الإشعارات' : 'Notifications'}</span>
         {unreadCount ? <span className="notification-count">{unreadCount}</span> : null}
       </button>
+      {user?.role === 'operations_manager' && items.some((item) => !item.isRead && item.kind === 'new_order_today') ? (
+        <button className="notification-today-alert" type="button" role="status" onClick={() => setOpen(true)}>
+          Alert: new tasks are due today
+        </button>
+      ) : null}
 
       {open ? (
         <div className="notification-panel">
+          <button type="button" className="notification-item" onClick={() => {
+            window.dispatchEvent(new Event('open-notification-settings'));
+            setOpen(false);
+          }}>{lang === 'ar' ? 'تفعيل إشعارات هذا الجهاز' : 'Enable notifications on this device'}</button>
           {!items.length ? (
             <p className="muted">{lang === 'ar' ? 'لا توجد إشعارات حالياً.' : 'No notifications right now.'}</p>
           ) : (
             items.map((item) => (
               <button
-                className={`notification-item ${item.isRead ? 'read' : 'unread'}`}
+                className={`notification-item ${item.isRead ? 'read' : 'unread'} ${item.kind === 'new_order_today' ? 'notification-today-alert' : ''}`}
                 key={item.id}
                 onClick={() => openNotification(item)}
                 type="button"

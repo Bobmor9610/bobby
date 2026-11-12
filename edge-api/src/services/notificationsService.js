@@ -57,6 +57,7 @@ export function createNotificationService(deps = {}) {
     const body = await readJson(request);
     const { endpoint, keys } = body;
     const user = await readActiveUser(request, env);
+    if (!user) return json({ message: "Unauthorized" }, 401, request, env);
 
     if (!endpoint || !keys || !keys.p256dh || !keys.auth) {
       return json({ message: "Invalid subscription" }, 400, request, env);
@@ -66,7 +67,7 @@ export function createNotificationService(deps = {}) {
       endpoint,
       p256dh: keys.p256dh,
       auth: keys.auth,
-      userId: user ? user.sub : null,
+      userId: user.sub,
     });
 
     return json({ message: "Subscription saved" }, 201, request, env);

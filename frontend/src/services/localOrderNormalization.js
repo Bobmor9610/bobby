@@ -730,6 +730,7 @@ export function createLocalOrderNormalization({
       createdByName: order.createdByName || order.created_by_name || '',
       createdAt: order.createdAt || order.created_at || nowIso(),
       updatedAt: order.updatedAt || order.updated_at || nowIso(),
+      zamilHistory: order.zamilHistory?.version === 1 ? order.zamilHistory : {},
       auditLog: Array.isArray(order.auditLog) ? order.auditLog : [],
     };
   };

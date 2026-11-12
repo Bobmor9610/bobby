@@ -1,3 +1,5 @@
+import { createZamilOrderWriter } from "./zamil-import-persistence.mjs";
+import { createZamilBatchProcessor } from "./zamil-import-batch.mjs";
 import path from "node:path";
 import process from "node:process";
 import { createHash } from "node:crypto";
@@ -6,7 +8,6 @@ import postgres from "postgres";
 import { loadEnvFiles } from "./load-env.mjs";
 import {
   resolveZamilSyncMode,
-  sourceOrderChanged,
 } from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
@@ -22,7 +23,7 @@ loadEnvFiles([
 const args = new Set(process.argv.slice(2));
 const once = args.has("--once") || !args.has("--loop");
 const dryRun = args.has("--dry-run");
-const rowLimit = Math.max(1, Math.min(500, Number(readArg("--limit") || process.env.ZAMIL_IMPORT_RUNNER_ROW_LIMIT || 100) || 100));
+const rowLimit = Math.max(1, Math.min(25, Number(readArg("--limit") || process.env.ZAMIL_IMPORT_RUNNER_ROW_LIMIT || 100) || 100));
 const pollMs = Math.max(5000, Number(readArg("--poll-ms") || process.env.ZAMIL_IMPORT_RUNNER_POLL_MS || 30000) || 30000);
 const maxChunksPerCycle = Math.max(1, Math.min(50, Number(process.env.ZAMIL_IMPORT_RUNNER_MAX_CHUNKS_PER_CYCLE || 10) || 10));
 const claimTtlMinutes = Math.max(1, Number(process.env.ZAMIL_IMPORT_CLAIM_TTL_MINUTES || 10) || 10);
@@ -52,6 +53,9 @@ const sql = postgres(connectionString, {
   idle_timeout: 20,
   connect_timeout: 20,
 });
+
+const upsertOrder=createZamilOrderWriter(sql);
+const processClaimedChunk=createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLimit,dryRun});
 
 function randomId(prefix) {
   if (typeof globalThis.crypto?.randomUUID === "function") return `${prefix}-${globalThis.crypto.randomUUID()}`;
@@ -237,6 +241,7 @@ function normalizeOrder(raw = {}) {
     externalWorkOrderId: woId,
     zamilStatus,
     serviceItems,
+    zamilHistory: raw.zamilHistory || {},
     notes,
   };
 }
@@ -857,164 +862,6 @@ async function maybeCreateZamilImportJob() {
   return true;
 }
 
-function nextAudit(existing = [], order, action) {
-  const rows = Array.isArray(existing) ? existing : [];
-  return [
-    ...rows,
-    {
-      type: "sync",
-      actor: "zamil_import_runner",
-      source: "zamil",
-      action,
-      siteStatus: order.status,
-      zamilStatus: order.zamilStatus,
-      externalOrderId: order.externalOrderId,
-      externalWorkOrderId: order.externalWorkOrderId,
-      createdAt: new Date().toISOString(),
-    },
-  ];
-}
-
-function returnFields(order) {
-  if (order.status !== "return_request") {
-    return {
-      returnPhase: "none",
-      returnStartedAt: "",
-      returnDeadline: "",
-      returnSource: "",
-    };
-  }
-  const startedAt = order.scheduledDate || new Date().toISOString().slice(0, 10);
-  const deadline = new Date(`${startedAt}T00:00:00Z`);
-  deadline.setUTCDate(deadline.getUTCDate() + 2);
-  return {
-    returnPhase: "open",
-    returnStartedAt: startedAt,
-    returnDeadline: deadline.toISOString().slice(0, 10),
-    returnSource: "zamil",
-  };
-}
-
-async function findExistingOrder(tx, order) {
-  const rows = await tx`
-    select *
-    from service_orders
-    where (
-      ${order.externalWorkOrderId} <> ''
-      and upper(trim(external_work_order_id)) = upper(trim(${order.externalWorkOrderId}))
-    )
-    or (
-      ${order.externalOrderId} <> ''
-      and (
-        external_order_id = ${order.externalOrderId}
-        or request_number = ${order.externalOrderId}
-      )
-    )
-    or (
-      ${order.requestNumber} <> ''
-      and request_number = ${order.requestNumber}
-    )
-    order by
-      case
-        when ${order.externalWorkOrderId} <> '' and upper(trim(external_work_order_id)) = upper(trim(${order.externalWorkOrderId})) then 1
-        when ${order.externalOrderId} <> '' and external_order_id = ${order.externalOrderId} then 2
-        when ${order.requestNumber} <> '' and request_number = ${order.requestNumber} then 3
-        else 9
-      end,
-      id desc
-    limit 1
-  `;
-  return rows[0] || null;
-}
-
-async function upsertOrder(tx, order, dry = false) {
-  if (!order.externalOrderId && !order.externalWorkOrderId) {
-    return { action: "skipped", reason: "missing_external_reference" };
-  }
-  const existing = await findExistingOrder(tx, order);
-  if (dry) {
-    return {
-      action: existing
-        ? sourceOrderChanged(existing, order) ? "would_update" : "unchanged"
-        : "would_insert",
-    };
-  }
-
-  const now = new Date().toISOString();
-  const completedAt = order.status === "completed" ? now : null;
-  const canceledAt = order.status === "canceled" ? now : null;
-  const returns = returnFields(order);
-
-  if (existing) {
-    if (!sourceOrderChanged(existing, order)) {
-      return { action: "unchanged", id: existing.id };
-    }
-    await tx`
-      update service_orders
-      set customer_name = ${order.customerName},
-          phone = ${order.phone},
-          secondary_phone = ${order.secondaryPhone},
-          whatsapp_phone = ${order.whatsappPhone},
-          district = ${order.district},
-          city = ${order.city},
-          address = ${order.address},
-          address_text = ${order.addressText},
-          landmark = ${order.landmark},
-          map_link = ${order.mapLink},
-          ac_type = ${order.acType},
-          work_type = ${order.workType},
-          ac_count = ${order.acCount},
-          status = ${order.status},
-          priority = ${order.priority},
-          delivery_type = ${order.deliveryType},
-          preferred_date = ${order.preferredDate},
-          preferred_time = ${order.preferredTime},
-          scheduled_date = ${order.scheduledDate},
-          scheduled_time = ${order.scheduledTime},
-          source = ${order.source},
-          notes = ${order.notes},
-          completed_at = case when ${order.status} = 'completed' then coalesce(completed_at, ${completedAt}) else null end,
-          canceled_at = case when ${order.status} = 'canceled' then coalesce(canceled_at, ${canceledAt}) else null end,
-          service_items_json = ${sql.json(order.serviceItems)},
-          audit_log_json = ${sql.json(nextAudit(existing.audit_log_json, order, "updated"))},
-          provider_id = ${order.providerId},
-          import_source = ${order.importSource},
-          external_order_id = ${order.externalOrderId},
-          external_work_order_id = ${order.externalWorkOrderId},
-          zamil_status = ${order.zamilStatus},
-          return_phase = ${returns.returnPhase},
-          return_started_at = ${returns.returnStartedAt},
-          return_deadline = ${returns.returnDeadline},
-          return_source = ${returns.returnSource},
-          updated_at = now()
-      where id = ${existing.id}
-    `;
-    return { action: "updated", id: existing.id };
-  }
-
-  const inserted = await tx`
-    insert into service_orders (
-      customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
-      landmark, map_link, ac_type, service_category, standard_duration_minutes, work_type, ac_count, status, priority,
-      delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, notes,
-      customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters,
-      base_included, extras_total, service_items_json, audit_log_json, provider_id, import_source, external_order_id,
-      external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source,
-      created_by_user_id, updated_at
-    ) values (
-      ${order.customerName}, ${order.requestNumber}, ${order.phone}, ${order.secondaryPhone}, ${order.whatsappPhone}, ${order.district}, ${order.city}, ${order.address}, ${order.addressText},
-      ${order.landmark}, ${order.mapLink}, ${order.acType}, 'split_installation', 120, ${order.workType}, ${order.acCount}, ${order.status}, ${order.priority},
-      ${order.deliveryType}, ${order.preferredDate}, ${order.preferredTime}, ${order.scheduledDate}, ${order.scheduledTime}, '', ${order.source}, ${order.notes},
-      'none', '', '', ${canceledAt}, ${completedAt}, null, 0,
-      false, 0, ${sql.json(order.serviceItems)}, ${sql.json(nextAudit([], order, "created"))}, ${order.providerId}, ${order.importSource}, ${order.externalOrderId},
-      ${order.externalWorkOrderId}, ${order.zamilStatus}, ${returns.returnPhase}, ${returns.returnStartedAt}, ${returns.returnDeadline}, ${returns.returnSource},
-      null, now()
-    )
-    returning id
-  `;
-  return { action: "inserted", id: inserted[0]?.id || null };
-}
-
 async function claimNextChunk() {
   return sql.begin(async (tx) => {
     const jobs = await tx`
@@ -1073,7 +920,7 @@ async function claimNextChunk() {
       return { job, chunk: null };
     }
 
-    await tx`
+    const claimed = await tx`
       update import_job_chunks
       set processing_at = now(),
           attempt_count = coalesce(attempt_count, 0) + 1,
@@ -1081,6 +928,7 @@ async function claimNextChunk() {
           last_error = ''
       where job_id = ${chunk.job_id}
         and chunk_index = ${chunk.chunk_index}
+      returning *
     `;
     await tx`
       update import_jobs
@@ -1090,146 +938,8 @@ async function claimNextChunk() {
           updated_at = now()
       where id = ${job.id}
     `;
-    return { job, chunk };
+    return { job, chunk: claimed[0] };
   });
-}
-
-async function processClaimedChunk(job, chunk) {
-  const orders = Array.isArray(chunk.orders_json) ? chunk.orders_json : [];
-  const batch = orders.slice(0, rowLimit);
-  const remaining = orders.slice(batch.length);
-  const skippedOrders = Array.isArray(job.skipped_orders_json) ? job.skipped_orders_json : [];
-  const summary = {
-    processed: 0,
-    inserted: 0,
-    updated: 0,
-    unchanged: 0,
-    skipped: 0,
-    failed: 0,
-  };
-
-  if (!batch.length) {
-    await sql`
-      update import_job_chunks
-      set processed_at = now(),
-          processing_at = null,
-          last_error = ''
-      where job_id = ${chunk.job_id}
-        and chunk_index = ${chunk.chunk_index}
-    `;
-    return summary;
-  }
-
-  try {
-    await sql.begin(async (tx) => {
-      const skipped = [];
-      for (const raw of batch) {
-        const order = normalizeOrder(raw);
-        try {
-          const result = await upsertOrder(tx, order, dryRun);
-          summary.processed += 1;
-          if (result.action === "inserted" || result.action === "would_insert") summary.inserted += 1;
-          else if (result.action === "updated" || result.action === "would_update") summary.updated += 1;
-          else if (result.action === "unchanged") summary.unchanged += 1;
-          else summary.skipped += 1;
-        } catch (error) {
-          summary.processed += 1;
-          summary.failed += 1;
-          skipped.push({
-            soId: order.soId,
-            woId: order.woId,
-            reason: clean(error?.message || error || "row_failed", 500),
-          });
-        }
-      }
-
-      const nextProcessedRows = Number(job.processed_rows || 0) + batch.length;
-      const completed = nextProcessedRows >= Number(job.total_rows || 0);
-
-      if (!dryRun) {
-        if (remaining.length) {
-          await tx`
-            update import_job_chunks
-            set orders_json = ${sql.json(remaining)},
-                row_count = ${remaining.length},
-                processed_at = null,
-                processing_at = null,
-                last_error = ''
-            where job_id = ${chunk.job_id}
-              and chunk_index = ${chunk.chunk_index}
-          `;
-        } else {
-          await tx`
-            update import_job_chunks
-            set orders_json = ${sql.json([])},
-                row_count = 0,
-                processed_at = now(),
-                processing_at = null,
-                last_error = ''
-            where job_id = ${chunk.job_id}
-              and chunk_index = ${chunk.chunk_index}
-          `;
-        }
-        await tx`
-          update import_jobs
-          set status = ${completed ? "completed" : "processing"},
-              processed_rows = ${nextProcessedRows},
-              imported_count = coalesce(imported_count, 0) + ${summary.inserted + summary.updated + summary.unchanged},
-              created_count = coalesce(created_count, 0) + ${summary.inserted},
-              updated_count = coalesce(updated_count, 0) + ${summary.updated},
-              unchanged_count = coalesce(unchanged_count, 0) + ${summary.unchanged},
-              skipped_count = coalesce(skipped_count, 0) + ${summary.skipped + summary.failed},
-              skipped_orders_json = ${sql.json([...skippedOrders, ...skipped])},
-              completed_at = ${completed ? sql`now()` : null},
-              last_error = '',
-              updated_at = now()
-          where id = ${job.id}
-        `;
-        await tx`
-          update order_source_connections
-          set status = 'ready',
-              last_sync_at = now(),
-              last_sync_message = ${completed ? `اكتملت مهمة مزامنة زامل (${nextProcessedRows} من ${Number(job.total_rows || 0)}).` : `معالج زامل المستقل عالج ${batch.length} صف. التقدم الآن ${nextProcessedRows} من ${Number(job.total_rows || 0)}.`},
-              updated_at = now()
-          where source_id = 'zamil'
-        `;
-      } else {
-        await tx`
-          update import_job_chunks
-          set processing_at = null,
-              last_error = ''
-          where job_id = ${chunk.job_id}
-            and chunk_index = ${chunk.chunk_index}
-        `;
-      }
-    });
-    return summary;
-  } catch (error) {
-    const message = clean(error?.message || error || "chunk_failed", 500);
-    await sql`
-      update import_job_chunks
-      set processing_at = null,
-          last_error = ${message}
-      where job_id = ${chunk.job_id}
-        and chunk_index = ${chunk.chunk_index}
-    `;
-    await sql`
-      update import_jobs
-      set status = 'processing',
-          last_error = ${message},
-          updated_at = now()
-      where id = ${job.id}
-    `;
-    await sql`
-      update order_source_connections
-      set status = 'error',
-          last_sync_at = now(),
-          last_sync_message = ${message},
-          updated_at = now()
-      where source_id = 'zamil'
-    `;
-    throw error;
-  }
 }
 
 async function processOneChunk() {

@@ -1051,6 +1051,14 @@ export default function Dashboard() {
         const updateData = await coreRepository.orders.quickUpdateStatus(order.id, nextStatus);
         applyOrderUpdate(updateData?.order || null);
         toast.success(nextStatus === 'completed' ? t.successInlineCompleted : t.successInlineRescheduled);
+      } else if (type === 'assignment') {
+        if (String(reason || '').trim().length < 10 || String(reason || '').trim().length > 1000) {
+          toast.error(lang === 'ar' ? 'اكتب سببًا من 10 إلى 1000 حرف' : 'Enter a reason of 10 to 1000 characters');
+          return;
+        }
+        const updateData = await coreRepository.orders.update(order.id, { technicianId: actionDialog.technicianId || null, assignmentReason: reason.trim() });
+        applyOrderUpdate(updateData?.order || null);
+        toast.success(t.successStatus);
       } else if (type === 'reschedule') {
         await coreRepository.orders.update(order.id, { customerAction: 'reschedule_requested', rescheduleReason: reason });
         toast.success(t.successStatus);
@@ -1066,21 +1074,12 @@ export default function Dashboard() {
     }
   };
 
-  const onAssignTechnician = async (order, technicianId) => {
-    try {
-      setUpdatingId(order.id);
-      dashboardStateGuardRef.current.markMutation();
-      const updateData = await coreRepository.orders.update(order.id, {
-        technicianId: technicianId || null,
-      });
-      applyOrderUpdate(updateData?.order || null);
-      toast.success(t.successStatus);
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || 'Unable to assign technician');
-    } finally {
-      setUpdatingId('');
-    }
-  };
+  const onAssignTechnician = (order, technicianId) => setActionDialog({
+    type: 'assignment', order, technicianId,
+    description: lang === 'ar'
+      ? 'الإسناد اليدوي مستقل عن الإسناد التلقائي ويسمح بتجاوز حدوده. اكتب سببًا من 10 إلى 1000 حرف ليُحفظ في السجل.'
+      : 'Manual assignment can exceed automatic limits. Enter a reason of 10 to 1000 characters for the audit log.',
+  });
 
   if (loading) {
     return (
@@ -1105,7 +1104,7 @@ export default function Dashboard() {
         onConfirm={confirmActionDialog}
         open={Boolean(actionDialog)}
         requiredMessage={t.reasonRequired}
-        title={actionDialog?.type === 'status' ? t.statusDialogTitle : actionDialog?.type === 'cancel' ? t.cancelDialogTitle : t.rescheduleDialogTitle}
+        title={actionDialog?.type === 'assignment' ? t.assignTechnician : actionDialog?.type === 'status' ? t.statusDialogTitle : actionDialog?.type === 'cancel' ? t.cancelDialogTitle : t.rescheduleDialogTitle}
         tone={actionDialog?.type === 'cancel' ? 'danger' : 'primary'}
         withInput={actionDialog?.type !== 'status'}
       />

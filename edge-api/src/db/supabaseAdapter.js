@@ -1,5 +1,6 @@
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
+import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
 
 const DEFAULT_PAGE_SIZE = 1000;
 
@@ -69,6 +70,7 @@ const SERVICE_ORDER_COLUMNS = [
   "extras_total",
   "service_items_json",
   "zamil_status",
+  "zamil_history_json",
   "warehouse_received_at",
   "warehouse_received_by_user_id",
   "return_phase",
@@ -1092,6 +1094,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         "or(status.in.(return_request,return,returned),return_phase.eq.open,zamil_status.ilike.*return request*,zamil_status.ilike.*return requested*,zamil_status.ilike.*return in progress*,zamil_status.ilike.*partially completed*,zamil_status.ilike.*partial*)"
       );
     }
+    if (filters.workQueue === "closure") {
+      // Closure center: orders due today plus any order still waiting for the customer OTP.
+      booleanExpressions.push("status.not.in.(canceled,cancelled,suspended)");
+      const dueToday = filters.operationalDate
+        ? buildSupabaseServiceOrderDateExpression({ dateFrom: filters.operationalDate, dateTo: filters.operationalDate })
+        : "";
+      booleanExpressions.push(
+        `or(zamil_closure_status.in.(requested,otp_submitted)${dueToday ? `,and(status.not.in.(completed,returned,return,return_request),return_phase.neq.open,${dueToday})` : ""})`
+      );
+    }
     if (filters.operationalDate && filters.workQueue === "follow-up") {
       const operationalDateExpression = buildSupabaseServiceOrderDateExpression({ dateTo: filters.operationalDate });
       if (operationalDateExpression) booleanExpressions.push(operationalDateExpression);
@@ -1292,7 +1304,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const row = Object.fromEntries(
       Object.entries(values).filter(([column, value]) => SERVICE_ORDER_WRITE_COLUMNS.has(column) && value !== undefined)
     );
-    for (const column of ["audit_log_json", "service_items_json"]) {
+    for (const column of ["audit_log_json", "service_items_json", "zamil_history_json"]) {
       if (typeof row[column] === "string") {
         row[column] = safeJsonParse(row[column] || "[]");
       }
@@ -1304,7 +1316,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     const orderId = Number(id || 0);
     if (!Number.isInteger(orderId) || orderId <= 0) return null;
     const order = await first("service_orders", {
-      select: SERVICE_ORDER_COLUMNS,
+      select: `${SERVICE_ORDER_COLUMNS},control_version`,
       id: `eq.${String(orderId)}`,
     });
     if (!order) return null;
@@ -1326,6 +1338,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     });
     const params = { id: `eq.${String(orderId)}` };
     if (options.onlyIfUnassigned) params.technician_id = "is.null";
+    if (options.closureClaim) {
+      const statuses = (options.closureClaim.statuses || []).map((status) => formatPostgrestInValue(status));
+      params.zamil_closure_status = `in.(${statuses.join(",")})`;
+      params.or = `(zamil_close_requested_at.is.null,zamil_close_requested_at.lt.${options.closureClaim.requestedBefore})`;
+    }
     const { body: rows } = await request("service_orders", {
       method: "PATCH",
       params,
@@ -1803,6 +1820,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     serviceOrders: {
       getById: getServiceOrderRowById,
       updateById: updateServiceOrderRowById,
+      listClosureMonitorRows: async ({ limit = 200 } = {}) => {
+        const { results } = await all("service_orders", {
+          select: SERVICE_ORDER_COLUMNS,
+          zamil_closure_status: "in.(requested,otp_submitted)",
+          status: "not.in.(canceled,cancelled)",
+          order: "zamil_close_requested_at.asc.nullslast,id.asc",
+          limit: String(Math.max(1, Math.min(500, Number(limit) || 200))),
+        });
+        const techniciansById = await fetchTechniciansById(results);
+        return { results: results.map((row) => mergeTechnician(row, techniciansById)) };
+      },
       create: createServiceOrderRow,
       listReferenceRows: ({ references = [], excludeOrderId = null } = {}) => {
         const normalized = normalizeReferenceValues(references);
@@ -2207,6 +2235,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return { results, total: parseSupabaseContentRangeTotal(headers, results.length) };
       },
       saveDraft: (payload) => projectConfigurationRpc("save_project_configuration_draft", payload),
+      
       saveCatalog: (payload) => projectConfigurationRpc("save_project_configuration_catalog", payload),
       proposeDraft: (payload) => projectConfigurationRpc("propose_project_configuration", payload),
       publishVersion: (payload) => projectConfigurationRpc("publish_project_configuration", payload),
@@ -3471,6 +3500,121 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         return body;
       },
     },
+    assignmentPolicies: {
+      readAutomationIdentity: async () => {
+        const { body } = await request("rpc/read_assignment_automation_identity", { method:"POST", body:{} });
+        return body;
+      },
+      setAutomationIdentity: async ({actorUserId,expectedVersion,userId,enabled,expiresAt,reason}) => {
+        const { body } = await request("rpc/set_assignment_automation_identity", {method:"POST",body:{
+          p_actor_user_id:actorUserId,p_expected_version:expectedVersion,p_user_id:userId,
+          p_enabled:enabled,p_expires_at:expiresAt,p_reason:reason,
+        }});
+        return body;
+      },
+      createAutomationPreview: async ({expectedIdentityVersion,expectedPolicyVersion,assignments}) => {
+        const { body } = await request("rpc/create_assignment_automation_preview", {method:"POST",body:{
+          p_expected_identity_version:expectedIdentityVersion,p_expected_policy_version:expectedPolicyVersion,p_assignments:assignments,
+        }});
+        return body;
+      },
+      commitAutomationPreview: async ({previewId,idempotencyKey}) => {
+        const { body } = await request("rpc/commit_assignment_automation_preview", {method:"POST",body:{
+          p_preview_id:previewId,p_idempotency_key:idempotencyKey,
+        }});
+        return body;
+      },
+      setWriteGuard: async ({ actorUserId, expectedVersion, enabled, reason }) => {
+        const { body } = await request("rpc/set_assignment_write_guard", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_expected_version: expectedVersion, p_enabled: enabled, p_reason: reason,
+        } });
+        return body;
+      },
+      readManagerFacts: async () => {
+        const { body } = await request("rpc/read_assignment_manager_facts", { method: "POST", body: {} });
+        return body;
+      },
+      listCandidates: async ({ dateFrom, dateTo, afterOrderId = 0, cityCode = "" }) => {
+        const { body } = await request("rpc/list_assignment_policy_candidates", { method: "POST", body: {
+          p_date_from: dateFrom, p_date_to: dateTo, p_after_order_id: afterOrderId, p_city_code: cityCode,
+        } });
+        if (!Array.isArray(body)) {
+          const error = new Error("Assignment policy candidate snapshot is invalid");
+          error.status = 503;
+          throw error;
+        }
+        return { results: body };
+      },
+      createPreview: async ({ actorUserId, expectedPolicyVersion, assignments }) => {
+        const { body } = await request("rpc/create_assignment_policy_preview", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_expected_policy_version: expectedPolicyVersion, p_assignments: assignments,
+        } });
+        return body;
+      },
+      commitPreview: async ({ actorUserId, previewId, idempotencyKey }) => {
+        const { body } = await request("rpc/commit_assignment_policy_preview", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_preview_id: previewId, p_idempotency_key: idempotencyKey,
+        } });
+        return body;
+      },
+      claimAutomationRun: async ({ trigger, expectedIdentityVersion }) => {
+        const { body } = await request(expectedIdentityVersion === undefined ? "rpc/claim_assignment_automation_run" : "rpc/claim_assignment_automation_wake", { method: "POST", body: { p_trigger: trigger, ...(expectedIdentityVersion === undefined ? {} : {p_expected_identity_version:expectedIdentityVersion}) } });
+        return body;
+      },
+      prepareAutomationRunPage: async ({ runId, leaseToken, expectedPolicyVersion, candidateIds, assignments, decisions, hasMore }) => {
+        const { body } = await request("rpc/prepare_assignment_automation_run_page", { method: "POST", body: { p_run_id: runId, p_lease_token: leaseToken, p_expected_policy_version: expectedPolicyVersion, p_candidate_ids: candidateIds, p_assignments: assignments, p_decisions: decisions, p_has_more: hasMore } });
+        return body;
+      },
+      commitAutomationRunPage: async ({ runId, leaseToken, pageId }) => {
+        const { body } = await request("rpc/commit_assignment_automation_run_page", { method: "POST", body: { p_run_id: runId, p_lease_token: leaseToken, p_page_id: pageId } });
+        return body;
+      },
+      releaseAutomationRun: async ({ runId, leaseToken, reason }) => {
+        const { body } = await request("rpc/release_assignment_automation_run", { method: "POST", body: { p_run_id: runId, p_lease_token: leaseToken, p_reason: reason } });
+        return body;
+      },
+      readCapacitySnapshot: async ({ dateFrom, dateTo }) => {
+        const { body } = await request("rpc/read_assignment_capacity_snapshot", {
+          method: "POST", body: { p_date_from: dateFrom, p_date_to: dateTo },
+        });
+        return body;
+      },
+      listRecentAutomationDecisions: async ({ limit = 40 } = {}) => {
+        const { results } = await all("assignment_automation_run_pages", {
+          select: "created_at,decisions",
+          order: "created_at.desc",
+          limit: String(Math.max(1, Math.min(100, Number(limit) || 40))),
+        });
+        return results;
+      },
+      listAutomationRuns: async ({ limit = 20 } = {}) => {
+        const { results: runs } = await all("assignment_automation_runs", {
+          select: "id,trigger_kind,status,date_from,date_to,page_count,attempt_count,created_at,completed_at,last_error",
+          order: "created_at.desc",
+          limit: String(Math.max(1, Math.min(50, Number(limit) || 20))),
+        });
+        if (!runs.length) return { runs: [], pages: [] };
+        const { results: pages } = await all("assignment_automation_run_pages", {
+          select: "run_id,status,scanned:result->scannedCount,review:result->reviewCount,assignments:result->assignments",
+          run_id: `in.(${runs.map((run) => formatPostgrestInValue(run.id)).join(",")})`,
+        });
+        return { runs, pages };
+      },
+      readSnapshot: async () => {
+        const { body } = await request("rpc/read_assignment_policy_snapshot", { method: "POST", body: {} });
+        return body;
+      },
+      saveAreaPolicy: async ({ expectedVersion, actorUserId, reason, policy, managers, managerLimits }) => {
+        const { body } = await request("rpc/save_assignment_area_policy", {
+          method: "POST",
+          body: {
+            p_expected_version: expectedVersion, p_actor_user_id: actorUserId, p_reason: reason,
+            p_policy: policy, p_managers: managers, p_manager_limits: managerLimits,
+          },
+        });
+        return body;
+      },
+    },
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {
@@ -3621,6 +3765,41 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
     },
     operations: {
+      listPendingAssignmentPushOutbox: async ({ limit = 500 } = {}) => {
+        const { body } = await request("rpc/list_pending_assignment_push_outbox", {
+          method: "POST",
+          body: { p_limit: Math.max(1, Math.min(500, Math.floor(Number(limit) || 500))) },
+        });
+        if (!Array.isArray(body)) throw new Error("Invalid assignment outbox candidate response");
+        return body;
+      },
+      recordAssignmentPushEnqueued: async ({ outboxIds = [] } = {}) => {
+        const { body } = await request("rpc/record_assignment_push_enqueued", {
+          method: "POST",
+          body: { p_outbox_ids: outboxIds },
+        });
+        return body;
+      },
+      claimAssignmentPushOutbox: async ({ outboxId, leaseToken, leaseSeconds = 120 } = {}) => {
+        const { body } = await request("rpc/claim_assignment_push_outbox", {
+          method: "POST",
+          body: { p_outbox_id: Number(outboxId), p_lease_token: leaseToken, p_lease_seconds: leaseSeconds },
+        });
+        return body;
+      },
+      finishAssignmentPushOutbox: async ({
+        outboxId, leaseToken, outcome, deliverySummary = {}, error = "", retryDelaySeconds = 60,
+      } = {}) => {
+        const { body } = await request("rpc/finish_assignment_push_outbox", {
+          method: "POST",
+          body: {
+            p_outbox_id: Number(outboxId), p_lease_token: leaseToken, p_outcome: outcome,
+            p_delivery_summary: deliverySummary, p_error: String(error).slice(0, 500),
+            p_retry_delay_seconds: retryDelaySeconds,
+          },
+        });
+        return body;
+      },
       getDashboardAnalytics: async ({
         dateFrom,
         dateTo,
@@ -3671,6 +3850,10 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           },
         });
         return body || { retained_count: normalized.length, removed_count: 0 };
+      },
+      reconcileZamilExport: async (rows) => {
+        const { body } = await request("rpc/reconcile_zamil_export", { method: "POST", body: { p_rows: rows } });
+        return body;
       },
       listAssignmentCandidateRows: async ({ assignmentState = "unassigned", dateFrom, dateTo, limit = 500 } = {}) => {
         const { body } = await request("rpc/list_assignment_candidate_orders", {
@@ -4062,21 +4245,18 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     },
     notifications: {
       createRow: async ({ userId, title, body, kind, relatedOrderId, targetRole } = {}) => {
-        const { body: created } = await request("notifications", {
+        const { body: created } = await request("rpc/create_operational_notification", {
           method: "POST",
-          headers: { Prefer: "return=representation" },
           body: {
-            user_id: Number(userId || 0),
-            title,
-            body,
-            kind,
-            related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
-            is_read: false,
-            target_role: String(targetRole || "").trim(),
+            p_user_id: Number(userId || 0),
+            p_title: title,
+            p_body: body,
+            p_kind: kind,
+            p_related_order_id: relatedOrderId ? Number(relatedOrderId) : null,
+            p_target_role: String(targetRole || "").trim(),
           },
         });
-        const row = Array.isArray(created) ? created[0] || null : created;
-        return { lastRowId: row?.id || null };
+        return { lastRowId: created?.notificationId || null, outboxId: created?.outboxId || null };
       },
       listActiveUsersByRoles: async ({ roles = [] } = {}) => {
         const normalizedRoles = Array.from(new Set(roles.map((role) => String(role || "").trim()).filter(Boolean)));
@@ -4156,14 +4336,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           headers: { Prefer: "return=minimal" },
         }),
       listRowsForUser: async ({ userId, role, sinceId = 0 } = {}) => {
-        const { results } = await all("notifications", {
+        const scope = {
           select: "id,title,body,kind,related_order_id,is_read,created_at,target_role",
           user_id: `eq.${Number(userId || 0)}`,
+          or: `(target_role.eq.${formatPostgrestFilterValue(role)},target_role.eq."")`,
           order: "id.desc",
-          limit: "100",
-        });
+          limit: "40",
+          ...(Number(sinceId) > 0 ? { id: `gt.${Number(sinceId)}` } : {}),
+        };
+        const [recent, urgent] = await Promise.all([
+          all("notifications", scope),
+          role === "operations_manager" ? all("notifications", {
+            ...scope, kind: "eq.new_order_today", is_read: "eq.false",
+          }) : Promise.resolve({ results: [] }),
+        ]);
+        const byId = new Map();
+        for (const row of [...urgent.results, ...recent.results]) {
+          byId.set(String(row.id), row);
+        }
         return {
-          results: filterNotificationRows(results, role, sinceId).slice(0, 40),
+          results: filterNotificationRows([...byId.values()], role, sinceId),
         };
       },
       getUnreadCountForUser: async ({ userId, role } = {}) => {
@@ -4500,6 +4692,7 @@ function isSuspendedOpsioMetadata(metadata) {
 
 function normalizeServiceOrderStatus(value) {
   const normalized = String(value || "pending").trim().toLowerCase();
+  if (isZamilAwaitingOtpStatus(normalized)) return "in_transit";
   if (normalized.includes("check shipment") || normalized.includes("shipment check") || normalized.includes("warehouse")) {
     return "pending";
   }

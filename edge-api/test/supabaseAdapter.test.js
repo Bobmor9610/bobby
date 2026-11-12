@@ -2202,6 +2202,25 @@ describe("Supabase adapter", () => {
     assert.equal(requests[0].searchParams.get("limit"), "51");
   });
 
+  it("scopes the closure queue to today's open orders and every order waiting for an OTP", async () => {
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input)); requests.push(url);
+      return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    await adapter.operations.listServiceOrderRowsForApi({
+      filters: { technicianIds: [12], workQueue: "closure", operationalDate: "2026-10-31" },
+      sort: { by: "id", direction: "desc" }, pagination: { pageSize: 50, offset: 0 },
+      includeTotal: false, user: { role: "technician", technicianIds: [12] },
+    });
+    const predicates = `${requests[0].searchParams.get("or") || ""} ${requests[0].searchParams.get("and") || ""}`;
+    assert.match(predicates, /status\.not\.in\.\(canceled,cancelled,suspended\)/);
+    assert.match(predicates, /zamil_closure_status\.in\.\(requested,otp_submitted\)/);
+    assert.match(predicates, /scheduled_date\.gte\.2026-10-31/);
+    assert.match(predicates, /scheduled_date\.lte\.2026-10-31/);
+  });
+
   it("treats an explicitly empty technician scope as deny-empty instead of profile fallback", async () => {
     const requests = [];
     globalThis.fetch = async (input) => {
@@ -2333,4 +2352,39 @@ describe("Supabase adapter", () => {
     assert.equal(requests[1].url.searchParams.has("or"), false);
     assert.deepEqual(audit, { results: [{ id: 8, action: "publish" }], total: 1 });
   });
+});
+
+
+it("persists the notification and delivery intent through one RPC", async () => {
+  let captured;
+  globalThis.fetch = async (input, init) => {
+    captured = { path: new URL(String(input)).pathname, body: JSON.parse(init.body) };
+    return Response.json({ notificationId: 7, outboxId: 8 });
+  };
+  const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "test-only" });
+  const result = await adapter.notifications.createRow({ userId: 5, title: "Today task", body: "SO-7", kind: "new_order_today", relatedOrderId: 7, targetRole: "operations_manager" });
+  assert.equal(captured.path, "/rest/v1/rpc/create_operational_notification");
+  assert.deepEqual(captured.body, { p_user_id: 5, p_title: "Today task", p_body: "SO-7", p_kind: "new_order_today", p_related_order_id: 7, p_target_role: "operations_manager" });
+  assert.deepEqual(result, { lastRowId: 7, outboxId: 8 });
+});
+
+
+it("retains unread same-day alerts outside the recent notification window", async () => {
+  const requests = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    return Response.json(url.searchParams.get('kind') ? [
+      { id: 7, kind: 'new_order_today', target_role: 'operations_manager', is_read: false },
+    ] : [{ id: 100, kind: 'new_order', target_role: 'operations_manager', is_read: false }]);
+  };
+  const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'test-only' });
+  const result = await adapter.notifications.listRowsForUser({ userId: 5, role: 'operations_manager' });
+  assert.deepEqual(result.results.map((row) => row.id), [7, 100]);
+  assert.equal(requests.length, 2);
+  for (const url of requests) {
+    assert.equal(url.searchParams.get('user_id'), 'eq.5');
+    assert.equal(url.searchParams.get('or'), '(target_role.eq."operations_manager",target_role.eq."")');
+    assert.equal(url.searchParams.get('limit'), '40');
+  }
 });

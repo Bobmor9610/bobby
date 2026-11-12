@@ -9,6 +9,7 @@ import {
   FiFileText,
   FiGrid,
   FiHome,
+  FiKey,
   FiList,
   FiMessageSquare,
   FiPlusCircle,
@@ -35,6 +36,7 @@ const ICONS = {
   fileText: FiFileText,
   grid: FiGrid,
   home: FiHome,
+  key: FiKey,
   list: FiList,
   message: FiMessageSquare,
   phone: FiMessageSquare,
@@ -180,6 +182,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/closure-monitor`, labels.closureMonitor, 'key'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
           item(`${workspaceBasePath}/excel-import`, labels.excelSync, 'upload'),
         ],
@@ -207,6 +210,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/closure-monitor`, labels.closureMonitor, 'key'),
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
@@ -216,6 +220,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         title: labels.reports,
         grouped: true,
         items: [
+          item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield'),
           item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
@@ -248,6 +253,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'technician') {
     const taskItems = [
+      item(`${workspaceBasePath}/closure`, labels.closureCenter, 'key'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
@@ -269,8 +275,9 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.technicianOverview || labels.taskOverview, 'grid', { activeSearch: true }),
-          item(`${workspaceBasePath}?scope=today`, labels.daily, 'calendar', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=today`, labels.daily, 'calendar', { activeSearch: true, activeSearchPrefixes: ['?scope=custom'] }),
           item(`${workspaceBasePath}?scope=tomorrow`, labels.tomorrow, 'calendar', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=week`, labels.weekly, 'calendar', { activeSearch: true }),
         ],
       },
       {

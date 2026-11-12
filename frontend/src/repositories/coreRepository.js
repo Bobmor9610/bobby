@@ -97,6 +97,8 @@ export const coreRepository = {
       return getPayloadData(await projectsService.saveCatalog(projectId, payload, idempotencyKey));
     },
 
+    
+
     async saveDraft(projectId, payload) {
       return getPayloadData(await projectsService.saveDraft(projectId, payload));
     },
@@ -382,6 +384,15 @@ export const coreRepository = {
   },
 
   operations: {
+    async getClosureMonitor() {
+      const data = getPayloadData(await operationsService.getClosureMonitor());
+      return { ...data, orders: Array.isArray(data?.orders) ? data.orders : [] };
+    },
+
+    async reconcileClosure(orderId) {
+      return getPayloadData(await operationsService.reconcileClosure(orderId));
+    },
+
     async getAnalytics(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getAnalytics(params, config));
       return {
@@ -449,6 +460,19 @@ export const coreRepository = {
       return getPayloadData(await operationsService.getAssignmentSettings());
     },
 
+    async getAssignmentPolicies(date) {
+      return getPayloadData(await operationsService.getAssignmentPolicies(date));
+    },
+
+    async getAssignmentRuns() {
+      const data = getPayloadData(await operationsService.getAssignmentRuns());
+      return { runs: Array.isArray(data?.runs) ? data.runs : [] };
+    },
+
+    async saveAssignmentPolicy(command) {
+      return getPayloadData(await operationsService.saveAssignmentPolicy(command));
+    },
+
     async updateAssignmentSettings(payload = {}) {
       return getPayloadData(await operationsService.updateAssignmentSettings(payload));
     },
@@ -466,6 +490,12 @@ export const coreRepository = {
       return getPayloadData(await operationsService.createEndOfDaySnapshot(payload));
     },
 
+    async reconcileZamilExport(rows) {
+      return getPayloadData(await operationsService.reconcileZamilExport(rows));
+    },
+    async getOrdersAttention() {
+      return getPayloadData(await operationsService.getOrdersAttention());
+    },
     async getAssignmentReview(params = {}) {
       const data = getPayloadData(await operationsService.getAssignmentReview(params));
       const orders = Array.isArray(data.orders) ? data.orders : Array.isArray(data.items) ? data.items : [];

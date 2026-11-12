@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
 
+const FIXED_NOW = () => new Date("2026-10-02T09:00:00.000Z");
+const TODAY = "2026-10-02";
+
 function requestFor(path, body) {
   return new Request(`https://api.example.test${path}`, {
     method: "POST",
@@ -21,6 +24,7 @@ describe("technician order closure security", () => {
       photo_count: 0,
       external_work_order_id: "52216241355",
       closure_policy: "provider_otp",
+      scheduled_date: TODAY,
       work_started_at: "2020-01-01T00:00:00.000Z",
       standard_duration_minutes: 1,
       audit_log_json: "[]",
@@ -32,7 +36,12 @@ describe("technician order closure security", () => {
       parseJsonArray: (value) => JSON.parse(value || "[]"),
       normalizeAuditLogEntries: (entries) => entries.filter(Boolean),
       json: (data, status) => ({ data, status }),
-      requestProvider: async (_env, _path, options) => { providerBody = options.body; },
+      now: FIXED_NOW,
+      requestProvider: async (_env, _path, options) => {
+        if (options.method === "GET") return { body: { workOrder: { selectedInstallationDate: TODAY } } };
+        providerBody = options.body;
+        return {};
+      },
       getDatabase: () => ({
         serviceOrders: {
           getById: async () => (++readCount === 1 ? order : null),
@@ -60,8 +69,9 @@ describe("technician order closure security", () => {
       requireRoles: async () => ({ role: "technician", sub: "42" }),
       readJson: async () => ({ otpCode: "123456" }),
       json: (data, status) => ({ data, status }),
+      now: FIXED_NOW,
       requestProvider: async (_env, _path, options) => {
-        providerBody = options.body;
+        if (options.body) providerBody = options.body;
         throw retryableError;
       },
       getDatabase: () => ({
@@ -72,6 +82,7 @@ describe("technician order closure security", () => {
             zamil_closure_status: "requested",
             external_work_order_id: "52216241355",
             closure_policy: "provider_otp",
+            scheduled_date: TODAY,
           }),
           updateById: async () => { writeCalled = true; },
         },
@@ -126,8 +137,12 @@ describe("technician order closure security", () => {
     const service = createServiceOrdersService({
       requireRoles: async () => ({ role: "technician", sub: "42" }),
       json: (data, status) => ({ data, status }),
+      now: FIXED_NOW,
       getDatabase: () => ({
         provider: "supabase",
+        serviceOrders: {
+          getById: async () => ({ id: 12, technician_user_id: 42, closure_policy: "internal_direct", scheduled_date: TODAY }),
+        },
         operations: {
           getTechnicianRowForUser: async () => ({ id: 7, user_id: 42, status: "busy" }),
           completeInternalOrder: async (value) => {
@@ -162,8 +177,12 @@ describe("technician order closure security", () => {
       const service = createServiceOrdersService({
         requireRoles: async () => ({ role: "technician", sub: "42" }),
         json: (data, status) => ({ data, status }),
+        now: FIXED_NOW,
         getDatabase: () => ({
           provider: "supabase",
+          serviceOrders: {
+            getById: async () => ({ id: 12, technician_user_id: 42, closure_policy: "internal_direct", scheduled_date: TODAY }),
+          },
           operations: {
             getTechnicianRowForUser: async () => ({ id: 7, user_id: 42, status: "available" }),
             completeInternalOrder: async () => ({ outcome }),

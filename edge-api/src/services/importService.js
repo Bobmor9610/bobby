@@ -3,6 +3,7 @@ import filterZipArchiveEntry from "../../node_modules/read-excel-file/modules/ex
 import parseSpreadsheetContents from "../../node_modules/read-excel-file/modules/xlsx/parseSpreadsheetContents.js";
 import xml from "../../node_modules/read-excel-file/modules/xml/xml.js";
 import unzipFromArrayBufferSync from "../../node_modules/read-excel-file/modules/zip/unzipFromArrayBufferSync.js";
+import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 
 const CITY_ALIASES = new Map(
   [
@@ -826,6 +827,9 @@ const normalizeImportedStatus = (value) => {
   const status = normalizeLookup(value);
   if (!status) {
     return "pending";
+  }
+  if (isZamilAwaitingOtpStatus(status)) {
+    return "in_transit";
   }
   if (status.includes("check shipment") || status.includes("shipment check") || status.includes("warehouse")) {
     return "pending";

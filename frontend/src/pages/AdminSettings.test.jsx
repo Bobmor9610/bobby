@@ -4,11 +4,14 @@ import apiClient, { footerService, homeService, notificationsService, orderSourc
 import coreRepository from '../repositories/coreRepository';
 import AdminSettings from './AdminSettings';
 
+let mockHash = '';
+
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to }) => <a href={to}>{children}</a>,
-  useLocation: () => ({ hash: '' }),
+  Navigate: ({ to }) => <span data-navigate={to} />,
+  useLocation: () => ({ hash: mockHash }),
 }));
 
 jest.mock('../context/LangContext', () => ({
@@ -143,5 +146,19 @@ describe('AdminSettings access model', () => {
 
     await act(async () => root.unmount());
     container.remove();
+  });
+
+  it('redirects the old assignment settings anchor to the assignments section', async () => {
+    mockHash = '#admin-settings-assignment';
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<AdminSettings />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-navigate="/admin/operations/assignments?tab=settings"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('Save assignment settings');
+    mockHash = '';
+    await act(async () => root.unmount());
   });
 });

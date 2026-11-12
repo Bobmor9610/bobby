@@ -4,7 +4,7 @@ import { getAcTypeLabel } from '../../utils/internalOrders';
 
 const managerStatuses = ['pending', 'scheduled', 'in_transit', 'completed', 'canceled', 'return_request', 'return', 'suspended'];
 
-export default function TechnicianOrderFilters({ draft, filterOptions = {}, isManager, labels, lang = 'ar', onChange, onSubmit, technicians = [] }) {
+export default function TechnicianOrderFilters({ draft, filterOptions = {}, hideDateRange = false, isManager, labels, lang = 'ar', onChange, onSubmit, technicians = [] }) {
   const field = (key) => ({ value: draft[key] || '', onChange: (event) => onChange(key, event.target.value) });
   return <div className="technician-order-query-tools">
     <form className="technician-order-filters" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
@@ -13,12 +13,14 @@ export default function TechnicianOrderFilters({ draft, filterOptions = {}, isMa
       <label><span>{labels.city}</span><MultiSelectFilter allLabel={labels.allCities || labels.all} label={labels.city} onChange={(value) => onChange('cities', value)} options={filterOptions.cities || []} value={draft.cities} /></label>
       <label><span>{labels.acType}</span><MultiSelectFilter allLabel={labels.allAcTypes || labels.all} label={labels.acType} onChange={(value) => onChange('acTypes', value)} options={['split', 'window', 'duct', 'cassette', 'concealed'].map((value) => ({ value, label: getAcTypeLabel(value, lang) }))} value={draft.acTypes} /></label>
     {isManager ? <>
-      <label><span>{labels.technician}</span><MultiSelectFilter allLabel={labels.allTechnicians || labels.all} label={labels.technician} onChange={(value) => onChange('technicianIds', value)} options={technicians.map((item) => ({ value: String(item.id), label: item.name }))} value={draft.technicianIds} /></label>
+      <label><span>{labels.technician}</span><MultiSelectFilter allLabel={labels.allTechnicians || labels.all} label={labels.technician} onChange={(value) => onChange('technicianIds', value)} options={technicians.map((item) => ({ value: String(item.id), label: item.name }))} value={draft.technicianIds || draft.technicianId} /></label>
       <label><span>{labels.warehouseReceipt}</span><select className="input" {...field('warehouseReceipt')}><option value="">{labels.allWarehouseStates || labels.all}</option><option value="received">{labels.warehouseReceived}</option><option value="not_received">{labels.warehouseNotReceived}</option></select></label>
     </> : null}
     <label><span>{labels.district}</span><input className="input" {...field('district')} /></label>
-    <label><span>{labels.dateFrom}</span><input className="input" type="date" {...field('dateFrom')} /></label>
-    <label><span>{labels.dateTo}</span><input className="input" type="date" {...field('dateTo')} /></label>
+    {hideDateRange ? null : <>
+      <label><span>{labels.dateFrom}</span><input className="input" type="date" {...field('dateFrom')} /></label>
+      <label><span>{labels.dateTo}</span><input className="input" type="date" {...field('dateTo')} /></label>
+    </>}
     {isManager ? <>
       <label><span>{labels.assignment}</span><select className="input" {...field('assignmentState')}><option value="">{labels.all}</option><option value="pending_distribution">{labels.pendingDistribution}</option><option value="assigned_to_team">{labels.assignedTeam}</option></select></label>
       <label><span>{labels.queue}</span><select className="input" {...field('workQueue')}><option value="">{labels.all}</option><option value="active">{labels.active}</option><option value="follow-up">{labels.followUp}</option><option value="completed">{labels.completed}</option></select></label>

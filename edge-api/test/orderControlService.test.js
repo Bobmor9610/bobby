@@ -27,6 +27,7 @@ function createHarness(overrides = {}) {
     orderControl: {
       applyCommand: async (command) => {
         calls.push(command);
+        if (overrides.error) throw overrides.error;
         return overrides.result || { outcome: "updated", order_id: 42, control_version: 4, event_id: 8 };
       },
     },
@@ -137,4 +138,13 @@ describe("system-owner order control service", () => {
     assert.equal(response.data.code, "ORDER_CONTROL_PAYLOAD_INVALID");
     assert.equal(calls.length, 0);
   });
+});
+
+it('reports assignment contention as a retryable conflict, retaining unknown failures', async () => {
+ const command={action:'order.assign',reason:'Manual operational reassignment',confirmationReference:'SO-42',expectedVersion:3,payload:{technicianId:10}};
+ const {service}=createHarness({error:Object.assign(new Error('Supabase rpc read failed: ASSIGNMENT_WRITE_BUSY'),{code:'PT409'})});
+ const response=await service.executeOrderControlCommand(request(command),'42',{});
+ assert.equal(response.status,409);assert.equal(response.data.retryable,true);
+ const unknown=createHarness({error:new Error('network unavailable')});
+ await assert.rejects(()=>unknown.service.executeOrderControlCommand(request(command),'42',{}),/network unavailable/);
 });

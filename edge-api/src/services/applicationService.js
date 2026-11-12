@@ -1,3 +1,16 @@
+import { mergeZamilHistory, readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
+import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
+import { readManualAssignmentIntent } from "./manualAssignmentIntent.js";
+import { createAssignmentAutomationQueueService } from "./assignmentAutomationQueueService.js";
+import { handleAssignmentPushOutboxMessage, scheduleAssignmentPushOutboxReplay } from "./assignmentPushOutboxService.js";
+import { createAssignmentAutomationService } from "./assignmentAutomationService.js";
+import { createOrderAttentionService, isOrderAttentionDigestDue } from "./orderAttentionQueue.js";
+import { createZamilExportReconcileService } from "./zamilExportReconcile.js";
+import { readAssignmentGeographyContext } from "./assignmentGeographyService.js";
+import { persistImportRow, retainImportedAssignment } from "./assignmentImportPersistence.js";
+import { createAssignmentPolicyWorkflowService } from "./assignmentPolicyWorkflowService.js";
+import { createAssignmentPolicyAdminService } from "./assignmentPolicyAdminService.js";
+import { buildOperationsNewOrderNotification as buildNewOrderNotification } from './operationalNotificationPolicy.js';
 import { createProjectCustomerSubmissionService } from './projectCustomerSubmissionService.js';
 /**
  * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
@@ -25,6 +38,7 @@ import {
 } from "./techniciansService.js";
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
@@ -160,10 +174,12 @@ import {
   uploadExcelToStorage,
 } from "./r2StorageService.js";
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
+import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
+  dispatchAssignmentPushOutbox,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
 
@@ -234,6 +250,23 @@ export default {
       }
 
       const messageType = String(message?.body?.type || "").trim();
+      if (messageType === "assignmentAutomationWake") {
+        await assignmentAutomationQueue.handle(message, createRuntimeDatabaseEnv(env));
+        continue;
+      }
+
+      if (messageType === "assignmentPushOutbox") {
+        // Database/provider setup must also fail closed: never fall through to
+        // the legacy import-job acknowledgement for an outbox message.
+        try {
+          await handleAssignmentPushOutboxMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
+        } catch {
+          console.error({ event: "assignment_push_outbox_runtime_failed" });
+          message.retry({ delaySeconds: 60 });
+        }
+        continue;
+      }
+
       if (messageType === "assignmentPush") {
         const pushStartedAtMs = Date.now();
         const requestId = String(message.body?.requestId || "").slice(0, 100);
@@ -310,6 +343,14 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    assignmentAutomationQueue.schedule(ctx, createRuntimeDatabaseEnv(env));
+    if (["supabase", "postgres"].includes(String(env.DB_PROVIDER || "supabase").trim().toLowerCase())) {
+      scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
+    }
+    if (isOrderAttentionDigestDue(event?.scheduledTime ?? Date.now())) {
+      ctx.waitUntil(sendOrderAttentionDigest(createRuntimeDatabaseEnv(env))
+        .catch((error) => console.error("Order attention digest failed", { error: String(error?.message || error || "") })));
+    }
     ctx.waitUntil(
       Promise.all([
         processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
@@ -360,6 +401,7 @@ function createRouteHandlerDependencies() {
     saveProjectGeography,
     getProjectConfiguration,
     saveProjectConfigurationCatalog,
+    
     saveProjectConfigurationDraft,
     validateProjectConfigurationDraft,
     proposeProjectConfigurationDraft,
@@ -427,14 +469,22 @@ function createRouteHandlerDependencies() {
     updateServiceTimeStandards,
     getInternalAreaClusters,
     updateInternalAreaClusters,
+    previewAssignmentPolicy,
+    commitAssignmentPolicy,
+    readAssignmentPolicies,
+    saveAssignmentPolicy,
+    listAssignmentAutomationRuns,
     getAssignmentSettings,
     updateAssignmentSettings,
     importServiceOrders,
     replaceServiceOrdersForDate,
     autoAssignServiceOrders,
+    autoAssignAssignmentPolicy,
     runVpsAutomaticAssignment,
     rematchExcelTechnicianCodes,
     listAssignmentReviewOrders,
+    listOrderAttention,
+    reconcileZamilExport,
     autoUnassignServiceOrders,
     createOperationsAnnouncement,
     getCustomerServiceCustomerFile,
@@ -726,6 +776,7 @@ const {
 const {
   getConfiguration: getProjectConfiguration,
   saveCatalog: saveProjectConfigurationCatalog,
+  
   saveDraft: saveProjectConfigurationDraft,
   validateDraft: validateProjectConfigurationDraft,
   proposeDraft: proposeProjectConfigurationDraft,
@@ -742,6 +793,30 @@ const {
   json,
   readJson,
   requireRoles,
+});
+
+const { preview: previewAssignmentPolicy, commit: commitAssignmentPolicy, autoAssign: autoAssignAssignmentPolicy, assignPersistedOrder: assignPersistedOrderByPolicy, planAutomationPage } = createAssignmentPolicyWorkflowService({
+  getDatabase, json, readJson, requireRoles, dispatchAssignmentPushOutbox, readImportedTechnicianAssignment, readAssignmentSettings, writeAuditLog, enqueueAssignmentAutomation: (env, scope) => assignmentAutomationQueue.enqueue(env, scope),
+});
+
+const { read: readAssignmentPolicies, save: saveAssignmentPolicy, listRuns: listAssignmentAutomationRuns } = createAssignmentPolicyAdminService({
+  getDatabase, json, readJson, requireRoles, writeAuditLog,
+});
+
+const { list: listOrderAttention, digest: sendOrderAttentionDigest } = createOrderAttentionService({
+  getDatabase, json, requireRoles, readAssignmentSettings,
+  notifyUsersByRoles: (...args) => notifyUsersByRoles(...args),
+  getToday: getRiyadhTodayString, shiftDate: shiftRiyadhDateString,
+});
+
+const reconcileZamilExport = createZamilExportReconcileService({ getDatabase, json, readJson, requireRoles });
+
+const { run: runAssignmentAutomation, execute: executeAssignmentAutomation } = createAssignmentAutomationService({
+  getDatabase, hasValidVpsAutomationToken, json, planAutomationPage, dispatchAssignmentPushOutbox,
+});
+
+const assignmentAutomationQueue = createAssignmentAutomationQueueService({
+  getDatabase, readAssignmentSettings, executeAutomation: executeAssignmentAutomation,
 });
 
 const {
@@ -898,6 +973,7 @@ const notificationsHelpers = createNotificationHelpers({
   createNotificationRecord,
   sendPushToUser,
   getDatabase,
+  dispatchNotificationPush: dispatchAssignmentPushOutbox,
 });
 
 const {
@@ -1574,6 +1650,14 @@ async function getHomeSettings(request, env) {
   return json({ homeSettings: settings }, 200, request, env);
 }
 
+// Which engine decides: policy mode replaces the legacy engine only when its flag is the literal "true".
+function readAssignmentEngineState(env = {}) {
+  return {
+    policyModeEnabled: env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true",
+    policyWritesEnabled: env.ASSIGNMENT_POLICY_WRITES_ENABLED === "true",
+  };
+}
+
 async function getAssignmentSettings(request, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
@@ -1581,7 +1665,7 @@ async function getAssignmentSettings(request, env) {
   }
 
   const settings = await readAssignmentSettings(env);
-  return json({ assignmentSettings: settings }, 200, request, env);
+  return json({ assignmentSettings: settings, assignmentEngine: readAssignmentEngineState(env) }, 200, request, env);
 }
 
 async function updateAssignmentSettings(request, env) {
@@ -3354,13 +3438,14 @@ async function getAdminMonitoringSummary(request, env) {
 }
 
 async function getAdminSystemControlOverview(request, env) {
-  const admin = await requireAdmin(request, env);
-  if (!admin) {
-    return json({ message: "Admin access required", code: "admin_required" }, 403, request, env);
+  const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
+  if (!actor) {
+    return json({ message: "System monitoring access required", code: "system_monitoring_required" }, 403, request, env);
   }
 
-  const owner = await systemAuthority.requireSystemOwner(env, admin);
-  if (!owner) {
+  const isOperationsManager = actor.role === "operations_manager";
+  const owner = isOperationsManager ? null : await systemAuthority.requireSystemOwner(env, actor);
+  if (!isOperationsManager && !owner) {
     return json({ message: "System owner access required", code: "system_owner_required" }, 403, request, env);
   }
 
@@ -3380,7 +3465,7 @@ async function getAdminSystemControlOverview(request, env) {
 
   return json({
     checkedAt: new Date().toISOString(),
-    authority: "system_owner",
+    authority: isOperationsManager ? "operations_manager" : "system_owner",
     monitoring: await readMonitoringSummary(env),
     synchronization: {
       source: zamilSource,
@@ -5930,12 +6015,14 @@ const {
     maybeNotifyOperationsManagersAboutReturnOverdue,
     writeAuditLog,
     getDatabase,
+    assignPersistedOrderByPolicy,
     resolveImportedTechnicianTarget,
     buildImportedAssignmentAuditEntry,
     readTechnicianExcelCodeLookup,
     readTechnicianAutoAssignmentContext,
     registerAutoAssignedOrderLoad,
     buildTechnicianTaskNotificationBody,
+    isSystemOwner: (env, userId) => systemAuthority.isSystemOwner(env, userId),
   });
 
 const {
@@ -7016,6 +7103,8 @@ async function processImportJobStep(env, jobId, actor = null) {
   try {
     const report = await processImportedServiceOrders(env, batchOrders, createdByActor, {
       fileName: claimedJobRow.file_name,
+      jobId: String(jobId),
+      chunkIndex: Number(nextChunkRow.chunk_index),
       notify: false,
     });
     const completion = await imports.completeChunk({
@@ -7083,9 +7172,11 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     includeArchived: true,
     sources: rawOrders,
   });
-  const technicianCodeLookup = await readTechnicianExcelCodeLookup(env);
-  const areaClusters = await readInternalAreaClusters(env);
-  const autoAssignmentContext = await readTechnicianAutoAssignmentContext(env, areaClusters, rawOrders);
+  const policyMode = env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true";
+  const assignmentCityResolver = policyMode ? (await readAssignmentGeographyContext(getDatabase(env))).cityResolver : null;
+  const technicianCodeLookup = policyMode ? new Map() : await readTechnicianExcelCodeLookup(env);
+  const areaClusters = policyMode ? [] : await readInternalAreaClusters(env);
+  const autoAssignmentContext = policyMode ? createEmptyAutoAssignmentContext([]) : await readTechnicianAutoAssignmentContext(env, areaClusters, rawOrders);
   const assignmentSettings = await readAssignmentSettings(env);
   autoAssignmentContext.assignmentSettings = assignmentSettings;
   const assignByTeamCityOnImport =
@@ -7093,6 +7184,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     assignmentSettings.runOnNewOrders === true &&
     assignmentSettings.mode !== "excel_code";
   const importAssignmentOptions = {
+    assignmentPolicyMode: policyMode, assignmentCityResolver,
     technicianCodeLookup,
     autoAssignmentContext,
     assignmentSettings,
@@ -7105,6 +7197,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     woIds: new Map(existingReferences.woIds),
   };
   const skippedOrders = [];
+  const assignmentResults = [];
   const validationErrors = [];
   let createdCount = 0;
   let updatedCount = 0;
@@ -7114,7 +7207,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
   let assignmentReviewCount = 0;
   const actorRole = resolveImportActorRole(actor);
 
-  for (const item of Array.isArray(rawOrders) ? rawOrders : []) {
+  for (const [inputIndex, item] of (Array.isArray(rawOrders) ? rawOrders : []).entries()) {
     const normalized = normalizeServiceOrderInput(item);
     const requestNumber = String(item?.requestNumber || normalized.requestNumber || "").trim();
 
@@ -7128,95 +7221,118 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
       continue;
     }
 
-    if (doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) {
+    if (!policyMode && doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) {
       assignmentReviewCount += 1;
     }
 
     const duplicateReference = findDuplicateOrderReference(workingRegistry, normalized);
-
-    if (duplicateReference) {
-      const syncResult =
-        duplicateReference.scope === "archived" && duplicateReference.archiveId
-          ? await syncArchivedServiceOrderFromIncomingData(
-              env,
-              duplicateReference.archiveId,
-              normalized,
-              {
-                role: actorRole,
-                sub: actor.sub,
-              },
-              { notify, ...importAssignmentOptions }
-            )
-          : await syncExistingServiceOrderFromIncomingData(
-              env,
-              duplicateReference.orderId,
-              normalized,
-              {
-                role: actorRole,
-                sub: actor.sub,
-              },
-              { notify, ...importAssignmentOptions }
-            );
-      registerOrderReferenceIds(workingRegistry, normalized, {
-        orderId: syncResult?.order?.numericId || duplicateReference.orderId,
-        archiveId: duplicateReference.archiveId,
-        customerName: normalized.customerName,
-        scope: "active",
-      });
-      if (syncResult?.action === "updated_existing") {
-        updatedCount += 1;
-      } else if (syncResult?.action === "restored_existing") {
-        restoredCount += 1;
-      } else if (syncResult?.action === "restored_unchanged" || syncResult?.action === "unchanged_existing") {
-        unchangedCount += 1;
+    const persistence = await persistImportRow(async () => {
+      if (duplicateReference) {
+        const syncResult =
+          duplicateReference.scope === "archived" && duplicateReference.archiveId
+            ? await syncArchivedServiceOrderFromIncomingData(
+                env,
+                duplicateReference.archiveId,
+                normalized,
+                {
+                  role: actorRole,
+                  sub: actor.sub,
+                },
+                { notify, ...importAssignmentOptions }
+              )
+            : await syncExistingServiceOrderFromIncomingData(
+                env,
+                duplicateReference.orderId,
+                normalized,
+                {
+                  role: actorRole,
+                  sub: actor.sub,
+                },
+                { notify, ...importAssignmentOptions }
+              );
+        registerOrderReferenceIds(workingRegistry, normalized, {
+          orderId: syncResult?.order?.numericId || duplicateReference.orderId,
+          archiveId: duplicateReference.archiveId,
+          customerName: normalized.customerName,
+          scope: "active",
+        });
+        if (syncResult?.action === "updated_existing") {
+          updatedCount += 1;
+        } else if (syncResult?.action === "restored_existing") {
+          restoredCount += 1;
+        } else if (syncResult?.action === "restored_unchanged" || syncResult?.action === "unchanged_existing") {
+          unchangedCount += 1;
+        }
+        return {orderId: syncResult?.order?.numericId || duplicateReference.orderId, created:false};
       }
+
+      let orderId;
+      try {
+        orderId = await insertServiceOrderRecord(
+          env,
+          normalized,
+          Number(actor.sub || 0) || null,
+          {
+          actor: actorRole,
+          message:
+            actorRole === "admin"
+              ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة الإدارة.`
+              : actorRole === "operations_manager"
+                ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة مدير العمليات.`
+                : actorRole === "excel_uploader"
+                  ? `تم استيراد الطلب ${normalized.requestNumber} من ملف الإكسل بواسطة حساب رافع الإكسل.`
+              : `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil وإرساله إلى مدير العمليات.`,
+          },
+          importAssignmentOptions
+        );
+      } catch (error) {
+        const message = String(error?.message || error || "").toLowerCase();
+        const isUniqueConflict = message.includes("unique") || message.includes("duplicate key") || message.includes("constraint failed");
+        if (!isUniqueConflict) throw error;
+
+        // Another worker inserted the same business reference after our preflight read.
+        const concurrentRegistry = await readServiceOrderReferenceRegistry(env, null, { sources: [normalized] });
+        const concurrentOrder = findDuplicateOrderReference(concurrentRegistry, normalized);
+        if (!concurrentOrder?.orderId) throw error;
+        const syncResult = await syncExistingServiceOrderFromIncomingData(
+          env,
+          concurrentOrder.orderId,
+          normalized,
+          { role: actorRole, sub: actor.sub },
+          { notify, ...importAssignmentOptions }
+        );
+        registerOrderReferenceIds(workingRegistry, normalized, {
+          orderId: concurrentOrder.orderId,
+          customerName: normalized.customerName,
+        });
+        if (syncResult?.action === "updated_existing") updatedCount += 1;
+        else unchangedCount += 1;
+        return {orderId: concurrentOrder.orderId, created:false};
+      }
+      return {orderId,created:true};
+    }, {
+      requestNumber, fileName: sourceFileName, jobId: options.jobId,
+      chunkIndex: options.chunkIndex,
+      importOrderIndex: item?.importMeta?.importOrderIndex || (options.jobId ? null : inputIndex + 1),
+      sheetName: item?.importMeta?.sheetName,
+      rowNumber: item?.importMeta?.rowNumber,
+    }, { reviewRejections: duplicateReference?.scope !== "archived" });
+    if (persistence.outcome === "assignment_review") {
+      skippedOrders.push(persistence.review);
+      if (policyMode || !doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) assignmentReviewCount += 1;
       continue;
     }
-
-    let orderId;
-    try {
-      orderId = await insertServiceOrderRecord(
-        env,
-        normalized,
-        Number(actor.sub || 0) || null,
-        {
-        actor: actorRole,
-        message:
-          actorRole === "admin"
-            ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة الإدارة.`
-            : actorRole === "operations_manager"
-              ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة مدير العمليات.`
-              : actorRole === "excel_uploader"
-                ? `تم استيراد الطلب ${normalized.requestNumber} من ملف الإكسل بواسطة حساب رافع الإكسل.`
-            : `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil وإرساله إلى مدير العمليات.`,
-        },
-        importAssignmentOptions
-      );
-    } catch (error) {
-      const message = String(error?.message || error || "").toLowerCase();
-      const isUniqueConflict = message.includes("unique") || message.includes("duplicate key") || message.includes("constraint failed");
-      if (!isUniqueConflict) throw error;
-
-      // Another worker inserted the same business reference after our preflight read.
-      const concurrentRegistry = await readServiceOrderReferenceRegistry(env, null, { sources: [normalized] });
-      const concurrentOrder = findDuplicateOrderReference(concurrentRegistry, normalized);
-      if (!concurrentOrder?.orderId) throw error;
-      const syncResult = await syncExistingServiceOrderFromIncomingData(
-        env,
-        concurrentOrder.orderId,
-        normalized,
-        { role: actorRole, sub: actor.sub },
-        { notify, ...importAssignmentOptions }
-      );
-      registerOrderReferenceIds(workingRegistry, normalized, {
-        orderId: concurrentOrder.orderId,
-        customerName: normalized.customerName,
+    const orderId = Number(persistence.value?.orderId || 0);
+    if (policyMode && orderId) {
+      const assignment = await assignPersistedOrderByPolicy(env, {
+        orderId,actor,
+        source:{kind:"excel",fileName:sourceFileName,jobId:options.jobId,
+          importOrderIndex:item?.importMeta?.importOrderIndex || (options.jobId ? null : inputIndex + 1)},
       });
-      if (syncResult?.action === "updated_existing") updatedCount += 1;
-      else unchangedCount += 1;
-      continue;
+      assignmentResults.push(assignment);
+      if (assignment.action === "review") assignmentReviewCount += 1;
     }
-    if (orderId) {
+    if (orderId && persistence.value.created) {
       registerOrderReferenceIds(workingRegistry, normalized, {
         orderId,
         customerName: normalized.customerName,
@@ -7224,9 +7340,9 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
       if (notify) {
         await notifyImportedOrderStakeholders(env, normalized, orderId, {
           technicianCodeLookup,
-          notifyTechnicians: true,
+          notifyTechnicians: !policyMode,
         });
-        await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, { technicianCodeLookup });
+        if (!policyMode) await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, { technicianCodeLookup });
       }
       createdCount += 1;
     }
@@ -7243,6 +7359,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     skippedCount: skippedOrders.length,
     skippedOrders,
     assignmentReviewCount,
+    assignmentResults,
   };
 
   console.info("Excel import persistence summary", {
@@ -7282,27 +7399,27 @@ async function notifyImportSummary(env, report = {}, actor = {}) {
   const actorRole = resolveImportActorRole(actor);
   const actorLabel =
     actorRole === "admin"
-      ? "الإدارة"
+      ? "admin"
       : actorRole === "operations_manager"
-        ? "مدير العمليات"
+        ? "operations manager"
         : actorRole === "excel_uploader"
-          ? "رافع الإكسل"
-          : "حساب داخلي";
+          ? "Excel uploader"
+          : "internal user";
 
   const detailLines = [
-    `الملف: ${fileName}`,
-    `المعالجة: ${importedCount} طلب`,
-    `جديد: ${createdCount}، تحديث: ${updatedCount}، أرشفة: ${archivedCount}، استعادة: ${restoredCount}`,
-    unchangedCount ? `بدون تغيير: ${unchangedCount}` : "",
-    skippedCount ? `صفوف متجاوزة: ${skippedCount}` : "",
-    assignmentReviewCount ? `تحتاج مراجعة تعيين فني: ${assignmentReviewCount}` : "",
-    `تم التنفيذ بواسطة: ${actorLabel}`,
+    `File: ${fileName}`,
+    `Processed: ${importedCount} orders`,
+    `New: ${createdCount}, updated: ${updatedCount}, archived: ${archivedCount}, restored: ${restoredCount}`,
+    unchangedCount ? `Unchanged: ${unchangedCount}` : "",
+    skippedCount ? `Skipped rows: ${skippedCount}` : "",
+    assignmentReviewCount ? `Assignment review required: ${assignmentReviewCount}` : "",
+    `Executed by: ${actorLabel}`,
   ].filter(Boolean);
 
   await notifyUsersByRoles(
     env,
     ["admin", "operations_manager", "excel_uploader"],
-    "ملخص مزامنة ملف الإكسل",
+    "Excel synchronization summary",
     detailLines.join("\n"),
     null,
     assignmentReviewCount || skippedCount ? "assignment_review" : "order_update"
@@ -7379,6 +7496,12 @@ async function replaceServiceOrdersForDate(request, env) {
 }
 
 async function autoAssignServiceOrders(request, env, runtime = {}) {
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    if (runtime.actor || runtime.forceExcelCodeOnly) {
+      return json({ code: "ASSIGNMENT_POLICY_SYSTEM_ACTOR_REQUIRED", message: "Policy automation requires an explicitly authorized operational identity." }, 503, request, env);
+    }
+    return autoAssignAssignmentPolicy(request, env);
+  }
   const assignmentStartedAtMs = Date.now();
   const assignmentRequestContext = buildAssignmentRequestContext(request);
   const actor = runtime.actor || await requireRoles(
@@ -7516,8 +7639,8 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
       notification: technicianUserId > 0
         ? {
             userId: technicianUserId,
-            title: "تم إسناد مهمة لك تلقائيًا",
-            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك تلقائيًا.`,
+            title: "Task automatically assigned",
+            body: `Task ${order.request_number || order.id} was automatically assigned to you.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -7619,6 +7742,10 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
 async function runVpsAutomaticAssignment(request, env) {
   if (!hasValidVpsAutomationToken(request, env)) {
     return json({ message: "VPS automation access denied" }, 403, request, env);
+  }
+
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    return runAssignmentAutomation(request, env);
   }
 
   const body = await readJson(request);
@@ -7781,6 +7908,10 @@ async function rematchExcelTechnicianCodes(request, env) {
     return json({ message: "Operations access required" }, 403, request, env);
   }
 
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    return json({ code: "ASSIGNMENT_POLICY_EXCEL_OPTION_REQUIRED", message: "Excel matching is controlled by the area policy. Use policy assignment preview and commit." }, 409, request, env);
+  }
+
   const body = await readJson(request);
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 7)).slice(0, 10);
@@ -7850,8 +7981,8 @@ async function rematchExcelTechnicianCodes(request, env) {
       notification: technicianUserId > 0
         ? {
             userId: technicianUserId,
-            title: "تم قبول مطابقة الإكسل وإسناد مهمة لك",
-            body: `تم إسناد الطلب رقم ${order.request_number || order.id} لك بعد قبول مطابقة كود الإكسل.`,
+            title: "Task assigned after Excel code verification",
+            body: `Task ${order.request_number || order.id} was assigned to you after Excel code verification.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -8236,7 +8367,7 @@ async function createOperationsAnnouncement(request, env) {
     return json({ message: "Announcement message is required" }, 400, request, env);
   }
 
-  await notifyUsersByRoles(env, ["technician"], title || "تعميم من مدير العمليات", message, null, "announcement");
+  await notifyUsersByRoles(env, ["technician"], title || "Operations announcement", message, null, "announcement");
   await writeAuditLog(env, request, {
     eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
     actor,
@@ -8664,7 +8795,10 @@ async function createPersistentImportJob({
   const effectiveChunkSize = requestedChunkSize;
   const chunks = [];
   for (let index = 0; index < ordersToImport.length; index += effectiveChunkSize) {
-    const chunkOrders = ordersToImport.slice(index, index + effectiveChunkSize);
+    const chunkOrders = ordersToImport.slice(index, index + effectiveChunkSize).map((order, offset) => ({
+      ...order,
+      importMeta: { ...order.importMeta, importOrderIndex: index + offset + 1 },
+    }));
     chunks.push({
       job_id: jobId,
       chunk_index: Math.floor(index / effectiveChunkSize),
@@ -8851,13 +8985,14 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       ? `${normalized.preferredDate}T${normalized.preferredTime || "09:00"}:00`
       : null;
   const assignmentTarget = resolveImportedTechnicianTarget(normalized, {
+    assignmentPolicyMode: options.assignmentPolicyMode,
     technicianCodeLookup: options.technicianCodeLookup,
     autoAssignmentContext: options.autoAssignmentContext,
     assignmentSettings: options.assignmentSettings,
     allowExcelCodeAssignment: options.allowExcelCodeAssignment === true,
     allowCityFallback: options.allowCityFallback === true,
   });
-  const explicitTechnicianId = Number(normalized.technicianId || normalized.technician_id || 0);
+  const explicitTechnicianId = options.assignmentPolicyMode ? 0 : Number(normalized.technicianId || normalized.technician_id || 0);
   const explicitTechnician = Number.isInteger(explicitTechnicianId) && explicitTechnicianId > 0
     ? await env.DB.prepare("SELECT id, name FROM technicians WHERE id = ?").bind(explicitTechnicianId).first()
     : null;
@@ -8872,6 +9007,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     assignmentTarget.assignmentMatch
   );
 
+  const cityResolution = options.assignmentPolicyMode ? options.assignmentCityResolver.resolveOrder(normalized) : null;
   const created = await env.DB.prepare(
     `INSERT INTO service_orders (
       customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
@@ -8879,8 +9015,8 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, closure_policy, notes, customer_action,
       reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters, base_included,
       extras_total, service_items_json, audit_log_json, created_by_user_id, import_source, external_order_id,
-      external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+      external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source${options.assignmentPolicyMode ? ", city_code" : ""}, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${options.assignmentPolicyMode ? "?, " : ""}CURRENT_TIMESTAMP)`
   )
     .bind(
       normalized.customerName,
@@ -8940,7 +9076,8 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       returnPhase,
       returnStartedAt,
       returnDeadlineValue("", returnStartedAt),
-      returnSource
+      returnSource,
+      ...(options.assignmentPolicyMode ? [cityResolution.action === "resolved" ? cityResolution.cityCode : null] : [])
     )
     .run();
 
@@ -8948,6 +9085,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     registerAutoAssignedOrderLoad(options.autoAssignmentContext, normalized, linkedTechnician.id);
   }
 
+  if (normalized.zamilHistory?.version===1) await getDatabase(env).serviceOrders.updateById(created.meta.last_row_id, {zamil_history_json:normalized.zamilHistory});
   return created.meta.last_row_id;
 }
 
@@ -8988,28 +9126,8 @@ function shiftRiyadhDateString(dateValue = getRiyadhTodayString(), offsetDays = 
   return base.toISOString().slice(0, 10);
 }
 
-function isSameDayInstallationDate(dateValue) {
-  return String(dateValue || "").trim() === getRiyadhTodayString();
-}
-
 function buildOperationsNewOrderNotification(normalized) {
-  const sameDayInstallation = isSameDayInstallationDate(normalized.preferredDate);
-  const deliveryHint =
-    normalized.deliveryType === "express_24h"
-      ? " ويتضمن توصيلاً سريعاً خلال 24 ساعة"
-      : normalized.deliveryType === "standard"
-        ? " ويتضمن طلب توصيل"
-        : "";
-
-  return sameDayInstallation
-    ? {
-        title: "تنبيه عاجل: طلب تركيب لنفس اليوم",
-        body: `الطلب رقم ${normalized.requestNumber} للعميل ${normalized.customerName} موعد تركيبه اليوم ${normalized.preferredDate}${deliveryHint}. يرجى الانتباه والمتابعة العاجلة.`,
-      }
-    : {
-        title: "طلب جديد بانتظار العمليات",
-        body: `تمت إضافة الطلب رقم ${normalized.requestNumber} للعميل ${normalized.customerName} وموعد التركيب ${normalized.preferredDate || "-"}.${deliveryHint}`,
-      };
+  return buildNewOrderNotification(normalized, getRiyadhTodayString());
 }
 
 function mergeImportedOrderStatus(currentStatus, incomingStatus) {
@@ -9058,6 +9176,9 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
     return null;
   }
 
+  if (normalized.zamilHistory?.version===1) {
+    await getDatabase(env).serviceOrders.updateById(orderId, {zamil_history_json:mergeZamilHistory(existingOrder.zamilHistory,normalized.zamilHistory)});
+  }
   const actorRole = String(actor.role || actor.actor || "system").trim() || "system";
   const previousStatus = String(existingOrder.status || "pending").trim() || "pending";
   const nextStatus = mergeImportedOrderStatus(previousStatus, normalized.importStatus);
@@ -9074,9 +9195,14 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
   const nextPreferredDate = normalized.preferredDate || existingOrder.preferredDate || existingOrder.scheduledDate || "";
   const nextPreferredTime = normalized.preferredTime || existingOrder.preferredTime || existingOrder.scheduledTime || "";
   const shouldRefreshSchedule = !existingOrder.technicianId && !String(existingOrder.coordinationNote || "").trim();
-  const nextScheduledDate = shouldRefreshSchedule
-    ? normalized.preferredDate || existingOrder.scheduledDate || nextPreferredDate
-    : existingOrder.scheduledDate || nextPreferredDate;
+  // Zamil is the source of truth for schedule dates: a real Zamil date (not the
+  // engine's "today" fallback) always replaces the stored date on open orders.
+  const zamilAuthoritativeDate = resolveZamilAuthoritativeScheduleDate(normalized, previousStatus);
+  const nextScheduledDate = zamilAuthoritativeDate
+    ? zamilAuthoritativeDate
+    : shouldRefreshSchedule
+      ? normalized.preferredDate || existingOrder.scheduledDate || nextPreferredDate
+      : existingOrder.scheduledDate || nextPreferredDate;
   const nextScheduledTime = shouldRefreshSchedule
     ? normalized.preferredTime || existingOrder.scheduledTime || nextPreferredTime
     : existingOrder.scheduledTime || nextPreferredTime;
@@ -9098,25 +9224,17 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       ? existingOrder.canceledAt || `${nextPreferredDate || new Date().toISOString().slice(0, 10)}T${nextPreferredTime || "09:00"}:00`
       : null;
   const assignmentTarget = resolveImportedTechnicianTarget(normalized, {
+    assignmentPolicyMode: options.assignmentPolicyMode,
     technicianCodeLookup: options.technicianCodeLookup,
     autoAssignmentContext: options.autoAssignmentContext,
     assignmentSettings: options.assignmentSettings,
     allowExcelCodeAssignment: options.allowExcelCodeAssignment === true,
     allowCityFallback: options.allowCityFallback === true,
   });
-  const linkedTechnician = assignmentTarget.technician;
-  const latestAssignment = extractLatestAssignmentMetadata(existingOrder.auditLog);
-  const shouldClearImportedAutoAssignment =
-    !linkedTechnician?.id &&
-    Number(existingOrder.technicianId || 0) > 0 &&
-    isImportedAutomaticAssignmentMetadata(latestAssignment);
-  const nextTechnicianId = linkedTechnician?.id
-    ? Number(linkedTechnician.id)
-    : shouldClearImportedAutoAssignment
-      ? null
-      : existingOrder.technicianId
-      ? Number(existingOrder.technicianId)
-      : null;
+  const linkedTechnician = Number(existingOrder.technicianId || 0) > 0
+    ? await env.DB.prepare("SELECT id, name, user_id FROM technicians WHERE id = ?").bind(Number(existingOrder.technicianId)).first()
+    : assignmentTarget.technician;
+  const nextTechnicianId = retainImportedAssignment(existingOrder.technicianId, linkedTechnician?.id);
   const nextImportedWorkType = normalized.workType || normalized.serviceSummary || existingOrder.workType;
   const nextServiceCategory = inferServiceCategory(nextImportedWorkType);
   const nextServiceItemsJson = (normalized.acDetails || []).length
@@ -9195,17 +9313,6 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
           assignmentTarget.source,
           assignmentTarget.assignmentMatch
         )
-      : shouldClearImportedAutoAssignment
-        ? {
-            type: "assignment",
-            actor: "system",
-            source: "review_only",
-            autoAssigned: false,
-            technicianId: null,
-            technicianName: "",
-            message: "تم إلغاء تعيين تلقائي سابق من الإكسل. كود الفني محفوظ للمراجعة اليدوية فقط.",
-            createdAt: new Date().toISOString(),
-          }
       : null;
   const nextAuditLog = hasDataChanges
     ? normalizeAuditLogEntries([
@@ -9219,8 +9326,17 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
               : `تم تحديث الطلب ${existingOrder.requestNumber} ببيانات واردة من ${normalized.sourceChannel || actorRole} وتغيرت الحالة من ${mapOrderStatusLabel(previousStatus)} إلى ${mapOrderStatusLabel(nextStatus)}.`,
           createdAt: new Date().toISOString(),
         },
+        zamilAuthoritativeDate && String(existingOrder.scheduledDate || "") !== zamilAuthoritativeDate
+          ? {
+              type: "zamil_date_sync",
+              actor: "system",
+              source: "zamil",
+              message: `تم تحديث تاريخ الطلب من موقع الزامل من ${existingOrder.scheduledDate || "بدون تاريخ"} إلى ${zamilAuthoritativeDate}.`,
+              createdAt: new Date().toISOString(),
+            }
+          : null,
         assignmentAuditEntry,
-      ])
+      ].filter(Boolean))
     : normalizeAuditLogEntries(existingOrder.auditLog);
 
   if (hasDataChanges) {
@@ -9280,7 +9396,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
   }
 
   if (options.notify !== false) {
-    if (hasDataChanges && !["completed", "canceled"].includes(nextStatus)) {
+    if (!options.assignmentPolicyMode && hasDataChanges && !["completed", "canceled"].includes(nextStatus)) {
       await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, {
         technicianCodeLookup: options.technicianCodeLookup,
       });
@@ -9289,8 +9405,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
     if (actorRole === "customer_service" && previousStatus !== nextStatus) {
       await notifyOperationsManagersAboutStatusChange(
         env,
-        "تم تحديث حالة طلب موجود",
-        `تمت مزامنة الطلب رقم ${normalized.requestNumber || existingOrder.requestNumber} وتحديث حالته إلى ${mapOrderStatusLabel(nextStatus)}.`,
+        "Order status updated",
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9299,8 +9415,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyUsersByRoles(
         env,
         ["admin", "customer_service"],
-        "تم تحديث حالة طلب موجود",
-        `تمت مزامنة الطلب رقم ${normalized.requestNumber || existingOrder.requestNumber} وتحديث حالته إلى ${mapOrderStatusLabel(nextStatus)}.`,
+        "Order status updated",
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9310,8 +9426,8 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyUsersByRoles(
         env,
         ["admin", "operations_manager", "customer_service", "excel_uploader"],
-        "تم تحديث طلب من ملف الإكسل",
-        `تم تحديث الطلب رقم ${reference} من خلال ملف الإكسل المرفوع بواسطة حساب رافع الإكسل.`,
+        "Order updated from Excel",
+        `Task ${reference} was updated from an Excel upload.`,
         orderId,
         "order_update"
       );
@@ -9321,11 +9437,11 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
         await createNotification(
           env,
           technicianUserId,
-          "تم تحديث مهمة من ملف الإكسل",
+          "Task updated from Excel",
           await buildTechnicianTaskNotificationBody(
             env,
             linkedTechnician.id,
-            `تم تحديث الطلب رقم ${reference} ضمن مهامك من خلال ملف الإكسل.`
+            `Task ${reference} in your task list was updated from Excel.`
           ),
           "assignment",
           orderId
@@ -9824,6 +9940,7 @@ async function updateServiceOrderAssignment({
   actor,
   orderId,
   requestedTechnicianId,
+  assignmentReason = "",
   isAdmin,
   isOperationsManager,
   isTechnician,
@@ -9897,6 +10014,8 @@ async function updateServiceOrderAssignment({
     type: "assignment",
     actor: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
     source: "manual",
+    reason: assignmentReason,
+    automaticLimitsOverride: isOperationsManager,
     autoAssigned: false,
     technicianId: technician ? Number(technician.id) : null,
     technicianName: technician ? String(technician.name || "").trim() : "",
@@ -9915,11 +10034,11 @@ async function updateServiceOrderAssignment({
   if (technician && previousTechnicianId !== Number(technician.id) && Number(technician.user_id || 0) > 0) {
     notifications.push({
       userId: Number(technician.user_id),
-      title: "تم إسناد الطلب لك",
+      title: "Task assigned to you",
       body: await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `تم إسناد الطلب رقم ${requestNumber} لك.`
+        `Task ${requestNumber} was assigned to you.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -9932,11 +10051,11 @@ async function updateServiceOrderAssignment({
   ) {
     notifications.push({
       userId: Number(previousTechnician.user_id),
-      title: "تم نقل الطلب من قائمتك",
+      title: "Task removed from your list",
       body: await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `تم سحب الطلب رقم ${requestNumber} من قائمة مهامك.`
+        `Task ${requestNumber} was removed from your task list.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -9944,19 +10063,32 @@ async function updateServiceOrderAssignment({
   }
 
   const requestContext = buildAssignmentRequestContext(request);
-  const result = await database.operations.applyManualOrderAssignment({
-    orderId,
-    expectedTechnicianId: previousTechnicianId,
-    technicianId: technician ? Number(technician.id) : null,
-    auditEntry,
-    actor: {
-      ...actor,
-      id: Number(actor.id || actor.sub || 0) || null,
-      role: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
-    },
-    requestContext,
-    notifications,
-  });
+  let result;
+  try {
+    result = await database.operations.applyManualOrderAssignment({
+      orderId,
+      expectedTechnicianId: previousTechnicianId,
+      technicianId: technician ? Number(technician.id) : null,
+      auditEntry,
+      actor: {
+        ...actor,
+        id: Number(actor.id || actor.sub || 0) || null,
+        role: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
+      },
+      requestContext,
+      notifications,
+    });
+  } catch (error) {
+    const conflict = readAssignmentWriteConflict(error);
+    if (conflict) return json({
+      code: conflict.reasonCode,
+      retryable: conflict.retryable,
+      message: conflict.retryable
+        ? "يجري تحديث الطلبات الآن. أعد محاولة حفظ الإسناد بعد لحظات."
+        : "تعذر الإسناد: تحقق من بيانات الطلب وصلاحية المدير وتغطيته للمدينة.",
+    }, 409, request, env);
+    throw error;
+  }
 
   if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
   if (result?.outcome === "technician_not_found") return json({ message: "Technician not found" }, 404, request, env);
@@ -10004,8 +10136,9 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "Invalid order id" }, 400, request, env);
   }
 
-  const assignmentOnlyUpdate = touchedKeys.length === 1 && touchedKeys[0] === "technicianId";
-  if (assignmentOnlyUpdate) {
+  const assignmentIntent = readManualAssignmentIntent(body, isOperationsManager);
+  if (assignmentIntent.assignment) {
+    if (assignmentIntent.error) return json(assignmentIntent.error, 400, request, env);
     return updateServiceOrderAssignment({
       request,
       env,
@@ -10013,6 +10146,7 @@ async function updateServiceOrder(request, id, env) {
       actor,
       orderId,
       requestedTechnicianId: body.technicianId,
+      assignmentReason: assignmentIntent.reason,
       isAdmin,
       isOperationsManager,
       isTechnician,
@@ -10560,11 +10694,11 @@ async function updateServiceOrder(request, id, env) {
     await createNotification(
       env,
       technician.user_id,
-      "تم إسناد الطلب لك",
+      "Task assigned to you",
       await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `تم إسناد الطلب رقم ${requestNumber || orderId} لك.`
+        `Task ${requestNumber || orderId} was assigned to you.`
       ),
       "assignment",
       orderId,
@@ -10576,11 +10710,11 @@ async function updateServiceOrder(request, id, env) {
     await createNotification(
       env,
       previousTechnician.user_id,
-      "تم نقل الطلب من قائمتك",
+      "Task removed from your list",
       await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `تم سحب الطلب رقم ${requestNumber || orderId} من قائمة مهامك.`
+        `Task ${requestNumber || orderId} was removed from your task list.`
       ),
       "assignment",
       orderId,
@@ -10591,8 +10725,8 @@ async function updateServiceOrder(request, id, env) {
   if (isCustomerService && status !== String(existing.status || "").trim()) {
     await notifyOperationsManagersAboutStatusChange(
       env,
-      "تم تحديث حالة الطلب",
-      `تم تحديث حالة الطلب رقم ${requestNumber} إلى ${mapOrderStatusLabel(status)}${status === "canceled" && cancellationReason ? ` بسبب: ${cancellationReason}` : ""}.`,
+      "Order status updated",
+      `Task ${requestNumber} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
       orderId
     );
   }
@@ -10601,8 +10735,8 @@ async function updateServiceOrder(request, id, env) {
     await notifyUsersByRoles(
       env,
         ["admin", "customer_service"],
-        "تم تنسيق موعد الطلب",
-        `تم تحديد موعد الطلب رقم ${requestNumber} بتاريخ ${scheduledDate || "-"} الساعة ${scheduledTime || "-"}.`,
+        "Task appointment scheduled",
+        `Task ${requestNumber} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
         orderId
     );
 
@@ -10610,11 +10744,11 @@ async function updateServiceOrder(request, id, env) {
       await createNotification(
         env,
         technician.user_id,
-        "تم تحديث موعد المهمة",
+        "Task appointment updated",
         await buildTechnicianTaskNotificationBody(
           env,
           technician.id,
-          `تم تحديث موعد الطلب رقم ${requestNumber || orderId} إلى ${scheduledDate || "-"} الساعة ${scheduledTime || "-"}.`
+          `Task ${requestNumber || orderId} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
         ),
         "status_update",
         orderId
@@ -10626,8 +10760,8 @@ async function updateServiceOrder(request, id, env) {
     await notifyUsersByRoles(
       env,
         ["admin", "customer_service"],
-        "تم تحديث حالة الطلب",
-        `تم تحديث حالة الطلب رقم ${requestNumber} إلى ${mapOrderStatusLabel(status)}.`,
+        "Order status updated",
+        `Task ${requestNumber} status: ${status}.`,
         orderId
     );
   }
@@ -11027,6 +11161,7 @@ function resolveSmartTechnicianForImportedOrder(normalized = {}, context = null)
 }
 
 function resolveImportedTechnicianTarget(normalized = {}, options = {}) {
+  if (options.assignmentPolicyMode === true) return {technician:null,source:"",assignmentMatch:null};
   const explicitMatch = resolveLinkedTechnicianFromImportedAssignment(normalized, options.technicianCodeLookup);
   const assignmentSettings = options.assignmentSettings || options.autoAssignmentContext?.assignmentSettings || {};
   const allowCityFallback = options.allowCityFallback === true || options.allowCoverageFallback === true;
@@ -11273,6 +11408,7 @@ function normalizeDeliveryType(value) {
 
 function normalizeImportedOrderStatus(value) {
   const normalized = String(value || "pending").trim().toLowerCase();
+  if (isZamilAwaitingOtpStatus(normalized)) return "in_transit";
   if (normalized.includes("check shipment") || normalized.includes("shipment check") || normalized.includes("warehouse")) {
     return "pending";
   }
@@ -12147,6 +12283,8 @@ function normalizeServiceOrderInput(body) {
     notes,
     soId: soId || requestNumber,
     woId,
+    zamilHistory: readZamilHistory(body.zamilHistory),
+    sourceDateBasis: String(body.importMeta?.taskDateBasis || body.sourceDateBasis || "").trim().toLowerCase(),
     acDetails,
     primaryAcType: acDetails[0]?.type || "split",
     totalQuantity: acDetails.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
@@ -12241,20 +12379,20 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
   }
 
   const reference = normalized?.requestNumber || normalized?.soId || normalized?.woId || String(relatedOrderId || "").trim() || "-";
-  const customer = String(normalized?.customerName || "").trim() || "العميل";
+  const customer = String(normalized?.customerName || "").trim() || "customer";
   const issueSummary = [
-    issues.missingAreaCode ? `رمز المنطقة ${issues.areaCode || "-"} غير موجود` : "",
-    issues.missingTechCode ? `رمز الفني ${issues.techCode || "-"} غير موجود` : "",
-    !issues.needsReview && hasAssignmentCode && !technician ? `لا يوجد فني مربوط داخل النظام للكود ${assignment.techId || "-"}` : "",
+    issues.missingAreaCode ? `Area code ${issues.areaCode || "-"} is missing` : "",
+    issues.missingTechCode ? `Technician code ${issues.techCode || "-"} is missing` : "",
+    !issues.needsReview && hasAssignmentCode && !technician ? `No linked technician exists for code ${assignment.techId || "-"}` : "",
   ]
     .filter(Boolean)
-    .join("، ");
+    .join(", ");
 
   await notifyUsersByRoles(
     env,
     ["admin", "operations_manager", "customer_service", "excel_uploader"],
-    "مراجعة تعيين الفني مطلوبة",
-    `الطلب رقم ${reference} للعميل ${customer} يحتوي على كود تعيين يحتاج مراجعة (${issues.techId || "-"}). ${issueSummary}. يرجى تعيين الفني يدويًا لهذا الطلب.`,
+    "Technician assignment review required",
+    `Task ${reference}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
     relatedOrderId,
     "assignment_review"
   );
@@ -12593,6 +12731,10 @@ async function encodeJsonArrayForStorage(value) {
 }
 
 async function parseStoredJsonArray(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+
   const text = String(value || "[]");
   if (!text.startsWith(COMPRESSED_JSON_PREFIX)) {
     return parseJsonArray(text);

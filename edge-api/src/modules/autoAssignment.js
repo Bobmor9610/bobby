@@ -122,6 +122,12 @@ const COVERAGE_SOURCE_BY_MATCH = {
   city_coverage: "coverage_city",
 };
 
+function isTopLevelTeamManager(technician = {}) {
+  return String(technician.teamRole || technician.team_role || "manager") === "manager"
+    && !technician.managerTechnicianId
+    && !technician.manager_technician_id;
+}
+
 function resolveTechnicianCoverageCapacity(technician = {}, city = "", deps = {}) {
   const doesTechnicianCoverCity = deps.doesTechnicianCoverCity;
   const coverageKeys = Array.isArray(technician.coverageKeys)
@@ -223,8 +229,13 @@ export function resolveSmartTechnicianForImportedOrder(normalized = {}, context 
     return { technician: null, match: null, source: "" };
   }
 
-  const regionalCandidates = candidates.filter((technician) => isRegionalLeadTechnician(technician));
-  const assignmentPool = regionalCandidates.length ? regionalCandidates : candidates;
+  const managerCandidates = candidates.filter((technician) => isTopLevelTeamManager(technician));
+  const regionalCandidates = managerCandidates.filter((technician) => isRegionalLeadTechnician(technician));
+  const assignmentPool = regionalCandidates.length ? regionalCandidates : managerCandidates;
+
+  if (!assignmentPool.length) {
+    return { technician: null, match: null, source: "" };
+  }
 
   const scored = assignmentPool
     .map((technician) => {

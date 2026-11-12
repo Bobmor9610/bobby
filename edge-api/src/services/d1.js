@@ -73,11 +73,18 @@ export function createD1DatabaseAdapter(env = {}) {
       changes.updated_at = new Date().toISOString();
     }
     const columns = Object.keys(changes);
-    const condition = options.onlyIfUnassigned ? " AND technician_id IS NULL" : "";
+    let condition = options.onlyIfUnassigned ? " AND technician_id IS NULL" : "";
+    const conditionBindings = [];
+    if (options.closureClaim) {
+      const statuses = options.closureClaim.statuses || [];
+      condition += ` AND zamil_closure_status IN (${statuses.map(() => "?").join(", ")})`
+        + " AND (zamil_close_requested_at IS NULL OR zamil_close_requested_at < ?)";
+      conditionBindings.push(...statuses, options.closureClaim.requestedBefore);
+    }
     const result = await db.prepare(
       `UPDATE service_orders SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?${condition}`
-    ).bind(...columns.map((column) => changes[column]), Number(id)).run();
-    if (options.onlyIfUnassigned && Number(result?.meta?.changes || 0) === 0) return null;
+    ).bind(...columns.map((column) => changes[column]), Number(id), ...conditionBindings).run();
+    if ((options.onlyIfUnassigned || options.closureClaim) && Number(result?.meta?.changes || 0) === 0) return null;
     return first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]);
   };
 
@@ -530,6 +537,14 @@ export function createD1DatabaseAdapter(env = {}) {
     serviceOrders: {
       getById: (id) => first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]),
       updateById: updateServiceOrderRow,
+      listClosureMonitorRows: ({ limit = 200 } = {}) => all(
+        `${serviceOrderSelect}
+         WHERE o.zamil_closure_status IN ('requested', 'otp_submitted')
+           AND o.status NOT IN ('canceled', 'cancelled')
+         ORDER BY o.zamil_close_requested_at ASC, o.id ASC
+         LIMIT ?`,
+        [Math.max(1, Math.min(500, Number(limit) || 200))]
+      ),
       create: createServiceOrderRow,
       listReferenceRows: ({ references = [], excludeOrderId = null } = {}) =>
         listReferenceRows("service_orders", references, excludeOrderId),
@@ -927,7 +942,7 @@ export function createD1DatabaseAdapter(env = {}) {
           Number(actor.id || actor.sub || 0) || null, String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
           String(orderId), String(auditEntry.requestNumber || orderId), technicianId ? "assigned_technician" : "unassigned_technician",
           JSON.stringify({ technicianId: expectedTechnicianId || null }), JSON.stringify({ technicianId: technicianId || null }),
-          JSON.stringify({ source: "manual" }), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+          JSON.stringify({ source: "manual", reason: auditEntry.reason || "", automaticLimitsOverride: Boolean(auditEntry.automaticLimitsOverride) }), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
         ).run();
         const createdNotifications = [];
         for (const notification of notifications.slice(0, 2)) {

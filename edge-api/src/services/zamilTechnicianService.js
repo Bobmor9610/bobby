@@ -5,6 +5,9 @@ import {
   parseZamilJsonResponse,
   readZamilSettingsFromEnv,
 } from "../zamilChat.js";
+import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
+import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
+import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
 
 const ZAMIL_AUTH_CACHE_TTL_MS = 45 * 60 * 1000;
 let cachedZamilAuth = null;
@@ -16,7 +19,13 @@ export function createZamilTechnicianService(deps = {}) {
     writeAuditLog,
     requireRoles,
     fetchImpl = fetch,
+    now = () => new Date(),
   } = deps;
+
+  function rejectWhenZamilDateIsNotToday(record, request, env) {
+    const rejection = evaluateZamilRecordClosureDate(record, now());
+    return rejection ? json(rejection.body, rejection.status, request, env) : null;
+  }
 
   async function getTechnicianZamilWorkOrder(request, id, env) {
     const appAuth = await requireTechnicianAccess(request, env, requireRoles);
@@ -88,6 +97,11 @@ export function createZamilTechnicianService(deps = {}) {
       if (validation) {
         return json({ message: validation }, 409, request, env);
       }
+      const dateRejection = rejectWhenZamilDateIsNotToday(before, request, env);
+      if (dateRejection) return dateRejection;
+      if (readZamilLiveStatus(before).phase === "installed") {
+        return json({ workOrder: mapZamilWorkOrder(before), requiresOtp: true, alreadyInstalled: true }, 200, request, env);
+      }
 
       const zamil = await requestZamil(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
         method: "POST",
@@ -142,6 +156,8 @@ export function createZamilTechnicianService(deps = {}) {
         method: "GET",
       });
       const before = beforeResponse.body?.workOrder || beforeResponse.body?.record || null;
+      const dateRejection = before ? rejectWhenZamilDateIsNotToday(before, request, env) : null;
+      if (dateRejection) return dateRejection;
 
       const zamil = await requestZamil(
         env,
@@ -364,10 +380,19 @@ async function processQueuedSyncRow(env, row = {}) {
   try {
     let zamil;
     if (action === "installed") {
-      zamil = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
-        method: "POST",
-        body: { status: "installed", notes: cleanString(payload.notes, 1000) },
+      const current = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}`, {
+        method: "GET",
       });
+      const phase = readZamilLiveStatus(current.body?.workOrder || current.body?.record || null).phase;
+      if (["installed", "completed", "canceled"].includes(phase)) {
+        // The original request reached Zamil; replaying would duplicate "installed" in its history.
+        zamil = current;
+      } else {
+        zamil = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
+          method: "POST",
+          body: { status: "installed", notes: cleanString(payload.notes, 1000) },
+        });
+      }
     } else if (action === "verifyInstallationOtp") {
       throw new Error("OTP verification cannot be replayed from the synchronization queue");
     } else {
@@ -571,6 +596,15 @@ function extractWorkOrderIdFromNotes(notes) {
   return match?.[1] ? normalizeZamilWorkOrderId(match[1]) : "";
 }
 
+export function evaluateZamilRecordClosureDate(record, now = new Date()) {
+  const info = resolveZamilTaskDateInfo(record || {});
+  return evaluateOrderClosureDate({
+    scheduledDate: info.basis === "fallback" ? "" : info.date,
+    today: getClosureTodayString(now),
+    providerSource: true,
+  });
+}
+
 function validateInstalledTransition(record) {
   if (!record) {
     return "الطلب غير موجود.";
@@ -717,6 +751,7 @@ function normalizeZamilLiveStatusForSite(value) {
   const status = cleanString(value, 120).trim().toLowerCase();
   if (!status) return "";
   if (status.includes("cancel") || status.includes("ملغي")) return "canceled";
+  if (isZamilAwaitingOtpStatus(status)) return "in_transit";
   if (status.includes("return") || status.includes("refund") || status.includes("استرجاع") || status.includes("ارجاع") || status.includes("إرجاع")) {
     return "return_request";
   }

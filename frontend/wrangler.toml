@@ -51,7 +51,7 @@ CACHE_CONTROL_STATIC = "public, max-age=31536000, immutable"
 name = "tarkeeb-pro-frontend-staging"
 workers_dev = true
 preview_urls = true
-routes = [{ pattern = "staging.kumeelalnahab.com", custom_domain = true }]
+routes = [{ pattern = "staging.trkeebpro.app", custom_domain = true }]
 
 [env.staging.assets]
 binding = "ASSETS"
@@ -65,8 +65,8 @@ service = "tarkeeb-pro-edge-api-staging"
 
 [env.staging.vars]
 API_ORIGIN = "https://edge-api-staging.internal"
-API_FALLBACK_ORIGIN = "https://api-staging.kumeelalnahab.com"
-EXCEL_UPLOAD_ORIGIN = "https://api-staging.kumeelalnahab.com"
+API_FALLBACK_ORIGIN = "https://api-staging.trkeebpro.app"
+EXCEL_UPLOAD_ORIGIN = "https://api-staging.trkeebpro.app"
 ENABLE_SECURITY_HEADERS = "true"
 ENABLE_RATE_LIMITING = "true"
 CACHE_CONTROL_HTML = "private, no-store, no-cache, must-revalidate"

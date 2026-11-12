@@ -43,7 +43,7 @@ export default function WorkspaceSidebar() {
             accounting: 'المحاسبة',
             accountingOverview: 'ملخص المحاسبة',
             additionalWorks: 'الأعمال الإضافية',
-            technicianOverview: 'لوحة الفني',
+            technicianOverview: 'لوحة التشغيل',
             customerOverview: 'بوابة العميل',
             customerServiceOverview: 'لوحة خدمة العملاء',
             todayFollowUp: 'متابعة اليوم',
@@ -70,6 +70,8 @@ export default function WorkspaceSidebar() {
             assignments: 'تعيين الطلبات',
             returns: 'المسترجعات',
             installationTeams: 'فرق التركيب',
+            closureMonitor: 'مراقبة الإغلاق',
+            closureCenter: 'مركز الإغلاق',
             excelSync: 'مزامنة الإكسل',
             activeDate: 'تاريخ التشغيل',
             language: 'English',
@@ -122,7 +124,7 @@ export default function WorkspaceSidebar() {
             accounting: 'Accounting',
             accountingOverview: 'Accounting summary',
             additionalWorks: 'Additional works',
-            technicianOverview: 'Technician workspace',
+            technicianOverview: 'Operations board',
             customerOverview: 'Customer portal',
             customerServiceOverview: 'Customer service board',
             todayFollowUp: 'Today follow-up',
@@ -149,6 +151,8 @@ export default function WorkspaceSidebar() {
             assignments: 'Team assignments',
             returns: 'Returns',
             installationTeams: 'Installation teams',
+            closureMonitor: 'Closure monitor',
+            closureCenter: 'Closure center',
             excelSync: 'Excel sync',
             activeDate: 'Operational date',
             language: 'العربية',
@@ -290,6 +294,9 @@ export default function WorkspaceSidebar() {
                     className={({ isActive }) => {
                       const active = item.activeSearch
                         ? location.pathname + location.search === item.to || (
+                            location.pathname === String(item.to).split('?')[0] &&
+                            (item.activeSearchPrefixes || []).some((prefix) => location.search.startsWith(prefix))
+                          ) || (
                             item.activeWhenSearchEmpty &&
                             !location.search &&
                             location.pathname === String(item.to).split('?')[0]

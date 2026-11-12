@@ -14,6 +14,7 @@ export default function useAssignmentReview({ assignmentReviewQueue, enabled = t
   const [autoAssignmentPreview, setAutoAssignmentPreview] = useState(null);
   const [assignmentSettings, setAssignmentSettings] = useState(defaultAssignmentSettings);
   const [assignmentSettingsLoading, setAssignmentSettingsLoading] = useState(true);
+  const [policyModeEnabled, setPolicyModeEnabled] = useState(false);
 
   const refreshAssignmentSettings = useCallback(async () => {
     setAssignmentSettingsLoading(true);
@@ -21,6 +22,7 @@ export default function useAssignmentReview({ assignmentReviewQueue, enabled = t
       const data = await coreRepository.operations.getAssignmentSettings();
       const nextSettings = normalizeAssignmentSettings(data?.assignmentSettings || {});
       setAssignmentSettings(nextSettings);
+      setPolicyModeEnabled(data?.assignmentEngine?.policyModeEnabled === true);
       return nextSettings;
     } finally {
       setAssignmentSettingsLoading(false);
@@ -174,7 +176,9 @@ export default function useAssignmentReview({ assignmentReviewQueue, enabled = t
     handlePreviewAutoAssignment,
     handleRematchReviewCodes,
     handleRunAutoAssignment,
+    policyModeEnabled,
     previewingAutoAssignment,
+    refreshAssignmentSettings,
     rematchingReviewCodes,
     runningAutoAssignment,
     setShowAllAssignmentReview,

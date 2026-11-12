@@ -22,6 +22,7 @@ describe("route matcher smoke coverage", () => {
     ["PUT", "/api/projects/5/geography", "projectGeographySave", { id: "5" }],
     ["GET", "/api/projects/5/configuration", "projectConfigurationGet", { id: "5" }],
     ["PUT", "/api/projects/5/configuration/catalog", "projectConfigurationCatalogSave", { id: "5" }],
+    
     ["PUT", "/api/projects/5/configuration/draft", "projectConfigurationDraftSave", { id: "5" }],
     ["POST", "/api/projects/5/configuration/validate", "projectConfigurationValidate", { id: "5" }],
     ["POST", "/api/projects/5/configuration/propose", "projectConfigurationPropose", { id: "5" }],
@@ -111,6 +112,11 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/technician/work-orders/52216241355", "technicianZamilWorkOrderGet", { id: "52216241355" }],
     ["POST", "/api/technician/work-orders/52216241355/installed", "technicianZamilInstalled", { id: "52216241355" }],
     ["POST", "/api/technician/work-orders/52216241355/verify-installation-otp", "technicianZamilVerifyOtp", { id: "52216241355" }],
+    ["POST", "/api/operations/orders/12/closure-reconcile", "orderClosureReconcile", { id: "12" }],
+    ["GET", "/api/operations/closure-monitor", "closureMonitorList", {}],
+    ["GET", "/api/operations/assignment-policies", "assignmentPoliciesGet", {}],
+    ["PUT", "/api/operations/assignment-policies", "assignmentPolicySave", {}],
+    ["GET", "/api/operations/assignment-runs", "assignmentRunsList", {}],
     ["POST", "/api/technician/work-orders/52216241355/installation-photos", "technicianInstallationPhotosUpload", { id: "52216241355" }],
     ["GET", "/api/operations/orders/123/messages", "orderMessagesGet", { id: "123" }],
     ["POST", "/api/operations/orders/123/messages", "orderMessagesSend", { id: "123" }],
@@ -168,6 +174,8 @@ describe("route matcher smoke coverage", () => {
       ["POST", "/api/operations/orders/status-updates", "ordersStatusBatchUpdate"],
       ["POST", "/api/operations/orders/sync-from-android", "ordersSyncFromAndroid"],
       ["GET", "/api/operations/orders/assignment-review", "ordersAssignmentReview"],
+      ["GET", "/api/operations/orders/attention", "ordersAttention"],
+      ["POST", "/api/operations/orders/zamil-export/reconcile", "ordersZamilExportReconcile"],
       ["GET", "/api/operations/orders/42/messages", "orderMessagesGet"],
       ["GET", "/api/operations/orders/42/whatsapp-chat", "orderWhatsAppChatGet"],
     ]) {

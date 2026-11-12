@@ -95,6 +95,7 @@ export default function WorkspaceGuide() {
   const role = user?.role || '';
   const hintKey = `workspaceGuideHintSeen:${role}`;
   const [showHint, setShowHint] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
   const openerRef = useRef(null);
@@ -117,6 +118,23 @@ export default function WorkspaceGuide() {
 
   const { page, sectionNote } = guide;
   const hasGuide = Boolean(page);
+
+  useEffect(() => {
+    if (!hasGuide) return undefined;
+    const header = document.querySelector('.nav-wrap');
+    if (!header) return undefined;
+    const measureHeader = () => setHeaderHeight(Math.ceil(header.getBoundingClientRect().height));
+    measureHeader();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureHeader);
+    observer?.observe(header);
+    window.addEventListener('resize', measureHeader);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measureHeader);
+    };
+  }, [hasGuide, lang, location.pathname]);
+
+  const floatingStyle = { '--workspace-guide-header-height': `${headerHeight}px` };
 
   const openGuide = useCallback(() => {
     if (!hasGuide) return;
@@ -202,6 +220,7 @@ export default function WorkspaceGuide() {
         className="workspace-guide-trigger"
         onClick={openGuide}
         ref={triggerRef}
+        style={floatingStyle}
         type="button"
       >
         <FiHelpCircle aria-hidden="true" />
@@ -210,7 +229,7 @@ export default function WorkspaceGuide() {
       </button>
 
       {showHint && !open ? (
-        <div className="workspace-guide-hint" dir={isRTL ? 'rtl' : 'ltr'} role="status">
+        <div className="workspace-guide-hint" dir={isRTL ? 'rtl' : 'ltr'} role="status" style={floatingStyle}>
           <p>{copy.hint}</p>
           <div>
             <button className="workspace-guide-hint-primary" onClick={openGuide} type="button">{copy.hintAction}</button>

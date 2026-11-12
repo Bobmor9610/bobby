@@ -14,6 +14,9 @@ export function createRemoteOperationsApi(apiClient) {
     listTaskPage: (params = {}, config = {}) => apiClient.get('/operations/orders', { ...config, params }),
     getAssignmentSettings: () => apiClient.get('/operations/assignment-settings'),
     updateAssignmentSettings: (data = {}) => apiClient.put('/operations/assignment-settings', data),
+    getAssignmentPolicies: (date) => apiClient.get('/operations/assignment-policies', { params: { date } }),
+    saveAssignmentPolicy: (command) => apiClient.put('/operations/assignment-policies', command),
+    getAssignmentRuns: () => apiClient.get('/operations/assignment-runs'),
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),
     createEndOfDaySnapshot: (data = {}) => apiClient.post('/operations/end-of-day-snapshots', data),
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
@@ -41,6 +44,8 @@ export function createRemoteOperationsApi(apiClient) {
     autoAssignOrders: (data) => apiClient.post('/operations/orders/auto-assign', data),
     rematchExcelCodes: (data) => apiClient.post('/operations/orders/rematch-excel-codes', data),
     getAssignmentReview: (params = {}) => apiClient.get('/operations/orders/assignment-review', { params }),
+    getOrdersAttention: () => apiClient.get('/operations/orders/attention'),
+    reconcileZamilExport: (rows) => apiClient.post('/operations/orders/zamil-export/reconcile', { rows }),
     autoUnassignOrders: (data) => apiClient.post('/operations/orders/auto-unassign', data),
     sendAnnouncement: (data) => apiClient.post('/operations/announcements', data),
     getOrderMessages: (orderId) => apiClient.get(`/operations/orders/${compactOrderId(orderId)}/messages`),
@@ -78,6 +83,8 @@ export function createRemoteOperationsApi(apiClient) {
     completeInternal: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/complete-internal`),
     cancelOrder: (orderId, reason) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/cancel`, { reason }),
     approveClosure: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/close-approve`),
+    getClosureMonitor: () => apiClient.get('/operations/closure-monitor'),
+    reconcileClosure: (orderId) => apiClient.post(`/operations/orders/${compactOrderId(orderId)}/closure-reconcile`),
     getSummary: () => apiClient.get('/operations/summary'),
   };
 }

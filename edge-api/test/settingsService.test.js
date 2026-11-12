@@ -30,7 +30,6 @@ describe("assignment settings", () => {
     assert.equal(normalized.respectDailyCapacity, true);
     assert.equal(normalized.strictness, "balanced");
     assert.deepEqual(normalized.priorityOrder, [
-      "selected_city",
       "lowest_load",
       "area_availability",
       "smart_coverage",
@@ -57,7 +56,7 @@ describe("assignment settings", () => {
     assert.equal(defaults.strictness, "balanced");
     assert.ok(defaults.priorityOrder.includes("smart_coverage"));
     assert.ok(defaults.priorityOrder.includes("remaining_capacity"));
-    assert.ok(defaults.priorityOrder.includes("selected_city"));
+    assert.ok(!defaults.priorityOrder.includes("selected_city"));
   });
 
   it("normalizes VPS automation fields and interval boundaries", () => {
