@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FiRefreshCw, FiUserCheck } from 'react-icons/fi';
 
+import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../../../constants/manualAssignmentReasons';
 import coreRepository from '../../../repositories/coreRepository';
 import { isOrderTerminalStatus } from '../../../utils/internalOrders';
 import { createOperationsEventOrigin } from '../../../utils/operations/events';
@@ -76,7 +77,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
   const saveAssignment = async () => {
     if (!order?.id || terminal || saving || selectedId === String(order.technicianId || '')) return;
     if (reason.trim().length < 10 || reason.trim().length > 1000) {
-      setError(lang === 'ar' ? 'اكتب سببًا من 10 إلى 1000 حرف' : 'Enter a reason of 10 to 1000 characters');
+      setError(lang === 'ar' ? 'اختر سبب الإسناد اليدوي' : 'Select a manual assignment reason');
       return;
     }
     const selectedTechnician = technicians.find((technician) => String(technician.id) === selectedId);
@@ -143,7 +144,10 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
           )}
           <label>
             {lang === 'ar' ? 'سبب الإسناد اليدوي (يسمح بتجاوز الحدود التلقائية)' : 'Manual assignment reason (allows exceeding automatic limits)'}
-            <textarea className="input" disabled={saving} minLength={10} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} />
+            <select className="input" data-assignment-reason disabled={saving} value={reason} onChange={(event) => setReason(event.target.value)}>
+              <option value="">{getManualAssignmentReasonPlaceholder(lang)}</option>
+              {getManualAssignmentReasonOptions(lang).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
           </label>
           <button
             className="btn-primary"

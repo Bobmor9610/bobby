@@ -1,3 +1,4 @@
+import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../constants/manualAssignmentReasons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import toast from 'react-hot-toast';
@@ -1151,6 +1152,8 @@ function OperationsLegacyWorkspace() {
         open={Boolean(pendingAssignment)}
         title={t.assignmentConfirmTitle}
         withInput
+        inputOptions={getManualAssignmentReasonOptions(lang)}
+        inputPlaceholder={getManualAssignmentReasonPlaceholder(lang)}
         inputLabel={lang === "ar" ? "سبب الإسناد اليدوي (يشمل السماح بتجاوز الحدود التلقائية)" : "Manual assignment reason (allows exceeding automatic limits)"}
       />
     </section>

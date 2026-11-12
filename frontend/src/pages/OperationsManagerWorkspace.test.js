@@ -325,12 +325,13 @@ test('dashboard manual assignment collects an audit reason before saving', async
   expect(update).not.toHaveBeenCalled();
   const dialog = host.querySelector('[role="dialog"]');
   expect(dialog).toBeTruthy();
-  const reason = dialog.querySelector('textarea');
+  const reason = dialog.querySelector('select');
+  expect(dialog.querySelector('textarea')).toBeNull();
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Operational capacity exception');
-    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'موازنة الأحمال بين فرق العمل');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await act(async () => { dialog.querySelector('.btn-primary').click(); await flush(); });
-  expect(update).toHaveBeenCalledWith(41, { technicianId: '5', assignmentReason: 'Operational capacity exception' }, expect.any(Object));
+  expect(update).toHaveBeenCalledWith(41, { technicianId: '5', assignmentReason: 'موازنة الأحمال بين فرق العمل' }, expect.any(Object));
 
 });

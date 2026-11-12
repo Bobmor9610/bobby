@@ -1,3 +1,4 @@
+import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../constants/manualAssignmentReasons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -1053,7 +1054,7 @@ export default function Dashboard() {
         toast.success(nextStatus === 'completed' ? t.successInlineCompleted : t.successInlineRescheduled);
       } else if (type === 'assignment') {
         if (String(reason || '').trim().length < 10 || String(reason || '').trim().length > 1000) {
-          toast.error(lang === 'ar' ? 'اكتب سببًا من 10 إلى 1000 حرف' : 'Enter a reason of 10 to 1000 characters');
+          toast.error(lang === 'ar' ? 'اختر سبب الإسناد اليدوي' : 'Select a manual assignment reason');
           return;
         }
         const updateData = await coreRepository.orders.update(order.id, { technicianId: actionDialog.technicianId || null, assignmentReason: reason.trim() });
@@ -1099,6 +1100,8 @@ export default function Dashboard() {
         description={actionDialog?.description}
         initialValue={actionDialog?.initialValue}
         inputLabel={t.reasonLabel}
+        inputOptions={actionDialog?.type === 'assignment' ? getManualAssignmentReasonOptions(lang) : undefined}
+        inputPlaceholder={getManualAssignmentReasonPlaceholder(lang)}
         loading={updatingId === actionDialog?.order?.id}
         onCancel={closeActionDialog}
         onConfirm={confirmActionDialog}

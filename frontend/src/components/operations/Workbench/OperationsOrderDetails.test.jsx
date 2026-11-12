@@ -95,22 +95,23 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
   const saveButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('حفظ التعيين'));
   click(saveButton);
   expect(coreRepository.orders.update).not.toHaveBeenCalled();
-  expect(host.querySelector('[role="alert"]').textContent).toContain('10');
+  expect(host.querySelector('[role="alert"]').textContent).toContain('اختر سبب');
   let resolveUpdate;
   coreRepository.orders.update.mockImplementationOnce(() => new Promise((resolve) => {
     resolveUpdate = resolve;
   }));
   act(() => {
-    const reason = host.querySelector('textarea');
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Correct the assigned team');
-    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    const reason = host.querySelector('[data-assignment-reason]');
+    expect(host.querySelector('.ops-order-assignment-form textarea')).toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'تصحيح تعيين سابق للطلب');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
   });
   click(saveButton);
   await act(async () => resolveUpdate({
     order: { id: 7, customerName: 'Customer', status: 'scheduled', technicianId: '11', technicianName: 'Riyadh Team' },
   }));
 
-  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11', assignmentReason: 'Correct the assigned team' }, expect.objectContaining({ eventOriginToken: expect.any(String) }));
+  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11', assignmentReason: 'تصحيح تعيين سابق للطلب' }, expect.objectContaining({ eventOriginToken: expect.any(String) }));
   expect(mutationOrigins).toEqual([coreRepository.orders.update.mock.calls[0][2].eventOriginToken]);
   expect(updates).toHaveLength(1);
   expect(host.textContent).toContain('Riyadh Team');
@@ -135,9 +136,10 @@ it('excludes and rejects an assignment-eligible team outside the order city cove
   act(() => select.dispatchEvent(new Event('change', { bubbles: true })));
   const saveButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Save assignment'));
   act(() => {
-    const reason = host.querySelector('textarea');
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(reason, 'Correct the assigned team');
-    reason.dispatchEvent(new Event('input', { bubbles: true }));
+    const reason = host.querySelector('[data-assignment-reason]');
+    expect(host.querySelector('.ops-order-assignment-form textarea')).toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'تصحيح تعيين سابق للطلب');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
   });
   click(saveButton);
   expect(coreRepository.orders.update).not.toHaveBeenCalled();
