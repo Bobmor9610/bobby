@@ -16,24 +16,22 @@ describe("Zamil sync policy", () => {
       resolveZamilSyncMode({ trigger: "manual", requestedMode: "full" }),
       "full",
     );
-    assert.equal(
-      resolveZamilSyncMode({
-        trigger: "automatic",
-        latestFullStartedAt: "2026-08-30T00:00:00.000Z",
-        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
-        fullSyncIntervalHours: 24,
-      }),
-      "smart",
-    );
-    assert.equal(
-      resolveZamilSyncMode({
-        trigger: "automatic",
-        latestFullStartedAt: "2026-08-29T00:00:00.000Z",
-        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
-        fullSyncIntervalHours: 24,
-      }),
-      "full",
-    );
+    const automatic = (latestFullStartedAt, now) => resolveZamilSyncMode({
+      trigger: "automatic",
+      latestFullStartedAt,
+      nowMs: Date.parse(now),
+      fullSyncIntervalHours: 24,
+    });
+    // Daytime (15:00 Riyadh): no full audit even after 36 hours; it waits for the quiet window.
+    assert.equal(automatic("2026-08-30T00:00:00.000Z", "2026-08-30T12:00:00.000Z"), "smart");
+    assert.equal(automatic("2026-08-29T00:00:00.000Z", "2026-08-30T12:00:00.000Z"), "smart");
+    // Quiet window (02:00 Riyadh) once at least 12 hours have passed.
+    assert.equal(automatic("2026-08-30T12:00:00.000Z", "2026-08-30T23:00:00.000Z"), "smart");
+    assert.equal(automatic("2026-08-30T00:00:00.000Z", "2026-08-30T23:00:00.000Z"), "full");
+    // Catch-up at any hour after two missed intervals.
+    assert.equal(automatic("2026-08-28T11:00:00.000Z", "2026-08-30T12:00:00.000Z"), "full");
+    // The first audit is never deferred.
+    assert.equal(automatic("", "2026-08-30T12:00:00.000Z"), "full");
   });
 
   it("does not classify an identical provider payload as an update", () => {
