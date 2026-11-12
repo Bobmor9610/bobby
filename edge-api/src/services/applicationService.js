@@ -4589,7 +4589,7 @@ function buildSyncRunId(sourceId) {
 
 async function runZamilTechnicianQueueProcessing(env, request, actor, trigger) {
   const before = await readTechnicianSyncQueueSummary(env);
-  const syncRequest = new Request("https://api.kumeelalnahab.com/api/technician/sync/process", {
+  const syncRequest = new Request("https://api.trkeebpro.app/api/technician/sync/process", {
     method: "POST",
     headers: env.TECHNICIAN_APP_API_KEY ? { "x-technician-app-key": env.TECHNICIAN_APP_API_KEY } : {},
   });

@@ -13,8 +13,8 @@ export default function PrivacyPolicy() {
         <h1>{lang === 'ar' ? 'سياسة الخصوصية' : 'Privacy Policy'}</h1>
         <p>
           {lang === 'ar'
-            ? 'توضح هذه الصفحة نطاق استخدام البيانات داخل مساحة العمليات عبر kumeelalnahab.com وحدود هذا التعريف.'
-            : 'This page explains how information is used within the operations workspace at kumeelalnahab.com and the limits of this notice.'}
+            ? 'توضح هذه الصفحة نطاق استخدام البيانات داخل مساحة العمليات عبر trkeebpro.app وحدود هذا التعريف.'
+            : 'This page explains how information is used within the operations workspace at trkeebpro.app and the limits of this notice.'}
         </p>
       </div>
 

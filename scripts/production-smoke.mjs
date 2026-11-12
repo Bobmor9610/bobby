@@ -7,7 +7,7 @@ import { loadEnvFiles, resolveEnvCandidates } from "./load-env.mjs";
 loadEnvFiles(resolveEnvCandidates(process.cwd()));
 
 const baseUrl = String(
-  process.env.SMOKE_BASE_URL || process.env.OPS_HEALTH_BASE_URL || "https://kumeelalnahab.com"
+  process.env.SMOKE_BASE_URL || process.env.OPS_HEALTH_BASE_URL || "https://trkeebpro.app"
 ).replace(/\/+$/, "");
 const apiBaseUrl = `${baseUrl}/api`;
 const requireAll = String(process.env.SMOKE_REQUIRE_ALL || "").toLowerCase() === "true";

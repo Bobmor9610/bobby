@@ -8,8 +8,8 @@ export const DEFAULT_ALLOWED_ORIGINS = [
   "https://localhost",
   "https://127.0.0.1",
   "capacitor://localhost",
-  "https://kumeelalnahab.com",
-  "https://www.kumeelalnahab.com",
+  "https://trkeebpro.app",
+  "https://www.trkeebpro.app",
 ];
 
 const DEVELOPMENT_ORIGIN_PATTERNS = [/^https?:\/\/localhost(?::\d+)?$/i, /^https?:\/\/127\.0\.0\.1(?::\d+)?$/i];

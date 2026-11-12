@@ -9,8 +9,8 @@ import {
 const exactProduction = {
   PRODUCTION_MONITOR_ALLOW_REMOTE: "true",
   PRODUCTION_MONITOR_ENVIRONMENT: "production",
-  PRODUCTION_MONITOR_API_URL: "https://api.kumeelalnahab.com",
-  PRODUCTION_MONITOR_FRONTEND_URL: "https://kumeelalnahab.com",
+  PRODUCTION_MONITOR_API_URL: "https://api.trkeebpro.app",
+  PRODUCTION_MONITOR_FRONTEND_URL: "https://trkeebpro.app",
   PRODUCTION_SUPABASE_REF: "ebpdlfweiojtqwrragzc",
   PRODUCTION_DB_HOST: "aws-1-ap-northeast-1.pooler.supabase.com",
   PRODUCTION_DB_USER: "postgres.ebpdlfweiojtqwrragzc",
