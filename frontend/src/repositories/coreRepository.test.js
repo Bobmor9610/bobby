@@ -13,6 +13,7 @@ jest.mock('../services/api', () => ({
   },
   operationsService: {
     getOrders: jest.fn(),
+    getDailyReport: jest.fn(),
     getAnalytics: jest.fn(),
     getReferenceData: jest.fn(),
     getOrderById: jest.fn(),
@@ -273,3 +274,15 @@ describe('focused operations repository clients', () => {
     ]);
   });
 });
+
+ test('daily report consumes the direct Worker payload and forwards cancellation', async () => {
+  const report = { operationalDate: '2026-11-09', summary: { total: 0 }, issues: { items: [] } };
+  const controller = new AbortController();
+  operationsService.getDailyReport.mockResolvedValue({ data: report });
+  await expect(coreRepository.operations.getDailyReport({ date: report.operationalDate }, { signal: controller.signal })).resolves.toEqual(report);
+  expect(operationsService.getDailyReport).toHaveBeenCalledWith({ date: report.operationalDate }, { signal: controller.signal });
+ });
+ test('daily report rejects an empty successful response', async () => {
+  operationsService.getDailyReport.mockResolvedValue({ data: {} });
+  await expect(coreRepository.operations.getDailyReport()).rejects.toThrow('Invalid daily report response');
+ });

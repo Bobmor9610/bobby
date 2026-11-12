@@ -36,8 +36,8 @@
   },
   "scripts": {
     "prepare:excel-import": "node ../scripts/generate-excel-import-asset.mjs",
-    "predev": "npm run prepare:excel-import",
-    "prebuild": "npm run prepare:excel-import",
+    "predev": "npm run prepare:excel-import && npm run prepare:pdf",
+    "prebuild": "npm run prepare:excel-import && npm run prepare:pdf",
     "dev": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
     "build": "cross-env GENERATE_SOURCEMAP=false INLINE_RUNTIME_CHUNK=false react-scripts build",
     "build:staging": "cross-env REACT_APP_SUPABASE_URL=https://vujcasxqmzltfmstijwu.supabase.co REACT_APP_LICENSE_API_ORIGIN= npm run build",
@@ -55,7 +55,8 @@
     "test": "react-scripts test",
     "test:ci": "react-scripts test --watchAll=false",
     "lint": "eslint \"src/**/*.{js,jsx}\"",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "prepare:pdf": "node scripts/prepare-pdf-assets.mjs"
   },
   "browserslist": {
     "production": [

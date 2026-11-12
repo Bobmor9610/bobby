@@ -6,17 +6,22 @@ import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
 import OrderControlCenter from './OrderControlCenter';
 import coreRepository from '../../../repositories/coreRepository';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
-import { getOrderSoId } from '../../../utils/internalOrders';
+import { exportOrdersReport, getOperationalDate, getOrderSoId, getOrderTaskDate } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 
 export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onMutationOrigin, onOrderUpdated, order }) {
   const [displayOrder, setDisplayOrder] = useState(order);
+  const [exportingTask, setExportingTask] = useState(false);
+  const [exportError, setExportError] = useState('');
   const ownerCapabilities = Array.isArray(displayOrder?.orderControl?.capabilities)
     ? displayOrder.orderControl.capabilities
     : [];
   const isArabic = lang === 'ar';
   const labels = useMemo(() => ({
     call: isArabic ? 'اتصال' : 'Call',
+    exportTask: isArabic ? 'تصدير المهمة PDF' : 'Export task PDF',
+    exportingTask: isArabic ? 'جارٍ تجهيز المهمة...' : 'Preparing task...',
+    exportFailed: isArabic ? 'تعذر تصدير المهمة.' : 'Unable to export task.',
     deviceCount: isArabic ? 'الأجهزة' : 'Devices',
     devicesTitle: isArabic ? 'الأجهزة' : 'Devices',
     fullAuditTrail: isArabic ? 'السجل الكامل' : 'Full audit trail',
@@ -37,6 +42,22 @@ export default function OperationsOrderDetails({ canManageAssignment = false, la
 
   if (!displayOrder) return null;
 
+  const handleExportTask = async () => {
+    setExportError('');
+    setExportingTask(true);
+    try {
+      await exportOrdersReport({
+        orders: [displayOrder], lang, scopeLabel: 'technician-order',
+        fileDate: getOrderTaskDate(displayOrder) || getOperationalDate(), format: 'pdf',
+        reportTitle: isArabic ? 'أمر تركيب وتقرير تشغيل' : 'Installation Order / Commissioning Report',
+      });
+    } catch (error) {
+      setExportError(error?.message || labels.exportFailed);
+    } finally {
+      setExportingTask(false);
+    }
+  };
+
   return (
     <div className="operations-order-details">
       <header className="operations-order-details-customer">
@@ -47,7 +68,9 @@ export default function OperationsOrderDetails({ canManageAssignment = false, la
         <CopySoIdButton lang={lang} order={displayOrder} />
         <a className="btn-light" href={`tel:${displayOrder.phone || ''}`}>{labels.call}</a>
         <a className="btn-light" href={buildWhatsAppUrl(displayOrder.whatsappPhone || displayOrder.phone, `SO ID: ${getOrderSoId(displayOrder) || displayOrder.id}`)} rel="noreferrer" target="_blank">{labels.whatsapp}</a>
+        {canManageAssignment ? <button className="btn-primary" disabled={exportingTask} onClick={handleExportTask} type="button">{exportingTask ? labels.exportingTask : labels.exportTask}</button> : null}
       </div>
+      {exportError ? <p className="form-error" role="alert">{exportError}</p> : null}
       <OrderDetailCoreSections
         contactActions={contactActions}
         getOrderReference={getOperationsOrderReference}

@@ -455,7 +455,11 @@ export const coreRepository = {
 
     async getDailyReport(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getDailyReport(params, config));
-      return data.report || null;
+      const report = data.report || data;
+      if (!report?.summary || !Array.isArray(report?.issues?.items)) {
+        throw new Error('Invalid daily report response');
+      }
+      return report;
     },
 
     async getAssignmentSettings() {

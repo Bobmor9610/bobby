@@ -16,13 +16,19 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
+const isValidDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
 const readInitialOperationalDate = () => {
   if (typeof window === 'undefined') {
     return getOperationalDate();
   }
 
   const queryDate = new URLSearchParams(window.location.search).get('date');
-  return /^\d{4}-\d{2}-\d{2}$/.test(String(queryDate || '').trim()) ? queryDate : getOperationalDate();
+  return isValidDate(queryDate) ? queryDate : getOperationalDate();
 };
 
 
@@ -146,89 +152,73 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const [exportingFormat, setExportingFormat] = useState('');
   const [savingSnapshot, setSavingSnapshot] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
-  const loadingDayRef = useRef(false);
-  const queuedDayRefreshRef = useRef(false);
-  const refreshDebounceTimerRef = useRef(null);
-  const rateLimitedUntilRef = useRef(0);
+  const [loadError, setLoadError] = useState('');
+  const [reloadVersion, setReloadVersion] = useState(0);
   const requestTokenRef = useRef(0);
 
   useEffect(() => {
+    let disposed = false;
+    let inFlight = false;
+    let queued = false;
+    let debounceTimer;
+    let retryTimer;
+    let controller;
+    let rateLimitedUntil = 0;
+    setReport(null);
+    setLoadingMore(false);
+    setLoadError('');
     const load = async (silent = false) => {
-      if (Date.now() < rateLimitedUntilRef.current) {
-        return;
-      }
-
-      if (loadingDayRef.current) {
-        queuedDayRefreshRef.current = true;
-        return;
-      }
-
+      if (disposed || Date.now() < rateLimitedUntil) return;
+      if (inFlight) { queued = true; return; }
+      inFlight = true;
+      requestTokenRef.current += 1;
+      queued = false;
+      controller = new AbortController();
+      if (!silent) setLoading(true);
       try {
-        loadingDayRef.current = true;
-        queuedDayRefreshRef.current = false;
-        if (!silent) {
-          setLoading(true);
-        }
-        const requestToken = requestTokenRef.current + 1;
-        requestTokenRef.current = requestToken;
         const nextReport = await coreRepository.operations.getDailyReport({
           date: operationalDate,
           mode: isMonitoring ? 'monitoring' : 'end_of_day',
           limit: 40,
-        });
-        if (requestToken !== requestTokenRef.current) {
-          return;
-        }
+        }, { signal: controller.signal, timeout: 30000 });
+        if (disposed) return;
+        if (!nextReport) throw new Error('Invalid daily report response');
         setReport(nextReport);
+        setLoadError('');
       } catch (error) {
-        if (Number(error?.response?.status || 0) === 429) {
-          rateLimitedUntilRef.current = Date.now() + 15000;
-        }
-        if (!silent) {
-          toast.error(error?.response?.data?.message || error.message || 'تعذر تحميل إعدادات يوم التشغيل.');
-        }
+        if (disposed) return;
+        if (Number(error?.response?.status || 0) === 429) rateLimitedUntil = Date.now() + 15000;
+        setLoadError(error?.response?.data?.message || error.message || (lang === 'ar' ? 'تعذر تحميل التقرير.' : 'Unable to load report.'));
       } finally {
-        loadingDayRef.current = false;
-        if (!silent) {
+        inFlight = false;
+        if (!disposed) {
           setLoading(false);
-        }
-        if (queuedDayRefreshRef.current && Date.now() >= rateLimitedUntilRef.current) {
-          queuedDayRefreshRef.current = false;
-          window.setTimeout(() => load(true), 800);
+          if (queued) retryTimer = window.setTimeout(() => load(true), Math.max(800, rateLimitedUntil - Date.now()));
         }
       }
     };
-
     const scheduleSilentLoad = () => {
-      if (refreshDebounceTimerRef.current) {
-        window.clearTimeout(refreshDebounceTimerRef.current);
-      }
-      refreshDebounceTimerRef.current = window.setTimeout(() => {
-        refreshDebounceTimerRef.current = null;
-        load(true);
-      }, 600);
-    };
-    const syncDate = (event) => {
-      const nextDate = event?.detail?.date || getOperationalDate();
-      setOperationalDateState(nextDate);
-      setDraftDate(nextDate);
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => load(true), 600);
     };
     const reloadListener = () => scheduleSilentLoad();
 
     load();
     const intervalId = window.setInterval(() => load(true), OPERATIONS_DATE_REFRESH_INTERVAL_MS);
     window.addEventListener('operations-updated', reloadListener);
-    window.addEventListener('operations-date-updated', syncDate);
+    window.addEventListener('operations-date-updated', reloadListener);
 
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('operations-updated', reloadListener);
-      window.removeEventListener('operations-date-updated', syncDate);
-      if (refreshDebounceTimerRef.current) {
-        window.clearTimeout(refreshDebounceTimerRef.current);
-      }
+      window.removeEventListener('operations-date-updated', reloadListener);
+      disposed = true;
+      controller?.abort();
+      requestTokenRef.current += 1;
+      window.clearTimeout(debounceTimer);
+      window.clearTimeout(retryTimer);
     };
-  }, [isMonitoring, operationalDate]);
+  }, [isMonitoring, operationalDate, reloadVersion, lang]);
 
   useEffect(() => {
     let cancelled = false;
@@ -273,6 +263,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
 
   const loadMoreIssues = async () => {
     if (!reportIssues.hasMore || !reportIssues.nextCursor || loadingMore) return;
+    const requestToken = requestTokenRef.current;
     try {
       setLoadingMore(true);
       const nextReport = await coreRepository.operations.getDailyReport({
@@ -281,6 +272,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 40,
         cursor: reportIssues.nextCursor,
       });
+      if (requestToken !== requestTokenRef.current) return;
       setReport((current) => ({
         ...nextReport,
         issues: {
@@ -289,6 +281,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         },
       }));
     } catch (error) {
+      if (requestToken !== requestTokenRef.current) return;
       toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر تحميل بقية النقاط.' : 'Unable to load more items.'));
     } finally {
       setLoadingMore(false);
@@ -324,20 +317,23 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     }
   };
 
-  const onSaveDate = () => {
-    const nextDraftDate = String(draftDate || operationalDate).slice(0, 10);
-    if (nextDraftDate === operationalDate) {
-      toast.success(t.dateUpdated);
+  const selectReportDate = (nextDate) => {
+    if (!isValidDate(nextDate)) {
+      toast.error(lang === 'ar' ? 'اختر تاريخًا صحيحًا.' : 'Choose a valid date.');
       return;
     }
-    setOperationalDateState(nextDraftDate);
-    setDraftDate(nextDraftDate);
-    if (typeof window !== 'undefined') {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('date', nextDraftDate);
-      window.history.replaceState({}, '', nextUrl.toString());
-    }
-    toast.success(t.dateUpdated);
+    if (nextDate === operationalDate) setReloadVersion((value) => value + 1);
+    setOperationalDateState(nextDate);
+    setDraftDate(nextDate);
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('date', nextDate);
+    window.history.replaceState({}, '', nextUrl.toString());
+  };
+  const onSaveDate = () => selectReportDate(draftDate);
+  const moveReportDate = (days) => {
+    const date = new Date(`${operationalDate}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    selectReportDate(date.toISOString().slice(0, 10));
   };
 
   const onSaveSnapshot = async () => {
@@ -362,11 +358,41 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     }
   };
 
+  const dateControls = (
+    <section className="panel" aria-label={t.date}>
+      <div className="operations-date-panel">
+        <div>
+          <label htmlFor="operations-date-control">{t.date}</label>
+          <input id="operations-date-control" className="input" type="date" value={draftDate}
+            onChange={(event) => setDraftDate(event.target.value)} />
+        </div>
+        <button className="btn-light" type="button" onClick={onSaveDate} disabled={!isValidDate(draftDate)}>{t.updateDate}</button>
+        <button className="btn-light" type="button" onClick={() => moveReportDate(-1)}>{lang === 'ar' ? 'اليوم السابق' : 'Previous day'}</button>
+        <button className="btn-light" type="button" onClick={() => selectReportDate(getOperationalDate())}>{lang === 'ar' ? 'اليوم الحالي' : 'Today'}</button>
+        <button className="btn-light" type="button" onClick={() => moveReportDate(1)}>{lang === 'ar' ? 'اليوم التالي' : 'Next day'}</button>
+      </div>
+      <p className="muted">{lang === 'ar'
+        ? 'اختر أي تاريخ لعرض طلباته وإحصاءاته. التقرير يعكس البيانات الحالية لذلك التاريخ؛ اللقطات المحفوظة توثّق حالة التقرير وقت الحفظ.'
+        : 'Choose any date to review its orders and totals. Reports use current records for that date; saved snapshots preserve the report at save time.'}</p>
+    </section>
+  );
+
+  const errorPanel = loadError ? (
+    <div className="panel" role="alert">
+      <p>{loadError}</p>
+      {report ? <p className="muted">{lang === 'ar' ? 'فشل التحديث؛ البيانات المعروضة من آخر تحميل ناجح.' : 'Refresh failed; showing the last successful report.'}</p> : null}
+      <button className="btn-light" type="button" onClick={() => setReloadVersion((value) => value + 1)}>
+        {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+      </button>
+    </div>
+  ) : null;
+
   if (loading || !report) {
     return (
       <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+        {dateControls}
         <div className="panel">
-          <p className="muted">{t.loading}</p>
+          {loading ? <p className="muted" role="status">{t.loading}</p> : errorPanel}
         </div>
       </section>
     );
@@ -374,6 +400,8 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
 
   return (
     <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+      {dateControls}
+      {errorPanel}
       <div className="section-heading">
         <p className="eyebrow">{isMonitoring ? (lang === 'ar' ? 'المتابعة اليومية' : 'Daily follow-up') : t.eyebrow}</p>
         <h1>{pageTitle}</h1>
@@ -395,19 +423,6 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         </div>
 
         <div className="operations-date-panel">
-          <div>
-            <label htmlFor="operations-date-control">{t.date}</label>
-            <input
-              id="operations-date-control"
-              className="input"
-              type="date"
-              value={draftDate}
-              onChange={(event) => setDraftDate(event.target.value)}
-            />
-          </div>
-          <button className="btn-light" type="button" onClick={onSaveDate}>
-            {t.updateDate}
-          </button>
           {canPrintReports ? (
             <>
               <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf')}>

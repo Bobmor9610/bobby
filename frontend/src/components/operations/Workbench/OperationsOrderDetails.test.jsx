@@ -165,3 +165,15 @@ it('allows assigning a Ras Tanura team when the imported order uses Ras Tanurah'
   const select = host.querySelector('[data-assignment-select]');
   expect(Array.from(select.options).map((option) => option.textContent)).toContain('Mohsin Mohsin');
 });
+
+it('restores the individual task PDF action for operations and exports the selected order', async () => {
+  const internalOrders = require('../../../utils/internalOrders');
+  const exportTask = jest.spyOn(internalOrders, 'exportOrdersReport').mockResolvedValue(undefined);
+  const order = { id: 41, soId: 'SO-41', customerName: 'PDF customer', taskDate: '2026-11-09', status: 'scheduled' };
+  await act(async () => root.render(<OperationsOrderDetails canManageAssignment lang="en" order={order} />));
+  const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent.includes('Export task'));
+  expect(button).toBeDefined();
+  await act(async () => button.click());
+  expect(exportTask).toHaveBeenCalledWith(expect.objectContaining({ orders: [order], format: 'pdf', scopeLabel: 'technician-order', fileDate: '2026-11-09' }));
+  exportTask.mockRestore();
+});

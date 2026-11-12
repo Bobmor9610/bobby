@@ -1,5 +1,6 @@
+import { downloadTextPdf } from './downloadTextPdf';
 import { normalizeSaudiPhoneNumber } from '../services/api';
-import { createPdfExportRoot, preparePdfClone } from './pdfExportDom';
+import { createPdfExportRoot } from './pdfExportDom';
 
 const OPERATIONAL_DATE_STORAGE_KEY = 'tarkeeb-pro-operational-date';
 const reportStatusSequence = ['pending', 'scheduled', 'in_transit', 'return_request', 'completed', 'canceled'];
@@ -1027,6 +1028,45 @@ export const getOrderDeviceSummary = (order = {}, lang = 'ar') => {
     .join(' • ');
 };
 
+const inferDeviceTons = (value) => {
+  const source = String(value || '').trim();
+  const direct = source.match(/(\d+(?:\.\d+)?)\s*(?:tons?|ton|طن)(?:\s|$)/i);
+  if (direct) return Number(direct[1]) || 0;
+  const btu = source.match(/(\d{4,5})\s*(?:btu|وحدة حرارية)/i);
+  if (btu) return Math.round((Number(btu[1]) / 12000) * 100) / 100;
+  const modelCapacity = source.match(/[a-z]{2,}[a-z0-9-]*?(18|24|30|36|42|48|60)(?=[a-z0-9-]|\b)/i);
+  return modelCapacity ? Number(modelCapacity[1]) / 12 : 0;
+};
+
+export const getDetailedOrderDevices = (order = {}) => {
+  const direct = (Array.isArray(order?.acDetails) ? order.acDetails : [])
+    .map((item) => {
+      const name = String(item?.name || item?.description || item?.model || item?.label || '').trim();
+      if (!name || /^(split|window|duct|cassette|concealed|package|other)$/i.test(name)) return null;
+      return { name, tons: inferDeviceTons([name, item?.capacity, item?.tonnage].filter(Boolean).join(' ')), quantity: Math.max(1, Number(item?.quantity || item?.qty) || 1) };
+    })
+    .filter(Boolean);
+  if (direct.length) return direct;
+
+  const notesDevices = String(order?.notes || '').match(/(?:^|\n)Devices:\s*([\s\S]*?)(?:\n(?:Zamil status|Task date|SO ID|WO ID|Chat Log):|$)/i)?.[1] || '';
+  const summary = notesDevices || String(order?.serviceSummary || order?.workType || order?.work_type || '').trim();
+  const detailed = summary.split(/\n+|\s+\|\s+/).map((rawLine) => {
+    const line = rawLine.replace(/^\*\s*/, '').trim();
+    if (!line) return null;
+    const quantityMatch = line.match(/^(\d+)\s*[x×]\s*/i);
+    const quantity = Math.max(1, Number(quantityMatch?.[1]) || 1);
+    const name = line.replace(/^(\d+)\s*[x×]\s*/i, '').trim();
+    return name ? { name, tons: inferDeviceTons(name), quantity } : null;
+  }).filter(Boolean);
+  if (detailed.length) return detailed;
+
+  return resolveOrderAcDetails(order).map((item) => ({
+    name: getAcTypeLabel(item.type, 'ar'),
+    tons: 0,
+    quantity: Math.max(1, Number(item.quantity) || 1),
+  }));
+};
+
 export const getOrderSearchMetaLines = (order = {}, lang = 'ar') => {
   const phone = normalizeSaudiPhoneNumber(order?.phone);
   const soId = getOrderSoId(order);
@@ -1549,52 +1589,6 @@ const buildPdfSections = (payload, lang) =>
     })
     .join('');
 
-const ensurePdfFontLink = (() => {
-  let loaded = false;
-  return () => {
-    if (loaded || typeof document === 'undefined') {
-      return;
-    }
-    const existing = document.getElementById('tarkeeb-pdf-font');
-    if (existing) {
-      loaded = true;
-      return;
-    }
-    const link = document.createElement('link');
-    link.id = 'tarkeeb-pdf-font';
-    link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;700&display=swap';
-    document.head.appendChild(link);
-    loaded = true;
-  };
-})();
-
-const loadHtml2Pdf = async () => {
-  try {
-    const module = await import('html2pdf.js');
-    return module.default || module;
-  } catch {
-    const module = await import('html2pdf.js/dist/html2pdf.bundle.js');
-    return module.default || module;
-  }
-};
-
-const waitForPdfFonts = async () => {
-  ensurePdfFontLink();
-  if (typeof document !== 'undefined' && document.fonts?.load) {
-    try {
-      await Promise.all([
-        document.fonts.load('400 16px "Noto Sans Arabic"'),
-        document.fonts.load('700 16px "Noto Sans Arabic"'),
-        document.fonts.ready,
-      ]);
-    } catch {
-      // Continue with fallback fonts if remote font loading fails.
-    }
-  }
-  await new Promise((resolve) => window.setTimeout(resolve, 300));
-};
-
 const buildOrdersPdfElementFromPayload = (payload, lang) => {
   const fontFamily =
     lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
@@ -1653,42 +1647,86 @@ export const buildOrdersPdfElement = ({ orders, lang = 'ar', scopeLabel = 'order
     lang
   );
 
-const exportOrdersPdf = async (payload, scopeLabel, lang) => {
-  await waitForPdfFonts();
-  const html2pdf = await loadHtml2Pdf();
-  const wrapper = buildOrdersPdfElementFromPayload(payload, lang);
-  const host = document.createElement('div');
-  host.setAttribute('aria-hidden', 'true');
-  host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1;';
-  host.appendChild(wrapper);
+export const buildSingleOrderInstallationElement = (order, lang = 'ar') => {
+  const ar = lang === 'ar';
+  const label = (arabic, english) => ar ? arabic : english;
+  const wrapper = createPdfExportRoot({
+    direction: ar ? 'rtl' : 'ltr',
+    fontFamily: 'Tahoma, Arial, sans-serif',
+    minimumHeight: 0,
+  });
+  Object.assign(wrapper.style, { width: '760px', maxWidth: '760px', minHeight: '0', padding: '16px', fontSize: '12px' });
+  const reference = getOrderReportReference(order) || '—';
+  const taskDate = getOrderTaskDate(order) || '—';
+  const customer = order.customerName || order.customer || '—';
+  const contact = [order.phone, order.whatsappPhone].filter(Boolean).join(' / ') || '—';
+  const location = [order.region, order.city, order.district].filter(Boolean).join(' - ') || '—';
+  const technician = order.technicianName || '—';
+  const devices = getDetailedOrderDevices(order);
+  const deviceRows = (devices.length ? devices : [{ name: '—', tons: 0, quantity: 1 }]).map((device, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(device.name)}</td><td>${escapeHtml(device.tons ? `${device.tons} ${label('طن', 'ton')}` : label('غير مسجلة', 'Not recorded'))}</td><td>${device.quantity}</td></tr>`).join('');
+  const serviceSummary = String(order.serviceSummary || order.notes || '—').split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const serviceSummaryHtml = (serviceSummary.length ? serviceSummary : ['—']).map((line) => `<div dir="auto" style="unicode-bidi:plaintext;">${escapeHtml(line)}</div>`).join('');
+  wrapper.innerHTML = `
+    <style>
+      h1,h2,p{margin:0} table{width:100%;border-collapse:collapse;table-layout:fixed}
+      th,td{border:1px solid #9fb2c3;padding:6px 8px;vertical-align:middle;overflow-wrap:anywhere}
+      th{background:#e8f1f7;color:#153b5b;font-weight:800;text-align:start}
+      .section{margin-top:8px}.section-title{padding:6px 10px;background:#176b87;color:#fff;text-align:center;font-size:15px;font-weight:800}
+      .field{height:30px;background:#fff}.check-cell{height:34px;background:#f7fafc}
+    </style>
+    <header style="display:grid;grid-template-columns:1fr 2fr;gap:10px;align-items:stretch;margin-bottom:8px;">
+      <div style="display:grid;place-items:center;border:2px solid #176b87;color:#176b87;font-size:22px;font-weight:900;">Tarkeeb Pro</div>
+      <div style="display:grid;place-items:center;background:#176b87;color:#fff;padding:10px;text-align:center;">
+        <h1 style="font-size:19px;">${escapeHtml(label('أمر تركيب وتقرير تشغيل', 'Installation Order / Commissioning Report'))}</h1>
+      </div>
+    </header>
+    <table>
+      <tbody>
+        <tr><th>${escapeHtml(label('رقم الطلب', 'Order No.'))}</th><td style="font-weight:900;color:#b42318;">${escapeHtml(reference)}</td><th>${escapeHtml(label('التاريخ', 'Date'))}</th><td>${escapeHtml(taskDate)}</td></tr>
+        <tr><th>${escapeHtml(label('اسم العميل', 'Customer name'))}</th><td>${escapeHtml(customer)}</td><th>${escapeHtml(label('التواصل', 'Contact'))}</th><td>${escapeHtml(contact)}</td></tr>
+        <tr><th>${escapeHtml(label('الموقع', 'Location'))}</th><td>${escapeHtml(location)}</td><th>${escapeHtml(label('الأولوية', 'Priority'))}</th><td>${escapeHtml(order.priority || label('عادي', 'Normal'))}</td></tr>
+        <tr><th>${escapeHtml(label('الفني المكلف', 'Assigned technician'))}</th><td>${escapeHtml(technician)}</td><th>${escapeHtml(label('نوع الخدمة', 'Service type'))}</th><td>${escapeHtml(getOrderServiceTypeLabel(order, lang) || '—')}</td></tr>
+      </tbody>
+    </table>
+    <section class="section"><div class="section-title">${escapeHtml(label('الأجهزة ونطاق المهمة', 'Equipment and work scope'))}</div>
+      <table><thead><tr><th style="width:8%">#</th><th>${escapeHtml(label('اسم الجهاز / الموديل', 'Device name / model'))}</th><th style="width:20%">${escapeHtml(label('السعة بالطن', 'Capacity (tons)'))}</th><th style="width:14%">${escapeHtml(label('الكمية', 'Quantity'))}</th></tr></thead><tbody>${deviceRows}</tbody></table>
+      <table><tbody><tr><th style="width:25%">${escapeHtml(label('ملخص الخدمة', 'Service summary'))}</th><td>${serviceSummaryHtml}</td></tr></tbody></table>
+    </section>
+    <section class="section"><div class="section-title">${escapeHtml(label('فحص التشغيل والأداء', 'Operation / Performance Check'))}</div>
+      <table><tbody>
+        <tr><th>${escapeHtml(label('هواء دخول المبخر', 'Air in evaporator'))}</th><td class="check-cell"></td><th>${escapeHtml(label('هواء خروج المبخر', 'Air out evaporator'))}</th><td class="check-cell"></td></tr>
+        <tr><th>${escapeHtml(label('هواء دخول المكثف', 'Air in condenser'))}</th><td class="check-cell"></td><th>${escapeHtml(label('هواء خروج المكثف', 'Air out condenser'))}</th><td class="check-cell"></td></tr>
+        <tr><th>${escapeHtml(label('درجة حرارة الغرفة', 'Room temperature'))}</th><td class="check-cell"></td><th>${escapeHtml(label('درجة الحرارة الخارجية', 'Outdoor ambient'))}</th><td class="check-cell"></td></tr>
+        <tr><th>${escapeHtml(label('ضغط السحب', 'Suction PSI'))}</th><td class="check-cell"></td><th>${escapeHtml(label('ضغط الطرد', 'Discharge PSI'))}</th><td class="check-cell"></td></tr>
+        <tr><th>${escapeHtml(label('الجهد الكهربائي', 'Voltage'))}</th><td class="check-cell"></td><th>${escapeHtml(label('نتيجة الفحص', 'Inspection result'))}</th><td class="check-cell"></td></tr>
+      </tbody></table>
+    </section>
+    <section class="section"><div class="section-title">${escapeHtml(label('الإقرار والتوقيع', 'Acknowledgement and Sign-off'))}</div>
+      <table><tbody>
+        <tr><th>${escapeHtml(label('اسم الفني', 'Technician name'))}</th><td class="field">${escapeHtml(technician)}</td><th>${escapeHtml(label('التوقيع', 'Signature'))}</th><td class="field"></td></tr>
+        <tr><th>${escapeHtml(label('اسم العميل / المستلم', 'Customer / recipient'))}</th><td class="field"></td><th>${escapeHtml(label('التوقيع والتاريخ', 'Signature and date'))}</th><td class="field"></td></tr>
+        <tr><th>${escapeHtml(label('تم الفحص بواسطة', 'Inspected by'))}</th><td class="field"></td><th>${escapeHtml(label('اعتماد مدير الفريق', 'Team manager approval'))}</th><td class="field"></td></tr>
+      </tbody></table>
+    </section>`;
+  return wrapper;
+};
 
-  document.body.appendChild(host);
-  try {
-    await new Promise((resolve) => window.setTimeout(resolve, 450));
-    await html2pdf()
-      .set({
-        filename: `${scopeLabel}-${payload.fileDate}.pdf`,
-        margin: 8,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          backgroundColor: '#ffffff',
-          letterRendering: true,
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: 1060,
-          onclone: preparePdfClone,
-        },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-        pagebreak: { mode: ['css', 'legacy'] },
-      })
-      .from(wrapper)
-      .save();
-  } finally {
-    host.remove();
-  }
+export const buildOrdersPrintDocument = (payload, scopeLabel, lang) => {
+  const singleOrder = scopeLabel === 'technician-order' && payload.sortedOrders.length === 1;
+  const wrapper = singleOrder
+    ? buildSingleOrderInstallationElement(payload.sortedOrders[0], lang)
+    : buildOrdersPdfElementFromPayload(payload, lang);
+  Object.assign(wrapper.style, { visibility: 'visible', pointerEvents: 'auto' });
+  const orientation = singleOrder ? 'portrait' : 'landscape';
+  return `<!doctype html><html lang="${lang === 'ar' ? 'ar' : 'en'}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${escapeHtml(`${scopeLabel}-${payload.fileDate}`)}</title><style>
+    @page{size:A4 ${orientation};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#172033}body{font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}[data-pdf-export="true"]{width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important}
+  </style></head><body>${wrapper.outerHTML}</body></html>`;
+};
+
+const exportOrdersPdf = async (payload, scopeLabel, lang) => {
+  const singleOrder = scopeLabel === 'technician-order' && payload.sortedOrders.length === 1;
+  const element = singleOrder ? buildSingleOrderInstallationElement(payload.sortedOrders[0], lang) : buildOrdersPdfElementFromPayload(payload, lang);
+  await downloadTextPdf(element, { filename: `${scopeLabel}-${payload.fileDate}.pdf`, orientation: singleOrder ? 'portrait' : 'landscape' });
 };
 
 export const exportOrdersReport = async ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), format = 'excel', reportTitle }) => {

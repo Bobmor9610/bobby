@@ -9,6 +9,28 @@ import {
 const openOrder = (id, extra = {}) => ({ id: `ORD-${id}`, numericId: id, status: "pending", technicianId: "T-1", technicianName: "Ali", taskDate: "2026-08-10", acCount: 1, ...extra });
 
 describe("daily operations report", () => {
+  it("keeps technicians with identical names separate by identity", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-08-10", orders: [
+      openOrder(1, { technicianId: "T-1", technicianName: "Ali" }),
+      openOrder(2, { technicianId: "T-2", technicianName: "Ali" }),
+    ] });
+    assert.equal(report.technicianRows.length, 2);
+    assert.deepEqual(report.technicianRows.map((row) => row.total), [1, 1]);
+    assert.ok(report.technicianRows.every((row) => row.label === "Ali"));
+  });
+
+  it("uses consistent finite nonnegative device counts in summaries, groups and exports", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-08-10", includeOrders: true, orders: [
+      openOrder(1, { acCount: 0, devices: 9 }),
+      openOrder(2, { acCount: undefined, devices: 3 }),
+      openOrder(3, { acCount: -2 }),
+      openOrder(4, { acCount: Infinity }),
+    ] });
+    assert.equal(report.summary.devices, 3);
+    assert.equal(report.cityRows.reduce((sum, row) => sum + row.devices, 0), 3);
+    assert.equal(report.orders.reduce((sum, order) => sum + order.devices, 0), 3);
+  });
+
   it("reports all 41 open blockers and paginates them 40 then 1", () => {
     const orders = [openOrder(1, { status: "completed", externalStatus: "Completed" }), openOrder(2, { status: "completed", externalStatus: "Completed" }), ...Array.from({ length: 41 }, (_, index) => openOrder(index + 3))];
     const first = buildDailyOperationsReport({ operationalDate: "2026-08-10", orders, limit: 40 });

@@ -8,6 +8,11 @@ const normalized = (value) => text(value).toLowerCase();
 const isYes = (value) => ["yes", "true", "1", "نعم"].includes(normalized(value));
 const isTerminal = (status) => TERMINAL_STATUSES.has(normalized(status));
 
+function deviceCount(order = {}) {
+  const value = Number(order.acCount ?? order.devices ?? 0);
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
 function isOpenReturn(order = {}) {
   const status = normalized(order.status);
   const externalStatus = normalized(order.externalStatus || order.zamilStatus);
@@ -66,8 +71,8 @@ function compactOrder(order = {}, operationalDate = "") {
     externalStatus: order.externalStatus || order.zamilStatus || "",
     technicianId: order.technicianId || "",
     technicianName: order.technicianName || "",
-    devices: Number(order.acCount || order.devices || 0) || 0,
-    acCount: Number(order.acCount || order.devices || 0) || 0,
+    devices: deviceCount(order),
+    acCount: deviceCount(order),
     taskDate: order.taskDate || order.scheduledDate || "",
     priority: order.priority || "",
     exceedSLA: order.exceedSLA || "",
@@ -79,10 +84,10 @@ function compactOrder(order = {}, operationalDate = "") {
   };
 }
 
-function incrementRow(map, key, order, operationalDate, fallbackLabel) {
+function incrementRow(map, key, order, operationalDate, fallbackLabel, label) {
   const normalizedKey = text(key) || fallbackLabel;
   if (!map.has(normalizedKey)) {
-    map.set(normalizedKey, { key: normalizedKey, label: normalizedKey, total: 0, completed: 0, open: 0, canceled: 0, returns: 0, devices: 0 });
+    map.set(normalizedKey, { key: normalizedKey, label: text(label) || normalizedKey, total: 0, completed: 0, open: 0, canceled: 0, returns: 0, devices: 0 });
   }
   const row = map.get(normalizedKey);
   const status = normalized(order.status);
@@ -91,7 +96,7 @@ function incrementRow(map, key, order, operationalDate, fallbackLabel) {
   row.canceled += CANCELED_STATUSES.has(status) ? 1 : 0;
   row.open += isTerminal(status) ? 0 : 1;
   row.returns += isOpenReturn(order) ? 1 : 0;
-  row.devices += Number(order.acCount || 0) || 0;
+  row.devices += deviceCount(order);
 }
 
 function issueScore(reasons = []) {
@@ -142,8 +147,8 @@ export function buildDailyOperationsReport({ operationalDate, orders = [], mode 
     summary.returnOverdue += returnOverdue ? 1 : 0;
     summary.urgentOpen += open && normalized(order.priority) === "urgent" ? 1 : 0;
     summary.slaRisk += open && isYes(order.exceedSLA) ? 1 : 0;
-    summary.devices += Number(order.acCount || 0) || 0;
-    incrementRow(technicianRows, unassigned ? "" : order.technicianName, order, operationalDate, "Unassigned");
+    summary.devices += deviceCount(order);
+    incrementRow(technicianRows, unassigned ? "" : order.technicianId, order, operationalDate, "Unassigned", unassigned ? "Unassigned" : order.technicianName || order.technicianId);
     incrementRow(cityRows, order.city, order, operationalDate, "Unspecified city");
     incrementRow(statusRows, order.status || order.externalStatus, order, operationalDate, "Unknown status");
     const compact = compactOrder(order, operationalDate);
