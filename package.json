@@ -5,7 +5,7 @@
   "scripts": {
     "dev:backend": "npm --prefix edge-api run dev",
     "dev:frontend": "npm --prefix frontend start",
-    "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
+    "deploy:cloudflare": "node scripts/block-production-deploy.mjs root && node scripts/deploy-cloudflare.mjs",
     "supabase:start": "npx supabase start",
     "supabase:stop": "npx supabase stop",
     "supabase:link": "npx supabase link",

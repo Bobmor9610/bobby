@@ -44,7 +44,7 @@
     "postbuild": "node scripts/harden-build.mjs",
     "start": "cross-env GENERATE_SOURCEMAP=false WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=true react-scripts start",
     "cf:build": "npm run build",
-    "cf:deploy": "npm run cf:build && wrangler deploy --config wrangler.toml --env=\"\"",
+    "cf:deploy": "node ../scripts/block-production-deploy.mjs frontend && npm run cf:build && wrangler deploy --config wrangler.toml --env=\"\"",
     "cf:deploy:staging": "npm run staging:gate:remote && npm run staging:build:verify && wrangler deploy --config wrangler.toml --env staging",
     "cf:dev": "npm run cf:build && wrangler dev --config wrangler.toml",
     "worker:test": "node --test cloudflare/*.test.mjs",
