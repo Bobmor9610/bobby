@@ -28,6 +28,7 @@
   "dependencies": {
     "@supabase/server": "^1.4.0",
     "fflate": "^0.8.3",
+    "jspdf": "4.2.1",
     "read-excel-file": "^9.2.0",
     "web-push": "^3.6.7",
     "xlsx": "^0.18.5"
