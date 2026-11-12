@@ -232,6 +232,8 @@ The internal automation endpoint is `POST /api/internal/operations/orders/auto-a
 Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Coverage-derived automatic assignment considers only top-level technician managers, so a team member receives an order only through an explicit Excel technician code or a later manual delegation by that manager. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
 
 ## Imports and Provider Synchronization
+Customer-service order drawers may read `GET /api/operations/orders/:id`. For `GET /api/operations/reference-data`, customer service receives only the existing intake catalogs (no technicians or internal areas); admin/operations retain the full normalized reference response. Analytics and operations summary remain restricted. This supports the customer-service site-issue resolution workflow.
+
 
 - Excel preview/upload: `POST /api/operations/excel-import/preview-upload` and `/upload`
 - Import job creation/status/process: `/api/operations/orders/import-jobs...`
@@ -350,7 +352,7 @@ Scheduling authority (owner decision 2026-11-12):
   technician command accepts only `in_transit`, and the technician workspace no longer offers the action.
 
 Technician site problems (owner decision 2026-11-12; `edge-api/src/services/orderSiteIssuesService.js`, migration
-`20261112160000_order_site_issues.sql`). A report never changes the order's status, date or assignment.
+`20261112160000_order_site_issues.sql`). A report never changes the order's status, date or assignment. Notification inbox rows and durable push intents commit with the report; exact and concurrent retries do not create another report or notification. Queue dispatch failure/partial enqueue returns transient `503 SITE_ISSUES_DELIVERY_PENDING` after persisting the report, so the client retries the same key and recovers pending delivery even without a Staging cron.
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
