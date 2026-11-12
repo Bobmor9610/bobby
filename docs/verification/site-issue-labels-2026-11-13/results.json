@@ -1,0 +1,93 @@
+{
+  "postflight": [
+    {
+      "jsonb_build_object": {
+        "labels": [
+          {
+            "label": "العميل لا يرد / غير موجود",
+            "category": "customer_unreachable"
+          },
+          {
+            "label": "الموقع غير جاهز",
+            "category": "site_not_ready"
+          },
+          {
+            "label": "تعذر الدخول للموقع",
+            "category": "access_refused"
+          },
+          {
+            "label": "نقص قطع أو معدات",
+            "category": "missing_parts"
+          },
+          {
+            "label": "العميل رفض التنفيذ",
+            "category": "customer_refused"
+          },
+          {
+            "label": "العنوان غير صحيح",
+            "category": "wrong_address"
+          },
+          {
+            "label": "خطر على السلامة",
+            "category": "safety_hazard"
+          },
+          {
+            "label": "سبب آخر",
+            "category": "other"
+          }
+        ],
+        "functions": [
+          {
+            "name": "report_order_site_issue",
+            "invoker": true,
+            "anon_exec": false,
+            "volatility": "v",
+            "body_matches": true,
+            "service_exec": true,
+            "configuration": [
+              "search_path=\"\""
+            ],
+            "authenticated_exec": false
+          },
+          {
+            "name": "site_issue_category_label",
+            "invoker": true,
+            "anon_exec": false,
+            "volatility": "i",
+            "body_matches": true,
+            "service_exec": true,
+            "configuration": [
+              "search_path=\"\""
+            ],
+            "authenticated_exec": false
+          }
+        ],
+        "history_rows": 148,
+        "report_uses_label": true,
+        "existing_notifications": {
+          "raw_code_rows": 0,
+          "duplicate_rows": 0,
+          "site_issue_rows": 0
+        }
+      }
+    }
+  ],
+  "hostedReport": [
+    {
+      "jsonb_build_object": {
+        "issues": 1,
+        "chat_events": 1,
+        "audit_events": 1,
+        "notifications": 4,
+        "outbox_states": {
+          "no_recipients": 4
+        },
+        "order_unchanged": true,
+        "all_labels_arabic": true,
+        "notification_body": "أبلغ الفني عن مشكلة في موقع الطلب #920261113121: الموقع غير جاهز — Synthetic labels verification 20261113",
+        "durable_payloads_match": true,
+        "duplicate_recipient_rows": 0
+      }
+    }
+  ]
+}

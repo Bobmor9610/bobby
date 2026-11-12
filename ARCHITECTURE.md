@@ -45,6 +45,8 @@ when more pages exist; they do not replace authoritative workspace totals. The s
 positions its compact-layout launcher below the measured header height so wrapped mobile headers
 cannot cover the control.
 
+The owner's approved replacement domain for local contact defaults is `trkeebpro.app`: `info@`, `customerservice@`, `bookings@`, and `hashimaldrweish@` retain their local parts. Footer/legal defaults and the API's inbound-address defaults use those addresses. This source change does not provision mailboxes, alter deployed email settings, or establish delivery readiness; those provider checks remain separate.
+
 ### API Worker
 
 `edge-api/` owns HTTP routing, authentication, workspace authorization, orders, technicians, assignment, imports, notifications, monitoring, settings, licensing, and provider integrations.

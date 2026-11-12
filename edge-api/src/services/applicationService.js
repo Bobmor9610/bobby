@@ -615,10 +615,10 @@ const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤ
 const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
 const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
 const DEFAULT_INBOUND_EMAIL_ADDRESSES = [
-  "hashimaldrweish@kumeelalnahab.com",
-  "bookings@kumeelalnahab.com",
-  "customerservice@kumeelalnahab.com",
-  "info@kumeelalnahab.com",
+  "hashimaldrweish@trkeebpro.app",
+  "bookings@trkeebpro.app",
+  "customerservice@trkeebpro.app",
+  "info@trkeebpro.app",
 ];
 
 function parseEmailAddressList(value) {
