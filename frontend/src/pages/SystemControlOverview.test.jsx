@@ -28,8 +28,21 @@ describe('SystemControlOverview', () => {
   it('does not request operational health for an ordinary admin', async () => {
     mockUser = { role: 'admin', systemAuthorities: [] };
     await act(async () => { root.render(<SystemControlOverview />); });
-    expect(node.textContent).toContain('available only to the system owner');
+    expect(node.textContent).toContain('available to the system owner and operations manager');
     expect(mockGetOverview).not.toHaveBeenCalled();
+  });
+
+  it('renders read-only operational health for the operations manager', async () => {
+    mockUser = { role: 'operations_manager', systemAuthorities: [] };
+    mockGetOverview.mockResolvedValue({ data: {
+      orderDates: { totalOrders: 42 },
+      synchronization: { health: { status: 'healthy' } },
+      monitoring: { countersToday: {} },
+    } });
+    await act(async () => { root.render(<SystemControlOverview />); });
+    expect(mockGetOverview).toHaveBeenCalledTimes(1);
+    expect(node.textContent).toContain('Operations monitoring');
+    expect(node.textContent).toContain('Observe only');
   });
 
   it('renders synchronization and date health for the system owner', async () => {
@@ -47,5 +60,26 @@ describe('SystemControlOverview', () => {
     expect(node.querySelector('.owner-control-shell')).not.toBeNull();
     expect(node.querySelector('.program-control-section')).toBeNull();
     expect(node.textContent).toContain('Observe only');
+  });
+
+  it('does not label failed synchronization as stable', async () => {
+    mockUser = { role: 'operations_manager' };
+    mockGetOverview.mockResolvedValue({ data: { synchronization: { health: { status: 'failed', isFailed: true } } } });
+    await act(async () => root.render(<SystemControlOverview />));
+    expect(node.querySelector('.owner-control-mode').textContent).toContain('Needs attention');
+  });
+
+  it('flags an old successful run when the configured interval has elapsed', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-22T02:00:00Z'));
+    mockUser = { role: 'operations_manager' };
+    mockGetOverview.mockResolvedValue({ data: { synchronization: {
+      source: { syncIntervalMinutes: 30 },
+      health: { status: 'healthy', lastCompletedRun: { finishedAt: '2026-10-22T00:00:00Z' } },
+    } } });
+    try {
+      await act(async () => root.render(<SystemControlOverview />));
+      expect(node.querySelector('.owner-control-mode').textContent).toContain('Needs attention');
+      expect(node.textContent).toContain('Synchronization is overdue');
+    } finally { now.mockRestore(); }
   });
 });
