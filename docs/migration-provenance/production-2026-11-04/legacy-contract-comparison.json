@@ -1,0 +1,137 @@
+{
+  "capturedOn": "2026-11-04",
+  "projectRef": "ebpdlfweiojtqwrragzc",
+  "metadataOnly": true,
+  "localReplayUsedCheckFunctionBodiesFalse": true,
+  "functionRuntimeBehaviorTested": false,
+  "scope": "six full tables, six expected function signatures, 25 modified columns, plus observed overload",
+  "comparisons": [
+    {
+      "group": "tables",
+      "name": "project_customer_submission_files",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "tables",
+      "name": "project_customer_submissions",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "tables",
+      "name": "source_raw_orders",
+      "status": "different",
+      "differentFields": [
+        "grants"
+      ]
+    },
+    {
+      "group": "tables",
+      "name": "sync_run_items",
+      "status": "different",
+      "differentFields": [
+        "grants"
+      ]
+    },
+    {
+      "group": "tables",
+      "name": "sync_runs",
+      "status": "different",
+      "differentFields": [
+        "grants",
+        "indexes"
+      ]
+    },
+    {
+      "group": "tables",
+      "name": "whatsapp_messages",
+      "status": "different",
+      "differentFields": [
+        "grants",
+        "rls"
+      ]
+    },
+    {
+      "group": "functions",
+      "name": "assign_project_site_technician(p_project_id bigint, p_project_site_id bigint, p_expected_version integer, p_manager_user_id bigint, p_assigned_user_id bigint, p_actor_user_id bigint, p_actor jsonb)",
+      "status": "additional-production-overload"
+    },
+    {
+      "group": "functions",
+      "name": "assign_project_site_technician(p_project_id bigint, p_project_site_id bigint, p_expected_version integer, p_manager_user_id bigint, p_assigned_user_id bigint, p_actor_user_id bigint, p_actor jsonb, p_scheduled_installation_date date)",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "functions",
+      "name": "assign_project_sites_to_team(p_project_id bigint, p_team_id bigint, p_assignments jsonb, p_actor_user_id bigint, p_actor jsonb)",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "functions",
+      "name": "execute_compat(query text)",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "functions",
+      "name": "read_project_customer_sites_scheduled(p_project_id bigint, p_customer_user_id bigint, p_query text, p_stage text, p_limit integer, p_offset bigint, p_installed_from date, p_installed_to date, p_scheduled_date date)",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "functions",
+      "name": "read_project_execution_sites_scheduled(p_project_id bigint, p_site_id bigint, p_area_id bigint, p_team_ids bigint[], p_stage text, p_query text, p_city_code text, p_limit integer, p_offset bigint, p_assigned_user_id bigint, p_scheduled_date date)",
+      "status": "match",
+      "differentFields": []
+    },
+    {
+      "group": "functions",
+      "name": "submit_project_customer_school(p_project_id bigint, p_site_id bigint, p_customer_user_id bigint, p_kind text, p_details text, p_phone text, p_key uuid, p_fingerprint text, p_files jsonb)",
+      "status": "match",
+      "differentFields": []
+    }
+  ],
+  "remainingDifferences": {
+    "syncRunsAdditionalIndexes": [
+      "idx_sync_runs_zamil_active",
+      "idx_sync_runs_zamil_completed_full"
+    ],
+    "additionalIndexesSource": "20260717042000_reduce_sync_io_hotspots.sql",
+    "whatsappRlsSource": "20260803002000_harden_public_api_rls.sql",
+    "grants": "Production service_role grants broader than the four historical statements on sync tables; whatsapp_messages also has anon/authenticated table grants while RLS is enabled and there are no policies. Not modified.",
+    "additionalOverload": "Existing seven-argument assign_project_site_technician; excluded from exact six-signature comparison.",
+    "dateNullability": "Both Production work-date columns are NOT NULL; historical local replay leaves them nullable. No matching local ALTER SET NOT NULL was found. Existing stricter live constraint is preserved; provenance unresolved."
+  },
+  "fullHistoricalEquivalenceClaimed": false,
+  "historyRepairAuthorized": false,
+  "modifiedColumnsCompared": 25,
+  "modifiedColumnDifferences": {
+    "service_orders.preferred_date": {
+      "historicalReplay": {
+        "type": "date",
+        "default": "CURRENT_DATE",
+        "notNull": false
+      },
+      "production": {
+        "type": "date",
+        "default": "CURRENT_DATE",
+        "notNull": true
+      }
+    },
+    "service_orders.scheduled_date": {
+      "historicalReplay": {
+        "type": "date",
+        "default": "CURRENT_DATE",
+        "notNull": false
+      },
+      "production": {
+        "type": "date",
+        "default": "CURRENT_DATE",
+        "notNull": true
+      }
+    }
+  }
+}

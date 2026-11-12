@@ -1,0 +1,73 @@
+{
+  "projectRef": "ebpdlfweiojtqwrragzc",
+  "archiveOnly": true,
+  "executableReleaseDirectory": false,
+  "migrations": [
+    {
+      "version": "20260923213514",
+      "name": "project_manual_school_entry",
+      "path": "docs/migration-provenance/production-2026-11-04/20260923213514_project_manual_school_entry.sql",
+      "source": "git",
+      "commit": "6a8bfd1156dbebd4c4a9cbf5314bf675695a412c",
+      "sourcePath": "supabase/migrations/20260923213514_project_manual_school_entry.sql",
+      "productionMd5": "8302ccfd49fbaefd3f240b4db7695ff5",
+      "sha256": "abeb54145da1e53f29abc78f208dfb5d8dd2ebabebcaeecd442a73904f4e1f2f"
+    },
+    {
+      "version": "20260923213606",
+      "name": "project_site_import_additive_commit",
+      "path": "docs/migration-provenance/production-2026-11-04/20260923213606_project_site_import_additive_commit.sql",
+      "source": "git",
+      "commit": "6a8bfd1156dbebd4c4a9cbf5314bf675695a412c",
+      "sourcePath": "supabase/migrations/20260923213606_project_site_import_additive_commit.sql",
+      "productionMd5": "ab226dc5a2640509d1b8f005e9091a36",
+      "sha256": "ab98927baf3de97731c692a5a916a06bfa68455a79784074e59a6c92696912d1"
+    },
+    {
+      "version": "20261011082224",
+      "name": "kumeel_personal_platform",
+      "path": "docs/migration-provenance/production-2026-11-04/20261011082224_kumeel_personal_platform.sql",
+      "source": "production-read-only-migration-metadata",
+      "productionMd5": "a857635a57bad9e5a2709d1c3b42c60a",
+      "sha256": "86b4cb2965b4536f59dddd65e679e1f085741b39187af1385cebc1f4702c0771"
+    },
+    {
+      "version": "20261012204910",
+      "name": "daily_manager_performance_report",
+      "path": "docs/migration-provenance/production-2026-11-04/20261012204910_daily_manager_performance_report.sql",
+      "source": "git",
+      "commit": "d91fd381aadf4b9a7a266d0c866a81c4cca7de6c",
+      "sourcePath": "supabase/migrations/20261012090000_daily_manager_performance_report.sql",
+      "productionMd5": "5e8bafc986add72978201b1e5c969358",
+      "sha256": "35ebd0e03d6c7dfa7c11b7cfda8b3a380810c9b55117491cedff63cf6717413c"
+    },
+    {
+      "version": "20261012204918",
+      "name": "versioned_end_of_day_performance_snapshots",
+      "path": "docs/migration-provenance/production-2026-11-04/20261012204918_versioned_end_of_day_performance_snapshots.sql",
+      "source": "git",
+      "commit": "e0f7380a0d5679a306a654f37c59c1640c984d9f",
+      "sourcePath": "supabase/migrations/20261012091000_versioned_end_of_day_performance_snapshots.sql",
+      "productionMd5": "c8dce2e0f1c14ef7750f2f38e7ae649d",
+      "sha256": "955831da09e59a0b45e6211d4c13f9ad5d44a037b6f26a07eab90b1599ad33ee"
+    },
+    {
+      "version": "20261013090000",
+      "name": "daily_manager_performance_text_timestamp_compatibility",
+      "path": "docs/migration-provenance/production-2026-11-04/20261013090000_daily_manager_performance_text_timestamp_compatibility.sql",
+      "source": "production-read-only-migration-metadata",
+      "productionMd5": "d9db70e98936a16cda5b82d6f29c50d0",
+      "sha256": "5554f525e06d547534f4232bb708b89cb30119b8cd1ac47a0499b3745bc5ec8e"
+    },
+    {
+      "version": "20261022225854",
+      "name": "expire_stale_push_outbox",
+      "path": "docs/migration-provenance/production-2026-11-04/20261022225854_expire_stale_push_outbox.sql",
+      "source": "git",
+      "commit": "ef06f138382a908b99d4fade05f23ac31a6aa225",
+      "sourcePath": "supabase/migrations/20261022225854_expire_stale_push_outbox.sql",
+      "productionMd5": "51d2387011182de61859aa82bd6ef975",
+      "sha256": "8c009dc5d1ebed0d4ee5aa6afda933624230cf279066a1b721ce884486443b31"
+    }
+  ]
+}
