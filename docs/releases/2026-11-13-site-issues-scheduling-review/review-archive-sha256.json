@@ -1,0 +1,28 @@
+{
+  "local_ignored_archive": "backups/release-review-20261113-077500e",
+  "files": {
+    "manifest.json": "e67b12f97e19bcddbec1327d88a41a378e4bab22240103bb15bb32755bd39d2e",
+    "README.md": "73f27a6479a802af06ec75f2f7b53f71743d3bd877a3c0940971ae5c81e216cb",
+    "RUNBOOK.md": "0f9de8d7d40c3b82b46c894cf45e17892e865b129fd68df2aa0ce09f0250f4d4",
+    "read-only-checks.sql": "48c0abdfe0b35931bd3ad30e549e10a6941655b6bb57f20583b1e3c349debbd8",
+    "route-contracts.json": "8d2f0bd88f78ee945d6c679967ede610d1ac8cc454bc7efb65c51b3be75ece79",
+    "write-contracts.json": "675366f0736d9b5ea5aa9f8be9d7d8b74dd7221dadff9882649f804c9db5e2ff",
+    "required-column-check.json": "6e04ef1bfdb43d754b370eae43a580da32d7a07a42d1ea6c242a9c149a52b506",
+    "README.txt": "ca54b660bf0572fb4d747354ae89294b654b6715f22c79855815fd173a127502",
+    "production-columns.json": "4c1c43fb6f6e3a9a96f9700f2359db5dd1f892cf6811f142584c8ab03945f1ef",
+    "lockfile-sha256.json": "4a81dd6b969e77450ea9cd5b5c9659f7ad1ce625f2d8245deeb2d59bc197d905",
+    "VALIDATION.md": "ef302db944e7dee0e816e46eef6f6fd88db7c715080795bc5f4aecd640bb6ac6",
+    "remote-metadata.json": "f459008fa59101e7a9e0e9986307a3259abe9df81b95d6c8c22b3fe2cdbbd857",
+    "migrations/20261113090000_site_issue_notification_labels.sql": "e715a6e3cc8cad5ac45c3982b41363a46ad5879dcba270574f4696b4e701d9d7",
+    "migrations/20261112160000_order_site_issues.sql": "a8549f1b6dfabe846f288f5510ed126e9c248f304567f2f3783d8da8919ed1cd",
+    "changes/6950309.diff": "e987797f53b5abaea83aa63df902f19f4ce37dd876ba85944f9213f51b8eb62e",
+    "changes/9c0eff9.diff": "bad35e756a0f5ade01d328028c4fba27f5ef67713570d653c89c824eb8337091",
+    "changes/a9c68c4.diff": "e687b26888658793375322fcb68489a5616f177f9187065916d53d6166181b00",
+    "changes/07c89e3.diff": "f6086845898a2df6cf006ba94e602cae0137acbffd3ba4709a97f2b0d901b084",
+    "changes/1d79243.diff": "0f58f1ac92aeda1be9481a06f7ea400df279c26f558563eb9b934464c1f82915",
+    "changes/14ed8db.diff": "17c042fd6fea526dfec914da78b204f524f6bc15a5080371522786658961604b",
+    "changes/077500e.diff": "d69b0b2fd31d05f304a8f917eaf3bb62ad1139b8a4b74f18e389b9f8193d875a",
+    "changes/fd5725a.diff": "ad495340e7a4c6cb64f8b39c8f922e7c1adee1ed6bd4eb40eb00e1179a110012",
+    "changes/5e6b51f.diff": "1676fed463cf7930b3647562e4a3142e7fe022bcc2239964136636ef9f205076"
+  }
+}

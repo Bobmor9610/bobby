@@ -1,0 +1,974 @@
+[
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "notification_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "user_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "request_id",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "payload_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "attempt_count",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "available_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "last_enqueued_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "lease_token",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "lease_expires_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "delivery_summary_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "last_error",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "delivered_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "assignment_push_outbox",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "event_type",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "actor_user_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "actor_name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "actor_email",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "actor_role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "target_type",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "target_id",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "target_label",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "action",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "before_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "after_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "metadata_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "ip_address",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "user_agent",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "audit_logs",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "user_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "body",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "kind",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "related_order_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "is_read",
+    "data_type": "boolean",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "notifications",
+    "column_name": "target_role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "order_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "body",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "kind",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "visibility",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "actor_user_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "actor_name",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "actor_role",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "metadata_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "order_messages",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "customer_name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "request_number",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "phone",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "secondary_phone",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "whatsapp_phone",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "district",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "city",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "address",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "address_text",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "landmark",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "map_link",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "ac_type",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "service_category",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "standard_duration_minutes",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "work_started_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "completion_note",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "delay_reason",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "delay_note",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "work_type",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "ac_count",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "priority",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "delivery_type",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "preferred_date",
+    "data_type": "date",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "preferred_time",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "scheduled_date",
+    "data_type": "date",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "scheduled_time",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "coordination_note",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "source",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "notes",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "customer_action",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "reschedule_reason",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "cancellation_reason",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "canceled_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "completed_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "approval_status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "proof_status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "approved_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "approved_by",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "client_signature",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_closure_status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_close_requested_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_otp_code",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_otp_submitted_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_closed_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "suspension_reason",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "suspension_note",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "suspended_at",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "exception_status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "audit_log_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "technician_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "copper_meters",
+    "data_type": "numeric",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "base_included",
+    "data_type": "boolean",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "extras_total",
+    "data_type": "numeric",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "service_items_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "created_by_user_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "provider_id",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "import_source",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "external_order_id",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "external_work_order_id",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "return_phase",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "return_started_at",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "return_deadline",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "return_source",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "export_count",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_exported_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_exported_by_user_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_exported_by_name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_exported_by_role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_export_format",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_export_tab_key",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "last_export_tab_position",
+    "data_type": "integer",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "warehouse_received_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "warehouse_received_by_user_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "closure_policy",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "city_code",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "order_source_code",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "intake_channel_code",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "import_method_code",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "control_version",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "service_orders",
+    "column_name": "zamil_history_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "user_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "phone",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "zone",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "notes",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "coverage_json",
+    "data_type": "jsonb",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "excel_technician_code",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "manager_technician_id",
+    "data_type": "bigint",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "technicians",
+    "column_name": "team_role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "user_workspace_roles",
+    "column_name": "user_id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "user_workspace_roles",
+    "column_name": "role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "user_workspace_roles",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "id",
+    "data_type": "bigint",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "email",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "password_hash",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "status",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "session_version",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "auth_user_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "users",
+    "column_name": "must_change_password",
+    "data_type": "boolean",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "users",
+    "column_name": "password_changed_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  }
+]
