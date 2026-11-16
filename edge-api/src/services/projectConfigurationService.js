@@ -415,7 +415,7 @@ export function createProjectConfigurationService(deps = {}) {
     }
     const code = domainCode(error);
     if (code) return json({ message: publicMessage(code), code }, DOMAIN_STATUS[code], request, env);
-    if (String(error?.code || "") === "40001") {
+    if (["40001", "PT409"].includes(String(error?.code || ""))) {
       return json({ message: "Project configuration changed concurrently", code: "PROJECT_CONFIGURATION_VERSION_CONFLICT" }, 409, request, env);
     }
     return json({ message: "Unable to process project configuration", code: "PROJECT_CONFIGURATION_ERROR" }, 500, request, env);

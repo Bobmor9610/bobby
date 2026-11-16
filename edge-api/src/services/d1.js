@@ -590,14 +590,15 @@ export function createD1DatabaseAdapter(env = {}) {
       },
       listMessages: async (orderId) => {
         try {
-          return await all(
+          const page = await all(
             `SELECT id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at
              FROM order_messages
              WHERE order_id = ?
-             ORDER BY created_at ASC, id ASC
+             ORDER BY created_at DESC, id DESC
              LIMIT 200`,
             [Number(orderId || 0)]
           );
+          return { ...page, results: [...page.results].reverse() };
         } catch (error) {
           if (!/order_messages|no such table/i.test(String(error?.message || error || ""))) throw error;
           return { results: [] };
@@ -721,7 +722,7 @@ export function createD1DatabaseAdapter(env = {}) {
     settings: {
       getFooterSettingsRow: () =>
         first(
-          `SELECT id, about_text, useful_links_json, customer_service_links_json, social_links_json, copyright_text
+          `SELECT id, about_text, useful_links_json, customer_service_links_json, social_links_json, copyright_text, updated_at
            FROM footer_settings
            WHERE id = 1`
         ),
@@ -735,7 +736,8 @@ export function createD1DatabaseAdapter(env = {}) {
              primary_button_url,
              secondary_button_text,
              secondary_button_url,
-             stats_json
+             stats_json,
+             updated_at
            FROM home_settings
            WHERE id = 1`
         ),
@@ -749,6 +751,37 @@ export function createD1DatabaseAdapter(env = {}) {
         )
           .bind(String(settingsJson || "{}"))
           .run(),
+      insertContentSettingsRowIfAbsent: async ({ table, values }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const columns = Object.keys(values);
+        const result = await db.prepare(
+          `INSERT INTO ${table} (id, ${columns.join(", ")}, updated_at) VALUES (1, ${columns.map(() => "?").join(", ")}, CURRENT_TIMESTAMP)
+           ON CONFLICT(id) DO NOTHING`
+        )
+          .bind(...columns.map((column) => (typeof values[column] === "string" ? values[column] : JSON.stringify(values[column]))))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
+      updateContentSettingsRowIfCurrent: async ({ table, values, expectedUpdatedAt }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const columns = Object.keys(values);
+        const result = await db.prepare(
+          `UPDATE ${table} SET ${columns.map((column) => `${column} = ?`).join(", ")}, updated_at = CURRENT_TIMESTAMP
+           WHERE id = 1 AND updated_at = ?`
+        )
+          .bind(...columns.map((column) => (typeof values[column] === "string" ? values[column] : JSON.stringify(values[column]))), String(expectedUpdatedAt || ""))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
+      updateAssignmentSettingsRowIfCurrent: async ({ settingsJson, expectedUpdatedAt }) => {
+        const result = await db.prepare(
+          `UPDATE assignment_settings SET settings_json = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = 1 AND updated_at = ?`
+        )
+          .bind(String(settingsJson || "{}"), String(expectedUpdatedAt || ""))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
     },
     operations: {
       replaceOrdersForDate: async ({ date, retainedRequestNumbers = [] } = {}) => {

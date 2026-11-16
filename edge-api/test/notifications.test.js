@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createNotificationHelpers } from "../src/services/notificationsHelpers.js";
-import { createNotificationService } from "../src/services/notificationsService.js";
+import { createNotificationService, getNotificationTargetPath } from "../src/services/notificationsService.js";
 
 describe("notification service wiring", () => {
   it("listNotifications uses injected readActiveUser dependency", async () => {
@@ -393,4 +393,12 @@ describe("operational notification delivery", () => {
     const response = await service.subscribe(new Request('https://example.test/api/notifications/subscribe'), {});
     assert.equal(response.status, 401);
   });
+});
+
+
+describe('notification order targets', () => {
+  for (const [role, expected] of [['admin','/admin/operations/orders/42'],['operations_manager','/operations-manager/orders/42'],['technician','/technician/orders/42'],['customer_service','/customer-service/orders/42']]) {
+    it(`uses the actual ${role} detail route`, () => assert.equal(getNotificationTargetPath(role, { relatedOrderId: 42 }), expected));
+  }
+  it('keeps notifications without an order in the correct customer-service workspace', () => assert.equal(getNotificationTargetPath('customer_service'), '/customer-service'));
 });

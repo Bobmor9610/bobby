@@ -29,13 +29,16 @@ const sample = {
   generatedAt: "2026-08-25T12:00:00.000Z",
 };
 
-function setup({ role = "admin", result = sample } = {}) {
+function setup({ role = "admin", result = sample, customerProjectIds = [5] } = {}) {
   const calls = [];
   const actor = { id: 17, sub: 17, role, name: role, email: `${role}@example.test` };
   const service = createProjectReportingService({
     json: (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }),
     requireRoles: async (_request, _env, roles) => roles.includes(role) ? actor : null,
-    getDatabase: () => ({ projectReporting: { readProgress: async (payload) => (calls.push(payload), structuredClone(result)) } }),
+    getDatabase: () => ({
+      projectReporting: { readProgress: async (payload) => (calls.push(payload), structuredClone(result)) },
+      projectCustomers: { listCustomerProjects: async () => customerProjectIds.map((id) => ({ id })) },
+    }),
   });
   return { service, calls };
 }
@@ -54,6 +57,17 @@ describe("project reporting service", () => {
       projectId: 5,
       scope: { areaId: 2, teamId: null, equipmentTypeId: null, limit: 100, offset: 0, customerUserId: 17 },
     });
+  });
+
+  it("answers a customer's foreign and missing projects identically before reading the report", async () => {
+    const { service, calls } = setup({ role: "customer", customerProjectIds: [5] });
+    for (const projectId of ["6", "999999"]) {
+      const url = new URL(`https://example.test/api/projects/${projectId}/reports/progress`);
+      const response = await service.getProgress(new Request(url), projectId, url, {});
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { message: "Active project customer access is required" });
+    }
+    assert.equal(calls.length, 0);
   });
 
   it("rejects invalid project and scope identifiers before database access", async () => {

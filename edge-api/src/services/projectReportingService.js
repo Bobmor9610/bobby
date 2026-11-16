@@ -228,10 +228,20 @@ export function createProjectReportingService(deps = {}) {
       : DEFAULT_PAGE_SIZE;
     const limit = Math.max(1, requestedPageSize || DEFAULT_PAGE_SIZE);
     const offset = boundedInteger(url.searchParams.get("offset"), 0);
-    const store = getDatabase(env)?.projectReporting;
+    const database = getDatabase(env);
+    const store = database?.projectReporting;
     if (!store?.readProgress) throw new Error("Project reporting storage is unavailable for the selected database provider");
 
     try {
+      // Customers must not learn whether another project exists or has a published baseline:
+      // check active access first and answer missing and foreign projects identically.
+      const customerProjects = database?.projectCustomers?.listCustomerProjects;
+      if (actor.role === "customer" && typeof customerProjects === "function") {
+        const projects = await customerProjects(positiveInteger(actor.id || actor.sub));
+        if (!(Array.isArray(projects) ? projects : []).some((project) => Number(project?.id) === normalizedProjectId)) {
+          return json({ message: "Active project customer access is required" }, 403, request, env);
+        }
+      }
       const data = await store.readProgress({
         projectId: normalizedProjectId,
         scope: {

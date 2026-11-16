@@ -490,7 +490,7 @@ function planningErrorResponse(error, request, env, jsonResponse) {
     "PLAN_OVERRIDE_INVALID",
     "PLAN_OVERRIDE_AREA_NOT_FOUND",
   ].find((candidate) => message.includes(candidate)) || code;
-  if (code === "40001" || stableCode.includes("CONFLICT") || ["PLAN_SOURCE_STALE", "PLAN_PROFILE_STALE", "PLAN_VERSION_STALE"].includes(stableCode)) {
+  if (code === "40001" || code === "PT409" || stableCode.includes("CONFLICT") || ["PLAN_SOURCE_STALE", "PLAN_PROFILE_STALE", "PLAN_VERSION_STALE"].includes(stableCode)) {
     return jsonResponse({ message: "Project planning state changed", code: stableCode }, 409, request, env);
   }
   if (code === "P0002" || stableCode.endsWith("NOT_FOUND")) {

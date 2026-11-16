@@ -80,10 +80,13 @@ const SERVICE_ORDER_COLUMNS = [
   "created_at",
   "updated_at",
   "technician_id",
+  "archived_at",
+  "archived_by_user_id",
+  "archive_reason",
 ].join(",");
 
 const SERVICE_ORDER_WRITE_COLUMNS = new Set([
-  ...SERVICE_ORDER_COLUMNS.split(",").filter((column) => !["id", "created_at", "technician_name", "technician_user_id"].includes(column)),
+  ...SERVICE_ORDER_COLUMNS.split(",").filter((column) => !["id", "created_at", "technician_name", "technician_user_id", "archived_at", "archived_by_user_id", "archive_reason"].includes(column)),
   "created_by_user_id",
 ]);
 
@@ -1003,6 +1006,7 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   }
 
   function applySupabaseServiceOrderFilters(params, filters = {}) {
+    params.archived_at = filters.archive === 'only' ? 'not.is.null' : 'is.null';
     const booleanExpressions = [];
     if (filters.status) {
       const statuses = String(filters.status)
@@ -1340,13 +1344,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     if (options.onlyIfUnassigned) params.technician_id = "is.null";
     // Compare-and-set: the write applies only if these columns still hold what was read.
     for (const [column, value] of Object.entries(options.expect || {})) {
-      if (!SERVICE_ORDER_WRITE_COLUMNS.has(column) && column !== "updated_at") throw new Error(`Unsupported expectation: ${column}`);
+      if (!SERVICE_ORDER_WRITE_COLUMNS.has(column) && !["updated_at","control_version"].includes(column)) throw new Error(`Unsupported expectation: ${column}`);
       params[column] = value === null || value === undefined || value === "" ? "is.null" : `eq.${String(value)}`;
     }
     if (options.closureClaim) {
       const statuses = (options.closureClaim.statuses || []).map((status) => formatPostgrestInValue(status));
       params.zamil_closure_status = `in.(${statuses.join(",")})`;
       params.or = `(zamil_close_requested_at.is.null,zamil_close_requested_at.lt.${options.closureClaim.requestedBefore})`;
+    }
+    if(options.closureOtpClaim) {
+      params.zamil_closure_status='in.(requested,otp_submitted)';
+      params.or=`(zamil_otp_submitted_at.is.null,zamil_otp_submitted_at.lt.${options.closureOtpClaim.submittedBefore})`;
     }
     const { body: rows } = await request("service_orders", {
       method: "PATCH",
@@ -1524,6 +1532,40 @@ export function createSupabaseDatabaseAdapter(env = {}) {
   return {
     provider: "supabase",
     requestRpc: (name, body) => request(`rpc/${name}`, { method: "POST", body }),
+    whatsapp: {
+      beginSend: async (actor, key, token, payload) => (await request("rpc/begin_whatsapp_send", { method: "POST", body: {
+        p_actor: Number(actor.sub || actor.id), p_role: actor.role, p_key: key, p_token: token, p_payload: payload,
+      } })).body,
+      finishSend: async (id, token, state, entry = null) => (await request("rpc/finish_whatsapp_send", { method: "POST", body: {
+        p_id: id, p_token: token, p_state: state, p_entry: entry,
+      } })).body,
+      attempts: async (orderId, phone, actorId, role) => (await request("rpc/list_whatsapp_send_attempts", { method: "POST", body: {
+        p_actor: Number(actorId), p_role: role, p_phone: phone, p_order: Number(orderId),
+      } })).body,
+      triage: async (phone, { linked = false, cursor = null, limit = 25 } = {}) => {
+        const params = { select: "id,body,from_phone,contact_name,service_order_id,version:link_version,created_at,message_type",
+          phone_number_id: `eq.${phone}`, ingest_version: "eq.1", direction: "eq.inbound",
+          service_order_id: linked ? "not.is.null" : "is.null", order: "id.desc", limit: String(limit + 1) };
+        if (linked) params.link_origin = "eq.manual";
+        if (cursor) params.id = `lt.${Number(cursor)}`;
+        const rows = (await all("whatsapp_messages", params)).results;
+        return { messages: rows.slice(0, limit), nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null };
+      },
+      link: async (actor, phone, messageId, command) => (await request("rpc/command_whatsapp_link", { method: "POST", body: {
+        p_actor: Number(actor.sub || actor.id), p_role: actor.role, p_phone: phone, p_message: messageId,
+        p_order: command.orderId ?? null, p_version: command.expectedVersion, p_key: command.idempotencyKey, p_reason: command.reason,
+      } })).body,
+      ingest: async (phone, event) => (await request("rpc/ingest_whatsapp_event", { method: "POST", body: { p_phone: phone, p_event: event } })).body,
+      recordOutbound: async (entry) => (await request("rpc/record_whatsapp_outbound", { method: "POST", body: { p_entry: entry } })).body,
+      listForOrder: async (orderId, phone, limit = 100) => (await all("whatsapp_messages", {
+        select: "*", service_order_id: `eq.${Number(orderId)}`, phone_number_id: `eq.${phone}`,
+        ingest_version: "eq.1", order: "created_at.desc,id.desc", limit: String(Math.max(1, Math.min(Number(limit) || 100, 200))),
+      })).results.reverse(),
+      latestInbound: (recipient, phone) => first("whatsapp_messages", {
+        select: "source_timestamp", direction: "eq.inbound", from_phone: `eq.${recipient}`, phone_number_id: `eq.${phone}`,
+        ingest_version: "eq.1", source_timestamp: `lte.${new Date().toISOString()}`, order: "source_timestamp.desc", limit: "1",
+      }),
+    },
     systemAuthority: {
       getActiveGrantForUser: (userId, authority) => first("system_authority_grants", {
         select: "id,user_id,authority,granted_at",
@@ -1862,12 +1904,15 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       listByFieldValues: listServiceOrdersByFieldValues,
       findByReference: findServiceOrderByReference,
-      listMessages: (orderId) => all("order_messages", {
-        select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
-        order_id: `eq.${Number(orderId || 0)}`,
-        order: "created_at.asc,id.asc",
-        limit: "200",
-      }),
+      listMessages: async (orderId) => {
+        const page = await all("order_messages", {
+          select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
+          order_id: `eq.${Number(orderId || 0)}`,
+          order: "created_at.desc,id.desc",
+          limit: "200",
+        });
+        return { ...page, results: [...page.results].reverse() };
+      },
       appendInternalMessage: async (input = {}) => {
         const { body } = await request("rpc/append_order_message", {
           method: "POST",
@@ -2192,7 +2237,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             headers: { Prefer: "count=exact" },
           }),
           request("project_sites", {
-            params: { ...siteParams, select: "id", limit: "1" },
+            // Keep the inner embed: the committed-import filter is invalid without it (PostgREST PGRST108).
+            params: { ...siteParams, select: "id,project_site_imports!inner(id)", limit: "1" },
             headers: { Prefer: "count=exact" },
           }),
         ]);
@@ -3681,13 +3727,13 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     settings: {
       getFooterSettingsRow: () =>
         first("footer_settings", {
-          select: "id,about_text,useful_links_json,customer_service_links_json,social_links_json,copyright_text",
+          select: "id,about_text,useful_links_json,customer_service_links_json,social_links_json,copyright_text,updated_at",
           id: "eq.1",
         }),
       getHomeSettingsRow: () =>
         first("home_settings", {
           select:
-            "hero_kicker,hero_title,hero_subtitle,primary_button_text,primary_button_url,secondary_button_text,secondary_button_url,stats_json",
+            "hero_kicker,hero_title,hero_subtitle,primary_button_text,primary_button_url,secondary_button_text,secondary_button_url,stats_json,updated_at",
           id: "eq.1",
         }),
       getAssignmentSettingsRow: () =>
@@ -3707,6 +3753,38 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           },
         });
         return Array.isArray(body) ? body[0] || null : body;
+      },
+      // Compare-and-set for the home/footer singletons (admin editors that send expectedUpdatedAt).
+      updateContentSettingsRowIfCurrent: async ({ table, values, expectedUpdatedAt }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const { body } = await request(table, {
+          method: "PATCH",
+          params: { id: "eq.1", updated_at: `eq.${String(expectedUpdatedAt || "")}` },
+          headers: { Prefer: "return=representation" },
+          body: { ...values, updated_at: new Date().toISOString() },
+        });
+        return Array.isArray(body) ? body[0] || null : body || null;
+      },
+      // First save of a home/footer singleton: inserts only when no row exists yet.
+      insertContentSettingsRowIfAbsent: async ({ table, values }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const { body } = await request(table, {
+          method: "POST",
+          params: { on_conflict: "id" },
+          headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+          body: { id: 1, ...values, updated_at: new Date().toISOString() },
+        });
+        return Array.isArray(body) ? body[0] || null : body || null;
+      },
+      // Compare-and-set on the singleton: writes only when updated_at still equals the value the editor loaded.
+      updateAssignmentSettingsRowIfCurrent: async ({ settingsJson, expectedUpdatedAt }) => {
+        const { body } = await request("assignment_settings", {
+          method: "PATCH",
+          params: { id: "eq.1", updated_at: `eq.${String(expectedUpdatedAt || "")}` },
+          headers: { Prefer: "return=representation" },
+          body: { settings_json: String(settingsJson || "{}"), updated_at: new Date().toISOString() },
+        });
+        return Array.isArray(body) ? body[0] || null : body || null;
       },
     },
     referenceCatalogs: {
@@ -4862,6 +4940,7 @@ function filterNotificationRows(rows = [], role = "", sinceId = 0) {
 
 function filterServiceOrders(rows = [], filters = {}) {
   return (rows || []).filter((row) => {
+    if (filters.archive === 'only' ? !row.archived_at : Boolean(row.archived_at)) return false;
     if (filters.status) {
       const statuses = String(filters.status)
         .split(",")
@@ -5104,6 +5183,10 @@ function sortServiceOrders(rows = [], sort = {}) {
 }
 
 function getServiceOrderTaskDate(row = {}) {
+  if (String(row.closure_policy || "").trim() === "internal_direct") {
+    const localDate = normalizeServiceOrderDateValue(row.scheduled_date) || normalizeServiceOrderDateValue(row.preferred_date);
+    if (localDate) return localDate;
+  }
   return (
     normalizeServiceOrderDateValue(extractServiceOrderNoteValue(row, "Installation date")) ||
     normalizeServiceOrderDateValue(row.scheduled_date) ||

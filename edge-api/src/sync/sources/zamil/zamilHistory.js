@@ -26,13 +26,13 @@ export function mapZamilHistory(record={},syncedAt=new Date().toISOString()) {
  return {version:1,workOrderId:text(record.id,120),syncedAt:date(syncedAt),statuses:unique(statuses,100),messages:unique(messages,50),
   statusesIncluded:Array.isArray(record.statuses),messagesIncluded:Array.isArray(record.chatMessages),truncated:statuses.length>100||messages.length>50};
 }
-export function mergeZamilHistory(existing={},incoming={}) {
+export function mergeZamilHistory(existing={},incoming={},options={}) {
  if(!incoming||incoming.version!==1)return existing;
  if(existing?.workOrderId && incoming.workOrderId && existing.workOrderId!==incoming.workOrderId)throw new Error('ZAMIL_HISTORY_WORK_ORDER_MISMATCH');
- if(existing?.syncedAt && incoming.syncedAt && existing.syncedAt>incoming.syncedAt)return existing;
+ if(!options.ordered && existing?.syncedAt && incoming.syncedAt && existing.syncedAt>incoming.syncedAt)return existing;
  const statuses=[...(existing?.statuses||[]),...(incoming.statuses||[])];
  const messages=[...(existing?.messages||[]),...(incoming.messages||[])];
- return {...incoming,statuses:unique(statuses,100),messages:unique(messages,50),
+ return {...incoming,...(existing?.review&&!incoming.review?{review:existing.review}:{}),statuses:unique(statuses,100),messages:unique(messages,50),
   statusesIncluded:Boolean(existing?.statusesIncluded||incoming.statusesIncluded),messagesIncluded:Boolean(existing?.messagesIncluded||incoming.messagesIncluded),
   truncated:Boolean(existing?.truncated||incoming.truncated||unique(statuses,101).length>100||unique(messages,51).length>50)};
 }

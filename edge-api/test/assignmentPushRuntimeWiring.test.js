@@ -37,6 +37,9 @@ const env = {
   DB_PROVIDER: "supabase", SUPABASE_API_MODE: "test",
   SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "test-only",
 };
+// Outbox assertions exclude the independently tested 09:00/15:00 Riyadh digest.
+// An empty event used wall-clock time and changed the task count in those slots.
+const replayEvent = { scheduledTime: Date.parse("2026-11-13T07:05:00.000Z") };
 function message(outboxId = 7) {
   const decisions = [];
   return { body: { type: "assignmentPushOutbox", outboxId }, decisions,
@@ -175,7 +178,7 @@ it("actual scheduled entry registers replay and completes real candidate, queue 
     // Independent scheduled jobs keep their existing caught error paths.
     throw new Error("unrelated scheduled job unavailable in fixture");
   };
-  await application.scheduled({}, { ...env, IMPORT_JOBS_QUEUE: {
+  await application.scheduled(replayEvent, { ...env, IMPORT_JOBS_QUEUE: {
     async sendBatch(batch) {
       assert.deepEqual(batch.map((entry) => entry.body), [{ type: "assignmentPushOutbox", outboxId: 17, requestId: "" }]);
       await new Promise((resolve) => setImmediate(resolve));
@@ -204,7 +207,7 @@ it("actual scheduled replay catches dispatch errors and its waitUntil task settl
     throw new Error("unrelated scheduled job unavailable in fixture");
   };
   try {
-    await application.scheduled({}, { ...env, IMPORT_JOBS_QUEUE: {
+    await application.scheduled(replayEvent, { ...env, IMPORT_JOBS_QUEUE: {
       async sendBatch() { queueCalls += 1; },
     } }, { waitUntil(task) { tasks.push(task); } });
     assert.equal(tasks.length, 2);
@@ -213,7 +216,7 @@ it("actual scheduled replay catches dispatch errors and its waitUntil task settl
     assert.equal(queueCalls, 0);
     assert.ok(errors.some((args) => args[0]?.event === "assignment_push_replay_failed"));
     const legacyTasks = [];
-    await application.scheduled({}, { DB_PROVIDER: "d1", DB: {} }, {
+    await application.scheduled(replayEvent, { DB_PROVIDER: "d1", DB: {} }, {
       waitUntil(task) { legacyTasks.push(task); },
     });
     assert.equal(legacyTasks.length, 1, "legacy D1 keeps existing scheduled tasks without unsupported outbox replay");

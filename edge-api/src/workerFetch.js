@@ -9,8 +9,10 @@ import {
   isApplicationEnabled,
   isProductionRuntime,
   isTrustedApiRequest,
+  isCrossSiteCookieWrite,
 } from "./modules/securityGateway.js";
 import { json } from "./modules/responseHelpers.js";
+import { applyRequestBodyLimit, isRequestBodyLimitExceeded, requestBodyLimitError } from "./modules/requestBodyLimit.js";
 import { createSupabaseSqlCompatBinding } from "./db/supabaseAdapter.js";
 import { classifyMonitoringIncident, recordMonitoringIncident } from "./services/monitoringService.js";
 import {
@@ -128,6 +130,17 @@ export function createWorkerFetchHandler(options = {}) {
         );
       }
 
+      if (path.startsWith("/api/") && isCrossSiteCookieWrite(request, runtimeEnv)) {
+        return observeResponse(
+          jsonResponse({ code: "CROSS_SITE_REQUEST_REJECTED", message: "Request origin is not allowed" }, 403, request, runtimeEnv),
+          request,
+          runtimeEnv,
+          executionContext,
+          null,
+          observation
+        );
+      }
+
       if (path.startsWith("/api/") || path === "/app-status" || path.startsWith("/admin/api/")) {
         const rate = await rateLimit(request, runtimeEnv);
         if (!rate.allowed) {
@@ -148,20 +161,49 @@ export function createWorkerFetchHandler(options = {}) {
         }
       }
 
+      const route = match(path, request.method);
+      const bodyLimit = applyRequestBodyLimit(request, route?.id);
+      if (bodyLimit.error) {
+        return observeResponse(
+          jsonResponse({ code: bodyLimit.error.code, message: bodyLimit.error.message }, bodyLimit.error.status, request, runtimeEnv),
+          request, runtimeEnv, executionContext, null, observation
+        );
+      }
+      request = bodyLimit.request;
+
       const passwordChangeResponse = await enforcePasswordChange(request, runtimeEnv);
       if (passwordChangeResponse) {
         return observeResponse(passwordChangeResponse, request, runtimeEnv, executionContext, null, observation);
       }
 
-      const response = await dispatch(match(path, request.method), createHandlers(getRouteHandlerDependencies()), {
+      const response = await dispatch(route, createHandlers(getRouteHandlerDependencies()), {
         request,
         url,
         env: runtimeEnv,
         executionContext,
         supabaseContext,
       });
+      if (bodyLimit.state?.exceeded) {
+        const limitError = requestBodyLimitError(request);
+        return observeResponse(
+          jsonResponse({ code: limitError.code, message: limitError.message }, limitError.status, request, runtimeEnv),
+          request, runtimeEnv, executionContext, null, observation
+        );
+      }
       return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
+      if (isRequestBodyLimitExceeded(request, error)) {
+        const limitError = requestBodyLimitError(request, error);
+        const response = jsonResponse({ code: limitError.code, message: limitError.message }, limitError.status, request, runtimeEnv);
+        return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
+      }
+      const archiveConflict = error?.code === 'PT409'
+        ? String(error.message || '').match(/(?:^|: )(ORDER_ARCHIVE_(?:READ_ONLY|COMMAND_REQUIRED|DELETE_REFUSED|TERMINAL_REQUIRED))$/)
+        : null;
+      if (archiveConflict) {
+        const response = jsonResponse({message:'Restore the order before changing archived records',code:archiveConflict[1]},409,request,runtimeEnv);
+        return observeResponse(response,request,runtimeEnv,executionContext,null,observation);
+      }
       const clientError = Number(error?.status) === 400;
       const publicMessage = clientError ? readPublicBadRequestMessage(error) : "Internal error";
       const response = jsonResponse(

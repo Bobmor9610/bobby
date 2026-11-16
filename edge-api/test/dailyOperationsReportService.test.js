@@ -9,6 +9,20 @@ import {
 const openOrder = (id, extra = {}) => ({ id: `ORD-${id}`, numericId: id, status: "pending", technicianId: "T-1", technicianName: "Ali", taskDate: "2026-08-10", acCount: 1, ...extra });
 
 describe("daily operations report", () => {
+  it("preserves explicit export fields without leaking internal or future fields", () => {
+    const order = openOrder(9, { scheduledDate: "2026-11-14", scheduledTime: "09:00", preferredDate: "2026-11-15", preferredTime: "10:00", closurePolicy: "internal_direct", taskDateBasis: "installation", sourceChannel: "customer_service", addressText: "Synthetic street", address: "Synthetic street", region: "Eastern", acType: "split", acDetails: [{ type: "split", count: 2 }], serviceSummary: "Installation", serviceType: "installation", notes: "Public operational note", createdAt: "2026-11-13T09:00:00Z", zamilOtpCode: "SECRET", internalFutureSecret: "SECRET" });
+    const report = buildDailyOperationsReport({ operationalDate: "2026-11-14", orders: [order], includeOrders: true });
+    for (const key of ["closurePolicy", "taskDateBasis", "scheduledDate", "scheduledTime", "preferredDate", "preferredTime", "sourceChannel", "addressText", "address", "region", "acType", "acDetails", "serviceSummary", "serviceType", "notes", "createdAt"]) assert.deepEqual(report.orders[0][key], order[key], key);
+    assert.equal("zamilOtpCode" in report.orders[0], false);
+    assert.equal("internalFutureSecret" in report.orders[0], false);
+  });
+
+  it("uses the analytics SLA-risk definition, separately from actual SLA-exceeded issues", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-11-14", orders: [openOrder(1, { status: "suspended" }), openOrder(2, { status: "delayed" }), openOrder(3, { status: "completed", notes: "Completed exceed SLA: Yes" }), openOrder(4, { notes: "Completed exceed SLA: No" })] });
+    assert.equal(report.summary.slaRisk, 3);
+    assert.equal(report.issues.items.find(x => x.numericId === 1).reasons.includes("sla_exceeded"), false);
+  });
+
   it("keeps technicians with identical names separate by identity", () => {
     const report = buildDailyOperationsReport({ operationalDate: "2026-08-10", orders: [
       openOrder(1, { technicianId: "T-1", technicianName: "Ali" }),

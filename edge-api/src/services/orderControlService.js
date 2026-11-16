@@ -1,11 +1,11 @@
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
+import {createZamilCaptureService,isZamilSourceInput,zamilCaptureFailure} from './zamilCaptureService.js';
 import {
   findZamilOrderDateChange,
   validateOrderControlCommand,
 } from "./orderControlPolicy.js";
 
-const ARCHIVE_ACTIONS = new Set(["order.archive", "order.restore"]);
-const EMPTY_PAYLOAD_ACTIONS = new Set(["order.cancel", "order.approve_proof", "order.override_closure"]);
+const EMPTY_PAYLOAD_ACTIONS = new Set(["order.cancel", "order.approve_proof", "order.override_closure", "order.archive", "order.restore"]);
 const CORE_FIELDS = new Set([
   "customerName", "phone", "secondaryPhone", "whatsappPhone", "district", "city", "addressText",
   "landmark", "mapLink", "acType", "acCount", "workType", "priority", "preferredDate", "preferredTime",
@@ -35,13 +35,6 @@ function cleanText(value, maxLength = 500) {
 
 export function normalizeOrderControlPayload(action, value) {
   const payload = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  if (ARCHIVE_ACTIONS.has(action)) {
-    throw errorResult(
-      "Archive and restore remain disabled until dependent order records are preserved",
-      "ORDER_CONTROL_ARCHIVE_NOT_READY",
-      409
-    );
-  }
   if (EMPTY_PAYLOAD_ACTIONS.has(action)) {
     if (ownKeys(payload).length) throw errorResult("This action does not accept a payload", "ORDER_CONTROL_PAYLOAD_INVALID");
     return {};
@@ -111,6 +104,7 @@ export function createOrderControlService({
   getDatabase,
   systemAuthority,
   readServiceOrderById,
+  requestProvider,
 }) {
   async function executeOrderControlCommand(request, id, env) {
     const actor = await requireRoles(request, env, ["admin"]);
@@ -164,9 +158,15 @@ export function createOrderControlService({
       }, 409, request, env);
     }
 
+    const capturedReference=action==='order.correct_references'&&database.provider==='supabase'&&isZamilSourceInput(order);
+    // A command built on an already-superseded version cannot apply; reject it before
+    // spending a provider read. The SQL command still re-checks the version under lock.
+    if(capturedReference&&order.control_version!=null&&Number(order.control_version)!==Number(body.expectedVersion)){
+      return json({message:"Order changed in another session; refresh and retry",code:"ORDER_CONTROL_VERSION_CONFLICT",controlVersion:Number(order.control_version)},409,request,env);
+    }
     let result;
     try {
-      result = await database.orderControl.applyCommand({
+      const command={
         orderId,
         action,
         expectedVersion: Number(body.expectedVersion),
@@ -181,9 +181,14 @@ export function createOrderControlService({
           role: "admin",
         },
         requestMetadata: commandRequestMetadata(request),
-      });
+      };
+      result=capturedReference
+        ?await createZamilCaptureService({database,env,requestProvider}).correctReferences(order,command)
+        :await database.orderControl.applyCommand(command);
     } catch (error) {
+      if(error?.code==='42501'&&String(error.message||'').includes('SYSTEM_OWNER_REQUIRED'))return json({code:'SYSTEM_OWNER_REQUIRED',message:'System owner access required'},403,request,env);
       const conflict = readAssignmentWriteConflict(error);
+      if(!conflict&&capturedReference){const failure=zamilCaptureFailure(error);return json(failure,failure.status,request,env);}
       if (!conflict) throw error;
       return json({code:conflict.reasonCode,retryable:conflict.retryable,
         message:conflict.retryable ? "Orders are being updated; retry in a moment" : "Check order facts and manager eligibility and coverage",

@@ -1,4 +1,6 @@
+import {normalizeZamilOperationalStatus} from '../sync/sources/zamil/zamilStatusPolicy.js';
 import { readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
+import {createZamilCaptureService,captureOrderExpectation,zamilCaptureFailure} from './zamilCaptureService.js';
 import { isAssignmentDate } from "./assignmentCapacityService.js";
 import { createAssignmentCityResolver } from "./assignmentGeographyService.js";
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
@@ -96,6 +98,10 @@ function readTechnicianOrderNoteValue(row = {}, label = "") {
 }
 
 function getTechnicianOrderTaskDate(row = {}) {
+  if (String(row.closure_policy || "").trim() === "internal_direct") {
+    const localDate = normalizeTechnicianOrderDate(row.scheduled_date) || normalizeTechnicianOrderDate(row.preferred_date);
+    if (localDate) return localDate;
+  }
   return (
     normalizeTechnicianOrderDate(readTechnicianOrderNoteValue(row, "Installation date")) ||
     normalizeTechnicianOrderDate(row.scheduled_date) ||
@@ -222,6 +228,11 @@ export function createServiceOrdersService(deps = {}) {
     return store;
   }
 
+  function capturedZamilSource(env) {
+    const database=getDatabase(env);
+    return database.provider==='supabase'?createZamilCaptureService({database,env,requestProvider,now}):null;
+  }
+
   async function listServiceOrderRowsWithAdapter(env, options = {}) {
     const db = getDatabase(env);
     if (typeof db.operations.listServiceOrderRowsForApi === "function") {
@@ -255,6 +266,12 @@ export function createServiceOrdersService(deps = {}) {
     const query = focusedOperationsRead ? readOperationsListQuery(new URL(request.url)) : null;
     const pagination = query?.pagination || readOrdersPagination(url);
     const filters = query?.filters || readOrdersFilters(url);
+    const archive = url.searchParams.get('archive') || 'active';
+    if (!['active', 'only'].includes(archive)) return json({message:'Invalid archive filter'},400,request,env);
+    if (archive === 'only' && !(user.role === 'admin' && await isSystemOwner(env,user.sub || user.id))) {
+      return json({message:'System owner access required',code:'SYSTEM_OWNER_REQUIRED'},403,request,env);
+    }
+    filters.archive = archive;
     const sort = readOrdersSort(url);
     const cursor = query?.cursor || readOrdersCursor(url);
     const includeTotal = query?.includeTotal
@@ -1156,8 +1173,11 @@ export function createServiceOrdersService(deps = {}) {
       }, 403, request, env);
     }
     const database = getDatabase(env);
+    const hasCanonicalStatusWriter = typeof database.serviceOrders?.getById === "function"
+      && typeof database.serviceOrders?.updateById === "function";
     const hasSupabaseStatusWriter =
-      database.provider !== "d1" && typeof database.operations.updateOrderStatus === "function";
+      database.provider !== "d1" && !hasCanonicalStatusWriter
+      && typeof database.operations.updateOrderStatus === "function";
     const hasReturnTransition =
       Object.prototype.hasOwnProperty.call(body, "returnPhase")
       || Object.prototype.hasOwnProperty.call(body, "return_phase");
@@ -1442,6 +1462,13 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order status" }, 400, request, env);
     }
 
+    if (["completed", "canceled", "cancelled"].includes(String(order.status || "").trim().toLowerCase())) {
+      return json({ message: "Closed orders cannot be updated from the status route", code: "ORDER_CLOSED" }, 409, request, env);
+    }
+    if (status === "completed" && isZamilProviderOrder(order)) {
+      return json({ message: "Provider orders require the provider closure flow", code: "ORDER_PROVIDER_CLOSURE_REQUIRED" }, 409, request, env);
+    }
+
     if (String(order.status || "").trim() === "return_request" && status === "completed") {
       return json(
         { message: "Resolve the return with returnPhase=resolved; return requests cannot be completed" },
@@ -1460,6 +1487,10 @@ export function createServiceOrdersService(deps = {}) {
 
     if (isTechnician && Number(order.technician_user_id) !== Number(user.sub)) {
       return json({ message: "This order is not assigned to you" }, 403, request, env);
+    }
+
+    if (status !== "suspended" && status === String(order.status || "").trim()) {
+      return json({ order: await readServiceOrderById(env, orderId) }, 200, request, env);
     }
 
     const baseAuditLog = normalizeAuditLogEntries(parseJsonArray(order.audit_log_json));
@@ -1494,7 +1525,7 @@ export function createServiceOrdersService(deps = {}) {
         : "none";
     const completedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await serviceOrderStore(env).updateById(orderId, {
+    const appliedStatus = await serviceOrderStore(env).updateById(orderId, {
       status,
       suspension_reason: suspensionReason,
       suspension_note: suspensionNote,
@@ -1502,7 +1533,18 @@ export function createServiceOrdersService(deps = {}) {
       exception_status: exceptionStatus,
       completed_at: completedAt,
       audit_log_json: nextAuditLog,
+    }, {
+      expect: {
+        status: order.status,
+        scheduled_date: order.scheduled_date,
+        technician_id: order.technician_id,
+        closure_policy: order.closure_policy,
+        ...(order.updated_at ? { updated_at: order.updated_at } : {}),
+      },
     });
+    if (!appliedStatus) {
+      return json({ message: "Order changed; reload before updating it", code: "ORDER_STATUS_CONFLICT" }, 409, request, env);
+    }
 
     if (typeof writeAuditLog === "function" && status !== String(order.status || "").trim()) {
       await writeAuditLog(env, request, {
@@ -2036,6 +2078,12 @@ export function createServiceOrdersService(deps = {}) {
     const importSource = providerFields.importSource || INPUT_METHODS.DESKTOP_SYNC;
     const externalOrderId = providerFields.externalOrderId || soId;
     const externalWorkOrderId = providerFields.externalWorkOrderId || resolveBatchOrderReference(item, "woId");
+    if(providerId==='zamil'&&capturedZamilSource(env)) {
+      const assignment=options.skipAssignment?null:await resolveDesktopSyncAssignment(env,item,options);
+      const result=await capturedZamilSource(env).ingest({workOrderId:externalWorkOrderId,actor:user,importSource,
+        technicianId:assignment?.technician?.id||null});
+      return {id:Number(result.order.id),status:result.order.status,assigned:Boolean(result.order.technician_id),assignmentSource:assignment?.assignmentSource||''};
+    }
     const returnFields = resolveReturnFieldsFromSyncItem(item, status);
     const zamilStatus = returnFields.zamilStatus || String(item?.zamilStatus || item?.zamil_status || item?.status || "").trim();
     const assignment = options.skipAssignment
@@ -2124,7 +2172,7 @@ export function createServiceOrdersService(deps = {}) {
       zamil_status: zamilStatus,
       return_phase: returnFields.returnPhase,
       return_started_at: returnFields.returnStartedAt,
-      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
+      return_deadline: returnFields.returnPhase === "none" ? "" : returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || now),
       return_source: returnFields.returnSource,
       created_by_user_id: Number(user?.sub || 0) || null,
     });
@@ -2273,7 +2321,7 @@ export function createServiceOrdersService(deps = {}) {
           report.items.push({
             reference,
             id: createdId,
-            status: requestedStatus,
+            status: createResult.status||requestedStatus,
             providerId: normalizeProviderSyncFields(item).providerId,
             result: assignResult?.assigned ? "created_assigned" : "created",
             assigned: assignResult?.assigned === true,
@@ -2300,6 +2348,8 @@ export function createServiceOrdersService(deps = {}) {
           assignmentCityResolver: assignmentOptions.assignmentCityResolver,
         });
         const assignResult = await finalizeDesktopSyncAssignment(order.id, item);
+        const persistedStatus=capturedZamilSource(env)&&isZamilProviderOrder(order)
+          ?(await serviceOrderStore(env).getById(order.id))?.status||order.status:requestedStatus;
         if (assignResult?.assigned) {
           report.assigned += 1;
         }
@@ -2309,7 +2359,7 @@ export function createServiceOrdersService(deps = {}) {
           report.items.push({
             reference,
             id: order.id,
-            status: requestedStatus,
+            status: persistedStatus,
             providerId: normalizeProviderSyncFields(item).providerId,
             result: assignResult?.assigned ? "assigned" : "unchanged",
             assigned: assignResult?.assigned === true,
@@ -2324,7 +2374,7 @@ export function createServiceOrdersService(deps = {}) {
           reference,
           id: order.id,
           oldStatus: order.status,
-          status: requestedStatus,
+          status: persistedStatus,
           providerId: normalizeProviderSyncFields(item).providerId,
           result: assignResult?.assigned ? "updated_assigned" : "updated",
           assigned: assignResult?.assigned === true,
@@ -2416,22 +2466,26 @@ export function createServiceOrdersService(deps = {}) {
         if (existing) {
           const changed = await updateServiceOrderFromAndroid(env, existing, item, user, assignmentOptions);
           const assignment = await finalizePolicyAssignment(existing.id);
+          const persistedStatus=capturedZamilSource(env)&&isZamilProviderOrder(existing)
+            ?(await serviceOrderStore(env).getById(existing.id))?.status||existing.status:item.status;
           if (assignment.assignmentResult?.action === "assigned") report.assigned += 1;
           if (changed) {
             report.updated += 1;
-            report.items.push({ soId: item.soId, woId: item.woId, id: Number(existing.id), status: item.status, result: "updated", matchKey: "woId", ...assignment });
+            report.items.push({ soId: item.soId, woId: item.woId, id: Number(existing.id), status: persistedStatus, result: "updated", matchKey: "woId", ...assignment });
           } else {
             report.unchanged += 1;
-            report.items.push({ soId: item.soId, woId: item.woId, id: Number(existing.id), status: item.status, result: "unchanged", matchKey: "woId", ...assignment });
+            report.items.push({ soId: item.soId, woId: item.woId, id: Number(existing.id), status: persistedStatus, result: "unchanged", matchKey: "woId", ...assignment });
           }
           continue;
         }
 
         const orderId = await createServiceOrderFromAndroid(env, item, user, assignmentOptions);
         const assignment = await finalizePolicyAssignment(orderId);
+        const persistedStatus=capturedZamilSource(env)&&String(item.providerId||'zamil').toLowerCase()==='zamil'
+          ?(await serviceOrderStore(env).getById(orderId))?.status||item.status:item.status;
         if (assignment.assignmentResult?.action === "assigned") report.assigned += 1;
         report.created += 1;
-        report.items.push({ soId: item.soId, woId: item.woId, id: orderId, status: item.status, result: "created", matchKey: "woId", ...assignment });
+        report.items.push({ soId: item.soId, woId: item.woId, id: orderId, status: persistedStatus, result: "created", matchKey: "woId", ...assignment });
       } catch (error) {
         report.skipped += 1;
         const fallbackSoId = String(rawItem?.soId || rawItem?.requestNumber || "").trim();
@@ -2594,6 +2648,18 @@ export function createServiceOrdersService(deps = {}) {
             action: "failed",
             success: false,
             message: "Multiple matching orders found. Manual review required.",
+          });
+          continue;
+        }
+
+        if (match.order && ["completed", "canceled", "cancelled"].includes(String(match.order.status || "").trim().toLowerCase())) {
+          summary.skipped += 1;
+          totalItems = appendProviderSyncResponseItem(items, totalItems, {
+            externalOrderId: item.externalOrderId,
+            externalWorkOrderId: item.externalWorkOrderId,
+            action: dryRun ? "would_skip_closed" : "skipped_closed",
+            success: true,
+            message: "Closed order retained. No provider snapshot changes applied.",
           });
           continue;
         }
@@ -2897,11 +2963,22 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function updateServiceOrderFromProviderSync(env, existing, item, actor = {}) {
+    if(item.providerId==='zamil'&&capturedZamilSource(env)) {
+      const result=await capturedZamilSource(env).ingest({workOrderId:item.externalWorkOrderId||existing.external_work_order_id,existing,actor});
+      return result.action==='updated';
+    }
     const status = item.siteStatus || "pending";
     const returnFields = resolveReturnFieldsFromSyncItem(item, status);
     const serviceItems = normalizeDesktopDevices(item);
     const nextAcType = resolvePrimaryAcType(item, serviceItems, String(existing.ac_type || "split"));
-    const nextServiceItemsJson = serviceItems.length ? JSON.stringify(serviceItems) : String(existing.service_items_json || "[]");
+    const storedServiceItems = parseJsonArray(existing.service_items_json);
+    const storedServiceItemsJson = JSON.stringify(storedServiceItems);
+    const nextServiceItemsJson = serviceItems.length ? JSON.stringify(serviceItems) : storedServiceItemsJson;
+    // JSONB object-key order is not a content change; array order remains significant.
+    const canonicalItems = (items) => JSON.stringify(items, (_key, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
+        : value);
     const now = new Date().toISOString();
     const completedAt = status === "completed" ? existing.completed_at || now : null;
     const canceledAt = status === "canceled" ? existing.canceled_at || now : null;
@@ -2909,6 +2986,8 @@ export function createServiceOrdersService(deps = {}) {
     const nextScheduledDate = item.installationDate || item.pickupDate || String(existing.scheduled_date || existing.preferred_date || "").trim();
     const nextPreferredDate = item.installationDate || item.pickupDate || String(existing.preferred_date || existing.scheduled_date || "").trim();
     const nextDeviceCount = Number(item.deviceCount ?? existing.ac_count ?? 0) || 0;
+    const nextReturnDeadline = returnFields.returnPhase === "none" ? ""
+      : returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || existing.return_started_at || now);
 
     const changed =
       String(existing.customer_name || "") !== item.customerName ||
@@ -2928,11 +3007,11 @@ export function createServiceOrdersService(deps = {}) {
       String(existing.external_order_id || "") !== item.externalOrderId ||
       String(existing.external_work_order_id || "") !== item.externalWorkOrderId ||
       String(existing.notes || "") !== nextNotes ||
-      String(existing.service_items_json || "[]") !== nextServiceItemsJson ||
+      canonicalItems(storedServiceItems) !== canonicalItems(serviceItems.length ? serviceItems : storedServiceItems) ||
       String(existing.zamil_status || "") !== String(returnFields.zamilStatus || "") ||
       String(existing.return_phase || "") !== String(returnFields.returnPhase || "") ||
       String(existing.return_started_at || "") !== String(returnFields.returnStartedAt || "") ||
-      String(existing.return_deadline || "") !== String(returnFields.returnDeadline || "") ||
+      String(existing.return_deadline || "").slice(0, 10) !== String(nextReturnDeadline || "") ||
       String(existing.return_source || "") !== String(returnFields.returnSource || "");
 
     if (!changed) {
@@ -2956,7 +3035,7 @@ export function createServiceOrdersService(deps = {}) {
       },
     ]);
 
-    await serviceOrderStore(env).updateById(Number(existing.id), {
+    const applied = await serviceOrderStore(env).updateById(Number(existing.id), {
       customer_name: item.customerName,
       phone: item.phone,
       whatsapp_phone: item.phone,
@@ -2979,12 +3058,21 @@ export function createServiceOrdersService(deps = {}) {
       zamil_status: returnFields.zamilStatus,
       return_phase: returnFields.returnPhase,
       return_started_at: returnFields.returnStartedAt,
-      return_deadline: returnDeadlineValue(returnFields.returnDeadline, returnFields.returnStartedAt || new Date().toISOString()),
+      return_deadline: nextReturnDeadline,
       return_source: returnFields.returnSource,
       completed_at: completedAt,
       canceled_at: canceledAt,
       audit_log_json: auditLog,
+    }, {
+      expect: {
+        status: existing.status,
+        technician_id: existing.technician_id,
+        scheduled_date: existing.scheduled_date,
+        ...(existing.updated_at ? { updated_at: existing.updated_at } : {}),
+        ...(Number.isSafeInteger(existing.control_version) ? { control_version: existing.control_version } : {}),
+      },
     });
+    if (!applied) throw new Error("PROVIDER_SYNC_ORDER_CONFLICT");
 
     return true;
   }
@@ -3043,16 +3131,7 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function normalizeZamilStatusForSite(value) {
-    const text = String(value || "").trim().toLowerCase();
-    if (!text) return "";
-    if (text.includes("cancel") || text.includes("ملغي")) return "canceled";
-    if (isZamilClosedReturnStatus(text)) return "return_request";
-    if (isZamilOpenReturnStatus(text)) return "return_request";
-    if (text.includes("partial") || text.includes("partially") || text.includes("جزئ") || text.includes("wait") || text.includes("انتظار")) return "pending";
-    if (text.includes("complete") || text.includes("closed") || text.includes("done") || text.includes("installed") || text.includes("delivered") || text.includes("مكتمل") || text.includes("مغلق") || text.includes("منجز")) return "completed";
-    if (text.includes("schedule") || text.includes("resched") || text.includes("assigned") || text.includes("ready to pickup") || text.includes("pick up requested") || text.includes("مجدول") || text.includes("معاد")) return "scheduled";
-    if (text.includes("open") || text.includes("pending") || text.includes("new") || text.includes("قيد الانتظار")) return "pending";
-    return "pending";
+    return String(value||'').trim()?normalizeZamilOperationalStatus(value):'';
   }
 
   function normalizeLegacyMobileStatus(value) {
@@ -3062,6 +3141,10 @@ export function createServiceOrdersService(deps = {}) {
   async function applyStatusUpdateFromMobile(env, order, status, sourceItem, user, options = {}) {
     const batchSource = resolveBatchSyncSource({ source: options.batchSource }, sourceItem);
     const desktopSync = isDesktopZamilSyncSource(batchSource);
+    if(isZamilProviderOrder(order)&&capturedZamilSource(env)) {
+      const result=await capturedZamilSource(env).ingest({workOrderId:order.external_work_order_id||resolveBatchOrderReference(sourceItem,'woId'),existing:order,actor:user});
+      return result.action==='updated';
+    }
     const providerFields = normalizeProviderSyncFields(sourceItem);
     const installationDate = String(
       sourceItem?.installationDate
@@ -3209,6 +3292,10 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function createServiceOrderFromAndroid(env, item, user, options = {}) {
+    if(String(item.providerId||'zamil').trim().toLowerCase()==='zamil'&&capturedZamilSource(env)) {
+      const result=await capturedZamilSource(env).ingest({workOrderId:item.woId||item.externalWorkOrderId,actor:user,importSource:'work-orders-android'});
+      return Number(result.order.id);
+    }
     const now = new Date().toISOString();
     const policyMode = env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true";
     const technicianId = policyMode ? null : await resolveAndroidTechnicianId(env, item.technician);
@@ -3286,6 +3373,10 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   async function updateServiceOrderFromAndroid(env, existing, item, user, options = {}) {
+    if(isZamilProviderOrder(existing)&&capturedZamilSource(env)) {
+      const result=await capturedZamilSource(env).ingest({workOrderId:existing.external_work_order_id||item.woId,existing,actor:user});
+      return result.action==='updated';
+    }
     const now = new Date().toISOString();
     const policyMode = env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true";
     const technicianId = policyMode ? null : await resolveAndroidTechnicianId(env, item.technician);
@@ -3657,8 +3748,24 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Order not found" }, 404, request, env);
     }
 
-    if (String(order.status || "").trim() === "canceled") {
-      return json({ message: "Canceled orders cannot be updated from the compact table" }, 409, request, env);
+    const currentStatus = String(order.status || "").trim().toLowerCase();
+    if (["completed", "canceled", "cancelled"].includes(currentStatus)) {
+      return json({ message: "Closed orders cannot be updated from the compact table", code: "ORDER_CLOSED" }, 409, request, env);
+    }
+    let closureDateCheck = null;
+    if (status === "completed") {
+      if (currentStatus === "return_request") {
+        return json({ message: "Resolve the return instead of completing it", code: "ORDER_RETURN_REQUIRES_RESOLUTION" }, 409, request, env);
+      }
+      if (isZamilProviderOrder(order)) {
+        return json({ message: "Provider orders require the provider closure flow", code: "ORDER_PROVIDER_CLOSURE_REQUIRED" }, 409, request, env);
+      }
+      closureDateCheck = await checkOrderClosureDate(request, env, order, user, { allowOwnerOverride: true });
+      if (closureDateCheck.response) return closureDateCheck.response;
+    }
+
+    if (status === currentStatus) {
+      return json({ order: await readServiceOrderById(env, orderId) }, 200, request, env);
     }
 
     const nextAuditLog = normalizeAuditLogEntries([
@@ -3672,14 +3779,31 @@ export function createServiceOrdersService(deps = {}) {
             : `تم تحديث الطلب إلى حالة ${mapOrderStatusLabel(status)} من الجدول المختصر.`,
         createdAt: new Date().toISOString(),
       },
-    ]);
+      closureDateCheck?.ownerOverride
+        ? buildClosureDateOverrideAuditEntry(user, closureDateCheck, now().toISOString())
+        : null,
+    ].filter(Boolean));
     const nextCompletedAt = status === "completed" ? new Date().toISOString() : null;
 
-    await serviceOrderStore(env).updateById(orderId, {
+    const applied = await serviceOrderStore(env).updateById(orderId, {
       status,
       completed_at: nextCompletedAt,
       audit_log_json: nextAuditLog,
+    }, {
+      expect: {
+        status: order.status,
+        scheduled_date: order.scheduled_date,
+        technician_id: order.technician_id,
+        closure_policy: order.closure_policy,
+        ...(order.updated_at ? { updated_at: order.updated_at } : {}),
+      },
     });
+    if (!applied) {
+      return json({ message: "Order changed; reload before updating it", code: "ORDER_STATUS_CONFLICT" }, 409, request, env);
+    }
+    if (closureDateCheck?.ownerOverride) {
+      await writeClosureDateOverrideAudit(request, env, user, orderId, closureDateCheck);
+    }
 
     if (requestedStatus === "rescheduled") {
       await notifyUsersByRoles(
@@ -3772,7 +3896,7 @@ export function createServiceOrdersService(deps = {}) {
       const claimed = await serviceOrderStore(env).updateById(
         orderId,
         { zamil_close_requested_at: requestedAt },
-        { closureClaim: { statuses: [localClosureStatus], requestedBefore: zamilClosureRequestLeaseCutoff(now()) } }
+        { expect:captureOrderExpectation(order),closureClaim: { statuses: [localClosureStatus], requestedBefore: zamilClosureRequestLeaseCutoff(now()) } }
       );
       if (!claimed) {
         return json(
@@ -3920,6 +4044,11 @@ export function createServiceOrdersService(deps = {}) {
       );
     }
 
+    const previousSubmittedAt=order.zamil_otp_submitted_at||null;
+    const otpClaim=await serviceOrderStore(env).updateById(orderId,{zamil_otp_submitted_at:now().toISOString()},
+      {expect:captureOrderExpectation(order),closureOtpClaim:{submittedBefore:zamilClosureRequestLeaseCutoff(now())}});
+    if(!otpClaim)return json({code:'ZAMIL_CLOSURE_IN_PROGRESS',message:'تغير الطلب أو يجري التحقق من الرمز. حدّث الطلب وأعد المحاولة.'},409,request,env);
+    order={...order,...otpClaim};
     try {
       await requestProvider(
         env,
@@ -3927,8 +4056,9 @@ export function createServiceOrdersService(deps = {}) {
         { method: "POST", body: { otp: otpCode } }
       );
     } catch (error) {
+      if(!isRetryableProviderError(error))await serviceOrderStore(env).updateById(orderId,{zamil_otp_submitted_at:previousSubmittedAt});
       if (isRetryableProviderError(error)) {
-        const recheck = await readZamilScheduleDate(env, workOrderId);
+        const recheck = await readZamilScheduleDate(env, workOrderId, order);
         if (readZamilLiveStatus(recheck.record).phase === "completed") {
           await finalizeProviderClosure(env, order, now().toISOString());
           return json({ order: await readServiceOrderById(env, orderId), closed: true }, 200, request, env);
@@ -3987,7 +4117,9 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "This order is not linked to a valid provider work order" }, 409, request, env);
     }
 
-    const live = readZamilLiveStatus((await readZamilScheduleDate(env, workOrderId)).record);
+    const observation=await readZamilScheduleDate(env, workOrderId, order);
+    if(observation.error){const failure=zamilCaptureFailure(observation.error);return json(failure,failure.status,request,env);}
+    const live = readZamilLiveStatus(observation.record);
     const decision = decideZamilClosureReconcile({
       localStatus: order.status,
       localClosureStatus: order.zamil_closure_status,
@@ -4542,8 +4674,12 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Photo not found" }, 404, request, env);
     }
 
-    if (user.role === "technician" && Number(photo.technician_user_id || 0) !== Number(user.sub || user.id || 0)) {
-      return json({ message: "This photo is not assigned to you" }, 403, request, env);
+    if (user.role === "technician") {
+      const currentOrder = await serviceOrderStore(env).getById(Number(photo.order_id));
+      const access = currentOrder ? await authorizeClosureActor(env, user, currentOrder) : { allowed: false };
+      if (!access.allowed) {
+        return json({ message: "This photo is outside your current team scope" }, 403, request, env);
+      }
     }
 
     try {
@@ -4667,6 +4803,9 @@ export function createServiceOrdersService(deps = {}) {
     return {
       id: `ORD-${row.id}`,
       numericId: row.id,
+      archivedAt: row.archived_at || null,
+      archivedByUserId: row.archived_by_user_id || null,
+      archiveReason: row.archive_reason || '',
       requestNumber: row.request_number || row.customer_name,
       soId: importMeta.soId,
       woId: importMeta.woId,
@@ -5101,6 +5240,10 @@ export function createServiceOrdersService(deps = {}) {
   }
 
   function getOrderTaskDate(row) {
+    if (String(row?.closure_policy || "").trim() === "internal_direct") {
+      const localDate = normalizeImportedDateValue(row?.scheduled_date) || normalizeImportedDateValue(row?.preferred_date);
+      if (localDate) return localDate;
+    }
     return (
       normalizeImportedDateValue(extractImportReferenceValue(row, "Installation date")) ||
       normalizeImportedDateValue(row?.scheduled_date) ||
@@ -5207,6 +5350,7 @@ export function createServiceOrdersService(deps = {}) {
   function buildTaskDateSqlExpression() {
     return [
       "COALESCE(",
+      "CASE WHEN o.closure_policy = 'internal_direct' THEN COALESCE(NULLIF(o.scheduled_date, ''), NULLIF(o.preferred_date, '')) END,",
       buildNoteDateSqlExpression("Installation date"),
       ",",
       "NULLIF(o.scheduled_date, '')",
@@ -5237,7 +5381,13 @@ export function createServiceOrdersService(deps = {}) {
     return /^\d{10,14}$/.test(normalized) ? normalized : "";
   }
 
-  async function readZamilScheduleDate(env, workOrderId) {
+  async function readZamilScheduleDate(env, workOrderId, order = null) {
+    if(order&&capturedZamilSource(env)) {
+      try {
+        const result=await capturedZamilSource(env).observe(order);
+        return {ok:true,date:result.date,record:result.record,order:{...order,...result.order},captured:true};
+      }catch(error){return {ok:false,date:error.proposedDate||'',record:null,error};}
+    }
     try {
       const response = await requestProvider(
         env,
@@ -5292,13 +5442,19 @@ export function createServiceOrdersService(deps = {}) {
     if (providerSource) {
       const workOrderId = resolveClosureWorkOrderId(order);
       if (workOrderId) {
-        const live = await readZamilScheduleDate(env, workOrderId);
+        const live = await readZamilScheduleDate(env, workOrderId, order);
+        if(live.error&&!readAssignmentWriteConflict(live.error)){
+          const failure=zamilCaptureFailure(live.error);
+          return {order,ownerOverride:false,response:json(failure,failure.status,request,env)};
+        }
+        if(live.order)current=live.order;
         liveRecord = live.record;
-        if (live.ok) {
+        if (live.ok||live.error) {
           effectiveDate = live.date;
           if (live.date) {
             try {
-              current = await syncOrderScheduleDateFromZamil(env, order, live.date);
+              if(live.error)throw live.error;
+              if(!live.captured)current = await syncOrderScheduleDateFromZamil(env, order, live.date);
             } catch (error) {
               const conflict = readAssignmentWriteConflict(error);
               if (!conflict) throw error;

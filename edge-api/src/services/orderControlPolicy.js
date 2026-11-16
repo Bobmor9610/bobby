@@ -36,6 +36,8 @@ const LEGACY_PROTECTED_FIELDS = new Set([
   "cancellationReason",
   "exceptionStatus",
   "auditLog",
+  "archivedAt", "archivedByUserId", "archiveReason",
+  "archived_at", "archived_by_user_id", "archive_reason",
 ]);
 
 const SCHEDULING_UPDATE_FIELDS = new Set([
@@ -90,16 +92,17 @@ export function findZamilOrderDateChange(order = {}, payload = {}) {
 
 export function getOrderControlCapabilities({ isSystemOwner, order = {}, archived = false } = {}) {
   if (!isSystemOwner || classifyOrderControlDomain(order) === "project") return [];
-  // Keep archive/restore in the approved registry, but do not advertise them
-  // until dependent rows and files can be preserved atomically.
+  // Legacy moved archives cannot use the in-place lifecycle.
   if (archived) return [];
+  if (order.archived_at || order.archivedAt) return ['order.restore'];
 
   const status = normalized(order.status);
-  const terminal = status === "completed" || status === "canceled";
+  const terminal = ['completed', 'canceled', 'cancelled'].includes(status);
   const capabilities = [
     "order.edit_core",
     "order.correct_references",
   ];
+  if (terminal) capabilities.push('order.archive');
   if (!terminal) capabilities.push("order.assign", "order.change_status", "order.cancel");
   const proofStatus = normalized(order.proof_status || order.proofStatus);
   const photosKnown = Object.prototype.hasOwnProperty.call(order, "photos");
@@ -125,6 +128,22 @@ export function isDedicatedSchedulingUpdate(body = {}) {
   const keys = Object.keys(body).filter((key) => body[key] !== undefined);
   if (!keys.includes("scheduledDate") || keys.some((key) => !SCHEDULING_UPDATE_FIELDS.has(key))) return false;
   return body.status === undefined || String(body.status || "").trim() === "scheduled";
+}
+
+export function buildOrderScheduleAudit(existing = {}, next = {}) {
+  return {
+    before: {
+      scheduledDate: String(existing.scheduled_date || "").trim(),
+      scheduledTime: String(existing.scheduled_time || "").trim(),
+      coordinationNote: String(existing.coordination_note || "").trim(),
+    },
+    after: {
+      scheduledDate: next.scheduledDate,
+      scheduledTime: next.scheduledTime,
+      coordinationNote: next.coordinationNote,
+    },
+    reason: String(next.coordinationNote || "").trim(),
+  };
 }
 
 export function validateOrderControlCommand({

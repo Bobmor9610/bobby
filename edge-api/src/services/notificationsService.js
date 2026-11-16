@@ -6,6 +6,18 @@ const DEFAULT_VAPID_CONTACT_EMAIL = "ops@tarkeebpro.sa";
 
 let webPushConfigCacheKey = "";
 
+export function getNotificationTargetPath(role, { relatedOrderId = null } = {}) {
+  const normalized = String(role || '').trim();
+  const base = { admin: '/admin', operations_manager: '/operations-manager', technician: '/technician',
+    customer_service: '/customer-service', excel_uploader: '/excel-uploader', accountant: '/accountant' }[normalized] || '/signin';
+  const id = Number(relatedOrderId);
+  if (Number.isSafeInteger(id) && id > 0) {
+    if (normalized === 'admin') return `/admin/operations/orders/${id}`;
+    if (['operations_manager', 'customer_service', 'technician'].includes(normalized)) return `${base}/orders/${id}`;
+  }
+  return base;
+}
+
 export function createNotificationService(deps = {}) {
   const { json, readJson, readActiveUser, requireAdmin, getWorkspacePathForRole, getDatabase } = deps;
   const fcmSender = deps.fcmSender || createFcmSender(deps.fcmSenderDeps);

@@ -164,3 +164,15 @@ describe("complaints service", () => {
   });
 
 });
+
+
+it('preserves the full allowed workflow note and rejects excess text without silently truncating the audit', async () => {
+  const calls = [];
+  const service = createComplaintsService({ store: { transitionCase: async payload => { calls.push(payload); return { outcome: 'updated' }; } } });
+  const command = { complaintId: 'CMP-9', expectedVersion: 2, status: 'assigned_to_technician', stage: 'technician', actor: { id: 4, role: 'customer_service' } };
+  const note = 'ت'.repeat(4000);
+  await service.transition({ ...command, note });
+  assert.equal(calls[0].note, note);
+  await assert.rejects(service.transition({ ...command, note: note + 'ت' }), error => error.code === '22023');
+  assert.equal(calls.length, 1);
+});

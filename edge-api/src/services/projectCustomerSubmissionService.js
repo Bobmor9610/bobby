@@ -5,7 +5,7 @@ const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const id = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null;
 const fail = (message, status) => Object.assign(new Error(message), { status });
 const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((n) => n.toString(16).padStart(2, '0')).join('');
-const DEFINITIVE_DATABASE_CODES = new Set(['22023','23502','23503','23505','23514','40001','42501','P0002']);
+const DEFINITIVE_DATABASE_CODES = new Set(['22023','23502','23503','23505','23514','40001','42501','P0002','PT409']);
 const DEFINITIVE_HTTP_STATUSES = new Set([400, 401, 403, 404, 409, 422]);
 const definitiveDatabaseFailure = (error) => {
   const status = Number(error?.status || 0);

@@ -118,7 +118,8 @@ function readOrderId(value) {
 
 export function createOperationsReadService({
   json, requireRoles, readActiveUser, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
-  readOrderControlCapabilities,
+  readOrderControlCapabilities, readDashboardServiceOrders, readServiceTimeStandards,
+  readDashboardSummary = readOperationsSummary,
   now = () => new Date().toISOString(),
 }) {
   async function requireOperationsAccess(request, env) {
@@ -139,6 +140,38 @@ export function createOperationsReadService({
     const status = access?.status === 401 ? 401 : 403;
     const message = status === 401 ? "Authentication required" : "Operations access required";
     return json({ message }, status, request, env);
+  }
+
+  async function getOperationsDashboard(request, env) {
+    const user = await requireRoles(request, env, ["admin", "operations_manager", "excel_uploader"]);
+    if (!user) {
+      return json({ message: "Internal access required" }, 403, request, env);
+    }
+
+    const url = new URL(request.url);
+    const requestedIncludeOrders = String(url.searchParams.get("includeOrders") || "false").toLowerCase() === "true";
+    const includeOrders = requestedIncludeOrders;
+    const [orders, summary, technicians, timeStandards, areaClusters] = await Promise.all([
+      includeOrders ? readDashboardServiceOrders(env) : Promise.resolve([]),
+      readDashboardSummary(env),
+      readTechnicians(env),
+      readServiceTimeStandards(env),
+      readInternalAreaClusters(env),
+    ]);
+
+    return json(
+      {
+        orders,
+        summary,
+        technicians,
+        timeStandards,
+        areaClusters,
+        currentUser: user,
+      },
+      200,
+      request,
+      env
+    );
   }
 
   async function getOperationsSummary(request, env) {
@@ -230,5 +263,5 @@ export function createOperationsReadService({
     }, 200, request, env);
   }
 
-  return { getOperationsSummary, getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
+  return { getOperationsDashboard, getOperationsSummary, getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
 }

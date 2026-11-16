@@ -307,6 +307,22 @@ export function buildSecurityHeaders() {
   };
 }
 
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Defense in depth for the browser session cookie (it is also SameSite=Lax and host-only):
+// a cookie-authenticated write must come from an allowed origin. Bearer/API-token clients and
+// non-browser callers without Origin/Sec-Fetch-Site are unaffected.
+export function isCrossSiteCookieWrite(request, env = {}) {
+  if (!UNSAFE_METHODS.has(String(request.method || "").toUpperCase())) return false;
+  if (/^Bearer\s+\S/i.test(String(request.headers.get("authorization") || "").trim())) return false;
+  const cookies = String(request.headers.get("cookie") || "");
+  if (!/(?:^|;\s*)tarkeeb_session=/.test(cookies)) return false;
+  const origin = String(request.headers.get("origin") || "").trim();
+  if (origin) return !getAllowedOrigins(env).includes(origin);
+  const site = String(request.headers.get("sec-fetch-site") || "").trim().toLowerCase();
+  return site === "cross-site" || site === "same-site";
+}
+
 export function buildCorsHeaders(request, env = {}) {
   const requestOrigin = request.headers.get("Origin");
   const requestedHeaders = String(request.headers.get("Access-Control-Request-Headers") || "")

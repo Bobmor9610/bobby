@@ -50,6 +50,7 @@ it('binds canonical city and null technician in the actual INSERT even when inco
  let captured;
  const resolver=load('resolveImportedTechnicianTarget','function extractLatestAssignmentMetadata',{resolveLinkedTechnicianFromImportedAssignment:()=>({technician:null})});
  const insert=load('insertServiceOrderRecord','async function readArchivedServiceOrderRowById',{
+  getDatabase:()=>({provider:'legacy'}),isZamilSourceInput:()=>false,
   normalizeImportedOrderStatus:()=> 'pending',resolveImportedTechnicianTarget:resolver,buildImportedAssignmentAuditEntry,
   normalizeSaudiPhoneNumber:value=>String(value||''),returnDeadlineValue:()=>null,registerAutoAssignedOrderLoad:legacy,
  });
@@ -66,6 +67,7 @@ it('binds canonical city and null technician in the actual INSERT even when inco
 it('keeps legacy INSERT binding counts valid without adding a city-code column',async()=>{
  let captured;
  const insert=load('insertServiceOrderRecord','async function readArchivedServiceOrderRowById',{
+  getDatabase:()=>({provider:'legacy'}),isZamilSourceInput:()=>false,
   normalizeImportedOrderStatus:()=> 'pending',resolveImportedTechnicianTarget:()=>({technician:null,source:''}),buildImportedAssignmentAuditEntry,
   normalizeSaudiPhoneNumber:value=>String(value||''),returnDeadlineValue:()=>null,registerAutoAssignedOrderLoad:legacy,
  });

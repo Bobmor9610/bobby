@@ -746,6 +746,10 @@ describe("Supabase adapter", () => {
     assert.equal(validationSiteRead.url.searchParams.get("source_presence_status"), "eq.present");
     assert.equal(validationSiteRead.url.searchParams.get("site_type"), "eq.school");
     assert.equal(validationSiteRead.url.searchParams.get("project_site_imports.status"), "eq.committed");
+    // PostgREST rejects a filter on an embedded resource missing from select (PGRST108), including the count probe.
+    for (const { url } of requests.filter(({ url }) => url.pathname.endsWith("/project_sites") && url.searchParams.has("project_site_imports.status"))) {
+      assert.match(url.searchParams.get("select"), /project_site_imports!inner/);
+    }
     assert.equal(validationSiteRead.url.searchParams.get("limit"), "1000");
     assert.match(validationSiteRead.url.searchParams.get("select"), /project_area_id/);
     assert.match(validationSiteRead.url.searchParams.get("select"), /last_seen_import_id/);
@@ -1305,6 +1309,20 @@ describe("Supabase adapter", () => {
     assert.equal(updated.id, 12);
   });
 
+  it("keeps the latest200 messages visible in chronological order", async () => {
+    globalThis.fetch = async input => {
+      const url = new URL(String(input));
+      const rows = Array.from({ length: 205 }, (_, i) => ({ id: i + 1, order_id: 12, body: `Note ${i + 1}` }));
+      if (url.searchParams.get("order").startsWith("created_at.desc")) rows.reverse();
+      return Response.json(rows.slice(0, Number(url.searchParams.get("limit"))));
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const { results } = await adapter.serviceOrders.listMessages(12);
+    assert.equal(results.length, 200);
+    assert.equal(results[0].id, 6);
+    assert.equal(results.at(-1).id, 205);
+  });
+
   it("reads messages and appends a message with its audit entry atomically", async () => {
     const requests = [];
     globalThis.fetch = async (input, init = {}) => {
@@ -1635,6 +1653,49 @@ describe("Supabase adapter", () => {
     assert.equal(requests[0].init.method, "POST");
     assert.equal(requests[0].init.headers.Prefer, "resolution=merge-duplicates,return=representation");
     assert.equal(JSON.parse(requests[0].init.body).id, 1);
+  });
+
+  it("updates home/footer content only when updated_at still matches and only for those tables", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      requests.push({ url: new URL(String(input)), init });
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const row = await adapter.settings.updateContentSettingsRowIfCurrent({
+      table: "footer_settings",
+      values: { about_text: "x", useful_links_json: [{ label: "a", url: "/" }] },
+      expectedUpdatedAt: "2026-11-17T08:00:00.123456+00:00",
+    });
+    assert.equal(row, null);
+    assert.equal(requests[0].init.method, "PATCH");
+    assert.equal(requests[0].url.pathname, "/rest/v1/footer_settings");
+    assert.equal(requests[0].url.searchParams.get("updated_at"), "eq.2026-11-17T08:00:00.123456+00:00");
+    assert.deepEqual(JSON.parse(requests[0].init.body).useful_links_json, [{ label: "a", url: "/" }]);
+    await assert.rejects(() => adapter.settings.updateContentSettingsRowIfCurrent({ table: "users", values: {}, expectedUpdatedAt: "x" }));
+  });
+
+  it("updates assignment settings only when updated_at still matches", async () => {
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input));
+      requests.push({ url, init });
+      return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+
+    const row = await adapter.settings.updateAssignmentSettingsRowIfCurrent({
+      settingsJson: JSON.stringify({ enabled: false }),
+      expectedUpdatedAt: "2026-11-16T09:20:40.024397+00:00",
+    });
+
+    assert.equal(row, null);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].init.method, "PATCH");
+    assert.equal(requests[0].url.searchParams.get("id"), "eq.1");
+    assert.equal(requests[0].url.searchParams.get("updated_at"), "eq.2026-11-16T09:20:40.024397+00:00");
+    assert.equal(requests[0].init.headers.Prefer, "return=representation");
+    assert.equal(JSON.parse(requests[0].init.body).settings_json, JSON.stringify({ enabled: false }));
   });
 
   it("pushes dated API reads to Supabase instead of loading all orders", async () => {

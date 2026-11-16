@@ -1,3 +1,4 @@
+import {fixtureCaptureRpc} from './helpers/zamilCaptureFixture.js';
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { assertRunnerProviderIsolation } from "../../scripts/zamil-sync-policy.mjs";
@@ -156,6 +157,7 @@ function closureHarness(workOrderId, otpBody) {
     now: () => new Date("2026-10-02T09:00:00.000Z"),
     getDatabase: () => ({
       provider: "supabase",
+      requestRpc:fixtureCaptureRpc(()=>current,async patch=>{current={...current,...patch};}),
       operations: { listServiceOrderPhotoRows: async () => ({ results: [] }) },
       serviceOrders: {
         getById: async () => current,

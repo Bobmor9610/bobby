@@ -18,8 +18,9 @@ async function sha256Hex(value = "") {
 
 async function verifyWhatsAppSignature(rawBody = "", signatureHeader = "", appSecret = "") {
   const secret = String(appSecret || "").trim();
+  // Without the app secret Meta cannot be authenticated; never treat that as valid.
   if (!secret) {
-    return true;
+    return false;
   }
 
   const header = String(signatureHeader || "").trim();
@@ -78,6 +79,10 @@ export async function handleWhatsAppWebhookGet(request, url, env) {
 }
 
 export async function handleWhatsAppWebhookPost(request, env) {
+  if (!readWhatsAppSettingsFromEnv(env).appSecret) {
+    console.error("WhatsApp webhook rejected: WHATSAPP_APP_SECRET is not configured");
+    return new Response("Webhook signing is not configured", { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
   const rawBody = await request.text();
   const signatureValid = await verifyWhatsAppSignature(
     rawBody,
@@ -96,7 +101,14 @@ export async function handleWhatsAppWebhookPost(request, env) {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  await processWhatsAppWebhookPayload(env, payload);
+  try {
+    await processWhatsAppWebhookPayload(env, payload);
+  } catch (error) {
+    if ([403, 503].includes(error?.statusCode)) {
+      return new Response(error.message, { status: error.statusCode, headers: { "Cache-Control": "no-store" } });
+    }
+    throw error;
+  }
 
   return new Response("EVENT_RECEIVED", {
     status: 200,

@@ -224,3 +224,36 @@ describe("operations read service", () => {
     });
   });
 });
+
+it('refuses the legacy bulk dashboard to customer service before reading teams or summaries', async () => {
+  let reads = 0;
+  const service = createOperationsReadService({
+    json,
+    requireRoles: async (_request, _env, roles) => roles.includes('customer_service') ? { sub: '42', role: 'customer_service' } : null,
+    readDashboardSummary: async () => { reads++; return {}; },
+    readDashboardServiceOrders: async () => { reads++; return []; },
+    readTechnicians: async () => { reads++; return [{ phone: 'private', teamRole: 'member' }]; },
+    readServiceTimeStandards: async () => { reads++; return []; },
+    readInternalAreaClusters: async () => { reads++; return []; },
+  });
+  const response = await service.getOperationsDashboard(new Request('https://local.test/api/operations/dashboard?includeOrders=true'), {});
+  assert.equal(response.status, 403);
+  assert.equal(reads, 0);
+});
+
+it('preserves bulk dashboard data for existing authorized operations roles', async () => {
+  for (const role of ['admin', 'operations_manager', 'excel_uploader']) {
+    const service = createOperationsReadService({
+      json,
+      requireRoles: async (_request, _env, roles) => roles.includes(role) ? { sub: '42', role } : null,
+      readDashboardSummary: async () => ({ total: 1 }),
+      readDashboardServiceOrders: async () => [{ id: 'ORD-1' }],
+      readTechnicians: async () => [{ id: '7' }],
+      readServiceTimeStandards: async () => [], readInternalAreaClusters: async () => [],
+    });
+    const response = await service.getOperationsDashboard(new Request('https://local.test/api/operations/dashboard?includeOrders=true'), {});
+    assert.equal(response.status, 200);
+    assert.equal(response.data.technicians.length, 1);
+    assert.equal(response.data.orders.length, 1);
+  }
+});

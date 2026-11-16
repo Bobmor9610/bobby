@@ -182,9 +182,10 @@ APP_ENABLED = "false"
 ASSIGNMENT_POLICY_HTTP_ENABLED = "false"
 ASSIGNMENT_POLICY_WRITES_ENABLED = "false"
 ASSIGNMENT_POLICY_QUEUE_ENABLED = "false"
-# Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
-ADDITIONAL_WORKS_HTTP_ENABLED = "false"
-ADDITIONAL_WORKS_WRITES_ENABLED = "false"
+# Additional works (accounting approval). Owner decision 2026-11-14: enabled for Staging
+# together with migrations 20261111120000/130000/140000. Production stays off until a separate decision.
+ADDITIONAL_WORKS_HTTP_ENABLED = "true"
+ADDITIONAL_WORKS_WRITES_ENABLED = "true"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"

@@ -8,6 +8,8 @@ export async function persistImportRow(operation, source = {}, {reviewRejections
   try {
     return {outcome:'saved', value:await operation()};
   } catch (error) {
+    const sourceReason=String(error?.message||'').match(/ZAMIL_SOURCE_(?:ARCHIVE_SNAPSHOT_REQUIRED|ARCHIVE_RESTORE_REQUIRED|IDENTITY_MISMATCH|WORK_ORDER_REQUIRED|RECORD_INVALID)/)?.[0];
+    if(reviewRejections&&sourceReason)return {outcome:'source_review',review:{requestNumber:text(source.requestNumber),action:'source_review',reasonCode:sourceReason,reason:`Source requires review: ${sourceReason}`,source:{fileName:text(source.fileName),jobId:text(source.jobId),chunkIndex:source.chunkIndex??null,importOrderIndex:positive(source.importOrderIndex)}}};
     const conflict = readAssignmentWriteConflict(error);
     if (!reviewRejections || !conflict || conflict.retryable) throw error;
     const {reasonCode} = conflict;

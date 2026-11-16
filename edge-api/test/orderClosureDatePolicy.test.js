@@ -1,3 +1,4 @@
+import {fixtureCaptureRpc} from './helpers/zamilCaptureFixture.js';
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -106,6 +107,7 @@ describe("order closure date enforcement", () => {
       },
       getDatabase: () => ({
         provider: "supabase",
+        requestRpc:fixtureCaptureRpc(()=>order,async patch=>{writes?.push(patch);Object.assign(order,patch);}),
         serviceOrders: {
           getById: async () => (++reads === 1 ? order : null),
           updateById: async (_id, patch) => { writes?.push(patch); return order; },

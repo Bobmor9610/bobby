@@ -41,11 +41,18 @@ export async function handleAssignmentPushOutboxMessage(message, env, deps = {})
 
   let delivery;
   let providerError = "";
-  try {
-    delivery = await deps.sendPushToUser(env, Number(claim.userId), claim.payload || {});
-  } catch {
-    delivery = retryableDeliverySummary();
-    providerError = "push delivery failed before classification";
+  const createdAt = Date.parse(claim.createdAt || "");
+  const now = deps.now || Date.now;
+  if (Number.isFinite(createdAt) && now() - createdAt > 24 * 60 * 60 * 1000) {
+    delivery = { outcome: "permanent_failure" };
+    providerError = "Notification expired before delivery (24h)";
+  } else {
+    try {
+      delivery = await deps.sendPushToUser(env, Number(claim.userId), claim.payload || {});
+    } catch {
+      delivery = retryableDeliverySummary();
+      providerError = "push delivery failed before classification";
+    }
   }
 
   const normalized = normalizeDeliverySummary(delivery);

@@ -56,8 +56,26 @@ function getReasons(order = {}, operationalDate = "", mode = "end_of_day") {
   return [...new Set(reasons)];
 }
 
+// Explicit export contract. Never spread the complete operational order (OTP/internal metadata).
+const REPORT_EXPORT_FIELDS = [
+  "whatsappPhone", "email", "region", "address", "addressText", "mapLink",
+  "closurePolicy", "taskDateBasis", "sourceChannel", "source", "acType", "acDetails", "serviceItems", "serviceSummary", "serviceType", "workType",
+  "scheduledDate", "scheduledTime", "preferredDate", "preferredTime", "installationDate",
+  "deliveryDate", "pickupDate", "deliveryType", "createdAt", "notes",
+  "excelTechnicianCode", "importedExcelCode", "techId", "areaCode", "techCode", "areaName", "techShortName",
+  "withinSLA", "courier", "courierNum", "returnPhase", "customerAction", "rescheduleReason", "cancellationReason",
+];
+
+// Match operations_analytics: risk includes delayed/suspended and recorded exceed-SLA notes,
+// including historical completed orders; it is distinct from an open SLA-exceeded issue.
+function hasSlaRisk(order) {
+  return ["delayed", "suspended"].includes(normalized(order.status))
+    || /completed exceed sla:.*yes/s.test(normalized(order.notes));
+}
+
 function compactOrder(order = {}, operationalDate = "") {
   return {
+    ...Object.fromEntries(REPORT_EXPORT_FIELDS.filter(key => order[key] !== undefined).map(key => [key, order[key]])),
     id: order.id,
     numericId: order.numericId || null,
     requestNumber: order.requestNumber || "",
@@ -146,7 +164,7 @@ export function buildDailyOperationsReport({ operationalDate, orders = [], mode 
     summary.returnOpen += returnOpen ? 1 : 0;
     summary.returnOverdue += returnOverdue ? 1 : 0;
     summary.urgentOpen += open && normalized(order.priority) === "urgent" ? 1 : 0;
-    summary.slaRisk += open && isYes(order.exceedSLA) ? 1 : 0;
+    summary.slaRisk += hasSlaRisk(order) ? 1 : 0;
     summary.devices += deviceCount(order);
     incrementRow(technicianRows, unassigned ? "" : order.technicianId, order, operationalDate, "Unassigned", unassigned ? "Unassigned" : order.technicianName || order.technicianId);
     incrementRow(cityRows, order.city, order, operationalDate, "Unspecified city");

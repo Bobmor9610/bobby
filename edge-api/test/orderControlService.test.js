@@ -101,14 +101,13 @@ describe("system-owner order control service", () => {
     });
   });
 
-  it("keeps archive and restore unavailable until dependency-safe persistence exists", async () => {
+  it("submits dependency-safe in-place archival through the audited command", async () => {
     const { service, calls } = createHarness({ capabilities: ["order.archive"] });
     const response = await service.executeOrderControlCommand(request({
       action: "order.archive", reason: "Archive after operational review", confirmationReference: "SO-42", expectedVersion: 3,
     }), "42", {});
-    assert.equal(response.status, 409);
-    assert.equal(response.data.code, "ORDER_CONTROL_ARCHIVE_NOT_READY");
-    assert.equal(calls.length, 0);
+    assert.equal(response.status, 200);
+    assert.equal(calls[0].action, "order.archive");
   });
 
   it("normalizes action payloads and rejects attempts to smuggle protected fields", async () => {

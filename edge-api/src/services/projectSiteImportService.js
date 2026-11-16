@@ -520,7 +520,7 @@ function integer(value) {
 function mapPersistenceError(error, request, env, json) {
   const code = String(error?.code || "");
   const message = String(error?.message || "");
-  if (code === "40001" || message.includes("PROJECT_SOURCE_REVISION_CONFLICT")) {
+  if (code === "40001" || code === "PT409" || message.includes("PROJECT_SOURCE_REVISION_CONFLICT")) {
     return json(
       { message: "Project source revision changed; refresh and preview again" },
       409,

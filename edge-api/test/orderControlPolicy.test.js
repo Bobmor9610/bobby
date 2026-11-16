@@ -81,7 +81,7 @@ describe("system-owner order control policy", () => {
     assert.equal(terminal.includes("order.cancel"), false);
     assert.equal(terminal.includes("order.approve_proof"), false);
     assert.equal(terminal.includes("order.override_closure"), false);
-    assert.deepEqual(terminal, ["order.edit_core", "order.correct_references"]);
+    assert.deepEqual(terminal, ["order.edit_core", "order.archive", "order.correct_references"]);
   });
 
   it("requires a meaningful reason, exact reference confirmation, and a version", () => {

@@ -1,3 +1,4 @@
+import {fixtureCaptureRpc} from './helpers/zamilCaptureFixture.js';
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
@@ -38,7 +39,7 @@ describe("technician order closure security", () => {
       json: (data, status) => ({ data, status }),
       now: FIXED_NOW,
       requestProvider: async (_env, _path, options) => {
-        if (options.method === "GET") return { body: { workOrder: { selectedInstallationDate: TODAY } } };
+        if (options.method === "GET") return { body: { workOrder: { id:52216241355,selectedInstallationDate: TODAY } } };
         providerBody = options.body;
         return {};
       },
@@ -62,7 +63,8 @@ describe("technician order closure security", () => {
   });
 
   it("never queues or writes an OTP when the provider result is unknown", async () => {
-    let writeCalled = false;
+    const writes=[];
+    const current={id:12,technician_user_id:42,zamil_closure_status:'requested',external_work_order_id:'52216241355',closure_policy:'provider_otp',scheduled_date:TODAY};
     let providerBody = null;
     const retryableError = Object.assign(new Error("network unavailable"), { retryable: true });
     const service = createServiceOrdersService({
@@ -71,6 +73,7 @@ describe("technician order closure security", () => {
       json: (data, status) => ({ data, status }),
       now: FIXED_NOW,
       requestProvider: async (_env, _path, options) => {
+        if(options.method==='GET')return {body:{workOrder:{id:'52216241355',selectedInstallationDate:TODAY,status:'installed'}}};
         if (options.body) providerBody = options.body;
         throw retryableError;
       },
@@ -84,7 +87,7 @@ describe("technician order closure security", () => {
             closure_policy: "provider_otp",
             scheduled_date: TODAY,
           }),
-          updateById: async () => { writeCalled = true; },
+          updateById: async (_id,patch) => {writes.push(patch);Object.assign(current,patch);return current;},
         },
       }),
     });
@@ -99,7 +102,7 @@ describe("technician order closure security", () => {
     assert.deepEqual(providerBody, { otp: "123456" });
     assert.equal(response.status, 503);
     assert.equal(response.data.outcomeUnknown, true);
-    assert.equal(writeCalled, false);
+    assert.equal(writes.some(patch=>Object.hasOwn(patch,'zamil_otp_code')||patch.status==='completed'),false);
   });
 
   it("rejects the provider OTP flow for an internal-direct order", async () => {
@@ -140,6 +143,7 @@ describe("technician order closure security", () => {
       now: FIXED_NOW,
       getDatabase: () => ({
         provider: "supabase",
+        requestRpc:fixtureCaptureRpc(()=>order,async patch=>{Object.assign(order,patch);}),
         serviceOrders: {
           getById: async () => ({ id: 12, technician_user_id: 42, closure_policy: "internal_direct", scheduled_date: TODAY }),
         },
@@ -180,6 +184,7 @@ describe("technician order closure security", () => {
         now: FIXED_NOW,
         getDatabase: () => ({
           provider: "supabase",
+        requestRpc:fixtureCaptureRpc(()=>order,async patch=>{Object.assign(order,patch);}),
           serviceOrders: {
             getById: async () => ({ id: 12, technician_user_id: 42, closure_policy: "internal_direct", scheduled_date: TODAY }),
           },

@@ -1,3 +1,4 @@
+import {fixtureCaptureRpc,fixtureZamilProvider} from './helpers/zamilCaptureFixture.js';
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createServiceOrdersService } from "../src/services/ordersService.js";
@@ -53,9 +54,10 @@ function createHarness({ row = storedRow(), body = {}, requestProvider = async (
     readJson: async () => body,
     writeAuditLog: async () => {},
     now: FIXED_NOW,
-    requestProvider,
+    requestProvider:fixtureZamilProvider(requestProvider),
     getDatabase: () => ({
       provider: "supabase",
+      requestRpc:fixtureCaptureRpc(()=>current,async patch=>{current={...current,...patch,zamil_otp_code:SYNTHETIC_OTP};}),
       operations,
       serviceOrders: {
         getById: async () => current,
