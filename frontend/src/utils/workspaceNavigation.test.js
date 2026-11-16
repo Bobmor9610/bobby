@@ -89,10 +89,10 @@ describe('compact operations navigation', () => {
       '/admin', '/admin/accounts', '/admin/programs',
     ]);
     expect(adminSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/assignments', '/admin/operations/returns', '/admin/closure-monitor', '/admin/operations/teams', '/admin/excel-import',
+      '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/whatsapp', '/admin/operations/assignments', '/admin/operations/returns', '/admin/closure-monitor', '/admin/operations/teams', '/admin/excel-import',
     ]);
     expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/closure-monitor', '/operations-manager/teams',
+      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/whatsapp', '/operations-manager/returns', '/operations-manager/closure-monitor', '/operations-manager/teams',
     ]);
   });
 

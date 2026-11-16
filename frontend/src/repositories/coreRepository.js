@@ -568,6 +568,11 @@ export const coreRepository = {
       dateTo,
       status,
       technicianId,
+      technicianIds,
+      cities,
+      sources,
+      acTypes,
+      warehouseReceipt,
       city,
       slaRisk,
       search,
@@ -591,6 +596,7 @@ export const coreRepository = {
           dateTo,
           status: status || undefined,
           ...(technicianId ? { technicianId } : {}),
+          ...Object.fromEntries(Object.entries({ technicianIds, cities, sources, acTypes, warehouseReceipt }).filter(([, value]) => value)),
           ...(city ? { city } : {}),
           ...(slaRisk ? { slaRisk: true } : {}),
           ...(search ? { search } : {}),
@@ -601,8 +607,17 @@ export const coreRepository = {
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
         if (!data.hasMore) break;
+        if (page === boundedMaxPages) {
+          const error = new Error('Export is too large; narrow the date range or filters.');
+          error.code = 'ORDER_EXPORT_LIMIT_EXCEEDED';
+          throw error;
+        }
         const nextCursor = data.nextCursor || '';
-        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) {
+          const error = new Error('Export pagination is incomplete; retry the export.');
+          error.code = 'ORDER_EXPORT_CURSOR_INVALID';
+          throw error;
+        }
         seenCursors.add(nextCursor);
         cursor = nextCursor;
       }

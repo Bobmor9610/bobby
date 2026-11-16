@@ -14,6 +14,8 @@ import {
 } from 'react-icons/fi';
 
 const ACTIONS = {
+  'order.archive': { group: 'correction', icon: FiLock, tone: 'warning' },
+  'order.restore': { group: 'correction', icon: FiRefreshCw, tone: 'standard' },
   'order.edit_core': { group: 'operations', icon: FiEdit3, tone: 'standard' },
   'order.assign': { group: 'operations', icon: FiUserCheck, tone: 'standard' },
   'order.change_status': { group: 'operations', icon: FiRepeat, tone: 'standard' },
@@ -25,6 +27,9 @@ const ACTIONS = {
 
 const copy = {
   ar: {
+    'order.archive': 'أرشفة الطلب', 'order.restore': 'استعادة الطلب',
+    archiveImpact: 'إخفاء تشغيلي للطلب مع إبقاء حالته وموعده وجميع بياناته وروابطه. يمكن للمالك استعادته لاحقًا.',
+    restoreImpact: 'إعادة إظهار الطلب دون إعادة فتحه أو تغيير موعده أو حالته.',
     title: 'مركز تحكم الطلب', subtitle: 'صلاحيات الإدارة العليا', version: 'الإصدار',
     operations: 'عمليات تشغيلية', verification: 'التحقق والاعتماد', correction: 'تصحيح ومراجعة',
     'order.edit_core': 'تعديل البيانات الأساسية', 'order.assign': 'إسناد الطلب',
@@ -47,6 +52,9 @@ const copy = {
     requestNumber: 'رقم الطلب', soId: 'SO ID', woId: 'WO ID', noActions: 'لا توجد إجراءات إدارية متاحة لهذا الطلب.',
   },
   en: {
+    'order.archive': 'Archive order', 'order.restore': 'Restore order',
+    archiveImpact: 'Hide this order operationally while preserving its status, appointment, data and relationships. The owner can restore it later.',
+    restoreImpact: 'Show the order again without reopening it or changing its appointment or status.',
     title: 'Order control center', subtitle: 'System-owner authority', version: 'Version',
     operations: 'Operational actions', verification: 'Verification and approval', correction: 'Correction and review',
     'order.edit_core': 'Edit core details', 'order.assign': 'Assign order', 'order.change_status': 'Change status',
@@ -272,7 +280,7 @@ export default function OrderControlCenter({
         })}</div></div>;
       })}
 
-      {action ? <div className="owner-control-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeDialog()} role="presentation"><section aria-labelledby="owner-control-dialog-title" aria-modal="true" className={`owner-control-dialog ${selected?.tone || 'standard'}`} ref={dialogRef} role="dialog"><header><div><h2 id="owner-control-dialog-title">{t[action]}</h2><p>{selected?.tone === 'danger' ? t.dangerImpact : selected?.tone === 'warning' ? t.warningImpact : t.standardImpact}</p></div><button aria-label={t.cancel} className="owner-control-dialog-close" disabled={submitting} onClick={closeDialog} type="button"><FiX /></button></header><div className="owner-control-reference"><span>{t.reference}</span><strong>{reference}</strong></div><PayloadFields action={action} disabled={submitting} lang={lang} onChange={(name, value) => setPayload((current) => ({ ...current, [name]: value }))} payload={payload} teams={teams} teamsLoading={teamsLoading} /><label className="owner-control-field"><span>{t.reason} <b>*</b></span>{action === 'order.assign' ? <select className="input" disabled={submitting} name="reason" value={reason} onChange={(event) => setReason(event.target.value)}><option value="">{getManualAssignmentReasonPlaceholder(lang)}</option>{getManualAssignmentReasonOptions(lang).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <><textarea className="input textarea" disabled={submitting} name="reason" onChange={(event) => setReason(event.target.value)} placeholder={t.reasonHint} rows="4" value={reason} /><small>{reason.trim().length} / 10</small></>}</label><label className="owner-control-field"><span>{t.confirmReference} <b>*</b></span><input autoComplete="off" className="input" disabled={submitting} name="confirmationReference" onChange={(event) => setConfirmation(event.target.value)} placeholder={t.confirmationHint} value={confirmation} /></label>{error ? <p className="owner-control-dialog-error" role="alert">{error}</p> : null}<footer><span>{t.version} {Number(liveOrder?.controlVersion || 0)}</span><div><button className="btn-light" disabled={submitting} onClick={closeDialog} type="button">{t.cancel}</button><button className={selected?.tone === 'danger' ? 'btn-danger' : 'btn-primary'} data-order-control-confirm disabled={!canSubmit} onClick={submit} type="button">{submitting ? t.confirming : selected?.tone === 'danger' ? t.dangerConfirm : t.confirm}</button></div></footer></section></div> : null}
+      {action ? <div className="owner-control-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && closeDialog()} role="presentation"><section aria-labelledby="owner-control-dialog-title" aria-modal="true" className={`owner-control-dialog ${selected?.tone || 'standard'}`} ref={dialogRef} role="dialog"><header><div><h2 id="owner-control-dialog-title">{t[action]}</h2><p>{action === 'order.archive' ? t.archiveImpact : action === 'order.restore' ? t.restoreImpact : selected?.tone === 'danger' ? t.dangerImpact : selected?.tone === 'warning' ? t.warningImpact : t.standardImpact}</p></div><button aria-label={t.cancel} className="owner-control-dialog-close" disabled={submitting} onClick={closeDialog} type="button"><FiX /></button></header><div className="owner-control-reference"><span>{t.reference}</span><strong>{reference}</strong></div><PayloadFields action={action} disabled={submitting} lang={lang} onChange={(name, value) => setPayload((current) => ({ ...current, [name]: value }))} payload={payload} teams={teams} teamsLoading={teamsLoading} /><label className="owner-control-field"><span>{t.reason} <b>*</b></span>{action === 'order.assign' ? <select className="input" disabled={submitting} name="reason" value={reason} onChange={(event) => setReason(event.target.value)}><option value="">{getManualAssignmentReasonPlaceholder(lang)}</option>{getManualAssignmentReasonOptions(lang).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <><textarea className="input textarea" disabled={submitting} name="reason" onChange={(event) => setReason(event.target.value)} placeholder={t.reasonHint} rows="4" value={reason} /><small>{reason.trim().length} / 10</small></>}</label><label className="owner-control-field"><span>{t.confirmReference} <b>*</b></span><input autoComplete="off" className="input" disabled={submitting} name="confirmationReference" onChange={(event) => setConfirmation(event.target.value)} placeholder={t.confirmationHint} value={confirmation} /></label>{error ? <p className="owner-control-dialog-error" role="alert">{error}</p> : null}<footer><span>{t.version} {Number(liveOrder?.controlVersion || 0)}</span><div><button className="btn-light" disabled={submitting} onClick={closeDialog} type="button">{t.cancel}</button><button className={selected?.tone === 'danger' ? 'btn-danger' : 'btn-primary'} data-order-control-confirm disabled={!canSubmit} onClick={submit} type="button">{submitting ? t.confirming : selected?.tone === 'danger' ? t.dangerConfirm : t.confirm}</button></div></footer></section></div> : null}
     </section>
   );
 }

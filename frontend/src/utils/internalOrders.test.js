@@ -199,3 +199,53 @@ describe('order service type semantics', () => {
     expect(payload.excelRows[0][detailsIndex]).toBe('Split × 2 • Window × 1');
   });
 });
+
+test('internal appointment and exports follow the local date after rescheduling, while provider dates stay authoritative', () => {
+  const order = { closurePolicy: 'internal_direct', scheduledDate: '2026-11-17', taskDate: '2026-11-13', installationDate: '2026-11-13', notes: 'Installation date: 2026-11-13' };
+  expect(internalOrders.getOrderTaskDate(order)).toBe('2026-11-17');
+  expect(internalOrders.getOrderInstallationDate(order)).toBe('2026-11-17');
+  expect(internalOrders.getOrderTaskDate({ ...order, closurePolicy: 'provider_otp' })).toBe('2026-11-13');
+  expect(internalOrders.getOrderInstallationDate({ ...order, closurePolicy: 'provider_otp' })).toBe('2026-11-13');
+});
+
+
+test('exports textual addresses, source and slots and translates suspended status', () => {
+  const order = { id: 91, soId: 'SO-91', status: 'suspended', city: 'Dammam', addressText: 'Synthetic street', sourceChannel: 'customer_service', scheduledDate: '2026-11-14', scheduledTime: '09:00', preferredDate: '2026-11-15', preferredTime: '10:00', acCount: 2 };
+  const payload = buildOrdersReportPayload([order], 'en', 'end-of-day-report', '2026-11-14');
+  const cell = label => payload.excelRows[0][payload.excelHeader.indexOf(label)];
+  expect(cell('Address')).toContain('Synthetic street');
+  expect(typeof cell('Address')).toBe('string');
+  expect(cell('Order Source')).toBe('Manual - customer service');
+  expect(cell('Scheduled Slot')).toContain('Nov 14, 2026');
+  expect(cell('Preferred Slot')).toContain('Nov 15, 2026');
+  expect(getOrderDisplayStatus(order, 'ar')).toBe('معلق');
+  expect(getOrderDisplayStatus(order, 'en')).toBe('Suspended');
+  const element = internalOrders.buildOrdersPdfElement({ orders: [order], lang: 'ar', fileDate: '2026-11-14' });
+  expect(element.textContent).toContain('معلق');
+  expect(element.textContent).not.toContain('[object Object]');
+});
+
+test('uses Riyadh calendar days for returns and the selected report date for historical exports', () => {
+  const order = { id: 92, soId: 'SO-92', status: 'return_request', returnPhase: 'open', returnDeadline: '2026-11-13', acCount: 1 };
+  expect(internalOrders.getOrderReturnDaysRemaining(order, new Date('2026-11-13T22:00:00Z'))).toBe(-1);
+  expect(internalOrders.formatOrderReturnSlaLabel(order, 'en', new Date('2026-11-14T08:00:00Z'))).toBe('Overdue by 1d');
+  const payload = buildOrdersReportPayload([order], 'en', 'end-of-day-report', '2026-11-14');
+  expect(payload.excelRows[0][payload.excelHeader.indexOf('Return SLA')]).toBe('Overdue by 1d');
+  const pdf = internalOrders.buildOrdersPdfElement({ orders: [order], lang: 'en', fileDate: '2026-11-14' });
+  expect(pdf.textContent).toContain('Overdue by 1d');
+});
+
+test('labels the entire weekly export period while retaining original order dates', () => {
+  const order = { id: 93, soId: 'SO-93', status: 'return_request', returnPhase: 'open', returnDeadline: '2026-11-13', scheduledDate: '2026-11-10', acCount: 2 };
+  const payload = buildOrdersReportPayload([order], 'en', 'weekly-tasks', '2026-11-09', undefined, '2026-11-15');
+  expect(payload.periodLabel).toBe('2026-11-09 → 2026-11-15');
+  expect(payload.filePeriod).toBe('2026-11-09_2026-11-15');
+  expect(payload.excelRows[0][payload.excelHeader.indexOf('Return SLA')]).toBe('Overdue by 2d');
+  expect(payload.sortedOrders[0].scheduledDate).toBe('2026-11-10');
+  const pdf = internalOrders.buildOrdersPdfElement({ orders: [order], lang: 'en', scopeLabel: 'weekly-tasks', fileDate: '2026-11-09', fileDateTo: '2026-11-15' });
+  expect(pdf.textContent).toContain('2026-11-09 → 2026-11-15');
+  expect(pdf.textContent).toContain('Overdue by 2d');
+  const day = buildOrdersReportPayload([order], 'en', 'daily-tasks', '2026-11-14');
+  expect(day.periodLabel).toBe('2026-11-14');
+  expect(day.filePeriod).toBe('2026-11-14');
+});

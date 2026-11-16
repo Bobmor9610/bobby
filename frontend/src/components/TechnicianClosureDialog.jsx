@@ -33,6 +33,8 @@ const copyByLanguage = {
     requestFailed: 'Unable to request the OTP.',
     verifyFailed: 'Unable to verify the OTP.',
     directTitle: 'Close this internal task?',
+    directFlowTitle: 'Close internal task',
+    directSuccessDescription: 'The task was closed successfully in RentIT.',
     directDescription: 'This order was created internally and can be closed in RentIT without a provider OTP.',
     directAction: 'Confirm and close task',
     completingAction: 'Closing task...',
@@ -63,6 +65,8 @@ const copyByLanguage = {
     requestFailed: 'تعذر طلب رمز OTP.',
     verifyFailed: 'تعذر التحقق من رمز OTP.',
     directTitle: 'هل تريد إغلاق هذا الطلب الداخلي؟',
+    directFlowTitle: 'إغلاق الطلب الداخلي',
+    directSuccessDescription: 'تم إغلاق الطلب الداخلي بنجاح في RentIT.',
     directDescription: 'أُنشئ هذا الطلب داخليًا ويمكن إغلاقه في RentIT دون رمز OTP من مزود خارجي.',
     directAction: 'تأكيد وإغلاق الطلب',
     completingAction: 'جارٍ إغلاق الطلب...',
@@ -92,6 +96,8 @@ export default function TechnicianClosureDialog({
   triggerRef,
 }) {
   const copy = getClosureDialogCopy(lang);
+  const internalOrder = String(order?.closurePolicy || '').trim() === 'internal_direct';
+  const successDescription = internalOrder ? copy.directSuccessDescription : copy.successDescription;
   const initialPhase = getClosureDialogInitialPhase(order);
   const [phase, setPhase] = useState(() => initialPhase);
   const [otp, setOtp] = useState('');
@@ -212,7 +218,7 @@ export default function TechnicianClosureDialog({
         ? copy.otpTitle
         : copy.confirmTitle;
   const description = phase === 'success'
-    ? copy.successDescription
+    ? successDescription
     : phase === 'outcome_unknown'
       ? copy.unknownDescription
       : phase === 'direct_confirm' || phase === 'completing'
@@ -240,7 +246,7 @@ export default function TechnicianClosureDialog({
             {phase === 'success' ? <FiCheckCircle /> : phase === 'outcome_unknown' ? <FiAlertTriangle /> : phase === 'otp' || phase === 'verifying' ? <FiKey /> : <FiXCircle />}
           </span>
           <div>
-            <p>{copy.title}</p>
+            <p>{internalOrder ? copy.directFlowTitle : copy.title}</p>
             <h2 id="technician-closure-title" ref={headingRef} tabIndex={-1}>{title}</h2>
           </div>
         </div>
@@ -261,7 +267,7 @@ export default function TechnicianClosureDialog({
         {phase === 'success' ? (
           <div className="closure-feedback-success" role="status">
             <FiCheckCircle aria-hidden="true" />
-            <strong>{copy.successDescription}</strong>
+            <strong>{successDescription}</strong>
           </div>
         ) : null}
 

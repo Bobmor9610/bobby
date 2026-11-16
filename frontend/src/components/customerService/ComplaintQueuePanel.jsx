@@ -56,6 +56,7 @@ const copy = {
     followUp: 'المتابعة',
     unassigned: 'غير معين',
     workflowAction: 'إدارة مسار الشكوى',
+    assignmentHint: 'إسناد الفني والزيارة الميدانية من طلب الخدمة المرتبط. إجراءات الشكوى لمتابعة المعالجة فقط.',
     workflowNote: 'ملاحظة الإجراء',
     workflowNotePlaceholder: 'اكتب سبب الإحالة أو نتيجة المراجعة قبل تنفيذ الإجراء',
     workflowNoteRequired: 'الملاحظة مطلوبة لحفظ سبب التغيير في سجل التدقيق.',
@@ -98,6 +99,7 @@ const copy = {
     followUp: 'Follow-up',
     unassigned: 'Unassigned',
     workflowAction: 'Manage complaint workflow',
+    assignmentHint: 'Technician assignment and field visits belong to the linked service order. Complaint actions track handling only.',
     workflowNote: 'Action note',
     workflowNotePlaceholder: 'Record the reason for routing or the review outcome before continuing',
     workflowNoteRequired: 'A note is required so the reason is preserved in the audit trail.',
@@ -162,6 +164,7 @@ export default function ComplaintQueuePanel({
           <p className="eyebrow">{lang === 'ar' ? 'إدارة الحالات' : 'Case management'}</p>
           <h1 id="complaint-queue-title">{t.title}</h1>
           <p className="muted">{t.hint}</p>
+          <p className="muted">{t.assignmentHint}</p>
         </div>
         {canCreate ? (
           <button className="btn-primary" data-action="new-complaint" onClick={onCreateNew} type="button">

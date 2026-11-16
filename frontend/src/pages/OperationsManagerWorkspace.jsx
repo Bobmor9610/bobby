@@ -1,3 +1,4 @@
+import { collectOrderExport, orderExportErrorMessage } from '../utils/orderExportPages';
 import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../constants/manualAssignmentReasons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -333,15 +334,9 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   const exportAllOrders = useCallback(async (format) => {
     try {
       setExportingFormat(format);
-      const rows = [];
-      let cursor = '';
-      for (let page = 0; page < 20; page += 1) {
-        const data = await coreRepository.operations.listTaskPage(buildTaskListParams({ ...filters, cursor }));
-        rows.push(...(data.orders || []));
-        cursor = String(data.nextCursor || data.pagination?.nextCursor || '');
-        if (!cursor || !data.hasMore) break;
-      }
-      const orders = Array.from(new Map(rows.map((order) => [String(order.id), order])).values());
+      const orders = await collectOrderExport({
+        fetchPage: ({ cursor }) => coreRepository.operations.listTaskPage(buildTaskListParams({ ...filters, cursor })),
+      });
       if (!orders.length) throw new Error(labels.exportEmpty);
       const fileDate = filters.dateFrom && filters.dateTo
         ? `${filters.dateFrom}-to-${filters.dateTo}`
@@ -362,7 +357,7 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
       else await exportTechnicianDispatchExcel(options);
       toast.success(labels.exportSuccess);
     } catch (error) {
-      toast.error(error?.message || labels.exportFailed);
+      toast.error(orderExportErrorMessage(error, lang, labels.exportFailed));
     } finally {
       setExportingFormat('');
     }
@@ -382,6 +377,13 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
         </div>
       </section>
       <section className="panel operations-all-orders-filters">
+        {user?.role === 'admin' && user?.systemAuthorities?.includes('system_owner') && <label>
+          {lang === 'ar' ? 'عرض الطلبات' : 'Order visibility'}
+          <select aria-label={lang === 'ar' ? 'عرض الطلبات' : 'Order visibility'} value={filters.archive || 'active'} onChange={(event) => changeFilter('archive', event.target.value)}>
+            <option value="active">{lang === 'ar' ? 'غير المؤرشفة' : 'Not archived'}</option>
+            <option value="only">{lang === 'ar' ? 'المؤرشفة' : 'Archived'}</option>
+          </select>
+        </label>}
         <OperationsTaskFilters
           areas={references.areas}
           cities={references.cities}

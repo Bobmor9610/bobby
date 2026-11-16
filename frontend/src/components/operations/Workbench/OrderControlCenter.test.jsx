@@ -188,3 +188,14 @@ it('uses a reason choice for owner assignment and preserves its audit text', asy
     reason: 'موازنة الأحمال بين فرق العمل', payload: { technicianId: 38 }, expectedVersion: 3,
   }));
 });
+
+it.each([['order.archive','أرشفة الطلب'],['order.restore','استعادة الطلب']])('executes %s using only server-provided capabilities', async (action,label) => {
+    const executeCommand=jest.fn(async()=>({order:{id:'ORD-42',controlVersion:4}}));
+    await act(async()=>root.render(<OrderControlCenter capabilities={[action]} executeCommand={executeCommand} lang="ar" order={{id:'ORD-42',requestNumber:'SO-42',controlVersion:3}} refreshOrder={async()=>({id:'ORD-42',requestNumber:'SO-42',controlVersion:4,orderControl:{capabilities:[]}})} />));
+    const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes(label));
+    expect(button).toBeDefined();act(()=>button.click());
+    setValue(host.querySelector('[name="reason"]'),'إخفاء تشغيلي مع حفظ كامل العلاقات');
+    setValue(host.querySelector('[name="confirmationReference"]'),'SO-42');
+    await act(async()=>host.querySelector('[data-order-control-confirm]').click());
+    expect(executeCommand).toHaveBeenCalledWith('ORD-42',expect.objectContaining({action,payload:{},expectedVersion:3}));
+});

@@ -32,7 +32,7 @@ export default function OperationsOrderPage() {
           <h1>{getOrderSoId(initialOrder) || orderId}</h1>
           {initialOrder ? <span className={`status-badge ${initialOrder.status || ''}`}>{getOrderDisplayStatus(initialOrder, lang)}</span> : null}
         </div>
-        <Link className="btn-light" to={`${basePath}/daily`}>{t.back}</Link>
+        <Link className="btn-light" to={`${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`}>{t.back}</Link>
       </div>
       <section className="panel operations-order-page-content">
         <OperationsOrderPageView

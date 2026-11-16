@@ -59,6 +59,17 @@ export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
   });
 }
 
+const formatWarehouseReceiptTime = (value) => {
+  if (!value) return '—';
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) return '—';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant).map(({ type, value: part }) => [type, part]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} (UTC+03:00)`;
+};
+
 export function buildWarehouseRows(orders = [], lang = 'ar') {
   return sortDispatchOrders(orders).map((order, index) => ({
     sequence: index + 1,
@@ -67,7 +78,7 @@ export function buildWarehouseRows(orders = [], lang = 'ar') {
     deviceTypes: getOrderDeviceSummary(order, lang) || '—',
     status: getOrderDisplayStatus(order, lang) || '—',
     received: order.warehouseReceivedAt ? (lang === 'ar' ? 'نعم' : 'Yes') : (lang === 'ar' ? 'لا' : 'No'),
-    receivedAt: text(order.warehouseReceivedAt).slice(0, 16).replace('T', ' ') || '—',
+    receivedAt: formatWarehouseReceiptTime(order.warehouseReceivedAt),
     technician: text(order.technicianName) || '—',
     installationDate: getOrderInstallationDate(order) || getOrderTaskDate(order) || '—',
   }));

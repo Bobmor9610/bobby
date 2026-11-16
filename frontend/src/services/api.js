@@ -1339,6 +1339,11 @@ export const operationsService = {
         throw new Error('WhatsApp Cloud requires the remote operations service');
       }
     ),
+  getWhatsAppSendAttempts: (...args) => remoteOperationsService.getWhatsAppSendAttempts(...args),
+  listWhatsAppUnlinked: (...args) => remoteOperationsService.listWhatsAppUnlinked(...args),
+  listWhatsAppLinked: (...args) => remoteOperationsService.listWhatsAppLinked(...args),
+  linkWhatsAppMessage: (...args) => remoteOperationsService.linkWhatsAppMessage(...args),
+  unlinkWhatsAppMessage: (...args) => remoteOperationsService.unlinkWhatsAppMessage(...args),
   sendOrderWhatsAppChat: (orderId, payload) =>
     withFallback(
       async () => remoteOperationsService.sendOrderWhatsAppChat(orderId, payload),

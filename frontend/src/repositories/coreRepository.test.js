@@ -247,6 +247,22 @@ describe('focused operations repository clients', () => {
     }));
   });
 
+  test('range exports preserve multi-select and warehouse filters', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [], hasMore: false } });
+    await coreRepository.operations.listOrdersForDateRange({ technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received' });
+    expect(mockGetOrders).toHaveBeenCalledWith(expect.objectContaining({ technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received' }));
+  });
+
+  test('range export refuses a partial file at the page limit', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'next' } });
+    await expect(coreRepository.operations.listOrdersForDateRange({ maxPages: 1 })).rejects.toMatchObject({ code: 'ORDER_EXPORT_LIMIT_EXCEEDED' });
+  });
+
+  test('range export refuses a broken or looping cursor', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: null } });
+    await expect(coreRepository.operations.listOrdersForDateRange()).rejects.toMatchObject({ code: 'ORDER_EXPORT_CURSOR_INVALID' });
+  });
+
   test('daily traversal uses cursors without a count and stops on a repeated cursor', async () => {
     mockGetOrders
       .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })

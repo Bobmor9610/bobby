@@ -30,6 +30,8 @@ jest.mock('../../../repositories/coreRepository', () => ({
   },
 }));
 
+jest.mock('../../OrderWhatsAppChatPanel', () => ({ __esModule:true, default: ({order}) => <div data-whatsapp-order={order.id} /> }));
+
 let host;
 let root;
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -176,4 +178,9 @@ it('restores the individual task PDF action for operations and exports the selec
   await act(async () => button.click());
   expect(exportTask).toHaveBeenCalledWith(expect.objectContaining({ orders: [order], format: 'pdf', scopeLabel: 'technician-order', fileDate: '2026-11-09' }));
   exportTask.mockRestore();
+});
+
+it('mounts the WhatsApp order workflow beside internal chat', async () => {
+  await act(async()=>root.render(<OperationsOrderDetails order={{id:7,status:'scheduled'}} lang="en"/>));
+  expect(host.querySelector('[data-whatsapp-order="7"]')).not.toBeNull();
 });

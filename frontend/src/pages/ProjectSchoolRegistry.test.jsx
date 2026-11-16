@@ -422,6 +422,21 @@ describe('ProjectSchoolRegistry', () => {
     await view.unmount();
   });
 
+  it.each([
+    ['ar','اعتماد الاستيراد','ستُحفظ المدارس الغائبة وكمياتها السابقة','ستُعلّم'],
+    ['en','Commit import','keep their previous quantities and source-presence state','will be marked as missing'],
+  ])('accurately explains absent-school preservation in %s confirmation',async(lang,label,expected,forbidden)=>{
+    coreRepository.projects.previewSiteImport.mockResolvedValue(previewData());
+    const confirmSpy=jest.spyOn(window,'confirm').mockReturnValue(false);
+    const view=await renderRegistry({lang});
+    await chooseFile(view.container,'subset.xlsx');
+    await act(async()=>{button(view.container,label).click();await flush();});
+    expect(confirmSpy.mock.calls[0][0]).toContain(expected);
+    expect(confirmSpy.mock.calls[0][0]).not.toContain(forbidden);
+    expect(coreRepository.projects.commitSiteImport).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
   it('ignores late preview A after B resolves and confirms the active B filename', async () => {
     const previewA = deferred();
     const previewB = deferred();

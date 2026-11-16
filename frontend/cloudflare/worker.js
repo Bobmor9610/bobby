@@ -204,6 +204,7 @@ function buildUpstreamHeaders(request, env) {
     "Idempotency-Key",
     "Origin",
     "Referer",
+    "Sec-Fetch-Site",
     "User-Agent",
     "X-Workspace-Role",
     "X-Technician-App-Key",

@@ -214,3 +214,9 @@ describe('operations task query contract', () => {
     }
   );
 });
+
+test('carries the owner archive filter into persistence and the cache key',()=>{
+ const active={mode:'all',archive:'active'},archived={mode:'all',archive:'only'};
+ expect(buildTaskListParams(archived).archive).toBe('only');
+ expect(getTaskQueryKey(active)).not.toEqual(getTaskQueryKey(archived));
+});

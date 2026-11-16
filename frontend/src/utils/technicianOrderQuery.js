@@ -73,3 +73,10 @@ export function queryForTechnicianSection(section, operationalDate = getOperatio
 }
 
 export const submitTechnicianOrderQuery = (draft, patch = {}) => ({ ...draft, ...patch, page: 1, pageSize: TECHNICIAN_ORDER_PAGE_SIZE });
+
+// Use submitted server filters, not the currently selected UI tab's label.
+export function getTechnicianExportFileDate(query, fallbackDate) {
+  const { dateFrom, dateTo } = buildTechnicianOrderParams(query);
+  if (dateFrom && dateTo && dateFrom !== dateTo) return `${dateFrom}-to-${dateTo}`;
+  return dateFrom || dateTo || fallbackDate;
+}

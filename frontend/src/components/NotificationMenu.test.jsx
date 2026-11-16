@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { NotificationMenu } from './Navbar';
 import { notificationsService } from '../services/api';
 
-jest.mock('react-router-dom', () => ({ Link: () => null, useLocation: () => ({ pathname: '/operations-manager', hash: '' }), useNavigate: () => jest.fn() }));
-jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ token: 'test-token', user: { id: 1, role: 'operations_manager' } }) }));
+let mockRole = 'operations_manager';
+const mockNavigate = jest.fn();
+
+jest.mock('react-router-dom', () => ({ Link: () => null, useLocation: () => ({ pathname: '/operations-manager', hash: '' }), useNavigate: () => mockNavigate }));
+jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ token: 'test-token', user: { id: 1, role: mockRole } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
-jest.mock('../services/api', () => ({ notificationsService: { list: jest.fn(), markRead: jest.fn() } }));
+jest.mock('../services/api', () => ({ notificationsService: { list: jest.fn(), markRead: jest.fn(), markAllRead: jest.fn().mockResolvedValue({}) } }));
 jest.mock('../utils/mobileNative', () => ({ sendAppNotification: jest.fn() }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -30,4 +33,26 @@ test('keeps same-day arrivals visible until read and exposes device setup', asyn
   expect(setup).toHaveBeenCalledTimes(1);
   window.removeEventListener('open-notification-settings', setup);
   act(() => root.unmount());
+});
+
+
+test.each([
+  ['admin', '/admin/operations/orders/42'],
+  ['operations_manager', '/operations-manager/orders/42'],
+  ['technician', '/technician/orders/42'],
+  ['customer_service', '/customer-service/orders/42'],
+])('opens the actual order details for %s without legacy focusOrder', async (role, expected) => {
+  mockRole = role;
+  mockNavigate.mockClear();
+  notificationsService.list.mockResolvedValue({ data: { unreadCount: 1, notifications: [{ id: 42, title: 'Scoped note', kind: 'internal_message', relatedOrderId: 42, isRead: false }] } });
+  notificationsService.markRead.mockResolvedValue({});
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<NotificationMenu />));
+    await act(async () => host.querySelector('.notification-button').click());
+    const item = [...host.querySelectorAll('.notification-item')].find(node => node.textContent.includes('Scoped note'));
+    await act(async () => item.click());
+    expect(mockNavigate).toHaveBeenCalledWith(expected);
+  } finally { act(() => root.unmount()); }
 });

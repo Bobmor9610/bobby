@@ -201,6 +201,7 @@ export function buildTaskListParams(state = {}) {
   const rangeTo = rangeFrom && requestedRangeTo && requestedRangeTo < rangeFrom ? '' : requestedRangeTo;
   const search = safeText(state.search, 80);
   return compactObject([
+    ['archive', state.archive === 'only' ? 'only' : undefined],
     ['dateFrom', rangeFrom || undefined],
     ['dateTo', rangeTo || undefined],
     ['pageSize', 50],
@@ -287,6 +288,7 @@ const isCompleteMutationRow = (order) => Boolean(
 );
 
 const belongsToState = (order, state) => {
+  if (state.archive === 'only' ? !order.archivedAt : Boolean(order.archivedAt)) return false;
   const orderDate = readOrderDate(order);
   if (state.mode === 'weekly') {
     if (state.dateFrom && orderDate < state.dateFrom) return false;

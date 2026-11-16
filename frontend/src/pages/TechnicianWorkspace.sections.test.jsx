@@ -24,6 +24,7 @@ jest.mock('../utils/internalOrders', () => ({
   getOperationalDate: () => '2026-11-03',
 }));
 jest.mock('../components/OrderInternalChatPanel', () => () => null);
+jest.mock('../components/OrderWhatsAppChatPanel', () => () => null);
 jest.mock('./TechnicianTeamManagement', () => () => <div data-testid="team-management" />);
 jest.mock('./TechnicianManagerProjects', () => () => <div data-testid="manager-projects" />);
 jest.mock('./TechnicianProjectTasks', () => () => <div data-testid="project-tasks" />);

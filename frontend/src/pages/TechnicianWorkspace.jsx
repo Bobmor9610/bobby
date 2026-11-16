@@ -1,3 +1,4 @@
+import { collectOrderExport, orderExportErrorMessage } from '../utils/orderExportPages';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
@@ -16,6 +17,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import CopySoIdButton from '../components/CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
+import OrderWhatsAppChatPanel from '../components/OrderWhatsAppChatPanel';
 import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
 import TechnicianSiteIssueCard from '../components/technician/TechnicianSiteIssueCard';
 import TechnicianClosureCenter from '../components/technician/TechnicianClosureCenter';
@@ -77,6 +79,7 @@ import {
 import operationsCopy from '../constants/operationsWorkspaceCopy';
 import {
   buildTechnicianOrderParams,
+  getTechnicianExportFileDate,
   createTechnicianOrderQuery,
   parseTechnicianOrderUrlQuery,
   queryForTechnicianSection,
@@ -1328,21 +1331,17 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
   const handleExportReport = async (format) => {
     try {
       setPrintingFormat(format);
-      const rows = [];
-      for (let page = 1; page <= 20; page += 1) {
-        const data = await coreRepository.technicians.listOrders(buildTechnicianOrderParams({ ...submittedQuery, page }));
-        rows.push(...(data?.orders || []));
-        if (!data?.pagination?.hasMore) break;
-      }
-      const uniqueRows = Array.from(new Map(rows.map((order) => [String(order.id), order])).values());
-      const exportOrders = uniqueRows;
+      const exportOrders = await collectOrderExport({
+        pagination: 'page',
+        fetchPage: ({ page }) => coreRepository.technicians.listOrders(buildTechnicianOrderParams({ ...submittedQuery, page })),
+      });
       if (!exportOrders.length) throw new Error(lang === 'ar' ? 'لا توجد طلبات لتصديرها.' : 'There are no orders to export.');
-      const options = { orders: exportOrders, lang, fileDate: exportScope.fileDate };
+      const options = { orders: exportOrders, lang, fileDate: getTechnicianExportFileDate(submittedQuery, exportScope.fileDate) };
       if (format === 'pdf') await exportTechnicianDispatchPdf(options);
       else await exportTechnicianDispatchExcel(options);
       toast.success(lang === 'ar' ? 'تم تصدير التقرير بنجاح.' : 'Report exported successfully.');
     } catch (error) {
-      toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير التقرير.' : 'Unable to export report.'));
+      toast.error(orderExportErrorMessage(error, lang, lang === 'ar' ? 'تعذر تصدير التقرير.' : 'Unable to export report.'));
     } finally {
       setPrintingFormat('');
     }
@@ -1352,18 +1351,15 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
     if (!isRegionalLead) return;
     try {
       setPrintingFormat('warehouse');
-      const rows = [];
-      for (let page = 1; page <= 20; page += 1) {
-        const data = await coreRepository.technicians.listOrders(buildTechnicianOrderParams({ ...submittedQuery, page }));
-        rows.push(...(data?.orders || []));
-        if (!data?.pagination?.hasMore) break;
-      }
-      const exportOrders = Array.from(new Map(rows.map((order) => [String(order.id), order])).values());
+      const exportOrders = await collectOrderExport({
+        pagination: 'page',
+        fetchPage: ({ page }) => coreRepository.technicians.listOrders(buildTechnicianOrderParams({ ...submittedQuery, page })),
+      });
       if (!exportOrders.length) throw new Error(lang === 'ar' ? 'لا توجد طلبات لتصديرها.' : 'There are no orders to export.');
-      await exportWarehouseExcel({ orders: exportOrders, lang, fileDate: exportScope.fileDate });
+      await exportWarehouseExcel({ orders: exportOrders, lang, fileDate: getTechnicianExportFileDate(submittedQuery, exportScope.fileDate) });
       toast.success(lang === 'ar' ? 'تم تصدير ملف المستودع.' : 'Warehouse file exported.');
     } catch (error) {
-      toast.error(error?.message || (lang === 'ar' ? 'تعذر تصدير ملف المستودع.' : 'Unable to export warehouse file.'));
+      toast.error(orderExportErrorMessage(error, lang, lang === 'ar' ? 'تعذر تصدير ملف المستودع.' : 'Unable to export warehouse file.'));
     } finally {
       setPrintingFormat('');
     }
@@ -1735,6 +1731,7 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
         ) : null}
 
         <OrderInternalChatPanel lang={lang} order={selectedOrder} />
+        <OrderWhatsAppChatPanel lang={lang} order={selectedOrder} />
 
         <article className="detail-card">
           <div className="smart-address-card">

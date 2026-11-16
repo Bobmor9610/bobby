@@ -52,6 +52,7 @@ const copyByLanguage = {
     saving: 'جارٍ الحفظ...',
     saved: 'تم حفظ إعدادات التعيين.',
     saveError: 'تعذر حفظ إعدادات التعيين.',
+    staleConflict: 'غيّر مستخدم آخر الإعدادات قبل حفظك. عُرضت القيم الحالية؛ راجعها ثم احفظ مجددًا.',
     loadError: 'تعذر تحميل إعدادات التعيين.',
     retry: 'إعادة المحاولة',
   },
@@ -97,6 +98,7 @@ const copyByLanguage = {
     saving: 'Saving...',
     saved: 'Assignment settings saved.',
     saveError: 'Unable to save assignment settings.',
+    staleConflict: 'Another user changed these settings first. The current values are shown; review them and save again.',
     loadError: 'Could not load assignment settings.',
     retry: 'Retry',
   },
@@ -135,13 +137,23 @@ export default function AssignmentSettingsPanel({ lang = 'ar', onSaved }) {
   const save = async (nextSettings = settings) => {
     setSaving(true);
     try {
-      const data = await coreRepository.operations.updateAssignmentSettings(nextSettings);
+      const { expectedUpdatedAt: _ignored, ...payload } = nextSettings;
+      const data = await coreRepository.operations.updateAssignmentSettings({
+        ...payload,
+        ...(settings.updatedAt ? { expectedUpdatedAt: settings.updatedAt } : {}),
+      });
       const saved = normalizeAssignmentSettings(data?.assignmentSettings || nextSettings);
       setSettings(saved);
       toast.success(copy.saved);
       onSaved?.(saved);
     } catch (error) {
-      toast.error(error?.response?.data?.message || error?.message || copy.saveError);
+      if (error?.response?.status === 409 && error?.response?.data?.code === 'STALE_ASSIGNMENT_SETTINGS') {
+        // Another session saved first: show the current values instead of overwriting them.
+        setSettings(normalizeAssignmentSettings(error.response.data.assignmentSettings || {}));
+        toast.error(copy.staleConflict);
+      } else {
+        toast.error(error?.response?.data?.message || error?.message || copy.saveError);
+      }
     } finally {
       setSaving(false);
     }

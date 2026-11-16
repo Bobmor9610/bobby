@@ -52,6 +52,20 @@ describe("frontend staging proxy", () => {
     assert.match(upstreamRequest.headers.get("Content-Type") || "", /^multipart\/form-data; boundary=/);
   });
 
+  it("forwards the browser Origin and Sec-Fetch-Site so the API can refuse cross-site cookie writes", async () => {
+    let upstreamRequest;
+    await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/orders/7", {
+        method: "PUT",
+        headers: { Origin: "https://staging.trkeebpro.app", "Sec-Fetch-Site": "same-site", "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      { INTERNAL_PROXY_SECRET: "staging-proxy-secret", EDGE_API: { fetch: async (request) => { upstreamRequest = request; return Response.json({}); } } }
+    );
+    assert.equal(upstreamRequest.headers.get("Origin"), "https://staging.trkeebpro.app");
+    assert.equal(upstreamRequest.headers.get("Sec-Fetch-Site"), "same-site");
+  });
+
   it("preserves rotated access and refresh cookies from the API Worker", async () => {
     const upstreamHeaders = new Headers();
     upstreamHeaders.append("Set-Cookie", "tarkeeb_session=access; Path=/; HttpOnly");

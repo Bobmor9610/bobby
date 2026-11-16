@@ -95,6 +95,9 @@ export function renderTextPdf(element, { JsPDF, font, orientation = 'portrait', 
           doc.setLineWidth(0.2);
           doc.rect(x, y, cellWidth, height, 'FD');
           text(lines.slice(offset, offset + take), x + 2, y + 1, cellWidth - 4, size, [23, 32, 51]);
+          const anchor = cell.querySelector('a[href]');
+          const href = anchor?.getAttribute('href') || '';
+          if (/^https?:\/\//i.test(href)) doc.link(x, y, cellWidth, height, { url: href });
         }
         y += height;
         offset += take;

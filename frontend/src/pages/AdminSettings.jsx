@@ -51,6 +51,7 @@ const copyMap = {
     saving: 'جارٍ الحفظ...',
     saved: 'تم حفظ إعدادات الفوتر.',
     saveError: 'تعذر حفظ إعدادات الفوتر.',
+    footerStaleConflict: 'عدّل مسؤول آخر الفوتر قبل حفظك. عُرضت النسخة الحالية؛ راجعها ثم احفظ مجددًا.',
     apiHealth: 'حالة API',
     database: 'قاعدة البيانات',
     notifications: 'الإشعارات',
@@ -195,6 +196,7 @@ const copyMap = {
     saving: 'Saving...',
     saved: 'Footer settings saved.',
     saveError: 'Unable to save footer settings.',
+    footerStaleConflict: 'Another admin changed the footer first. The current version is shown; review it and save again.',
     apiHealth: 'API health',
     database: 'Database',
     notifications: 'Notifications',
@@ -345,6 +347,8 @@ export default function AdminSettings() {
   const location = useLocation();
   const ui = copyMap[lang] || copyMap.ar;
   const [status, setStatus] = useState(initialStatus);
+  // null until a server read succeeds; '' means the server had no saved footer row yet.
+  const [footerRevision, setFooterRevision] = useState(null);
   const [footerForm, setFooterForm] = useState({
     aboutText: '',
     copyrightText: '',
@@ -377,6 +381,7 @@ export default function AdminSettings() {
       ]);
 
       const footer = footerResult.status === 'fulfilled' ? footerResult.value.data?.footer || {} : {};
+      setFooterRevision(footerResult.status === 'fulfilled' && typeof footerResult.value.data?.updatedAt === 'string' ? footerResult.value.data.updatedAt : null);
       if (deviceCatalogResult.status === 'fulfilled') {
         setDeviceCatalog(deviceCatalogResult.value);
       }
@@ -732,8 +737,9 @@ export default function AdminSettings() {
         customerServiceLinks: linesToLinks(footerForm.customerServiceLinks, 'label'),
         socialLinks: linesToLinks(footerForm.socialLinks, 'platform'),
       };
-      const response = await footerService.update(payload);
+      const response = await footerService.update(footerRevision === null ? payload : { ...payload, expectedUpdatedAt: footerRevision });
       const footer = response.data?.footer || payload;
+      setFooterRevision(response.data?.updatedAt || '');
       setFooterForm({
         aboutText: footer.aboutText || '',
         copyrightText: footer.copyrightText || '',
@@ -743,6 +749,19 @@ export default function AdminSettings() {
       });
       toast.success(ui.saved);
     } catch (error) {
+      if (error?.response?.status === 409 && error?.response?.data?.code === 'STALE_CONTENT_SETTINGS') {
+        const current = error.response.data.footer || {};
+        setFooterForm({
+          aboutText: current.aboutText || '',
+          copyrightText: current.copyrightText || '',
+          usefulLinks: linksToLines(current.usefulLinks, 'label'),
+          customerServiceLinks: linksToLines(current.customerServiceLinks, 'label'),
+          socialLinks: linksToLines(current.socialLinks, 'platform'),
+        });
+        setFooterRevision(error.response.data.updatedAt || '');
+        toast.error(ui.footerStaleConflict);
+        return;
+      }
       toast.error(error?.response?.data?.message || ui.saveError);
     } finally {
       setSaving(false);

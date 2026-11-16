@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import CopySoIdButton from '../../CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
 import OrderInternalChatPanel from '../../OrderInternalChatPanel';
+import OrderWhatsAppChatPanel from '../../OrderWhatsAppChatPanel';
 import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
 import OrderReschedulePanel from './OrderReschedulePanel';
 import OrderSiteIssuesPanel from './OrderSiteIssuesPanel';
@@ -121,6 +122,7 @@ export default function OperationsOrderDetails({ canManageAssignment = false, ca
         />
       ) : null}
       <OrderInternalChatPanel lang={lang} order={displayOrder} />
+      <OrderWhatsAppChatPanel lang={lang} order={displayOrder} />
     </div>
   );
 }

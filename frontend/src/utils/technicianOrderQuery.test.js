@@ -31,3 +31,10 @@ describe('parseTechnicianOrderUrlQuery', () => {
     expect(parseTechnicianOrderUrlQuery('?scope=today&date=2026-11-09')).toEqual({ scope: 'today', technicianId: '' });
   });
 });
+
+test('export metadata describes the effective submitted date range', () => {
+  const { getTechnicianExportFileDate } = require('./technicianOrderQuery');
+  expect(getTechnicianExportFileDate({ scope: 'week', operationalDate: '2026-11-14' }, '2026-11-14')).toBe('2026-11-14-to-2026-11-20');
+  expect(getTechnicianExportFileDate({ scope: 'custom', customDate: '2026-11-12' }, '2026-11-14')).toBe('2026-11-12');
+  expect(getTechnicianExportFileDate({ dateFrom: '2026-11-09', dateTo: '2026-11-15' }, '2026-11-14')).toBe('2026-11-09-to-2026-11-15');
+});

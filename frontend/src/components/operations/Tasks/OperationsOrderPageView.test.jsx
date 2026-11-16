@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import OperationsOrderPageView from './OperationsOrderPageView';
 
+jest.mock('../../OrderWhatsAppChatPanel', () => () => null);
 jest.mock('../../../repositories/coreRepository', () => ({
   __esModule: true,
   default: { chats: { getInternal: jest.fn(async () => ({ messages: [] })) } },

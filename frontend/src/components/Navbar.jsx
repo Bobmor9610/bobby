@@ -1,3 +1,4 @@
+import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -11,8 +12,9 @@ import { getWorkspaceBasePath, getWorkspaceRoleLabel, getWorkspaceRolesForSwitch
 function resolveNotificationTargetPath(role, relatedOrderId) {
   const basePath = getWorkspaceBasePath(role);
   const orderId = Number(relatedOrderId || 0);
-  if (orderId > 0 && (role === 'technician' || role === 'operations_manager' || role === 'admin')) {
-    return `${basePath}?focusOrder=${orderId}`;
+  if (Number.isSafeInteger(orderId) && orderId > 0) {
+    if (role === 'technician') return `/technician/orders/${orderId}`;
+    if (['admin', 'operations_manager', 'customer_service'].includes(role)) return getOperationsOrderRoute(role, orderId);
   }
   return basePath;
 }

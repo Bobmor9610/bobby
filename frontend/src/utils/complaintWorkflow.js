@@ -88,13 +88,15 @@ export function getComplaintWorkflowState(complaint = {}) {
 
 export function getComplaintWorkflowActions(complaint = {}, lang = "ar") {
   const state = getComplaintWorkflowState(complaint);
-  if (state.status === "assigned_to_manager") return [];
+  if (state.status === "assigned_to_manager") {
+    return [{ key: "assign_to_technician", label: lang === "ar" ? "متابعة معالجة الطلب المرتبط" : "Follow linked-order handling" }];
+  }
   const stage = state.stage || "customer_service";
   const labels = {
     assign_to_technician:
-      lang === "ar" ? "إحالة للمعالجة الفنية" : "Send to technical handling",
+      lang === "ar" ? "متابعة معالجة الطلب المرتبط" : "Follow linked-order handling",
     send_to_manager:
-      lang === "ar" ? "رفع لمراجعة مدير الفنيين" : "Send for technician manager review",
+      lang === "ar" ? "رفع لمراجعة المعالجة" : "Send for operations/customer service review",
     close: lang === "ar" ? "إغلاق الشكوى" : "Close complaint",
   };
 
@@ -153,9 +155,9 @@ export function getComplaintStageLabel(state, lang = "ar") {
   const labels = {
     customer_service: lang === "ar" ? "إدارة خدمة العملاء" : "Customer service",
     technician:
-      lang === "ar" ? "قيد العمل لدى الفني" : "Technician work in progress",
+      lang === "ar" ? "متابعة معالجة طلب الخدمة" : "Following service-order handling",
     technician_manager:
-      lang === "ar" ? "مراجعة مدير الفني" : "Technician manager review",
+      lang === "ar" ? "مراجعة المعالجة" : "Operations/customer service review",
     closed: lang === "ar" ? "مغلقة" : "Closed",
   };
 
