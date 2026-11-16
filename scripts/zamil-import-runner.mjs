@@ -1,5 +1,6 @@
 import { createZamilOrderWriter } from "./zamil-import-persistence.mjs";
 import { createZamilBatchProcessor } from "./zamil-import-batch.mjs";
+import {normalizeZamilOperationalStatus} from '../edge-api/src/sync/sources/zamil/zamilStatusPolicy.js';
 import path from "node:path";
 import process from "node:process";
 import { createHash } from "node:crypto";
@@ -9,6 +10,7 @@ import { loadEnvFiles } from "./load-env.mjs";
 import {
   assertRunnerProviderIsolation,
   resolveZamilSyncMode,
+  resolveZamilSourceTaskDate,
 } from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
@@ -166,18 +168,7 @@ function normalizeDate(value) {
 }
 
 function normalizeStatus(value) {
-  const text = clean(value, 120).toLowerCase();
-  if (!text) return "pending";
-  if (text.includes("cancel") || text.includes("ملغي")) return "canceled";
-  if (text.includes("return")) return "return_request";
-  if (text.includes("complete") || text.includes("closed") || text.includes("done") || text.includes("installed") || text.includes("delivered")) {
-    return "completed";
-  }
-  if (text.includes("schedule") || text.includes("assigned") || text.includes("ready to pickup") || text.includes("pick up requested")) {
-    return "scheduled";
-  }
-  if (text.includes("transit") || text.includes("route")) return "in_transit";
-  return "pending";
+  return normalizeZamilOperationalStatus(value);
 }
 
 function normalizeOrder(raw = {}) {
@@ -187,7 +178,7 @@ function normalizeOrder(raw = {}) {
   const requestNumber = woId || soId;
   const zamilStatus = clean(importMeta.zamilStatus || raw.zamilStatus || raw.externalStatus || raw.importStatus || raw.status || "", 120);
   const status = normalizeStatus(zamilStatus || raw.status);
-  const taskDate = normalizeDate(raw.preferredDate || raw.taskDate || raw.installationDate || raw.pickupDate || raw.orderDate) || new Date().toISOString().slice(0, 10);
+  const taskDate = resolveZamilSourceTaskDate(raw);
   const acDetails = Array.isArray(raw.acDetails) ? raw.acDetails : [];
   const serviceItems = acDetails.length
     ? acDetails.map((item) => ({
@@ -201,7 +192,8 @@ function normalizeOrder(raw = {}) {
         quantity: Math.max(1, Number(raw.totalQuantity || raw.acCount || 1) || 1),
       }];
   const acCount = Math.max(1, Number(raw.totalQuantity || raw.acCount || serviceItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 1) || 1);
-  const notes = clean(raw.notes || buildNotes(raw, soId, woId, zamilStatus), 8000);
+  const notes = clean(raw.notes || buildNotes(raw, soId, woId, zamilStatus), 8000)
+    .split('\n').filter(line=>taskDate||!/^Task date\s*:/i.test(line)).join('\n');
   const taskDateBasis = clean(importMeta.taskDateBasis || raw.taskDateBasis || readLabeledNoteValue(notes, "Task date basis"), 40).toLowerCase();
   const hasDeliverySignal =
     taskDateBasis === "delivery" ||
@@ -749,6 +741,7 @@ async function createImportJobFromZamil(run) {
     where source_id = 'zamil'
   `;
 
+  let captureId = null;
   try {
     const plan = await resolveSyncPlan(run);
     await sql`
@@ -758,6 +751,9 @@ async function createImportJobFromZamil(run) {
           updated_at = now()
       where id = ${run.id}
     `;
+    // Acquire a database-ordered capture lease BEFORE any source fetch. Never
+    // relabel an old persisted snapshot as a new capture on retry.
+    [{id:captureId}] = await sql`select public.begin_zamil_capture(3600) as id`;
     const fetched = await fetchZamilOrdersForPlan(plan);
     const preview = fetched.preview;
     const rawOrders = Array.isArray(fetched.orders) ? fetched.orders : [];
@@ -765,7 +761,8 @@ async function createImportJobFromZamil(run) {
     if (totalRows > maxSyncRows) {
       throw new Error(`Zamil sync returned ${totalRows} rows, above max ${maxSyncRows}.`);
     }
-    const orders = rawOrders.map(applyZamilImportSource);
+    const sourceOrders = rawOrders.map(applyZamilImportSource);
+    const orders = sourceOrders.map(row=>({...row,__zamilCaptureId:String(captureId)}));
     if (!orders.length && plan.mode === "full") {
       throw new Error("No Zamil orders were found to sync.");
     }
@@ -774,6 +771,7 @@ async function createImportJobFromZamil(run) {
     const jobId = randomId("import");
     const fileName = `zamil-source-sync-${plan.mode}-${new Date().toISOString()}.json`;
     await sql.begin(async (tx) => {
+      await tx`select public.seal_zamil_capture(${captureId},${sql.json(sourceOrders.map(normalizeOrder))})`;
       await tx`
         insert into import_jobs (
           id, file_name, status, orders_json, total_rows, processed_rows, imported_count,
@@ -833,6 +831,7 @@ async function createImportJobFromZamil(run) {
   } catch (error) {
     const message = clean(error?.message || error || "Zamil sync failed.", 500);
     console.error("Zamil sync run failed", { runId: run.id, message });
+    if(captureId)await sql`select public.abort_zamil_capture(${captureId})`;
     await sql`
       update sync_runs
       set status = 'failed',

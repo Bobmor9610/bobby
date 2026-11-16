@@ -3,6 +3,9 @@ import {mkdtempSync,mkdirSync,rmSync} from 'node:fs';
 import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';import postgres from 'postgres';
 import {createZamilOrderWriter} from './zamil-import-persistence.mjs';import {createZamilBatchProcessor} from './zamil-import-batch.mjs';
 import {mapZamilHistory} from '../edge-api/src/sync/sources/zamil/zamilHistory.js';
+import {testZamilCapturedApi} from './test-zamil-captured-api.mjs';
+import {testZamilCaptureOrdering} from './test-zamil-capture-ordering.mjs';
+import {testZamilIdentityLeases} from './test-zamil-identity-leases.mjs';
 const dir=mkdtempSync(path.join(os.tmpdir(),'rentit-zamil-pg-'));const bin='/usr/lib/postgresql/18/bin/';
 const run=(name,args)=>execFileSync(bin+name,args,{stdio:['ignore','pipe','pipe']});let sql;let started=false;
 try {
@@ -11,13 +14,19 @@ try {
  run('pg_ctl',['-D',path.join(dir,'data'),'-l',path.join(dir,'server.log'),'-o',`-k ${dir}/socket -p 65439 -h ''`,'-w','start']);started=true;
  sql=postgres({host:path.join(dir,'socket'),port:65439,username:os.userInfo().username,database:'postgres',max:3,onnotice:()=>{}});
  const textColumns=['customer_name','request_number','phone','secondary_phone','whatsapp_phone','district','city','address','address_text','landmark','map_link','ac_type','service_category','work_type','status','priority','delivery_type','preferred_time','scheduled_time','coordination_note','source','notes','customer_action','reschedule_reason','cancellation_reason','provider_id','import_source','external_order_id','external_work_order_id','zamil_status','return_phase','return_source'];
- await sql.unsafe(`create table service_orders(id bigint generated always as identity primary key,${textColumns.map(c=>c+" text default ''").join(',')},ac_count integer default 1,standard_duration_minutes integer,preferred_date date,scheduled_date date,technician_id bigint,copper_meters integer,base_included boolean,extras_total numeric,service_items_json jsonb default '[]',audit_log_json jsonb default '[]',zamil_history_json jsonb default '{}',created_by_user_id bigint,updated_at timestamptz default now(),completed_at text,canceled_at text,return_started_at text,return_deadline text);
+ await sql.unsafe(`create table service_orders(id bigint generated always as identity primary key,closure_policy text default 'internal_direct',zamil_closure_status text default 'idle',zamil_close_requested_at timestamptz,zamil_otp_submitted_at timestamptz,${textColumns.map(c=>c+" text default ''").join(',')},ac_count integer default 1,standard_duration_minutes integer,preferred_date date,scheduled_date date,technician_id bigint,copper_meters integer,base_included boolean,extras_total numeric,service_items_json jsonb default '[]',audit_log_json jsonb default '[]',zamil_history_json jsonb default '{}',created_by_user_id bigint,updated_at timestamptz default now(),completed_at text,canceled_at text,return_started_at text,return_deadline text);
  create function guard_test_row() returns trigger language plpgsql as $$begin if new.ac_count>100 then raise exception 'DAILY_DEVICE_LIMIT' using errcode='PT409';end if;return new;end$$;
  create trigger guard_test before insert or update on service_orders for each row execute function guard_test_row();
  create table import_jobs(id text primary key,total_rows integer,status text,processed_rows integer default 0,imported_count integer default 0,created_count integer default 0,updated_count integer default 0,unchanged_count integer default 0,skipped_count integer default 0,skipped_orders_json jsonb default '[]',completed_at timestamptz,last_error text default '',updated_at timestamptz default now());
  create table import_job_chunks(job_id text,chunk_index integer,orders_json jsonb,row_count integer,attempt_count integer default 1,processing_at timestamptz,processed_at timestamptz,last_error text default '',primary key(job_id,chunk_index));
  create table order_source_connections(source_id text primary key,status text,last_sync_at timestamptz,last_sync_message text,updated_at timestamptz);insert into order_source_connections(source_id,status) values('zamil','ready');`);
  const order=(i)=>({customerName:'Synthetic customer',requestNumber:String(900000+i),externalOrderId:String(800000+i),externalWorkOrderId:String(900000+i),phone:'0500000000',secondaryPhone:'',whatsappPhone:'0500000000',district:'District',city:'Dammam',address:'Synthetic',addressText:'Synthetic',landmark:'',mapLink:'',acType:'split',workType:'Installation',acCount:1,status:'scheduled',priority:'normal',deliveryType:'none',preferredDate:'2026-10-09',preferredTime:'09:00',scheduledDate:'2026-10-09',scheduledTime:'09:00',source:'zamil',notes:'Synthetic note',providerId:'zamil',importSource:'zamil',zamilStatus:'Scheduled',serviceItems:[{type:'split',name:'AC',quantity:1}],zamilHistory:mapZamilHistory({id:900000+i,statuses:[{id:'e1',status:'scheduled',createdAt:'2026-11-07T01:00:00Z'}],chatMessages:[{id:'m1',message:'Synthetic provider message',createdBy:{name:'Operator'}}]})});
+ // Unknown source appointments are stored as NULL, never today or a created date.
+ const missing={...order(999),scheduledDate:'',preferredDate:''};
+ await sql.begin(tx=>createZamilOrderWriter(sql)(tx,missing));
+ const [missingStored]=await sql`select scheduled_date,preferred_date from service_orders where external_work_order_id=${missing.externalWorkOrderId}`;
+ assert.equal(missingStored.scheduled_date,null);assert.equal(missingStored.preferred_date,null);
+ await sql`delete from service_orders where external_work_order_id=${missing.externalWorkOrderId}`;
  const rows=Array.from({length:60},(_,i)=>order(i));rows[0].acCount=500;
  await sql`insert into service_orders(external_work_order_id,external_order_id,request_number,technician_id,scheduled_date,preferred_date,status,ac_count,completed_at) values('900000','800000','900000',10,'2026-11-08','2026-11-08','scheduled',1,null),('900002','800002','900002',10,'2026-11-08','2026-11-08','completed',1,'2026-11-07T01:00:00Z')`;
  await sql`update service_orders set return_phase='collected',return_started_at='2026-11-06',return_source='local' where external_work_order_id='900002'`;
@@ -115,6 +124,13 @@ try {
  assert.equal(Number(assigned.technician_id),10);assert.equal(assigned.status,'scheduled');assert.equal(assigned.coordination_note,'Called customer');
  assert.deepEqual(assigned.zamil_history_json.review,{code:'SOURCE_SCHEDULE_CHANGED',proposedDate:'2026-11-12',localDate:'2026-11-08',assignmentReview:true});
  assert.equal((await sql.begin(tx=>writer(tx,moved))).action,'unchanged');
+ const leases=process.argv.includes('--identity-leases');
+ if(process.argv.includes('--capture-ordering')||process.argv.includes('--captured-api')||leases) {
+  await sql.unsafe('create role anon;create role authenticated;create role service_role bypassrls;');
+  console.log(JSON.stringify({captureOrdering:await testZamilCaptureOrdering({sql,order,writer})}));
+  if(process.argv.includes('--captured-api')||leases)console.log(JSON.stringify({capturedApi:await testZamilCapturedApi(sql)}));
+  if(leases)console.log(JSON.stringify({identityLeases:await testZamilIdentityLeases(sql)}));
+ }
  console.log(JSON.stringify({ok:true,realPostgres:true,rows:60,failedFirstRowIsolated:true,laterHistorySaved:true,terminalAndPlanningPreserved:true,replayIdempotent:true,staleConsumerFenced:true,noopRowsTakeNoTableLock:true,newMessageStillWritten:true,oldClosedHistoryNotRewritten:true}));
 } finally {
  if(sql)await sql.end({timeout:5});

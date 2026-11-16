@@ -14,6 +14,34 @@ const WORK_ORDER_ROUTE = /^\/installation-teams\/work-orders\/(\d+)(?:\/(change-
 const INITIAL_STATUS = (id) => (id === ZAMIL_SIMULATOR_WORK_ORDERS.canceled ? "cancelled" : "scheduled");
 const KNOWN_IDS = new Set(Object.values(ZAMIL_SIMULATOR_WORK_ORDERS));
 
+// Complete synthetic record (no real customer data) so Staging can exercise captured ingest,
+// archive restore and reference correction as well as closure. Sales order = work order + 100.
+export function syntheticWorkOrder(id, status, date) {
+  const name = `Staging Synthetic ${id.slice(-3)}`;
+  return {
+    id,
+    status,
+    statusText: status,
+    selectedInstallationDate: date,
+    salesOrder: { id: String(BigInt(id) + 100n) },
+    hasInstallation: true,
+    customer: { name, phoneNumber: "0500000000" },
+    shippingAddress: {
+      name,
+      phoneNumber: "0500000000",
+      city: { name: "Riyadh" },
+      district: { name: "Staging Simulator" },
+      address: "Synthetic simulator record only, Riyadh",
+    },
+    items: [{
+      quantity: 1,
+      hasInstallation: true,
+      installationFees: 1,
+      product: { name: "Staging Split AC", category: { name: "split", type: "split" } },
+    }],
+  };
+}
+
 function reply(status, body) {
   return new Response(JSON.stringify(body), {
     status,
@@ -70,7 +98,7 @@ export function createZamilClosureSimulator({ today, store = createMemorySimulat
     if (request.headers.get("authorization") !== SIMULATOR_AUTHORIZATION) return finish(401, { message: "Simulator credential required" });
     if (!route || !KNOWN_IDS.has(id)) return finish(404, { message: "Simulator route not found" });
 
-    const record = (status) => ({ id, status, statusText: status, selectedInstallationDate: today() });
+    const record = (status) => syntheticWorkOrder(id, status, today());
     const current = await store.getStatus(id);
     if (request.method === "GET" && !route[2]) return finish(200, { workOrder: record(current) });
     if (request.method !== "POST" || !route[2]) return finish(405, { message: "Method not allowed" });

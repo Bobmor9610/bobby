@@ -10,6 +10,16 @@ function normalizeDate(value) {
   return clean(value).slice(0, 10);
 }
 
+// Source-created dates and fallback clock dates describe intake, not an appointment.
+export function resolveZamilSourceTaskDate(raw = {}) {
+  const basis = clean(raw.importMeta?.taskDateBasis || raw.taskDateBasis).toLowerCase();
+  if (["created", "fallback", "unknown"].includes(basis)) return "";
+  const date = normalizeDate(raw.preferredDate || raw.taskDate || raw.installationDate || raw.pickupDate || raw.deliveryDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : "";
+}
+
 function canonicalJson(value) {
   if (Array.isArray(value)) return value.map(canonicalJson);
   if (value && typeof value === "object") {
@@ -187,7 +197,7 @@ export function reconcileZamilOperationalFields(existing={},incoming={}) {
     next.status=existing.status;
     return next;
   }
-  if (planned && currentDate) {
+  if (currentDate && (planned || !sourceDate)) {
     // No usable Zamil date: there is nothing authoritative to apply, keep the local plan.
     if (!sourceDate) {
       next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:'',localDate:currentDate};
@@ -215,6 +225,9 @@ export function classifyZamilRowFailure(error) {
   if(code==='55P03')return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
   if(reason==='ZAMIL_HISTORY_WORK_ORDER_MISMATCH') return {retryable:false,code:'SOURCE_WORK_ORDER_MISMATCH'};
   if (code==='PT409') {
+    if(/^ZAMIL_SOURCE_ARCHIVE_/.test(reason))return {retryable:false,code:reason};
+    if(reason==='ZAMIL_CLOSURE_IN_PROGRESS')return {retryable:true,code:reason};
+    if (/^ZAMIL_CAPTURE_(REQUIRED|PAYLOAD_MISMATCH|IDENTITY_CHANGE|AMBIGUOUS_IDENTITY)$/.test(reason)) return {retryable:false,code:reason};
     if (/ASSIGNMENT_WRITE_BUSY|ASSIGNMENT_SNAPSHOT_STALE/.test(reason)) return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
     const known=reason.match(/INVALID_ASSIGNMENT_FACTS|ASSIGNMENT_POLICY_REQUIRES_REVIEW|MANAGER_OUTSIDE_POOL|MANAGER_INELIGIBLE|CAPACITY_INCOMPLETE|INVALID_MANAGER_LIMITS|DAILY_ORDER_LIMIT|DAILY_DEVICE_LIMIT/);
     if(known)return {retryable:false,code:known[0]};

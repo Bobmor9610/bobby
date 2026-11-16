@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { POST_RESTORE_SCHEMA_SQL, captureRestoreManifest, compareRestoreManifests } from "./restore-verification.mjs";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
@@ -196,8 +197,11 @@ async function databaseManifest(target, password) {
     "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity"
   ));
   if (!Number.isInteger(withoutRls)) throw new Error("Could not verify RLS status");
-  return { tableCount: entries.length, withoutRls, digest: manifestDigest(entries) };
+  // Row content, definitions, grants and owners (scripts/restore-verification.mjs); counts stay for evidence.
+  const full = await captureRestoreManifest((sql) => query(target, password, sql));
+  return { tableCount: entries.length, withoutRls, digest: manifestDigest(entries), full };
 }
+
 
 async function authLinkManifest(target, password) {
   const authUserIdsRaw = await query(
@@ -242,6 +246,8 @@ async function main() {
   try {
     const source = { host: target.sourceHost, user: target.sourceUser };
     const restoreLab = { host: target.targetHost, user: target.targetUser };
+    // Bind the comparison to the backup point: the manifest before and after the dump must agree
+    // (the runner is stopped and APP_ENABLED is false during the rehearsal), otherwise abort.
     const sourceManifest = await databaseManifest(source, sourcePassword);
     const sourceAuthLinks = await authLinkManifest(source, sourcePassword);
     if (sourceAuthLinks.orphanedLinks !== 0) {
@@ -264,9 +270,13 @@ async function main() {
       "--format", "custom",
       "--schema", "public",
       "--no-owner",
-      "--no-privileges",
       "--file", "/backup/staging-public.dump",
     ], sourcePassword);
+
+    const sourceAfterDump = await databaseManifest(source, sourcePassword);
+    if (!compareRestoreManifests(sourceManifest.full, sourceAfterDump.full).equal) {
+      throw new Error("Staging changed while the backup was taken; stop writers and repeat the rehearsal");
+    }
 
     await runDocker([
       "--volume", `${workDir}:/backup:ro`,
@@ -291,7 +301,6 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "pre-data",
       "/backup/staging-public.dump",
     ], targetPassword);
@@ -306,7 +315,6 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "data",
       "/backup/staging-public.dump",
     ], targetPassword);
@@ -327,15 +335,21 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "post-data",
       "/backup/staging-public.dump",
     ], targetPassword);
 
+    await query(restoreLab, targetPassword, POST_RESTORE_SCHEMA_SQL);
     const restoredManifest = await databaseManifest(restoreLab, targetPassword);
+    const ownerMapping = JSON.parse(process.env.RESTORE_OWNER_MAPPING || "{}");
+    const comparison = compareRestoreManifests(sourceManifest.full, restoredManifest.full, { ownerMapping });
     const restoredAuthLinks = await authLinkManifest(restoreLab, targetPassword);
     if (sourceManifest.digest !== restoredManifest.digest) {
       throw new Error("Restored table/row manifest does not match the Staging backup");
+    }
+    if (!comparison.equal) {
+      const kinds = [...new Set(comparison.differences.map((difference) => difference.kind))].join(", ");
+      throw new Error(`Restored database differs from the backup point (${comparison.differences.length}: ${kinds})`);
     }
     if (restoredManifest.withoutRls !== 0) {
       throw new Error(`Restored public tables without RLS: ${restoredManifest.withoutRls}`);
@@ -371,6 +385,10 @@ async function main() {
         restoredTableCount: restoredManifest.tableCount,
         manifestSha256: restoredManifest.digest,
         restoredTablesWithoutRls: restoredManifest.withoutRls,
+        definitionDigest: comparison.summary.definitionDigest,
+        privilegeDigest: comparison.summary.privilegeDigest,
+        contentDefinitionsGrantsOwnersMatchBackupPoint: true,
+        ownerMapping,
         sourceLinkedAuthUsers: sourceAuthLinks.linkedUsers,
         restoredLinkedAuthUsers: restoredAuthLinks.linkedUsers,
         restoredOrphanedAuthLinks: restoredAuthLinks.orphanedLinks,

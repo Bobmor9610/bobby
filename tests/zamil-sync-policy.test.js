@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  reconcileZamilOperationalFields,
+  resolveZamilSourceTaskDate,
   resolveZamilSyncMode,
   sourceOrderChanged,
 } from "../scripts/zamil-sync-policy.mjs";
@@ -106,4 +108,23 @@ describe("Zamil sync policy", () => {
       true,
     );
   });
+});
+
+
+it("does not turn a missing or created-only source date into an appointment", () => {
+  assert.equal(resolveZamilSourceTaskDate({}), "");
+  assert.equal(resolveZamilSourceTaskDate({orderDate:"2026-11-13"}), "");
+  assert.equal(resolveZamilSourceTaskDate({preferredDate:"2026-11-13",importMeta:{taskDateBasis:"created"}}), "");
+  assert.equal(resolveZamilSourceTaskDate({taskDate:"2026-11-13",importMeta:{taskDateBasis:"fallback"}}), "");
+  assert.equal(resolveZamilSourceTaskDate({installationDate:"2026-02-30"}), "");
+});
+it("retains a real source appointment and delivery/pickup dates", () => {
+  assert.equal(resolveZamilSourceTaskDate({preferredDate:"2026-11-20",importMeta:{taskDateBasis:"installation"}}), "2026-11-20");
+  assert.equal(resolveZamilSourceTaskDate({pickupDate:"2026-11-21"}), "2026-11-21");
+});
+
+it("retains a known source appointment if a later unassigned snapshot omits it", () => {
+  const next = reconcileZamilOperationalFields({status:"scheduled",scheduled_date:"2026-11-20",preferred_date:"2026-11-20"},{status:"scheduled",scheduledDate:"",preferredDate:""});
+  assert.equal(next.scheduledDate,"2026-11-20");
+  assert.equal(next.sourceReview.code,"SOURCE_SCHEDULE_DIFFERS");
 });

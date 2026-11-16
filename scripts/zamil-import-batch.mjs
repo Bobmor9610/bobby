@@ -23,7 +23,10 @@ export function createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLim
       let result,review=null,order,noOp=false;
       if(!raw||typeof raw!=='object'||Array.isArray(raw)) review={reason:'SOURCE_ROW_INVALID'};
       else {
-       order=normalizeOrder(raw);
+       // Capture metadata belongs to the durable job envelope, not provider data.
+       const {__zamilCaptureId,...sourceRow}=raw;
+       order=normalizeOrder(sourceRow);
+       if(__zamilCaptureId)order.sourceCaptureId=String(__zamilCaptureId);
        try {
         noOp=!dryRun&&Boolean(await upsertOrder.isNoOp?.(tx,order));
         if(!noOp&&taken.length)break;
@@ -33,6 +36,7 @@ export function createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLim
       }
       if(review&&taken.length)break;
       const kind=noOp?'unchanged':review?'failed':({inserted:'inserted',would_insert:'inserted',updated:'updated',would_update:'updated',unchanged:'unchanged'}[result?.action]||'skipped');
+      if(result?.reason==='stale_capture')reviews.push({soId:order.soId,woId:order.woId,reason:'SOURCE_CAPTURE_STALE',captureId:order.sourceCaptureId});
       taken.push(kind);if(review)reviews.push(review);
       if(!noOp)break;
      }
