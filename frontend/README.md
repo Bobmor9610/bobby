@@ -1,6 +1,6 @@
 # Frontend
 
-واجهة React الحالية هي واجهة الإنتاج لنطاق `kumeelalnahab.com`، وتشمل مسارات خدمة العملاء ومدير العمليات والفنيين.
+واجهة React الحالية هي واجهة الإنتاج لنطاق `trkeebpro.app` (و`staging.trkeebpro.app` لـStaging)، وتشمل مسارات خدمة العملاء ومدير العمليات والفنيين.
 
 ## التشغيل
 
@@ -33,7 +33,7 @@ npm run cf:deploy
 قبل النشر الإنتاجي:
 
 - اضبط `API_ORIGIN` الصحيح في [frontend/wrangler.toml](/run/media/kumeel/backup/rentit/frontend/wrangler.toml)
-- النطاقات الإنتاجية مضبوطة في Wrangler على `kumeelalnahab.com` و `www.kumeelalnahab.com`
+- نطاقات Production مربوطة في لوحة Cloudflare على `trkeebpro.app` و`www.trkeebpro.app`، لا في إعداد الإصدار؛ `kumeelalnahab.com` متقاعد منذ 2026-11-12 ولا يُعاد إضافته
 - البناء الإنتاجي يعطل source maps
 
 ## الصفحات الأساسية

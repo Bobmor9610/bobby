@@ -1,5 +1,20 @@
 # System Architecture
 
+Local phase-B3 acceptance follow-up, 2026-11-14 (not deployed): active HTTP source writes
+and closure observations now share database capture ordering with the VPS runner. HTTP ingestion
+re-reads the provider instead of treating arrival of client/file data as a new source revision.
+The backend RPC seals, claims, compares and writes in one transaction; provider side effects
+follow a successful local preflight and bounded submission lease. Archive restoration and
+controlled identity-correction compatibility remain rollout gates. No remote service changed.
+
+Earlier phase-B2 acceptance follow-up (historical): the candidate VPS ingestion path
+uses a database-issued capture lease before fetching Zamil (bulk cycles only; single-order HTTP captures lease just their own identities since local B8) and seals immutable input together
+with its import job. Row application advances a transaction-bound per-WO watermark, including
+when new source content is unchanged. A database guard rejects unstamped protected source
+writes from legacy writers. This is a coordinated-rollout candidate, not a compatible drop-in
+migration: HTTP ingestion and closure needed the phase-B3 adaptation described above.
+It orders local observations and does not assert a Zamil revision or atomic upstream snapshot.
+
 Last reviewed: 2026-09-03
 
 ## Purpose
@@ -126,6 +141,10 @@ This view uses the existing authorized operations read API and does not add a br
 
 New behavior should enter through these boundaries rather than extending the historical `applicationService.js` monolith indefinitely.
 
+Complaint processing and closure belong to operations, customer service, and administration. Regional technician
+managers follow assigned complaints without workflow mutation rights. Regional assignment advances through technical
+handling and operations/customer-service review before closure; legacy stage identifiers remain compatible.
+
 Customer complaints use the focused `complaintsService` and named `db.complaints` adapter operations. New complaint
 intake does not manufacture a split-AC service order. `complaint_cases` owns the current workflow and optimistic
 version; `complaint_events` is append-only. Creation plus its initial event and each allowed workflow transition plus
@@ -222,7 +241,7 @@ AC-type filters plus warehouse-receipt state into the bounded Worker query befor
 separate submitted query across only that manager's direct-team scope; it does not inherit the visible list filters.
 Warehouse receipt is a persisted, audited service-order field and can be changed only by the owning top-level
 technician manager. Every service order has a server-owned `closure_policy`: provider/Zamil orders use
-`provider_otp`, while manual customer-service orders use `internal_direct`. The generic status route rejects direct
+`provider_otp`, while manual customer-service orders and every explicitly non-Zamil source (including Excel imports) use `internal_direct`. The generic status route rejects direct
 `completed` writes; the dedicated OTP and internal-completion commands reject the opposite policy. Internal closure
 is an assigned-technician-only atomic database command with order and global audit entries. Technician dispatch Excel/PDF and manager
 warehouse Excel exports page through the same authorized list contract with a hard 1,000-order ceiling instead of
@@ -286,7 +305,7 @@ later manual channels or business sources can be added without mixing them with 
 | Resource | Production | Staging |
 |---|---|---|
 | Frontend Worker | `tarkeeb-pro-frontend` | `tarkeeb-pro-frontend-staging` |
-| Frontend domain | `kumeelalnahab.com` | `staging.trkeebpro.app` |
+| Frontend domain | `trkeebpro.app` (`www.trkeebpro.app`) | `staging.trkeebpro.app` |
 | API Worker | `tarkeeb-pro-edge-api` | `tarkeeb-pro-edge-api-staging` |
 | Supabase ref | `ebpdlfweiojtqwrragzc` | `vujcasxqmzltfmstijwu` |
 | Queue | `tarkeeb-import-jobs` | `tarkeeb-import-jobs-staging` |
@@ -418,3 +437,113 @@ Owner-approved Production extension at 2026-11-06T12:57:19Z supersedes the earli
 
 
 Security hardening candidate (local only, 2026-11-06): the API adds a separate ingress IP rate-limit binding before credential-derived limits, preserving individual office-session budgets while bounding token rotation. Business summary authorization moved into the focused operations read service. Production has not received this candidate. Public attachment-storage migration and session/secret hardening remain separate work; see `docs/security/2026-11-06-security-hardening-phase-1.md`.
+
+Local phase-A acceptance follow-up (2026-11-13, not deployed): explicit internal orders use
+the current saved local appointment in task-date mapping, dated queries, UI/exports and
+exact workspace summaries. Historical `Installation date:` notes remain source evidence
+but no longer override an internal reschedule. Provider orders retain their source-date
+precedence and local-date-edit prohibition. Summary parity on an existing database requires
+the separate forward migration `20261113162751_manual_order_task_date_ownership.sql`.
+
+Local phase-B runner follow-up (2026-11-14, not deployed): the SQL runner's date normalization
+rejects source-created/fallback/unknown dates as appointments and does not substitute the
+clock or order creation date. Missing appointments persist as SQL NULL, while an already
+known date survives an incomplete source snapshot. The operational runner writes through
+`zamil-import-persistence.mjs`; the provider-sync HTTP route is a separate intake path and
+cannot stand in for verifying the running SQL writer. Row locks/CAS prevent concurrent
+lost writes; they do not establish chronological source revisions for delayed snapshots.
+Read-only VPS inspection found a different deployed policy that still retains local dates
+for assigned orders. Applying the owner-approved source-date policy requires a separately
+approved, versioned runner rollout; no such remote change occurred in this phase.
+
+### Local B4 safety boundary (not deployed)
+
+Archived Zamil imports restore an immutable full snapshot only through a fresh captured source transaction. Owner reference corrections share that capture fence and the existing authorization/control journal. Historical terminal dates remain immutable; missing legacy archive evidence goes to review. Archiving with dependent rows (including an order's automatic notification) is refused pending a complete relationship-preserving design. Stale owner commands are rejected before any provider read. Activation order (local B6 evidence): stop the deployed VPS runner first (after migration it can no longer write but keeps fetching and queuing uncaptured jobs that block captured cycles), apply the migrations, deploy the Worker, then start the captured runner. The previous Worker remains closure-compatible with the new schema and fails closed for Zamil ingest, so it is a valid Worker rollback target while the schema stays. Existing archive/restore UI controls remain disabled. Local synthetic backup restoration does not authorize remote migrations or establish Production recovery readiness.
+
+Local B10 (2026-11-14): cookie-authenticated browser writes must come from an allowed origin (`securityGateway.isCrossSiteCookieWrite`, enforced in `workerFetch.js`); additional works and the accountant role are part of the Staging package; Production keeps them off pending a separate decision.
+
+## Operational archive — local B11 (not deployed)
+
+The owner-approved archive purpose is operational hiding of ordinary terminal orders, preserving every relationship in place. A single audited owner command changes archive metadata and control version, without changing the order identity, status, source appointment or completion evidence. Lists, totals and current operational analytics use the same visible set; saved historical snapshots remain fixed. Authorized detail links and source identity lookup continue to resolve the same row. A fresh Zamil observation may update provider history but cannot unhide or reopen the order.
+
+Only the owner/admin workspace exposes the archived list and archive/restore controls. Legacy moved archives keep their separate restoration/review contract; no incomplete historical archive is fabricated. Earlier local B4/B7 statements that all archive controls remain disabled describe the earlier state and are superseded for this in-place lifecycle only. No remote environment or Android has changed.
+
+### Local C1 project foundations (not deployed)
+
+Project creation and geography, real-XLSX school imports, source-version fencing, retained absent-school quantities and linked uploader/customer boundaries now have local HTTP evidence. Browser evidence includes owner import and uploader preview-only behavior. Geography domain version conflicts use PT409 rather than the engine serialization-retry code; no engine errors, authorization rules or underlying workflow are suppressed. This establishes the tested foundations, not every planning/execution path. The owner accepted the project module functionally on 2026-11-14; technical and deployment evidence remains separately recorded. Android stays deferred.
+
+
+### Local C2 report export contract, 2026-11-14
+
+The daily-report projection is also the export/snapshot input, so it must retain explicit export fields instead of only card fields. The backend uses an allowlist, preserving original scheduling fields and closure policy without exposing an entire order object. Excel receives textual smart addresses; Arabic/English suspended and delayed states are labelled. Customer-service source is labelled as manual customer service. Existing stored snapshots remain immutable; absent historical fields are not fabricated. Daily SLA risk matches the existing analytics predicate, separately from confirmed exceedance issues. No remote deployment or schema change is included.
+
+Return deadlines are compared as calendar dates; live countdowns use Asia/Riyadh and historical report exports use the report period date. This avoids UTC-midnight rounding and historical output drifting with export time.
+
+
+### Local weekly export completeness (2026-11-14)
+
+Weekly UI and exports share the selected multi-value filters. Exports start from the first cursor and traverse all matching pages within their configured bound; hitting that bound or a broken/looping cursor fails the export before any file download instead of returning partial rows. Range metadata is carried separately from the original appointment dates (`fileDate`, optional `fileDateTo`, period label and filename period). Return age is evaluated at period end for range exports. This is local frontend work only; other dispatch/warehouse export walkers still require their own runtime acceptance.
+
+
+### Local export collection boundary, 2026-11-14
+
+`frontend/src/utils/orderExportPages.js` collects an entire bounded export before file generation. Operations cursor traversal and technician numbered traversal share completeness checks and translated failures. Technician reads retain their1000-row merge window; exports refuse an ambiguous full final window rather than labelling it complete. This is a conservative UI guard, not increased API capacity or an atomic database snapshot. Concurrently changing data can require a fresh retry/filter. Dispatch/warehouse metadata follows the submitted query; receipt instants are labelled explicitly in Riyadh time. No server/DB/Android change.
+
+Selectable table PDF output retains safe HTTP/HTTPS anchor annotations so a printed map label remains usable as a link in the digital PDF. Unsafe non-web schemes are omitted; file generation does not call the target.
+
+
+### C4 local acceptance, 2026-11-15
+
+Order conversations retain a bounded latest200 window selected in reverse index order and returned chronologically; stored history is never deleted by reads. The UI labels the bound. Actor identity remains server-derived, team scope remains enforced before reads/writes, and message/audit persistence stays in the existing atomic command. Homepage persistence now emits the existing modern version4 rather than a legacy version that readHomeSettings discards. No route, schema, environment configuration or Android change is included. Customer portal/report owner signoff is recorded separately from unperformed technical/remote checks.
+
+## Internal notes and durable delivery — C5 local candidate
+
+The supported Supabase path commits note, audit, inbox and delivery intents together, then attempts queue dispatch without changing the committed note result on transport failure. Existing leases and terminal-status checks prevent a duplicate queue delivery from sending twice; transient failure remains retryable. A direct queued delivery now also refuses an intent older than24 hours before contacting providers, even if the scheduled expiry scanner has not run. This requires claim_assignment_push_outbox to return createdAt, a contract to verify during remote preflight.
+
+Current mixed-channel semantics remain: acceptance by at least one Web Push/FCM provider marks the intent delivered even if another channel fails. It does not retry the failed channel independently. “Delivered” therefore proves provider acceptance, not every device or physical receipt. Real provider/device delivery, remote advisors, concurrency/load acceptance and deployment remain separate gates. Inbox/Web Push links use actual role-specific order detail routes; FCM/Android integration is unchanged.
+
+## External communications acceptance status — C6 local review
+
+WhatsApp Cloud API remains unconnected and unaccepted for external activation. The C6 local review exposed replay, timestamp, order-scoping, status-ordering and business-phone gaps; C7 below records their local corrections. Account provisioning, an approved template, scoped backend credentials, a chosen-environment callback and authorized receipt evidence remain later steps. No provider settings were changed.
+
+Email routing uses the Worker's email event, not an order-email delivery engine. No usable forward or alert path now causes explicit rejection. SEND_EMAIL.send must be callable for an alert-only route to count as configured. Local synthetic forwarding tests cannot prove verified destinations, MX/SPF/DKIM/DMARC, provider routing or actual receipt. Historical DNS/provider observations have not been refreshed in this phase.
+
+## WhatsApp C7 safety boundary — local only
+
+The five C6 replay/time/order-scope/status-ordering/business-phone findings are corrected locally using named Supabase persistence methods and transactional event receipts, scoped reads and verified reply linkage. No client, route or workspace permission is expanded. An incoming phone match is insufficient to infer an order; unlinked inbound is stored without exposing it through an arbitrary order's chat. Version0 history is preserved for explicit review. Legacy D1 is not supported for these revised WhatsApp operations.
+
+Upgrade and fresh164-file schemas are both tested; local real Postgres/PostgREST, actual Worker entry HTTP requests, synthetic signed callbacks and fake outbound provider responses prove the stated contracts. No browser, account provisioning, real provider call, device receipt, remote advisor or load result is implied. C8 below adds a durable local attempt/recovery contract and the operations workflow; physical provider/remote acceptance remains a separate gate. Android and Production stay outside this phase.
+
+## WhatsApp C8 recovery boundary — local only
+
+The external provider call cannot share a PostgreSQL transaction. Instead, durable claim precedes one call; network ambiguity never causes a lease replay/new call. A trusted server-received provider identity can restore accepted persistence/audit, while truly unknown outcomes remain held. This gives local retry safety under the tested failures, not a provider exactly-once or physical-delivery guarantee. Callback correlation is not guessed from customer phone/text/time.
+
+The shared send workflow replaces both handlers' stale read/replace audit code with an atomic append, and a dedicated service handles scoped attempts and manual triage. New frontend routes reuse securityGateway/auth; only admin/operations can triage, and the existing technician send scope stays assignment-based. The previously unmounted WhatsApp panel is now reachable on authorized order-detail views. Stable client metadata contains no message body or token; async scope/generation checks prevent old responses overwriting a different order. No provider provisioning, Cron/Queue resource, Android integration or remote rollout was performed.
+
+
+### Complaint assignment ownership (owner decision, 2026-11-15)
+
+Technician assignment and field visits belong to the linked service order; the complaint tracks handling only.
+Create or select the service order before registering a complaint that needs a visit, and use `linkedOrderId` at intake.
+The creation RPC checks customer identity and supplies the canonical order reference. Complaint transitions neither
+assign technicians nor change the linked order status, dates, or assignment. Operations/customer service/admin retain
+complaint processing and closure; the assigned regional manager follows the queue only. Historical
+`assigned_to_technician`/`technician` identifiers describe complaint tracking stages, not a dispatch command.
+The legacy complaint technician field is retained for migrated records and is not a new assignment workflow.
+
+
+### Engagement replay and queue consistency (R03, local)
+
+The customer-contact dialog snapshots each unchanged interaction command, including occurrence time and key, for
+network-response-loss replay. A replay may recover an already committed transaction without another interaction or
+next task. Opening a contact link remains separate from saving an outcome. The workspace loads bounded cursor pages,
+deduplicates IDs and guards asynchronous reads/materialization against a newer scope/filter. Database cursor precision
+is retained end-to-end. Explicit stale follow-up conflicts use PT409 while keeping the existing domain error and
+transaction rollback semantics. No direct React database access or new public route was added.
+
+
+R03 also closes the residual bulk-data route: `GET /api/operations/dashboard` now returns403 for the
+customer-service workspace before reading any team or summary data. Existing admin, operations-manager and
+Excel-uploader behavior is retained. The handler lives in `operationsReadService`; customer service continues to use
+its dedicated engagement/customer-file reads and catalog-only intake reference data. This is a local correction,
+not a statement about the currently deployed environment.
