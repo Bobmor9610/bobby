@@ -1,3 +1,4 @@
+import { createOrderMessageSender } from "./orderMessagesService.js";
 import { mergeZamilHistory, readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
 import { readManualAssignmentIntent } from "./manualAssignmentIntent.js";
@@ -8455,7 +8456,7 @@ async function readOrderMessageRows(env, orderId) {
   return results;
 }
 
-async function insertOrderMessageRow(env, orderId, actor, body) {
+async function insertOrderMessageRow(env, orderId, actor, body, clientMessageId = null) {
   const numericOrderId = Number(orderId);
   if (!Number.isInteger(numericOrderId) || numericOrderId <= 0) {
     throw new Error("Valid order id is required.");
@@ -8468,6 +8469,7 @@ async function insertOrderMessageRow(env, orderId, actor, body) {
     actorUserId: actor?.sub ? Number(actor.sub) || null : null,
     actorName: String(actor?.name || actor?.email || actor?.role || "System").trim(),
     actorRole: String(actor?.role || "").trim(),
+    clientMessageId,
     auditEntry: {
       type: "internal_order_message",
       actor: actor?.role || "user",
@@ -8519,42 +8521,21 @@ async function getOrderMessages(request, orderId, env) {
   }, 200, request, env);
 }
 
+// Validation, idempotency and error mapping live in orderMessagesService.js.
+let orderMessageSender = null;
 async function sendOrderMessage(request, orderId, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager", "customer_service", "technician"]);
-  if (!actor) {
-    return json({ message: "Authentication required" }, 401, request, env);
-  }
-
-  const order = await readServiceOrderById(env, Number(orderId));
-  if (!order) {
-    return json({ message: "Order not found" }, 404, request, env);
-  }
-  if (!(await canActorAccessOrderConversation(env, actor, order))) {
-    return json({ message: "Order access required" }, 403, request, env);
-  }
-
-  const numericOrderId = resolveOrderNumericId(order, orderId);
-  if (!numericOrderId) {
-    return json({ message: "Valid order id is required." }, 400, request, env);
-  }
-
-  const body = await readJson(request);
-  const message = String(body?.message || body?.body || "").trim().slice(0, 2000);
-  if (!message) {
-    return json({ message: "Message is required." }, 400, request, env);
-  }
-
-  try {
-    await insertOrderMessageRow(env, numericOrderId, actor, message);
-    const rows = await readOrderMessageRows(env, numericOrderId);
-    return json({
-      available: true,
-      messages: rows.map(mapOrderMessageRow),
-      orderId: numericOrderId,
-    }, 201, request, env);
-  } catch (error) {
-    return json({ message: error.message || "Unable to save order message." }, 500, request, env);
-  }
+  orderMessageSender ||= createOrderMessageSender({
+    requireRoles,
+    readServiceOrderById,
+    canActorAccessOrderConversation,
+    resolveOrderNumericId,
+    readJson,
+    insertOrderMessageRow,
+    readOrderMessageRows,
+    mapOrderMessageRow,
+    json,
+  });
+  return orderMessageSender(request, orderId, env);
 }
 
 async function getWhatsAppStatus(request, env) {

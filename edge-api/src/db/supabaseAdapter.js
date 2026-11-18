@@ -1862,12 +1862,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       listByFieldValues: listServiceOrdersByFieldValues,
       findByReference: findServiceOrderByReference,
-      listMessages: (orderId) => all("order_messages", {
-        select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
-        order_id: `eq.${Number(orderId || 0)}`,
-        order: "created_at.asc,id.asc",
-        limit: "200",
-      }),
+      // The newest 200, returned oldest first: a long conversation keeps its latest lines.
+      listMessages: async (orderId) => {
+        const page = await all("order_messages", {
+          select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
+          order_id: `eq.${Number(orderId || 0)}`,
+          order: "created_at.desc,id.desc",
+          limit: "200",
+        });
+        return { ...page, results: [...(page?.results || [])].reverse() };
+      },
       appendInternalMessage: async (input = {}) => {
         const { body } = await request("rpc/append_order_message", {
           method: "POST",
@@ -1878,6 +1882,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_actor_name: String(input.actorName || "System"),
             p_actor_role: String(input.actorRole || ""),
             p_audit_entry: input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {},
+            // Sent only with a key, so unkeyed calls work before and after the idempotency migration.
+            ...(input.clientMessageId ? { p_client_message_id: String(input.clientMessageId) } : {}),
           },
         });
         return body || null;
