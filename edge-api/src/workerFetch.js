@@ -38,7 +38,9 @@ export function createWorkerFetchHandler(options = {}) {
   } = options;
 
   return async function fetchHandler(request, env, executionContext, supabaseContext) {
-    const observation = createRequestObservation(request);
+    const observation = createRequestObservation(request, Date.now(), {
+      detailTiming: String(env?.ENVIRONMENT || "").trim().toLowerCase() === "staging",
+    });
     request = observation.request;
     let runtimeEnv = env;
     if (

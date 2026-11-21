@@ -172,8 +172,13 @@ workers_dev = true
 preview_urls = true
 routes = [{ pattern = "api-staging.trkeebpro.app", custom_domain = true }]
 
+[env.staging.placement]
+# Run near the Staging Supabase database (AWS ap-northeast-1) so each DB round-trip stays short.
+region = "aws:ap-northeast-1"
+
 [env.staging.triggers]
-crons = []
+# Only the monitoring alert cron; the scheduled handler runs nothing else for this expression.
+crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"

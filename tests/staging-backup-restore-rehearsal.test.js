@@ -15,7 +15,7 @@ const exactEnvironment = {
   RESTORE_REHEARSAL_SOURCE_PASSWORD: "source-test-only",
   SUPABASE_RESTORE_LAB_REF: "mmgjclxdzxiwtfdrbdhp",
   RESTORE_REHEARSAL_TARGET_REF: "mmgjclxdzxiwtfdrbdhp",
-  RESTORE_REHEARSAL_TARGET_HOST: "aws-0-ap-northeast-1.pooler.supabase.com",
+  RESTORE_REHEARSAL_TARGET_HOST: "aws-0-eu-west-1.pooler.supabase.com",
   RESTORE_REHEARSAL_TARGET_USER: "postgres.mmgjclxdzxiwtfdrbdhp",
   RESTORE_REHEARSAL_TARGET_PASSWORD: "target-test-only",
 };
