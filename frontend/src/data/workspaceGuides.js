@@ -244,6 +244,26 @@ export const PAGE_GUIDES = {
       mobile: ['Cards are sorted by urgency; tap an order to open it.'],
     },
   },
+  'field-guide': {
+    ar: {
+      title: 'دليل الفني',
+      purpose: 'نشر لائحة الخصومات ودليل استخدام التطبيق والتعامل مع العملاء، ومتابعة موافقة كل فني على النسخة الحالية.',
+      steps: ['اضغط "نسخة جديدة" لتبدأ من النسخة الحالية، أو "استيراد ملف JSON" لتحميل دليل جاهز.', 'عدّل العنوان والأقسام؛ العربي مطلوب والإنجليزي والأردو اختياريان.', 'اكتب ملاحظة التغيير ليعرف الفني ما الذي تغيّر.', 'اضغط "نشر النسخة" وأكّد.', 'افتح "الموافقات" في سجل النسخ لترى من وافق ومن لم يوافق بعد.'],
+      warnings: ['النسخة المنشورة لا تُعدّل ولا تُحذف؛ أي تصحيح يكون بنسخة جديدة.', 'إذا نشر شخص آخر نسخة أثناء تحريرك يُرفض النشر؛ حدّث الصفحة وراجع ثم انشر.'],
+      tips: ['الفنيون الذين لم يوافقوا يظهرون أولًا في قائمة الموافقات.'],
+      navigation: ['النسخة الحالية في الأعلى، ثم سجل النسخ من الأحدث للأقدم.'],
+      mobile: ['الفني يقرأ الدليل ويوافق عليه من قسم "شروط التركيب" في تطبيق الفني.'],
+    },
+    en: {
+      title: 'Technician field guide',
+      purpose: 'Publish the deduction rules, the app guide and customer conduct, and track each technician\'s acceptance of the current version.',
+      steps: ['Press "New version" to start from the current version, or "Import JSON file" to load a prepared guide.', 'Edit the title and sections; Arabic is required, English and Urdu are optional.', 'Write a change note so technicians know what changed.', 'Press "Publish version" and confirm.', 'Open "Acceptances" in the version history to see who has and has not accepted.'],
+      warnings: ['A published version cannot be edited or deleted; corrections need a new version.', 'If someone else publishes while you edit, your publish is rejected; refresh, review and publish again.'],
+      tips: ['Technicians who have not accepted are listed first.'],
+      navigation: ['The current version is at the top, then the history from newest to oldest.'],
+      mobile: ['Technicians read and accept the guide under "Installation terms" in the technician app.'],
+    },
+  },
   'closure-monitor': {
     ar: {
       title: 'مراقبة الإغلاق',
@@ -1036,6 +1056,7 @@ const CUSTOMER_SERVICE_VIEWS = {
 
 const SHARED_VIEWS = {
   'closure-monitor': 'closure-monitor',
+  'field-guide': 'field-guide',
   'operations-date': 'end-of-day',
   'system-control': 'system-control',
   'excel-import': 'excel-sync',
