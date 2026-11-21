@@ -55,7 +55,13 @@ const copyByLanguage = {
   },
 };
 
-const formatDate = (value) => String(value || '').slice(0, 16).replace('T', ' ') || '—';
+// Server instants are UTC; show them in the viewer's local time as YYYY-MM-DD HH:mm.
+export const formatDate = (value) => {
+  const date = new Date(value || '');
+  if (!value || Number.isNaN(date.getTime())) return '—';
+  const pad = (number) => String(number).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
 
 function AcknowledgementList({ version, api, copy }) {
   const [state, setState] = useState({ loading: true, error: '', technicians: [] });

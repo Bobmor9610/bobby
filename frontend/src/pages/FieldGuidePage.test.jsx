@@ -76,3 +76,13 @@ it('keeps the draft and shows the conflict message when someone published first'
   expect(container.textContent).toContain('A newer version was published while you were editing');
   expect(container.textContent).toContain('Editing version 2');
 });
+
+it('shows server UTC instants in local time', () => {
+  const { formatDate } = require('./FieldGuidePage');
+  const instant = '2026-11-21T08:05:00Z';
+  const local = new Date(instant);
+  const pad = (n) => String(n).padStart(2, '0');
+  expect(formatDate(instant)).toBe(`${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())} ${pad(local.getHours())}:${pad(local.getMinutes())}`);
+  expect(formatDate('')).toBe('—');
+  expect(formatDate('not a date')).toBe('—');
+});
