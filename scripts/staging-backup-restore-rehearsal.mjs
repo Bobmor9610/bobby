@@ -165,12 +165,31 @@ function connectionArgs(host, user) {
   ];
 }
 
+// Network-level failures only (the statement never ran or its result was lost); SQL errors are not retried.
+export function isTransientConnectionError(error) {
+  return /could not receive data from server|Connection timed out|connection refused|server closed the connection unexpectedly|could not connect to server|timeout expired|SSL SYSCALL error/i
+    .test(String(error?.message || error || ""));
+}
+
+// Retries apply to query() only: reads and idempotent statements (drop schema if exists, the
+// post-restore schema step). pg_dump/pg_restore are never retried automatically.
+export async function withConnectionRetry(operation, { attempts = 3, delayMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= attempts || !isTransientConnectionError(error)) throw error;
+      await sleep(delayMs * attempt);
+    }
+  }
+}
+
 async function query(target, password, sql) {
-  const output = await runDocker(
+  const output = await withConnectionRetry(() => runDocker(
     [...connectionArgs(target.host, target.user), "--tuples-only", "--no-align", "--command", sql],
     password,
     { capture: true }
-  );
+  ));
   return output.trim();
 }
 

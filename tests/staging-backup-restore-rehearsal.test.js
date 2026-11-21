@@ -113,3 +113,31 @@ describe("Staging backup/restore rehearsal guard", () => {
     );
   });
 });
+
+describe("restore rehearsal connection retry", () => {
+  it("retries transient connection failures and then succeeds", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    const value = await withConnectionRetry(async () => {
+      calls += 1;
+      if (calls < 3) throw new Error("psql: error: could not receive data from server: Connection timed out");
+      return "ok";
+    }, { sleep: async () => {} });
+    assert.equal(value, "ok");
+    assert.equal(calls, 3);
+  });
+
+  it("does not retry SQL errors", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    await assert.rejects(withConnectionRetry(async () => { calls += 1; throw new Error('ERROR: relation "x" does not exist'); }, { sleep: async () => {} }));
+    assert.equal(calls, 1);
+  });
+
+  it("gives up after the attempt limit", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    await assert.rejects(withConnectionRetry(async () => { calls += 1; throw new Error("Connection timed out"); }, { attempts: 3, sleep: async () => {} }));
+    assert.equal(calls, 3);
+  });
+});
