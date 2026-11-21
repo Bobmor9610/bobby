@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { POST_RESTORE_SCHEMA_SQL, captureRestoreManifest, compareRestoreManifests } from "./restore-verification.mjs";
+import { buildPostRestoreSchemaSql, captureRestoreManifest, compareRestoreManifests } from "./restore-verification.mjs";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
@@ -339,7 +339,7 @@ async function main() {
       "/backup/staging-public.dump",
     ], targetPassword);
 
-    await query(restoreLab, targetPassword, POST_RESTORE_SCHEMA_SQL);
+    await query(restoreLab, targetPassword, buildPostRestoreSchemaSql(sourceManifest.full));
     const restoredManifest = await databaseManifest(restoreLab, targetPassword);
     const ownerMapping = JSON.parse(process.env.RESTORE_OWNER_MAPPING || "{}");
     const comparison = compareRestoreManifests(sourceManifest.full, restoredManifest.full, { ownerMapping });

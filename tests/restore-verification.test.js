@@ -50,3 +50,29 @@ describe("restore verification", () => {
     assert.equal(compareStorageManifests(source, scope).differences[0].kind, "reference");
   });
 });
+
+describe("post-restore public schema step mirrors the backup point", () => {
+  it("restores the source owner and revokes PUBLIC usage the source did not grant", async () => {
+    const { buildPostRestoreSchemaSql } = await import("../scripts/restore-verification.mjs");
+    const sql = buildPostRestoreSchemaSql({
+      definitions: ["schema|public|OWNER:postgres", "table|public.users|OWNER:postgres"],
+      privileges: ["schema|public|anon|USAGE|grantable=false"],
+    });
+    assert.equal(sql, "alter schema public owner to postgres; revoke usage on schema public from public;");
+  });
+
+  it("keeps PUBLIC usage when the source granted it", async () => {
+    const { buildPostRestoreSchemaSql } = await import("../scripts/restore-verification.mjs");
+    const sql = buildPostRestoreSchemaSql({
+      definitions: ["schema|public|OWNER:pg_database_owner"],
+      privileges: ["schema|public|PUBLIC|USAGE|grantable=false"],
+    });
+    assert.equal(sql, "alter schema public owner to pg_database_owner; grant usage on schema public to public;");
+  });
+
+  it("refuses an unsafe owner name or a missing owner line", async () => {
+    const { buildPostRestoreSchemaSql } = await import("../scripts/restore-verification.mjs");
+    assert.throws(() => buildPostRestoreSchemaSql({ definitions: ["schema|public|OWNER:x; drop table y"], privileges: [] }));
+    assert.throws(() => buildPostRestoreSchemaSql({ definitions: [], privileges: [] }));
+  });
+});

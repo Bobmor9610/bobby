@@ -94,6 +94,18 @@ export const RESTORE_DEFINITION_EQUIVALENCES = Object.freeze([
 // --no-owner restore (pg_restore recreates it owned by the restoring role with a default ACL).
 export const POST_RESTORE_SCHEMA_SQL = "alter schema public owner to pg_database_owner; grant usage on schema public to public;";
 
+// Mirrors the backup point instead of assuming Supabase defaults: the public schema owner and whether
+// PUBLIC has USAGE come from the source manifest, so the restore never grants more than the source had.
+export function buildPostRestoreSchemaSql(sourceManifest) {
+  const prefix = "schema|public|OWNER:";
+  const ownerLine = (sourceManifest?.definitions || []).find((line) => line.startsWith(prefix));
+  if (!ownerLine) throw new Error("Source manifest has no public schema owner");
+  const owner = ownerLine.slice(prefix.length);
+  if (!/^[a-z_][a-z0-9_]*$/.test(owner)) throw new Error("Refusing an unexpected public schema owner name");
+  const publicUsage = (sourceManifest?.privileges || []).some((line) => line.startsWith("schema|public|PUBLIC|USAGE|"));
+  return `alter schema public owner to ${owner}; ${publicUsage ? "grant usage on schema public to public" : "revoke usage on schema public from public"};`;
+}
+
 export function compareRestoreManifests(source, restored, { ownerMapping = {}, definitionEquivalences = RESTORE_DEFINITION_EQUIVALENCES } = {}) {
   const differences = [];
   const tables = new Set([...Object.keys(source.tables), ...Object.keys(restored.tables)]);
