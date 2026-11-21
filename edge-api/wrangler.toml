@@ -181,6 +181,7 @@ region = "aws:ap-northeast-1"
 crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
+FIELD_GUIDE_HTTP_ENABLED = "true"
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"
