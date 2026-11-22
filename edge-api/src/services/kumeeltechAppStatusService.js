@@ -1,4 +1,5 @@
-const PACKAGES = new Set(["com.example.kumeeltech", "com.example.kumeeltech.staging"]);
+// Old com.example names stay accepted for installs made before the 2026-11-22 package rename.
+const PACKAGES = new Set(["app.trkeebpro.technician", "app.trkeebpro.technician.staging", "com.example.kumeeltech", "com.example.kumeeltech.staging"]);
 const INSTALLATION_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const KUMEELTECH_RECHECK_SECONDS = 15 * 60;
 

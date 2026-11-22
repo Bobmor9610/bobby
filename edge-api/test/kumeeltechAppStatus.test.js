@@ -67,6 +67,16 @@ describe("KumeelTech app status (POST)", () => {
     assert.equal(h.writes.length, 0);
   });
 
+  it("accepts the renamed app.trkeebpro.technician packages and the pre-rename names", async () => {
+    for (const packageName of ["app.trkeebpro.technician", "app.trkeebpro.technician.staging", "com.example.kumeeltech", "com.example.kumeeltech.staging"]) {
+      const h = harness();
+      const r = await h.post(identity({ packageName }));
+      assert.equal(r.status, 200, packageName);
+      assert.equal(h.writes[0].packageName, packageName);
+    }
+    assert.equal((await harness().post(identity({ packageName: "app.trkeebpro.technician.evil" }))).status, 400);
+  });
+
   it("binds only the account of a session the server accepts, never one named in the body", async () => {
     const h = harness({ user: { sub: "76" } });
     await h.post(identity({ lastUserId: 1, userId: 1 }));
