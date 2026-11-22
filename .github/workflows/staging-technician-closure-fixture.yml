@@ -1,0 +1,45 @@
+name: Staging Technician Closure Fixture
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Provision or verify and clean the synthetic overdue order
+        required: true
+        type: choice
+        options:
+          - provision
+          - verify-cleanup
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-technician-closure-fixture
+  cancel-in-progress: false
+
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    env:
+      STAGING_SUPABASE_REF: vujcasxqmzltfmstijwu
+      SUPABASE_STAGING_SECRET_KEY: ${{ secrets.SUPABASE_STAGING_SECRET_KEY }}
+      SUPABASE_STAGING_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
+      E2E_TECHNICIAN_EMAIL: ${{ secrets.E2E_TECHNICIAN_EMAIL }}
+      E2E_TECHNICIAN_PASSWORD: ${{ secrets.E2E_TECHNICIAN_PASSWORD }}
+      E2E_TECHNICIAN_MANAGER_EMAIL: ${{ secrets.E2E_TECHNICIAN_MANAGER_EMAIL }}
+      E2E_TECHNICIAN_MANAGER_PASSWORD: ${{ secrets.E2E_TECHNICIAN_MANAGER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Recreate deterministic Staging E2E identities
+        if: ${{ inputs.mode == 'provision' }}
+        run: npm run seed:e2e:staging
+      - name: Manage overdue closure fixture
+        run: node scripts/staging-technician-closure-fixture.mjs "${{ inputs.mode }}"
