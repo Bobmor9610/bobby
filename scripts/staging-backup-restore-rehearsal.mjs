@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { buildPostRestoreSchemaSql, captureRestoreManifest, compareRestoreManifests } from "./restore-verification.mjs";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
-  sourceRef: "dfxmvsydcjabmlkzmsru",
-  sourceUser: "postgres.dfxmvsydcjabmlkzmsru",
-  targetRef: "vujcasxqmzltfmstijwu",
-  targetUser: "postgres.vujcasxqmzltfmstijwu",
+  sourceRef: "vujcasxqmzltfmstijwu",
+  sourceHost: "aws-0-ap-northeast-1.pooler.supabase.com",
+  sourceUser: "postgres.vujcasxqmzltfmstijwu",
+  targetRef: "mmgjclxdzxiwtfdrbdhp",
+  targetHost: "aws-0-eu-west-1.pooler.supabase.com",
 });
 
 const PRODUCTION_REF = "ebpdlfweiojtqwrragzc";
@@ -41,22 +43,28 @@ export function validateRestoreEnvironment(env = process.env) {
     targetUser: text(env.RESTORE_REHEARSAL_TARGET_USER),
   };
 
+  if (Object.values(actual).some((value) => value.includes(PRODUCTION_REF))) {
+    throw new Error("Refusing restore rehearsal involving the Production project");
+  }
+  if (actual.sourceRef === actual.targetRef || actual.sourceUser === actual.targetUser) {
+    throw new Error("Restore target must be independent from the Staging source");
+  }
+
   for (const [name, expected] of Object.entries(EXPECTED)) {
     if (actual[name] !== expected) {
       throw new Error(`Refusing unexpected restore ${name}: expected ${expected}`);
     }
   }
 
-  const poolerHostPattern = /^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
-  if (!poolerHostPattern.test(actual.sourceHost) || !poolerHostPattern.test(actual.targetHost)) {
-    throw new Error("Refusing restore rehearsal outside Supabase pooler hosts");
+  const restoreLabRef = required(env, "SUPABASE_RESTORE_LAB_REF");
+  if (!/^[a-z0-9]{20}$/.test(actual.targetRef)) {
+    throw new Error("Restore target must be a valid Supabase project ref.");
   }
-
-  if (Object.values(actual).some((value) => value.includes(PRODUCTION_REF))) {
-    throw new Error("Refusing restore rehearsal involving the Production project");
+  if (actual.targetRef !== restoreLabRef) {
+    throw new Error("Restore target must match SUPABASE_RESTORE_LAB_REF.");
   }
-  if (actual.sourceRef === actual.targetRef || actual.sourceUser === actual.targetUser) {
-    throw new Error("Restore target must be independent from the Staging source");
+  if (actual.targetUser !== `postgres.${actual.targetRef}`) {
+    throw new Error("Restore target database user must match its project ref.");
   }
 
   required(env, "RESTORE_REHEARSAL_SOURCE_PASSWORD");
@@ -157,12 +165,31 @@ function connectionArgs(host, user) {
   ];
 }
 
+// Network-level failures only (the statement never ran or its result was lost); SQL errors are not retried.
+export function isTransientConnectionError(error) {
+  return /could not receive data from server|Connection timed out|connection refused|server closed the connection unexpectedly|could not connect to server|timeout expired|SSL SYSCALL error/i
+    .test(String(error?.message || error || ""));
+}
+
+// Retries apply to query() only: reads and idempotent statements (drop schema if exists, the
+// post-restore schema step). pg_dump/pg_restore are never retried automatically.
+export async function withConnectionRetry(operation, { attempts = 3, delayMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= attempts || !isTransientConnectionError(error)) throw error;
+      await sleep(delayMs * attempt);
+    }
+  }
+}
+
 async function query(target, password, sql) {
-  const output = await runDocker(
+  const output = await withConnectionRetry(() => runDocker(
     [...connectionArgs(target.host, target.user), "--tuples-only", "--no-align", "--command", sql],
     password,
     { capture: true }
-  );
+  ));
   return output.trim();
 }
 
@@ -189,8 +216,11 @@ async function databaseManifest(target, password) {
     "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') and not c.relrowsecurity"
   ));
   if (!Number.isInteger(withoutRls)) throw new Error("Could not verify RLS status");
-  return { tableCount: entries.length, withoutRls, digest: manifestDigest(entries) };
+  // Row content, definitions, grants and owners (scripts/restore-verification.mjs); counts stay for evidence.
+  const full = await captureRestoreManifest((sql) => query(target, password, sql));
+  return { tableCount: entries.length, withoutRls, digest: manifestDigest(entries), full };
 }
+
 
 async function authLinkManifest(target, password) {
   const authUserIdsRaw = await query(
@@ -235,6 +265,8 @@ async function main() {
   try {
     const source = { host: target.sourceHost, user: target.sourceUser };
     const restoreLab = { host: target.targetHost, user: target.targetUser };
+    // Bind the comparison to the backup point: the manifest before and after the dump must agree
+    // (the runner is stopped and APP_ENABLED is false during the rehearsal), otherwise abort.
     const sourceManifest = await databaseManifest(source, sourcePassword);
     const sourceAuthLinks = await authLinkManifest(source, sourcePassword);
     if (sourceAuthLinks.orphanedLinks !== 0) {
@@ -257,9 +289,13 @@ async function main() {
       "--format", "custom",
       "--schema", "public",
       "--no-owner",
-      "--no-privileges",
       "--file", "/backup/staging-public.dump",
     ], sourcePassword);
+
+    const sourceAfterDump = await databaseManifest(source, sourcePassword);
+    if (!compareRestoreManifests(sourceManifest.full, sourceAfterDump.full).equal) {
+      throw new Error("Staging changed while the backup was taken; stop writers and repeat the rehearsal");
+    }
 
     await runDocker([
       "--volume", `${workDir}:/backup:ro`,
@@ -284,7 +320,6 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "pre-data",
       "/backup/staging-public.dump",
     ], targetPassword);
@@ -299,7 +334,6 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "data",
       "/backup/staging-public.dump",
     ], targetPassword);
@@ -320,15 +354,21 @@ async function main() {
       "--dbname", "postgres",
       "--exit-on-error",
       "--no-owner",
-      "--no-privileges",
       "--section", "post-data",
       "/backup/staging-public.dump",
     ], targetPassword);
 
+    await query(restoreLab, targetPassword, buildPostRestoreSchemaSql(sourceManifest.full));
     const restoredManifest = await databaseManifest(restoreLab, targetPassword);
+    const ownerMapping = JSON.parse(process.env.RESTORE_OWNER_MAPPING || "{}");
+    const comparison = compareRestoreManifests(sourceManifest.full, restoredManifest.full, { ownerMapping });
     const restoredAuthLinks = await authLinkManifest(restoreLab, targetPassword);
     if (sourceManifest.digest !== restoredManifest.digest) {
       throw new Error("Restored table/row manifest does not match the Staging backup");
+    }
+    if (!comparison.equal) {
+      const kinds = [...new Set(comparison.differences.map((difference) => difference.kind))].join(", ");
+      throw new Error(`Restored database differs from the backup point (${comparison.differences.length}: ${kinds})`);
     }
     if (restoredManifest.withoutRls !== 0) {
       throw new Error(`Restored public tables without RLS: ${restoredManifest.withoutRls}`);
@@ -364,6 +404,10 @@ async function main() {
         restoredTableCount: restoredManifest.tableCount,
         manifestSha256: restoredManifest.digest,
         restoredTablesWithoutRls: restoredManifest.withoutRls,
+        definitionDigest: comparison.summary.definitionDigest,
+        privilegeDigest: comparison.summary.privilegeDigest,
+        contentDefinitionsGrantsOwnersMatchBackupPoint: true,
+        ownerMapping,
         sourceLinkedAuthUsers: sourceAuthLinks.linkedUsers,
         restoredLinkedAuthUsers: restoredAuthLinks.linkedUsers,
         restoredOrphanedAuthLinks: restoredAuthLinks.orphanedLinks,

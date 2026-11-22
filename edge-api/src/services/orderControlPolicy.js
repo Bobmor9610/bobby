@@ -36,6 +36,8 @@ const LEGACY_PROTECTED_FIELDS = new Set([
   "cancellationReason",
   "exceptionStatus",
   "auditLog",
+  "archivedAt", "archivedByUserId", "archiveReason",
+  "archived_at", "archived_by_user_id", "archive_reason",
 ]);
 
 const SCHEDULING_UPDATE_FIELDS = new Set([
@@ -62,18 +64,45 @@ export function classifyOrderControlDomain(order = {}) {
   return "manual";
 }
 
+function dateOnly(value) {
+  const text = String(value ?? "").trim();
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : text;
+}
+
+/** Owner decision 2026-11-12: a Zamil order's appointment date is owned by Zamil and only
+ *  reaches RentIT through the sync. Returns the first payload field that would change that
+ *  date locally ("scheduledDate" or "preferredDate"), or "" when the change is allowed:
+ *  non-Zamil orders, unchanged dates, and time/coordination edits. */
+export function findZamilOrderDateChange(order = {}, payload = {}) {
+  if (classifyOrderControlDomain(order) !== "zamil" || !payload || typeof payload !== "object") return "";
+  const fields = [
+    ["scheduledDate", "scheduled_date"],
+    ["preferredDate", "preferred_date"],
+  ];
+  for (const [camel, snake] of fields) {
+    const provided = Object.prototype.hasOwnProperty.call(payload, camel) ? payload[camel]
+      : Object.prototype.hasOwnProperty.call(payload, snake) ? payload[snake] : undefined;
+    if (provided === undefined) continue;
+    const current = order[snake] ?? order[camel];
+    if (dateOnly(provided) !== dateOnly(current)) return camel;
+  }
+  return "";
+}
+
 export function getOrderControlCapabilities({ isSystemOwner, order = {}, archived = false } = {}) {
   if (!isSystemOwner || classifyOrderControlDomain(order) === "project") return [];
-  // Keep archive/restore in the approved registry, but do not advertise them
-  // until dependent rows and files can be preserved atomically.
+  // Legacy moved archives cannot use the in-place lifecycle.
   if (archived) return [];
+  if (order.archived_at || order.archivedAt) return ['order.restore'];
 
   const status = normalized(order.status);
-  const terminal = status === "completed" || status === "canceled";
+  const terminal = ['completed', 'canceled', 'cancelled'].includes(status);
   const capabilities = [
     "order.edit_core",
     "order.correct_references",
   ];
+  if (terminal) capabilities.push('order.archive');
   if (!terminal) capabilities.push("order.assign", "order.change_status", "order.cancel");
   const proofStatus = normalized(order.proof_status || order.proofStatus);
   const photosKnown = Object.prototype.hasOwnProperty.call(order, "photos");
@@ -99,6 +128,22 @@ export function isDedicatedSchedulingUpdate(body = {}) {
   const keys = Object.keys(body).filter((key) => body[key] !== undefined);
   if (!keys.includes("scheduledDate") || keys.some((key) => !SCHEDULING_UPDATE_FIELDS.has(key))) return false;
   return body.status === undefined || String(body.status || "").trim() === "scheduled";
+}
+
+export function buildOrderScheduleAudit(existing = {}, next = {}) {
+  return {
+    before: {
+      scheduledDate: String(existing.scheduled_date || "").trim(),
+      scheduledTime: String(existing.scheduled_time || "").trim(),
+      coordinationNote: String(existing.coordination_note || "").trim(),
+    },
+    after: {
+      scheduledDate: next.scheduledDate,
+      scheduledTime: next.scheduledTime,
+      coordinationNote: next.coordinationNote,
+    },
+    reason: String(next.coordinationNote || "").trim(),
+  };
 }
 
 export function validateOrderControlCommand({

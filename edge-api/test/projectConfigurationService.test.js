@@ -57,7 +57,7 @@ function streamingRequest(chunks, { method = "PUT", headers = {}, path = "/api/p
   };
 }
 
-function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, overrides = {} } = {}) {
+function createHarness({ actor = { sub: "9", role: "operations_manager", name: "Ops", email: "ops@example.test" }, systemOwner = true, overrides = {} } = {}) {
   const calls = [];
   const store = {
     getConfiguration: async (input) => (calls.push(["getConfiguration", input]), { project: { id: 5, configuration_catalog_version: 3 }, configuration: null, equipmentTypes: [] }),
@@ -68,6 +68,7 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       sites: [{ id: 91, site_type: "school", project_area_id: 12, status: "active", source_presence_status: "present", source_revision: 8, last_seen_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4", last_seen_import_status: "committed", project_site_equipment_targets: [{ equipment_type_id: 7, baseline_unit_count: 8, source_import_id: "7a171c74-20ab-4bf7-8026-27407e4c70e4" }] }],
     }),
     saveDraft: async (input) => (calls.push(["saveDraft", input]), { configurationVersionId: 17, status: "draft", version: 4 }),
+    adjustBaseline: async (input) => (calls.push(["adjustBaseline", input]), { adjustmentId: 4, sourceRevision: 9, previousBaselineUnits: 8, newBaselineUnits: 9, requiresChangeRequest: false }),
     saveCatalog: async (input) => (calls.push(["saveCatalog", input]), { projectId: 5, catalogVersion: 2, areas: [], equipmentTypes: [] }),
     proposeDraft: async (input) => (calls.push(["proposeDraft", input]), { configurationVersionId: 17, status: "proposed", version: 4 }),
     publishVersion: async (input) => (calls.push(["publishVersion", input]), { configurationVersionId: 17, status: "published", version: 5 }),
@@ -88,7 +89,12 @@ function createHarness({ actor = { sub: "9", role: "operations_manager", name: "
       calls.push(["roles", roles]);
       return actor && roles.includes(actor.role) ? actor : null;
     },
-    getDatabase: () => ({ projectConfiguration: store }),
+    getDatabase: () => ({
+      projectConfiguration: store,
+      systemAuthority: {
+        getActiveGrantForUser: async (userId, authority) => (calls.push(["systemAuthority", { userId, authority }]), systemOwner ? { user_id: Number(userId), authority } : null),
+      },
+    }),
   });
   return { calls, getJsonReads: () => jsonReads, service };
 }
@@ -139,6 +145,39 @@ describe("project configuration service", () => {
       p_command_fingerprint: admin.calls.find(([type]) => type === "saveCatalog")[1].p_command_fingerprint,
     });
     assert.match(admin.calls.find(([type]) => type === "saveCatalog")[1].p_command_fingerprint, /^[0-9a-f]{64}$/);
+  });
+
+  it("allows only the active admin system owner to adjust a school baseline", async () => {
+    const operations = createHarness();
+    const body = { siteId: 91, equipmentTypeId: 7, expectedSourceRevision: 8, expectedBaselineUnits: 8, newBaselineUnits: 9, reason: "Approved quantity correction" };
+    assert.equal((await operations.service.adjustBaseline(request(body, { path: "/api/projects/5/configuration/baseline-adjustments" }), "5", {})).status, 403);
+    assert.equal(operations.calls.some(([type]) => type === "adjustBaseline"), false);
+
+    const ordinaryAdmin = createHarness({ actor: { sub: "1", role: "admin", name: "Admin" }, systemOwner: false });
+    const denied = await ordinaryAdmin.service.adjustBaseline(request(body, { path: "/api/projects/5/configuration/baseline-adjustments" }), "5", {});
+    assert.equal(denied.status, 403);
+    assert.equal(denied.data.code, "PROJECT_BASELINE_SYSTEM_OWNER_REQUIRED");
+
+    const owner = createHarness({ actor: { sub: "1", role: "admin", name: "Owner" } });
+    const response = await owner.service.adjustBaseline(request(body, { path: "/api/projects/5/configuration/baseline-adjustments" }), "5", {});
+    assert.equal(response.status, 200);
+    assert.deepEqual(owner.calls.find(([type]) => type === "systemAuthority")[1], { userId: "1", authority: "system_owner" });
+    const saved = owner.calls.find(([type]) => type === "adjustBaseline")[1];
+    assert.deepEqual(saved, {
+      p_project_id: 5,
+      p_project_site_id: 91,
+      p_equipment_type_id: 7,
+      p_expected_source_revision: 8,
+      p_expected_baseline_unit_count: 8,
+      p_new_baseline_unit_count: 9,
+      p_reason: "Approved quantity correction",
+      p_actor_user_id: "1",
+      p_actor_role: "admin",
+      p_actor: { name: "Owner", email: "", ipAddress: "", userAgent: "", requestId: "req-configuration-5" },
+      p_idempotency_key: "opaque-key-5",
+      p_command_fingerprint: saved.p_command_fingerprint,
+    });
+    assert.match(saved.p_command_fingerprint, /^[0-9a-f]{64}$/);
   });
 
   it("fingerprints the normalized catalog command rather than raw JSON ordering or whitespace", async () => {

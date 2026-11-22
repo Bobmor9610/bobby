@@ -1,0 +1,2 @@
+{"impl":"impl-old","phase":"measure","count":300,"seconds":788,"rowsPerMinute":23,"totals":{"processed":300,"inserted":0,"updated":0,"unchanged":300,"skipped":0,"failed":0}}
+{"impl":"impl-new","phase":"measure","count":300,"seconds":60.3,"rowsPerMinute":299,"totals":{"processed":300,"inserted":0,"updated":0,"unchanged":300,"skipped":0,"failed":0}}

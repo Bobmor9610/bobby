@@ -1,7 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { parseExcelOrdersFromArrayBuffer, parseInstallationWorkOrderReportFromArrayBuffer } from '../edge-api/src/services/importService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -9,16 +8,10 @@ const repoRoot = path.resolve(__dirname, '..');
 
 const targetDir = path.join(repoRoot, 'frontend/public/excel-import');
 const targetFile = path.join(targetDir, 'orders.json');
-const sourceFile = path.join(repoRoot, 'data', 'data.xlsx');
 const PUBLIC_PLACEHOLDER_GENERATED_AT = '1970-01-01T00:00:00.000Z';
 
-const sourceBuffer = await fs.readFile(sourceFile);
-const sourceArrayBuffer = sourceBuffer.buffer.slice(
-  sourceBuffer.byteOffset,
-  sourceBuffer.byteOffset + sourceBuffer.byteLength
-);
-const preview = await parseExcelOrdersFromArrayBuffer(sourceArrayBuffer, sourceFile);
-const installationReport = await parseInstallationWorkOrderReportFromArrayBuffer(sourceArrayBuffer);
+// Public build output is static. Real workbooks belong to authenticated intake,
+// and must neither be required nor inspected when preparing frontend assets.
 const safeSummary = {
   sheetCount: 0,
   totalRows: 0,
@@ -41,7 +34,7 @@ await fs.writeFile(
   JSON.stringify(
     {
       generatedAt: PUBLIC_PLACEHOLDER_GENERATED_AT,
-      fileName: path.basename(preview.filePath || 'data.xlsx'),
+      fileName: 'data.xlsx',
       summary: safeSummary,
       sheets: [],
       orders: [],

@@ -326,6 +326,7 @@ describe("route handlers", () => {
     const handlers = createRouteHandlers({
       getProjectConfiguration: forwarding("get"),
       saveProjectConfigurationCatalog: forwarding("catalog-save"),
+      adjustProjectConfigurationBaseline: forwarding("baseline-adjust"),
       saveProjectConfigurationDraft: forwarding("save"),
       validateProjectConfigurationDraft: forwarding("validate"),
       proposeProjectConfigurationDraft: forwarding("propose"),
@@ -341,6 +342,7 @@ describe("route handlers", () => {
 
     assert.equal(await handlers.projectConfigurationGet({ request, id: "5", env }), "get");
     assert.equal(await handlers.projectConfigurationCatalogSave({ request, id: "5", env }), "catalog-save");
+    assert.equal(await handlers.projectConfigurationBaselineAdjust({ request, id: "5", env }), "baseline-adjust");
     assert.equal(await handlers.projectConfigurationDraftSave({ request, id: "5", env }), "save");
     assert.equal(await handlers.projectConfigurationValidate({ request, id: "5", env }), "validate");
     assert.equal(await handlers.projectConfigurationPropose({ request, id: "5", env }), "propose");
@@ -353,7 +355,7 @@ describe("route handlers", () => {
     assert.equal(await handlers.projectChangeRequestDecision({ request, id: "5", requestId: "9", env }), "request-decision");
     assert.equal(await handlers.projectChangeRequestApply({ request, id: "5", requestId: "9", env }), "request-apply");
     assert.deepEqual(calls, [
-      ["get", request, "5", env], ["catalog-save", request, "5", env], ["save", request, "5", env], ["validate", request, "5", env],
+      ["get", request, "5", env], ["catalog-save", request, "5", env], ["baseline-adjust", request, "5", env], ["save", request, "5", env], ["validate", request, "5", env],
       ["propose", request, "5", env], ["publish", request, "5", env], ["versions", request, "5", url, env],
       ["compare", request, "5", url, env], ["requests", request, "5", url, env], ["request-save", request, "5", env],
       ["request-propose", request, "5", "9", env], ["request-decision", request, "5", "9", env], ["request-apply", request, "5", "9", env],

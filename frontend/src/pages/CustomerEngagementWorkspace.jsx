@@ -29,7 +29,7 @@ const copy = {
     quickActions: 'إجراءات سريعة', dueAt: 'موعد المتابعة', scopeMine: 'المسندة لي', scopeWorkspace: 'مساحة الفريق', contact: 'بدء التواصل',
     saved: 'تم حفظ نتيجة التواصل وتحديث قائمة المتابعة.',
     refreshed: (count) => count ? `تم إنشاء ${count} متابعة جديدة من المواعيد والشكاوى والمدارس.` : 'قائمة المتابعة محدثة ولا توجد مهام جديدة.',
-    automatic: 'تلقائية',
+    automatic: 'تلقائية', more: 'تحميل المزيد',
     zamilTitle: 'متابعة عملاء زامل', zamilSubtitle: 'طلبات زامل التي تحتاج تواصلًا أو تأكيد موعد أو متابعة نتيجة.',
     schoolTitle: 'تنسيق المدارس', schoolSubtitle: 'متابعات المدارس ومواعيد التنسيق المرتبطة بمشروع المدارس.',
     search: 'بحث', searchPlaceholder: 'SO ID أو الجوال أو اسم العميل أو المدرسة', clearSearch: 'مسح البحث',
@@ -45,7 +45,7 @@ const copy = {
     quickActions: 'Quick actions', dueAt: 'Follow-up due', scopeMine: 'Assigned to me', scopeWorkspace: 'Team workspace', contact: 'Start contact',
     saved: 'The contact outcome was saved and the follow-up queue was refreshed.',
     refreshed: (count) => count ? `${count} new follow-ups were created from appointments, complaints, and schools.` : 'The queue is current; no new follow-ups were needed.',
-    automatic: 'Automatic',
+    automatic: 'Automatic', more: 'Load more',
     zamilTitle: 'Zamil customer follow-up', zamilSubtitle: 'Zamil orders that need contact, appointment confirmation, or an outcome follow-up.',
     schoolTitle: 'School coordination', schoolSubtitle: 'School contacts and coordination dates linked to the school project.',
     search: 'Search', searchPlaceholder: 'SO ID, phone, customer, or school', clearSearch: 'Clear search',
@@ -67,6 +67,10 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
   const [summary, setSummary] = React.useState(null);
   const [followUps, setFollowUps] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
+  const [cursor, setCursor] = React.useState('');
+  const [hasMore, setHasMore] = React.useState(false);
+  const generationRef = React.useRef(0);
+  const pageRef = React.useRef({ cursor: '', hasMore: false });
   const [error, setError] = React.useState('');
   const [notice, setNotice] = React.useState('');
   const [activeFollowUp, setActiveFollowUp] = React.useState(null);
@@ -79,20 +83,33 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
       ? { title: t.schoolTitle, subtitle: t.schoolSubtitle }
       : { title: t.title, subtitle: t.subtitle };
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async ({ append = false } = {}) => {
+    const pageCursor = append ? pageRef.current.cursor : '';
+    if (append && (!pageRef.current.hasMore || !pageCursor)) return;
+    const generation = ++generationRef.current;
     setLoading(true);
     setError('');
+    if (!append) {
+      pageRef.current = { cursor: '', hasMore: false };
+      setCursor(''); setHasMore(false);
+    }
     try {
       const [summaryResult, followUpResult] = await Promise.all([
-        customerEngagementRepository.getSummary(),
-        customerEngagementRepository.listFollowUps({ scope, due, subjectType, search, limit: 50 }),
+        append ? Promise.resolve(null) : customerEngagementRepository.getSummary(),
+        customerEngagementRepository.listFollowUps({ scope, due, subjectType, search, limit: 50, ...(pageCursor ? { cursor: pageCursor } : {}) }),
       ]);
-      setSummary(summaryResult);
-      setFollowUps(Array.isArray(followUpResult.results) ? followUpResult.results : []);
+      if (generation !== generationRef.current) return;
+      if (summaryResult) setSummary(summaryResult);
+      const rows = Array.isArray(followUpResult.results) ? followUpResult.results : [];
+      setFollowUps(current => append ? [...new Map([...current, ...rows].map(row => [row.id, row])).values()] : rows);
+      const nextCursor = followUpResult.nextCursor || '';
+      const more = Boolean(followUpResult.hasMore && nextCursor);
+      pageRef.current = { cursor: nextCursor, hasMore: more };
+      setCursor(nextCursor); setHasMore(more);
     } catch (loadError) {
-      setError(loadError?.response?.data?.message || loadError.message || t.error);
+      if (generation === generationRef.current) setError(loadError?.response?.data?.message || loadError.message || t.error);
     } finally {
-      setLoading(false);
+      if (generation === generationRef.current) setLoading(false);
     }
   }, [due, scope, search, subjectType, t.error]);
 
@@ -113,19 +130,22 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
   }, [load, t.saved]);
 
   const refreshFromSources = React.useCallback(async () => {
+    const generation = ++generationRef.current;
     setLoading(true);
     setError('');
     try {
       const result = await customerEngagementRepository.materializeFollowUps();
+      if (generation !== generationRef.current) return;
       setNotice(t.refreshed(Number(result.createdCount || 0)));
       await load();
     } catch (refreshError) {
+      if (generation !== generationRef.current) return;
       setError(refreshError?.response?.data?.message || refreshError.message || t.error);
       setLoading(false);
     }
   }, [load, t]);
 
-  React.useEffect(() => { load(); }, [load]);
+  React.useEffect(() => { load(); return () => { generationRef.current += 1; }; }, [load]);
 
   const counts = summary?.[scope] || { overdue: 0, today: 0, tomorrow: 0, upcoming: 0, urgent: 0, total: 0 };
   const metricKeys = ['overdue', 'today', 'tomorrow', 'upcoming', 'urgent', 'total'];
@@ -211,6 +231,7 @@ export default function CustomerEngagementWorkspace({ view = 'all' }) {
               {followUps.map((item) => <FollowUpCard item={item} key={item.id} lang={lang} onContact={() => setActiveFollowUp(item)} t={t} />)}
             </div>
           ) : null}
+          {!error && !loading && hasMore && cursor ? <button className="ces-load-more" onClick={() => load({ append: true })} type="button">{t.more}</button> : null}
         </section>
 
         <aside className="ces-actions-panel">

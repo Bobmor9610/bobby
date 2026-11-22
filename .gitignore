@@ -64,3 +64,10 @@ venv/
 /playwright/.cache/
 /playwright/.auth/
 .worktrees/
+
+# Owner decision 2026-11-14: customer/operational spreadsheets and generated Zamil reports are
+# never tracked. Existing copies are removed from the index with `git rm --cached` at the next
+# owner-approved commit; history is not rewritten.
+data/*.xlsx
+data/*.parsed.json
+data/zamil-installation-report.json

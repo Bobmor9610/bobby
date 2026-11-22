@@ -39,6 +39,21 @@ describe("assignment push outbox consumer", () => {
     assert.deepEqual(replay.decisions, [["ack"]]);
   });
 
+  it("expires an old queued claim before a provider call, even without the replay scanner", async () => {
+    let calls = 0;
+    const fixture = createFixture({
+      claim: async () => ({ ...claimedRow(), createdAt: '2026-11-01T00:00:00Z' }),
+      sendPushToUser: async () => { calls++; return delivery('delivered', { sentCount: 1 }); },
+      finishResult: { status: 'failed_permanent', attemptCount: 1 },
+    });
+    const message = fixture.message();
+    await handleAssignmentPushOutboxMessage(message, {}, { ...fixture.deps, now: () => Date.parse('2026-11-15T00:00:00Z') });
+    assert.equal(calls, 0);
+    assert.equal(fixture.finishes[0].outcome, 'permanent_failure');
+    assert.match(fixture.finishes[0].error, /expired.*24h/i);
+    assert.deepEqual(message.decisions, [['ack']]);
+  });
+
   it("finishes a delivered row with the matching lease before acknowledging", async () => {
     const fixture = createFixture({ delivery: delivery("delivered", { sentCount: 1, recipientCount: 2 }) });
     const message = fixture.message();

@@ -74,12 +74,18 @@ export function createComplaintsService({ store } = {}) {
     const id = positiveId(String(complaintId || "").replace(/^CMP-/i, ""));
     if (!id) throw new Error("Valid complaint id is required");
     if (!positiveId(expectedVersion)) throw new Error("Complaint version is required");
+    const actionNote = String(note ?? "").trim();
+    if (!actionNote || actionNote.length > 4000) {
+      const error = new Error("Complaint action note is required and must not exceed 4000 characters");
+      error.code = "22023";
+      throw error;
+    }
     const result = await store.transitionCase({
       complaintId: id,
       expectedVersion: Number(expectedVersion),
       status: text(status, 60),
       stage: text(stage, 60),
-      note: text(note, 2000),
+      note: actionNote,
       actor,
     });
     return {

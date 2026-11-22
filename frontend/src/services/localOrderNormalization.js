@@ -691,6 +691,7 @@ export function createLocalOrderNormalization({
       approvedAt: order.approvedAt || order.approved_at || null,
       approvedBy: order.approvedBy || order.approved_by || '',
       clientSignature: order.clientSignature || order.client_signature || '',
+      closurePolicy: order.closurePolicy || order.closure_policy || 'provider_otp',
       zamilClosureStatus: order.zamilClosureStatus || order.zamil_closure_status || 'idle',
       zamilCloseRequestedAt: order.zamilCloseRequestedAt || order.zamil_close_requested_at || null,
       zamilOtpCode: order.zamilOtpCode || order.zamil_otp_code || '',
@@ -730,6 +731,7 @@ export function createLocalOrderNormalization({
       createdByName: order.createdByName || order.created_by_name || '',
       createdAt: order.createdAt || order.created_at || nowIso(),
       updatedAt: order.updatedAt || order.updated_at || nowIso(),
+      zamilHistory: order.zamilHistory?.version === 1 ? order.zamilHistory : {},
       auditLog: Array.isArray(order.auditLog) ? order.auditLog : [],
     };
   };

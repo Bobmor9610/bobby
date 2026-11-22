@@ -11,8 +11,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
+  STAGING_SUPABASE_REF: vujcasxqmzltfmstijwu
+  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  STAGING_DB_USER: postgres.vujcasxqmzltfmstijwu
 
 jobs:
   load-gate:
@@ -37,16 +38,17 @@ jobs:
           cache: npm
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v2
+        uses: supabase/setup-cli@v1
         with:
-          version: 2.119.0
+          version: 2.111.0
 
       - name: Verify exact Staging target and protected values
         shell: bash
         run: |
           set -euo pipefail
-          test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
-          test "$STAGING_DB_USER" = "postgres.dfxmvsydcjabmlkzmsru"
+          test "$STAGING_SUPABASE_REF" = "vujcasxqmzltfmstijwu"
+          test "$STAGING_DB_USER" = "postgres.vujcasxqmzltfmstijwu"
+          test "$STAGING_DB_HOST" = "aws-0-ap-northeast-1.pooler.supabase.com"
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_ACCESS_TOKEN"
           test -n "$SUPABASE_DB_PASSWORD"
@@ -62,13 +64,10 @@ jobs:
           npm run ops:staging-gate:remote
           npm run staging:wait:locked
 
-      - name: Configure exact Supabase Staging database link state
+      - name: Link exact Supabase Staging project
         run: |
           set -euo pipefail
-          node scripts/configure-supabase-link-state.mjs \
-            --project-ref "$STAGING_SUPABASE_REF" \
-            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
-            --github-env-name STAGING_DB_HOST
+          supabase link --project-ref "$STAGING_SUPABASE_REF"
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-load database advisors
@@ -96,8 +95,10 @@ jobs:
         env:
           PHASE3_ALLOW_REMOTE: "true"
           PHASE3_ENVIRONMENT: staging
-          PHASE3_EXPECTED_PROJECT_REF: dfxmvsydcjabmlkzmsru
+          PHASE3_EXPECTED_PROJECT_REF: vujcasxqmzltfmstijwu
+          PHASE3_EXPECTED_DB_HOST: ${{ env.STAGING_DB_HOST }}
           PHASE3_EXPECTED_DB_USER: ${{ env.STAGING_DB_USER }}
+          PHASE3_DB_HOST: ${{ env.STAGING_DB_HOST }}
           PHASE3_DB_USER: ${{ env.STAGING_DB_USER }}
           PHASE3_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PHASE3_BATCH_SIZES: 50,100,250,500
@@ -106,8 +107,6 @@ jobs:
           PHASE3_MAX_BATCH_MS: "15000"
         run: |
           set -euo pipefail
-          export PHASE3_EXPECTED_DB_HOST="$STAGING_DB_HOST"
-          export PHASE3_DB_HOST="$STAGING_DB_HOST"
           npm run ops:assignment-gate 2>&1 | tee staging-assignment-load.json
 
       - name: Run post-load database advisors

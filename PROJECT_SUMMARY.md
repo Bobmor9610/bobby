@@ -33,8 +33,9 @@ rentit/
 
 ## تشغيل الإنتاج
 
-- الواجهة: `trkeebpro.app`
-- الـ API: `api.trkeebpro.app`
+- الواجهة: `trkeebpro.app` (و`www.trkeebpro.app`)؛ Staging: `staging.trkeebpro.app`
+- الـ API: `api.trkeebpro.app`؛ Staging: `api-staging.trkeebpro.app`
+- `kumeelalnahab.com` متقاعد منذ 2026-11-12 ولا يُعاد إضافته
 - الأجهزة المستهدفة:
   - Linux Mint
   - Windows 11

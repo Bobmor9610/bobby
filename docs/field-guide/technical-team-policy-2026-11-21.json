@@ -1,0 +1,50 @@
+{
+  "expectedVersion": 0,
+  "title": "سياسة وتعليمات الفريق الفني",
+  "requiresAcknowledgement": true,
+  "changeNote": "سياسة الفريق الفني الثلاثية اللغة: التعليمات والالتزامات، جدول المخالفات والإجراءات، والمكافآت.",
+  "sections": [
+    {
+      "id": "instructions",
+      "category": "general",
+      "title": {
+        "ar": "أولاً: التعليمات والالتزامات",
+        "en": "1. Instructions and obligations",
+        "ur": "1. ہدایات اور ذمہ داریاں"
+      },
+      "body": {
+        "ar": "1. يجب الاتصال بمدير الفريق الفني فور حدوث أي مشكلة. ويلتزم مدير الفريق الفني بإبلاغ خدمة العملاء بالمشكلة على الفور، وعدم تعمّد إخفائها.\n2. عند الرغبة في إعادة جدولة موعد التركيب، يُمنع منعاً باتاً التواصل مع العميل لإبلاغه بمشكلات داخلية، أو الضغط عليه لقبول إعادة الجدولة، أو تضليله بأي شكل. ويجب الحصول مسبقاً على إذن وموافقة خدمة العملاء.\n3. إشعار العميل بخدمة التركيب ونطاقها، وشرحها له بأسلوب محترم، والحصول على موافقته النصية قبل تنفيذ أي أعمال إضافية.\n4. طباعة استمارة بدء أعمال التركيب واستخدامها مع كل طلب.\n5. عند ورود طلب صيانة بسبب عيب في التركيب، يجب طباعة استمارة الفحص الفني وتعبئتها بدقة وصدق، دون تلاعب بنتائج الفحص أو بياناته.",
+        "en": "1. The technical team must contact the Technical Team Manager immediately whenever an issue occurs. The Technical Team Manager must promptly notify Customer Service of the issue and must not deliberately conceal it.\n2. When an installation appointment needs to be rescheduled, the technical team is strictly prohibited from contacting the customer to disclose internal issues, pressuring the customer to accept the rescheduling, or misleading the customer in any way. Prior permission and approval must be obtained from Customer Service.\n3. Inform the customer about the installation service and its scope, explain it respectfully, and obtain the customer’s written confirmation by text message before carrying out any additional work.\n4. Print the Installation Work Commencement Form and use it for every order.\n5. For any maintenance request relating to an installation defect, print and complete the Technical Inspection Form accurately and truthfully, without manipulating or falsifying any inspection findings or information.",
+        "ur": "1. کسی بھی مسئلے کے پیش آنے پر تکنیکی ٹیم کو فوری طور پر تکنیکی ٹیم کے مینیجر سے رابطہ کرنا ہوگا۔ تکنیکی ٹیم کے مینیجر کو اس مسئلے سے کسٹمر سروس کو فوراً آگاہ کرنا ہوگا اور اسے جان بوجھ کر چھپانا ممنوع ہے۔\n2. جب تنصیب کے وقت کو دوبارہ مقرر کرنے کی ضرورت ہو تو تکنیکی ٹیم کے لیے گاہک سے رابطہ کرکے اندرونی مسائل ظاہر کرنا، وقت دوبارہ مقرر کرنے پر رضامندی کے لیے گاہک پر دباؤ ڈالنا، یا کسی بھی طرح گاہک کو گمراہ کرنا سختی سے ممنوع ہے۔ کسٹمر سروس سے پیشگی اجازت اور منظوری حاصل کرنا ضروری ہے۔\n3. گاہک کو تنصیب کی خدمت اور اس کے دائرۂ کار سے آگاہ کریں، اسے احترام کے ساتھ وضاحت فراہم کریں، اور کوئی بھی اضافی کام انجام دینے سے پہلے گاہک سے ٹیکسٹ میسج کے ذریعے تحریری تصدیق حاصل کریں۔\n4. تنصیب کے کام کے آغاز کا فارم پرنٹ کریں اور ہر آرڈر کے لیے اسے استعمال کریں۔\n5. تنصیب میں نقص سے متعلق دیکھ بھال کی کسی بھی درخواست کے لیے تکنیکی معائنے کا فارم پرنٹ کریں اور اسے درست اور سچی معلومات کے ساتھ مکمل کریں۔ معائنے کے کسی بھی نتیجے یا معلومات میں ردوبدل یا جعل سازی نہ کریں۔"
+      }
+    },
+    {
+      "id": "violations",
+      "category": "deductions",
+      "title": {
+        "ar": "ثانياً: جدول المخالفات والإجراءات",
+        "en": "2. Violations and actions",
+        "ur": "2. خلاف ورزیاں اور کارروائیاں"
+      },
+      "body": {
+        "ar": "1. عدم ارتداء الزي الرسمي للشركة أثناء تنفيذ طلبات التركيب المتعلقة بالشركة.\n   الإجراء: المرة الأولى: خصم 100 ريال.\n   المرة الثانية: خصم 150 ريالاً.\n   المرة الثالثة: استبعاد الفريق والاستغناء عن خدماته.\n\n2. تقديم أي معلومة كاذبة أو مضللة تتعلق بالعملاء، سواء بشأن إعادة الجدولة أو من خلال الدخول في جدال مع العميل.\n   الإجراء: المرة الأولى: خصم 150 ريالاً.\n   المرة الثانية: إنهاء خدمات الفريق فوراً.\n\n3. أي ضرر يلحق بالوحدات أو شكوى من عميل، متى ثبت أن الفريق الفني لم يلتزم بتعليمات الشركة أو خالفها.\n   الإجراء: يتحمل الفريق الفني كامل المسؤولية عن الضرر أو الشكوى، وفق ما يثبت من عدم الالتزام بالتعليمات.",
+        "en": "1. Failure to wear the Company’s official uniform while carrying out installation orders assigned to the Company.\n   Action: First violation: SAR 100 deduction.\n   Second violation: SAR 150 deduction.\n   Third violation: the team will be removed and its services discontinued.\n\n2. Providing any false or misleading information concerning customers, whether in relation to rescheduling or through arguing with a customer.\n   Action: First violation: SAR 150 deduction.\n   Second violation: the team’s services will be terminated immediately.\n\n3. Any damage to units or customer complaint where it is established that the technical team failed to comply with, or breached, the Company’s instructions.\n   Action: The technical team shall bear full responsibility for the damage or complaint, where its failure to follow the instructions is established.",
+        "ur": "1. کمپنی کو تفویض کیے گئے تنصیب کے آرڈرز پر کام کرتے وقت کمپنی کا مقررہ یونیفارم نہ پہننا۔\n   کارروائی: پہلی خلاف ورزی: 100 SAR کی کٹوتی۔\n   دوسری خلاف ورزی: 150 SAR کی کٹوتی۔\n   تیسری خلاف ورزی: ٹیم کو ہٹا دیا جائے گا اور اس کی خدمات ختم کر دی جائیں گی۔\n\n2. گاہکوں سے متعلق کوئی بھی جھوٹی یا گمراہ کن معلومات فراہم کرنا، خواہ وقت دوبارہ مقرر کرنے کے سلسلے میں ہو یا گاہک سے بحث و تکرار کے دوران۔\n   کارروائی: پہلی خلاف ورزی: 150 SAR کی کٹوتی۔\n   دوسری خلاف ورزی: ٹیم کی خدمات فوری طور پر ختم کر دی جائیں گی۔\n\n3. یونٹس کو پہنچنے والا کوئی بھی نقصان یا گاہک کی کوئی بھی شکایت، جب یہ ثابت ہو جائے کہ تکنیکی ٹیم نے کمپنی کی ہدایات پر عمل نہیں کیا یا ان کی خلاف ورزی کی ہے۔\n   کارروائی: جب تکنیکی ٹیم کی جانب سے ہدایات پر عمل نہ کرنا ثابت ہو جائے تو اس نقصان یا شکایت کی مکمل ذمہ داری تکنیکی ٹیم پر عائد ہوگی۔"
+      }
+    },
+    {
+      "id": "rewards",
+      "category": "general",
+      "title": {
+        "ar": "ثالثاً: المكافآت",
+        "en": "3. Rewards",
+        "ur": "3. انعامات"
+      },
+      "body": {
+        "ar": "تُمنح للفريق الفني الملتزم وفق معايير تحددها الشركة، بشرط الالتزام بالتعليمات وخلو السجل من المخالفات والملاحظات لمدة ثلاثة أشهر.",
+        "en": "Rewards will be granted to compliant technical teams based on performance criteria and measurements determined by the Company, provided that the team follows these instructions and has no violations or recorded remarks for a period of three (3) months.",
+        "ur": "ہدایات کی پابندی کرنے والی تکنیکی ٹیموں کو کمپنی کے مقرر کردہ کارکردگی کے معیارات اور پیمانوں کی بنیاد پر انعامات دیے جائیں گے، بشرطیکہ ٹیم ان ہدایات پر عمل کرے اور تین (3) ماہ کی مدت کے دوران اس کے خلاف کوئی خلاف ورزی یا ریکارڈ شدہ ملاحظات نہ ہوں۔"
+      }
+    }
+  ]
+}

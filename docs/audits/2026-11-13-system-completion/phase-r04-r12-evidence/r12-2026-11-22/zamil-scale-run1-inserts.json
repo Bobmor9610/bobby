@@ -1,0 +1,31 @@
+{
+ "runId": "zamil-scale-1-1795294379055",
+ "count": 10700,
+ "variant": 1,
+ "elapsedSeconds": 5998,
+ "rowsPerSecond": 1.8,
+ "job": {
+  "status": "completed",
+  "processed": 10700,
+  "total": 10700,
+  "created": 10285,
+  "updated": 0,
+  "unchanged": 415,
+  "skipped": 0,
+  "lastError": ""
+ },
+ "syntheticOrdersInLab": 10700,
+ "locks": {
+  "samples": 2882,
+  "maxWaiting": 0,
+  "avgWaiting": 0,
+  "longestWaitMs": 0,
+  "serviceOrdersWriteLockHeldPct": 26
+ },
+ "runner": {
+  "chunks": 428,
+  "errors": 8,
+  "lastError": "\nNode.js v22.23.4\n",
+  "restarts": 5
+ }
+}

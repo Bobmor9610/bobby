@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createNotificationHelpers } from "../src/services/notificationsHelpers.js";
-import { createNotificationService } from "../src/services/notificationsService.js";
+import { createNotificationService, getNotificationTargetPath } from "../src/services/notificationsService.js";
 
 describe("notification service wiring", () => {
   it("listNotifications uses injected readActiveUser dependency", async () => {
@@ -395,23 +395,10 @@ describe("operational notification delivery", () => {
   });
 });
 
-it('sends the canonical SO ID and English assignment text through both device channels', async () => {
-  const payloads = [];
-  const service = createNotificationService({
-    getWorkspacePathForRole: () => '/technician',
-    webpushImpl: { setVapidDetails() {}, sendNotification: async (_subscription, message) => { payloads.push(JSON.parse(message)); return { statusCode: 201 }; } },
-    getDatabase: () => ({ notifications: {
-      getOrderPushReference: async ({ orderId }) => { assert.equal(orderId, 42); return { external_order_id: '987654321', request_number: 'REQUEST-42' }; },
-      listPushSubscriptions: async () => ({ results: [{ endpoint: 'https://push.example.test/fixture', p256dh: 'fixture', auth: 'fixture' }] }),
-      listFcmDeviceTokensForUser: async () => ({ results: [{ token: 'fixture-token' }] }),
-    } }),
-    fcmSender: { sendToToken: async (_env, _token, payload) => { payloads.push(payload); return { status: 'sent' }; } },
-  });
-  const result = await service.sendPushToUser({ WEB_PUSH_PUBLIC_KEY: 'fixture-public', WEB_PUSH_PRIVATE_KEY: 'fixture-private' }, 7, { kind: 'assignment', title: 'طلب جديد', body: 'طلب 42', relatedOrderId: 42 });
-  assert.equal(result.outcome, 'delivered');
-  assert.equal(payloads.length, 2);
-  for (const payload of payloads) {
-    assert.match(payload.body, /SO ID 987654321/);
-    assert.doesNotMatch(payload.body, /REQUEST-42|[ء-ي]/);
+
+describe('notification order targets', () => {
+  for (const [role, expected] of [['admin','/admin/operations/orders/42'],['operations_manager','/operations-manager/orders/42'],['technician','/technician/orders/42'],['customer_service','/customer-service/orders/42']]) {
+    it(`uses the actual ${role} detail route`, () => assert.equal(getNotificationTargetPath(role, { relatedOrderId: 42 }), expected));
   }
+  it('keeps notifications without an order in the correct customer-service workspace', () => assert.equal(getNotificationTargetPath('customer_service'), '/customer-service'));
 });

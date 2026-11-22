@@ -73,11 +73,18 @@ export function createD1DatabaseAdapter(env = {}) {
       changes.updated_at = new Date().toISOString();
     }
     const columns = Object.keys(changes);
-    const condition = options.onlyIfUnassigned ? " AND technician_id IS NULL" : "";
+    let condition = options.onlyIfUnassigned ? " AND technician_id IS NULL" : "";
+    const conditionBindings = [];
+    if (options.closureClaim) {
+      const statuses = options.closureClaim.statuses || [];
+      condition += ` AND zamil_closure_status IN (${statuses.map(() => "?").join(", ")})`
+        + " AND (zamil_close_requested_at IS NULL OR zamil_close_requested_at < ?)";
+      conditionBindings.push(...statuses, options.closureClaim.requestedBefore);
+    }
     const result = await db.prepare(
       `UPDATE service_orders SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?${condition}`
-    ).bind(...columns.map((column) => changes[column]), Number(id)).run();
-    if (options.onlyIfUnassigned && Number(result?.meta?.changes || 0) === 0) return null;
+    ).bind(...columns.map((column) => changes[column]), Number(id), ...conditionBindings).run();
+    if ((options.onlyIfUnassigned || options.closureClaim) && Number(result?.meta?.changes || 0) === 0) return null;
     return first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]);
   };
 
@@ -530,6 +537,14 @@ export function createD1DatabaseAdapter(env = {}) {
     serviceOrders: {
       getById: (id) => first(`${serviceOrderSelect} WHERE o.id = ?`, [Number(id)]),
       updateById: updateServiceOrderRow,
+      listClosureMonitorRows: ({ limit = 200 } = {}) => all(
+        `${serviceOrderSelect}
+         WHERE o.zamil_closure_status IN ('requested', 'otp_submitted')
+           AND o.status NOT IN ('canceled', 'cancelled')
+         ORDER BY o.zamil_close_requested_at ASC, o.id ASC
+         LIMIT ?`,
+        [Math.max(1, Math.min(500, Number(limit) || 200))]
+      ),
       create: createServiceOrderRow,
       listReferenceRows: ({ references = [], excludeOrderId = null } = {}) =>
         listReferenceRows("service_orders", references, excludeOrderId),
@@ -575,14 +590,15 @@ export function createD1DatabaseAdapter(env = {}) {
       },
       listMessages: async (orderId) => {
         try {
-          return await all(
+          const page = await all(
             `SELECT id, order_id, body, kind, visibility, actor_user_id, actor_name, actor_role, created_at
              FROM order_messages
              WHERE order_id = ?
-             ORDER BY created_at ASC, id ASC
+             ORDER BY created_at DESC, id DESC
              LIMIT 200`,
             [Number(orderId || 0)]
           );
+          return { ...page, results: [...page.results].reverse() };
         } catch (error) {
           if (!/order_messages|no such table/i.test(String(error?.message || error || ""))) throw error;
           return { results: [] };
@@ -706,7 +722,7 @@ export function createD1DatabaseAdapter(env = {}) {
     settings: {
       getFooterSettingsRow: () =>
         first(
-          `SELECT id, about_text, useful_links_json, customer_service_links_json, social_links_json, copyright_text
+          `SELECT id, about_text, useful_links_json, customer_service_links_json, social_links_json, copyright_text, updated_at
            FROM footer_settings
            WHERE id = 1`
         ),
@@ -720,7 +736,8 @@ export function createD1DatabaseAdapter(env = {}) {
              primary_button_url,
              secondary_button_text,
              secondary_button_url,
-             stats_json
+             stats_json,
+             updated_at
            FROM home_settings
            WHERE id = 1`
         ),
@@ -734,6 +751,37 @@ export function createD1DatabaseAdapter(env = {}) {
         )
           .bind(String(settingsJson || "{}"))
           .run(),
+      insertContentSettingsRowIfAbsent: async ({ table, values }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const columns = Object.keys(values);
+        const result = await db.prepare(
+          `INSERT INTO ${table} (id, ${columns.join(", ")}, updated_at) VALUES (1, ${columns.map(() => "?").join(", ")}, CURRENT_TIMESTAMP)
+           ON CONFLICT(id) DO NOTHING`
+        )
+          .bind(...columns.map((column) => (typeof values[column] === "string" ? values[column] : JSON.stringify(values[column]))))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
+      updateContentSettingsRowIfCurrent: async ({ table, values, expectedUpdatedAt }) => {
+        if (!["home_settings", "footer_settings"].includes(table)) throw new Error("Unsupported content settings table");
+        const columns = Object.keys(values);
+        const result = await db.prepare(
+          `UPDATE ${table} SET ${columns.map((column) => `${column} = ?`).join(", ")}, updated_at = CURRENT_TIMESTAMP
+           WHERE id = 1 AND updated_at = ?`
+        )
+          .bind(...columns.map((column) => (typeof values[column] === "string" ? values[column] : JSON.stringify(values[column]))), String(expectedUpdatedAt || ""))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
+      updateAssignmentSettingsRowIfCurrent: async ({ settingsJson, expectedUpdatedAt }) => {
+        const result = await db.prepare(
+          `UPDATE assignment_settings SET settings_json = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = 1 AND updated_at = ?`
+        )
+          .bind(String(settingsJson || "{}"), String(expectedUpdatedAt || ""))
+          .run();
+        return Number(result?.meta?.changes || 0) > 0 ? { id: 1 } : null;
+      },
     },
     operations: {
       replaceOrdersForDate: async ({ date, retainedRequestNumbers = [] } = {}) => {
@@ -927,7 +975,7 @@ export function createD1DatabaseAdapter(env = {}) {
           Number(actor.id || actor.sub || 0) || null, String(actor.name || ""), String(actor.email || ""), String(actor.role || ""),
           String(orderId), String(auditEntry.requestNumber || orderId), technicianId ? "assigned_technician" : "unassigned_technician",
           JSON.stringify({ technicianId: expectedTechnicianId || null }), JSON.stringify({ technicianId: technicianId || null }),
-          JSON.stringify({ source: "manual" }), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
+          JSON.stringify({ source: "manual", reason: auditEntry.reason || "", automaticLimitsOverride: Boolean(auditEntry.automaticLimitsOverride) }), String(requestContext.ipAddress || ""), String(requestContext.userAgent || "")
         ).run();
         const createdNotifications = [];
         for (const notification of notifications.slice(0, 2)) {

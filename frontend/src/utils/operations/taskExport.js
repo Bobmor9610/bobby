@@ -5,6 +5,7 @@ export const fetchBoundedTaskExport = (repository, state) => repository.operatio
   dateFrom: state.dateFrom || state.activeDate,
   dateTo: state.dateTo || state.activeDate,
   ...(state.city && state.city !== 'all' ? { city: state.city } : {}),
+  ...Object.fromEntries(['technicianIds', 'cities', 'sources', 'acTypes', 'warehouseReceipt'].filter(key => state[key]).map(key => [key, state[key]])),
   maxPages: TASK_EXPORT_MAX_PAGES,
   pageSize: TASK_EXPORT_PAGE_SIZE,
   ...(state.search ? { search: state.search } : {}),

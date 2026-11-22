@@ -7,9 +7,9 @@ export const legalIdentity = {
   commercialRegisterPdfUrl: '',
   vatCertificatePdfUrl: '',
   emails: [
-    'info@kumeelalnahab.com',
-    'customerservice@kumeelalnahab.com',
-    'bookings@kumeelalnahab.com',
+    'info@trkeebpro.app',
+    'customerservice@trkeebpro.app',
+    'bookings@trkeebpro.app',
   ],
 };
 

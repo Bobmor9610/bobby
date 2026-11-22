@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LangProvider } from './context/LangContext';
 import Navbar from './components/Navbar';
 import WorkspaceSidebar from './components/WorkspaceSidebar';
+import WorkspaceGuide from './components/WorkspaceGuide';
 import Footer from './components/Footer';
 import AppAccessBanner from './components/AppAccessBanner';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -17,8 +18,11 @@ import Login from './pages/Login';
 import ChangePassword from './pages/ChangePassword';
 import WorkspaceChooser from './pages/WorkspaceChooser';
 import ExcelUploaderWorkspace from './pages/ExcelUploaderWorkspace';
+import AccountantWorkspace from './pages/AccountantWorkspace';
+import TechnicianAdditionalWorks from './pages/TechnicianAdditionalWorks';
 import AdminExcelWorkspace from './pages/AdminExcelWorkspace';
 import ProgramControlWorkspace from './pages/ProgramControlWorkspace';
+import WhatsAppTriagePage from './pages/WhatsAppTriagePage';
 import OperationsManagerWorkspace from './pages/OperationsManagerWorkspace';
 import ProjectWorkspace from './pages/ProjectWorkspace';
 import ProjectSchoolPage from './pages/ProjectSchoolPage';
@@ -31,6 +35,8 @@ import InternalDailyTasks from './pages/InternalDailyTasks';
 import InternalWeeklyTasks from './pages/InternalWeeklyTasks';
 import OperationsOrderPage from './pages/OperationsOrderPage';
 import OperationsDatePage from './pages/OperationsDatePage';
+import ClosureMonitorPage from './pages/ClosureMonitorPage';
+import FieldGuidePage from './pages/FieldGuidePage';
 import TechnicianWorkspace from './pages/TechnicianWorkspace';
 import CustomerPortal from './pages/CustomerPortal';
 import OAuthConsent from './pages/OAuthConsent';
@@ -179,6 +185,7 @@ function AppChrome() {
     location.pathname.startsWith('/operations-manager') ||
     location.pathname.startsWith('/customer-service') ||
     location.pathname.startsWith('/excel-uploader') ||
+    location.pathname.startsWith('/accountant') ||
     location.pathname.startsWith('/technician') ||
     location.pathname.startsWith('/customer') ||
     location.pathname.startsWith('/dashboard');
@@ -202,7 +209,7 @@ function AppChrome() {
             <Route path="/login" element={<Login />} />
             <Route path="/signin" element={<Login />} />
             <Route path="/change-password" element={<ChangePassword />} />
-            <Route path="/choose-workspace" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer']}><WorkspaceChooser /></ProtectedRoute>} />
+            <Route path="/choose-workspace" element={<ProtectedRoute allowedRoles={['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'accountant', 'technician', 'customer']}><WorkspaceChooser /></ProtectedRoute>} />
             <Route path="/oauth/consent" element={<OAuthConsent />} />
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="overview" /></ProtectedRoute>} />
             <Route path="/admin/accounts" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace view="accounts" /></ProtectedRoute>} />
@@ -210,9 +217,12 @@ function AppChrome() {
             <Route path="/admin/projects" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/admin/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/admin/projects/:projectId" element={<ProtectedRoute allowedRoles={['admin']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/accountant" element={<ProtectedRoute allowedRoles={['accountant']}><AccountantWorkspace /></ProtectedRoute>} />
+            <Route path="/accountant/additional-works" element={<ProtectedRoute allowedRoles={['accountant']}><AccountantWorkspace view="additional-works" /></ProtectedRoute>} />
             <Route path="/excel-uploader" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ExcelUploaderWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
             <Route path="/excel-uploader/projects/:projectId" element={<ProtectedRoute allowedRoles={['excel_uploader']}><ProjectWorkspace /></ProtectedRoute>} />
+            <Route path="/admin/operations/whatsapp" element={<ProtectedRoute allowedRoles={['admin']}><WhatsAppTriagePage /></ProtectedRoute>} />
             <Route path="/admin/operations" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/admin/operations/*" element={<ProtectedRoute allowedRoles={['admin']}><OperationsManagerWorkspace /></ProtectedRoute>} />
@@ -233,6 +243,8 @@ function AppChrome() {
             <Route path="/admin/monthly" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/operations" replace /></ProtectedRoute>} />
             <Route path="/admin/excel-import" element={<ProtectedRoute allowedRoles={['admin']}><AdminExcelWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations-date" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/admin/closure-monitor" element={<ProtectedRoute allowedRoles={['admin']}><ClosureMonitorPage /></ProtectedRoute>} />
+            <Route path="/admin/field-guide" element={<ProtectedRoute allowedRoles={['admin']}><FieldGuidePage /></ProtectedRoute>} />
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['admin']}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['admin']}><AdminAuditLogs /></ProtectedRoute>} />
@@ -240,6 +252,7 @@ function AppChrome() {
             <Route path="/admin/app-control" element={<ProtectedRoute allowedRoles={['admin']}><KumeeltechAppControl /></ProtectedRoute>} />
             <Route path="/admin/tarkib-pro-control" element={<ProtectedRoute allowedRoles={['admin']}><TarkibProAppControl /></ProtectedRoute>} />
             <Route path="/admin/*" element={<ProtectedRoute allowedRoles={['admin']}><ProgramControlWorkspace /></ProtectedRoute>} />
+            <Route path="/operations-manager/whatsapp" element={<ProtectedRoute allowedRoles={['operations_manager']}><WhatsAppTriagePage /></ProtectedRoute>} />
             <Route path="/operations-manager" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/orders/:orderId" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations/orders/:orderId"><OperationsOrderPage /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/projects" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/projects"><ProjectWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
@@ -252,6 +265,8 @@ function AppChrome() {
             <Route path="/operations-manager/weekly" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/weekly"><InternalWeeklyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/closure-monitor" element={<ProtectedRoute allowedRoles={['operations_manager']}><ClosureMonitorPage /></ProtectedRoute>} />
+            <Route path="/operations-manager/field-guide" element={<ProtectedRoute allowedRoles={['operations_manager']}><FieldGuidePage /></ProtectedRoute>} />
             <Route path="/operations-manager/system-control" element={<ProtectedRoute allowedRoles={['operations_manager']}><SystemControlOverview /></ProtectedRoute>} />
             <Route path="/operations-manager/*" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/operations"><OperationsManagerWorkspace /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/customer-service" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerEngagementWorkspace /></ProtectedRoute>} />
@@ -262,6 +277,7 @@ function AppChrome() {
             <Route path="/customer-service/complaints" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/complaints/new" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/new-order" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
+            <Route path="/customer-service/orders/:orderId" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><OperationsOrderPage /></ProtectedRoute>} />
             <Route path="/customer-service/orders" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><OperationsManagerWorkspace /></ProtectedRoute>} />
             <Route path="/customer-service/returns" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/customer-service/follow-up" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><Navigate to="/customer-service/follow-ups" replace /></ProtectedRoute>} />
@@ -272,6 +288,8 @@ function AppChrome() {
             <Route path="/customer-service/*" element={<ProtectedRoute allowedRoles={['admin', 'customer_service']}><CustomerComplaints /></ProtectedRoute>} />
             <Route path="/technician" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
             <Route path="/technician/orders/:orderId" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
+            <Route path="/technician/orders/:orderId/additional-works" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianAdditionalWorks view="create" /></ProtectedRoute>} />
+            <Route path="/technician/additional-works" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianAdditionalWorks /></ProtectedRoute>} />
             <Route path="/technician/project-tasks" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace forcedViewKey="project-tasks" /></ProtectedRoute>} />
             <Route path="/technician/projects/:projectId/schools/:siteId" element={<ProtectedRoute allowedRoles={['technician']}><ProjectSchoolPage /></ProtectedRoute>} />
             <Route path="/technician/:viewKey" element={<ProtectedRoute allowedRoles={['technician']}><TechnicianWorkspace /></ProtectedRoute>} />
@@ -294,7 +312,9 @@ function AppChrome() {
         </div>
       </main>
       {hideFooter ? null : <Footer />}
+      {showSidebar ? <WorkspaceGuide /> : null}
       <Toaster
+        containerStyle={showSidebar && !isMobileUi ? { bottom: 84 } : undefined}
         position={isMobileUi ? 'top-center' : 'bottom-right'}
         toastOptions={{ style: { background: '#103b2d', color: '#fff', border: '1px solid rgba(255,255,255,0.12)' } }}
       />

@@ -59,7 +59,7 @@ export default function CustomerInteractionDialog({ followUp, lang = 'en', onClo
   const [nextPriority, setNextPriority] = React.useState('normal');
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState('');
-  const requestKeyRef = React.useRef('');
+  const attemptRef = React.useRef(null);
   const titleRef = React.useRef(null);
 
   React.useEffect(() => {
@@ -87,26 +87,24 @@ export default function CustomerInteractionDialog({ followUp, lang = 'en', onClo
   }, [onClose, submitting]);
 
   const change = (setter) => (event) => {
-    requestKeyRef.current = '';
+    attemptRef.current = null;
     setter(event.target.type === 'checkbox' ? event.target.checked : event.target.value);
   };
 
   const submit = async (event) => {
     event.preventDefault();
     setError('');
-    let nextFollowUp = null;
-    if (createNext) {
-      const due = new Date(nextDueAt);
-      if (!nextReason.trim() || Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
-        setError(t.requiredNext);
-        return;
+    if (!attemptRef.current) {
+      let nextFollowUp = null;
+      if (createNext) {
+        const due = new Date(nextDueAt);
+        if (!nextReason.trim() || Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
+          setError(t.requiredNext);
+          return;
+        }
+        nextFollowUp = { dueAt: due.toISOString(), reason: nextReason.trim(), priority: nextPriority };
       }
-      nextFollowUp = { dueAt: due.toISOString(), reason: nextReason.trim(), priority: nextPriority };
-    }
-    if (!requestKeyRef.current) requestKeyRef.current = createIdempotencyKey();
-    setSubmitting(true);
-    try {
-      await customerEngagementRepository.recordInteraction(followUp.subject.kind, followUp.subject.id, {
+      attemptRef.current = {
         channel,
         direction: 'outbound',
         outcome,
@@ -115,11 +113,15 @@ export default function CustomerInteractionDialog({ followUp, lang = 'en', onClo
         publicNote: publicNote.trim(),
         internalNote: internalNote.trim(),
         occurredAt: new Date().toISOString(),
-        idempotencyKey: requestKeyRef.current,
+        idempotencyKey: createIdempotencyKey(),
         completeFollowUpId: followUp.id,
         completeFollowUpVersion: followUp.version,
         nextFollowUp,
-      }, followUp.subject.kind === 'project-site' ? { params: { projectId: followUp.subject.projectId } } : {});
+      };
+    }
+    setSubmitting(true);
+    try {
+      await customerEngagementRepository.recordInteraction(followUp.subject.kind, followUp.subject.id, attemptRef.current, followUp.subject.kind === 'project-site' ? { params: { projectId: followUp.subject.projectId } } : {});
       await onSaved({ createNext });
     } catch (saveError) {
       const status = saveError?.response?.status;
@@ -146,8 +148,8 @@ export default function CustomerInteractionDialog({ followUp, lang = 'en', onClo
           {!loadingContact && !contact?.contactPhone ? <p className="is-warning"><FiAlertCircle /> {t.contactMissing}</p> : null}
           {!loadingContact && contact?.contactPhone ? <strong>{contact.contactName || followUp.subjectName}<span>{contact.contactPhone}</span></strong> : null}
           <div className="ces-contact-actions">
-            {callHref ? <a href={callHref} onClick={() => setChannel('call')}><FiPhone /> {t.call}</a> : <span aria-disabled="true"><FiPhone /> {t.call}</span>}
-            {whatsappHref ? <a href={whatsappHref} onClick={() => setChannel('whatsapp')} rel="noreferrer" target="_blank"><FiMessageCircle /> {t.whatsapp}</a> : <span aria-disabled="true"><FiMessageCircle /> {t.whatsapp}</span>}
+            {callHref ? <a href={callHref} onClick={() => { if (channel !== 'call') attemptRef.current = null; setChannel('call'); }}><FiPhone /> {t.call}</a> : <span aria-disabled="true"><FiPhone /> {t.call}</span>}
+            {whatsappHref ? <a href={whatsappHref} onClick={() => { if (channel !== 'whatsapp') attemptRef.current = null; setChannel('whatsapp'); }} rel="noreferrer" target="_blank"><FiMessageCircle /> {t.whatsapp}</a> : <span aria-disabled="true"><FiMessageCircle /> {t.whatsapp}</span>}
           </div>
           <small>{t.openingWarning}</small>
         </div>

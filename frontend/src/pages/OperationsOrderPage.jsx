@@ -6,7 +6,7 @@ import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
 import { getOrderDisplayStatus, getOrderSoId } from '../utils/internalOrders';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
-import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 
 const defaultCopy = {
   ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب' },
@@ -32,11 +32,12 @@ export default function OperationsOrderPage() {
           <h1>{getOrderSoId(initialOrder) || orderId}</h1>
           {initialOrder ? <span className={`status-badge ${initialOrder.status || ''}`}>{getOrderDisplayStatus(initialOrder, lang)}</span> : null}
         </div>
-        <Link className="btn-light" to={`${basePath}/daily`}>{t.back}</Link>
+        <Link className="btn-light" to={`${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`}>{t.back}</Link>
       </div>
       <section className="panel operations-order-page-content">
         <OperationsOrderPageView
           canManageAssignment={canUserManageOperationsTeams(user)}
+          canReschedule={canUserRescheduleOrders(user)}
           initialOrder={initialOrder}
           labels={t}
           lang={lang}

@@ -1,0 +1,5 @@
+{
+  "package-lock.json": "72b393a5c7d175fb3a645aa2cd51e46663e51a7017dd95350b7e4943d2186f03",
+  "edge-api/package-lock.json": "fe0446ffde0097f0effde712f2a3a0140ca182b5493cb572c8b5826ab756c0b5",
+  "frontend/package-lock.json": "94160125b8dc32f462ab04e390dd040b46891f79126dc95a410d802d6a5cd228"
+}

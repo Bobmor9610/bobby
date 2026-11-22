@@ -16,7 +16,7 @@ import {
   isLegacySupabaseJwt,
 } from '../edge-api/src/services/supabaseKeyTransport.js';
 
-export const STAGING_SUPABASE_REF = 'dfxmvsydcjabmlkzmsru';
+export const STAGING_SUPABASE_REF = 'vujcasxqmzltfmstijwu';
 export const STAGING_PROJECT_REF = STAGING_SUPABASE_REF;
 export const STAGING_SUPABASE_URL = `https://${STAGING_SUPABASE_REF}.supabase.co`;
 export const STAGING_PROJECT_CODE_PREFIX = 'E2E-SCHOOL-IMPORT-';
@@ -2064,7 +2064,43 @@ export async function seedStagingGeographyFixtures(client, accounts) {
   return { ...stagingGeographyFixtureSummary(), national, eastern };
 }
 
-export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [] } = {}) {
+const DETERMINISTIC_ACCOUNT_EMAIL = /^e2e\.[a-z-]+@staging\.kumeelalnahab\.com$/;
+
+function assertDeterministicAccountEmails(accounts) {
+  for (const account of accounts) {
+    if (!DETERMINISTIC_ACCOUNT_EMAIL.test(account.email)) {
+      throw new Error(`The ${account.key} account-only seed requires a deterministic Staging E2E email.`);
+    }
+  }
+}
+
+async function linkTechnicianToManager(client, managerAccount, technicianAccount) {
+  const { data: managerProfile, error: managerProfileError } = await client
+    .from('technicians')
+    .select('id')
+    .eq('user_id', Number(managerAccount?.id || 0))
+    .single();
+  failOn(managerProfileError, 'read E2E technician manager profile');
+  const managerProfileId = Number(managerProfile?.id || 0);
+  if (!Number.isInteger(managerProfileId) || managerProfileId <= 0) {
+    throw new Error('E2E technician manager profile did not return a valid id.');
+  }
+  const { data: linkedRows, error: memberLinkError } = await client
+    .from('technicians')
+    .update({
+      manager_technician_id: managerProfileId,
+      team_role: 'member',
+    })
+    .eq('user_id', Number(technicianAccount?.id || 0))
+    .select('id');
+  failOn(memberLinkError, 'link E2E technician member to technician manager');
+  if (!Array.isArray(linkedRows) || linkedRows.length !== 1) {
+    throw new Error('E2E technician member link did not update exactly one profile.');
+  }
+  return managerProfileId;
+}
+
+export async function seedStagingE2E({ env = process.env, dryRun = false, accountKeys = [], client: injectedClient = null } = {}) {
   assertStagingTarget(env.SUPABASE_STAGING_URL || STAGING_SUPABASE_URL);
   const allAccounts = buildSeedAccounts(env);
   const requestedKeys = [...new Set((accountKeys || []).map((key) => String(key || '').trim()).filter(Boolean))];
@@ -2074,6 +2110,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   if (requestedKeys.length && accounts.length !== requestedKeys.length) {
     throw new Error('Requested E2E account key is not supported.');
   }
+  if (requestedKeys.length) assertDeterministicAccountEmails(accounts);
   if (dryRun) {
     return {
       ok: true,
@@ -2090,17 +2127,24 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     };
   }
 
-  const client = createStagingServiceClient(env);
+  const client = injectedClient || createStagingServiceClient(env);
 
   if (requestedKeys.length) {
     const seededAccounts = [];
     for (const account of accounts) seededAccounts.push(await upsertAccount(client, account));
+    const seededManager = seededAccounts.find((account) => account.key === 'technicianManager');
+    const seededMember = seededAccounts.find((account) => account.key === 'technician');
+    const teamLink = seededManager && seededMember
+      ? (await linkTechnicianToManager(client, seededManager, seededMember),
+        { linked: true, managerKey: seededManager.key, memberKey: seededMember.key })
+      : null;
     return {
       ok: true,
       dryRun: false,
       accountOnly: true,
       projectRef: STAGING_SUPABASE_REF,
       accounts: seededAccounts,
+      ...(teamLink ? { teamLink } : {}),
     };
   }
 
@@ -2110,24 +2154,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
   const managerAccount = seeded.find((account) => account.key === 'technicianManager');
   const technicianAccount = seeded.find((account) => account.key === 'technician');
-  const { data: managerProfile, error: managerProfileError } = await client
-    .from('technicians')
-    .select('id')
-    .eq('user_id', Number(managerAccount?.id || 0))
-    .single();
-  failOn(managerProfileError, 'read E2E technician manager profile');
-  const managerProfileId = Number(managerProfile?.id || 0);
-  if (!Number.isInteger(managerProfileId) || managerProfileId <= 0) {
-    throw new Error('E2E technician manager profile did not return a valid id.');
-  }
-  const { error: memberLinkError } = await client
-    .from('technicians')
-    .update({
-      manager_technician_id: managerProfileId,
-      team_role: 'member',
-    })
-    .eq('user_id', Number(technicianAccount?.id || 0));
-  failOn(memberLinkError, 'link E2E technician member to technician manager');
+  const managerProfileId = await linkTechnicianToManager(client, managerAccount, technicianAccount);
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);

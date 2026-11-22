@@ -1,3 +1,4 @@
+import { downloadTextPdf } from './downloadTextPdf';
 import { normalizeSaudiPhoneNumber } from '../services/api';
 import { createPdfExportRoot } from './pdfExportDom';
 
@@ -195,6 +196,8 @@ export const statusLabels = {
   pending: { ar: 'طلب جديد', en: 'New request' },
   scheduled: { ar: 'تمت الجدولة', en: 'Scheduled' },
   in_transit: { ar: 'في الطريق', en: 'In transit' },
+  suspended: { ar: 'معلق', en: 'Suspended' },
+  delayed: { ar: 'متأخر', en: 'Delayed' },
   return_request: { ar: 'طلب استرجاع', en: 'Return request' },
   completed: { ar: 'مكتمل', en: 'Completed' },
   canceled: { ar: 'ملغي', en: 'Canceled' },
@@ -359,17 +362,19 @@ export const getOrderStatusBadgeKey = (order = {}) => {
 
 export const getOrderReturnDaysRemaining = (order = {}, today = new Date()) => {
   if (!isOrderOpenReturn(order)) return null;
-  const deadlineMs = Date.parse(getOrderReturnDeadline(order));
-  if (!Number.isFinite(deadlineMs)) return null;
-  const startMs = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  return Math.ceil((deadlineMs - startMs) / 86400000);
+  const deadline = normalizeDateOnly(getOrderReturnDeadline(order));
+  const reference = today instanceof Date
+    ? (Number.isFinite(today.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(today) : '')
+    : normalizeDateOnly(today);
+  if (!deadline || !reference) return null;
+  return Math.round((Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${reference}T00:00:00Z`)) / 86400000);
 };
 
 export const formatOrderReturnSlaLabel = (order = {}, lang = 'ar', today = new Date()) => {
   if (!isOrderOpenReturn(order)) return '';
   const days = getOrderReturnDaysRemaining(order, today);
   if (days == null) return lang === 'ar' ? 'بدون تاريخ بدء' : 'No start date';
-  if (days < 0) return lang === 'ar' ? 'استرجاع مفتوح' : 'Open return';
+  if (days < 0) return lang === 'ar' ? `متأخر ${Math.abs(days)} يوم` : `Overdue by ${Math.abs(days)}d`;
   if (days === 0) return lang === 'ar' ? 'ينتهي اليوم' : 'Due today';
   return lang === 'ar' ? `متبقي ${days} يوم` : `${days}d left`;
 };
@@ -392,8 +397,12 @@ export const getOrderDeliveryDate = (order = {}) =>
   normalizeDateOnly(order?.deliveryDate || extractOrderImportReference(order, 'Delivery date') || '');
 export const getOrderPickupDate = (order = {}) =>
   normalizeDateOnly(order?.pickupDate || extractOrderImportReference(order, 'Pickup date') || '');
+const getInternalOrderAppointment = (order = {}) =>
+  String(order.closurePolicy || order.closure_policy || '').trim() === 'internal_direct'
+    ? normalizeDateOnly(order.scheduledDate || order.scheduled_date) || normalizeDateOnly(order.preferredDate || order.preferred_date)
+    : '';
 export const getOrderInstallationDate = (order = {}) =>
-  normalizeDateOnly(order?.installationDate || extractOrderImportReference(order, 'Installation date') || '');
+  getInternalOrderAppointment(order) || normalizeDateOnly(order?.installationDate || extractOrderImportReference(order, 'Installation date') || '');
 export const getOrderTaskDateBasis = (order = {}) =>
   String(order?.taskDateBasis || order?.task_date_basis || order?.importMeta?.taskDateBasis || extractOrderImportReference(order, 'Task date basis') || '')
     .trim()
@@ -431,7 +440,7 @@ export const formatOrderSourceLabel = (orderOrSource = {}, lang = 'ar') => {
   if (normalized === 'zamil' || source === 'الزامل' || normalized.includes('zamil')) {
     return lang === 'ar' ? 'الزامل' : 'Zamil';
   }
-  if (normalized === 'manual' || normalized.includes('manual')) {
+  if (normalized === 'customer_service' || normalized === 'manual' || normalized.includes('manual')) {
     return lang === 'ar' ? 'يدوي - خدمة العملاء' : 'Manual - customer service';
   }
   if (normalized === 'complaint' || normalized.includes('complaint')) {
@@ -517,6 +526,8 @@ export const getOrderServiceLabel = (order = {}, lang = 'ar') => {
 };
 
 export const getOrderTaskDate = (order = {}) => {
+  const internalDate = getInternalOrderAppointment(order);
+  if (internalDate) return internalDate;
   const taskDate = normalizeDateOnly(order?.taskDate || order?.task_date);
   if (taskDate) {
     return taskDate;
@@ -1263,7 +1274,11 @@ const compareOrdersForReport = (left, right, lang = 'ar') => {
   return `${left?.customerName || ''}`.localeCompare(`${right?.customerName || ''}`, 'ar');
 };
 
-export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle) => {
+export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, fileDate = todayString(), reportTitle, fileDateTo) => {
+  const endDate = normalizeDateOnly(fileDateTo);
+  const rangeEnd = endDate && endDate > fileDate ? endDate : '';
+  const periodLabel = rangeEnd ? `${fileDate} → ${rangeEnd}` : fileDate;
+  const filePeriod = rangeEnd ? `${fileDate}_${rangeEnd}` : fileDate;
   const sortedOrders = (Array.isArray(orders) ? orders : []).slice().sort((left, right) => compareOrdersForReport(left, right, lang));
   const statusBuckets = buildDisplayStatusBuckets(sortedOrders, lang).map((bucket) => ({
     ...bucket,
@@ -1389,7 +1404,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     order.region || '—',
     order.city || '—',
     order.district || '—',
-    getOrderSmartAddress(order) || order.addressText || order.address || '—',
+    getOrderSmartAddress(order).rawAddress || getOrderSmartAddress(order).mainAddress || '—',
     getOrderMapsLink(order) || '—',
     getOrderDisplayStatus(order, lang),
     getOrderDeviceCount(order),
@@ -1416,7 +1431,7 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     getOrderCourierNum(order) || '—',
     getOrderReturnPhase(order) || '—',
     getOrderReturnDeadline(order) || '—',
-    formatOrderReturnSlaLabel(order, lang) || '—',
+    formatOrderReturnSlaLabel(order, lang, rangeEnd || fileDate) || '—',
     getCustomerActionLabel(order.customerAction, lang),
     order.rescheduleReason || '—',
     order.cancellationReason || '—',
@@ -1430,6 +1445,9 @@ export const buildOrdersReportPayload = (orders = [], lang = 'ar', scopeLabel, f
     title,
     generatedAt,
     fileDate,
+    fileDateTo: rangeEnd,
+    periodLabel,
+    filePeriod,
     sortedOrders,
     statusBuckets,
     totalDevices: sortedOrders.reduce((sum, order) => sum + getOrderDeviceCount(order), 0),
@@ -1474,7 +1492,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
         };
   const summaryRows = [
     [summaryLabels.title, payload.title],
-    [summaryLabels.period, payload.fileDate],
+    [summaryLabels.period, payload.periodLabel],
     [summaryLabels.generatedAt, payload.generatedAt],
     [],
     [summaryLabels.statuses, summaryLabels.count],
@@ -1504,7 +1522,7 @@ const exportOrdersExcel = async (payload, scopeLabel, lang) => {
     );
   });
 
-  await writeExcelFile(sheets).toFile(`${scopeLabel}-${payload.fileDate}.xlsx`);
+  await writeExcelFile(sheets).toFile(`${scopeLabel}-${payload.filePeriod}.xlsx`);
 };
 
 const buildStatusSummaryCards = (payload, lang) =>
@@ -1547,7 +1565,7 @@ const buildPdfSections = (payload, lang) =>
               <td>${escapeHtml(
                 [
                   getOrderExternalStatus(order) ? `${lang === 'ar' ? 'حالة خارجية' : 'External'}: ${getOrderExternalStatus(order)}` : '',
-                  getOrderReturnPhase(order) ? `${lang === 'ar' ? 'استرجاع' : 'Return'}: ${getOrderReturnPhase(order)} ${formatOrderReturnSlaLabel(order, lang) || ''}` : '',
+                  getOrderReturnPhase(order) ? `${lang === 'ar' ? 'استرجاع' : 'Return'}: ${getOrderReturnPhase(order)} ${formatOrderReturnSlaLabel(order, lang, payload.fileDateTo || payload.fileDate) || ''}` : '',
                   order.rescheduleReason ? `${lang === 'ar' ? 'إعادة جدولة' : 'Reschedule'}: ${order.rescheduleReason}` : '',
                   order.cancellationReason ? `${lang === 'ar' ? 'إلغاء' : 'Cancellation'}: ${order.cancellationReason}` : '',
                   order.notes || '',
@@ -1612,7 +1630,7 @@ const buildOrdersPdfElementFromPayload = (payload, lang) => {
         </div>
         <div style="display:grid;gap:6px;text-align:${lang === 'ar' ? 'left' : 'right'};">
           <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'الفترة' : 'Period')}</div>
-          <strong>${escapeHtml(payload.fileDate)}</strong>
+          <strong>${escapeHtml(payload.periodLabel)}</strong>
           <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(payload.generatedAt)}</div>
         </div>
       </div>
@@ -1640,9 +1658,9 @@ const buildOrdersPdfElementFromPayload = (payload, lang) => {
   return wrapper;
 };
 
-export const buildOrdersPdfElement = ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), reportTitle }) =>
+export const buildOrdersPdfElement = ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), fileDateTo, reportTitle }) =>
   buildOrdersPdfElementFromPayload(
-    buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle),
+    buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle, fileDateTo),
     lang
   );
 
@@ -1718,25 +1736,18 @@ export const buildOrdersPrintDocument = (payload, scopeLabel, lang) => {
   Object.assign(wrapper.style, { visibility: 'visible', pointerEvents: 'auto' });
   const orientation = singleOrder ? 'portrait' : 'landscape';
   return `<!doctype html><html lang="${lang === 'ar' ? 'ar' : 'en'}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${escapeHtml(`${scopeLabel}-${payload.fileDate}`)}</title><style>
-    @page{size:A4 ${orientation};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#172033}body{font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}
+    @page{size:A4 ${orientation};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#172033}body{font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}[data-pdf-export="true"]{width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important}
   </style></head><body>${wrapper.outerHTML}</body></html>`;
 };
 
 const exportOrdersPdf = async (payload, scopeLabel, lang) => {
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) throw new Error(lang === 'ar' ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم حاول مجددًا.' : 'Could not open the print window. Allow pop-ups and try again.');
-  printWindow.document.open();
-  printWindow.document.write(buildOrdersPrintDocument(payload, scopeLabel, lang));
-  printWindow.document.close();
-  printWindow.document.title = `${scopeLabel}-${payload.fileDate}`;
-  if (printWindow.document.fonts?.ready) await printWindow.document.fonts.ready;
-  await new Promise((resolve) => printWindow.requestAnimationFrame(() => printWindow.requestAnimationFrame(resolve)));
-  printWindow.focus();
-  printWindow.print();
+  const singleOrder = scopeLabel === 'technician-order' && payload.sortedOrders.length === 1;
+  const element = singleOrder ? buildSingleOrderInstallationElement(payload.sortedOrders[0], lang) : buildOrdersPdfElementFromPayload(payload, lang);
+  await downloadTextPdf(element, { filename: `${scopeLabel}-${payload.filePeriod}.pdf`, orientation: singleOrder ? 'portrait' : 'landscape' });
 };
 
-export const exportOrdersReport = async ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), format = 'excel', reportTitle }) => {
-  const payload = buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle);
+export const exportOrdersReport = async ({ orders, lang = 'ar', scopeLabel = 'orders-report', fileDate = todayString(), fileDateTo, format = 'excel', reportTitle }) => {
+  const payload = buildOrdersReportPayload(orders, lang, scopeLabel, fileDate, reportTitle, fileDateTo);
   if (format === 'pdf') {
     await exportOrdersPdf(payload, scopeLabel, lang);
     return;

@@ -9,21 +9,22 @@ import {
 const exactEnvironment = {
   RESTORE_REHEARSAL_ALLOW_REMOTE: "true",
   RESTORE_REHEARSAL_ENVIRONMENT: "staging",
-  RESTORE_REHEARSAL_SOURCE_REF: "dfxmvsydcjabmlkzmsru",
+  RESTORE_REHEARSAL_SOURCE_REF: "vujcasxqmzltfmstijwu",
   RESTORE_REHEARSAL_SOURCE_HOST: "aws-0-ap-northeast-1.pooler.supabase.com",
-  RESTORE_REHEARSAL_SOURCE_USER: "postgres.dfxmvsydcjabmlkzmsru",
+  RESTORE_REHEARSAL_SOURCE_USER: "postgres.vujcasxqmzltfmstijwu",
   RESTORE_REHEARSAL_SOURCE_PASSWORD: "source-test-only",
-  RESTORE_REHEARSAL_TARGET_REF: "vujcasxqmzltfmstijwu",
-  RESTORE_REHEARSAL_TARGET_HOST: "aws-0-ap-northeast-1.pooler.supabase.com",
-  RESTORE_REHEARSAL_TARGET_USER: "postgres.vujcasxqmzltfmstijwu",
+  SUPABASE_RESTORE_LAB_REF: "mmgjclxdzxiwtfdrbdhp",
+  RESTORE_REHEARSAL_TARGET_REF: "mmgjclxdzxiwtfdrbdhp",
+  RESTORE_REHEARSAL_TARGET_HOST: "aws-0-eu-west-1.pooler.supabase.com",
+  RESTORE_REHEARSAL_TARGET_USER: "postgres.mmgjclxdzxiwtfdrbdhp",
   RESTORE_REHEARSAL_TARGET_PASSWORD: "target-test-only",
 };
 
 describe("Staging backup/restore rehearsal guard", () => {
   it("accepts only the exact independent restore lab", () => {
     const target = validateRestoreEnvironment(exactEnvironment);
-    assert.equal(target.sourceRef, "dfxmvsydcjabmlkzmsru");
-    assert.equal(target.targetRef, "vujcasxqmzltfmstijwu");
+    assert.equal(target.sourceRef, "vujcasxqmzltfmstijwu");
+    assert.equal(target.targetRef, "mmgjclxdzxiwtfdrbdhp");
   });
 
   it("rejects Production and accidental restore over Staging", () => {
@@ -31,15 +32,43 @@ describe("Staging backup/restore rehearsal guard", () => {
       () => validateRestoreEnvironment({
         ...exactEnvironment,
         RESTORE_REHEARSAL_TARGET_REF: "ebpdlfweiojtqwrragzc",
+        SUPABASE_RESTORE_LAB_REF: "ebpdlfweiojtqwrragzc",
+        RESTORE_REHEARSAL_TARGET_USER: "postgres.ebpdlfweiojtqwrragzc",
       }),
-      /unexpected restore targetRef/
+      /Production project/
     );
     assert.throws(
       () => validateRestoreEnvironment({
         ...exactEnvironment,
-        RESTORE_REHEARSAL_TARGET_REF: "dfxmvsydcjabmlkzmsru",
+        RESTORE_REHEARSAL_TARGET_REF: "vujcasxqmzltfmstijwu",
+        SUPABASE_RESTORE_LAB_REF: "vujcasxqmzltfmstijwu",
+        RESTORE_REHEARSAL_TARGET_USER: "postgres.vujcasxqmzltfmstijwu",
       }),
-      /unexpected restore targetRef/
+      /Restore target must be independent/
+    );
+    assert.throws(
+      () => validateRestoreEnvironment({
+        ...exactEnvironment,
+        SUPABASE_RESTORE_LAB_REF: "restorelab0000000001",
+      }),
+      /match SUPABASE_RESTORE_LAB_REF/
+    );
+  });
+
+  it("rejects invalid lab refs and mismatched target users", () => {
+    assert.throws(
+      () => validateRestoreEnvironment({
+        ...exactEnvironment,
+        SUPABASE_RESTORE_LAB_REF: "not-a-project-ref",
+      }),
+      /match SUPABASE_RESTORE_LAB_REF/
+    );
+    assert.throws(
+      () => validateRestoreEnvironment({
+        ...exactEnvironment,
+        RESTORE_REHEARSAL_TARGET_USER: "postgres.some-other-ref",
+      }),
+      /database user must match its project ref/
     );
   });
 
@@ -47,6 +76,10 @@ describe("Staging backup/restore rehearsal guard", () => {
     assert.throws(
       () => validateRestoreEnvironment({ ...exactEnvironment, RESTORE_REHEARSAL_ALLOW_REMOTE: "false" }),
       /requires RESTORE_REHEARSAL_ALLOW_REMOTE=true/
+    );
+    assert.throws(
+      () => validateRestoreEnvironment({ ...exactEnvironment, SUPABASE_RESTORE_LAB_REF: "" }),
+      /SUPABASE_RESTORE_LAB_REF/
     );
     assert.throws(
       () => validateRestoreEnvironment({ ...exactEnvironment, RESTORE_REHEARSAL_TARGET_PASSWORD: "" }),
@@ -88,5 +121,33 @@ describe("Staging backup/restore rehearsal guard", () => {
       () => buildAuthPlaceholderSql(["34420fc5-543d-4d69-9bed-0fd9c025f7d1'); drop table auth.users; --"]),
       /invalid Supabase Auth user id/
     );
+  });
+});
+
+describe("restore rehearsal connection retry", () => {
+  it("retries transient connection failures and then succeeds", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    const value = await withConnectionRetry(async () => {
+      calls += 1;
+      if (calls < 3) throw new Error("psql: error: could not receive data from server: Connection timed out");
+      return "ok";
+    }, { sleep: async () => {} });
+    assert.equal(value, "ok");
+    assert.equal(calls, 3);
+  });
+
+  it("does not retry SQL errors", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    await assert.rejects(withConnectionRetry(async () => { calls += 1; throw new Error('ERROR: relation "x" does not exist'); }, { sleep: async () => {} }));
+    assert.equal(calls, 1);
+  });
+
+  it("gives up after the attempt limit", async () => {
+    const { withConnectionRetry } = await import("../scripts/staging-backup-restore-rehearsal.mjs");
+    let calls = 0;
+    await assert.rejects(withConnectionRetry(async () => { calls += 1; throw new Error("Connection timed out"); }, { attempts: 3, sleep: async () => {} }));
+    assert.equal(calls, 3);
   });
 });

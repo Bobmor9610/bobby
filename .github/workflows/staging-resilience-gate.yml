@@ -17,8 +17,9 @@ env:
   STAGING_SOAK_ENVIRONMENT: staging
   STAGING_SOAK_API_URL: https://api-staging.trkeebpro.app
   STAGING_SOAK_FRONTEND_URL: https://staging.trkeebpro.app
-  STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
+  STAGING_SUPABASE_REF: vujcasxqmzltfmstijwu
+  STAGING_DB_HOST: aws-0-ap-northeast-1.pooler.supabase.com
+  STAGING_DB_USER: postgres.vujcasxqmzltfmstijwu
   CLOUDFLARE_ACCOUNT_ID: 507f6fe5b3957bfe68fcc7f91534c3c3
   CLOUDFLARE_STAGING_QUEUE: tarkeeb-import-jobs-staging
 
@@ -46,9 +47,9 @@ jobs:
           cache: npm
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v2
+        uses: supabase/setup-cli@v1
         with:
-          version: 2.119.0
+          version: 2.111.0
 
       - name: Verify exact Staging target and credential presence
         shell: bash
@@ -57,8 +58,8 @@ jobs:
           test "$STAGING_SOAK_ENVIRONMENT" = "staging"
           test "$STAGING_SOAK_API_URL" = "https://api-staging.trkeebpro.app"
           test "$STAGING_SOAK_FRONTEND_URL" = "https://staging.trkeebpro.app"
-          test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
-          test "$STAGING_DB_USER" = "postgres.dfxmvsydcjabmlkzmsru"
+          test "$STAGING_SUPABASE_REF" = "vujcasxqmzltfmstijwu"
+          test "$STAGING_DB_USER" = "postgres.vujcasxqmzltfmstijwu"
           test "$CLOUDFLARE_STAGING_QUEUE" = "tarkeeb-import-jobs-staging"
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_ACCESS_TOKEN"
@@ -75,13 +76,10 @@ jobs:
           npm run ops:staging-gate:remote
           npm run staging:wait:locked
 
-      - name: Configure exact Supabase Staging database link state
+      - name: Link exact Supabase Staging project
         run: |
           set -euo pipefail
-          node scripts/configure-supabase-link-state.mjs \
-            --project-ref "$STAGING_SUPABASE_REF" \
-            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
-            --github-env-name STAGING_DB_HOST
+          supabase link --project-ref "$STAGING_SUPABASE_REF"
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-soak Supabase advisors

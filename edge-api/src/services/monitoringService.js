@@ -214,6 +214,7 @@ function safePath(url, fallback = "") {
 
 function isPhotoUploadPath(path) {
   return /^\/api\/operations\/orders\/[^/]+\/photos$/.test(path) ||
+    /^\/api\/technician\/orders\/[^/]+\/photos$/.test(path) ||
     /^\/api\/technician\/work-orders\/[^/]+\/installation-photos$/.test(path);
 }
 

@@ -151,6 +151,7 @@ export async function writeAuditLog(env, request, event = {}) {
       user_agent: getRequestUserAgent(request),
     });
   } catch (error) {
+    if (event.required === true) throw error;
     console.error("Audit log write failed", error?.message || error);
   }
 }

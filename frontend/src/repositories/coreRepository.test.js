@@ -13,6 +13,7 @@ jest.mock('../services/api', () => ({
   },
   operationsService: {
     getOrders: jest.fn(),
+    getDailyReport: jest.fn(),
     getAnalytics: jest.fn(),
     getReferenceData: jest.fn(),
     getOrderById: jest.fn(),
@@ -265,6 +266,22 @@ describe('focused operations repository clients', () => {
     }));
   });
 
+  test('range exports preserve multi-select and warehouse filters', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [], hasMore: false } });
+    await coreRepository.operations.listOrdersForDateRange({ technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received' });
+    expect(mockGetOrders).toHaveBeenCalledWith(expect.objectContaining({ technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received' }));
+  });
+
+  test('range export refuses a partial file at the page limit', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'next' } });
+    await expect(coreRepository.operations.listOrdersForDateRange({ maxPages: 1 })).rejects.toMatchObject({ code: 'ORDER_EXPORT_LIMIT_EXCEEDED' });
+  });
+
+  test('range export refuses a broken or looping cursor', async () => {
+    mockGetOrders.mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: null } });
+    await expect(coreRepository.operations.listOrdersForDateRange()).rejects.toMatchObject({ code: 'ORDER_EXPORT_CURSOR_INVALID' });
+  });
+
   test('daily traversal uses cursors without a count and stops on a repeated cursor', async () => {
     mockGetOrders
       .mockResolvedValueOnce({ data: { orders: [{ id: 1 }], hasMore: true, nextCursor: 'cursor-1', total: null } })
@@ -292,3 +309,15 @@ describe('focused operations repository clients', () => {
     ]);
   });
 });
+
+ test('daily report consumes the direct Worker payload and forwards cancellation', async () => {
+  const report = { operationalDate: '2026-11-09', summary: { total: 0 }, issues: { items: [] } };
+  const controller = new AbortController();
+  operationsService.getDailyReport.mockResolvedValue({ data: report });
+  await expect(coreRepository.operations.getDailyReport({ date: report.operationalDate }, { signal: controller.signal })).resolves.toEqual(report);
+  expect(operationsService.getDailyReport).toHaveBeenCalledWith({ date: report.operationalDate }, { signal: controller.signal });
+ });
+ test('daily report rejects an empty successful response', async () => {
+  operationsService.getDailyReport.mockResolvedValue({ data: {} });
+  await expect(coreRepository.operations.getDailyReport()).rejects.toThrow('Invalid daily report response');
+ });

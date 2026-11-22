@@ -168,3 +168,28 @@ test('does not expose workflow mutation controls in the read-only queue', () => 
   expect(host.querySelector('[data-complaint-action]')).toBeNull();
   act(() => root.unmount());
 });
+
+
+test('processing workspace advances a manager-tracked case while tracking-only viewers have no controls', () => {
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const onAction = jest.fn();
+  const assigned = { ...complaints[0], complaintStatus: 'assigned_to_manager', complaintStage: 'technician_manager' };
+  act(() => root.render(<ComplaintQueuePanel canManageWorkflow complaints={[assigned]} lang="en" onAction={onAction} />));
+  const action = host.querySelector('[data-complaint-action="assign_to_technician"]');
+  expect(action).not.toBeNull();
+  expect(host.querySelector('[data-complaint-action="assign_manager"]')).toBeNull();
+  expect(host.textContent).toContain('Technician assignment and field visits belong to the linked service order. Complaint actions track handling only.');
+  expect(action.disabled).toBe(true);
+  act(() => {
+    const note = host.querySelector('[data-complaint-note="1"]');
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(note, 'Customer service starts processing.');
+    note.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(() => host.querySelector('[data-complaint-action="assign_to_technician"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'assign_to_technician', 'Customer service starts processing.');
+  act(() => root.render(<ComplaintQueuePanel complaints={[assigned]} lang="en" />));
+  expect(host.querySelector('[data-complaint-action]')).toBeNull();
+  expect(host.querySelector('[data-complaint-note]')).toBeNull();
+  act(() => root.unmount());
+});

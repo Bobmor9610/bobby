@@ -158,3 +158,44 @@ it('sends only changed core fields and requires a real change', async () => {
     payload: { city: 'Jeddah' },
   }));
 });
+
+
+it('uses a reason choice for owner assignment and preserves its audit text', async () => {
+  const executeCommand = jest.fn(async () => ({}));
+  const order = { id: 'ORD-42', requestNumber: 'SO-42', controlVersion: 3, status: 'pending' };
+  await act(async () => root.render(<OrderControlCenter
+    capabilities={['order.assign']} executeCommand={executeCommand} lang="en" order={order}
+    loadReferenceData={async () => ({ technicians: [{ id: '38', name: 'Western team', assignmentEligible: true }] })}
+    refreshOrder={async () => ({ ...order, technicianId: 38 })}
+  />));
+  await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent.includes('Assign order')).click());
+  const reason = host.querySelector('select[name="reason"]');
+  expect(reason).toBeTruthy();
+  expect(host.querySelector('textarea[name="reason"]')).toBeNull();
+  const team = host.querySelector('select:not([name="reason"])');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(team, '38');
+    team.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  setValue(host.querySelector('[name="confirmationReference"]'), 'SO-42');
+  expect(host.querySelector('[data-order-control-confirm]').disabled).toBe(true);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'موازنة الأحمال بين فرق العمل');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => host.querySelector('[data-order-control-confirm]').click());
+  expect(executeCommand).toHaveBeenCalledWith('ORD-42', expect.objectContaining({
+    reason: 'موازنة الأحمال بين فرق العمل', payload: { technicianId: 38 }, expectedVersion: 3,
+  }));
+});
+
+it.each([['order.archive','أرشفة الطلب'],['order.restore','استعادة الطلب']])('executes %s using only server-provided capabilities', async (action,label) => {
+    const executeCommand=jest.fn(async()=>({order:{id:'ORD-42',controlVersion:4}}));
+    await act(async()=>root.render(<OrderControlCenter capabilities={[action]} executeCommand={executeCommand} lang="ar" order={{id:'ORD-42',requestNumber:'SO-42',controlVersion:3}} refreshOrder={async()=>({id:'ORD-42',requestNumber:'SO-42',controlVersion:4,orderControl:{capabilities:[]}})} />));
+    const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes(label));
+    expect(button).toBeDefined();act(()=>button.click());
+    setValue(host.querySelector('[name="reason"]'),'إخفاء تشغيلي مع حفظ كامل العلاقات');
+    setValue(host.querySelector('[name="confirmationReference"]'),'SO-42');
+    await act(async()=>host.querySelector('[data-order-control-confirm]').click());
+    expect(executeCommand).toHaveBeenCalledWith('ORD-42',expect.objectContaining({action,payload:{},expectedVersion:3}));
+});

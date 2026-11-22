@@ -52,3 +52,9 @@ test('exports the complete selected date range through bounded pages', async () 
   });
   expect(calls[0]).toMatchObject({ dateFrom: '2026-08-10', dateTo: '2026-08-16', maxPages: 10, pageSize: 50 });
 });
+
+test('preserves multi-select and warehouse filters in exports', async () => {
+  const fn = jest.fn().mockResolvedValue([]);
+  await fetchBoundedTaskExport({ operations: { listOrdersForDateRange: fn } }, { dateFrom: '2026-11-09', dateTo: '2026-11-15', technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received', status: 'all' });
+  expect(fn).toHaveBeenCalledWith(expect.objectContaining({ technicianIds: '7,8', cities: 'Dammam,Riyadh', sources: 'customer_service', acTypes: 'split', warehouseReceipt: 'not_received' }));
+});

@@ -110,7 +110,7 @@ export function createProjectGeographyService(deps = {}) {
     if (code) {
       return json({ message: domainMessage(code), code }, DOMAIN_STATUS[code], request, env);
     }
-    if (String(error?.code || "") === "40001") {
+    if (["40001", "PT409"].includes(String(error?.code || ""))) {
       return json({ message: domainMessage("PROJECT_GEOGRAPHY_VERSION_CONFLICT"), code: "PROJECT_GEOGRAPHY_VERSION_CONFLICT" }, 409, request, env);
     }
     return json({ message: "Unable to process project geography", code: "PROJECT_GEOGRAPHY_ERROR" }, 500, request, env);

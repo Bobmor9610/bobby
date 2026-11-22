@@ -3,17 +3,23 @@ export function getTechnicianClosureAction(order = {}) {
   const status = String(safeOrder.status || '').trim();
   const closureStatus = String(safeOrder.zamilClosureStatus || '').trim();
 
-  if (status === 'completed' || ['closed', 'completed'].includes(closureStatus)) {
+  if (['closed', 'completed'].includes(closureStatus)) {
+    return 'closed';
+  }
+  const directPolicy = String(safeOrder.closurePolicy || '').trim() === 'internal_direct';
+  // A sync may have marked the order completed while Zamil still waits for the OTP;
+  // the server reconciles if Zamil already completed it.
+  if (!directPolicy && !['canceled', 'suspended'].includes(status) && ['requested', 'otp_submitted'].includes(closureStatus)) {
+    return 'otp';
+  }
+  if (status === 'completed') {
     return 'closed';
   }
   if (['canceled', 'suspended'].includes(status)) {
     return 'unavailable';
   }
-  if (String(safeOrder.closurePolicy || '').trim() === 'internal_direct') {
+  if (directPolicy) {
     return 'direct';
-  }
-  if (['requested', 'otp_submitted'].includes(closureStatus)) {
-    return 'otp';
   }
   return 'request';
 }

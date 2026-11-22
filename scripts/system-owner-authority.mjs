@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-export const STAGING_PROJECT_REF = "dfxmvsydcjabmlkzmsru";
+export const STAGING_PROJECT_REF = "vujcasxqmzltfmstijwu";
 export const SYSTEM_OWNER_EMAIL = "bobmorgann1@gmail.com";
 
 const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;

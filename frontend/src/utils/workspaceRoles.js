@@ -1,6 +1,6 @@
 export const normalizeWorkspaceRole = (role) => String(role || '').trim();
 
-const ACTIVE_WORKSPACE_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer'];
+const ACTIVE_WORKSPACE_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'accountant', 'technician', 'customer'];
 
 export const getWorkspaceBasePath = (role) => {
   const normalized = normalizeWorkspaceRole(role);
@@ -15,6 +15,9 @@ export const getWorkspaceBasePath = (role) => {
   }
   if (normalized === 'excel_uploader') {
     return '/excel-uploader';
+  }
+  if (normalized === 'accountant') {
+    return '/accountant';
   }
   if (normalized === 'technician') {
     return '/technician';
@@ -32,6 +35,7 @@ export const getWorkspaceRoleLabel = (role, lang = 'ar') => {
     customer_service: { ar: 'خدمة العملاء', en: 'Customer service' },
     operations_manager: { ar: 'مدير العمليات', en: 'Operations manager' },
     excel_uploader: { ar: 'رافع الإكسل', en: 'Excel uploader' },
+    accountant: { ar: 'المحاسب', en: 'Accountant' },
     technician: { ar: 'مدير الفنيين', en: 'Regional technician manager' },
     customer: { ar: 'العميل', en: 'Customer' },
   };
@@ -41,3 +45,15 @@ export const getWorkspaceRoleLabel = (role, lang = 'ar') => {
 
 export const getWorkspaceRolesForSwitcher = (roles = []) =>
   (Array.isArray(roles) ? roles : [roles]).filter((role) => ACTIVE_WORKSPACE_ROLES.includes(role));
+
+// Separation of duties: the technician who submits additional works must not
+// also hold the accountant role that approves them. Selecting one clears the other.
+const MUTUALLY_EXCLUSIVE_ROLES = Object.freeze({ accountant: 'technician', technician: 'accountant' });
+
+export const toggleManagedRole = (currentRoles = [], role) => {
+  const roles = Array.isArray(currentRoles) ? currentRoles : [currentRoles];
+  if (roles.includes(role)) {
+    return roles.filter((item) => item !== role);
+  }
+  return [...roles.filter((item) => item !== MUTUALLY_EXCLUSIVE_ROLES[role]), role];
+};

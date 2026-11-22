@@ -24,7 +24,11 @@ const DOMAIN_STATUS = Object.freeze({
   PROJECT_CONFIGURATION_NOT_FOUND: 404,
   PROJECT_CONFIGURATION_CATALOG_ITEM_NOT_FOUND: 404,
   PROJECT_CHANGE_REQUEST_NOT_FOUND: 404,
+  PROJECT_BASELINE_SITE_NOT_FOUND: 404,
+  PROJECT_BASELINE_EQUIPMENT_NOT_FOUND: 404,
+  PROJECT_BASELINE_TARGET_NOT_FOUND: 404,
   PROJECT_CONFIGURATION_VERSION_CONFLICT: 409,
+  PROJECT_BASELINE_VERSION_CONFLICT: 409,
   PROJECT_CONFIGURATION_CATALOG_VERSION_CONFLICT: 409,
   PROJECT_CONFIGURATION_CATALOG_INCOMPLETE: 409,
   PROJECT_CONFIGURATION_CATALOG_ITEM_REFERENCED: 409,
@@ -42,10 +46,15 @@ const DOMAIN_STATUS = Object.freeze({
   PROJECT_CHANGE_REQUEST_DRAFT_REQUIRED: 422,
   PROJECT_CHANGE_REQUEST_CONFIGURATION_INVALID: 422,
   PROJECT_CHANGE_REQUEST_NOT_READY: 422,
+  PROJECT_BASELINE_BELOW_EXECUTED_QUANTITY: 422,
+  PROJECT_BASELINE_MANAGED_BY_SCHOOL_OPERATIONS: 422,
   PROJECT_CONFIGURATION_PAYLOAD_INVALID: 400,
   PROJECT_CONFIGURATION_CATALOG_PAYLOAD_INVALID: 400,
   PROJECT_CHANGE_REQUEST_INVALID: 400,
   PROJECT_CHANGE_REQUEST_DECISION_INVALID: 400,
+  PROJECT_BASELINE_ADJUSTMENT_INVALID: 400,
+  PROJECT_BASELINE_ADJUSTMENT_NO_CHANGE: 400,
+  PROJECT_BASELINE_SYSTEM_OWNER_REQUIRED: 403,
   PROJECT_IDEMPOTENCY_KEY_REQUIRED: 400,
 });
 
@@ -122,6 +131,44 @@ export function createProjectConfigurationService(deps = {}) {
           equipmentTypes,
         }),
         ...commandContext(access.actor, request),
+      });
+      return json(result, 200, request, env);
+    } catch (error) {
+      return errorResponse(error, request, env);
+    }
+  }
+
+  async function adjustBaseline(request, projectId, env) {
+    const access = await authorize(request, projectId, env, ADMIN_ROLES);
+    if (access.response) return access.response;
+    const actorId = access.actor?.sub ?? access.actor?.id;
+    const ownerGrant = await getDatabase(env)?.systemAuthority?.getActiveGrantForUser?.(actorId, "system_owner");
+    if (!ownerGrant) {
+      return json({ message: "System owner access required", code: "PROJECT_BASELINE_SYSTEM_OWNER_REQUIRED" }, 403, request, env);
+    }
+    try {
+      requireIdempotencyKey(request);
+      const body = await readBoundedJson(request, "baseline adjustment");
+      const command = {
+        projectId: access.projectId,
+        siteId: requirePositiveInteger(body?.siteId, "siteId"),
+        equipmentTypeId: requirePositiveInteger(body?.equipmentTypeId, "equipmentTypeId"),
+        expectedSourceRevision: requireNonnegativeInteger(body?.expectedSourceRevision, "expectedSourceRevision"),
+        expectedBaselineUnits: requireNonnegativeInteger(body?.expectedBaselineUnits, "expectedBaselineUnits"),
+        newBaselineUnits: requireNonnegativeInteger(body?.newBaselineUnits, "newBaselineUnits"),
+        reason: boundedText(body?.reason, 1000),
+      };
+      if (command.reason.length < 10) throw contractError("reason must contain at least 10 characters", "PROJECT_BASELINE_ADJUSTMENT_INVALID");
+      const result = await store(env).adjustBaseline({
+        p_project_id: access.projectId,
+        p_project_site_id: command.siteId,
+        p_equipment_type_id: command.equipmentTypeId,
+        p_expected_source_revision: command.expectedSourceRevision,
+        p_expected_baseline_unit_count: command.expectedBaselineUnits,
+        p_new_baseline_unit_count: command.newBaselineUnits,
+        p_reason: command.reason,
+        ...commandContext(access.actor, request),
+        p_command_fingerprint: await baselineCommandFingerprint(command),
       });
       return json(result, 200, request, env);
     } catch (error) {
@@ -368,13 +415,13 @@ export function createProjectConfigurationService(deps = {}) {
     }
     const code = domainCode(error);
     if (code) return json({ message: publicMessage(code), code }, DOMAIN_STATUS[code], request, env);
-    if (String(error?.code || "") === "40001") {
+    if (["40001", "PT409"].includes(String(error?.code || ""))) {
       return json({ message: "Project configuration changed concurrently", code: "PROJECT_CONFIGURATION_VERSION_CONFLICT" }, 409, request, env);
     }
     return json({ message: "Unable to process project configuration", code: "PROJECT_CONFIGURATION_ERROR" }, 500, request, env);
   }
 
-  return { applyChangeRequest, compareVersions, decideChangeRequest, getConfiguration, listChangeRequests, listVersions, proposeChangeRequest, proposeDraft, publishVersion, saveCatalog, saveChangeRequest, saveDraft, validateDraft };
+  return { adjustBaseline, applyChangeRequest, compareVersions, decideChangeRequest, getConfiguration, listChangeRequests, listVersions, proposeChangeRequest, proposeDraft, publishVersion, saveCatalog, saveChangeRequest, saveDraft, validateDraft };
 }
 
 function commandContext(actor, request) {
@@ -398,6 +445,20 @@ async function catalogCommandFingerprint(command) {
     expectedCatalogVersion: command.expectedCatalogVersion,
     areas: canonicalRows(command.areas),
     equipmentTypes: canonicalRows(command.equipmentTypes),
+  };
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canonical)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function baselineCommandFingerprint(command) {
+  const canonical = {
+    projectId: command.projectId,
+    siteId: command.siteId,
+    equipmentTypeId: command.equipmentTypeId,
+    expectedSourceRevision: command.expectedSourceRevision,
+    expectedBaselineUnits: command.expectedBaselineUnits,
+    newBaselineUnits: command.newBaselineUnits,
+    reason: command.reason,
   };
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canonical)));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -486,6 +547,14 @@ function requiredText(value, name) {
 function requirePositiveInteger(value, name) {
   const parsed = optionalPositiveInteger(value);
   if (!parsed) throw contractError(`${name} must be a positive integer`);
+  return parsed;
+}
+
+function requireNonnegativeInteger(value, name) {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 2_147_483_647) {
+    throw contractError(`${name} must be a nonnegative integer`, "PROJECT_BASELINE_ADJUSTMENT_INVALID");
+  }
   return parsed;
 }
 

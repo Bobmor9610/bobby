@@ -1,0 +1,81 @@
+{
+  "observedOn": "2026-11-05",
+  "targetRef": "vujcasxqmzltfmstijwu",
+  "stage": "candidate-deployed-closed",
+  "productionChanged": false,
+  "readyForActivation": false,
+  "candidateManifestSha256": "78ef10469785bd48655d89afd55fdaa17fb966821c4e422f9afeb2b162803b05",
+  "apiVersion": "318899e4-f3d5-475e-979c-e5e8c699de80",
+  "frontendVersion": "9ab5ab44-d84a-42ef-bb64-8480aa14b420",
+  "previousApiVersion": "dbb3d3a3-0872-41cc-ac82-f694814f1bdf",
+  "previousFrontendVersion": "6b533163-dec2-41d2-bc16-66ec5db90453",
+  "flags": {
+    "APP_ENABLED": false,
+    "ASSIGNMENT_POLICY_HTTP_ENABLED": false,
+    "ASSIGNMENT_POLICY_WRITES_ENABLED": false,
+    "databaseWriteGuard": false,
+    "automationIdentity": false,
+    "assignmentSettingsEnabled": false
+  },
+  "cronSchedules": [],
+  "queueBacklog": 0,
+  "database": {
+    "readOnly": true,
+    "ref": "vujcasxqmzltfmstijwu",
+    "migrationVersionParity": true,
+    "canonicalMigrationHashMatches": true,
+    "eightAssignmentMigrationFilesPinned": true,
+    "historySqlFragmentsExactExceptWhitespaceAndSeparators": true,
+    "counts": {
+      "orders": 0,
+      "auth_users": 0,
+      "active_users": 0,
+      "notifications": 0,
+      "outboxes": 0,
+      "runs": 0,
+      "policies": 0,
+      "imports": 0
+    },
+    "flags": {
+      "guard": false,
+      "identity_enabled": false,
+      "settings_enabled": "false"
+    },
+    "cityFunctionsBackendOnly": true,
+    "assignmentTablesRls": 15
+  },
+  "bootstrapSmoke": {
+    "startedAt": "2026-11-05T09:34:41.189Z",
+    "targetRef": "vujcasxqmzltfmstijwu",
+    "checks": [
+      "frontend signin accessible",
+      "security header content-security-policy",
+      "security header x-content-type-options",
+      "security header referrer-policy",
+      "HTML served without public cache",
+      "frontend hashed assets referenced",
+      "asset status /static/js/main.8d86a494.js",
+      "asset SHA256 /static/js/main.8d86a494.js",
+      "asset status /static/css/main.3f51140b.css",
+      "asset SHA256 /static/css/main.3f51140b.css",
+      "asset status /excel-import/orders.json",
+      "asset SHA256 /excel-import/orders.json",
+      "Excel public asset empty",
+      "30 requests at concurrency 10 remain closed"
+    ],
+    "closedAppOnly": true,
+    "authenticatedAssignmentVerified": false,
+    "burst": {
+      "requests": 30,
+      "concurrency": 10,
+      "statuses": [
+        503
+      ],
+      "capacityClaim": false
+    },
+    "passed": true,
+    "completedAt": "2026-11-05T09:34:44.947Z"
+  },
+  "authenticatedHttpVerifiedOnThisVersion": false,
+  "assignmentLoadVerifiedOnThisVersion": false
+}

@@ -37,7 +37,6 @@ try {
   await execFileAsync("pg_dump", [
     "--format=custom",
     "--no-owner",
-    "--no-privileges",
     "--file",
     outputPath,
     pgConnection.connectionString,
@@ -56,7 +55,7 @@ try {
     outputPath,
     bytes: stat.size,
     createdAt: new Date().toISOString(),
-    restoreCommand: `pg_restore --clean --if-exists --no-owner --no-privileges --dbname \"$DATABASE_URL\" \"${outputPath}\"`,
+    restoreCommand: `pg_restore --clean --if-exists --no-owner --dbname \"$DATABASE_URL\" \"${outputPath}\"`,
   }, null, 2));
 } catch (error) {
   try {

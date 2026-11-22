@@ -5,8 +5,9 @@ const EXPECTED = Object.freeze({
   environment: "staging",
   apiUrl: "https://api-staging.trkeebpro.app",
   frontendUrl: "https://staging.trkeebpro.app",
-  supabaseRef: "dfxmvsydcjabmlkzmsru",
-  dbUser: "postgres.dfxmvsydcjabmlkzmsru",
+  supabaseRef: "vujcasxqmzltfmstijwu",
+  dbHost: "aws-0-ap-northeast-1.pooler.supabase.com",
+  dbUser: "postgres.vujcasxqmzltfmstijwu",
   cloudflareAccountId: "507f6fe5b3957bfe68fcc7f91534c3c3",
   queueName: "tarkeeb-import-jobs-staging",
 });
@@ -43,9 +44,6 @@ export function validateSoakEnvironment(env = process.env) {
   };
   for (const [name, expected] of Object.entries(EXPECTED)) {
     if (actual[name] !== expected) throw new Error(`Refusing non-Staging ${name}: expected ${expected}`);
-  }
-  if (!/^aws-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(actual.dbHost)) {
-    throw new Error("Refusing non-Supabase Staging database host");
   }
   required(env, "STAGING_DB_PASSWORD");
   required(env, "CLOUDFLARE_API_TOKEN");

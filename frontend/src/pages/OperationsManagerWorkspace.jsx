@@ -1,3 +1,5 @@
+import { collectOrderExport, orderExportErrorMessage } from '../utils/orderExportPages';
+import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../constants/manualAssignmentReasons';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import toast from 'react-hot-toast';
@@ -17,6 +19,12 @@ import OrderBoardFilterBar from '../components/OrderBoardFilterBar';
 import OperationsGlobalSearch from '../components/operations/OperationsGlobalSearch';
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
+import OrdersAttentionPanel from '../components/operations/Assignment/OrdersAttentionPanel';
+import OpenSiteIssuesPanel from '../components/operations/Assignment/OpenSiteIssuesPanel';
+import ZamilExportReconcilePanel from '../components/operations/Assignment/ZamilExportReconcilePanel';
+import AssignmentPoliciesPanel, { getAssignmentPoliciesCopy } from '../components/operations/Assignment/AssignmentPoliciesPanel';
+import AssignmentSettingsPanel, { AssignmentRunLogPanel } from '../components/operations/Assignment/AssignmentSettingsPanel';
+import { ASSIGNMENT_SECTION_TABS, readAssignmentSectionTab } from '../utils/assignmentSectionTabs';
 import TeamsPanel from '../components/operations/Teams/TeamsPanel';
 import OperationsOrderDrawer from '../components/operations/Workbench/OperationsOrderDrawer';
 import OperationsWorkbench from '../components/operations/Workbench/OperationsWorkbench';
@@ -63,7 +71,7 @@ import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
 } from '../utils/technicianCoverage';
-import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 import { createOperationsEventOrigin } from '../utils/operations/events';
 import { buildTaskListParams } from '../utils/operations/taskQuery';
 import {
@@ -278,6 +286,7 @@ function OperationsDashboardWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -325,15 +334,9 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   const exportAllOrders = useCallback(async (format) => {
     try {
       setExportingFormat(format);
-      const rows = [];
-      let cursor = '';
-      for (let page = 0; page < 20; page += 1) {
-        const data = await coreRepository.operations.listTaskPage(buildTaskListParams({ ...filters, cursor }));
-        rows.push(...(data.orders || []));
-        cursor = String(data.nextCursor || data.pagination?.nextCursor || '');
-        if (!cursor || !data.hasMore) break;
-      }
-      const orders = Array.from(new Map(rows.map((order) => [String(order.id), order])).values());
+      const orders = await collectOrderExport({
+        fetchPage: ({ cursor }) => coreRepository.operations.listTaskPage(buildTaskListParams({ ...filters, cursor })),
+      });
       if (!orders.length) throw new Error(labels.exportEmpty);
       const fileDate = filters.dateFrom && filters.dateTo
         ? `${filters.dateFrom}-to-${filters.dateTo}`
@@ -354,7 +357,7 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
       else await exportTechnicianDispatchExcel(options);
       toast.success(labels.exportSuccess);
     } catch (error) {
-      toast.error(error?.message || labels.exportFailed);
+      toast.error(orderExportErrorMessage(error, lang, labels.exportFailed));
     } finally {
       setExportingFormat('');
     }
@@ -374,6 +377,13 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
         </div>
       </section>
       <section className="panel operations-all-orders-filters">
+        {user?.role === 'admin' && user?.systemAuthorities?.includes('system_owner') && <label>
+          {lang === 'ar' ? 'عرض الطلبات' : 'Order visibility'}
+          <select aria-label={lang === 'ar' ? 'عرض الطلبات' : 'Order visibility'} value={filters.archive || 'active'} onChange={(event) => changeFilter('archive', event.target.value)}>
+            <option value="active">{lang === 'ar' ? 'غير المؤرشفة' : 'Not archived'}</option>
+            <option value="only">{lang === 'ar' ? 'المؤرشفة' : 'Archived'}</option>
+          </select>
+        </label>}
         <OperationsTaskFilters
           areas={references.areas}
           cities={references.cities}
@@ -404,6 +414,7 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
       />
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -647,7 +658,7 @@ function OperationsLegacyWorkspace() {
       suppressUpdateOrigin(eventOriginToken);
       const data = await coreRepository.orders.update(
         orderId,
-        { technicianId: technicianId || null },
+        { technicianId: technicianId || null, assignmentReason: options.assignmentReason },
         { eventOriginToken }
       );
       replaceOrder(data?.order);
@@ -666,9 +677,6 @@ function OperationsLegacyWorkspace() {
   const handleAssignOrder = useCallback((orderId, technicianId, options = {}) => {
     const order = orders.find((item) => String(item.id) === String(orderId));
     const technician = technicians.find((item) => String(item.id) === String(technicianId));
-    if (!technicianId) {
-      return executeAssignOrder(orderId, technicianId, options);
-    }
     if (technician && order && !doesTechnicianCoverCity(technician.coverageKeys || technician.zone, order.city)) {
       toast.error(t.assignmentOutsideCoverage);
       return false;
@@ -682,20 +690,24 @@ function OperationsLegacyWorkspace() {
       technicianName: technician?.name || t.unassigned,
     });
     return false;
-  }, [executeAssignOrder, orders, t.assignmentOutsideCoverage, t.unassigned, technicians]);
+  }, [orders, t.assignmentOutsideCoverage, t.unassigned, technicians]);
 
   const cancelPendingAssignment = useCallback(() => {
     setPendingAssignment(null);
   }, []);
 
-  const confirmPendingAssignment = useCallback(async () => {
+  const confirmPendingAssignment = useCallback(async (assignmentReason) => {
+    if (String(assignmentReason || "").trim().length < 10 || String(assignmentReason || "").trim().length > 1000) {
+      toast.error(lang === "ar" ? "اكتب سببًا من 10 إلى 1000 حرف" : "Enter a reason of 10 to 1000 characters");
+      return;
+    }
     if (!pendingAssignment) return;
     const nextAssignment = pendingAssignment;
-    const assigned = await executeAssignOrder(nextAssignment.orderId, nextAssignment.technicianId, nextAssignment.options);
+    const assigned = await executeAssignOrder(nextAssignment.orderId, nextAssignment.technicianId, { ...nextAssignment.options, assignmentReason });
     if (assigned) {
       setPendingAssignment(null);
     }
-  }, [executeAssignOrder, pendingAssignment]);
+  }, [executeAssignOrder, lang, pendingAssignment]);
 
 
   const {
@@ -709,7 +721,9 @@ function OperationsLegacyWorkspace() {
     handlePreviewAutoAssignment,
     handleRematchReviewCodes,
     handleRunAutoAssignment,
+    policyModeEnabled,
     previewingAutoAssignment,
+    refreshAssignmentSettings,
     rematchingReviewCodes,
     runningAutoAssignment,
     setShowAllAssignmentReview,
@@ -728,6 +742,14 @@ function OperationsLegacyWorkspace() {
   });
 
   const shouldShowAssignmentsPanel = workspaceView === 'assignments';
+  const assignmentTab = readAssignmentSectionTab(location.search);
+  const [hasUnsavedAssignmentPolicy, setHasUnsavedAssignmentPolicy] = useState(false);
+  const openAssignmentTab = useCallback((tab) => {
+    if (tab === assignmentTab) return;
+    if (assignmentTab === 'policies' && hasUnsavedAssignmentPolicy
+      && !window.confirm(getAssignmentPoliciesCopy(lang).discardConfirm)) return;
+    navigate({ pathname: location.pathname, search: tab === 'orders' ? '' : `?tab=${tab}` });
+  }, [assignmentTab, hasUnsavedAssignmentPolicy, lang, location.pathname, navigate]);
   const shouldShowReturnsPanel = workspaceView === 'returns';
   const shouldShowTeamsPanel = workspaceView === 'teams';
   const teams = useOperationsTeams({ enabled: workspaceView === 'teams', lang, orders, setDashboard, t, technicians, todayOrders, tomorrowOrders });
@@ -793,7 +815,7 @@ function OperationsLegacyWorkspace() {
     setSelectedWorkbenchOrderId(String(order.id));
   }, []);
 
-  if (loading) {
+  if (loading && !(workspaceView === 'assignments' && (dashboard || hasUnsavedAssignmentPolicy))) {
     return (
       <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="panel">
@@ -804,7 +826,7 @@ function OperationsLegacyWorkspace() {
   }
 
   return (
-    <section className={`page-shell operations-manager-shell ops-view-${workspaceView}`} dir={isRTL ? 'rtl' : 'ltr'}>
+    <section aria-busy={loading} className={`page-shell operations-manager-shell ops-view-${workspaceView}`} dir={isRTL ? 'rtl' : 'ltr'}>
       {isFollowUpView ? (
         <section className="panel ops-follow-up-panel ops-section-panel">
           <div className="panel-header">
@@ -949,6 +971,33 @@ function OperationsLegacyWorkspace() {
             </div>
           </div>
 
+          <OrdersAttentionPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
+          <OpenSiteIssuesPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
+          <ZamilExportReconcilePanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
+
+          <nav className="assignment-section-tabs" aria-label={t.assignmentsTitle} role="tablist">
+            {ASSIGNMENT_SECTION_TABS.map((tab) => (
+              <button
+                aria-selected={assignmentTab === tab}
+                className={assignmentTab === tab ? 'active' : ''}
+                key={tab}
+                onClick={() => openAssignmentTab(tab)}
+                role="tab"
+                type="button"
+              >
+                {t.assignmentSectionTabs[tab]}
+              </button>
+            ))}
+          </nav>
+
+          {assignmentTab === 'policies' ? (
+            <AssignmentPoliciesPanel initialDate={operationalDate} lang={lang} onDirtyChange={setHasUnsavedAssignmentPolicy} />
+          ) : null}
+          {assignmentTab === 'settings' ? <AssignmentSettingsPanel lang={lang} onSaved={refreshAssignmentSettings} /> : null}
+          {assignmentTab === 'runs' ? <AssignmentRunLogPanel lang={lang} /> : null}
+
+          {assignmentTab === 'orders' ? (
+          <>
           <section className="ops-assignment-route-panel" aria-label={t.taskBoardTitle}>
             <div className="ops-assignment-route-head">
               <div>
@@ -993,13 +1042,14 @@ function OperationsLegacyWorkspace() {
             autoAssignmentPreview={autoAssignmentPreview}
             assignmentSettings={assignmentSettings}
             assignmentSettingsLoading={assignmentSettingsLoading}
-            assignmentSettingsPath={user?.role === 'admin' ? '/admin/settings#admin-settings-assignment' : ''}
+            assignmentSettingsPath={`${location.pathname}?tab=settings`}
             handleAccept={handleAcceptReviewOrder}
             handleAssign={handleAssignOrder}
             handlePreviewAutoAssignment={handlePreviewAutoAssignment}
             handleRematch={handleRematchReviewCodes}
             handleRunAutoAssignment={handleRunAutoAssignment}
             lang={lang}
+            policyModeEnabled={policyModeEnabled}
             orders={assignmentReviewOrders}
             previewingAutoAssignment={previewingAutoAssignment}
             reasonLabels={assignmentReviewReasonLabels}
@@ -1067,6 +1117,8 @@ function OperationsLegacyWorkspace() {
             tomorrowDate={tomorrowDate}
             title={t.boardFilters}
           />
+          </>
+          ) : null}
         </section>
         ) : null}
 
@@ -1077,6 +1129,7 @@ function OperationsLegacyWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canManageTeams}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}
@@ -1105,6 +1158,10 @@ function OperationsLegacyWorkspace() {
         onConfirm={confirmPendingAssignment}
         open={Boolean(pendingAssignment)}
         title={t.assignmentConfirmTitle}
+        withInput
+        inputOptions={getManualAssignmentReasonOptions(lang)}
+        inputPlaceholder={getManualAssignmentReasonPlaceholder(lang)}
+        inputLabel={lang === "ar" ? "سبب الإسناد اليدوي (يشمل السماح بتجاوز الحدود التلقائية)" : "Manual assignment reason (allows exceeding automatic limits)"}
       />
     </section>
   );

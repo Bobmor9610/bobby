@@ -31,7 +31,7 @@ describe("Production SLO monitor", () => {
       () =>
         validateProductionMonitorEnvironment({
           ...exactProduction,
-          PRODUCTION_SUPABASE_REF: "dfxmvsydcjabmlkzmsru",
+          PRODUCTION_SUPABASE_REF: "vujcasxqmzltfmstijwu",
         }),
       /Refusing unexpected Production supabaseRef/,
     );

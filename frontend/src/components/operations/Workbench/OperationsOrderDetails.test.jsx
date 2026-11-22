@@ -30,6 +30,8 @@ jest.mock('../../../repositories/coreRepository', () => ({
   },
 }));
 
+jest.mock('../../OrderWhatsAppChatPanel', () => ({ __esModule:true, default: ({order}) => <div data-whatsapp-order={order.id} /> }));
+
 let host;
 let root;
 window.IS_REACT_ACT_ENVIRONMENT = true;
@@ -94,16 +96,25 @@ it('shows internal conversation and lazily changes assignment to an eligible reg
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
   const saveButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('حفظ التعيين'));
+  click(saveButton);
+  expect(coreRepository.orders.update).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]').textContent).toContain('اختر سبب');
   let resolveUpdate;
   coreRepository.orders.update.mockImplementationOnce(() => new Promise((resolve) => {
     resolveUpdate = resolve;
   }));
+  act(() => {
+    const reason = host.querySelector('[data-assignment-reason]');
+    expect(host.querySelector('.ops-order-assignment-form textarea')).toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'تصحيح تعيين سابق للطلب');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   click(saveButton);
   await act(async () => resolveUpdate({
     order: { id: 7, customerName: 'Customer', status: 'scheduled', technicianId: '11', technicianName: 'Riyadh Team' },
   }));
 
-  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11' }, expect.objectContaining({ eventOriginToken: expect.any(String) }));
+  expect(coreRepository.orders.update).toHaveBeenCalledWith(7, { technicianId: '11', assignmentReason: 'تصحيح تعيين سابق للطلب' }, expect.objectContaining({ eventOriginToken: expect.any(String) }));
   expect(mutationOrigins).toEqual([coreRepository.orders.update.mock.calls[0][2].eventOriginToken]);
   expect(updates).toHaveLength(1);
   expect(host.textContent).toContain('Riyadh Team');
@@ -140,6 +151,12 @@ it('excludes and rejects an assignment-eligible team outside the order city cove
   Object.defineProperty(select, 'value', { configurable: true, value: '13' });
   act(() => select.dispatchEvent(new Event('change', { bubbles: true })));
   const saveButton = Array.from(host.querySelectorAll('button')).find((button) => button.textContent.includes('Save assignment'));
+  act(() => {
+    const reason = host.querySelector('[data-assignment-reason]');
+    expect(host.querySelector('.ops-order-assignment-form textarea')).toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(reason, 'تصحيح تعيين سابق للطلب');
+    reason.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   click(saveButton);
   expect(coreRepository.orders.update).not.toHaveBeenCalled();
   expect(host.querySelector('[role="alert"]').textContent).toContain('cover');
@@ -163,4 +180,21 @@ it('allows assigning a Ras Tanura team when the imported order uses Ras Tanurah'
   await act(async () => changeButton.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   const select = host.querySelector('[data-assignment-select]');
   expect(Array.from(select.options).map((option) => option.textContent)).toContain('Mohsin Mohsin');
+});
+
+it('restores the individual task PDF action for operations and exports the selected order', async () => {
+  const internalOrders = require('../../../utils/internalOrders');
+  const exportTask = jest.spyOn(internalOrders, 'exportOrdersReport').mockResolvedValue(undefined);
+  const order = { id: 41, soId: 'SO-41', customerName: 'PDF customer', taskDate: '2026-11-09', status: 'scheduled' };
+  await act(async () => root.render(<OperationsOrderDetails canManageAssignment lang="en" order={order} />));
+  const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent.includes('Export task'));
+  expect(button).toBeDefined();
+  await act(async () => button.click());
+  expect(exportTask).toHaveBeenCalledWith(expect.objectContaining({ orders: [order], format: 'pdf', scopeLabel: 'technician-order', fileDate: '2026-11-09' }));
+  exportTask.mockRestore();
+});
+
+it('mounts the WhatsApp order workflow beside internal chat', async () => {
+  await act(async()=>root.render(<OperationsOrderDetails order={{id:7,status:'scheduled'}} lang="en"/>));
+  expect(host.querySelector('[data-whatsapp-order="7"]')).not.toBeNull();
 });

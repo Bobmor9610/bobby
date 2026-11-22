@@ -52,3 +52,61 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   host.remove();
   jest.restoreAllMocks();
 });
+
+ test('failed initial load shows an error and allows retry instead of perpetual loading', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockRejectedValueOnce(new Error('Report unavailable')).mockResolvedValueOnce(firstReport);
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  expect(host.textContent).toContain('Report unavailable');
+  expect(host.textContent).not.toContain('Loading end-of-day report');
+  const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Retry');
+  expect(retry).toBeDefined();
+  await act(async () => { retry.click(); });
+  expect(host.textContent).toContain('Report summary');
+  act(() => root.unmount());
+  host.remove();
+  jest.restoreAllMocks();
+ });
+
+ test('date navigation stays available after failure and requests the selected past date', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/?date=2026-11-09');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(firstReport);
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  const previous = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Previous day');
+  expect(previous).toBeDefined();
+  await act(async () => { previous.click(); });
+  expect(coreRepository.operations.getDailyReport.mock.calls.at(-1)[0].date).toBe('2026-11-08');
+  expect(host.querySelector('input[type=date]').value).toBe('2026-11-08');
+  expect(window.location.search).toBe('?date=2026-11-08');
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+  window.history.replaceState({}, '', '/');
+ });
+
+ test('switching dates ignores the obsolete request even when it resolves last', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/?date=2026-11-09');
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  let resolveOld;
+  jest.spyOn(coreRepository.operations, 'getDailyReport')
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+    .mockResolvedValue({ ...firstReport, summary: { ...firstReport.summary, total: 77 } });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  const previous = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Previous day');
+  expect(previous).toBeDefined();
+  await act(async () => { previous.click(); });
+  await act(async () => { resolveOld({ ...firstReport, summary: { ...firstReport.summary, total: 999 } }); });
+  expect(host.textContent).toContain('77'); expect(host.textContent).not.toContain('999');
+  expect(coreRepository.operations.getDailyReport.mock.calls[0][1].signal.aborted).toBe(true);
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks(); window.history.replaceState({}, '', '/');
+ });

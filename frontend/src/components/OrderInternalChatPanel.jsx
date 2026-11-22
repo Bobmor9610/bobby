@@ -6,6 +6,7 @@ import coreRepository from '../repositories/coreRepository';
 const copy = {
   en: {
     title: 'Internal order notes',
+    historyLimit: 'Showing the latest 200 notes in chronological order.',
     hint: 'Shared notes for operations, customer service, and technicians.',
     placeholder: 'Write an internal note...',
     send: 'Save note',
@@ -17,6 +18,7 @@ const copy = {
   },
   ar: {
     title: 'محادثة داخلية للطلب',
+    historyLimit: 'تُعرض أحدث 200 ملاحظة مرتبة زمنيًا.',
     hint: 'ملاحظات مشتركة بين العمليات وخدمة العملاء والفنيين.',
     placeholder: 'اكتب ملاحظة داخلية...',
     send: 'حفظ الملاحظة',
@@ -92,6 +94,7 @@ export default function OrderInternalChatPanel({ order, lang = 'ar' }) {
         </button>
       </div>
 
+      {messages.length === 200 ? <p className="muted">{t.historyLimit}</p> : null}
       <div className="ops-order-chat-log">
         {loading ? (
           <p className="muted">{t.loading}</p>

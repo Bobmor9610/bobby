@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';import {promisify} from 'node:util';
+import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';import {join} from 'node:path';import {tmpdir} from 'node:os';import {it} from 'node:test';
+const run=promisify(execFile);
+it('consumes each import preview once and restores it if a job transaction rolls back',async()=>{
+ const versions=await readdir('/usr/lib/postgresql');const bin=process.env.POSTGRES_BIN||`/usr/lib/postgresql/${versions.sort((a,b)=>Number(b)-Number(a))[0]}/bin`;
+ const dir=await mkdtemp(join(tmpdir(),'rentit-import-consume-'));const port=String(58000+process.pid%1000);const pg=n=>join(bin,n);
+ const execute=query=>new Promise((resolve,reject)=>{const p=execFile(pg('psql'),['-X','-h',dir,'-p',port,'-U','postgres','-Atq','-v','ON_ERROR_STOP=1'],(e,o,err)=>e?reject(new Error(err)):resolve(o.trim()));p.stdin.end(query);});let started=false;
+ const create=(id,preview)=>`select public.create_import_job('${JSON.stringify({id,total_rows:1})}'::jsonb,'${JSON.stringify([{job_id:id,chunk_index:0,row_count:1,orders_json:[{}]}])}'::jsonb,'${preview}');`;
+ try{
+  await run(pg('initdb'),['-D',dir,'-A','trust','-U','postgres','--no-sync']);await run(pg('pg_ctl'),['-D',dir,'-l',join(dir,'postgres.log'),'-o',`-F -p ${port} -k ${dir} -c listen_addresses=`,'-w','start']);started=true;
+  await execute(`create role anon;create role authenticated;create role service_role bypassrls;
+   create table import_previews(id text primary key);alter table import_previews enable row level security;
+   create table import_jobs(id text primary key,file_name text,status text,orders_json jsonb,total_rows integer,processed_rows integer,imported_count integer,created_count integer,updated_count integer,archived_count integer,restored_count integer,unchanged_count integer,skipped_count integer,skipped_orders_json jsonb,last_error text,created_by_user_id bigint,created_by_role text,created_at timestamptz,updated_at timestamptz);alter table import_jobs enable row level security;
+   create table import_job_chunks(job_id text references import_jobs(id),chunk_index integer,row_count integer,orders_json jsonb,created_at timestamptz,primary key(job_id,chunk_index));alter table import_job_chunks enable row level security;`);
+  const old=await readFile(new URL('../../supabase/migrations/20260815022103_atomic_import_job_creation.sql',import.meta.url),'utf8');const migration=await readFile(new URL('../../supabase/migrations/20261113204556_atomic_import_preview_consumption.sql',import.meta.url),'utf8');
+  await execute(old);await execute("insert into import_previews values('old-preview');");await Promise.all([execute(create('old-a','old-preview')),execute(create('old-b','old-preview'))]);assert.equal(await execute("select count(*) from import_jobs where id like 'old-%';"),'2');
+  await execute(migration);await execute("insert into import_previews values('new-preview');");const pair=await Promise.allSettled([execute(create('new-a','new-preview')),execute(create('new-b','new-preview'))]);assert.equal(pair.filter(x=>x.status==='fulfilled').length,1);assert.match(pair.find(x=>x.status==='rejected').reason.message,/IMPORT_PREVIEW_UNAVAILABLE/);assert.equal(await execute("select count(*) from import_jobs where id like 'new-%';"),'1');assert.equal(await execute("select count(*) from import_job_chunks where job_id like 'new-%';"),'1');
+  await execute("insert into import_previews values('rollback-preview');create function fail_chunk() returns trigger language plpgsql as $$ begin raise exception 'Injected chunk failure';end $$;create trigger fail_chunk before insert on import_job_chunks for each row execute function fail_chunk();");
+  await assert.rejects(execute(create('rollback-job','rollback-preview')),/Injected chunk failure/);assert.equal(await execute("select count(*) from import_previews where id='rollback-preview';"),'1');assert.equal(await execute("select count(*) from import_jobs where id='rollback-job';"),'0');await execute('drop trigger fail_chunk on import_job_chunks;drop function fail_chunk();');await execute(create('rollback-job','rollback-preview'));
+  assert.equal(await execute("select has_function_privilege('anon','public.create_import_job(jsonb,jsonb,text)','execute'),has_function_privilege('authenticated','public.create_import_job(jsonb,jsonb,text)','execute'),has_function_privilege('service_role','public.create_import_job(jsonb,jsonb,text)','execute'),prosecdef from pg_proc where oid='public.create_import_job(jsonb,jsonb,text)'::regprocedure;"),'f|f|t|f');
+ }finally{if(started)await run(pg('pg_ctl'),['-D',dir,'-m','immediate','-w','stop']);await rm(dir,{recursive:true,force:true});}
+});

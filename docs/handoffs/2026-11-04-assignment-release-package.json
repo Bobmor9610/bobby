@@ -1,0 +1,639 @@
+{
+  "kind": "assignment-release-review-package",
+  "targetRef": "ebpdlfweiojtqwrragzc",
+  "readyForActivation": false,
+  "productionMutationApproved": false,
+  "scopeDate": "2026-11-04",
+  "proposedValidity": {
+    "from": "2026-11-04",
+    "to": "2026-11-10",
+    "ownerApproved": false,
+    "rebaseIfLaunchDelayed": true
+  },
+  "proposedExcelMode": "disabled",
+  "excelModeOwnerApproved": false,
+  "templatesOnly": true,
+  "commands": [
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-qatif",
+        "cityCode": "qatif",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 37,
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 33,
+          "dailyOrders": 4,
+          "dailyDevices": 20,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 33,
+          "dailyOrders": 9,
+          "dailyDevices": 20
+        },
+        {
+          "managerId": 37,
+          "dailyOrders": 4,
+          "dailyDevices": 8
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 7,
+          "dailyDevices": 12
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-dammam",
+        "cityCode": "dammam",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 33,
+          "dailyOrders": 5,
+          "dailyDevices": 12,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 33,
+          "dailyOrders": 9,
+          "dailyDevices": 20
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 9,
+          "dailyDevices": 25
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-khobar",
+        "cityCode": "khobar",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 5,
+          "dailyDevices": 15,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 34,
+          "dailyOrders": 9,
+          "dailyDevices": 25
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 7,
+          "dailyDevices": 12
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-ahsa",
+        "cityCode": "ahsa",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-jubail",
+        "cityCode": "jubail",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-makkah",
+        "cityCode": "makkah",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-madinah",
+        "cityCode": "madinah",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-jeddah",
+        "cityCode": "jeddah",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "نطاق المالك 2026-11-04؛ حفظ خامل قبل التفعيل المعتمد",
+      "policy": {
+        "policyKey": "owner-pilot-riyadh",
+        "cityCode": "riyadh",
+        "districtKey": "",
+        "validFrom": "2026-11-04",
+        "validTo": "2026-11-10",
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 36,
+          "dailyOrders": 25,
+          "dailyDevices": 50,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 36,
+          "dailyOrders": 25,
+          "dailyDevices": 50
+        }
+      ]
+    }
+  ],
+  "requiredAssignmentMigrations": [
+    {
+      "version": "20261031002951",
+      "path": "supabase/migrations/20261031002951_assignment_policy_foundation.sql",
+      "sha256": "8f8398df2a6850869fbf9fab2ecb16e3724335f21256d2b13b14bd70a1cea1f4"
+    },
+    {
+      "version": "20261031005136",
+      "path": "supabase/migrations/20261031005136_assignment_preview_atomic_commit.sql",
+      "sha256": "f2f4009f1e8f4fb238f226b158a1856447cf020dd55406a8af0e1fba1802275d"
+    },
+    {
+      "version": "20261031005844",
+      "path": "supabase/migrations/20261031005844_assignment_policy_manager_facts.sql",
+      "sha256": "f742ec90e4f0f6e95ca4f0051afc090a30f9d3e1ae6471811ca4216eeaed785c"
+    },
+    {
+      "version": "20261031011449",
+      "path": "supabase/migrations/20261031011449_assignment_legacy_writer_guard.sql",
+      "sha256": "c32fa5f536d346ccd0cec3a79583fe643a06755d1d280e975491e77b3579edf4"
+    },
+    {
+      "version": "20261031020000",
+      "path": "supabase/migrations/20261031020000_assignment_automation_identity.sql",
+      "sha256": "065f34ef1a58d3cb900e4d99fa6a44e9ea842aeb4f3e36dbc30a0df1ac7e28ea"
+    },
+    {
+      "version": "20261031160453",
+      "path": "supabase/migrations/20261031160453_assignment_automation_runs.sql",
+      "sha256": "caf5f5e7c66a3b2ef807203de91ecb1efc570e52fa3176325c90a3dc38c89b2d"
+    },
+    {
+      "version": "20261104000100",
+      "path": "supabase/migrations/20261104000100_service_order_canonical_city.sql",
+      "sha256": "6fe971fe7a7e13d8822ae50b53e11aee34ec1edd1d78a186f2e331b373bad992"
+    },
+    {
+      "version": "20261104000200",
+      "path": "supabase/migrations/20261104000200_assignment_city_resolver_compatibility.sql",
+      "sha256": "0712e7b78c71e0f8fe03315175588eec299c907407bada87630f0ea4c641f48c"
+    }
+  ],
+  "localMissingOnProductionOutsideAssignment": [
+    "20260919225313",
+    "20260919231838",
+    "20260921125344",
+    "20260921193000"
+  ],
+  "productionMissingLocally": [
+    "20260919230554",
+    "20260919232943",
+    "20260923213514",
+    "20260923213606",
+    "20261011082224",
+    "20261012204910",
+    "20261012204918",
+    "20261013090000",
+    "20261022225854"
+  ],
+  "capacityPreflight": {
+    "date": "2026-11-04",
+    "incompleteCount": 18,
+    "reason": "missing_canonical_city_code",
+    "cityCounts": {
+      "ahsa": 1,
+      "dammam": 2,
+      "jeddah": 3,
+      "jubail": 1,
+      "khobar": 4,
+      "makkah": 3,
+      "qatif": 1,
+      "riyadh": 3
+    },
+    "previousSnapshot": {
+      "incompleteCount": 9,
+      "cityCounts": {
+        "jeddah": 3,
+        "makkah": 3,
+        "riyadh": 3
+      },
+      "stale": true,
+      "normalizationHypothesisOnly": [
+        {
+          "managerId": 36,
+          "cityCode": "riyadh",
+          "orders": 3,
+          "devices": 5
+        },
+        {
+          "managerId": 38,
+          "cityCode": "jeddah",
+          "orders": 3,
+          "devices": 3
+        },
+        {
+          "managerId": 38,
+          "cityCode": "makkah",
+          "orders": 3,
+          "devices": 3
+        }
+      ]
+    },
+    "invalidManagerCount": 0,
+    "invalidQuantityCount": 0,
+    "missingTaskDateCount": 0,
+    "cityCompatibilityGap": {
+      "label": "Al-hassa",
+      "canonicalCode": "ahsa",
+      "orders": 1,
+      "forwardFixVersion": "20261104000200"
+    },
+    "forwardCompatibilityPreview": {
+      "readOnly": true,
+      "uniquelyResolvable": 18,
+      "unresolved": 0,
+      "actualRowsRepaired": 0
+    }
+  },
+  "cityRepairImplementation": {
+    "migrationVersion": "20261104000100",
+    "rpc": "repair_service_order_city_codes",
+    "previewSql": "scripts/sql/preview-order-city-repair.sql",
+    "productionApplied": false,
+    "requiresClosedAssignmentGuard": true,
+    "stagingApplied": true,
+    "stagingFixtureRowsRepaired": 9,
+    "productionHistoricalRowsRepaired": false,
+    "compatibilityMigrationVersion": "20261104000200",
+    "compatibilityProductionApplied": false,
+    "compatibilityStagingApplied": true
+  },
+  "stagingCityValidation": {
+    "date": "2026-11-04",
+    "version": "20261104000100",
+    "migrationHashMatches": true,
+    "checks": 9,
+    "capacityBeforeIncomplete": 9,
+    "capacityAfterIncomplete": 0,
+    "capacityAfterOrders": 10,
+    "capacityAfterDevices": 20,
+    "restKnown": 200,
+    "restUnknown": 200,
+    "restForbiddenActor": 403,
+    "migrationVersionsMatchLocal": true,
+    "advisorsNewFindings": 0,
+    "fixturesCleaned": true,
+    "assignmentFlagsRemainClosed": true,
+    "compatibilityVersion": "20261104000200",
+    "compatibilityRestChecks": 5
+  },
+  "migrationReconciliation": {
+    "checkedOn": "2026-11-04",
+    "mode": "production-read-only",
+    "equivalentVersionAliases": [
+      {
+        "localVersion": "20260919225313",
+        "productionVersion": "20260919230554",
+        "name": "allow_team_lead_evidence_and_issues_extra_work_category",
+        "comparison": "exact UTF-8 SQL body MD5 equals Production array_to_string(statements, newline)",
+        "md5": "f7384494c771c01e1c10664468d34bed",
+        "historyRepairApproved": false
+      },
+      {
+        "localVersion": "20260919231838",
+        "productionVersion": "20260919232943",
+        "name": "restore_project_site_contacts_with_assignee_filter",
+        "comparison": "exact UTF-8 SQL body MD5 equals Production array_to_string(statements, newline)",
+        "md5": "cc535f45eefdb66d7b0236106d3dbf1d",
+        "historyRepairApproved": false
+      }
+    ],
+    "genuinelyUnappliedOutsideAssignment": [
+      "20260921125344",
+      "20260921193000"
+    ],
+    "absentObjectsConfirmed": [
+      "school_operation_equipment",
+      "school_operation_visits",
+      "school_operation_events",
+      "school_operation_receipts",
+      "projects.school_operations_enabled",
+      "project_site_baseline_adjustments",
+      "adjust_project_site_baseline"
+    ],
+    "historyRowsWithoutSql": [
+      "20260704040610",
+      "20260704080000",
+      "20260715214748",
+      "20260919233514"
+    ],
+    "blanketDbPushAllowed": false,
+    "remoteHistoryModified": false,
+    "stagingHistoryModified": false,
+    "blockingItems": [
+      "Prepare the exact isolated source release candidate, verified backup and recovery plan.",
+      "Obtain exact owner approval before Production schema install (eight migrations), bounded city repair, deploy or activation.",
+      "Refresh Production capacity and repair snapshots at execution time; current read-only city preview covers 18 assigned orders.",
+      "Review pre-existing provider security advisories separately; no Production security configuration was changed."
+    ],
+    "productionOnlySourcesRecovered": [
+      "20260923213514",
+      "20260923213606",
+      "20261011082224",
+      "20261012204910",
+      "20261012204918",
+      "20261013090000",
+      "20261022225854"
+    ],
+    "sourceArchive": "docs/migration-provenance/production-2026-11-04/manifest.json",
+    "sourceRecoveryComplete": true,
+    "emptyHistoryObjectInventory": {
+      "tablesPresent": 6,
+      "functionsPresent": 6,
+      "legacyServiceOrderColumnsPresent": 9,
+      "fullDefinitionEquivalenceProven": false
+    },
+    "offlineArtifacts": {
+      "script": "scripts/prepare-assignment-release-artifacts.mjs",
+      "localPath": ".superpowers/assignment-release-review-2026-11-04-r2",
+      "migrationCount": 8,
+      "approvedForExecution": false,
+      "testsPassed": 6
+    },
+    "strategy": {
+      "name": "append-only-explicit-assignment-allowlist",
+      "rewriteHistoricalVersions": false,
+      "replayLegacySql": false,
+      "blanketDbPushAllowed": false,
+      "ownerApproved": false,
+      "rationale": "Preserve both environments historical identities; install only the eight reviewed new migrations including the forward compatibility fix. Historical differences remain documented."
+    },
+    "contractComparison": "docs/migration-provenance/production-2026-11-04/legacy-contract-comparison.json",
+    "legacyHistoryParityComplete": false,
+    "legacyDifferencesRemainDocumented": true
+  },
+  "schemaHistoryRehearsal": {
+    "date": "2026-11-04",
+    "environment": "disposable-local-PostgreSQL",
+    "script": "scripts/test-assignment-release-history.mjs",
+    "historicalVersionMetadataRecords": 130,
+    "historicalRowsAreSynthetic": true,
+    "actualReviewedMigrationsApplied": 8,
+    "checksPassed": 6,
+    "historicalRowsPreserved": true,
+    "failureRollsBackDdlAndHistory": true,
+    "stricterProductionDateConstraintsIncluded": true,
+    "assignmentFlagsRemainClosed": true,
+    "fixturesCleaned": true,
+    "doesNotAuthorizeProduction": true,
+    "revision": "compatibility-forward-fix"
+  },
+  "reverification": {
+    "date": "2026-11-04",
+    "report": "docs/audits/2026-11-04-assignment-full-reverification.md",
+    "workerTests": 1355,
+    "frontendTests": 618,
+    "frontendWorkerTests": 10,
+    "browserChecks": 568,
+    "browserApi": "local-mocked",
+    "ownerScopeOracleDecisions": 500,
+    "cityPostgresChecks": 55,
+    "historyPostgresChecks": 6,
+    "rootAssignmentTests": 57,
+    "frontendScopeIsolationFixedLocally": true,
+    "frontendScopeIsolationDeployed": false,
+    "compatibilityMigrationStagingApplied": true,
+    "productionSchemaOrDataModified": false,
+    "productionMissingCityCount": 18,
+    "activationAuthorized": false
+  }
+}

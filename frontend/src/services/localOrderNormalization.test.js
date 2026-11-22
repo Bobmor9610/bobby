@@ -1,4 +1,5 @@
 import { createLocalOrderNormalization } from './localOrderNormalization';
+import { getTechnicianClosureAction } from '../utils/technicianClosure';
 
 const normalization = createLocalOrderNormalization({
   extractExcelStatusFromNotes: () => 'notes-status',
@@ -21,6 +22,20 @@ const normalization = createLocalOrderNormalization({
 });
 
 describe('local order normalization', () => {
+  it.each([
+    { closurePolicy: 'internal_direct' },
+    { closure_policy: 'internal_direct' },
+  ])('keeps server-directed internal completion after normalization: %j', (policy) => {
+    const order = normalization.mapRemoteOrder({ id: 'ORD-42', status: 'scheduled', ...policy });
+    expect(getTechnicianClosureAction(order)).toBe('direct');
+  });
+
+  it('does not infer an internal closure policy from a manual-looking source', () => {
+    const order = normalization.mapRemoteOrder({ id: 'ORD-42', status: 'scheduled',
+      source: 'customer_service', closurePolicy: 'provider_otp' });
+    expect(getTechnicianClosureAction(order)).toBe('request');
+  });
+
   it('preserves the server control version used by atomic owner commands', () => {
     expect(normalization.mapRemoteOrder({ id: 'ORD-42', controlVersion: 7 }).controlVersion).toBe(7);
     expect(normalization.mapRemoteOrder({ id: 'ORD-43', control_version: 8 }).controlVersion).toBe(8);
@@ -65,4 +80,9 @@ describe('local order normalization', () => {
     expect(mapped.externalStatus).toBe('Check shipment');
     expect(mapped.importMeta.soId).toBe('SO-10');
   });
+});
+
+it('retains the structured Zamil timeline across the remote-order normalization boundary',()=>{
+ const history={version:1,workOrderId:'123',statuses:[{id:'1',status:'scheduled'}],messages:[{id:'2',message:'Source message'}]};
+ expect(normalization.mapRemoteOrder({id:'ORD-42',zamilHistory:history}).zamilHistory).toEqual(history);
 });

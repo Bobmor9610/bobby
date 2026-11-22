@@ -390,6 +390,7 @@ export default function ProjectWorkspace() {
       lang={lang}
       project={project}
       role={user?.role}
+      systemAuthorities={user?.systemAuthorities || []}
       section={new URLSearchParams(location.search).get('section')}
       onWorkspaceRefresh={refreshDetail}
       summary={summary}
@@ -655,7 +656,7 @@ export function ProjectSetupForm({ lang, onCreate, ui: providedUi, referenceData
   );
 }
 
-function ProjectDetail({ areas, basePath, capabilities, geography, lang, onWorkspaceRefresh, project, role, section: requestedSection, summary, ui }) {
+function ProjectDetail({ areas, basePath, capabilities, geography, lang, onWorkspaceRefresh, project, role, systemAuthorities = [], section: requestedSection, summary, ui }) {
   const activeAreas = useMemo(() => areas.filter((area) => !['canceled', 'inactive'].includes(area.status)), [areas]);
   const equipmentTypes = useMemo(() => {
     const result = new Map();
@@ -798,7 +799,7 @@ function ProjectDetail({ areas, basePath, capabilities, geography, lang, onWorks
         </article>
       </section>
       {areaPlanSection}
-      <ProjectConfigurationPanel catalogAreas={activeAreas} lang={lang} projectId={project.id} role={role} />
+      <ProjectConfigurationPanel catalogAreas={activeAreas} lang={lang} projectId={project.id} role={role} systemAuthorities={systemAuthorities} />
       </>
       ) : null}
 

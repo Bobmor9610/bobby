@@ -1,3 +1,4 @@
+import { downloadTextPdf } from './downloadTextPdf';
 import {
   getOrderDeviceCount,
   getOrderDeviceSummary,
@@ -58,6 +59,17 @@ export function buildTechnicianDispatchRows(orders = [], lang = 'ar') {
   });
 }
 
+const formatWarehouseReceiptTime = (value) => {
+  if (!value) return '—';
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) return '—';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant).map(({ type, value: part }) => [type, part]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} (UTC+03:00)`;
+};
+
 export function buildWarehouseRows(orders = [], lang = 'ar') {
   return sortDispatchOrders(orders).map((order, index) => ({
     sequence: index + 1,
@@ -66,7 +78,7 @@ export function buildWarehouseRows(orders = [], lang = 'ar') {
     deviceTypes: getOrderDeviceSummary(order, lang) || '—',
     status: getOrderDisplayStatus(order, lang) || '—',
     received: order.warehouseReceivedAt ? (lang === 'ar' ? 'نعم' : 'Yes') : (lang === 'ar' ? 'لا' : 'No'),
-    receivedAt: text(order.warehouseReceivedAt).slice(0, 16).replace('T', ' ') || '—',
+    receivedAt: formatWarehouseReceiptTime(order.warehouseReceivedAt),
     technician: text(order.technicianName) || '—',
     installationDate: getOrderInstallationDate(order) || getOrderTaskDate(order) || '—',
   }));
@@ -140,6 +152,7 @@ export function buildTechnicianDispatchPrintDocument({ orders, lang = 'ar', file
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #fff; color: #172033; }
   body { font-family: Tahoma, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  [data-pdf-export="true"] { width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important; }
   table { break-inside: auto; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; break-after: auto; }
@@ -147,15 +160,6 @@ export function buildTechnicianDispatchPrintDocument({ orders, lang = 'ar', file
 }
 
 export async function exportTechnicianDispatchPdf({ orders, lang = 'ar', fileDate, filePrefix = 'technician-dispatch', reportTitle }) {
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) throw new Error(lang === 'ar' ? 'تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم حاول مجددًا.' : 'Could not open the print window. Allow pop-ups and try again.');
-  const html = buildTechnicianDispatchPrintDocument({ orders, lang, fileDate, reportTitle });
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.document.title = `${filePrefix}-${fileDate}`;
-  if (printWindow.document.fonts?.ready) await printWindow.document.fonts.ready;
-  await new Promise((resolve) => printWindow.requestAnimationFrame(() => printWindow.requestAnimationFrame(resolve)));
-  printWindow.focus();
-  printWindow.print();
+  const element = buildTechnicianDispatchPdfElement({ orders, lang, fileDate, reportTitle });
+  await downloadTextPdf(element, { filename: `${filePrefix}-${fileDate}.pdf`, orientation: 'landscape' });
 }

@@ -1,4 +1,5 @@
 import { readAnalyticsQuery } from "./operationsReadContract.js";
+import { readOperationsSummary } from "./dashboardService.js";
 import { getOrderConfirmationReference } from "./orderControlPolicy.js";
 
 const OPERATIONS_ROLES = ["admin", "operations_manager"];
@@ -117,7 +118,8 @@ function readOrderId(value) {
 
 export function createOperationsReadService({
   json, requireRoles, readActiveUser, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
-  readOrderControlCapabilities,
+  readOrderControlCapabilities, readDashboardServiceOrders, readServiceTimeStandards,
+  readDashboardSummary = readOperationsSummary,
   now = () => new Date().toISOString(),
 }) {
   async function requireOperationsAccess(request, env) {
@@ -138,6 +140,45 @@ export function createOperationsReadService({
     const status = access?.status === 401 ? 401 : 403;
     const message = status === 401 ? "Authentication required" : "Operations access required";
     return json({ message }, status, request, env);
+  }
+
+  async function getOperationsDashboard(request, env) {
+    const user = await requireRoles(request, env, ["admin", "operations_manager", "excel_uploader"]);
+    if (!user) {
+      return json({ message: "Internal access required" }, 403, request, env);
+    }
+
+    const url = new URL(request.url);
+    const requestedIncludeOrders = String(url.searchParams.get("includeOrders") || "false").toLowerCase() === "true";
+    const includeOrders = requestedIncludeOrders;
+    const [orders, summary, technicians, timeStandards, areaClusters] = await Promise.all([
+      includeOrders ? readDashboardServiceOrders(env) : Promise.resolve([]),
+      readDashboardSummary(env),
+      readTechnicians(env),
+      readServiceTimeStandards(env),
+      readInternalAreaClusters(env),
+    ]);
+
+    return json(
+      {
+        orders,
+        summary,
+        technicians,
+        timeStandards,
+        areaClusters,
+        currentUser: user,
+      },
+      200,
+      request,
+      env
+    );
+  }
+
+  async function getOperationsSummary(request, env) {
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
+    const summary = await readOperationsSummary(env, getDatabase(env));
+    return json({ summary }, 200, request, env);
   }
 
   async function getOperationsAnalytics(request, url, env) {
@@ -166,8 +207,10 @@ export function createOperationsReadService({
   }
 
   async function getOperationsReferenceData(request, env) {
-    const access = await requireOperationsAccess(request, env);
+    const access = await requireOrderIntakeAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
+    // Customer-service order filters need catalogs, never the operations team directory.
+    if (access.user.role === "customer_service") return getOrderIntakeReferenceData(request, env);
     const [technicians, areas, catalogs] = await Promise.all([
       readTechnicians(env),
       readInternalAreaClusters(env),
@@ -203,7 +246,7 @@ export function createOperationsReadService({
   }
 
   async function getOperationsOrderById(request, id, env) {
-    const access = await requireOperationsAccess(request, env);
+    const access = await requireOrderIntakeAccess(request, env);
     if (!access.user) return accessDenied(access, request, env);
     const order = await readServiceOrderById(env, readOrderId(id));
     if (!order) return json({ message: "Order not found" }, 404, request, env);
@@ -220,5 +263,5 @@ export function createOperationsReadService({
     }, 200, request, env);
   }
 
-  return { getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
+  return { getOperationsDashboard, getOperationsSummary, getOperationsAnalytics, getOperationsReferenceData, getOrderIntakeReferenceData, getOperationsOrderById };
 }

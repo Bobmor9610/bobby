@@ -52,6 +52,20 @@ describe("frontend staging proxy", () => {
     assert.match(upstreamRequest.headers.get("Content-Type") || "", /^multipart\/form-data; boundary=/);
   });
 
+  it("forwards the browser Origin and Sec-Fetch-Site so the API can refuse cross-site cookie writes", async () => {
+    let upstreamRequest;
+    await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/orders/7", {
+        method: "PUT",
+        headers: { Origin: "https://staging.trkeebpro.app", "Sec-Fetch-Site": "same-site", "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      { INTERNAL_PROXY_SECRET: "staging-proxy-secret", EDGE_API: { fetch: async (request) => { upstreamRequest = request; return Response.json({}); } } }
+    );
+    assert.equal(upstreamRequest.headers.get("Origin"), "https://staging.trkeebpro.app");
+    assert.equal(upstreamRequest.headers.get("Sec-Fetch-Site"), "same-site");
+  });
+
   it("preserves rotated access and refresh cookies from the API Worker", async () => {
     const upstreamHeaders = new Headers();
     upstreamHeaders.append("Set-Cookie", "tarkeeb_session=access; Path=/; HttpOnly");
@@ -133,6 +147,19 @@ describe("frontend staging proxy", () => {
       expiresAt: 1_800_000_000,
       user: { id: "user-1" },
     });
+  });
+
+  it("refuses Excel uploads without an explicit origin and makes no network call", async () => {
+    const fetchMock = mock.method(globalThis, "fetch", async () => {
+      throw new Error("An unconfigured upload must not leave the Worker");
+    });
+    const response = await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/excel-import/upload"),
+      {}
+    );
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "excel_upload_gateway_unavailable");
+    assert.equal(fetchMock.mock.callCount(), 0);
   });
 
   it("sends Excel uploads only to the configured Staging origin", async () => {

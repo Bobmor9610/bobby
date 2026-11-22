@@ -11,6 +11,42 @@ import { OPERATIONAL_DATE, performanceOrders } from "./fixtures/dailyPerformance
 const openOrder = (id, extra = {}) => ({ id: `ORD-${id}`, numericId: id, status: "pending", technicianId: "T-1", technicianName: "Ali", taskDate: "2026-08-10", acCount: 1, ...extra });
 
 describe("daily operations report", () => {
+  it("preserves explicit export fields without leaking internal or future fields", () => {
+    const order = openOrder(9, { scheduledDate: "2026-11-14", scheduledTime: "09:00", preferredDate: "2026-11-15", preferredTime: "10:00", closurePolicy: "internal_direct", taskDateBasis: "installation", sourceChannel: "customer_service", addressText: "Synthetic street", address: "Synthetic street", region: "Eastern", acType: "split", acDetails: [{ type: "split", count: 2 }], serviceSummary: "Installation", serviceType: "installation", notes: "Public operational note", createdAt: "2026-11-13T09:00:00Z", zamilOtpCode: "SECRET", internalFutureSecret: "SECRET" });
+    const report = buildDailyOperationsReport({ operationalDate: "2026-11-14", orders: [order], includeOrders: true });
+    for (const key of ["closurePolicy", "taskDateBasis", "scheduledDate", "scheduledTime", "preferredDate", "preferredTime", "sourceChannel", "addressText", "address", "region", "acType", "acDetails", "serviceSummary", "serviceType", "notes", "createdAt"]) assert.deepEqual(report.orders[0][key], order[key], key);
+    assert.equal("zamilOtpCode" in report.orders[0], false);
+    assert.equal("internalFutureSecret" in report.orders[0], false);
+  });
+
+  it("uses the analytics SLA-risk definition, separately from actual SLA-exceeded issues", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-11-14", orders: [openOrder(1, { status: "suspended" }), openOrder(2, { status: "delayed" }), openOrder(3, { status: "completed", notes: "Completed exceed SLA: Yes" }), openOrder(4, { notes: "Completed exceed SLA: No" })] });
+    assert.equal(report.summary.slaRisk, 3);
+    assert.equal(report.issues.items.find(x => x.numericId === 1).reasons.includes("sla_exceeded"), false);
+  });
+
+  it("keeps technicians with identical names separate by identity", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-08-10", orders: [
+      openOrder(1, { technicianId: "T-1", technicianName: "Ali" }),
+      openOrder(2, { technicianId: "T-2", technicianName: "Ali" }),
+    ] });
+    assert.equal(report.technicianRows.length, 2);
+    assert.deepEqual(report.technicianRows.map((row) => row.total), [1, 1]);
+    assert.ok(report.technicianRows.every((row) => row.label === "Ali"));
+  });
+
+  it("uses consistent finite nonnegative device counts in summaries, groups and exports", () => {
+    const report = buildDailyOperationsReport({ operationalDate: "2026-08-10", includeOrders: true, orders: [
+      openOrder(1, { acCount: 0, devices: 9 }),
+      openOrder(2, { acCount: undefined, devices: 3 }),
+      openOrder(3, { acCount: -2 }),
+      openOrder(4, { acCount: Infinity }),
+    ] });
+    assert.equal(report.summary.devices, 3);
+    assert.equal(report.cityRows.reduce((sum, row) => sum + row.devices, 0), 3);
+    assert.equal(report.orders.reduce((sum, order) => sum + order.devices, 0), 3);
+  });
+
   it("reports all 41 open blockers and paginates them 40 then 1", () => {
     const orders = [openOrder(1, { status: "completed", externalStatus: "Completed" }), openOrder(2, { status: "completed", externalStatus: "Completed" }), ...Array.from({ length: 41 }, (_, index) => openOrder(index + 3))];
     const first = buildDailyOperationsReport({ operationalDate: "2026-08-10", orders, limit: 40 });

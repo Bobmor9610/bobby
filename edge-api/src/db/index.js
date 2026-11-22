@@ -1,5 +1,6 @@
 import { createD1DatabaseAdapter } from "../services/d1.js";
 import { createSupabaseDatabaseAdapter } from "./supabaseAdapter.js";
+import { assertSupabaseTargetMatchesMode } from "./supabaseTargetGuard.js";
 
 /**
  * Database adapter boundary.
@@ -20,6 +21,7 @@ export function getDatabase(env = {}) {
         "Supabase database adapter is gated. Set SUPABASE_API_MODE=local|staging|production, or ALLOW_SUPABASE_STAGING_API=true for local/staging validation."
       );
     }
+    assertSupabaseTargetMatchesMode(env);
     return createSupabaseDatabaseAdapter(env);
   }
 

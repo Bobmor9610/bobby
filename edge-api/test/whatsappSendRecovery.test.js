@@ -1,0 +1,2 @@
+import assert from 'node:assert/strict';import test from 'node:test';import {sendOrderWhatsAppMessage} from '../src/services/whatsappService.js';
+test('missing outbound idempotency identity fails before provider network',async()=>{let calls=0;await assert.rejects(sendOrderWhatsAppMessage({WHATSAPP_ACCESS_TOKEN:'synthetic',WHATSAPP_PHONE_NUMBER_ID:'synthetic'},{id:1,phone:'0500000000'},{mode:'template'},async()=>{calls++;return Response.json({messages:[{id:'synthetic'}]});}),e=>e.statusCode===428);assert.equal(calls,0);});

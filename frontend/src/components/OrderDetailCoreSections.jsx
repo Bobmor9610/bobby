@@ -1,4 +1,5 @@
 import React from 'react';
+import OrderProviderHistory from './OrderProviderHistory';
 import OrderDeviceBreakdown from './OrderDeviceBreakdown';
 import { buildWhatsAppUrl } from '../services/api';
 import {
@@ -215,9 +216,11 @@ export default function OrderDetailCoreSections({
         )}
       </div>
 
+      <OrderProviderHistory order={order} lang={lang} />
+
       {order.notes ? (
         <details className="task-mini-panel order-audit-trail">
-          <summary>{labels.notes || (lang === 'ar' ? 'السجل الكامل' : 'Full audit trail')}</summary>
+          <summary>{lang === 'ar' ? 'ملاحظات الطلب' : 'Order notes'}</summary>
           <strong style={{ whiteSpace: 'pre-wrap' }}>{order.notes}</strong>
         </details>
       ) : null}

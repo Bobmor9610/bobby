@@ -1,0 +1,255 @@
+{
+  "kind": "reactive-assignment-candidate",
+  "preparedOn": "2026-11-06",
+  "productionReleased": false,
+  "productionUnchanged": {
+    "workerVersion": "effdbae7-0793-4209-8b5a-1457e35e36f3",
+    "automationIntervalMinutes": 60,
+    "runOnNewOrders": false,
+    "identityExpiresAt": "2026-11-06T21:00:00Z",
+    "reactiveMigrationsApplied": false
+  },
+  "migrations": [
+    {
+      "path": "supabase/migrations/20261106120948_assignment_reactive_automation_fence.sql",
+      "sha256": "f744bd87056e034b231608c4a89572650e86c8d11a0cf0330c9010cfab49bb06"
+    },
+    {
+      "path": "supabase/migrations/20261106122558_assignment_revoked_intake_run_recovery.sql",
+      "sha256": "6277da5076fa894a8855d04f4624400682151c08913faf789f900529e3b86209"
+    }
+  ],
+  "defaultQueueFlag": false,
+  "runtimeContract": {
+    "workerIntake": "persist, enqueue version-fenced wake, return queued without claiming assigned",
+    "vps": "existing authenticated HTTP contract, shared durable runner",
+    "recovery": "existing five-minute Cron, deployment sets automationIntervalMinutes=5",
+    "sameIdentityRequiredAtClaimAndCommit": true,
+    "newOrderCooldownSeconds": 60,
+    "partialPages": "durable SQL continuation, queue retry",
+    "publicationFailure": "source remains persisted; next periodic sweep can recover",
+    "scopesAndCapsChanged": false
+  },
+  "verification": {
+    "workspaceWorkerTests": 1379,
+    "isolatedCandidateTests": 1361,
+    "lint": true,
+    "stagingGate": true,
+    "stagingDryRun": true,
+    "postgresSuite": "passed, including 7 reactive checks and prior concurrency/capacity/lease/page/outbox checks",
+    "localRegression": "revoked active intake run blocked periodic claim; red before forward migration, green after",
+    "stagingImmediate": {
+      "assigned": 2,
+      "notifications": 2,
+      "outboxes": 2,
+      "runs": 1,
+      "completed": 1,
+      "leases": 0,
+      "delivery": [
+        {
+          "count": 2,
+          "status": "no_recipients"
+        }
+      ]
+    },
+    "stagingExpired": {
+      "expiredWakeRejected": true,
+      "noRunCreatedAfterExpiry": true,
+      "assignedBeforeRecovery": 2,
+      "newIdentityVersion": 32,
+      "preparedAt": "2026-11-06T12:20:07.820Z",
+      "noExplicitWakeSentForRecovery": true
+    },
+    "stagingActualCron": {
+      "actualCronRecovery": true,
+      "noManualWakeForRecovery": true,
+      "completedRun": {
+        "trigger_kind": "interval",
+        "created_at": "2026-11-06T12:30:16.023Z",
+        "completed_at": "2026-11-06T12:30:17.303Z",
+        "identity_version": 32
+      },
+      "assigned": 3,
+      "syntheticOnly": true,
+      "stagingRef": "vujcasxqmzltfmstijwu"
+    },
+    "stagingFinalFenceRollbackProbe": {
+      "ref": "vujcasxqmzltfmstijwu",
+      "oldWakeRejected": true,
+      "preparedIntakeRevocationRejected": true,
+      "revokedIntakeAbandoned": true,
+      "periodicRecoveryWithImmediateIntakeDisabled": true,
+      "backendRole": "service_role",
+      "rolledBack": true,
+      "baselineRestored": true
+    },
+    "stagingFinalDatabase": {
+      "reactiveMigrationHashesMatch": true,
+      "reactiveRpcsBackendOnly": true,
+      "readOnly": true,
+      "ref": "vujcasxqmzltfmstijwu",
+      "migrationVersionParity": true,
+      "canonicalMigrationHashMatches": true,
+      "eightAssignmentMigrationFilesPinned": true,
+      "ninthOperationalQassimMigrationHashMatches": true,
+      "historySqlFragmentsExactExceptWhitespaceAndSeparators": true,
+      "counts": {
+        "orders": 0,
+        "auth_users": 0,
+        "active_users": 0,
+        "notifications": 0,
+        "outboxes": 0,
+        "runs": 0,
+        "policies": 0,
+        "imports": 0
+      },
+      "flags": {
+        "guard": false,
+        "identity_enabled": false,
+        "settings_enabled": "false"
+      },
+      "cityFunctionsBackendOnly": true,
+      "assignmentTablesRls": 15
+    },
+    "providerFinal": {
+      "verifiedAt": "2026-11-06T12:36:48.493Z",
+      "staging": {
+        "bindings": [
+          {
+            "name": "APP_ENABLED",
+            "text": "false",
+            "type": "plain_text"
+          },
+          {
+            "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+            "text": "false",
+            "type": "plain_text"
+          },
+          {
+            "name": "ASSIGNMENT_POLICY_QUEUE_ENABLED",
+            "text": "false",
+            "type": "plain_text"
+          },
+          {
+            "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+            "text": "false",
+            "type": "plain_text"
+          },
+          {
+            "name": "SUPABASE_URL",
+            "text": "https://vujcasxqmzltfmstijwu.supabase.co",
+            "type": "plain_text"
+          }
+        ],
+        "version": [
+          {
+            "version_id": "e50beb3e-aaa0-4485-b488-ec3fb8601b84",
+            "percentage": 100
+          }
+        ],
+        "schedules": [],
+        "queue": {
+          "settings": {
+            "delivery_delay": 0,
+            "delivery_paused": false,
+            "message_retention_period": 86400
+          },
+          "metrics": {
+            "backlog_count": 0,
+            "backlog_bytes": 0,
+            "oldest_message_timestamp_ms": 0
+          }
+        }
+      },
+      "production": {
+        "bindings": [
+          {
+            "name": "APP_ENABLED",
+            "text": "true",
+            "type": "plain_text"
+          },
+          {
+            "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+            "text": "true",
+            "type": "plain_text"
+          },
+          {
+            "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+            "text": "true",
+            "type": "plain_text"
+          },
+          {
+            "name": "SUPABASE_URL",
+            "text": "https://ebpdlfweiojtqwrragzc.supabase.co",
+            "type": "plain_text"
+          }
+        ],
+        "version": [
+          {
+            "version_id": "effdbae7-0793-4209-8b5a-1457e35e36f3",
+            "percentage": 100
+          }
+        ]
+      }
+    },
+    "advisors": {
+      "managementSecurityAndPerformance": "permission denied",
+      "fallback": {
+        "readOnly": true,
+        "ref": "vujcasxqmzltfmstijwu",
+        "total": 390,
+        "comparisonBaseline": "2026-11-04 (not immediate pre-migration)",
+        "added": 46,
+        "removed": 1,
+        "counts": {
+          "INFO:PERFORMANCE": 285,
+          "INFO:SECURITY": 104,
+          "WARN:PERFORMANCE": 1
+        },
+        "addedNames": {
+          "INFO:unused_index": 46
+        },
+        "newImportant": [],
+        "important": [
+          {
+            "name": "duplicate_index",
+            "level": "WARN",
+            "cacheKey": "duplicate_index_public_customer_follow_ups_{customer_follow_ups_team_open_due_idx,customer_follow_ups_workspace_open_due_idx}"
+          }
+        ]
+      }
+    },
+    "physicalPushReceiptTested": false,
+    "browserRetested": false,
+    "productionSyntheticDataCreated": false
+  },
+  "rehearsalLimits": {
+    "syntheticOrders": 3,
+    "duplicateWakeMessages": 10,
+    "largeVolumeQueueLoadTested": false,
+    "cronCreatedAt": "2026-11-06T12:20:04.942114Z",
+    "cronActualRunAt": "2026-11-06T12:30:16.023Z",
+    "stagingVpsRunner": "stopped only during exclusive window, restarted after cleanup; Production services untouched"
+  },
+  "sourceIsolation": "R7 baseline plus task-specific patches; unrelated root adapter/application edits excluded",
+  "rolloutReview": {
+    "ownerApprovalRequiredBy": "AGENTS.md Production exact-action rule",
+    "targetRef": "ebpdlfweiojtqwrragzc",
+    "actions": [
+      "verify current backup, runtime/source hashes, migration history and active imports/leases",
+      "quiesce assignment/intake work and apply the two pinned forward migrations only",
+      "deploy isolated backend preserving live Production domain/CORS/Web Push/secrets with queue flag initially closed",
+      "verify previous requests/imports drained before enabling immediate intake",
+      "enable ASSIGNMENT_POLICY_QUEUE_ENABLED and set automationIntervalMinutes=5 and runOnNewOrders=true",
+      "keep the same five cities, all hard caps, Excel disabled and existing approved delegation expiry; do not extend the window implicitly",
+      "verify real HTTP/queue/cron/audit/outbox outcomes before declaring rollout complete"
+    ],
+    "rollback": [
+      "disable assignment settings and immediate intake first",
+      "revoke automation delegation and wait for live leases",
+      "close queue flag before rollback to old code",
+      "keep applied migrations, existing assignments, audit and outbox; do not re-enable legacy assignment automatically"
+    ]
+  },
+  "committedOrPushed": false
+}

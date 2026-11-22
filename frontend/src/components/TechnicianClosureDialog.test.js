@@ -99,11 +99,13 @@ describe('TechnicianClosureDialog view rules', () => {
     ));
 
     expect(container.querySelector('input[inputmode="numeric"]')).toBeNull();
+    expect(container.textContent).not.toContain('Zamil');
     await clickButton(container, 'Confirm and close task');
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onRequest).not.toHaveBeenCalled();
     expect(onVerify).not.toHaveBeenCalled();
     expect(container.querySelector('[role="status"]').textContent).toContain('closed successfully');
+    expect(container.textContent).not.toContain('Zamil');
 
     await act(async () => root.unmount());
     container.remove();

@@ -27,6 +27,18 @@ describe("technician order server-side scopes", () => {
     );
   });
 
+  it("keeps today's open orders and every pending OTP in the closure queue", () => {
+    const closureRows = [
+      ...rows,
+      { id: 9, status: "completed", scheduled_date: "2026-08-01", zamil_closure_status: "requested" },
+      { id: 10, status: "suspended", scheduled_date: "2026-08-08", zamil_closure_status: "requested" },
+    ];
+    assert.deepEqual(
+      filterTechnicianOrderRows(closureRows, { operationalDate: "2026-08-08", workQueue: "closure" }).map((row) => row.id),
+      [8, 3, 9],
+    );
+  });
+
   it("applies follow-up and return queues before pagination", () => {
     assert.deepEqual(
       filterTechnicianOrderRows(rows, {

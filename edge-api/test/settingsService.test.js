@@ -30,7 +30,6 @@ describe("assignment settings", () => {
     assert.equal(normalized.respectDailyCapacity, true);
     assert.equal(normalized.strictness, "balanced");
     assert.deepEqual(normalized.priorityOrder, [
-      "selected_city",
       "lowest_load",
       "area_availability",
       "smart_coverage",
@@ -57,7 +56,7 @@ describe("assignment settings", () => {
     assert.equal(defaults.strictness, "balanced");
     assert.ok(defaults.priorityOrder.includes("smart_coverage"));
     assert.ok(defaults.priorityOrder.includes("remaining_capacity"));
-    assert.ok(defaults.priorityOrder.includes("selected_city"));
+    assert.ok(!defaults.priorityOrder.includes("selected_city"));
   });
 
   it("normalizes VPS automation fields and interval boundaries", () => {
@@ -234,5 +233,33 @@ describe("assignment settings", () => {
     assert.equal(result.enabled, true);
     assert.equal(result.executionMode, "vps_automatic");
     assert.equal(JSON.parse(storedJson).enabled, true);
+  });
+
+  it("writes conditionally when the editor supplies the loaded updatedAt and reports a stale row", async () => {
+    let storedJson = JSON.stringify({ enabled: true });
+    let storedAt = "2026-11-16T09:20:40.024397+00:00";
+    const calls = [];
+    const database = {
+      settings: {
+        upsertAssignmentSettingsRow: async () => { throw new Error("unconditional upsert must not run"); },
+        updateAssignmentSettingsRowIfCurrent: async ({ settingsJson, expectedUpdatedAt }) => {
+          calls.push(expectedUpdatedAt);
+          if (expectedUpdatedAt !== storedAt) return null;
+          storedJson = settingsJson;
+          storedAt = "2026-11-16T09:21:00.000Z";
+          return { id: 1 };
+        },
+        getAssignmentSettingsRow: async () => ({ settings_json: storedJson, updated_at: storedAt }),
+      },
+    };
+
+    const stale = await writeAssignmentSettings({}, { enabled: false }, database, { expectedUpdatedAt: "2026-11-16T09:00:00.000Z" });
+    assert.equal(stale, null);
+    assert.equal(JSON.parse(storedJson).enabled, true);
+
+    const saved = await writeAssignmentSettings({}, { enabled: false }, database, { expectedUpdatedAt: "2026-11-16T09:20:40.024397+00:00" });
+    assert.equal(saved.enabled, false);
+    assert.equal(saved.updatedAt, "2026-11-16T09:21:00.000Z");
+    assert.deepEqual(calls, ["2026-11-16T09:00:00.000Z", "2026-11-16T09:20:40.024397+00:00"]);
   });
 });

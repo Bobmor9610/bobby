@@ -172,4 +172,65 @@ describe('CustomerEngagementWorkspace', () => {
     expect(payload.idempotencyKey.length).toBeGreaterThanOrEqual(16);
     expect(node.textContent).toContain('The contact outcome was saved');
   });
+
+  it('retries the identical interaction command after a lost response, including its timestamp', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-11-16T09:00:00Z'));
+    try {
+      const followUp = { id: 41, version: 2, dueAt: '2026-11-16T09:00:00Z', reason: 'Retry proof', priority: 'normal', assigneeName: 'Agent', subjectReference: 'SO-RETRY', subjectName: 'Customer', contactPhoneLast4: '4567', subject: { kind: 'order', id: 42 } };
+      mockGetSummary.mockResolvedValue({ operationalDate: '2026-11-16', mine: {}, workspace: {} });
+      mockListFollowUps.mockResolvedValue({ results: [followUp] });
+      mockGetSubjectContact.mockResolvedValue({ contactPhone: '0500004567' });
+      mockRecordInteraction.mockRejectedValueOnce(new Error('Network response lost')).mockResolvedValueOnce({ outcome: 'replayed' });
+      await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+      await act(async () => { node.querySelector('.ces-contact-button').click(); });
+      await act(async () => { node.querySelector('.ces-dialog form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      const firstPayload = mockRecordInteraction.mock.calls[0][2];
+      jest.setSystemTime(new Date('2026-11-16T09:02:00Z'));
+      await act(async () => { node.querySelector('.ces-dialog form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+      expect(mockRecordInteraction).toHaveBeenCalledTimes(2);
+      expect(mockRecordInteraction.mock.calls[1][2]).toEqual(firstPayload);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('loads the next follow-up page without dropping or duplicating existing tasks', async () => {
+    const row = id => ({ id, version: 0, dueAt: '2026-11-16T09:00:00Z', reason: 'Task '+id, priority: 'normal', subjectReference: 'SO-'+id, subjectName: 'Customer '+id, subject: { kind: 'order', id } });
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-11-16', mine: {}, workspace: {} });
+    mockListFollowUps.mockResolvedValueOnce({ results: [row(1)], hasMore: true, nextCursor: 'opaque-next' }).mockResolvedValueOnce({ results: [row(1),row(2)], hasMore: false });
+    await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+    const more = [...node.querySelectorAll('button')].find(b => b.textContent === 'Load more');
+    expect(more).toBeDefined();
+    await act(async () => { more.click(); });
+    expect(mockListFollowUps).toHaveBeenLastCalledWith({ scope: 'mine', due: 'today', subjectType: 'all', search: '', limit: 50, cursor: 'opaque-next' });
+    expect(node.querySelectorAll('.ces-followup-card')).toHaveLength(2);
+    expect([...node.querySelectorAll('button')].some(b => b.textContent === 'Load more')).toBe(false);
+  });
+
+  it('ignores the old scope response when it finishes after the selected workspace response', async () => {
+    let resolveOld;
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-11-16', mine: {}, workspace: {} });
+    mockListFollowUps.mockReturnValueOnce(new Promise(resolve => { resolveOld=resolve; })).mockResolvedValueOnce({ results: [{ id: 2, version: 0, dueAt: '2026-11-16T09:00:00Z', reason: 'Workspace current', priority: 'normal', subjectReference: 'WORKSPACE-CURRENT', subjectName: 'Current' }] });
+    await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+    await act(async () => { [...node.querySelectorAll('button')].find(b => b.textContent.trim() === 'Team workspace').click(); });
+    expect(node.textContent).toContain('WORKSPACE-CURRENT');
+    await act(async () => { resolveOld({ results: [{ id: 1, version: 0, dueAt: '2026-11-16T09:00:00Z', reason: 'Old mine', priority: 'normal', subjectReference: 'OLD-MINE', subjectName: 'Old' }] }); });
+    expect(node.textContent).toContain('WORKSPACE-CURRENT');
+    expect(node.textContent).not.toContain('OLD-MINE');
+  });
+
+
+  it('does not reload a previous scope when an earlier source refresh finishes late', async () => {
+    let resolveMaterialize;
+    mockGetSummary.mockResolvedValue({ operationalDate: '2026-11-16', mine: {}, workspace: {} });
+    const row = name => ({ id: name==='OLD-MINE'?1:2, version: 0, dueAt: '2026-11-16T09:00:00Z', reason: 'Contact', priority: 'normal', subjectReference: name, subjectName: name });
+    mockListFollowUps.mockResolvedValueOnce({ results: [row('OLD-MINE')] }).mockResolvedValueOnce({ results: [row('WORKSPACE-CURRENT')] }).mockResolvedValue({ results: [row('OLD-MINE')] });
+    mockMaterializeFollowUps.mockReturnValue(new Promise(resolve => { resolveMaterialize = resolve; }));
+    await act(async () => { root.render(<CustomerEngagementWorkspace />); });
+    await act(async () => { node.querySelector('.ces-hero-status button').click(); });
+    await act(async () => { [...node.querySelectorAll('button')].find(b => b.textContent.trim() === 'Team workspace').click(); });
+    await act(async () => { resolveMaterialize({ createdCount: 1 }); });
+    expect(node.textContent).toContain('WORKSPACE-CURRENT');
+    expect(mockListFollowUps).toHaveBeenCalledTimes(2);
+  });
+
 });

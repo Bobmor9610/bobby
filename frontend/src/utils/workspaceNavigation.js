@@ -3,12 +3,14 @@ import {
   FiAlertTriangle,
   FiBarChart2,
   FiBell,
+  FiBookOpen,
   FiCalendar,
   FiClipboard,
   FiClock,
   FiFileText,
   FiGrid,
   FiHome,
+  FiKey,
   FiList,
   FiMessageSquare,
   FiPlusCircle,
@@ -29,12 +31,14 @@ const ICONS = {
   alertTriangle: FiAlertTriangle,
   barChart: FiBarChart2,
   bell: FiBell,
+  book: FiBookOpen,
   calendar: FiCalendar,
   clipboard: FiClipboard,
   clock: FiClock,
   fileText: FiFileText,
   grid: FiGrid,
   home: FiHome,
+  key: FiKey,
   list: FiList,
   message: FiMessageSquare,
   phone: FiMessageSquare,
@@ -178,8 +182,11 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/operations`, labels.operationsBoard, 'activity', { end: true }),
           item(`${workspaceBasePath}/operations/orders`, labels.allOrders, 'list', { end: true }),
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
+          item(`${workspaceBasePath}/operations/whatsapp`, 'فرز واتساب / WhatsApp triage', 'messageCircle'),
           item(`${workspaceBasePath}/operations/assignments`, labels.assignments, 'users'),
           item(`${workspaceBasePath}/operations/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/closure-monitor`, labels.closureMonitor, 'key'),
+          item(`${workspaceBasePath}/field-guide`, labels.fieldGuide, 'book'),
           item(`${workspaceBasePath}/operations/teams`, labels.installationTeams, 'users'),
           item(`${workspaceBasePath}/excel-import`, labels.excelSync, 'upload'),
         ],
@@ -206,7 +213,10 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/complaints`, labels.complaints, 'alertTriangle', { end: true }),
           item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
           item(`${workspaceBasePath}/assignments`, labels.assignments, 'users'),
+          item(`${workspaceBasePath}/whatsapp`, 'فرز واتساب / WhatsApp triage', 'messageCircle'),
           item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
+          item(`${workspaceBasePath}/closure-monitor`, labels.closureMonitor, 'key'),
+          item(`${workspaceBasePath}/field-guide`, labels.fieldGuide, 'book'),
           item(`${workspaceBasePath}/teams`, labels.installationTeams, 'users'),
         ],
       },
@@ -249,9 +259,11 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
 
   if (role === 'technician') {
     const taskItems = [
+      item(`${workspaceBasePath}/closure`, labels.closureCenter, 'key'),
       item(`${workspaceBasePath}/follow-up`, labels.followUp, 'activity'),
       item(`${workspaceBasePath}/returns`, labels.returns, 'refresh'),
       item(`${workspaceBasePath}/completed`, labels.completedOrders, 'fileText'),
+      item(`${workspaceBasePath}/additional-works`, labels.additionalWorks, 'fileText'),
       item(`${workspaceBasePath}/announcements`, labels.announcements, 'bell'),
     ];
     if (canManageTechnicianTeam(user)) {
@@ -269,8 +281,9 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(workspaceBasePath, labels.technicianOverview || labels.taskOverview, 'grid', { activeSearch: true }),
-          item(`${workspaceBasePath}?scope=today`, labels.daily, 'calendar', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=today`, labels.daily, 'calendar', { activeSearch: true, activeSearchPrefixes: ['?scope=custom'] }),
           item(`${workspaceBasePath}?scope=tomorrow`, labels.tomorrow, 'calendar', { activeSearch: true }),
+          item(`${workspaceBasePath}?scope=week`, labels.weekly, 'calendar', { activeSearch: true }),
         ],
       },
       {
@@ -294,6 +307,20 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         id: 'portal',
         title: labels.workspace,
         items: [item(workspaceBasePath, labels.customerOverview, 'home', { end: true })],
+      },
+    ];
+  }
+
+  if (role === 'accountant') {
+    return [
+      {
+        id: 'accounting',
+        title: labels.accounting,
+        grouped: true,
+        items: [
+          item(workspaceBasePath, labels.accountingOverview, 'barChart', { end: true }),
+          item(`${workspaceBasePath}/additional-works`, labels.additionalWorks, 'fileText'),
+        ],
       },
     ];
   }

@@ -1,0 +1,527 @@
+{
+  "projectRef": "ebpdlfweiojtqwrragzc",
+  "capturedOn": "2026-11-04",
+  "metadataOnly": true,
+  "migrations": [
+    {
+      "version": "20260417000000",
+      "name": "zamil_orders"
+    },
+    {
+      "version": "20260417000001",
+      "name": "import_jobs"
+    },
+    {
+      "version": "20260527000000",
+      "name": "core_schema_from_d1"
+    },
+    {
+      "version": "20260527001000",
+      "name": "harden_identity_sequences"
+    },
+    {
+      "version": "20260612000000",
+      "name": "audit_logs"
+    },
+    {
+      "version": "20260704040610",
+      "name": "align_legacy_service_orders_customer_service"
+    },
+    {
+      "version": "20260704080000",
+      "name": "harden_supabase_runtime_compat"
+    },
+    {
+      "version": "20260709080040",
+      "name": "strengthen_order_sources_and_complaints"
+    },
+    {
+      "version": "20260709090000",
+      "name": "technician_middleware_runtime"
+    },
+    {
+      "version": "20260710235037",
+      "name": "align_technician_excel_team_codes"
+    },
+    {
+      "version": "20260713011000",
+      "name": "operations_day_snapshots"
+    },
+    {
+      "version": "20260715000000",
+      "name": "user_session_revocation"
+    },
+    {
+      "version": "20260715013000",
+      "name": "enable_zamil_auto_sync_default"
+    },
+    {
+      "version": "20260715020000",
+      "name": "repair_legacy_service_order_drift"
+    },
+    {
+      "version": "20260715023907",
+      "name": "prevent_duplicate_service_order_wo_ids"
+    },
+    {
+      "version": "20260715214748",
+      "name": "zamil_sync_observability"
+    },
+    {
+      "version": "20260716093600",
+      "name": "import_job_chunk_retry_claims"
+    },
+    {
+      "version": "20260717042000",
+      "name": "reduce_sync_io_hotspots"
+    },
+    {
+      "version": "20260717045500",
+      "name": "operations_summary_rpc"
+    },
+    {
+      "version": "20260717051000",
+      "name": "technician_workspace_io"
+    },
+    {
+      "version": "20260717062000",
+      "name": "order_internal_messages"
+    },
+    {
+      "version": "20260717211125",
+      "name": "assignment_settings_vps_automation"
+    },
+    {
+      "version": "20260718003000",
+      "name": "kumeeltech_app_control"
+    },
+    {
+      "version": "20260731221500",
+      "name": "fcm_device_tokens"
+    },
+    {
+      "version": "20260802201449",
+      "name": "batch_auto_assignment"
+    },
+    {
+      "version": "20260802234642",
+      "name": "repair_technician_team_schema_drift"
+    },
+    {
+      "version": "20260803002000",
+      "name": "harden_public_api_rls"
+    },
+    {
+      "version": "20260804123000",
+      "name": "order_export_tracking"
+    },
+    {
+      "version": "20260809040920",
+      "name": "operations_dashboard_analytics"
+    },
+    {
+      "version": "20260809062305",
+      "name": "assignment_integrity_outbox"
+    },
+    {
+      "version": "20260810014635",
+      "name": "tarkib_pro_app_control"
+    },
+    {
+      "version": "20260815013000",
+      "name": "link_application_users_to_supabase_auth"
+    },
+    {
+      "version": "20260815020642",
+      "name": "atomic_import_job_chunk_processing"
+    },
+    {
+      "version": "20260815022103",
+      "name": "atomic_import_job_creation"
+    },
+    {
+      "version": "20260815032404",
+      "name": "atomic_managed_user_profile_update"
+    },
+    {
+      "version": "20260815213046",
+      "name": "atomic_managed_technician_lifecycle"
+    },
+    {
+      "version": "20260815222018",
+      "name": "append_order_message_atomically"
+    },
+    {
+      "version": "20260815234042",
+      "name": "atomic_manual_assignment"
+    },
+    {
+      "version": "20260818090000",
+      "name": "project_workspace_foundation"
+    },
+    {
+      "version": "20260818120000",
+      "name": "create_project_workspace_rpc"
+    },
+    {
+      "version": "20260818150000",
+      "name": "project_school_registry"
+    },
+    {
+      "version": "20260818151000",
+      "name": "project_school_import_rpcs"
+    },
+    {
+      "version": "20260818152000",
+      "name": "narrow_project_school_import_privileges"
+    },
+    {
+      "version": "20260820044803",
+      "name": "atomic_order_archive_restore"
+    },
+    {
+      "version": "20260820070600",
+      "name": "project_planning_versions"
+    },
+    {
+      "version": "20260820070700",
+      "name": "project_plan_rpcs"
+    },
+    {
+      "version": "20260820074429",
+      "name": "project_execution_lifecycle"
+    },
+    {
+      "version": "20260820074432",
+      "name": "project_customer_access"
+    },
+    {
+      "version": "20260820090334",
+      "name": "prevent_stale_project_plan_approval"
+    },
+    {
+      "version": "20260820091603",
+      "name": "prevent_project_plan_version_rollback"
+    },
+    {
+      "version": "20260820095534",
+      "name": "add_project_site_technician_assignment"
+    },
+    {
+      "version": "20260822033551",
+      "name": "technician_manager_team_summary"
+    },
+    {
+      "version": "20260823093000",
+      "name": "service_order_warehouse_receipt"
+    },
+    {
+      "version": "20260823110338",
+      "name": "harden_warehouse_receipt_and_password_rotation"
+    },
+    {
+      "version": "20260823121730",
+      "name": "correct_imported_ac_types"
+    },
+    {
+      "version": "20260824200505",
+      "name": "independent_complaint_cases"
+    },
+    {
+      "version": "20260825100000",
+      "name": "project_configuration_domain"
+    },
+    {
+      "version": "20260825101500",
+      "name": "project_configuration_commands"
+    },
+    {
+      "version": "20260825102500",
+      "name": "project_configuration_catalog_command"
+    },
+    {
+      "version": "20260825103000",
+      "name": "project_execution_action_contract"
+    },
+    {
+      "version": "20260825104500",
+      "name": "project_reporting_reads"
+    },
+    {
+      "version": "20260826130756",
+      "name": "service_order_closure_policy"
+    },
+    {
+      "version": "20260826202126",
+      "name": "complaint_regional_manager_assignment"
+    },
+    {
+      "version": "20260826204125",
+      "name": "centralized_order_reference_catalogs"
+    },
+    {
+      "version": "20260826211043",
+      "name": "centralized_device_catalog"
+    },
+    {
+      "version": "20260827073000",
+      "name": "preserve_inactive_password_requirement"
+    },
+    {
+      "version": "20260828084035",
+      "name": "technician_workspace_summary"
+    },
+    {
+      "version": "20260828101500",
+      "name": "fix_technician_workspace_summary_actor_scope"
+    },
+    {
+      "version": "20260829090512",
+      "name": "system_owner_authority"
+    },
+    {
+      "version": "20260829105138",
+      "name": "system_owner_bootstrap_actor"
+    },
+    {
+      "version": "20260829183233",
+      "name": "prevent_inline_service_order_photos"
+    },
+    {
+      "version": "20260830090000",
+      "name": "system_owner_order_date_health"
+    },
+    {
+      "version": "20260830122046",
+      "name": "harden_zamil_orders_data_api_access"
+    },
+    {
+      "version": "20260830193110",
+      "name": "customer_service_manual_order_index"
+    },
+    {
+      "version": "20260831193000",
+      "name": "project_default_equipment_catalog"
+    },
+    {
+      "version": "20260831194500",
+      "name": "project_site_direct_ownership"
+    },
+    {
+      "version": "20260901120000",
+      "name": "enforce_complaint_customer_order_link"
+    },
+    {
+      "version": "20260901232112",
+      "name": "system_owner_order_control_foundation"
+    },
+    {
+      "version": "20260901233434",
+      "name": "system_owner_order_control_commands"
+    },
+    {
+      "version": "20260903103000",
+      "name": "customer_engagement_foundation"
+    },
+    {
+      "version": "20260903104500",
+      "name": "customer_engagement_commands"
+    },
+    {
+      "version": "20260905173818",
+      "name": "guard_service_order_replacement_engagement"
+    },
+    {
+      "version": "20260906113000",
+      "name": "customer_engagement_read_backbone"
+    },
+    {
+      "version": "20260906150000",
+      "name": "customer_engagement_contact_lookup"
+    },
+    {
+      "version": "20260906170000",
+      "name": "customer_engagement_follow_up_automation"
+    },
+    {
+      "version": "20260908120000",
+      "name": "normalize_ras_tanura_city_aliases"
+    },
+    {
+      "version": "20260908214907",
+      "name": "customer_engagement_work_queues"
+    },
+    {
+      "version": "20260909143000",
+      "name": "project_geography"
+    },
+    {
+      "version": "20260909144500",
+      "name": "project_geography_commands"
+    },
+    {
+      "version": "20260909150000",
+      "name": "national_project_creation"
+    },
+    {
+      "version": "20260909151000",
+      "name": "national_project_creation_idempotency"
+    },
+    {
+      "version": "20260909153000",
+      "name": "project_site_city_import"
+    },
+    {
+      "version": "20260909160000",
+      "name": "project_site_city_import_concurrency"
+    },
+    {
+      "version": "20260909161000",
+      "name": "project_configuration_registry_derivation"
+    },
+    {
+      "version": "20260909162000",
+      "name": "project_configuration_registry_school_source_filter"
+    },
+    {
+      "version": "20260909163000",
+      "name": "project_geography_read_models"
+    },
+    {
+      "version": "20260910051500",
+      "name": "project_geography_filtered_reads"
+    },
+    {
+      "version": "20260910060000",
+      "name": "project_execution_filtered_reads"
+    },
+    {
+      "version": "20260910060001",
+      "name": "provision_project_eastern_area"
+    },
+    {
+      "version": "20260910180437",
+      "name": "secure_project_site_import_preview_city_update"
+    },
+    {
+      "version": "20260910190000",
+      "name": "project_site_import_commit_privilege"
+    },
+    {
+      "version": "20260910200000",
+      "name": "project_site_import_commit_baseline"
+    },
+    {
+      "version": "20260910201000",
+      "name": "project_site_import_commit_internal_privileges"
+    },
+    {
+      "version": "20260910202000",
+      "name": "project_site_import_committed_baseline_backfill"
+    },
+    {
+      "version": "20260913090000",
+      "name": "project_execution_evidence_visibility"
+    },
+    {
+      "version": "20260913090500",
+      "name": "project_customer_sites_evidence_count"
+    },
+    {
+      "version": "20260913090501",
+      "name": "project_customer_sites_evidence_count_visibility_gate"
+    },
+    {
+      "version": "20260913120000",
+      "name": "project_execution_evidence_category"
+    },
+    {
+      "version": "20260913120500",
+      "name": "project_execution_evidence_category_limits"
+    },
+    {
+      "version": "20260913150000",
+      "name": "project_site_add_evidence"
+    },
+    {
+      "version": "20260915090000",
+      "name": "project_customer_installation_report"
+    },
+    {
+      "version": "20260916090000",
+      "name": "project_customer_sites_installed_date_filter"
+    },
+    {
+      "version": "20260916100000",
+      "name": "project_site_technician_scheduled_installation_date"
+    },
+    {
+      "version": "20260916130000",
+      "name": "project_execution_sites_installed_today_count"
+    },
+    {
+      "version": "20260916140000",
+      "name": "project_customer_sites_installed_today_count"
+    },
+    {
+      "version": "20260916150000",
+      "name": "project_customer_installation_report_installed_date_filter"
+    },
+    {
+      "version": "20260916160000",
+      "name": "project_site_contacts"
+    },
+    {
+      "version": "20260919120000",
+      "name": "project_execution_admin_override_completeness"
+    },
+    {
+      "version": "20260919130000",
+      "name": "project_execution_sites_assigned_user_filter"
+    },
+    {
+      "version": "20260919230554",
+      "name": "allow_team_lead_evidence_and_issues_extra_work_category"
+    },
+    {
+      "version": "20260919232943",
+      "name": "restore_project_site_contacts_with_assignee_filter"
+    },
+    {
+      "version": "20260919233514",
+      "name": "school_customer_submissions_and_scheduled_tasks"
+    },
+    {
+      "version": "20260923213514",
+      "name": "project_manual_school_entry"
+    },
+    {
+      "version": "20260923213606",
+      "name": "project_site_import_additive_commit"
+    },
+    {
+      "version": "20261011082224",
+      "name": "kumeel_personal_platform"
+    },
+    {
+      "version": "20261012204910",
+      "name": "daily_manager_performance_report"
+    },
+    {
+      "version": "20261012204918",
+      "name": "versioned_end_of_day_performance_snapshots"
+    },
+    {
+      "version": "20261013090000",
+      "name": "daily_manager_performance_text_timestamp_compatibility"
+    },
+    {
+      "version": "20261022165650",
+      "name": "operational_notification_outbox"
+    },
+    {
+      "version": "20261022225854",
+      "name": "expire_stale_push_outbox"
+    }
+  ]
+}

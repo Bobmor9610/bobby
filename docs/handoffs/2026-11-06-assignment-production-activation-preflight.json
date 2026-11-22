@@ -1,0 +1,65 @@
+{
+  "ownerInstruction": "فعل الانتناج",
+  "ownerApprovedActivation": true,
+  "scope": [
+    "dammam",
+    "riyadh",
+    "jeddah",
+    "makkah",
+    "yanbu"
+  ],
+  "productionMutationPerformed": false,
+  "observedAt": "2026-11-06T11:42:18.695875+00:00",
+  "productionRef": "ebpdlfweiojtqwrragzc",
+  "productionPolicyTablesInstalled": false,
+  "assignmentMigrationsApplied": 0,
+  "reviewedMigrationHashChecks": [
+    {
+      "version": "20261031002951",
+      "sha256": "8f8398df2a6850869fbf9fab2ecb16e3724335f21256d2b13b14bd70a1cea1f4",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261031005136",
+      "sha256": "f2f4009f1e8f4fb238f226b158a1856447cf020dd55406a8af0e1fba1802275d",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261031005844",
+      "sha256": "f742ec90e4f0f6e95ca4f0051afc090a30f9d3e1ae6471811ca4216eeaed785c",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261031011449",
+      "sha256": "c32fa5f536d346ccd0cec3a79583fe643a06755d1d280e975491e77b3579edf4",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261031020000",
+      "sha256": "065f34ef1a58d3cb900e4d99fa6a44e9ea842aeb4f3e36dbc30a0df1ac7e28ea",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261031160453",
+      "sha256": "caf5f5e7c66a3b2ef807203de91ecb1efc570e52fa3176325c90a3dc38c89b2d",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261104000100",
+      "sha256": "6fe971fe7a7e13d8822ae50b53e11aee34ec1edd1d78a186f2e331b373bad992",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261104000200",
+      "sha256": "0712e7b78c71e0f8fe03315175588eec299c907407bada87630f0ea4c641f48c",
+      "matchesReviewedFile": true
+    },
+    {
+      "version": "20261105210334",
+      "sha256": "ba65922c55957da40541efd8fd21f73105dbd620f183ba26dda16dce0c3b554a",
+      "matchesReviewedFile": true
+    }
+  ],
+  "blockingRequirement": "AGENTS.md: verified backup before an approved production database mutation",
+  "backupVerification": "Unavailable through connected Supabase tools; no local Management API token provisioned. No backup downloaded or restoration attempted."
+}

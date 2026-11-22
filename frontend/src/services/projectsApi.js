@@ -62,6 +62,8 @@ export function createRemoteProjectsApi(apiClient) {
       apiClient.get(`${projectPath(projectId)}/configuration`, { ...config, params }),
     saveCatalog: (projectId, payload, idempotencyKey) =>
       apiClient.put(`${projectPath(projectId)}/configuration/catalog`, payload, commandConfig(idempotencyKey)),
+    adjustBaseline: (projectId, payload, idempotencyKey = createKey()) =>
+      apiClient.post(`${projectPath(projectId)}/configuration/baseline-adjustments`, payload, commandConfig(idempotencyKey)),
     saveDraft: (projectId, payload) => apiClient.put(`${projectPath(projectId)}/configuration/draft`, payload),
     validateDraft: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/configuration/validate`, payload),
     proposeDraft: (projectId, payload) => apiClient.post(`${projectPath(projectId)}/configuration/propose`, payload),

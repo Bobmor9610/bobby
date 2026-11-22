@@ -1,0 +1,87 @@
+{
+  "date": "2026-11-07",
+  "productionRef": "ebpdlfweiojtqwrragzc",
+  "readOnlyProduction": true,
+  "provider": {
+    "readOnlyProviderDetail": true,
+    "workOrderId": "81527833238",
+    "salesOrderId": "81527779630",
+    "status": "scheduled",
+    "statusText": "Scheduled",
+    "selectedInstallationDate": "2026-11-07",
+    "chatMessagesCount": 1,
+    "statusHistoryCount": 4,
+    "chatEntryKeys": [
+      "message",
+      "id",
+      "attachments",
+      "createdBy"
+    ],
+    "historyEntryKeys": [
+      "status",
+      "id",
+      "createdAt",
+      "createdBy",
+      "statusText"
+    ],
+    "historyStatuses": [
+      {
+        "status": "new",
+        "hasDate": true,
+        "hasActor": true
+      },
+      {
+        "status": "assigned",
+        "hasDate": true,
+        "hasActor": true
+      },
+      {
+        "status": "pickUpRequested",
+        "hasDate": true,
+        "hasActor": true
+      },
+      {
+        "status": "scheduled",
+        "hasDate": true,
+        "hasActor": true
+      }
+    ],
+    "chatHasText": true,
+    "fetchedAt": "2026-11-07T05:15:46.557Z",
+    "noSourceMessagesPrinted": true,
+    "localOrdersMutated": false
+  },
+  "target": {
+    "soId": "81527779630",
+    "woId": "81527833238",
+    "localId": 15557,
+    "city": "qatif",
+    "unassigned": true,
+    "latestLocalUpdate": "2026-11-06T11:55:57.05999Z",
+    "localStatusAndDateMatchProvider": true,
+    "localChatAbsent": true
+  },
+  "stuckJob": {
+    "createdAt": "2026-11-06T12:28:00.07518Z",
+    "totalRows": 60,
+    "processedRows": 0
+  },
+  "errors24Hours": {
+    "automaticCommitLockTimeout55P03": 149,
+    "manualAssignmentStatementTimeout57014": 7,
+    "manualAssignmentConflictPT409": 9
+  },
+  "policyRejectionsSinceMidnightUTC": 869,
+  "automationScope": "dammam,riyadh,jeddah,makkah,yanbu",
+  "qatifDecision": "NO_AREA_POLICY",
+  "rootCauses": [
+    "row error poisons entire VPS batch without savepoint",
+    "global service_orders locks contend even for review-only runs",
+    "provider status history and chat metadata dropped during mapping",
+    "Full audit trail UI displays notes only"
+  ],
+  "localReproductions": 4,
+  "changesToApplication": false,
+  "deployed": false,
+  "report": "docs/audits/2026-11-07-assignment-zamil-sync-diagnosis.md"
+}
