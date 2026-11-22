@@ -210,3 +210,19 @@ Not on Staging and not in this release: `20261119120000` order_message_idempoten
 
 - `publish_field_guide(87,'admin',0,…)` with `docs/field-guide/field-guide-update-2026-11-21.json` (= Staging v3 content): Production **v1**, 14 sections, acknowledgement required, `published_by_user_id=87`, request id `r12-owner-approved-2026-11-22`. Published directly through the RPC (no admin session available to Claude); the RPC enforced role and content validation.
 - `FIELD_GUIDE_HTTP_ENABLED="true"` added to the top-level vars; API redeployed with the same code: **`60059c28-ac48-46f4-be99-f0d8bab42ef4`** (first attempt failed transiently, retry succeeded). Rollback for the flag only: `666a7cb4`.
+
+## 21. Zamil fast path release (2026-11-22, owner-approved)
+
+- **Cause:** every captured row took the locked write path (~23 rows/min at 225 ms RTT). Fix `b45a903`: captured unchanged rows are read and claimed in pipelined rounds of up to 25, inside a savepoint, with no table lock. New `claim_zamil_capture_if_unchanged` checks xmin after the claim; 'changed' undoes the claim and falls back to the locked path.
+- **Bench** (local Production copy, 225 ms RTT, 300 unchanged rows): old 788 s (23/min), new 60 s (299/min). Real-Postgres fixture: 11 new checks; Zamil and import suites 22/22.
+- **Staging:** `20261116092900` (fixed to skip already-converted functions, `commit` above; the strict guard had refused there safely) and `20261122120000` applied; history 170 → 172. Advisors not run for Staging (connector is Production-only; CLI blocked by `config.toml`).
+- **Production:** `20261122120000` applied; history 177 → **178**; function backend-only; security advisor unchanged.
+- **VPS:** `zamil-import-batch.mjs` and `zamil-import-persistence.mjs` replaced (old copies in `/opt/tarkeeb-pro/.fastpath-rollback-20261122/`), service restarted, 0 restarts.
+- **Incident (minor):** an import check (`node -e import(runner)`) ran one runner cycle outside systemd at ~09:58 UTC. Verified no sync run, import job or order update was created in the 15 minutes around it. Use only `node --check` on the runner.
+- **Next:** watch the next smart sync and tonight's full sync (baseline 8.5 h estimated; pre-R12 2 h 33 min).
+
+## 22. Correction and merge state (2026-11-22)
+
+- **Correction to §17:** the 7 "Production-only" migrations are on `origin/main` (e.g. `20260923213514_project_manual_school_entry`, `20260923213606_project_site_import_additive_commit`, `20261022225854_expire_stale_push_outbox`; daily-manager ones under other versions), not on this branch. `main` also holds `20261022165650_operational_notification_outbox`, which Production does not have.
+- **Additional works enabled in Production** (owner 2026-11-22): API `59203a8c-100c-475c-9940-1c3920416891`; catalog empty; 1 accountant user.
+- **Merge into main:** branch 61 ahead, main 74 ahead; `git merge-tree` reports 45 conflicting files (workflows, root docs, API services, frontend, `wrangler.toml`). Production runs this branch, so conflict resolution must keep Production behaviour and migration history exactly as live.
