@@ -31,7 +31,7 @@ head_sampling_rate = 0
 persist = false
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/5 * * * *", "2-59/10 * * * *"]
 
 # CORS & Security Headers configured in code
 [vars]
@@ -66,6 +66,7 @@ ASSIGNMENT_POLICY_QUEUE_ENABLED = "true"
 # Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
 ADDITIONAL_WORKS_HTTP_ENABLED = "false"
 ADDITIONAL_WORKS_WRITES_ENABLED = "false"
+FIELD_GUIDE_HTTP_ENABLED = "true"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files"
 SUPABASE_STORAGE_S3_ENDPOINT = "https://ebpdlfweiojtqwrragzc.storage.supabase.co/storage/v1/s3"
@@ -76,7 +77,7 @@ SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/sto
 # Fallback limits for local development if Cloudflare bindings are unavailable.
 RATE_LIMIT_AUTH = "10"
 RATE_LIMIT_API = "100"
-RATE_LIMIT_IP = "600"
+RATE_LIMIT_IP = "3000"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
@@ -110,13 +111,13 @@ binding = "FILES_BUCKET"
 bucket_name = "rentit-files"
 
 # Production rate limiting. Namespace IDs must remain unique in this account.
-# IP admission limit (2c32cbd) with RATE_LIMIT_IP: not yet live in Production as of 2026-11-13.
+# IP admission limit (2c32cbd). R12 2026-11-22: 3000/min so carrier NAT and offices sharing an IP are not blocked; removing the binding would fall back to a per-request KV limiter.
 [[ratelimits]]
 name = "SECURITY_IP_RATE_LIMITER"
 namespace_id = "2026110605"
 
   [ratelimits.simple]
-  limit = 600
+  limit = 3000
   period = 60
 
 [[ratelimits]]
