@@ -1,6 +1,5 @@
 import webpush from "web-push";
 import { createFcmSender } from "./fcmSender.js";
-import { formatAssignmentPushPayload } from "./operationalNotificationPolicy.js";
 
 const DEFAULT_VAPID_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo";
 const DEFAULT_VAPID_CONTACT_EMAIL = "ops@tarkeebpro.sa";
@@ -139,10 +138,6 @@ export function createNotificationService(deps = {}) {
 
   async function sendPushToUser(env, userId, payload = {}) {
     if (!userId) return aggregateDeliveryChannels(emptyChannelSummary(), emptyChannelSummary());
-    if (payload.kind === 'assignment' && Number(payload.relatedOrderId) > 0) {
-      const order = await getDatabase(env).notifications.getOrderPushReference({ orderId: Number(payload.relatedOrderId) });
-      payload = formatAssignmentPushPayload(payload, order || {});
-    }
     const [webPush, fcm] = await Promise.all([
       sendWebPushToUser(env, userId, payload),
       sendFcmToUser(env, userId, payload),
