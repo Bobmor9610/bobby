@@ -17,9 +17,9 @@ Current runtime note: the API uses Supabase Postgres. Cloudflare D1 is retained 
 
 ## Domains
 
-- `https://trkeebpro.app`
-- `https://www.trkeebpro.app`
-- `https://api.trkeebpro.app`
+- Production: `https://trkeebpro.app`, `https://www.trkeebpro.app`, API `https://api.trkeebpro.app`
+- Staging: `https://staging.trkeebpro.app`, API `https://api-staging.trkeebpro.app`
+- `kumeelalnahab.com` was retired for RentIT on 2026-11-12 and belongs to another account; do not add it to routes, CORS, or origins.
 
 ## Operational Flow
 

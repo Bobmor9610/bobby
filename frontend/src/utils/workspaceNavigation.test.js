@@ -67,8 +67,8 @@ describe('workspace technician navigation', () => {
     const snakeManager = getWorkspaceNavSections('technician', labels, '/technician', {
       technician: { team_role: 'manager', manager_technician_id: null },
     });
-    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
-    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
+    const ordinary = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician?scope=week', '/technician/closure', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/additional-works', '/technician/announcements', '/technician/project-tasks', '/technician/account'];
+    const manager = ['/technician', '/technician?scope=today', '/technician?scope=tomorrow', '/technician?scope=week', '/technician/closure', '/technician/follow-up', '/technician/returns', '/technician/completed', '/technician/additional-works', '/technician/announcements', '/technician/complaints', '/technician/projects', '/technician/team', '/technician/account'];
     expect(flattenItems(managerSections).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(snakeManager).map((entry) => entry.to)).toEqual(manager);
     expect(flattenItems(memberSections).map((entry) => entry.to)).toEqual(ordinary);
@@ -89,12 +89,23 @@ describe('compact operations navigation', () => {
       '/admin', '/admin/accounts', '/admin/programs',
     ]);
     expect(adminSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/assignments', '/admin/operations/returns', '/admin/operations/teams', '/admin/excel-import',
+      '/admin/operations', '/admin/operations/orders', '/admin/complaints', '/admin/operations/whatsapp', '/admin/operations/assignments', '/admin/operations/returns', '/admin/closure-monitor', '/admin/field-guide', '/admin/operations/teams', '/admin/excel-import',
     ]);
     expect(operationsSections.find((section) => section.id === 'operations').items.map((entry) => entry.to)).toEqual([
-      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/returns', '/operations-manager/teams',
+      '/operations-manager', '/operations-manager/orders', '/operations-manager/customer-service-orders', '/operations-manager/complaints', '/operations-manager/follow-up', '/operations-manager/assignments', '/operations-manager/whatsapp', '/operations-manager/returns', '/operations-manager/closure-monitor', '/operations-manager/field-guide', '/operations-manager/teams',
     ]);
     expect(flattenItems(operationsSections).map((entry) => entry.to)).toContain('/operations-manager/system-control');
+  });
+
+  it('shows the read-only system monitor to the operations manager', () => {
+    const operationsItems = flattenItems(
+      getWorkspaceNavSections('operations_manager', labels, '/operations-manager', {})
+    );
+
+    expect(operationsItems).toContainEqual(expect.objectContaining({
+      to: '/operations-manager/system-control',
+      label: 'System owner control',
+    }));
   });
 
   it('shows the read-only system monitor to the operations manager', () => {
@@ -275,5 +286,18 @@ describe('project workspace navigation', () => {
     expect(links).toContain('/operations-manager/projects/7?section=inspection');
     expect(links).toContain('/operations-manager/projects/7?section=reports');
     expect(links).not.toContain('/operations-manager/projects/7?section=customers-audit');
+  });
+});
+
+describe('accountant navigation', () => {
+  const accountantLabels = { ...labels, accounting: 'Accounting', accountingOverview: 'Accounting summary', additionalWorks: 'Additional works' };
+
+  it('shows only the accounting section with the additional-works queue', () => {
+    const sections = getWorkspaceNavSections('accountant', accountantLabels, '/accountant');
+    expect(sections.map((section) => section.id)).toEqual(['accounting']);
+    expect(sections[0].items.map((entry) => [entry.to, entry.label])).toEqual([
+      ['/accountant', 'Accounting summary'],
+      ['/accountant/additional-works', 'Additional works'],
+    ]);
   });
 });

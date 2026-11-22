@@ -20,7 +20,7 @@ const seedEnv = {
 
 test('uses an isolated project code for school import E2E', () => {
   assert.match(stagingSeed.STAGING_PROJECT_CODE, /^E2E-SCHOOL-IMPORT-/);
-  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
+  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'vujcasxqmzltfmstijwu');
 });
 
 test('uses exact deterministic national and Eastern geography fixture identities', () => {
@@ -198,7 +198,7 @@ test('operations search fixture rejects a Production client before mutation', as
 });
 
 test('guards command-center fixtures with exact Staging identifiers', () => {
-  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'dfxmvsydcjabmlkzmsru');
+  assert.equal(stagingSeed.STAGING_SUPABASE_REF, 'vujcasxqmzltfmstijwu');
   assert.match(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE, /^E2E-COMMAND-CENTER-/);
   assert.equal(
     stagingSeed.assertStagingCommandCenterProjectCode(stagingSeed.STAGING_COMMAND_CENTER_PROJECT_CODE),
@@ -867,7 +867,7 @@ test('an explicit E2E env file replaces repository-local env candidates', () => 
 test('seed safety gate accepts only the exact Staging Supabase origin', () => {
   assert.equal(assertStagingTarget(STAGING_SUPABASE_URL), STAGING_SUPABASE_URL);
   assert.throws(() => assertStagingTarget('https://ebpdlfweiojtqwrragzc.supabase.co'), /safety gate rejected/);
-  assert.throws(() => assertStagingTarget('https://dfxmvsydcjabmlkzmsru.supabase.co.evil.example'), /safety gate rejected/);
+  assert.throws(() => assertStagingTarget('https://vujcasxqmzltfmstijwu.supabase.co.evil.example'), /safety gate rejected/);
 });
 
 test('seed plan uses the exact configured password for every account', () => {
@@ -950,4 +950,120 @@ test('account-only dry run selects customer service without project fixtures', a
     () => seedStagingE2E({ env: seedEnv, dryRun: true, accountKeys: ['unknown'] }),
     /not supported/,
   );
+});
+
+function createRecordingSeedClient({ updateRows = [{ id: 11 }] } = {}) {
+  const writes = [];
+  const reads = [];
+  const authWrites = [];
+  const usersByEmail = new Map();
+  let nextUserId = 100;
+  const chain = (table) => {
+    const state = { table, op: 'select', filters: {}, payload: null };
+    const result = () => {
+      if (state.op !== 'select') writes.push({ table, op: state.op, filters: { ...state.filters }, payload: state.payload });
+      else reads.push({ table, filters: { ...state.filters } });
+      if (table === 'users' && state.op === 'upsert') {
+        const id = usersByEmail.get(state.payload.email) || nextUserId++;
+        usersByEmail.set(state.payload.email, id);
+        return { data: { id, email: state.payload.email, role: state.payload.role, status: 'active' }, error: null };
+      }
+      if (table === 'technicians' && state.op === 'select') return { data: { id: 10 }, error: null };
+      if (table === 'technicians' && state.op === 'update') return { data: updateRows, error: null };
+      return { data: null, error: null };
+    };
+    const builder = {
+      select() { return builder; },
+      eq(column, value) { state.filters[column] = value; return builder; },
+      single() { return Promise.resolve(result()); },
+      upsert(payload) { state.op = 'upsert'; state.payload = payload; return builder; },
+      insert(payload) { state.op = 'insert'; state.payload = payload; return builder; },
+      delete() { state.op = 'delete'; return builder; },
+      update(payload) { state.op = 'update'; state.payload = payload; return builder; },
+      then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject); },
+    };
+    return builder;
+  };
+  const client = {
+    from: chain,
+    rpc: async (name) => { writes.push({ table: `rpc:${name}`, op: 'rpc' }); return { data: null, error: null }; },
+    auth: {
+      admin: {
+        listUsers: async () => ({ data: { users: [] }, error: null }),
+        createUser: async (attributes) => {
+          authWrites.push(attributes.email);
+          return { data: { user: { id: `auth-${authWrites.length}` } }, error: null };
+        },
+        updateUserById: async () => { throw new Error('unexpected auth update'); },
+        deleteUser: async () => { throw new Error('unexpected auth delete'); },
+      },
+    },
+  };
+  return { client, writes, reads, authWrites };
+}
+
+test('account-only technician pair links the member and writes nothing else', async () => {
+  const { client, writes, authWrites } = createRecordingSeedClient();
+  const result = await seedStagingE2E({
+    env: seedEnv,
+    accountKeys: ['technicianManager', 'technician'],
+    client,
+  });
+  assert.equal(result.accountOnly, true);
+  assert.deepEqual(result.accounts.map(({ key }) => key), ['technicianManager', 'technician']);
+  assert.deepEqual(result.teamLink, { linked: true, managerKey: 'technicianManager', memberKey: 'technician' });
+  assert.deepEqual(authWrites, [
+    'e2e.technician-manager@staging.kumeelalnahab.com',
+    'e2e.technician@staging.kumeelalnahab.com',
+  ]);
+  assert.deepEqual([...new Set(writes.map(({ table }) => table))].sort(), ['technicians', 'user_workspace_roles', 'users']);
+  const userIds = writes.filter(({ table }) => table === 'users').map(({ payload }) => payload.email);
+  assert.deepEqual(userIds, authWrites);
+  for (const write of writes.filter(({ table }) => table === 'user_workspace_roles')) {
+    assert.equal([100, 101].includes(write.filters.user_id ?? write.payload?.[0]?.user_id), true);
+  }
+  const link = writes.filter(({ table, op }) => table === 'technicians' && op === 'update');
+  assert.deepEqual(link, [{
+    table: 'technicians',
+    op: 'update',
+    filters: { user_id: 101 },
+    payload: { manager_technician_id: 10, team_role: 'member' },
+  }]);
+});
+
+test('account-only selection without both technician accounts does not touch a team link', async () => {
+  const { client, writes } = createRecordingSeedClient();
+  const result = await seedStagingE2E({ env: seedEnv, accountKeys: ['technician'], client });
+  assert.equal('teamLink' in result, false);
+  assert.equal(writes.some(({ table, op }) => table === 'technicians' && op === 'update'), false);
+});
+
+test('account-only technician pair fails when the link does not match exactly one member', async () => {
+  const { client } = createRecordingSeedClient({ updateRows: [] });
+  await assert.rejects(
+    () => seedStagingE2E({ env: seedEnv, accountKeys: ['technicianManager', 'technician'], client }),
+    /did not update exactly one/,
+  );
+});
+
+test('account-only selection rejects a non-deterministic email before any write', async () => {
+  const { client, writes, authWrites } = createRecordingSeedClient();
+  await assert.rejects(
+    () => seedStagingE2E({
+      env: { ...seedEnv, E2E_TECHNICIAN_EMAIL: 'real.person@example.com' },
+      accountKeys: ['technicianManager', 'technician'],
+      client,
+    }),
+    /deterministic Staging E2E email/,
+  );
+  await assert.rejects(
+    () => seedStagingE2E({
+      env: { ...seedEnv, E2E_TECHNICIAN_EMAIL: 'real.person@example.com' },
+      accountKeys: ['technician'],
+      dryRun: true,
+    }),
+    /deterministic Staging E2E email/,
+  );
+  assert.deepEqual(writes, []);
+  assert.deepEqual(authWrites, []);
 });

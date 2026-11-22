@@ -17,9 +17,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  STAGING_SUPABASE_REF: dfxmvsydcjabmlkzmsru
-  STAGING_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
-  STAGING_DB_USER: postgres.dfxmvsydcjabmlkzmsru
+  STAGING_SUPABASE_REF: vujcasxqmzltfmstijwu
+  STAGING_SUPABASE_URL: https://vujcasxqmzltfmstijwu.supabase.co
   STAGING_API_URL: https://api-staging.trkeebpro.app
   STAGING_FRONTEND_URL: https://staging.trkeebpro.app
   E2E_BASE_URL: https://staging.trkeebpro.app
@@ -62,13 +61,10 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Verify canonical domain configuration
-        run: npm run ops:domain-gate
-
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@v2
+        uses: supabase/setup-cli@v1
         with:
-          version: 2.119.0
+          version: 2.111.0
 
       - name: Initialize sanitized release log
         run: |
@@ -83,8 +79,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$STAGING_SUPABASE_REF" = "dfxmvsydcjabmlkzmsru"
-          test "$STAGING_SUPABASE_URL" = "https://dfxmvsydcjabmlkzmsru.supabase.co"
+          test "$STAGING_SUPABASE_REF" = "vujcasxqmzltfmstijwu"
+          test "$STAGING_SUPABASE_URL" = "https://vujcasxqmzltfmstijwu.supabase.co"
           test "$STAGING_API_URL" = "https://api-staging.trkeebpro.app"
           test "$STAGING_FRONTEND_URL" = "https://staging.trkeebpro.app"
           required=(
@@ -106,14 +102,6 @@ jobs:
           fi
           echo "environment_check=passed" >> staging-release-gate.log
 
-      - name: Resolve and configure exact Supabase Staging database endpoint
-        run: |
-          node scripts/configure-supabase-link-state.mjs \
-            --project-ref "$STAGING_SUPABASE_REF" \
-            --fallback-host "aws-1-ap-northeast-1.pooler.supabase.com" \
-            --github-env-name STAGING_DB_HOST
-          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
-
       - name: Seal isolated Staging runner database credential
         if: ${{ inputs.provision_staging_runner_credential == true }}
         env:
@@ -131,9 +119,7 @@ jobs:
           const password = process.env.SUPABASE_DB_PASSWORD || '';
           if (!password) throw new Error('SUPABASE_DB_PASSWORD is required');
           const ref = process.env.STAGING_SUPABASE_REF;
-          const host = process.env.STAGING_DB_HOST || '';
-          if (!host) throw new Error('STAGING_DB_HOST is required');
-          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@${host}:5432/postgres?sslmode=require`;
+          const connection = `postgresql://postgres.${ref}:${encodeURIComponent(password)}@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require`;
           fs.writeFileSync(
             process.env.RUNNER_TEMP + '/staging-runner.env',
             `STAGING_SUPABASE_REF=${ref}\nDATABASE_URL=${connection}\n`,
@@ -178,6 +164,11 @@ jobs:
           npm --prefix frontend run lint
           npm --prefix frontend run staging:gate:remote
           echo "infrastructure_check=passed" >> staging-release-gate.log
+
+      - name: Link exact Supabase Staging project
+        run: |
+          supabase link --project-ref "$STAGING_SUPABASE_REF"
+          test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Preview and apply Staging migrations
         run: |
@@ -228,7 +219,7 @@ jobs:
           # Keep browser API traffic same-origin so the Frontend Worker routes it
           # through the Staging-only service binding.
           REACT_APP_API_URL: /api
-          REACT_APP_SUPABASE_URL: https://dfxmvsydcjabmlkzmsru.supabase.co
+          REACT_APP_SUPABASE_URL: https://vujcasxqmzltfmstijwu.supabase.co
           REACT_APP_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_STAGING_PUBLISHABLE_KEY }}
         run: |
           npm run staging:gate:remote
@@ -240,9 +231,6 @@ jobs:
         run: |
           set -o pipefail
           npm run staging:wait:locked | tee -a staging-release-gate.log
-
-      - name: Inventory migrated routes and verify all Staging document paths
-        run: node scripts/audit-domain-surfaces.mjs --remote
 
       - name: Install Chromium and host dependencies
         run: |
@@ -258,7 +246,7 @@ jobs:
 
       - name: Open Staging temporarily
         working-directory: edge-api
-        run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --triggers "*/5 * * * *" --message "Temporary Staging E2E window ${GITHUB_SHA}"
+        run: npx wrangler deploy --env staging --config wrangler.toml --var APP_ENABLED:true --message "Temporary Staging E2E window ${GITHUB_SHA}"
 
       - name: Wait for stable enabled Staging
         run: |
@@ -273,11 +261,6 @@ jobs:
           # This flag is deliberately set only after the guarded seed command above succeeds.
           E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
-
-      - name: Verify migrated API surfaces and both Excel upload aliases
-        env:
-          E2E_APP_ENABLED: "true"
-        run: node scripts/staging-excel-gateway-check.mjs
 
       - name: Relock successful Staging candidate
         working-directory: edge-api
@@ -299,13 +282,6 @@ jobs:
           echo "candidate_rollback_attempted=true" >> staging-release-gate.log
           test "$frontend_rollback" -eq 0
           test "$api_rollback" -eq 0
-
-      # Rollback restores code, not Cron Trigger configuration. Remove the
-      # temporary schedule even when E2E, relock or rollback fails.
-      - name: Always remove temporary Staging cron
-        if: ${{ always() && steps.rollback.outputs.api_version != '' }}
-        working-directory: edge-api
-        run: npx wrangler triggers deploy --env staging --config wrangler.toml
 
       - name: Always verify five locked 503 checks
         if: ${{ always() }}

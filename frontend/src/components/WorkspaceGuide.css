@@ -1,0 +1,329 @@
+.workspace-guide-trigger {
+  position: fixed;
+  bottom: max(20px, calc(env(safe-area-inset-bottom) + 16px));
+  inset-inline-end: 20px;
+  /* Above the mobile topbar (80), below navigation overlays (115+). */
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid var(--accent-strong);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 14px 28px rgba(17, 24, 39, 0.18);
+  cursor: pointer;
+}
+
+.workspace-guide-trigger:hover {
+  background: var(--accent-strong);
+}
+
+.workspace-guide-trigger:focus-visible,
+.workspace-guide-tabs button:focus-visible,
+.workspace-guide-close:focus-visible,
+.workspace-guide-body:focus-visible,
+.workspace-guide-hint button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.workspace-guide-trigger svg {
+  font-size: 1.15rem;
+}
+
+.workspace-guide-trigger-short {
+  display: none;
+}
+
+.workspace-guide-hint {
+  position: fixed;
+  bottom: max(78px, calc(env(safe-area-inset-bottom) + 74px));
+  inset-inline-end: 20px;
+  z-index: 91;
+  display: grid;
+  gap: 10px;
+  width: min(300px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-strong);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.workspace-guide-hint p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.workspace-guide-hint div {
+  display: flex;
+  gap: 8px;
+}
+
+.workspace-guide-hint button {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.workspace-guide-hint .workspace-guide-hint-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.workspace-guide-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.workspace-guide-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 31, 25, 0.45);
+}
+
+.workspace-guide-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100vw);
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 0 60px rgba(7, 33, 29, 0.3);
+  outline: none;
+}
+
+.workspace-guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 12px;
+  background: var(--panel-strong);
+  border-bottom: 1px solid var(--line);
+}
+
+.workspace-guide-head h2 {
+  margin: 4px 0 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.workspace-guide-eyebrow {
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.workspace-guide-close {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.workspace-guide-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px;
+  background: var(--panel-strong);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.workspace-guide-tabs button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workspace-guide-tabs button.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.workspace-guide-body {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px 20px max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.workspace-guide-block {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-strong);
+}
+
+.workspace-guide-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.workspace-guide-block h3 svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.workspace-guide-block p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.workspace-guide-block ul,
+.workspace-guide-block ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 22px;
+  line-height: 1.7;
+}
+
+.workspace-guide-block ul {
+  list-style: disc;
+}
+
+.workspace-guide-block ol {
+  list-style: decimal;
+}
+
+.workspace-guide-block.is-warning {
+  border-color: rgba(194, 65, 59, 0.28);
+  background: rgba(194, 65, 59, 0.05);
+}
+
+.workspace-guide-block.is-warning h3 svg {
+  color: var(--danger);
+}
+
+.workspace-guide-block.is-tip {
+  border-color: rgba(31, 107, 79, 0.22);
+  background: rgba(31, 107, 79, 0.05);
+}
+
+.workspace-guide-section-note {
+  margin-top: 10px !important;
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--brand);
+  border-radius: 8px;
+  background: rgba(173, 123, 61, 0.08);
+}
+
+.workspace-guide-empty {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+
+body.workspace-guide-open {
+  overflow: hidden;
+}
+
+body.workspace-nav-open .workspace-guide-trigger,
+body.workspace-nav-open .workspace-guide-hint {
+  display: none;
+}
+
+/* Compact layouts: keep the guide clear of the wrapping topbar and menu
+   launcher. Reserve space above the technician bottom tabs and safe area. */
+@media (max-width: 1100px) {
+  .workspace-guide-trigger {
+    top: max(94px, calc(env(safe-area-inset-top) + 82px), calc(var(--workspace-guide-header-height, 0px) + 12px));
+    bottom: auto;
+    inset-inline-end: auto;
+    inset-inline-start: 12px;
+    padding: 0 14px;
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(17, 24, 39, 0.1);
+    color: var(--ink);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+
+  .workspace-guide-trigger svg {
+    color: var(--accent);
+  }
+
+  .workspace-guide-trigger:hover {
+    background: #fff;
+  }
+
+  .workspace-guide-trigger-full {
+    display: none;
+  }
+
+  .workspace-guide-trigger-short {
+    display: inline;
+  }
+
+  .workspace-guide-hint {
+    top: max(148px, calc(env(safe-area-inset-top) + 136px), calc(var(--workspace-guide-header-height, 0px) + 66px));
+    bottom: auto;
+    inset-inline-end: auto;
+    inset-inline-start: 12px;
+  }
+}
+
+/* Phones: the guide opens as a bottom sheet. */
+@media (max-width: 640px) {
+  .workspace-guide-layer {
+    align-items: flex-end;
+  }
+
+  .workspace-guide-panel {
+    width: 100%;
+    height: auto;
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-top)));
+    border-radius: 18px 18px 0 0;
+  }
+
+  .workspace-guide-head {
+    border-radius: 18px 18px 0 0;
+    padding: 16px 16px 10px;
+  }
+
+  .workspace-guide-tabs {
+    padding: 8px 16px;
+  }
+
+  .workspace-guide-body {
+    padding: 14px 16px max(20px, calc(env(safe-area-inset-bottom) + 12px));
+  }
+}

@@ -1,7 +1,7 @@
 import { getDatabase } from "../db/index.js";
 
+// "selected_city" was removed: no comparator implemented it, so stored values are dropped on read.
 export const DEFAULT_ASSIGNMENT_PRIORITY_ORDER = Object.freeze([
-  "selected_city",
   "area_availability",
   "smart_coverage",
   "remaining_capacity",
@@ -18,6 +18,12 @@ export async function readFooterSettings(env, database = getDatabase(env)) {
 
   const settings = mapFooterSettings(row);
   return isLegacyFooterSettings(settings) ? getDefaultFooterSettings() : settings;
+}
+
+// Revision of the home/footer singleton for administrative editors (never part of the public payload).
+export async function readContentSettingsRevision(env, kind, database = getDatabase(env)) {
+  const row = kind === "home" ? await database.settings.getHomeSettingsRow() : await database.settings.getFooterSettingsRow();
+  return row?.updated_at ? String(row.updated_at) : "";
 }
 
 export async function readHomeSettings(env, database = getDatabase(env)) {
@@ -244,12 +250,20 @@ export async function readAssignmentSettings(env, database = getDatabase(env)) {
   }
 }
 
-export async function writeAssignmentSettings(env, settings = {}, database = getDatabase(env)) {
+// expectedUpdatedAt (optional) makes the write conditional on the row the editor loaded.
+// Returns null when another session saved first; callers report that as a conflict.
+export async function writeAssignmentSettings(env, settings = {}, database = getDatabase(env), { expectedUpdatedAt = "" } = {}) {
   const normalized = normalizeAssignmentSettings({
     ...settings,
     updatedAt: new Date().toISOString(),
   });
-  await database.settings.upsertAssignmentSettingsRow({ settingsJson: JSON.stringify(normalized) });
+  const settingsJson = JSON.stringify(normalized);
+  if (expectedUpdatedAt) {
+    const row = await database.settings.updateAssignmentSettingsRowIfCurrent({ settingsJson, expectedUpdatedAt });
+    if (!row) return null;
+  } else {
+    await database.settings.upsertAssignmentSettingsRow({ settingsJson });
+  }
   return readAssignmentSettings(env, database);
 }
 

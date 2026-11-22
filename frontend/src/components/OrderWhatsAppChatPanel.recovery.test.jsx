@@ -1,0 +1,84 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import Panel from './OrderWhatsAppChatPanel';
+import { operationsService } from '../services/api';
+import coreRepository from '../repositories/coreRepository';
+import toast from 'react-hot-toast';
+let mockRole = 'admin';
+jest.mock('../context/AuthContext', () => ({useAuth: () => ({user:{id:7,role:mockRole}})}));
+jest.mock('../services/api', () => ({operationsService:{getWhatsAppSendAttempts:jest.fn()}}));
+jest.mock('../repositories/coreRepository', () => ({chats:{getWhatsApp:jest.fn(),sendWhatsApp:jest.fn()}}));
+jest.mock('react-hot-toast', () => ({error:jest.fn(),success:jest.fn()}));
+global.IS_REACT_ACT_ENVIRONMENT = true;
+beforeEach(() => { mockRole='admin';jest.clearAllMocks(); sessionStorage.clear(); Object.defineProperty(global,'crypto',{configurable:true,value:require('crypto').webcrypto});global.TextEncoder=require('util').TextEncoder; });
+async function until(check) { for(let i=0;i<100;i++){if(check())return;await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));}throw new Error('Async send did not settle'); }
+
+test.each(['unknown','sending'])('restored %s attempt blocks both send controls', async (state) => {
+  operationsService.getWhatsAppSendAttempts.mockResolvedValue({data:{attempts:[{id:'intent',state}]}});
+  coreRepository.chats.getWhatsApp.mockResolvedValue({messages:[],serviceWindowOpen:true});
+  const node=document.createElement('div'); const root=createRoot(node);
+  await act(async()=>root.render(<Panel order={{id:18}} lang="en" />));
+  expect(node.textContent).toContain('Unknown');
+  expect([...node.querySelectorAll('button')].filter(b=>/Send/.test(b.textContent)).every(b=>b.disabled)).toBe(true);
+  expect(coreRepository.chats.sendWhatsApp).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+  await act(async()=>root.unmount());
+});
+test('transport-success with unknown outcome never announces sent', async () => {
+  operationsService.getWhatsAppSendAttempts.mockResolvedValue({data:{attempts:[]}});
+  coreRepository.chats.getWhatsApp.mockResolvedValue({messages:[],serviceWindowOpen:true});
+  coreRepository.chats.sendWhatsApp.mockResolvedValue({attempt:{id:'pending',state:'unknown'},messages:[]});
+  Object.defineProperty(global,'crypto',{configurable:true,value:require('crypto').webcrypto});
+  global.TextEncoder=require('util').TextEncoder;
+  const node=document.createElement('div'); const root=createRoot(node);
+  await act(async()=>root.render(<Panel order={{id:18}} lang="en"/>));
+  const reminder=[...node.querySelectorAll('button')].find(b=>b.textContent==='Send reminder');
+  await act(async()=>reminder.click());
+  await until(()=>Boolean(node.querySelector('[role="alert"]')));
+  expect(coreRepository.chats.sendWhatsApp.mock.calls.at(-1)[1].idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(node.querySelector('[role="alert"]').textContent).toContain('Unknown');
+  await act(async()=>root.unmount());
+});
+test('confirmed HTTP422 rejection permits a deliberate new intent with a different key', async () => {
+  sessionStorage.clear(); jest.clearAllMocks();
+  operationsService.getWhatsAppSendAttempts.mockResolvedValue({data:{attempts:[]}});
+  coreRepository.chats.getWhatsApp.mockResolvedValue({messages:[],serviceWindowOpen:true});
+  coreRepository.chats.sendWhatsApp.mockRejectedValue({response:{status:422,data:{attempt:{id:'rejected-id',state:'rejected'},message:'Provider rejected'}}});
+  Object.defineProperty(global,'crypto',{configurable:true,value:require('crypto').webcrypto});
+  global.TextEncoder=require('util').TextEncoder;
+  const node=document.createElement('div'); const root=createRoot(node);
+  await act(async()=>root.render(<Panel order={{id:18}} lang="en"/>));
+  const button = (label) => [...node.querySelectorAll('button')].find(b => b.textContent===label);
+  await act(async()=>button('Send reminder').click());
+  await until(()=>Boolean(button('Start a deliberate new message')));
+  const firstKey=coreRepository.chats.sendWhatsApp.mock.calls[0][1].idempotencyKey;
+  expect(node.textContent).not.toContain('Unknown');
+  expect(node.textContent).toContain('Send attempt rejected');
+  expect(button('Send reminder').disabled).toBe(true);
+  expect(button('Start a deliberate new message')).toBeDefined();
+  await act(async()=>button('Start a deliberate new message').click());
+  await act(async()=>button('Send reminder').click());
+  await until(()=>coreRepository.chats.sendWhatsApp.mock.calls.length===2 && Boolean(button('Start a deliberate new message')));
+  expect(coreRepository.chats.sendWhatsApp.mock.calls[1][1].idempotencyKey).not.toBe(firstKey);
+  expect(toast.success).not.toHaveBeenCalled();
+  await act(async()=>root.unmount());
+});
+test('old order POST completion cannot overwrite newly loaded order', async () => {
+  sessionStorage.clear(); jest.clearAllMocks();
+  operationsService.getWhatsAppSendAttempts.mockResolvedValue({data:{attempts:[]}});
+  coreRepository.chats.getWhatsApp.mockImplementation(id=>Promise.resolve({messages:[{id,body:'Order '+id}],serviceWindowOpen:true}));
+  let resolveSend; coreRepository.chats.sendWhatsApp.mockImplementation(()=>new Promise(r=>{resolveSend=r;}));
+  Object.defineProperty(global,'crypto',{configurable:true,value:require('crypto').webcrypto});global.TextEncoder=require('util').TextEncoder;
+  const node=document.createElement('div');const root=createRoot(node);
+  await act(async()=>root.render(<Panel order={{id:18}} lang="en"/>));
+  await act(async()=>[...node.querySelectorAll('button')].find(b=>b.textContent==='Send reminder').click());
+  await until(()=>typeof resolveSend==='function');
+  await act(async()=>root.render(<Panel order={{id:19}} lang="en"/>));
+  expect(node.textContent).toContain('Order 19');
+  await act(async()=>resolveSend({attempt:{id:'old',state:'unknown'},messages:[{id:99,body:'Old response'}]}));
+  expect(node.textContent).not.toContain('Old response');expect(node.textContent).not.toContain('Unknown');expect(node.textContent).toContain('Order 19');
+  await act(async()=>root.unmount());
+});
+
+test('customer service does not mount WhatsApp or request its data',async()=>{mockRole='customer_service';const node=document.createElement('div');const root=createRoot(node);await act(async()=>root.render(<Panel order={{id:18}}/>));expect(node.textContent).toBe('');expect(operationsService.getWhatsAppSendAttempts).not.toHaveBeenCalled();expect(coreRepository.chats.getWhatsApp).not.toHaveBeenCalled();await act(async()=>root.unmount());});

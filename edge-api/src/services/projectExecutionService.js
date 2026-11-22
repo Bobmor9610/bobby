@@ -644,7 +644,7 @@ function actionError(error, request, env, json) {
   if (databaseCode === "42501" || /ROLE_DENIED|ASSIGNMENT_REQUIRED|ACCESS_REQUIRED|ACTOR_MISMATCH/.test(code)) {
     return json({ message: "Project action access denied", code }, 403, request, env);
   }
-  if (databaseCode === "40001" || /VERSION_CONFLICT|IDEMPOTENCY_KEY_REUSED/.test(code)) {
+  if (databaseCode === "40001" || databaseCode === "PT409" || /VERSION_CONFLICT|IDEMPOTENCY_KEY_REUSED/.test(code)) {
     return json({ message: "Project execution changed; refresh and retry", code }, 409, request, env);
   }
   if (databaseCode === "P0002" || /NOT_FOUND/.test(code)) {
@@ -771,7 +771,7 @@ function executionError(error, request, env, json) {
   if (String(error?.code || "") === "42501" || /ACCESS_REQUIRED|OUTSIDE_MANAGER_TEAM/.test(message)) {
     return json({ message: "Project team access denied", code }, 403, request, env);
   }
-  if (String(error?.code || "") === "40001" || /VERSION_CONFLICT|state changed/i.test(message)) {
+  if (["40001", "PT409"].includes(String(error?.code || "")) || /VERSION_CONFLICT|state changed/i.test(message)) {
     return json({ message: "Project execution changed; refresh and retry", code }, 409, request, env);
   }
   if (/NOT_FOUND/.test(message) || String(error?.code || "") === "P0002") {

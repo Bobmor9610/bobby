@@ -1,0 +1,492 @@
+{
+  "kind": "assignment-production-five-city-activation",
+  "ownerApproved": true,
+  "productionRef": "ebpdlfweiojtqwrragzc",
+  "stagingMutatedInThisExecution": false,
+  "backup": {
+    "evidence": "data/Screenshot From 2026-11-06 14-45-18.png",
+    "projectConfirmedByOwner": true,
+    "status": "COMPLETED",
+    "completedAt": "2026-11-05T22:38:43Z",
+    "restorationInvoked": false
+  },
+  "migration": {
+    "productionRef": "ebpdlfweiojtqwrragzc",
+    "ownerApproved": true,
+    "backupEvidence": {
+      "source": "owner-confirmed screenshot",
+      "completedAt": "2026-11-05T22:38:43Z",
+      "restorationNotInvoked": true
+    },
+    "baselineSettings": {
+      "mode": "excel_then_coverage",
+      "enabled": true,
+      "dateRange": "today_tomorrow",
+      "updatedAt": "2026-11-06T11:28:25.729Z",
+      "strictness": "aggressive",
+      "executionMode": "vps_automatic",
+      "priorityOrder": [
+        "selected_city",
+        "area_availability",
+        "smart_coverage",
+        "remaining_capacity",
+        "lowest_load",
+        "technician_availability"
+      ],
+      "runOnNewOrders": true,
+      "lastAutomaticRunAt": "2026-11-06T11:28:15.575Z",
+      "respectDailyCapacity": true,
+      "smartCoverageEnabled": true,
+      "lastAutomaticRunError": "",
+      "lastAutomaticRunStatus": "success",
+      "reviewUncertainMatches": true,
+      "lastAutomaticRunSummary": {
+        "mode": "excel_then_coverage",
+        "dateTo": "2026-11-07",
+        "dateFrom": "2026-11-06",
+        "failedCount": 0,
+        "reviewCount": 0,
+        "afterOrderId": 0,
+        "retryPending": false,
+        "scannedCount": 6,
+        "assignedCount": 0,
+        "unassignedCount": 6,
+        "nextAfterOrderId": null,
+        "hasMoreCandidates": false
+      },
+      "respectAreaAvailability": true,
+      "respectTeamAvailability": true,
+      "allowOverCapacityFallback": false,
+      "automationIntervalMinutes": 60
+    },
+    "preservedHistory": 130,
+    "migrations": [
+      {
+        "version": "20261031002951",
+        "path": "supabase/migrations/20261031002951_assignment_policy_foundation.sql",
+        "sha256": "8f8398df2a6850869fbf9fab2ecb16e3724335f21256d2b13b14bd70a1cea1f4"
+      },
+      {
+        "version": "20261031005136",
+        "path": "supabase/migrations/20261031005136_assignment_preview_atomic_commit.sql",
+        "sha256": "f2f4009f1e8f4fb238f226b158a1856447cf020dd55406a8af0e1fba1802275d"
+      },
+      {
+        "version": "20261031005844",
+        "path": "supabase/migrations/20261031005844_assignment_policy_manager_facts.sql",
+        "sha256": "f742ec90e4f0f6e95ca4f0051afc090a30f9d3e1ae6471811ca4216eeaed785c"
+      },
+      {
+        "version": "20261031011449",
+        "path": "supabase/migrations/20261031011449_assignment_legacy_writer_guard.sql",
+        "sha256": "c32fa5f536d346ccd0cec3a79583fe643a06755d1d280e975491e77b3579edf4"
+      },
+      {
+        "version": "20261031020000",
+        "path": "supabase/migrations/20261031020000_assignment_automation_identity.sql",
+        "sha256": "065f34ef1a58d3cb900e4d99fa6a44e9ea842aeb4f3e36dbc30a0df1ac7e28ea"
+      },
+      {
+        "version": "20261031160453",
+        "path": "supabase/migrations/20261031160453_assignment_automation_runs.sql",
+        "sha256": "caf5f5e7c66a3b2ef807203de91ecb1efc570e52fa3176325c90a3dc38c89b2d"
+      },
+      {
+        "version": "20261104000100",
+        "path": "supabase/migrations/20261104000100_service_order_canonical_city.sql",
+        "sha256": "6fe971fe7a7e13d8822ae50b53e11aee34ec1edd1d78a186f2e331b373bad992"
+      },
+      {
+        "version": "20261104000200",
+        "path": "supabase/migrations/20261104000200_assignment_city_resolver_compatibility.sql",
+        "sha256": "0712e7b78c71e0f8fe03315175588eec299c907407bada87630f0ea4c641f48c"
+      },
+      {
+        "version": "20261105210334",
+        "path": "supabase/migrations/20261105210334_assignment_operational_qassim_city.sql",
+        "sha256": "ba65922c55957da40541efd8fd21f73105dbd620f183ba26dda16dce0c3b554a"
+      }
+    ],
+    "registeredAtomically": true,
+    "settings": {
+      "guard": false,
+      "identity": false,
+      "settings": "false",
+      "qas": "qassim"
+    },
+    "committedAt": "2026-11-06T11:49:56.761Z"
+  },
+  "configuration": {
+    "productionRef": "ebpdlfweiojtqwrragzc",
+    "actorUserId": 52,
+    "operatingDate": "2026-11-06",
+    "expiresAt": "2026-11-06T21:00:00Z",
+    "commands": [
+      {
+        "city": "qatif",
+        "enabled": false,
+        "version": 1
+      },
+      {
+        "city": "dammam",
+        "enabled": true,
+        "version": 2
+      },
+      {
+        "city": "khobar",
+        "enabled": false,
+        "version": 3
+      },
+      {
+        "city": "ahsa",
+        "enabled": false,
+        "version": 4
+      },
+      {
+        "city": "jubail",
+        "enabled": false,
+        "version": 5
+      },
+      {
+        "city": "makkah",
+        "enabled": true,
+        "version": 6
+      },
+      {
+        "city": "madinah",
+        "enabled": false,
+        "version": 7
+      },
+      {
+        "city": "jeddah",
+        "enabled": true,
+        "version": 8
+      },
+      {
+        "city": "riyadh",
+        "enabled": true,
+        "version": 9
+      },
+      {
+        "city": "yanbu",
+        "enabled": true,
+        "version": 10
+      }
+    ],
+    "readiness": {
+      "assigned": 2885,
+      "missing_city": 0,
+      "incomplete": 0
+    },
+    "repair": {
+      "batches": 55,
+      "repaired": 2728
+    },
+    "guardEnabled": false,
+    "assignmentEnabled": false,
+    "observedAt": "2026-11-06T11:56:44.529Z"
+  },
+  "activation": {
+    "productionRef": "ebpdlfweiojtqwrragzc",
+    "activatedAt": "2026-11-06T12:00:21.513Z",
+    "operatingDate": "2026-11-06",
+    "expiresAt": "2026-11-06T21:00:00Z",
+    "policyVersion": 11,
+    "identityVersion": 1,
+    "actorUserId": 52,
+    "stopMechanism": "identity expiry; runOnNewOrders disabled; periodic VPS only",
+    "guardEnabled": true,
+    "settingsEnabled": true,
+    "overview": {
+      "globalLoads": [
+        {
+          "manager_id": 34,
+          "used_orders": 1,
+          "used_devices": 2
+        },
+        {
+          "manager_id": 35,
+          "used_orders": 4,
+          "used_devices": 4
+        },
+        {
+          "manager_id": 36,
+          "used_orders": 5,
+          "used_devices": 6
+        },
+        {
+          "manager_id": 33,
+          "used_orders": 2,
+          "used_devices": 2
+        }
+      ],
+      "activeCities": [
+        "dammam",
+        "jeddah",
+        "makkah",
+        "riyadh",
+        "yanbu"
+      ],
+      "incompleteCount": 0,
+      "todayCandidates": 0
+    }
+  },
+  "verification": {
+    "productionRef": "ebpdlfweiojtqwrragzc",
+    "verifiedAt": "2026-11-06T12:01:54.183Z",
+    "migrationCount": 9,
+    "historyHashesMatch": true,
+    "policyVersion": 11,
+    "activeCities": [
+      "dammam",
+      "jeddah",
+      "makkah",
+      "riyadh",
+      "yanbu"
+    ],
+    "limitsMatchOwner": true,
+    "settings": {
+      "enabled": true,
+      "dateRange": "today",
+      "runOnNewOrders": false,
+      "automationIntervalMinutes": 60
+    },
+    "identity": {
+      "role": "admin",
+      "userId": 52,
+      "enabled": true,
+      "outcome": "ready",
+      "version": 1,
+      "expiresAt": "2026-11-06T21:00:00+00:00"
+    },
+    "safety": {
+      "no_rls": 0,
+      "unsafe_rpc": 0
+    },
+    "runs": {
+      "runs": 1,
+      "completed": 1,
+      "live_leases": 0,
+      "assigned": 0
+    },
+    "expiryRollbackCheck": {
+      "passed": true,
+      "reason": "AUTOMATION_IDENTITY_UNAVAILABLE",
+      "stateRestored": true,
+      "noBusinessOrderChanged": true
+    }
+  },
+  "provider": {
+    "observedAt": "2026-11-06T12:01:49.828Z",
+    "api": {
+      "version": [
+        {
+          "version_id": "effdbae7-0793-4209-8b5a-1457e35e36f3",
+          "percentage": 100
+        }
+      ],
+      "bindings": [
+        {
+          "name": "APP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "CORS_ALLOWED_ORIGINS",
+          "text": "capacitor://localhost,https://trkeebpro.app,https://www.trkeebpro.app,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_URL",
+          "text": "https://ebpdlfweiojtqwrragzc.supabase.co",
+          "type": "plain_text"
+        },
+        {
+          "name": "WEB_PUSH_PUBLIC_KEY",
+          "text": "BAhfKEvezYIBQqsabsT0g8oj872J11B877f0FU1H53R0JXxqnY3Fnq9d41TTBmTBnx1YySYu7MLC65KpMPaN1-E",
+          "type": "plain_text"
+        }
+      ]
+    },
+    "frontend": {
+      "version": [
+        {
+          "version_id": "12781259-d58c-4d05-8dc8-fecc40354522",
+          "percentage": 100
+        }
+      ],
+      "bindings": [
+        {
+          "name": "API_FALLBACK_ORIGIN",
+          "text": "https://api.trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "name": "CANONICAL_ORIGIN",
+          "text": "https://trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "environment": "production",
+          "name": "EDGE_API",
+          "service": "tarkeeb-pro-edge-api",
+          "type": "service"
+        }
+      ]
+    }
+  },
+  "http": {
+    "source": "Node fetch on existing Production VPS; token used only in process memory; no service changed or restarted",
+    "healthStatuses": {
+      "api": 200,
+      "frontendProxy": 200,
+      "frontendHtml": 200
+    },
+    "firstRun": {
+      "status": 200,
+      "outcome": "committed",
+      "assignedCount": 0,
+      "scannedCount": 0,
+      "reviewCount": 0,
+      "completionStatus": "complete"
+    },
+    "secondRun": {
+      "status": 200,
+      "skipped": true,
+      "reason": "CADENCE_NOT_DUE"
+    },
+    "noProductionSyntheticOrdersCreated": true
+  },
+  "advisors": {
+    "security": {
+      "type": "security",
+      "observedAt": "2026-11-06T12:01:32.698Z",
+      "summary": [
+        {
+          "name": "rls_enabled_no_policy",
+          "level": "INFO",
+          "count": 107
+        },
+        {
+          "name": "pg_graphql_anon_table_exposed",
+          "level": "WARN",
+          "count": 32
+        },
+        {
+          "name": "pg_graphql_authenticated_table_exposed",
+          "level": "WARN",
+          "count": 34
+        },
+        {
+          "name": "anon_security_definer_function_executable",
+          "level": "WARN",
+          "count": 1
+        },
+        {
+          "name": "authenticated_security_definer_function_executable",
+          "level": "WARN",
+          "count": 1
+        },
+        {
+          "name": "auth_leaked_password_protection",
+          "level": "WARN",
+          "count": 1
+        }
+      ],
+      "assignmentWarnings": [],
+      "important": [
+        {
+          "name": "pg_graphql_anon_table_exposed",
+          "count": 32
+        },
+        {
+          "name": "pg_graphql_authenticated_table_exposed",
+          "count": 34
+        },
+        {
+          "name": "anon_security_definer_function_executable",
+          "count": 1
+        },
+        {
+          "name": "authenticated_security_definer_function_executable",
+          "count": 1
+        },
+        {
+          "name": "auth_leaked_password_protection",
+          "count": 1
+        }
+      ]
+    },
+    "performance": {
+      "type": "performance",
+      "observedAt": "2026-11-06T12:01:32.807Z",
+      "summary": [
+        {
+          "name": "unindexed_foreign_keys",
+          "level": "INFO",
+          "count": 97
+        },
+        {
+          "name": "no_primary_key",
+          "level": "INFO",
+          "count": 1
+        },
+        {
+          "name": "unused_index",
+          "level": "INFO",
+          "count": 78
+        },
+        {
+          "name": "duplicate_index",
+          "level": "WARN",
+          "count": 1
+        },
+        {
+          "name": "auth_db_connections_absolute",
+          "level": "INFO",
+          "count": 1
+        }
+      ],
+      "assignmentWarnings": [],
+      "important": [
+        {
+          "name": "duplicate_index",
+          "count": 1
+        }
+      ]
+    }
+  },
+  "remainingReview": {
+    "unassignedUnknownCityLabels": [
+      {
+        "city": "Al Riyadh",
+        "orders": 1
+      },
+      {
+        "city": "Gizan",
+        "orders": 1
+      }
+    ],
+    "notAutomaticallyRewritten": true
+  },
+  "notes": [
+    "Direct local/Python HTTP returned non-JSON 403; Production VPS Node HTTP confirmed all public smoke and authenticated automation calls.",
+    "One 90-second historical city repair transaction timed out and rolled back; completed using 55 bounded audited batches.",
+    "Activation probes rolled back for reserved SQL alias and absent pg_cron; no extension or cron installed. Final pilot fences all automatic paths through identity expiry with runOnNewOrders=false.",
+    "First verification script referenced a non-existent aggregate column; corrected to aggregate committed page result arrays; final checks passed.",
+    "Existing GraphQL/legacy SECURITY DEFINER/Auth and duplicate-index advisor warnings remain outside this assignment release; no assignment warning reported.",
+    "No real Production assignment or physical push delivery was exercised because current-day candidate count was zero.",
+    "Original Staging runtime/browser/load and unit suite evidence belongs to the sealed R7 candidate, not rerun production business writes."
+  ],
+  "committedOrPushed": false
+}

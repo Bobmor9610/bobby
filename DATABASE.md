@@ -9,7 +9,7 @@ Supabase Postgres is the operational database. Ordered schema history lives in `
 | Environment | Supabase ref | Purpose |
 |---|---|---|
 | Production | `ebpdlfweiojtqwrragzc` | Live operational data |
-| Staging | `dfxmvsydcjabmlkzmsru` | Persistent preview branch `staging`; isolated migration, smoke, and load validation |
+| Staging | `vujcasxqmzltfmstijwu` | Isolated project for migration, smoke, and load validation |
 
 The repository should remain linked to Staging during Staging work. Always verify the linked ref before a remote command.
 
@@ -31,13 +31,17 @@ The repository should remain linked to Staging during Staging work. Always verif
 - `service_orders`: primary operational aggregate.
 - `service_orders.closure_policy`: explicit server-owned policy constrained to `provider_otp` or
   `internal_direct`. Legacy provider/ambiguous rows are conservatively backfilled to OTP; clear manual customer-service
-  rows use direct closure. Archives preserve the policy during restoration.
+  rows use direct closure. Archives preserve the policy during restoration. Since `20261114104019` (owner decision
+  2026-11-14) the insert trigger stores `internal_direct` whenever the row names an explicit non-Zamil source
+  (same rule as `zamil_capture_guard_applies`), so Excel imports from customer-service/other-company/project sources
+  no longer receive `provider_otp`. The migration also corrects existing open, idle non-Zamil `provider_otp` rows once
+  (audited as `closure_policy_corrected`); terminal rows and rows with a provider closure in progress are untouched.
 - `service_orders.warehouse_received_at` and `warehouse_received_by_user_id`: optional manager-confirmed physical
   receipt state for an active ordinary service order. It is independent from order status and records the confirming
   application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
-- `assignment_settings`, `operations_day_snapshots`. End-of-day rows created by the version-2 closure path freeze the executive/manager payload, policy, optional management actions, report fingerprint, request ID, and UUID idempotency key. `create_end_of_day_performance_snapshot(...)` is the service-role-only atomic writer: an exact replay returns the original row, while reuse with a changed date or fingerprint fails. Legacy version-1 rows remain readable; the new closure path never falls back to runtime flags when migrated storage is unavailable.
+- `assignment_settings`, `operations_day_snapshots`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
 Migration `20261022165650_operational_notification_outbox.sql` adds the backend-only invoker RPC
@@ -63,7 +67,12 @@ rejected before the complaint, initial event, or audit row is written.
 Legacy `service_orders` whose source is `complaint` are copied without deletion and linked through
 `legacy_service_order_id`; new complaint intake never creates a service order. The active sequence is
 `open/customer_service -> assigned_to_manager/technician_manager`, followed by the existing field-handling sequence
-`assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed` as applicable.
+`assigned_to_technician/technician -> pending_manager_review/technician_manager -> closed/closed`.
+Migration `20261115194026_complaint_operations_owned_workflow` adds the missing regional-assignment-to-handling edge.
+The transition RPC rechecks an active admin/operations/customer-service workspace, version, and non-blank bounded note.
+Regional managers track only; the historical `technician_manager` stage name does not grant them closure rights.
+Row locking serializes competing transitions; the winner writes its event and audit atomically, while a stale writer
+receives a conflict without another event.
 Manager assignment is not represented by a stage-only frontend update: it persists the exact top-level manager
 technician foreign key with optimistic concurrency and appends its event, audit row, and notification atomically.
 
@@ -147,9 +156,7 @@ Each preview reconciles imported window/split sums against `project_area_targets
 
 Preview creation snapshots the current `projects.source_revision`. Commit locks the project row and requires the client's expected revision to equal both the current project revision and the preview revision; otherwise it raises a serialization conflict. A successful commit increments the revision exactly once, assigns it to the project, import, and affected site source metadata, then writes a project-school-import audit event in the same transaction.
 
-Committed imports never delete `project_sites` and, since `20260923213606_project_site_import_additive_commit.sql`, never mark absent rows `missing_from_latest`: they advance every site's source revision and upsert imported rows as `present`, so the import `missing_count` is informational; an existing site's operational `status` is deliberately absent from the conflict-update list, so source refreshes do not reactivate or deactivate it. Per-site source quantities are upserted only for schools in the import. The registry remains independent from `service_orders`, and no import mutates an order or execution state.
-
-Manual school entry (`20260923213514_project_manual_school_entry.sql`) adds `project_sites.site_code_provisional` (numeric placeholder codes from `90001` upward when no ministry code is known) and `project_sites.version` (optimistic token for manual edits). `manage_project_school(p_project_id, p_site_id, p_command, p_expected_version, p_actor_user_id, p_actor_role, p_actor, p_idempotency_key)` is `security definer`, executable only by `service_role`, and supports `create`, `update_details`, `set_quantities`, `deactivate`, and `reactivate`. Admins may run every command; operations managers only `update_details`. It locks the project and site, enforces the site version, rejects duplicate codes (case-insensitive per project), quantities below delivered/installed/accepted units, and deactivation of a school with executed units or an execution beyond `unassigned`. Structural commands advance the project source revision and write a one-row committed `project_site_imports` record with `file_name = 'manual-entry'`, pointing the site's `last_seen_import_id` at it so existing readers keep working. When a configuration is published, the internal `publish_project_school_change` helper saves a draft copied from the published version, raises `PROJECT_SCHOOL_CONFIGURATION_DRIFT` if the draft differs for any other school, and runs the change-request draft, proposal, approval, and apply functions in the same transaction. Every command writes an `audit_logs` row (`project_school_<type>`) and a `project_command_receipts` row bound to a 64-hex fingerprint. `next_project_provisional_site_code` and `publish_project_school_change` are revoked from every API role.
+Committed imports never delete `project_sites`. With reconciliation `20261112124018` applied (as in the tested Staging-shaped chain), they retain the presence state and quantities of schools absent from the workbook and upsert imported rows as `present`; automatic source revisions/update timestamps may advance, while prior school identity and business fields remain intact; an existing site's operational `status` is deliberately absent from the conflict-update list, so source refreshes do not reactivate or deactivate it. Per-site source quantities are upserted only for schools in the import. The registry remains independent from `service_orders`, and no import mutates an order or execution state.
 
 Project planning and school execution remain independent from `service_orders`; no existing order is migrated or linked.
 
@@ -159,6 +166,7 @@ The versioned configuration and controlled-change domain adds:
 - `project_configuration_versions`: optimistic `draft -> proposed -> published|rejected` versions; replacing a publication marks the former version `superseded` without changing its snapshot.
 - `project_configuration_areas`, `project_configuration_targets`, and `project_configuration_site_targets`: immutable area, area/equipment, and school/equipment facts owned by one configuration version. Composite keys prevent cross-project or cross-version targets.
 - `project_change_requests`: versioned draft/proposal/decision/application records referencing source and resulting configuration versions.
+- `project_site_baseline_adjustments`: append-only before/after quantity history for the dedicated system-owner command, including the executed minimum, source revisions, reason, actor, and request correlation.
 - `project_uploader_access`: optimistic active/revoked links between one project and an active `excel_uploader`, with grant/revoke actors and timestamps.
 - `project_command_receipts`: project/command/idempotency records with canonical payload fingerprints and recorded responses. A key may replay only the same fingerprint.
 
@@ -185,6 +193,12 @@ For the release-only `SCHOOL-AC-2026` conversion, the expected project, configur
 Provisioning does not advance versions: it only adds the one missing stable identity, while the existing full catalog command rejects omissions and owns the catalog increment. The catalog command then preserves nine western rows as canceled history, resolving exactly one stored code from each group `JED`, `TAI|TIF`, `MED`, `YNB`, `MHD|MAH`, `ULA`, `MAK|MKK`, `QNF`, `LTH` without renaming. Geography then saves the Eastern scope/city graph and owns its version increment. If the process stops between calls, the exact provisioning receipt replays even after downstream version increments, and validated completed downstream states are skipped. A changed replay payload fails even if its supplied fingerprint is unchanged. New commands with stale versions fail closed. Rollback is a separately approved, audited catalog/geography operation and never a delete.
 
 `project_customer_access` is the only customer-to-project authorization link. It accepts only active or revoked state and records whether client-visible evidence may be read. `set_project_customer_access` validates that the target application user is active and owns the customer workspace role, upserts the link, and appends an audit row in one service-role-only call. All new tables have RLS enabled and no direct `anon` or `authenticated` grants; the Worker service role reads them and returns reduced DTOs.
+
+Technician site problems (`20261112160000_order_site_issues.sql`, owner decision 2026-11-12) are stored in `order_site_issues`: order, the order's technician at report time, reporter and `reporter_role` (`technician` or `technician_manager`), one of eight categories, a note (required for `other`, at most 1000), `open`/`resolved` with resolver, role, time and a required resolution note, and a per-reporter unique idempotency key. A guard trigger forbids deletes and allows only the open-to-resolved transition. RLS is enabled, browser roles have no grants, and `service_role` has select/insert/update. `report_order_site_issue` re-checks the actor with the closure rule (the assigned technician, or the top-level manager of the assigned direct `member`), refuses closed orders, replays an exact retry, and writes the issue, a `system` line in `order_messages` and an `audit_logs` entry in one transaction without touching `service_orders`. Reports serialize the reporter/key pair with a transaction advisory lock and lock the order while checking its current status and assignment. Inbox notifications and `assignment_push_outbox` intents for active management recipients are written in the same transaction, once per user across primary/workspace roles. `site_issue_delivery_outbox_ids` returns pending internal handles on creation and replay; the Worker strips these handles from the public response and dispatches them through the existing leased queue. Queue failure leaves the intent recoverable. Notification text uses the Arabic category label from `site_issue_category_label` (`20261113090000_site_issue_notification_labels.sql`, local only; not yet applied to Staging or Production). `resolve_order_site_issue` (admin, operations_manager, customer_service) records the resolution the same way. `read_order_site_issues` and `read_open_site_issues` are bounded reads. Checks: `supabase/tests/order_site_issues.sql` via `run_order_site_issue_checks.sh` (local container, rolled back).
+
+Additional works (`20261111130000_additional_works_foundation.sql`) use a three-price model: the accountant-owned `additional_work_catalog_items` holds reference prices, the technician proposes a price per line (`price_source` `catalog`, `override` with a mandatory reason, or `custom` without a catalog item), and the accountant sets `approved_unit_price` with a mandatory reason when it differs. All prices exclude VAT; `additional_work_requests.vat_rate` is snapshotted and `proposed_*`/`approved_*` subtotal, VAT, and total columns are checked arithmetically, while generated line totals are reconciled to the request subtotals by deferred constraint triggers at commit. The state machine is `submitted -> approved | rejected | returned_for_correction`, `returned_for_correction -> submitted`, and `approved -> voided`; every update must advance `version` by one, deciders and voiders can never be the submitter, at most one request per service order is open, and approved, rejected, or voided requests and their lines and files are immutable except the audited void. Catalog items are never deleted (status `inactive`), catalog and request events and file metadata are append-only, RLS is enabled on every table, browser roles have no grants, and `service_role` receives only the listed privileges (no delete on requests or catalog). `additional_work_catalog_state.vat_rate` (default `0.15`) is the rate snapshotted onto new requests.
+
+`20261111140000_additional_works_commands.sql` adds the only write path, all `SECURITY INVOKER`, `search_path=''`, revoked from browser roles, and executable only by `service_role`: `submit_additional_work_request` (locks the service order, replays an exact `(submitter, Idempotency-Key, fingerprint)` retry or raises `ADDITIONAL_WORK_IDEMPOTENCY_KEY_REUSED`, accepts only `in_transit`/`completed` orders assigned to the actor or, for a top-level technician manager, a direct team member with `team_role = 'member'` (the same rule as closure authorization; a sub-manager is never inside another manager's scope), and validates every line against the active catalog), `resubmit_additional_work_request` (from `returned_for_correction`, re-priced against the current catalog but keeping the original VAT rate), `decide_additional_work_request` (`accountant` or `admin`, never the submitter; approve sets every line's final price, requires a reason for each change and a photo for `requires_photo` items; reject/return require a reason), `void_additional_work_request` (`admin`, approved only), `attach_additional_work_request_file` (idempotent per object key, open requests only, at most 20; each new file advances the request `version`, so a decision prepared before the upload fails with `ADDITIONAL_WORK_VERSION_CONFLICT`), `save_additional_work_catalog` (`accountant` or `admin`, optimistic `catalog_version`, upsert without deletes, one catalog event per changed item), and the scoped reads `read_additional_work_catalog`, `read_additional_work_requests` (keyset pagination, at most 100 rows; technicians see their own and direct-team requests, `accountant`/`admin`/`operations_manager` see all), and `read_additional_work_request` (lines, files, events; out-of-scope requests are reported as not found). Failures are stable `ADDITIONAL_WORK_*` codes listed at the top of the migration. `supabase/tests/additional_works_foundation.sql` and `supabase/tests/additional_works_commands.sql` hold rolled-back behavioural checks; the command checks also run as `service_role`, which needs `SELECT` on `users`, `user_workspace_roles`, and `technicians` and `UPDATE` on `service_orders` (row lock).
 
 Customer school intake is stored in `project_customer_submissions` and `project_customer_submission_files`. Each submission is bound by composite foreign key to one active school in one explicitly linked project and by customer identity plus UUID idempotency key; file rows contain only private-object metadata. Complaint submissions create a linked `complaint_cases` row through the optional `(project_id, project_site_id)` school foreign key and append the initial complaint event in the same transaction. `submit_project_customer_school(...)` rechecks the active customer role, active project link, school scope, payload fingerprint, and file metadata before atomically inserting the complaint, submission, files, and audit row or replaying the exact prior result. RLS is enabled, direct `PUBLIC`, `anon`, and `authenticated` access is absent, and only the backend `service_role` receives narrow table/sequence privileges and RPC execution after Worker authorization.
 
@@ -242,12 +256,13 @@ Customer school intake is stored in `project_customer_submissions` and `project_
   administration/customer-service workspaces before any follow-up insert or reassignment.
 - `create_import_job(...)`: validates row/chunk bounds and creates the job, all chunks, and preview consumption in one transaction.
 - `claim_import_job_chunk(...)`, `complete_import_job_chunk(...)`, and `fail_import_job_chunk(...)`: service-role-only, `SECURITY INVOKER` import lifecycle operations. Claims use row locking with `SKIP LOCKED`; completion validates the claim token and increments job counters transactionally so concurrent Queue workers cannot claim the same chunk or overwrite each other's totals.
-- `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction.
+- `update_managed_user_profile(...)`: service-role-only, `SECURITY INVOKER` managed identity mutation. It validates the primary/workspace roles, updates the application profile, increments `session_version`, and optionally replaces all workspace roles in one transaction. Migration `20261111120000_accountant_workspace_role.sql` adds `accountant` to its role allow-list and rejects workspace-role sets that combine `accountant` with `technician`; technician lifecycle RPCs keep their original allow-list, so a technician account cannot receive the accountant role.
 - `create_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` creation of the application user, workspace roles, and technician profile in one transaction.
 - `update_managed_technician_account(...)`: service-role-only, `SECURITY INVOKER` update or rollback of the application identity and technician profile. It increments `session_version` and preserves the regional manager/member relationship transactionally. The Worker now rechecks `system_authority_grants` against the linked numeric application user before invoking this RPC or the paired Supabase Auth mutation from the technician update/delete routes, so the active owner technician cannot be changed or removed by a non-owner lifecycle caller.
 - `create_project_workspace(...)`: service-role-only, `SECURITY INVOKER` creation of a project, its areas, and allocation targets in one transaction. Any invalid row or uniqueness conflict rolls back the complete project plan.
 - `save_project_configuration_catalog(...)`: admin-only full catalog upsert with a project-scoped optimistic version, stable ID allocation, no-delete completeness checks, bounded request-correlated auditing, and optional fingerprint-bound atomic idempotency replay. Default execution is revoked; only `service_role` may call it after Worker authorization.
 - `save_project_configuration_draft(...)`, `propose_project_configuration(...)`, and `publish_project_configuration(...)`: version-checked configuration lifecycle commands. Publication is admin-only, immutable, audited, and fingerprint-idempotent.
+- `adjust_project_site_baseline(...)`: active-admin-and-system-owner-only source adjustment. It locks and version-checks the registry, prevents reductions below persisted execution facts, advances the project and school source revision, writes append-only adjustment/audit rows, and binds replay to a SHA-256 command fingerprint. It does not rewrite a published snapshot; the caller creates a new draft and follows the existing publication/change-request lifecycle.
 - `save_project_change_request_draft(...)`, `propose_project_change_request(...)`, `decide_project_change_request(...)`, and `apply_project_change_request(...)`: controlled change lifecycle; application publishes a new snapshot and preserves every prior baseline.
 - `set_project_uploader_access(...)`: admin-only optimistic grant/revoke command validating the target uploader and writing structured project audit metadata atomically.
 - `upsert_project_execution_team(...)`, `assign_project_sites_to_team(...)`, `assign_project_site_technician(...)`, and `execute_project_site_action(...)`: service-role-only project execution commands with project-consistent keys, role scope, row locks, optimistic versions, append-only events, and audit.
@@ -389,7 +404,326 @@ the exact confirmation reference and action payload, and writes the order mutati
 It supports seven dependency-safe actions. Archive and restore fail closed until all order-owned records and files have
 a lossless transaction/outbox contract.
 
-Migration `20261022225854_expire_stale_push_outbox.sql` adds `createdAt` to the existing
-backend-only outbox claim result. Listing pending pushes expires records older than
-24 hours without deleting inbox history or changing read state, and preserves unexpired
-processing leases. Function access remains limited to `service_role`.
+## Inactive multi-manager assignment policies
+
+`20261031002951_assignment_policy_foundation.sql` adds RLS-enabled backend-only tables: `assignment_policy_state`, `assignment_area_policies`, `assignment_manager_limits`, `assignment_area_managers`, `assignment_policy_events`, and `assignment_capacity_ledger`. Policies use canonical `operational_cities.code` and an optional normalized district key, inclusive date ranges, balanced/priority strategy, and an optional Excel preference/match-only mode (default disabled). Each policy has multiple unique manager memberships, independent enabled flags, priorities, order limits and device limits. Global manager limits apply across areas in the future engine. Zero is a valid blocking limit; missing limits are rejected.
+
+`save_assignment_area_policy` locks the singleton catalog version, rejects stale commands and overlapping enabled policies for the same exact city/district scope, validates active top-level manager identities, replaces only that policy's memberships, and records a full immutable snapshot in the same transaction. A district override and city default may coexist; the future engine must resolve the more specific scope. Global-limit changes are catalog-wide and invalidate every prior snapshot. Editing existing memberships retains historical state in the audit snapshot. The service role has no audit update/delete or ledger write privilege. Both RPCs are invoker-rights with empty search paths and revoked public/browser execution.
+
+The ledger is seeded from existing non-canceled dated positive-quantity assignments, rolling direct members up to their top-level managers, and cannot claim continuously reconciled capacity: its readiness flag is constrained false. No order mutation triggers are installed in this phase. `read_assignment_capacity_snapshot(date,date)` aggregates current manager/team orders and devices by calendar task date, canonical city and district over at most 31 days, includes completed work, excludes canceled work, and reports incompleteCount for missing dates, quantities, cities or hierarchy (undated assigned work is conservatively reported regardless of the requested window). scheduled_date takes precedence over preferred_date; no created_at fallback is used. Canonical district alias resolution, coverage eligibility, continuous ledger reconciliation, and atomic capacity reservations remain prerequisites to activation. The SQL test harness uses a disposable synthetic database inside the exact local `supabase_db_rentit` container, not Staging or Production:
+
+```bash
+node edge-api/scripts/test-assignment-policy-foundation.mjs
+```
+
+This harness verifies actual PostgreSQL RPC transactions and grants against a minimal dependency schema; it does not substitute for migration parity/advisors or full-schema integration on Staging.
+
+### Assignment geography compatibility
+
+The assignment geography service uses the active city catalog through the existing named adapter; there is no new migration or backfill in this step. Compatibility aliases include `hofuf -> ahsa`, `bqaiq -> abqaiq`, `al_kharj -> kharj`, `al_ula -> ula`, `unaizah -> unayzah`, and `al_baha -> baha`, and observed Zamil spelling variants. An alias is usable only when its destination exists in the supplied active catalog. Alias collisions fail closed. Existing city fields, coverage settings, and catalog rows are preserved.
+
+### Capacity consumption in the pure policy engine
+
+The policy engine reads the live capacity snapshot rather than the shadow ledger. Global usage includes all cities for the manager and work date; a city policy counts all its districts, while an exact district policy counts its own district. Both area/global order and device limits are hard, with zero blocking assignments. Snapshot duplicates, invalid counts, incomplete facts, and a date outside the bounded snapshot window produce review rather than assumed zero usage. Batch projections are local copies only and require database revalidation at commit.
+
+### Atomic assignment policy previews
+
+`20261031005136_assignment_preview_atomic_commit.sql` adds RLS-protected backend-only `assignment_policy_previews` with UUID identity, actor, policy version, entries, ten-minute expiry, and a unique actor/idempotency key plus saved result. Both RPCs use SECURITY INVOKER with empty search_path and revoke browser/PUBLIC execution. Execution requires READ COMMITTED, takes a coarse write-conflicting order-table lock with a three-second lock timeout, revalidates facts and capacity directly from orders, and invokes the existing assignment/outbox transaction. Domain conflicts roll back the whole batch and return reason codes; infrastructure errors propagate without partial writes. Shadow ledger readiness remains false.
+
+A disposable local SQL concurrency harness is available as `node edge-api/scripts/test-assignment-atomic-commit.mjs`. It uses the real historical assignment RPC against synthetic dependency tables and tests overlapping PostgreSQL sessions, idempotency and rollback. Full-schema Staging migration parity, advisors, legacy-writer integration and load evidence are still required before deployment/activation.
+
+### Shared policy manager facts and candidate workflow
+
+`20261031005844_assignment_policy_manager_facts.sql` adds RLS/backend-read-only `assignment_coverage_region_cities`, explicit compatibility memberships for the four legacy coverage groups, shared `assignment_manager_coverage_city_codes`, a manager/code-context fingerprint, `read_assignment_manager_facts`, and cursor-bounded `list_assignment_policy_candidates`. Facts include canonical available coverage codes and account/hierarchy status; notes and customer details are not returned to HTTP clients. Invalid legacy availability JSON yields no coverage.
+
+The forward migration replaces create/commit preview functions to require/check the manager-context fingerprint and use the same coverage resolver for proposals and transactional revalidation. Old previews without this context become stale. All new helpers are invoker-rights with empty search paths and no browser/PUBLIC execution. The subsequent legacy-writer guard migration supplies database-wide quota checks; source-row conflict handling is described in API.md, and operational validation still gates write activation. See `docs/audits/2026-10-31-assignment-policy-workflow-integration.md`.
+
+### Disabled-by-default legacy writer guard
+
+`20261031011449_assignment_legacy_writer_guard.sql` adds write_guard_enabled=false to assignment_policy_state, statement-level order write triggers, team ownership lifecycle triggers and the admin-only set_assignment_write_guard RPC. All helper functions are SECURITY INVOKER with empty search paths and browser/PUBLIC execute revoked. No existing assignment row or deployed flag is changed by the migration.
+
+After-statement transition tables are reduced to capacity fields only; final consumption and net changes are compared against current area/global order/device limits. Cancellations/deletes/unassignment free usage, completed work still counts, and an existing overload may be reduced without allowing a further increase. Team reparenting/relink/deletion with non-canceled order ownership is blocked pending a history-preserving workflow.
+
+Guard state is row-locked before writes even while disabled to prevent activation races with stale transaction snapshots. Enabled writers require READ COMMITTED and use NOWAIT coarse lock upgrades; contention returns an explicit retry conflict rather than waiting in a lock-upgrade deadlock. This is a correctness-first implementation awaiting full-schema Staging and load evidence, not a scalability claim. Commit of policy previews now requires the guard to be active. Activation verifies complete existing assignment facts, increments policy version, and appends an audit snapshot; production activation remains separately owner-approved.
+
+The disposable PostgreSQL harness now tests real legacy manual/automatic RPCs, direct imports, batch updates, rescheduling, quantities, global cross-city caps, hierarchy ownership, activation races and mixed old/new commit contention in both orders. See `docs/audits/2026-10-31-assignment-legacy-write-guard.md` for exact scope and remaining integration work.
+
+### Explicit automation delegation foundation
+
+`20261031020000_assignment_automation_identity.sql` adds the RLS/backend-only singleton assignment_automation_identity and immutable assignment_automation_identity_events. Default identity is unconfigured/disabled; no account is chosen. An active admin may version an explicit delegation to an active admin/operations_manager account with finite future expiry and a reason. Each change records a snapshot transactionally. The new nullable preview automation_identity_version references its immutable delegation event.
+
+Automation preview/commit RPCs derive the account on the server and revalidate delegation/version/expiry. The ordinary commit also checks automation-marked previews, preventing bypass through its existing signature; human previews remain compatible. Cached same-key results remain reads for otherwise authorized owners after delegation revoke. New assignment audit metadata identifies the real delegated actor and delegation version. This identity migration alone does not implement a scheduler run lease or expose activation/configuration routes; the later run-coordination migration below adds leases without activating scheduling. Local synthetic PostgreSQL evidence is documented in `docs/audits/2026-10-31-assignment-automation-identity.md`.
+
+### Durable automation runs and page fencing
+
+`20261031160453_assignment_automation_runs.sql` adds backend-only RLS-protected assignment_automation_runs, assignment_automation_run_state and assignment_automation_run_pages, plus nullable preview automation_run_id. A singleton coordinator serializes claims; each run freezes its delegated identity/version and Riyadh date scope. A 120-second UUID lease fences new writes and changes on takeover. Settings/cadence and today/today_tomorrow scope are derived in SQL; old settings status/cursor fields do not grant ownership.
+
+`claim_assignment_automation_run`, `prepare_assignment_automation_run_page`, `commit_assignment_automation_run_page` and `release_assignment_automation_run` use invoker rights, empty search paths and backend-only grants. Preparation validates the exact canonical first-500 candidates and 501st-row continuation signal. Decision journals retain order/SO IDs, action, numeric manager ID and reason codes only. Empty and review-only pages have a page ID without an assignment preview.
+
+The original policy commit delegates to a shared core. Run-bound previews require the current run/lease even through generic or identity-only commit entry points. Assignment/audit/outbox writes and page result/cursor advancement share one transaction; domain conflicts retain the cursor and permit replanning. Durable successful page replay also handles concurrent duplicate requests after waiting for the orders lock. Review-only pages revalidate policy, identity, settings and lease before a new commit. Lease expiry or late journal failure rolls back assignment effects. Claim locks coordinator then run only; assignment commit keeps orders/principals/policy/preview/identity/run order and never locks coordinator at completion.
+
+The disposable minimal-schema PostgreSQL harness covers claim races, takeover, fencing, 500-row continuation, concurrent review/empty/assignment replay, late assignment/audit/outbox rollback and permission checks. It does not establish full-schema migration parity or operational load readiness. No real identity is selected and no guard/settings/Worker flag is enabled by this migration. See `docs/audits/2026-10-31-assignment-automation-runs.md`.
+
+
+### Canonical order cities and explicit historical repair
+
+Migration `20261104000100_service_order_canonical_city.sql` adds a database persistence trigger for service orders, covering Worker, import and external backend writers. Missing city codes are derived only from one active catalog city matched by normalized code/name/alias. Unknown, ambiguous and inactive labels remain unresolved. The original Qassim exclusion is superseded by the owner-confirmed operational-city forward migration below. A changed city label recomputes an unchanged inherited code; an explicitly different nonempty code is preserved for the existing assignment resolver to reject if conflicting. Status-only updates do not silently repair historical rows. No historical backfill runs during migration.
+
+The backend-only `repair_service_order_city_codes(bigint,uuid,text,jsonb)` maintenance RPC fills at most500 missing codes, requires an active primary admin/operations-manager actor, a reason, exact order/version/city/code snapshots and a unique active destination. The assignment write guard must be closed. An operation UUID fences replay through the existing audit log; audit failure rolls back the whole batch. Assigned technician, work date, status and quantities are not edited, and the normal order-version trigger still runs. No public/client execution grant or new table is introduced. This migration is source work; deployment and historical repair state are recorded in the audit report.
+
+### Assignment release provenance and offline preparation
+
+The 2026-11-04 assignment release review records cross-environment history differences in `docs/handoffs/2026-11-04-assignment-release-package.json`. Recovered Production SQL is archived under `docs/migration-provenance/production-2026-11-04/`, outside executable migrations; it must not be replayed as a batch or used to rewrite Staging history. `scripts/prepare-assignment-release-artifacts.mjs <new-directory>` prepares only eight hash-checked SQL review artifacts offline. It neither connects to a database nor approves execution. Empty historical SQL records still require effective-definition comparison; object presence and matching migration names alone do not establish parity.
+
+The original 2026-11-04 assignment release history rehearsal used an append-only explicit eight-migration allowlist: preserve each environment's historical identities and exclude unrelated school migrations. `scripts/test-assignment-release-history.mjs` rehearses actual new SQL and atomic DDL/history registration in disposable local PostgreSQL, including failure rollback and preserved historical metadata. `scripts/sql/inspect-legacy-migration-contract.sql` and `scripts/test-legacy-migration-contract.mjs` support catalog comparison for empty historical SQL entries. This evidence does not authorize remote migration/history repair or establish full legacy parity; see `docs/audits/2026-11-04-assignment-history-contract-and-rehearsal.md` for classified differences and release prerequisites.
+
+The forward migration `20261104000200_assignment_city_resolver_compatibility.sql` aligns SQL city resolution with the existing JavaScript compatibility vocabulary (including Al-hassa -> ahsa), without adding/activating catalog cities or rewriting provider labels. Ambiguous and inactive destinations remain unresolved. The PostgreSQL city regression script compares the complete SQL and JavaScript vocabularies in both directions. The current release contains six policy migrations plus the two city migrations; the original applied city migration remains unchanged.
+
+Migration `20261105210334_assignment_operational_qassim_city.sql` recognizes the existing active `qassim` catalog city independently from `buraidah`, adds `QAS` as a compatibility spelling, and removes only the hardcoded Qassim rejection in SQL city resolution, the statement-level assignment guard and atomic preview commit core. It creates or activates no catalog city, policy or scheduling switch and repairs no historical orders. Active-city uniqueness, permissions, coverage, identity/lease fencing, optimistic versions and hard capacity checks remain required. Historical migrations are preserved. The current assignment review set is the prior eight pinned migrations plus this ninth forward migration; the old eight-file preparation script remains explicitly historical.
+
+The current nine-file review manifest and no-code Dammam pilot contract are documented in `docs/handoffs/2026-11-06-assignment-dammam-activation-review.md`; Qassim correction evidence is in `docs/handoffs/2026-11-06-assignment-operational-qassim-fix.md`. These review artifacts authorize no Production execution.
+
+
+## Production assignment activation — 2026-11-06
+
+Owner-approved R7 was deployed to Production with all nine reviewed assignment migrations and five active city policies (Dammam, Riyadh, Jeddah, Makkah, Yanbu). This first window covers 2026-11-06 only, with automation delegation expiring at 2026-11-06T21:00:00Z. Periodic VPS execution retains the 60-minute cadence; `runOnNewOrders=false` fences immediate intake paths for this bounded pilot. Shared device caps remain hard and Excel matching is disabled. See `docs/handoffs/2026-11-06-assignment-production-five-city-activation.md` for exact deployment IDs, database/audit evidence, existing advisor findings, closure semantics and rollback. Historical inactive/review sections above describe earlier stages, not the current deployment. The deployment preserves live Production domains, CORS and Web Push values through an isolated deployment configuration; do not overwrite them with historical Wrangler values.
+
+
+## Reactive assignment candidate — 2026-11-06
+
+The next candidate adds `assignmentAutomationQueueService.js` behind `ASSIGNMENT_POLICY_QUEUE_ENABLED` (false by default in both configurations). Worker Excel/desktop/Android intake now reports `action=queued` after source persistence; this is not a completed assignment and does not increment assigned counts. Disabled/unavailable queues produce audited assignment review without turning source persistence into failure. The queue payload contains only `type=assignmentAutomationWake`, `trigger=interval|new_orders`, and a delegation version; it contains no credentials, caller identity, manager choice or order data. Existing authenticated VPS HTTP calls remain compatible and use the same durable runner directly. No public internal-execution route or forged HTTP token was added.
+
+The queue consumer and five-minute cron enqueue path share enabled/settings/delegation checks. Delayed or old-version wakes are acknowledged without assignment; infrastructure failures, contention, cooldown and partial pages retry deliberately. SQL leases and atomic page results remain the source of deduplication, continuation, cap validation, audit and push-outbox effects. The first minute after a completed run may be coalesced by the existing new-order cooldown; this is prompt queued work, not a guaranteed zero-latency SLA. If publication fails, periodic recovery rescans pending orders. The cron runs every five minutes in Production configuration; activation must explicitly set `automationIntervalMinutes=5`, enable `runOnNewOrders`, and enable the queue flag after validation. Stage bootstrap cron remains empty outside an exclusive rehearsal.
+
+Migration `20261106120948_assignment_reactive_automation_fence.sql` adds backend-only, invoker-rights `claim_assignment_automation_wake(text,integer)`: a delegation-version mismatch rolls back the claim atomically. It also strengthens the existing run assertion so disabling new-order automation rejects already-prepared new-order pages at commit. It activates no policy, changes no operational limit, and provisions no database scheduler or account. The original nine migration files remain unchanged. Production applied these two reviewed forward migrations on 2026-11-06 under explicit owner approval; the original nine migration hashes and all prior history were preserved.
+
+Migration `20261106122558_assignment_revoked_intake_run_recovery.sql` is a forward follow-up: when immediate intake is disabled mid-cycle, the next claim fails that intake cycle and clears its lease so periodic recovery is not stuck resuming a forbidden page. It preserves the original claim lock order, existing cadence and backend-only grants. The reactive candidate therefore adds two forward migrations to the nine-migration Production baseline; applied history is not edited.
+
+
+Production release evidence (2026-11-06): API version `890ed04d-ddbc-451d-9b80-37ac6b7a0bfd` enables the tested reactive queue, `runOnNewOrders=true` and `automationIntervalMinutes=5`, preserving the five-city policy version 11 and existing limits. Delegation expiry remains `2026-11-06T21:00:00Z`; deployment does not extend it. Existing frontend version `12781259-d58c-4d05-8dc8-fecc40354522` includes the reviewed closure monitor, technician workspaces and operational guide; all 13 served build assets matched the saved Production build. These are dated release facts, not source defaults. See `docs/handoffs/2026-11-06-assignment-reactive-production-release.md` for rollback, live checks and limits.
+
+Owner-approved Production extension at 2026-11-06T12:57:19Z supersedes the earlier expiry: delegation version 2 expires at `2026-11-07T21:00:00Z` (00:00 start of 8 November, Asia/Riyadh), and the same five active city policies are valid through 7 November, policy version 16. Manager caps, priority, disabled Excel mode, five-minute cadence and published runtime versions are unchanged. No automatic renewal. See `docs/handoffs/2026-11-06-assignment-production-extension.md`.
+
+
+Read-only Production security verification (2026-11-06): `kumeel-media` and `rentit-files` Storage buckets are public; no object contents were read or bucket settings changed. `rls_auto_enable()` is an event_trigger SECURITY DEFINER with anon/authenticated EXECUTE; `execute_compat(text)` has neither public role grant. A private-file access migration is required before closing existing public URLs; no database migration was made in this security phase. See `docs/security/2026-11-06-security-hardening-phase-1.md`.
+
+## Manual assignment exception — local candidate, 2026-11-07
+
+`20261107052819_manual_assignment_operational_override.sql` separates authorized manual intent from automatic policy enforcement. The backend-only invoker RPC verifies the active actor and workspace role, requires a reason, acquires the existing order serialization lock with NOWAIT before updating, and installs a transaction-local context scoped to exactly one order. The statement guard verifies actor, row scope, unchanged assignment facts, target manager and coverage, then permits the manual capacity/scope exception. The context is restored before subsequent work; transactional errors roll back writes and context. Unmarked writers continue through `assignment_guard_check_automatic_changes`, preserving hard automatic limits. This is not a role grant or a globally disabled guard.
+
+Review-only automation pages no longer take an order-table write lock. They retain principal, policy, settings, identity and run fencing; a run-row lock and durable page reread serialize duplicate completion. Pages that actually assign orders retain the existing serialized capacity checks. Manual contention produces a retryable conflict rather than waiting for a statement timeout.
+
+No order data, policy activation, delegation expiry, grants to browser roles, or deployment state is changed by this local candidate. The long VPS import transaction and provider history/chat mapping are separate outstanding repairs. A verified backup and exact owner approval remain required before applying this migration to Production.
+
+## Assignment guard scope
+
+`assignment_guard_check_changes` governs who receives work. A write that keeps an order with the same team (a date, city or device change) skips policy and daily-limit checks, because moving owned work is an operational decision; it still rejects facts that would block capacity checks for the team. Giving an order to a different team, outside the manual assignment path, keeps every check. `reconcile_zamil_export(jsonb)` is read-only and compares export rows with stored orders.
+
+### Local task-date ownership follow-up — 2026-11-13, not remotely applied
+
+`20261113162751_manual_order_task_date_ownership.sql` replaces only the existing
+`get_technician_workspace_summary(bigint,date)` body: explicit `internal_direct` orders
+prefer `scheduled_date`, then `preferred_date`, before historical note dates. Other orders
+retain the existing provider-note precedence. Actor/direct-team scope, terminal-status
+classification, RLS ownership, SECURITY INVOKER, empty search_path and backend-only EXECUTE
+remain unchanged. No rows are backfilled or copied. Existing applied migrations are untouched.
+The forward change passed a real local Postgres test of manager/member scope, provider versus
+local date ownership, repeat application and grants; it was also exercised after the full
+148-file local schema chain. No Staging/Production migration or advisor run is implied.
+Before any approved remote rollout, verify history, function provenance and remote advisors.
+
+### Local import-preview consumption follow-up — 2026-11-14, not remotely applied
+
+`20261113204556_atomic_import_preview_consumption.sql` replaces `create_import_job(jsonb,jsonb,text)`.
+When a preview ID is supplied, its row is deleted/locked before inserting the job and chunks;
+no matching row raises `PT409 IMPORT_PREVIEW_UNAVAILABLE`. A failed job/chunk transaction
+restores the preview. It preserves the optional preview-less contract, validation, return
+shape, invoker security, empty search_path and backend-only grants; no new table or data
+backfill. A real PostgreSQL regression demonstrates two jobs with the old function, one
+with the replacement, and rollback/retry recovery. The migration was applied only to the
+isolated local fixture after the prior 149 files. Remote parity/advisors remain rollout gates.
+
+### Local Zamil capture-order candidate — not remotely applied
+
+Migration `20261113212513_zamil_capture_ordering_fence.sql` adds backend-only, RLS-enabled
+`zamil_capture_cycles`, `zamil_capture_control`, `zamil_capture_items` and
+`zamil_source_watermarks`. `begin_zamil_capture(integer)` serializes source capture ownership
+before any fetch, using database time and a bounded lease. Expired owners cannot seal.
+`seal_zamil_capture(bigint,jsonb)` freezes normalized per-WO input (SO only when WO is absent);
+duplicate identities are rejected. It participates in the runner's job/chunk transaction.
+`abort_zamil_capture(bigint)` releases a failed capture without relabeling its data.
+Since `20261114105052_zamil_identity_capture_leases.sql` (local B8) that global lease is used only by bulk runner
+cycles (`zamil_capture_cycles.kind = 'bulk'`). Single-order HTTP captures call
+`begin_zamil_identity_capture(jsonb,integer)` and lease only the identities they observe (at most four; TTL up to
+600 s) in `zamil_capture_identity_leases`: different orders proceed in parallel, the same order returns
+`ZAMIL_CAPTURE_BUSY`, and a single capture may seal only its leased identities. Because bulk and single windows can
+now overlap, `claim_zamil_capture_item` returns `stale` when the previous watermark's capture sealed after the
+current capture started; the stored observation is kept (HTTP writers get 409 and retry, the runner records
+`SOURCE_CAPTURE_STALE`). `20261114105713_zamil_captured_write_bounded_lock.sql` makes the three captured HTTP
+writers wait up to `lock_timeout = 3s` for the `service_orders` share-row-exclusive lock (the assignment commands'
+existing pattern) instead of failing immediately with NOWAIT; the runner keeps NOWAIT with chunk retry.
+
+`claim_zamil_capture_item(bigint,jsonb)` validates immutable JSONB content and atomically
+advances a per-identity watermark in the order-write transaction. Older/replayed claims do
+not authorize another write. The current transaction ID and a database-generated nonce
+bound to transaction-local context bind the order guard to a real claim; a setting alone
+does not authorize it. The nonce also prevents historical transaction-ID collisions after
+a restore from accidentally authorizing a write. Captured input is immutable; watermarks
+cannot be rewound. RLS has no direct-client policy; all new functions use SECURITY INVOKER,
+an empty search_path and backend-only EXECUTE. Existing applied migrations are untouched.
+
+The service_orders guard covers inserts and changes to provider identity/source, appointment
+dates, zamil_status, zamil_history_json and closure classification for Zamil records, including
+legacy provider_otp records without a populated provider_id. Since `20261114102526`, classification goes through
+`zamil_capture_guard_applies(provider_id,source,import_source,closure_policy)`: a literal `zamil` in any of the three
+source fields is always guarded; `provider_otp` is guarded unless one of those fields names an explicit non-Zamil
+`order_sources` code or alias (or `other_company:<name>`). Live Excel imports store `provider_otp` for every row
+without a policy, including customer-service sources, so without this rule every non-Zamil Excel import failed with
+`ZAMIL_CAPTURE_REQUIRED`. Blank-source legacy rows and unrecognised labels such as `excel` stay guarded. It deliberately permits local
+assignment/status/time-slot/coordination changes; this is not a replacement for API role,
+terminal-order or closure authorization. SQL administrators remain trusted. Capture ordering
+is local observation ordering, not an upstream Zamil revision or proof of consistent source
+pages. Historical rows are not assigned invented versions. No remote advisor result is claimed.
+
+Do not apply this migration remotely until all protected HTTP/closure writers have a compatible
+contract, old workers and queued jobs have an explicit transition plan, and rollback is approved.
+Snapshots retain backend-only source data; retention/pruning and measured storage/load limits
+remain release work. Removing the guard alone would remove ordering guarantees.
+
+### Local captured HTTP writes — phase B3, not remotely applied
+
+Migration `20261113215632_zamil_captured_api_writes.sql` adds no table. Its backend-only
+`apply_zamil_captured_write(bigint,jsonb)` seals a server-fetched observation and applies its
+whitelisted source patch under the same transaction-bound claim. It locks the order-write
+table consistently with the VPS writer, validates identity and observed status/date/assignment/
+timestamp/version, and rejects conflicting creation rather than duplicating a WO. Timestamp
+expectations use timestamptz comparison, preserving PostgREST precision. A replay returns the
+saved row; a no-op advances the fence without audit churn. Failure rolls back seal, watermark
+and order changes. Unrecognized patch keys cannot set arbitrary columns or server versions.
+
+`guard_zamil_closure_source_date()` protects date changes during a recent installed/OTP
+submission lease. It does not block local completion evidence or replace authorization.
+The original capture migration is unchanged; both new functions are SECURITY INVOKER with
+empty search_path and backend-only EXECUTE. Active HTTP/queue ingestion and closure were tested
+on the full 152-file local schema using real PostgREST. Remote migration parity/advisors,
+archive/reference-control compatibility, retention and measured concurrency remain release gates.
+No historical terminal order is reopened to repair a prior Installed/completion mismatch.
+
+### Local B4 migration — archive snapshot and captured owner references
+
+`20261114092324_zamil_archive_and_reference_capture.sql` adds immutable `snapshot_json` / `snapshot_version` to `service_order_archives`. New snapshots omit the cached provider OTP. Existing legacy archives remain version 0; missing historical fields are not reconstructed. A dependency guard refuses deletion during archiving when a current single-column foreign-key child exists, preserving the parent and children by rolling back. It does not archive an entire relationship graph; owner archive/restore controls stay disabled.
+
+`restore_zamil_captured_archive` verifies the actor and exact archive snapshot, consumes the captured source claim, restores the original identifier/business snapshot, invalidates old command versions and consumes the archive in one transaction. Terminal status, completion and historical dates remain unchanged; OTP is cleared. Failure after insertion rolls back the inserted order, capture claims and archive consumption. The Worker supplies one `archive_restored` audit entry in the restore patch. No Supabase product writer creates archive rows today; existing rows predating `20261114092324` carry `snapshot_version = 0` and are routed to review. `guard_order_archive_dependencies` also counts cascading children such as `notifications.related_order_id`, so an order with its automatic notification cannot be archived.
+
+`apply_zamil_reference_correction` requires an active system owner and wraps the existing audited command. A narrowly scoped nonce-bound claim permits the reference update. The old source identity receives a detach watermark; the new source identity supplies current history and, for open orders, the source date. Provider closure/OTP proof is cleared when the work-order identity changes. Closed orders retain historical dates. Both rejected commands and stale versions must leave the order and control journal unchanged. Functions remain invoker-security with explicit backend grants.
+
+A synthetic PostgreSQL 17 dump/restore rehearsal is local evidence only, not a verified Production backup or rollback plan. See the B4 audit report for scope and remaining acceptance gaps.
+
+## Operational archive — local B11 (not deployed)
+
+Migration `20261114164405_operational_order_archive.sql` adds nullable `archived_at timestamptz`, `archived_by_user_id` (users FK) and `archive_reason` to `service_orders`. A coherence/terminal constraint and backend-only invoker trigger protect the fields. `apply_system_owner_order_command` performs archive/restore on the same parent row under owner authorization, row/version locks, reason and reference checks; it changes only archive metadata, version, timestamp and audit. No parent move/delete or child rewiring occurs. A failed audit rolls back the change. Raw metadata edits and deletion of archived parents are refused. Ordinary business fields of an archived parent are read-only; captured provider status/history, update timestamp and audit may refresh.
+
+Operational list predicates and both `operations_summary` and `operations_dashboard_analytics` exclude hidden rows. Already saved day snapshots are unchanged. Source identity and reference lookups retain archived rows to prevent duplicate creation and automatic unhiding. The legacy `service_order_archives` table and its snapshot/review rules remain separate. No speculative index was added; measure the visible/archive list queries on Staging before choosing one.
+
+Local rehearsal applied Staging's 148 named migrations plus the 12 B10 package files and this migration (161 files) on a fresh synthetic PostgreSQL 17 instance. This is not a remote migration or Production backup. The package now has 13 proposed migrations, awaiting review/explicit remote authorization.
+
+### C1 local geography conflict repair
+
+Migration `20261114173133_project_geography_nonretryable_version_conflict.sql` redefines the existing `save_project_geography(bigint,integer,jsonb,jsonb,bigint,text,jsonb,text,text)` with only its explicit domain-conflict error changed from SQLSTATE 40001 to PT409. Its existing SECURITY DEFINER context, owner, search path, locks and backend-only grants are unchanged; this is not a new privilege elevation. A permanent real-Postgres regression compares full definitions except that code and verifies authority metadata and zero stale-command writes. Local PostgREST HTTP returns bounded 409. The original migration is unchanged.
+
+The local reconstructed Staging chain now has 162 files / 14 proposed new migrations. School import omission preserves absent-site quantities/presence as reconciled in the three already-applied Staging migrations; a fresh environment must include that complete baseline, not infer equality from migration counts. No remote change occurred.
+
+
+### Local C2 snapshots, 2026-11-14
+
+No schema migration. New end-of-day snapshot `orders_json`/issue JSON preserves the explicit report-export projection (source, address, original appointment slots, closure policy, device/service detail). Prior stored snapshots stay unchanged and can still lack previously omitted fields. Daily report SLA-risk counting is aligned in Worker code with the existing `operations_analytics` delayed/suspended-or-recorded-exceedance predicate; analytics SQL is unchanged.
+
+
+### C4 local message window and home content, 2026-11-15
+
+No schema migration. order_messages uses the existing order_id filter and newest200 (created_at DESC,id DESC), reversed for chronological presentation; previous rows remain stored. Existing append_order_message still writes message plus audit in one transaction. Homepage writes to home_settings.stats_json now tag contentVersion4, matching the existing read threshold; existing version2/3 rows are not silently upgraded or copied. Approved-owner functional portal acceptance is not evidence of applied migrations or a Production change.
+
+## Internal message event transaction — C5 local candidate
+
+Migration `20261115085420_internal_order_message_notifications.sql` replaces `append_order_message(bigint,text,bigint,text,text,jsonb)`, preserving SECURITY INVOKER, empty search_path and service_role-only execution. It locks the service order, validates active actor/workspace and technician scope, then writes message, audit, inbox and outbox atomically. Any notification failure rolls the entire transaction back. No exposed table, RLS policy or index is added. `deliveryOutboxIds` is added to the returned JSON so the Worker can dispatch after commit.
+
+Recipients follow the owner decision recorded in API.md; each message produces one inbox row and push intent per distinct active recipient, excluding its author. The outbox payload records messageId; previews contain the order reference rather than private note contents. Repeated HTTP note creation remains separate from replaying a durable delivery intent. Apply this migration before deploying the updated Worker, after reviewing current remote history. This local package has15 proposed migrations and the full synthetic chain has163 files; no remote migration or advisor run is implied.
+
+## WhatsApp audit findings — C6, no schema change
+
+Before C7, whatsapp_messages had no unique provider-message constraint, used receipt time for window decisions and overwrote status without source ordering. C6 reproduced those defects on a fresh163-file schema. The C7 migration and contract below correct new processing while retaining historical rows. No automatic historical cleanup or relinking is authorized.
+
+## WhatsApp integrity migration — C7 local candidate
+
+New migration20261115093509_whatsapp_event_integrity.sql adds source_timestamp/status_timestamp (timestamptz) and ingest_version (default0) to whatsapp_messages. Existing rows, duplicates and order links remain untouched. A partial unique index on (phone_number_id,wa_message_id) covers version1 nonempty identities only, so historical duplicates do not break upgrade.
+
+New whatsapp_webhook_events stores immutable-through-processing event keys, provider/source identity and JSON evidence with received_at; RLS is enabled and browser roles receive no grants/policies. The migration grants backend SELECT/INSERT only on this event table. Backend-only SECURITY INVOKER functions ingest_whatsapp_event(text,jsonb), record_whatsapp_outbound(jsonb), reconcile_whatsapp_status(text,text) have empty search_path and explicit public/anon/authenticated execute revocation. Message-level transaction advisory locks serialize inbound replay and status-vs-outbound recording; failed writes roll back the event receipt too. No historical migration is edited, and there is no automatic cleanup or backfill.
+
+Reconciliation derives outbound state from retained source events. Valid read wins over delivered/sent/failed; delivered wins over failed/sent; failed is terminal against sent. Invalid/future source times do not advance state. Repeated status evidence is keyed by business phone/message/state/source timestamp. Unknown statuses remain evidence without promoting delivery. The local package is16 proposed migrations, fresh chain164 files. Apply SQL before the matching Worker under a separately approved release; browser grants/RLS, function ownership, definitions and remote advisors remain deployment gates.
+
+## WhatsApp C8 send/triage persistence — local candidate
+
+Migration20261115100917_whatsapp_send_workflow.sql creates whatsapp_send_intents and whatsapp_link_commands (RLS, no browser grants), and adds link_version/link_origin to whatsapp_messages. Old rows/links are preserved. Seven invoker functions with empty search_path and backend-only execute own authorization, public-result projection, begin/finish/list recovery, phone normalization and link commands. No SQL-text compatibility is added.
+
+The claim is inserted directly as sending in one transaction after validation (there is no persisted prepared gap). A key is unique per business phone/actor; effective provider transport determines the unresolved guard fingerprint, while stable requested-content identity determines key reuse. Transaction advisory locks serialize keys/fingerprints; order locks recheck actor scope/phone. Accepted finish writes C7 outbound row, intent and one audit entry atomically. Known provider acceptance evidence is retained even when final persistence fails; list recovery reuses it inside database transactions, never recontacts Meta. Unknown attempts without evidence cannot reset/retry.
+
+Manual link commands lock a message then affected orders in ascending order, compare version, verify same phone/account/version1 and active admin/operations actor, and store command receipt plus order audit atomically. Old version0 rows and trusted context links are not silently reassigned. Event/message tables retain their existing evidence; no history cleanup/deletion migration is included. The proposed package is17 migrations and the fresh local chain165 files; SQL must precede the matching Worker/frontend after approved remote preflight. Remote parity/advisors and release approval remain outstanding.
+
+
+### Complaint assignment ownership (owner decision, 2026-11-15)
+
+Technician assignment and field visits belong to the linked service order; the complaint tracks handling only.
+Create or select the service order before registering a complaint that needs a visit, and use `linkedOrderId` at intake.
+The creation RPC checks customer identity and supplies the canonical order reference. Complaint transitions neither
+assign technicians nor change the linked order status, dates, or assignment. Operations/customer service/admin retain
+complaint processing and closure; the assigned regional manager follows the queue only. Historical
+`assigned_to_technician`/`technician` identifiers describe complaint tracking stages, not a dispatch command.
+The legacy complaint technician field is retained for migrated records and is not a new assignment workflow.
+
+
+### R05 publication re-binds execution facts
+
+`20261116212606_project_publication_rebinds_execution_facts.sql` (Supabase CLI 2.116.0) re-creates
+`execute_project_configuration_publication` from its R06 definition, guarded by that body's fingerprint. On every
+publication it refuses a baseline below recorded delivered/installed/accepted counts (`PROJECT_EQUIPMENT_BASELINE_EXCEEDED`)
+and re-binds `project_site_equipment_executions` to the published configuration, mirroring
+`execute_project_site_action`. Before, facts stayed on the superseded version until the school's next action, and the
+progress/installation reports (which join on the published version) dropped them, permanently for closed schools. A
+one-time repair in the same migration re-binds facts already orphaned when the published baseline covers them (counts,
+dates and actors untouched) and reports the number in a NOTICE. Security, search_path, owner and grants are unchanged.
+The validation-context count probe on `project_sites` now keeps its `project_site_imports!inner` embed (PostgREST
+rejected the committed-import filter without it, PGRST108), which had made every configuration draft save/validate fail.
+
+### R06 project business-conflict correction
+
+`20261116093000_project_business_conflicts_nonretryable.sql` re-creates 22 public project functions (21 names, one
+overload) from their reviewed definitions with only the SQLSTATE of 35 deterministic conflict raises changed from 40001
+to PT409. A guard first compares each target body's md5 with the reviewed chain and refuses to run on drift; a final
+check fails if any public business RPC still raises 40001. Signatures, SECURITY DEFINER/invoker, search_path, owners and
+grants are unchanged (verified locally by ACL comparison). `repair_service_order_city_codes` keeps 40001 because it is
+called only by direct-SQL operator scripts, not through PostgREST. Fresh (168 files) and upgraded (167 + 1, with
+synthetic data) public schema dumps are identical.
+
+### Backup and restore must keep grants
+
+A `public` dump/restore with `--no-privileges` loses every narrowed grant: tables end with no grants (the backend
+`service_role` cannot read them) and function ACLs fall back to PostgreSQL's default `EXECUTE` for `PUBLIC`, which
+exposes SECURITY DEFINER RPCs to `anon`. `scripts/supabase-backup.mjs` and `scripts/staging-backup-restore-rehearsal.mjs`
+therefore keep privileges. The rehearsal uses `scripts/restore-verification.mjs`: it captures the manifest before and
+after the dump (and stops if the source changed in between), then compares the restore with that backup point by row
+content per table, sequence state, definitions (policy USING/WITH CHECK, full constraint/FK definitions with actions,
+indexes, triggers, function bodies and security settings), effective grants with grant options including schema
+grants, and owners through an explicit `RESTORE_OWNER_MAPPING`. After a `--no-owner` restore it returns schema `public`
+to `pg_database_owner` with PUBLIC usage. One reviewed textual equivalence is listed (pg_dump flattens a nested AND in
+`project_planning_profiles_weekdays_valid`). Storage objects are compared by key, bytes (SHA-256) and content type
+together with the database references and their access scope.
+
+### R03 follow-up conflict correction
+
+`20261116081230_customer_interaction_nonretryable_follow_up_conflict.sql` replaces
+`record_customer_interaction` with the same signature, invoker/search-path settings, grants and transaction logic.
+Only its two explicit `FOLLOW_UP_VERSION_CONFLICT` exception SQLSTATEs change from40001 toPT409. Previous migrations
+remain unchanged. Existing follow-ups, interaction identities, audit rows and atomic completion/replacement are preserved.
+Both engagement list cursors retain the full database timestamp rather than round it through JavaScript Date.
+Local acceptance used source-defined RLS/ACLs: interactions remain SELECT/INSERT-only for the backend, follow-ups
+SELECT/INSERT/UPDATE, and direct browser roles have no table privileges. Remote parity/advisors remain a deployment gate.

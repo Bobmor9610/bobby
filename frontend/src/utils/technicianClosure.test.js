@@ -16,6 +16,9 @@ describe('technician closure rules', () => {
     expect(getTechnicianClosureAction({ status: 'in_transit', zamilClosureStatus: 'requested' })).toBe('otp');
     expect(getTechnicianClosureAction({ status: 'in_transit', zamilClosureStatus: 'otp_submitted' })).toBe('otp');
     expect(getTechnicianClosureAction({ status: 'completed', zamilClosureStatus: 'closed' })).toBe('closed');
+    expect(getTechnicianClosureAction({ status: 'completed', zamilClosureStatus: 'requested' })).toBe('otp');
+    expect(getTechnicianClosureAction({ status: 'completed', zamilClosureStatus: 'idle' })).toBe('closed');
+    expect(getTechnicianClosureAction({ status: 'suspended', zamilClosureStatus: 'requested' })).toBe('unavailable');
     expect(getTechnicianClosureAction({ status: 'canceled', zamilClosureStatus: 'idle' })).toBe('unavailable');
     expect(getTechnicianClosureAction({ status: 'suspended', zamilClosureStatus: 'idle' })).toBe('unavailable');
   });

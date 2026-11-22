@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Link, useLocation } from 'react-router-dom';
-import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiEye, FiGlobe, FiLink, FiPower, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { FiActivity, FiBell, FiCalendar, FiDatabase, FiEdit3, FiEye, FiGlobe, FiLink, FiRefreshCw, FiSave, FiSettings, FiShield, FiSliders, FiUpload, FiUsers } from 'react-icons/fi';
 import apiClient, { footerService, homeService, notificationsService, orderSourceService } from '../services/api';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
-import { assignmentDecisionOptionKeys, defaultAssignmentSettings, normalizeAssignmentSettings } from '../utils/assignmentSettings';
 
 const linesToLinks = (value, keyName = 'label') =>
   String(value || '')
@@ -27,9 +26,12 @@ const linksToLines = (items = [], keyName = 'label') =>
     .filter(Boolean)
     .join('\n');
 
+// Assignment settings moved into the assignments section; the old anchor redirects there.
+export const ASSIGNMENT_SETTINGS_PATH = '/admin/operations/assignments?tab=settings';
+const LEGACY_ASSIGNMENT_SETTINGS_HASH = '#admin-settings-assignment';
+
 const settingsSectionByHash = {
   '#admin-settings-access': 'access',
-  '#admin-settings-assignment': 'assignment',
   '#admin-settings-connections': 'connections',
   '#admin-settings-system': 'system',
   '#admin-settings-content': 'content',
@@ -49,6 +51,7 @@ const copyMap = {
     saving: 'جارٍ الحفظ...',
     saved: 'تم حفظ إعدادات الفوتر.',
     saveError: 'تعذر حفظ إعدادات الفوتر.',
+    footerStaleConflict: 'عدّل مسؤول آخر الفوتر قبل حفظك. عُرضت النسخة الحالية؛ راجعها ثم احفظ مجددًا.',
     apiHealth: 'حالة API',
     database: 'قاعدة البيانات',
     notifications: 'الإشعارات',
@@ -76,14 +79,12 @@ const copyMap = {
     catalogSection: 'كتالوج المكيفات',
     toolsSection: 'أدوات الإدارة',
     connectionsSection: 'الاتصالات',
-    assignmentSection: 'التعيين الذكي',
     infraSection: 'البنية الحالية',
     systemHint: 'قراءة سريعة لأهم الخدمات قبل تعديل الإعدادات.',
     contentHint: 'الإعدادات العامة التي تظهر للزوار في الموقع.',
     catalogHint: 'إدارة أنواع المكيفات المركزية المستخدمة في الطلبات والفلاتر.',
     toolsHint: 'اختصارات لأكثر مسارات الإدارة استخدامًا.',
     connectionsHint: 'مصادر الطلبات الخارجية التي تغذي لوحة العمليات وتطبيق الفنيين.',
-    assignmentHint: 'تحكم مركزي في قرار التعيين التلقائي قبل تشغيل زر التعيين الذكي.',
     infraHint: 'ملخص القرار التشغيلي الحالي حتى لا تتداخل مسارات D1 و Supabase.',
     webPushEnabled: 'Web Push مفعل',
     webPushDisabled: 'Web Push غير مفعل',
@@ -112,58 +113,6 @@ const copyMap = {
     orderSourcesHint: 'إدارة اتصال زامل والمزامنة اليدوية أو التلقائية.',
     smartAssignmentTool: 'إعدادات التعيين الذكي',
     smartAssignmentToolHint: 'تشغيل أو إيقاف التعيين التلقائي وضبط قواعد القرار.',
-    assignmentSettingsTitle: 'إعدادات التعيين التلقائي الذكي',
-    assignmentSettingsHint: 'هذه الإعدادات هي المصدر الهندسي الذي يقرأه زر التعيين الذكي قبل تنفيذ /auto-assign.',
-    assignmentSettingsEnabled: 'حالة التعيين التلقائي',
-    assignmentStatusOn: 'مفعل',
-    assignmentStatusOff: 'متوقف',
-    assignmentTurnOn: 'تشغيل التعيين',
-    assignmentTurnOff: 'إيقاف التعيين',
-    assignmentExecutionMode: 'طريقة التشغيل',
-    assignmentExecutionManual: 'يدوي من لوحة تعيين الطلبات',
-    assignmentExecutionVps: 'تلقائي عبر VPS',
-    assignmentAutomationInterval: 'الفاصل بين دورات VPS',
-    assignmentAutomationMinutes: 'دقيقة',
-    assignmentRunOnNewOrders: 'التشغيل فور وصول طلبات جديدة',
-    assignmentLastAutomaticRun: 'آخر دورة تلقائية',
-    assignmentRunNever: 'لم تعمل بعد',
-    assignmentRunRunning: 'قيد التشغيل',
-    assignmentRunSuccess: 'نجحت',
-    assignmentRunPartial: 'نجاح جزئي',
-    assignmentRunFailed: 'فشلت',
-    assignmentRunSkipped: 'تم تخطيها',
-    assignmentRunAssigned: 'تم تعيينها',
-    assignmentRunScanned: 'تم فحصها',
-    assignmentSettingsMode: 'طريقة التعيين',
-    assignmentDateRange: 'نطاق التاريخ',
-    assignmentDateToday: 'اليوم فقط',
-    assignmentDateTodayTomorrow: 'اليوم والغد',
-    assignmentModeExcelCode: 'كود الإكسل فقط',
-    assignmentModeExcelThenCoverage: 'كود الإكسل ثم مدن فرق التركيب',
-    assignmentModeCoverageOnly: 'مدن فرق التركيب فقط',
-    assignmentSmartCoverage: 'تحسين الاختيار بالتغطية الذكية للأحياء',
-    assignmentRespectAvailability: 'احترام توفر المنطقة',
-    assignmentRespectTeamAvailability: 'احترام حالة توفر الفريق',
-    assignmentRespectCapacity: 'احترام السعة اليومية للمكيفات',
-    assignmentAllowOverCapacity: 'السماح بتجاوز السعة عند عدم وجود بديل',
-    assignmentReviewUncertain: 'تحويل الحالات غير المؤكدة للمراجعة',
-    assignmentOptionLabels: {
-      smartCoverageEnabled: 'تحسين الاختيار بالتغطية الذكية للأحياء',
-      respectAreaAvailability: 'احترام توفر المنطقة',
-      respectTeamAvailability: 'احترام حالة توفر الفريق',
-      respectDailyCapacity: 'احترام السعة اليومية للمكيفات',
-      allowOverCapacityFallback: 'السماح بتجاوز السعة عند عدم وجود بديل',
-      reviewUncertainMatches: 'تحويل الحالات غير المؤكدة للمراجعة',
-      runOnNewOrders: 'التشغيل فور وصول طلبات جديدة',
-    },
-    assignmentStrictness: 'درجة الصرامة',
-    assignmentStrictConservative: 'محافظ',
-    assignmentStrictBalanced: 'متوازن',
-    assignmentStrictAggressive: 'هجومي',
-    assignmentSettingsSaved: 'تم حفظ إعدادات التعيين.',
-    assignmentSettingsSave: 'حفظ إعدادات التعيين',
-    assignmentSettingsSaveError: 'تعذر حفظ إعدادات التعيين.',
-    assignmentUpdatedAt: 'آخر تحديث',
     zamilSource: 'مصدر طلبات الزامل',
     zamilSourceHint: 'يجلب ملف طلبات زامل، ينشئ مهمة استيراد، ثم يعالجها في الخلفية بدون تحميل قائمة داخل المتصفح.',
     technicianQueue: 'طابور تطبيق الفنيين',
@@ -247,6 +196,7 @@ const copyMap = {
     saving: 'Saving...',
     saved: 'Footer settings saved.',
     saveError: 'Unable to save footer settings.',
+    footerStaleConflict: 'Another admin changed the footer first. The current version is shown; review it and save again.',
     apiHealth: 'API health',
     database: 'Database',
     notifications: 'Notifications',
@@ -274,14 +224,12 @@ const copyMap = {
     catalogSection: 'AC catalog',
     toolsSection: 'Admin tools',
     connectionsSection: 'Connections',
-    assignmentSection: 'Smart assignment',
     infraSection: 'Current infrastructure',
     systemHint: 'Quick service checks before changing settings.',
     contentHint: 'Public settings shown to visitors across the site.',
     catalogHint: 'Manage the centralized AC types used by order forms and filters.',
     toolsHint: 'Shortcuts to the most used admin workflows.',
     connectionsHint: 'External order sources feeding operations and the technician app.',
-    assignmentHint: 'Central control for automatic assignment before running smart assignment.',
     infraHint: 'Current operating decision so D1 and Supabase paths do not overlap.',
     webPushEnabled: 'Web Push enabled',
     webPushDisabled: 'Web Push disabled',
@@ -310,58 +258,6 @@ const copyMap = {
     orderSourcesHint: 'Manage Zamil connection and manual or automatic sync.',
     smartAssignmentTool: 'Smart assignment settings',
     smartAssignmentToolHint: 'Turn automatic assignment on or off and tune decision rules.',
-    assignmentSettingsTitle: 'Smart automatic assignment settings',
-    assignmentSettingsHint: 'These settings are the operational source read by /auto-assign before it runs.',
-    assignmentSettingsEnabled: 'Automatic assignment state',
-    assignmentStatusOn: 'Enabled',
-    assignmentStatusOff: 'Disabled',
-    assignmentTurnOn: 'Turn on assignment',
-    assignmentTurnOff: 'Turn off assignment',
-    assignmentExecutionMode: 'Execution mode',
-    assignmentExecutionManual: 'Manual from the assignments board',
-    assignmentExecutionVps: 'Automatic on VPS',
-    assignmentAutomationInterval: 'VPS run interval',
-    assignmentAutomationMinutes: 'minutes',
-    assignmentRunOnNewOrders: 'Run when new orders arrive',
-    assignmentLastAutomaticRun: 'Last automatic run',
-    assignmentRunNever: 'Not run yet',
-    assignmentRunRunning: 'Running',
-    assignmentRunSuccess: 'Succeeded',
-    assignmentRunPartial: 'Partially succeeded',
-    assignmentRunFailed: 'Failed',
-    assignmentRunSkipped: 'Skipped',
-    assignmentRunAssigned: 'Assigned',
-    assignmentRunScanned: 'Scanned',
-    assignmentSettingsMode: 'Assignment mode',
-    assignmentDateRange: 'Date range',
-    assignmentDateToday: 'Today only',
-    assignmentDateTodayTomorrow: 'Today and tomorrow',
-    assignmentModeExcelCode: 'Excel code only',
-    assignmentModeExcelThenCoverage: 'Excel code, then installation team cities',
-    assignmentModeCoverageOnly: 'Installation team cities only',
-    assignmentSmartCoverage: 'Improve ranking with smart district coverage',
-    assignmentRespectAvailability: 'Respect area availability',
-    assignmentRespectTeamAvailability: 'Respect team availability status',
-    assignmentRespectCapacity: 'Respect daily AC capacity',
-    assignmentAllowOverCapacity: 'Allow over-capacity fallback',
-    assignmentReviewUncertain: 'Review uncertain matches',
-    assignmentOptionLabels: {
-      smartCoverageEnabled: 'Improve ranking with smart district coverage',
-      respectAreaAvailability: 'Respect area availability',
-      respectTeamAvailability: 'Respect team availability status',
-      respectDailyCapacity: 'Respect daily AC capacity',
-      allowOverCapacityFallback: 'Allow over-capacity fallback',
-      reviewUncertainMatches: 'Review uncertain matches',
-      runOnNewOrders: 'Run when new orders arrive',
-    },
-    assignmentStrictness: 'Strictness',
-    assignmentStrictConservative: 'Conservative',
-    assignmentStrictBalanced: 'Balanced',
-    assignmentStrictAggressive: 'Aggressive',
-    assignmentSettingsSaved: 'Assignment settings saved.',
-    assignmentSettingsSave: 'Save assignment settings',
-    assignmentSettingsSaveError: 'Unable to save assignment settings.',
-    assignmentUpdatedAt: 'Last updated',
     zamilSource: 'Zamil order source',
     zamilSourceHint: 'Fetches the Zamil orders export, creates an import job, then processes it in the background without loading a list in the browser.',
     technicianQueue: 'Technician app queue',
@@ -451,7 +347,8 @@ export default function AdminSettings() {
   const location = useLocation();
   const ui = copyMap[lang] || copyMap.ar;
   const [status, setStatus] = useState(initialStatus);
-  const [assignmentSettings, setAssignmentSettings] = useState(defaultAssignmentSettings);
+  // null until a server read succeeds; '' means the server had no saved footer row yet.
+  const [footerRevision, setFooterRevision] = useState(null);
   const [footerForm, setFooterForm] = useState({
     aboutText: '',
     copyrightText: '',
@@ -466,30 +363,25 @@ export default function AdminSettings() {
   const [syncingSourceId, setSyncingSourceId] = useState('');
   const [processingQueueSourceId, setProcessingQueueSourceId] = useState('');
   const [updatingSourceId, setUpdatingSourceId] = useState('');
-  const [savingAssignmentSettings, setSavingAssignmentSettings] = useState(false);
-  const [activeSettingsSection, setActiveSettingsSection] = useState('assignment');
+  const [activeSettingsSection, setActiveSettingsSection] = useState('access');
 
   const loadSettings = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
       setLoading(true);
     }
     try {
-      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, assignmentSettingsResult, deviceCatalogResult] = await Promise.allSettled([
+      const [healthResult, notificationResult, summaryResult, homeResult, footerResult, orderSourcesResult, deviceCatalogResult] = await Promise.allSettled([
         apiClient.get('/health'),
         notificationsService.getConfig(),
         coreRepository.operations.getSummary(),
         homeService.adminGet(),
         footerService.adminGet(),
         orderSourceService.list(),
-        coreRepository.operations.getAssignmentSettings(),
         coreRepository.orderIntake?.getAdminDeviceCatalog?.() || Promise.resolve(null),
       ]);
 
       const footer = footerResult.status === 'fulfilled' ? footerResult.value.data?.footer || {} : {};
-      const nextAssignmentSettings = assignmentSettingsResult.status === 'fulfilled'
-        ? assignmentSettingsResult.value?.assignmentSettings || defaultAssignmentSettings
-        : defaultAssignmentSettings;
-      setAssignmentSettings(normalizeAssignmentSettings(nextAssignmentSettings));
+      setFooterRevision(footerResult.status === 'fulfilled' && typeof footerResult.value.data?.updatedAt === 'string' ? footerResult.value.data.updatedAt : null);
       if (deviceCatalogResult.status === 'fulfilled') {
         setDeviceCatalog(deviceCatalogResult.value);
       }
@@ -588,7 +480,7 @@ export default function AdminSettings() {
       icon: FiSliders,
       title: ui.smartAssignmentTool,
       hint: ui.smartAssignmentToolHint,
-      to: '/admin/settings#admin-settings-assignment',
+      to: ASSIGNMENT_SETTINGS_PATH,
     },
     {
       icon: FiEdit3,
@@ -663,7 +555,6 @@ export default function AdminSettings() {
 
   const settingsSections = [
     { key: 'access', label: ui.accessSection, hint: ui.accessHint },
-    { key: 'assignment', label: ui.assignmentSection, hint: ui.assignmentHint },
     { key: 'connections', label: ui.connectionsSection, hint: ui.connectionsHint },
     { key: 'system', label: ui.systemSection, hint: ui.systemHint },
     { key: 'content', label: ui.contentSection, hint: ui.contentHint },
@@ -674,10 +565,6 @@ export default function AdminSettings() {
 
   const setFooterField = (key, value) => {
     setFooterForm((current) => ({ ...current, [key]: value }));
-  };
-
-  const setAssignmentField = (key, value) => {
-    setAssignmentSettings((current) => ({ ...current, [key]: value }));
   };
 
   const zamilSource = useMemo(
@@ -717,17 +604,6 @@ export default function AdminSettings() {
   const locale = lang === 'ar' ? 'ar-SA' : 'en-US';
   const formatNumber = (value) => Number(value || 0).toLocaleString(locale);
   const formatDateTime = (value) => value ? new Date(value).toLocaleString(locale) : ui.neverSynced;
-  const assignmentRunStatusLabel = (value) => {
-    const labels = {
-      never: ui.assignmentRunNever,
-      running: ui.assignmentRunRunning,
-      success: ui.assignmentRunSuccess,
-      partial: ui.assignmentRunPartial,
-      failed: ui.assignmentRunFailed,
-      skipped: ui.assignmentRunSkipped,
-    };
-    return labels[String(value || 'never')] || ui.assignmentRunNever;
-  };
   const syncStatusLabel = (statusValue) => {
     const normalized = String(statusValue || '').toLowerCase();
     if (normalized === 'healthy' || normalized === 'completed') return ui.syncHealthy;
@@ -823,25 +699,6 @@ export default function AdminSettings() {
     }
   };
 
-  const saveAssignmentSettings = async (nextSettings = assignmentSettings) => {
-    setSavingAssignmentSettings(true);
-    try {
-      const data = await coreRepository.operations.updateAssignmentSettings(nextSettings);
-      setAssignmentSettings(normalizeAssignmentSettings(data.assignmentSettings || nextSettings));
-      toast.success(ui.assignmentSettingsSaved);
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error.message || ui.assignmentSettingsSaveError);
-    } finally {
-      setSavingAssignmentSettings(false);
-    }
-  };
-
-  const toggleAssignmentSettings = (enabled) => {
-    const nextSettings = { ...assignmentSettings, enabled: Boolean(enabled) };
-    setAssignmentSettings(nextSettings);
-    saveAssignmentSettings(nextSettings);
-  };
-
   const saveDeviceCatalog = async (event) => {
     event.preventDefault();
     setSavingDeviceCatalog(true);
@@ -880,8 +737,9 @@ export default function AdminSettings() {
         customerServiceLinks: linesToLinks(footerForm.customerServiceLinks, 'label'),
         socialLinks: linesToLinks(footerForm.socialLinks, 'platform'),
       };
-      const response = await footerService.update(payload);
+      const response = await footerService.update(footerRevision === null ? payload : { ...payload, expectedUpdatedAt: footerRevision });
       const footer = response.data?.footer || payload;
+      setFooterRevision(response.data?.updatedAt || '');
       setFooterForm({
         aboutText: footer.aboutText || '',
         copyrightText: footer.copyrightText || '',
@@ -891,11 +749,28 @@ export default function AdminSettings() {
       });
       toast.success(ui.saved);
     } catch (error) {
+      if (error?.response?.status === 409 && error?.response?.data?.code === 'STALE_CONTENT_SETTINGS') {
+        const current = error.response.data.footer || {};
+        setFooterForm({
+          aboutText: current.aboutText || '',
+          copyrightText: current.copyrightText || '',
+          usefulLinks: linksToLines(current.usefulLinks, 'label'),
+          customerServiceLinks: linksToLines(current.customerServiceLinks, 'label'),
+          socialLinks: linksToLines(current.socialLinks, 'platform'),
+        });
+        setFooterRevision(error.response.data.updatedAt || '');
+        toast.error(ui.footerStaleConflict);
+        return;
+      }
       toast.error(error?.response?.data?.message || ui.saveError);
     } finally {
       setSaving(false);
     }
   };
+
+  if (location.hash === LEGACY_ASSIGNMENT_SETTINGS_HASH) {
+    return <Navigate replace to={ASSIGNMENT_SETTINGS_PATH} />;
+  }
 
   return (
     <section className="page-shell admin-settings-page" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -952,116 +827,6 @@ export default function AdminSettings() {
           <Link className="btn-primary" to="/admin/projects">{ui.manageSchoolProject}</Link>
           <Link className="btn-light" to="/admin/accounts">{ui.manageRoleAccounts}</Link>
         </div>
-      </section>
-      ) : null}
-
-      {activeSettingsSection === 'assignment' ? (
-      <section className="panel admin-settings-section admin-settings-assignment-panel" id="admin-settings-assignment">
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">{ui.assignmentSection}</p>
-            <h2>{ui.assignmentSettingsTitle}</h2>
-            <p>{ui.assignmentSettingsHint}</p>
-          </div>
-          <div className={`admin-settings-assignment-state ${assignmentSettings.enabled ? 'enabled' : 'disabled'}`}>
-            <FiPower aria-hidden="true" />
-            <span>{ui.assignmentSettingsEnabled}</span>
-            <strong>{assignmentSettings.enabled ? ui.assignmentStatusOn : ui.assignmentStatusOff}</strong>
-            <small>{ui.assignmentUpdatedAt}: {assignmentSettings.updatedAt ? formatDateTime(assignmentSettings.updatedAt) : ui.neverSynced}</small>
-          </div>
-        </div>
-        <div className="admin-settings-assignment-actions">
-          <button
-            className="btn-secondary"
-            disabled={savingAssignmentSettings || assignmentSettings.enabled}
-            onClick={() => toggleAssignmentSettings(true)}
-            type="button"
-          >
-            <FiPower aria-hidden="true" />
-            {savingAssignmentSettings && !assignmentSettings.enabled ? ui.saving : ui.assignmentTurnOn}
-          </button>
-          <button
-            className="btn-danger"
-            disabled={savingAssignmentSettings || !assignmentSettings.enabled}
-            onClick={() => toggleAssignmentSettings(false)}
-            type="button"
-          >
-            <FiPower aria-hidden="true" />
-            {savingAssignmentSettings && assignmentSettings.enabled ? ui.saving : ui.assignmentTurnOff}
-          </button>
-        </div>
-        <div className="admin-settings-field-grid">
-          <label className="admin-settings-field">
-            <span>{ui.assignmentExecutionMode}</span>
-            <select className="input" value={assignmentSettings.executionMode} onChange={(event) => setAssignmentField('executionMode', event.target.value)}>
-              <option value="manual">{ui.assignmentExecutionManual}</option>
-              <option value="vps_automatic">{ui.assignmentExecutionVps}</option>
-            </select>
-          </label>
-          <label className="admin-settings-field">
-            <span>{ui.assignmentAutomationInterval}</span>
-            <select
-              className="input"
-              disabled={assignmentSettings.executionMode !== 'vps_automatic'}
-              value={assignmentSettings.automationIntervalMinutes}
-              onChange={(event) => setAssignmentField('automationIntervalMinutes', Number(event.target.value))}
-            >
-              {[5, 10, 15, 30, 60, 120].map((minutes) => (
-                <option key={minutes} value={minutes}>{minutes} {ui.assignmentAutomationMinutes}</option>
-              ))}
-            </select>
-          </label>
-          <label className="admin-settings-field">
-            <span>{ui.assignmentSettingsMode}</span>
-            <select className="input" value={assignmentSettings.mode} onChange={(event) => setAssignmentField('mode', event.target.value)}>
-              <option value="excel_code">{ui.assignmentModeExcelCode}</option>
-              <option value="excel_then_coverage">{ui.assignmentModeExcelThenCoverage}</option>
-              <option value="coverage_only">{ui.assignmentModeCoverageOnly}</option>
-            </select>
-          </label>
-          <label className="admin-settings-field">
-            <span>{ui.assignmentStrictness}</span>
-            <select className="input" value={assignmentSettings.strictness} onChange={(event) => setAssignmentField('strictness', event.target.value)}>
-              <option value="conservative">{ui.assignmentStrictConservative}</option>
-              <option value="balanced">{ui.assignmentStrictBalanced}</option>
-              <option value="aggressive">{ui.assignmentStrictAggressive}</option>
-            </select>
-          </label>
-          <label className="admin-settings-field">
-            <span>{ui.assignmentDateRange}</span>
-            <select className="input" value={assignmentSettings.dateRange} onChange={(event) => setAssignmentField('dateRange', event.target.value)}>
-              <option value="today">{ui.assignmentDateToday}</option>
-              <option value="today_tomorrow">{ui.assignmentDateTodayTomorrow}</option>
-            </select>
-          </label>
-        </div>
-        <div className={`admin-settings-assignment-run ${assignmentSettings.lastAutomaticRunStatus || 'never'}`}>
-          <FiActivity aria-hidden="true" />
-          <div>
-            <span>{ui.assignmentLastAutomaticRun}</span>
-            <strong>{assignmentRunStatusLabel(assignmentSettings.lastAutomaticRunStatus)}</strong>
-            <small>{assignmentSettings.lastAutomaticRunAt ? formatDateTime(assignmentSettings.lastAutomaticRunAt) : ui.assignmentRunNever}</small>
-          </div>
-          {assignmentSettings.lastAutomaticRunSummary ? (
-            <div className="admin-settings-assignment-run-summary">
-              <span>{ui.assignmentRunScanned}: {formatNumber(assignmentSettings.lastAutomaticRunSummary.scannedCount)}</span>
-              <span>{ui.assignmentRunAssigned}: {formatNumber(assignmentSettings.lastAutomaticRunSummary.assignedCount)}</span>
-            </div>
-          ) : null}
-          {assignmentSettings.lastAutomaticRunError ? <small className="error-text">{assignmentSettings.lastAutomaticRunError}</small> : null}
-        </div>
-        <div className="admin-settings-assignment-options">
-          {assignmentDecisionOptionKeys.map((key) => (
-            <label className={`admin-settings-assignment-option ${assignmentSettings[key] ? 'active' : ''}`} key={key}>
-              <input checked={Boolean(assignmentSettings[key])} onChange={(event) => setAssignmentField(key, event.target.checked)} type="checkbox" />
-              <span>{ui.assignmentOptionLabels[key]}</span>
-            </label>
-          ))}
-        </div>
-        <button className="btn-primary" disabled={savingAssignmentSettings} onClick={() => saveAssignmentSettings()} type="button">
-          <FiSave aria-hidden="true" />
-          {savingAssignmentSettings ? ui.saving : ui.assignmentSettingsSave}
-        </button>
       </section>
       ) : null}
 

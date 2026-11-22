@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   ORDER_CONTROL_ACTIONS,
   classifyOrderControlDomain,
+  findZamilOrderDateChange,
   getOrderControlCapabilities,
   isDedicatedSchedulingUpdate,
   validateOrderControlCommand,
@@ -80,7 +81,7 @@ describe("system-owner order control policy", () => {
     assert.equal(terminal.includes("order.cancel"), false);
     assert.equal(terminal.includes("order.approve_proof"), false);
     assert.equal(terminal.includes("order.override_closure"), false);
-    assert.deepEqual(terminal, ["order.edit_core", "order.correct_references"]);
+    assert.deepEqual(terminal, ["order.edit_core", "order.archive", "order.correct_references"]);
   });
 
   it("requires a meaningful reason, exact reference confirmation, and a version", () => {
@@ -154,5 +155,21 @@ describe("legacy order update boundary", () => {
       "clientSignature",
       "contactCustomerNote",
     ]).rejectedKeys, []);
+  });
+});
+
+describe("findZamilOrderDateChange (owner decision 2026-11-12)", () => {
+  const zamil = { closure_policy: "provider_otp", scheduled_date: "2026-11-12T00:00:00.000Z", preferred_date: "2026-11-12" };
+  it("names the first field that would change a Zamil date", () => {
+    assert.equal(findZamilOrderDateChange(zamil, { scheduledDate: "2026-11-13" }), "scheduledDate");
+    assert.equal(findZamilOrderDateChange(zamil, { preferredDate: "2026-11-01" }), "preferredDate");
+    assert.equal(findZamilOrderDateChange(zamil, { scheduled_date: "2026-11-13" }), "scheduledDate");
+    assert.equal(findZamilOrderDateChange(zamil, { scheduledDate: "" }), "scheduledDate");
+  });
+  it("allows unchanged dates, time and note edits, and non-Zamil orders", () => {
+    assert.equal(findZamilOrderDateChange(zamil, { scheduledDate: "2026-11-12", scheduledTime: "10:00", coordinationNote: "x" }), "");
+    assert.equal(findZamilOrderDateChange(zamil, { scheduledTime: "10:00" }), "");
+    assert.equal(findZamilOrderDateChange({ closure_policy: "manual", scheduled_date: "2026-11-12" }, { scheduledDate: "2026-11-20" }), "");
+    assert.equal(findZamilOrderDateChange({ project_id: 5, closure_policy: "provider_otp" }, { scheduledDate: "2026-11-20" }), "");
   });
 });

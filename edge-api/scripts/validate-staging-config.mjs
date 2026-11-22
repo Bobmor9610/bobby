@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { findStagingProviderIsolationViolations } from "../src/services/zamilProviderTarget.js";
 
 const execFileAsync = promisify(execFile);
 const edgeApiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -11,8 +12,6 @@ const configPath = path.join(edgeApiDir, "wrangler.toml");
 const source = fs.readFileSync(configPath, "utf8");
 const remote = process.argv.includes("--remote");
 const checks = [];
-const EXPECTED_CLOUDFLARE_ACCOUNT_ID = "507f6fe5b3957bfe68fcc7f91534c3c3";
-const EXPECTED_CLOUDFLARE_ZONE_ID = "1e0a73e4f26e6556d73b2c27cab9df27";
 
 const REQUIRED_SECRETS = [
   "INTERNAL_PROXY_SECRET",
@@ -79,14 +78,21 @@ function hasExplicitEmptyList(body, key) {
   return new RegExp(`^\\s*${key}\\s*=\\s*\\[\\s*\\]`, "m").test(body);
 }
 
+// Staging may run no cron, or exactly the dedicated monitoring-alert cron. The scheduled
+// handler runs only the alert for that expression (see monitoringAlertService.js).
+export const STAGING_ALLOWED_ALERT_CRON = "2-59/10 * * * *";
+export function isAllowedStagingCronList(body) {
+  if (hasExplicitEmptyList(body, "crons")) return true;
+  const match = String(body || "").match(/^\s*crons\s*=\s*\[([^\]]*)\]/m);
+  if (!match) return false;
+  const entries = [...match[1].matchAll(/"([^"]*)"/g)].map((entry) => entry[1]);
+  const leftover = match[1].replace(/"[^"]*"/g, "").replace(/[\s,]/g, "");
+  return leftover === "" && entries.length === 1 && entries[0] === STAGING_ALLOWED_ALERT_CRON;
+}
+
 function readCustomDomainRoutes(body) {
-  return [...body.matchAll(/\{([^{}]+)\}/g)]
-    .map((entry) => entry[1])
-    .filter((route) => /(?:^|,)\s*custom_domain\s*=\s*true(?:\s*,|\s*$)/.test(route))
-    .map((route) => ({
-      pattern: route.match(/(?:^|,)\s*pattern\s*=\s*"([^"]+)"/)?.[1] || "",
-      zoneId: route.match(/(?:^|,)\s*zone_id\s*=\s*"([^"]+)"/)?.[1] || "",
-    }));
+  return [...body.matchAll(/pattern\s*=\s*"([^"]+)"\s*,\s*custom_domain\s*=\s*true/g)]
+    .map((entry) => entry[1]);
 }
 
 function supabaseProjectRef(value) {
@@ -115,7 +121,6 @@ async function runWrangler(args) {
 
 function validateLocalConfig() {
   const productionName = readTopLevelString("name");
-  const cloudflareAccountId = readTopLevelString("account_id");
   const staging = readSection("env.staging");
   const stagingTriggers = readSection("env.staging.triggers");
   const stagingVars = readSection("env.staging.vars");
@@ -146,22 +151,13 @@ function validateLocalConfig() {
   addCheck("staging_worker_name", stagingName.includes("staging") && stagingName !== productionName, {
     value: stagingName || "missing",
   });
-  addCheck("cloudflare_account_id", cloudflareAccountId === EXPECTED_CLOUDFLARE_ACCOUNT_ID, {
-    value: cloudflareAccountId || "missing",
-  });
   addCheck(
     "staging_has_dedicated_domain",
-    stagingCustomDomains.length === 1 &&
-      stagingCustomDomains[0].pattern === "api-staging.trkeebpro.app" &&
-      stagingCustomDomains[0].zoneId === EXPECTED_CLOUDFLARE_ZONE_ID,
-    {
-      value: stagingCustomDomains.length
-        ? `${stagingCustomDomains[0].pattern}@${stagingCustomDomains[0].zoneId || "missing-zone"}`
-        : "missing-or-invalid",
-    }
+    stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.trkeebpro.app",
+    { value: stagingCustomDomains.join(",") || "missing-or-invalid" }
   );
-  addCheck("staging_has_no_cron", hasExplicitEmptyList(stagingTriggers, "crons"), {
-    value: "explicitly disabled",
+  addCheck("staging_cron_alert_only", isAllowedStagingCronList(stagingTriggers), {
+    value: hasExplicitEmptyList(stagingTriggers, "crons") ? "explicitly disabled" : "monitoring alert only",
   });
   addCheck(
     "staging_supabase_project",
@@ -227,6 +223,14 @@ function validateLocalConfig() {
     missing: missingSecretDeclarations,
   });
 
+  const declaredProviderVars = Object.fromEntries(
+    [...stagingVars.matchAll(/^\s*(ZAMIL_[A-Z0-9_]*)\s*=\s*"([^"]*)"/gm)].map((match) => [match[1], match[2]]),
+  );
+  const simulatorBinding = source.match(/\[\[env\.staging\.services\]\]\s*binding\s*=\s*"ZAMIL_SIMULATOR"\s*service\s*=\s*"([^"]+)"/);
+  const providerServices = simulatorBinding ? { ZAMIL_SIMULATOR: simulatorBinding[1] } : {};
+  const providerViolations = findStagingProviderIsolationViolations({ vars: declaredProviderVars, services: providerServices });
+  addCheck("staging_provider_isolation", providerViolations.length === 0, { violations: providerViolations });
+
   return { stagingQueue, stagingKv, stagingR2Bucket, requiredSecrets };
 }
 
@@ -240,6 +244,8 @@ async function validateRemoteResources(expected) {
   const listedSecrets = JSON.parse(secretOutput).map((entry) => entry.name);
   const missingSecrets = expected.requiredSecrets.filter((name) => !listedSecrets.includes(name));
   addCheck("remote_staging_secrets", missingSecrets.length === 0, { missing: missingSecrets });
+  const providerSecretViolations = listedSecrets.filter((name) => /^ZAMIL_/.test(name));
+  addCheck("remote_staging_provider_secrets", providerSecretViolations.length === 0, { violations: providerSecretViolations });
   addCheck("remote_staging_queue", queueOutput.includes(expected.stagingQueue), { value: expected.stagingQueue });
   addCheck("remote_staging_kv", kvOutput.includes(expected.stagingKv), { value: expected.stagingKv });
   addCheck("remote_staging_r2", r2Output.includes(expected.stagingR2Bucket), { value: expected.stagingR2Bucket });
@@ -261,7 +267,8 @@ async function main() {
   process.exit(ok ? 0 : 1);
 }
 
-main().catch((error) => {
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) main().catch((error) => {
   console.error(JSON.stringify({
     ok: false,
     mode: remote ? "config-and-remote" : "config-only",

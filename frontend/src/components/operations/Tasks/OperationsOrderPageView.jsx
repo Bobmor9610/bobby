@@ -6,7 +6,7 @@ const fallbackCopy = {
   en: { loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details' },
 };
 
-export default function OperationsOrderPageView({ canManageAssignment = false, initialOrder = null, labels = {}, lang = 'ar', loadOrder, orderId }) {
+export default function OperationsOrderPageView({ canManageAssignment = false, canReschedule = false, initialOrder = null, labels = {}, lang = 'ar', loadOrder, orderId }) {
   const [order, setOrder] = useState(initialOrder);
   const [state, setState] = useState(initialOrder ? 'ready' : 'loading');
   const initialOrderRef = useRef(initialOrder);
@@ -46,5 +46,5 @@ export default function OperationsOrderPageView({ canManageAssignment = false, i
   if (state === 'loading') return <p className="muted">{labels.loading || languageCopy.loading}</p>;
   if (state === 'not-found') return <div className="operations-order-route-state" role="status">{labels.notFound || languageCopy.notFound}</div>;
   if (state === 'error') return <div className="operations-order-route-state" role="alert">{labels.failed || languageCopy.failed}</div>;
-  return <OperationsOrderDetails canManageAssignment={canManageAssignment} lang={lang} order={order} />;
+  return <OperationsOrderDetails canManageAssignment={canManageAssignment} canReschedule={canReschedule} lang={lang} order={order} />;
 }

@@ -61,6 +61,20 @@ order by started_at desc
 limit 5;
 ```
 
+## حدود الكتابة والأقفال
+
+كل كتابة على `service_orders` تأخذ قفلًا على مستوى الجدول بنمط `NOWAIT`، فأي كتابة طويلة تُرجع 409 للإسناد اليدوي وتعديلات الطلبات. لذلك:
+
+- الصف الذي لا يحتاج كتابة يُقرأ بلا قفل، وتُجمع هذه الصفوف في معاملة واحدة. والصف الذي يكتب يلتزم منفردًا مع موضع التقدم.
+- لا يعد تغيّر `syncedAt` وحده تغييرًا في سجل الزامل.
+- الطلب المغلق منذ أكثر من 30 يومًا لا يُكتب إلا عند تغير `zamil_status`. ويُملأ سجله مرة واحدة ليلًا من 01:00 إلى 05:00 بتوقيت الرياض؛ والمقاطَع يكمل في الليلة التالية.
+- المزامنة الكاملة التلقائية تبدأ في النافذة الليلية نفسها لأنها تمنع المزامنة الذكية أثناء عملها. إذا فاتت مدة ضعف `ZAMIL_FULL_SYNC_INTERVAL_HOURS` تعمل نهارًا. يبقى طلب `full` الصريح متاحًا.
+- يجب اختبار أي تغيير في الكاتب بحجم مزامنة كاملة؛ دفعة صغيرة لا تكشف أثر القفل.
+
+## مطابقة ملف التصدير
+
+من صفحة تعيين الطلبات يرفع مدير العمليات ملف CSV المصدّر من الزامل. يقرأ المتصفح عمودي `WO ID` و`Status` فقط ويرسلهما إلى `POST /api/operations/orders/zamil-export/reconcile`، فلا تغادر بيانات العملاء الجهاز. التقرير للقراءة فقط، لأن الملف لقطة قديمة قد تخالف بيانات أحدث، وعمود المحادثة فيه بلا معرّف أو وقت فلا يصلح لسجل الزامل.
+
 ## مراقبة التقدم
 
 ```bash
@@ -163,8 +177,11 @@ env: /etc/tarkeeb-zamil-runner-staging/runner.env
 runner: tarkeeb-zamil-runner-staging.service
 fixture: tarkeeb-zamil-fixture-staging.service
 fixture endpoint: http://127.0.0.1:4317
-Supabase ref: dfxmvsydcjabmlkzmsru
+Supabase ref: vujcasxqmzltfmstijwu
 ```
+
+Confirm the deployed runner environment uses this ref before operating the
+remote service; changing this documentation does not update the VPS.
 
 المزود الاصطناعي يستمع على localhost فقط ويُنتج طلبًا وهميًا مميزًا. تبقى
 `auto_sync_enabled=false` في Staging حتى لا تتولد مهام دورية؛ زر التحديث اليدوي

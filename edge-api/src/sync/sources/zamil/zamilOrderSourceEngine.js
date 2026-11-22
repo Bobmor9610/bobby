@@ -1,3 +1,4 @@
+import { mapZamilHistory } from "./zamilHistory.js";
 const DEFAULT_PAGE_SIZE = 500;
 const DEFAULT_MAX_PAGES = 500;
 
@@ -278,6 +279,7 @@ export function mapRecordToImportOrder(record = {}, context = {}) {
     preferredDate,
     taskDate: preferredDate,
     preferredTime: "09:00",
+    zamilHistory: mapZamilHistory(record),
     notes: buildOrderNotes(record, { salesOrderId, workOrderId, devices, taskDate: preferredDate, taskDateBasis: taskDateInfo.basis, sourceCreatedDate }),
     soId: salesOrderId || requestNumber,
     woId: workOrderId,

@@ -1,3 +1,5 @@
+> **Historical document (superseded).** It describes the retired `kumeelalnahab.com` setup, which was retired for RentIT on 2026-11-12 and now belongs to another account. Do not follow its domain, route or DNS steps. Current domains: `trkeebpro.app` (Production) and `staging.trkeebpro.app` (Staging); see `README.md`, `ARCHITECTURE.md` and `AGENTS.md`.
+
 ## 🚀 GitHub Setup for First Production Deployment
 
 ### Phase 1: Create GitHub Production Environment (5 min)

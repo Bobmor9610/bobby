@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { FiGlobe, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
+import { FiGlobe, FiHelpCircle, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
+import { openWorkspaceGuide } from './WorkspaceGuide';
 import { getOperationalDate } from '../utils/internalOrders';
 import { getWorkspaceNavSections } from '../utils/workspaceNavigation';
 import { getWorkspaceBasePath, getWorkspaceRoleLabel } from '../utils/workspaceRoles';
@@ -39,7 +40,10 @@ export default function WorkspaceSidebar() {
             operationsDashboard: 'لوحة العمليات',
             taskOverview: 'قائمة الطلبات',
             excelUploaderOverview: 'غرفة رفع الإكسل',
-            technicianOverview: 'لوحة الفني',
+            accounting: 'المحاسبة',
+            accountingOverview: 'ملخص المحاسبة',
+            additionalWorks: 'الأعمال الإضافية',
+            technicianOverview: 'لوحة التشغيل',
             customerOverview: 'بوابة العميل',
             customerServiceOverview: 'لوحة خدمة العملاء',
             todayFollowUp: 'متابعة اليوم',
@@ -66,9 +70,13 @@ export default function WorkspaceSidebar() {
             assignments: 'تعيين الطلبات',
             returns: 'المسترجعات',
             installationTeams: 'فرق التركيب',
+            closureMonitor: 'مراقبة الإغلاق',
+            fieldGuide: 'دليل الفني',
+            closureCenter: 'مركز الإغلاق',
             excelSync: 'مزامنة الإكسل',
             activeDate: 'تاريخ التشغيل',
             language: 'English',
+            guide: 'دليل الاستخدام',
             homepage: 'الصفحة الرئيسية',
             settings: 'الإعدادات',
             auditLogs: 'سجل التدقيق',
@@ -114,7 +122,10 @@ export default function WorkspaceSidebar() {
             operationsDashboard: 'Operations dashboard',
             taskOverview: 'Task list',
             excelUploaderOverview: 'Excel upload room',
-            technicianOverview: 'Technician workspace',
+            accounting: 'Accounting',
+            accountingOverview: 'Accounting summary',
+            additionalWorks: 'Additional works',
+            technicianOverview: 'Operations board',
             customerOverview: 'Customer portal',
             customerServiceOverview: 'Customer service board',
             todayFollowUp: 'Today follow-up',
@@ -141,9 +152,13 @@ export default function WorkspaceSidebar() {
             assignments: 'Team assignments',
             returns: 'Returns',
             installationTeams: 'Installation teams',
+            closureMonitor: 'Closure monitor',
+            fieldGuide: 'Field guide',
+            closureCenter: 'Closure center',
             excelSync: 'Excel sync',
             activeDate: 'Operational date',
             language: 'العربية',
+            guide: 'User guide',
             homepage: 'Homepage editor',
             settings: 'Settings',
             auditLogs: 'Audit logs',
@@ -281,6 +296,9 @@ export default function WorkspaceSidebar() {
                     className={({ isActive }) => {
                       const active = item.activeSearch
                         ? location.pathname + location.search === item.to || (
+                            location.pathname === String(item.to).split('?')[0] &&
+                            (item.activeSearchPrefixes || []).some((prefix) => location.search.startsWith(prefix))
+                          ) || (
                             item.activeWhenSearchEmpty &&
                             !location.search &&
                             location.pathname === String(item.to).split('?')[0]
@@ -310,6 +328,17 @@ export default function WorkspaceSidebar() {
       </div>
 
       <div className="workspace-sidebar-footer">
+        <button
+          className="workspace-sidebar-footer-btn"
+          type="button"
+          onClick={() => {
+            if (isMobile) setIsExpanded(false);
+            openWorkspaceGuide();
+          }}
+        >
+          <FiHelpCircle aria-hidden="true" />
+          <span>{labels.guide}</span>
+        </button>
         <button className="workspace-sidebar-footer-btn" type="button" onClick={toggleLang}>
           <FiGlobe aria-hidden="true" />
           <span>{labels.language}</span>

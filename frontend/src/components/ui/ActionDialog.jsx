@@ -9,6 +9,8 @@ export default function ActionDialog({
   description,
   initialValue = '',
   inputLabel,
+  inputOptions,
+  inputPlaceholder = '',
   loading = false,
   onCancel,
   onConfirm,
@@ -52,7 +54,14 @@ export default function ActionDialog({
         {withInput ? (
           <label className="field">
             <span className="field-label">{inputLabel}</span>
-            <textarea ref={inputRef} className="ui-input input textarea" disabled={loading} rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
+            {Array.isArray(inputOptions) ? (
+              <select ref={inputRef} className="ui-input input" disabled={loading} value={value} onChange={(event) => setValue(event.target.value)}>
+                <option value="">{inputPlaceholder}</option>
+                {inputOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            ) : (
+              <textarea ref={inputRef} className="ui-input input textarea" disabled={loading} rows={4} value={value} onChange={(event) => setValue(event.target.value)} />
+            )}
             {inputInvalid ? <small className="action-dialog-error">{requiredMessage}</small> : null}
           </label>
         ) : null}

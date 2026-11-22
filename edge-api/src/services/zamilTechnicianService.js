@@ -7,6 +7,12 @@ import {
 } from "../zamilChat.js";
 import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
+import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
+import {
+  assertSimulatorResponse,
+  resolveZamilProviderTarget,
+  ZAMIL_SIMULATOR_SETTINGS,
+} from "./zamilProviderTarget.js";
 
 const ZAMIL_AUTH_CACHE_TTL_MS = 45 * 60 * 1000;
 let cachedZamilAuth = null;
@@ -98,6 +104,9 @@ export function createZamilTechnicianService(deps = {}) {
       }
       const dateRejection = rejectWhenZamilDateIsNotToday(before, request, env);
       if (dateRejection) return dateRejection;
+      if (readZamilLiveStatus(before).phase === "installed") {
+        return json({ workOrder: mapZamilWorkOrder(before), requiresOtp: true, alreadyInstalled: true }, 200, request, env);
+      }
 
       const zamil = await requestZamil(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
         method: "POST",
@@ -212,11 +221,12 @@ export function createZamilTechnicianService(deps = {}) {
   }
 
   async function requestZamil(env, path, options = {}) {
-    const settings = await resolveZamilSettings(env, fetchImpl);
-    const url = `${getZamilApiBaseUrl()}/${String(path || "").replace(/^\/+/, "")}`;
+    const target = resolveZamilProviderTarget(env, fetchImpl);
+    const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetchImpl);
+    const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
     let response;
     try {
-      response = await fetchImpl(url, {
+      response = await target.fetch(url, {
         method: options.method || "GET",
         headers: {
           ...buildZamilApiHeaders(settings),
@@ -228,6 +238,7 @@ export function createZamilTechnicianService(deps = {}) {
       error.retryable = true;
       throw error;
     }
+    assertSimulatorResponse(target, response);
     const body = parseZamilJsonResponse(await response.text());
     if (!response.ok) {
       const error = createZamilHttpError(response.status, body);
@@ -376,10 +387,19 @@ async function processQueuedSyncRow(env, row = {}) {
   try {
     let zamil;
     if (action === "installed") {
-      zamil = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
-        method: "POST",
-        body: { status: "installed", notes: cleanString(payload.notes, 1000) },
+      const current = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}`, {
+        method: "GET",
       });
+      const phase = readZamilLiveStatus(current.body?.workOrder || current.body?.record || null).phase;
+      if (["installed", "completed", "canceled"].includes(phase)) {
+        // The original request reached Zamil; replaying would duplicate "installed" in its history.
+        zamil = current;
+      } else {
+        zamil = await requestZamilWithEnv(env, `installation-teams/work-orders/${encodeURIComponent(workOrderId)}/change-status`, {
+          method: "POST",
+          body: { status: "installed", notes: cleanString(payload.notes, 1000) },
+        });
+      }
     } else if (action === "verifyInstallationOtp") {
       throw new Error("OTP verification cannot be replayed from the synchronization queue");
     } else {
@@ -417,11 +437,12 @@ async function processQueuedSyncRow(env, row = {}) {
 }
 
 export async function requestZamilWithEnv(env, path, options = {}) {
-  const settings = await resolveZamilSettings(env, fetch);
-  const url = `${getZamilApiBaseUrl()}/${String(path || "").replace(/^\/+/, "")}`;
+  const target = resolveZamilProviderTarget(env, fetch);
+  const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
+  const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
   let response;
   try {
-    response = await fetch(url, {
+    response = await target.fetch(url, {
       method: options.method || "GET",
       headers: {
         ...buildZamilApiHeaders(settings),
@@ -433,6 +454,7 @@ export async function requestZamilWithEnv(env, path, options = {}) {
     error.retryable = true;
     throw error;
   }
+  assertSimulatorResponse(target, response);
   const body = parseZamilJsonResponse(await response.text());
   if (!response.ok) {
     const error = createZamilHttpError(response.status, body);
@@ -738,6 +760,7 @@ function normalizeZamilLiveStatusForSite(value) {
   const status = cleanString(value, 120).trim().toLowerCase();
   if (!status) return "";
   if (status.includes("cancel") || status.includes("ملغي")) return "canceled";
+  if (isZamilAwaitingOtpStatus(status)) return "in_transit";
   if (status.includes("return") || status.includes("refund") || status.includes("استرجاع") || status.includes("ارجاع") || status.includes("إرجاع")) {
     return "return_request";
   }

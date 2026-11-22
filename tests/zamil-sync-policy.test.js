@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  reconcileZamilOperationalFields,
+  resolveZamilSourceTaskDate,
   resolveZamilSyncMode,
   sourceOrderChanged,
 } from "../scripts/zamil-sync-policy.mjs";
@@ -16,24 +18,22 @@ describe("Zamil sync policy", () => {
       resolveZamilSyncMode({ trigger: "manual", requestedMode: "full" }),
       "full",
     );
-    assert.equal(
-      resolveZamilSyncMode({
-        trigger: "automatic",
-        latestFullStartedAt: "2026-08-30T00:00:00.000Z",
-        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
-        fullSyncIntervalHours: 24,
-      }),
-      "smart",
-    );
-    assert.equal(
-      resolveZamilSyncMode({
-        trigger: "automatic",
-        latestFullStartedAt: "2026-08-29T00:00:00.000Z",
-        nowMs: Date.parse("2026-08-30T12:00:00.000Z"),
-        fullSyncIntervalHours: 24,
-      }),
-      "full",
-    );
+    const automatic = (latestFullStartedAt, now) => resolveZamilSyncMode({
+      trigger: "automatic",
+      latestFullStartedAt,
+      nowMs: Date.parse(now),
+      fullSyncIntervalHours: 24,
+    });
+    // Daytime (15:00 Riyadh): no full audit even after 36 hours; it waits for the quiet window.
+    assert.equal(automatic("2026-08-30T00:00:00.000Z", "2026-08-30T12:00:00.000Z"), "smart");
+    assert.equal(automatic("2026-08-29T00:00:00.000Z", "2026-08-30T12:00:00.000Z"), "smart");
+    // Quiet window (02:00 Riyadh) once at least 12 hours have passed.
+    assert.equal(automatic("2026-08-30T12:00:00.000Z", "2026-08-30T23:00:00.000Z"), "smart");
+    assert.equal(automatic("2026-08-30T00:00:00.000Z", "2026-08-30T23:00:00.000Z"), "full");
+    // Catch-up at any hour after two missed intervals.
+    assert.equal(automatic("2026-08-28T11:00:00.000Z", "2026-08-30T12:00:00.000Z"), "full");
+    // The first audit is never deferred.
+    assert.equal(automatic("", "2026-08-30T12:00:00.000Z"), "full");
   });
 
   it("does not classify an identical provider payload as an update", () => {
@@ -108,4 +108,23 @@ describe("Zamil sync policy", () => {
       true,
     );
   });
+});
+
+
+it("does not turn a missing or created-only source date into an appointment", () => {
+  assert.equal(resolveZamilSourceTaskDate({}), "");
+  assert.equal(resolveZamilSourceTaskDate({orderDate:"2026-11-13"}), "");
+  assert.equal(resolveZamilSourceTaskDate({preferredDate:"2026-11-13",importMeta:{taskDateBasis:"created"}}), "");
+  assert.equal(resolveZamilSourceTaskDate({taskDate:"2026-11-13",importMeta:{taskDateBasis:"fallback"}}), "");
+  assert.equal(resolveZamilSourceTaskDate({installationDate:"2026-02-30"}), "");
+});
+it("retains a real source appointment and delivery/pickup dates", () => {
+  assert.equal(resolveZamilSourceTaskDate({preferredDate:"2026-11-20",importMeta:{taskDateBasis:"installation"}}), "2026-11-20");
+  assert.equal(resolveZamilSourceTaskDate({pickupDate:"2026-11-21"}), "2026-11-21");
+});
+
+it("retains a known source appointment if a later unassigned snapshot omits it", () => {
+  const next = reconcileZamilOperationalFields({status:"scheduled",scheduled_date:"2026-11-20",preferred_date:"2026-11-20"},{status:"scheduled",scheduledDate:"",preferredDate:""});
+  assert.equal(next.scheduledDate,"2026-11-20");
+  assert.equal(next.sourceReview.code,"SOURCE_SCHEDULE_DIFFERS");
 });

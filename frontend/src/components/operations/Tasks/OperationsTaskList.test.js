@@ -6,6 +6,7 @@ import OperationsTaskList from './OperationsTaskList';
 import OperationsOrderPageView from './OperationsOrderPageView';
 import OperationsOrderDrawer from '../Workbench/OperationsOrderDrawer';
 
+jest.mock('../../OrderWhatsAppChatPanel', () => () => null);
 jest.mock('../../../repositories/coreRepository', () => ({
   __esModule: true,
   default: {

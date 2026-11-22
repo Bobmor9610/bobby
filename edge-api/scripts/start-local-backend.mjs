@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { unstable_dev } from "wrangler";
 
 import { loadEnvFiles, resolveEnvCandidates } from "../../scripts/load-env.mjs";
+import { devTargetProblem } from "./check-dev-target.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,7 +30,8 @@ const localVars = {
   DB_PROVIDER: process.env.DB_PROVIDER || "supabase",
   SUPABASE_API_MODE: process.env.SUPABASE_API_MODE || "local",
   ALLOW_SUPABASE_STAGING_API: process.env.ALLOW_SUPABASE_STAGING_API || "true",
-  SUPABASE_URL: process.env.SUPABASE_URL || process.env.REACT_APP_SUPABASE_URL || "https://ebpdlfweiojtqwrragzc.supabase.co",
+  // Local Supabase stack by default; never Production (checked below after env files load).
+  SUPABASE_URL: process.env.SUPABASE_URL || process.env.REACT_APP_SUPABASE_URL || "http://127.0.0.1:54321",
   SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY || process.env.REACT_APP_SUPABASE_PUBLISHABLE_KEY || "",
   SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "",
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "",
@@ -52,6 +54,12 @@ for (const key of Object.keys(localVars)) {
   if (String(localVars[key] ?? "").trim() === "") {
     delete localVars[key];
   }
+}
+
+const targetProblem = devTargetProblem({ SUPABASE_URL: localVars.SUPABASE_URL });
+if (targetProblem) {
+  console.error(`Refusing to start local development: ${targetProblem}`);
+  process.exit(1);
 }
 
 const worker = await unstable_dev(path.join(projectDir, "src/index.js"), {

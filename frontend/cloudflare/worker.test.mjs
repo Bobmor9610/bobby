@@ -52,6 +52,20 @@ describe("frontend staging proxy", () => {
     assert.match(upstreamRequest.headers.get("Content-Type") || "", /^multipart\/form-data; boundary=/);
   });
 
+  it("forwards the browser Origin and Sec-Fetch-Site so the API can refuse cross-site cookie writes", async () => {
+    let upstreamRequest;
+    await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/orders/7", {
+        method: "PUT",
+        headers: { Origin: "https://staging.trkeebpro.app", "Sec-Fetch-Site": "same-site", "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      { INTERNAL_PROXY_SECRET: "staging-proxy-secret", EDGE_API: { fetch: async (request) => { upstreamRequest = request; return Response.json({}); } } }
+    );
+    assert.equal(upstreamRequest.headers.get("Origin"), "https://staging.trkeebpro.app");
+    assert.equal(upstreamRequest.headers.get("Sec-Fetch-Site"), "same-site");
+  });
+
   it("preserves rotated access and refresh cookies from the API Worker", async () => {
     const upstreamHeaders = new Headers();
     upstreamHeaders.append("Set-Cookie", "tarkeeb_session=access; Path=/; HttpOnly");
@@ -135,6 +149,19 @@ describe("frontend staging proxy", () => {
     });
   });
 
+  it("refuses Excel uploads without an explicit origin and makes no network call", async () => {
+    const fetchMock = mock.method(globalThis, "fetch", async () => {
+      throw new Error("An unconfigured upload must not leave the Worker");
+    });
+    const response = await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/excel-import/upload"),
+      {}
+    );
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "excel_upload_gateway_unavailable");
+    assert.equal(fetchMock.mock.callCount(), 0);
+  });
+
   it("sends Excel uploads only to the configured Staging origin", async () => {
     const fetchMock = mock.method(globalThis, "fetch", async (request) => {
       assert.equal(new URL(request.url).origin, "https://api-staging.trkeebpro.app");
@@ -184,51 +211,20 @@ describe("frontend staging proxy", () => {
   });
 });
 
-describe("legacy domain transition", () => {
-  const legacyEnv = (fetchSpy) => ({
-    INTERNAL_PROXY_SECRET: "production-proxy-secret",
-    API_ORIGIN: "https://edge-api.internal",
-    CANONICAL_ORIGIN: "https://trkeebpro.app",
-    LEGACY_REDIRECT_HOSTS: "legacy.example, www.legacy.example",
-    EDGE_API: { fetch: fetchSpy },
-    ASSETS: { fetch: async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } }) },
-  });
-
-  it("permanently redirects legacy page requests to the canonical origin with path and query", async () => {
+describe("retired legacy domain", () => {
+  it("has no legacy-domain redirect handling even if obsolete variables are present", async () => {
     const response = await worker.fetch(
-      new Request("https://www.legacy.example/orders/12?tab=history", { headers: { Accept: "text/html" } }),
-      legacyEnv(async () => assert.fail("API must not be called"))
-    );
-
-    assert.equal(response.status, 308);
-    assert.equal(response.headers.get("Location"), "https://trkeebpro.app/orders/12?tab=history");
-  });
-
-  it("keeps API traffic on legacy hosts working for webhooks and non-browser clients", async () => {
-    let upstreamRequest;
-    const response = await worker.fetch(
-      new Request("https://legacy.example/api/whatsapp/webhook", { method: "POST", body: "{}" }),
-      legacyEnv(async (request) => {
-        upstreamRequest = request;
-        return Response.json({ ok: true });
-      })
+      new Request("https://legacy.example/orders/12?tab=history", { headers: { Accept: "text/html" } }),
+      {
+        CANONICAL_ORIGIN: "https://trkeebpro.app",
+        LEGACY_REDIRECT_HOSTS: "legacy.example",
+        ASSETS: {
+          fetch: async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } }),
+        },
+      }
     );
 
     assert.equal(response.status, 200);
-    assert.equal(new URL(upstreamRequest.url).pathname, "/api/whatsapp/webhook");
-  });
-
-  it("does not redirect canonical hosts or when no legacy hosts are configured", async () => {
-    const canonical = await worker.fetch(
-      new Request("https://trkeebpro.app/", { headers: { Accept: "text/html" } }),
-      legacyEnv(async () => Response.json({}))
-    );
-    assert.equal(canonical.status, 200);
-
-    const unconfigured = await worker.fetch(
-      new Request("https://legacy.example/", { headers: { Accept: "text/html" } }),
-      { ...legacyEnv(async () => Response.json({})), LEGACY_REDIRECT_HOSTS: "" }
-    );
-    assert.equal(unconfigured.status, 200);
+    assert.equal(response.headers.get("Location"), null);
   });
 });

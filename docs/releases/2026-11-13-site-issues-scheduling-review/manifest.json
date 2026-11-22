@@ -1,0 +1,276 @@
+{
+  "purpose": "REVIEW ONLY - NOT A DEPLOYABLE ARTIFACT",
+  "production_mutation_authorized": false,
+  "push_authorized": false,
+  "deployment_guard_must_remain": true,
+  "source_head": "077500e4fc176aa80321bacabcacbc4d51e2c24f",
+  "scope": [
+    "Technician site issue reporting and management/customer-service resolution",
+    "Technician reschedule rejection and source-owned Zamil appointment policy",
+    "Customer-service local-order rescheduling",
+    "Approved domain/contact defaults; mailbox readiness is a blocking prerequisite"
+  ],
+  "change_commits_for_review": [
+    {
+      "commit": "69503091a89d7013caf54cee5a6ef2e3e8d93ffa",
+      "subject": "feat(scheduling): Zamil owns the appointment date; technicians cannot reschedule"
+    },
+    {
+      "commit": "1d792430086beab753a69608f7fe996b67d6ecb6",
+      "subject": "feat(scheduling): customer service reschedules from the order details"
+    },
+    {
+      "commit": "9c0eff925e2b12d05f64dbf6a952e6c937682418",
+      "subject": "feat(site-issues): technicians report site problems; operations and customer service resolve them"
+    },
+    {
+      "commit": "07c89e3ecd94dbdf06a95165d9d11b8fb2d5488a",
+      "subject": "fix(site-issues): commit notifications with the report and keep delivery retryable"
+    },
+    {
+      "commit": "5e6b51f5c8f90f8c53ac5b7216c095124e11d5a5",
+      "subject": "fix(customer-service): order detail and catalog-only reference data"
+    },
+    {
+      "commit": "a9c68c4eb4d152921fa0bec82f049793a361ebbe",
+      "subject": "fix(domain): replace retired-domain defaults with trkeebpro.app"
+    },
+    {
+      "commit": "14ed8db6db5261158660136edce0b9680dbc9219",
+      "subject": "chore(frontend): reconcile Production routes and explicit upload origin"
+    },
+    {
+      "commit": "fd5725ad6ae838ef1b24367eccb3d8848099bf07",
+      "subject": "chore(edge-api): reconcile Production wrangler config with the live Worker"
+    },
+    {
+      "commit": "077500e4fc176aa80321bacabcacbc4d51e2c24f",
+      "subject": "fix(email): use approved trkeebpro.app contact defaults"
+    }
+  ],
+  "baseline": {
+    "production_api": "a6302045-9d65-4aea-b36f-fed76e7dcdb6",
+    "production_frontend": "04b07afe-d4a5-4040-a48b-cd87877f9b0b",
+    "recovery_checkpoint": "4da882c",
+    "checkpoint_is_exact_live_tree": false,
+    "api_archive_matching_files": 107,
+    "api_archive_differing_files": 6,
+    "frontend_archive_matching_files": 344,
+    "frontend_archive_differing_files": 15,
+    "note": "HEAD and recovery checkpoint contain unreleased integrations. Reconstruct and test an isolated candidate against live archive; do not deploy HEAD or blindly cherry-pick this list."
+  },
+  "required_migrations": [
+    {
+      "version": "20261112160000",
+      "name": "order_site_issues",
+      "path": "supabase/migrations/20261112160000_order_site_issues.sql",
+      "sha256": "a8549f1b6dfabe846f288f5510ed126e9c248f304567f2f3783d8da8919ed1cd",
+      "production_history_present": false,
+      "staging_history_present": true
+    },
+    {
+      "version": "20261113090000",
+      "name": "site_issue_notification_labels",
+      "path": "supabase/migrations/20261113090000_site_issue_notification_labels.sql",
+      "sha256": "e715a6e3cc8cad5ac45c3982b41363a46ad5879dcba270574f4696b4e701d9d7",
+      "production_history_present": false,
+      "staging_history_present": true
+    }
+  ],
+  "excluded_missing_migrations": [
+    {
+      "version": "20260919225313",
+      "name": "allow_team_lead_evidence_and_issues_extra_work_category",
+      "path": "supabase/migrations/20260919225313_allow_team_lead_evidence_and_issues_extra_work_category.sql",
+      "sha256": "b64ad8443346224fc49dfb67b0adc623ab7d0304c7aa55d104458b28f53de9e6",
+      "reason": "Existing Production alias; do not replay"
+    },
+    {
+      "version": "20260919231838",
+      "name": "restore_project_site_contacts_with_assignee_filter",
+      "path": "supabase/migrations/20260919231838_restore_project_site_contacts_with_assignee_filter.sql",
+      "sha256": "5c1ee353a66d5b6d576bc47962662024652b5dcd58321b130051fd2614d0cb6c",
+      "reason": "Existing Production alias; do not replay"
+    },
+    {
+      "version": "20260921125344",
+      "name": "school_operations_foundation",
+      "path": "supabase/migrations/20260921125344_school_operations_foundation.sql",
+      "sha256": "7c0499db025ef5a2512447677ad3b8feb00547b1e94b12df583098f926828ff4",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20260921193000",
+      "name": "system_owner_project_baseline_adjustment",
+      "path": "supabase/migrations/20260921193000_system_owner_project_baseline_adjustment.sql",
+      "sha256": "6ef74be4f2461817b6220e380fed68aa3c426ec71505858f537306e98f51af38",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261108150000",
+      "name": "internal_completion_team_manager",
+      "path": "supabase/migrations/20261108150000_internal_completion_team_manager.sql",
+      "sha256": "b59672beae6922da75dfb9efce2211f97a00392dc72456494c3a5271dd209ff8",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261108170000",
+      "name": "service_order_photo_upload_idempotency",
+      "path": "supabase/migrations/20261108170000_service_order_photo_upload_idempotency.sql",
+      "sha256": "71ea2b84251c535b08da8f1b8accda93303b6a73b6ff731df67031c709c417af",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261109090000",
+      "name": "kumeeltech_device_account_binding",
+      "path": "supabase/migrations/20261109090000_kumeeltech_device_account_binding.sql",
+      "sha256": "7342979ab9ae9d5461df75b520ddfb189ad3afc87c33484e175818bc9ca9cd7f",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261111120000",
+      "name": "accountant_workspace_role",
+      "path": "supabase/migrations/20261111120000_accountant_workspace_role.sql",
+      "sha256": "c1c74733996dc137ebea9ca9e328b047ebf060789b7551dd0ef3a48876bddb01",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261111130000",
+      "name": "additional_works_foundation",
+      "path": "supabase/migrations/20261111130000_additional_works_foundation.sql",
+      "sha256": "292922a3074da9195979e50cdb6bf02c0c7b88a6371697ee071cae7022627b73",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261111140000",
+      "name": "additional_works_commands",
+      "path": "supabase/migrations/20261111140000_additional_works_commands.sql",
+      "sha256": "b4252109f09a66715100e4b01c76ddb54c50d190d6e4de990872819333a10e06",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261112124017",
+      "name": "reconcile_push_outbox_expiry_contract",
+      "path": "supabase/migrations/20261112124017_reconcile_push_outbox_expiry_contract.sql",
+      "sha256": "002630cfc834b3d99adae302b518e385273ee977755921dcbce382cc451f0c68",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261112124018",
+      "name": "preserve_absent_school_import_presence",
+      "path": "supabase/migrations/20261112124018_preserve_absent_school_import_presence.sql",
+      "sha256": "a30dca688b15d2a8ff461b90c4c76784f442c032eef4123a7019a5138a5387b2",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    },
+    {
+      "version": "20261112141547",
+      "name": "school_import_nonretryable_revision_conflicts",
+      "path": "supabase/migrations/20261112141547_school_import_nonretryable_revision_conflicts.sql",
+      "sha256": "1b9d9eeb61a6ad333d1fe59337393bdfde7c17fe00865808ef117e03bf8d52e0",
+      "reason": "Unrelated or unapproved feature / Staging parity correction; exclude from this release"
+    }
+  ],
+  "production_only_history_versions": [
+    {
+      "version": "20260919230554",
+      "name": "allow_team_lead_evidence_and_issues_extra_work_category"
+    },
+    {
+      "version": "20260919232943",
+      "name": "restore_project_site_contacts_with_assignee_filter"
+    },
+    {
+      "version": "20260923213514",
+      "name": "project_manual_school_entry"
+    },
+    {
+      "version": "20260923213606",
+      "name": "project_site_import_additive_commit"
+    },
+    {
+      "version": "20261011082224",
+      "name": "kumeel_personal_platform"
+    },
+    {
+      "version": "20261012204910",
+      "name": "daily_manager_performance_report"
+    },
+    {
+      "version": "20261012204918",
+      "name": "versioned_end_of_day_performance_snapshots"
+    },
+    {
+      "version": "20261013090000",
+      "name": "daily_manager_performance_text_timestamp_compatibility"
+    },
+    {
+      "version": "20261022225854",
+      "name": "expire_stale_push_outbox"
+    }
+  ],
+  "known_aliases": {
+    "20260919225313": "20260919230554",
+    "20260919231838": "20260919232943"
+  },
+  "function_contract_parity": [
+    {
+      "signature": "apply_manual_order_assignment(bigint,bigint,bigint,jsonb,jsonb,jsonb,jsonb)",
+      "production_present": true,
+      "same_body": true
+    },
+    {
+      "signature": "claim_assignment_push_outbox(bigint,uuid,integer)",
+      "production_present": true,
+      "same_body": true
+    },
+    {
+      "signature": "create_operational_notification(bigint,text,text,text,bigint,text)",
+      "production_present": true,
+      "same_body": true
+    },
+    {
+      "signature": "list_pending_assignment_push_outbox(integer)",
+      "production_present": true,
+      "same_body": true
+    }
+  ],
+  "excluded_changes": [
+    "7b64ef4 technician G1-G8, internal team completion, photos and device-account binding",
+    "c9bea7a school operations and baseline adjustment",
+    "eac762d Additional Works/admin leftovers and all accountant/Additional Works migrations",
+    "662c5b2 rolled-back reports/PDF release",
+    "2c32cbd new IP limiter/password gate/security candidate",
+    "1e0ec8c system-control page",
+    "ba0874e customer-portal date feature",
+    "All unrelated uncommitted editor/skill/school-import/customer files"
+  ],
+  "backup_verified": false,
+  "isolated_candidate_rehearsed": false,
+  "mailboxes_verified": false,
+  "production_smoke_authorized": false,
+  "blocked_until": [
+    "Exact isolated runtime source and route diff excludes unapproved features",
+    "Selected candidate passes local checks and approved Staging rehearsal",
+    "Public mail routing/mailbox setup and approved delivery proof or separately reviewed contact-link policy",
+    "Verified backup/restore evidence with approved data handling",
+    "Explicit owner approval for exact Production migration and deployment actions"
+  ],
+  "expected_isolated_api_route_count": 229,
+  "head_extra_api_routes_outside_scope": 21,
+  "expected_production_history_after_two_migrations": 147,
+  "migration_history_policy": "Do not UPDATE/DELETE Production history. Approve a version-preserving runner or explicit source-to-generated-version mapping before execution.",
+  "safety_controls_to_preserve": {
+    "reference_commit": "848a97f",
+    "paths": [
+      "scripts/block-production-deploy.mjs",
+      "edge-api/src/db/supabaseTargetGuard.js",
+      "edge-api/scripts/check-dev-target.mjs"
+    ],
+    "note": "Keep deploy and DB-target guards while reconstructing baseline; review safety plumbing separately from excluded IP/password feature candidate."
+  },
+  "risk_notes": [
+    "Physical Push receipt was not verified: Staging intents ended as no_recipients.",
+    "External Zamil runner identity/version/update target is not established by Worker deployment.",
+    "Staging currently includes G1-G8 APIs required by Android; replacing it with a narrower candidate needs an approved impact plan."
+  ]
+}

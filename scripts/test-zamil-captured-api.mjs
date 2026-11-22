@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
+import {captureOrderExpectation} from '../edge-api/src/services/zamilCaptureService.js';
+import {createZamilOrderWriter} from './zamil-import-persistence.mjs';
+export async function testZamilCapturedApi(sql){
+ await sql.unsafe(await readFile(new URL('../supabase/migrations/20261113215632_zamil_captured_api_writes.sql',import.meta.url),'utf8'));
+ const begin=async()=>(await sql`select public.begin_zamil_capture(300) as id`)[0].id;
+ const get=async()=>(await sql`select to_jsonb(s) as row from service_orders s where external_work_order_id='900400'`)[0].row;
+ const make=(row,date)=>({kind:'closure_read',orderId:row.id,externalWorkOrderId:row.external_work_order_id,externalOrderId:row.external_order_id,patch:{scheduled_date:date,preferred_date:date,audit_log_json:[{type:'synthetic_capture_test'}]},expected:captureOrderExpectation(row),record:{id:row.external_work_order_id,selectedInstallationDate:date}});
+ const apply=async(id,p)=>(await sql`select public.apply_zamil_captured_write(${id},${sql.json(p)}) as result`)[0].result;
+ const row=await get(),payload=make(row,'2026-12-27'),id=await begin();
+ assert.equal((await apply(id,payload)).action,'updated');assert.equal((await get()).scheduled_date,'2026-12-27');
+ const after=await get();assert.equal((await apply(id,payload)).action,'replay');assert.deepEqual(await get(),after);
+ await assert.rejects(apply(id,{...payload,patch:{scheduled_date:'2026-12-26'}}),/ZAMIL_CAPTURE_PAYLOAD_MISMATCH/);
+ const stale=make(await get(),'2026-12-28'),staleId=await begin();
+ await sql`update service_orders set technician_id=124 where id=${row.id}`;
+ await assert.rejects(apply(staleId,stale),/ZAMIL_CAPTURE_ORDER_CONFLICT/);
+ assert.equal((await sql`select state from zamil_capture_cycles where id=${staleId}`)[0].state,'capturing');
+ assert.equal(Number((await sql`select count(*) as n from zamil_capture_items where capture_id=${staleId}`)[0].n),0);
+ await sql`select public.abort_zamil_capture(${staleId})`;
+ const sameRow=await get(),sameId=await begin();const same=make(sameRow,sameRow.scheduled_date);
+ assert.equal((await apply(sameId,same)).action,'unchanged');assert.deepEqual(await get(),sameRow);
+ await sql`update service_orders set zamil_close_requested_at=clock_timestamp(),zamil_closure_status='requested' where id=${row.id}`;
+ const leaseId=await begin();await assert.rejects(apply(leaseId,make(await get(),'2026-12-29')),/ZAMIL_CLOSURE_IN_PROGRESS/);
+ await sql`select public.abort_zamil_capture(${leaseId})`;
+ await sql`update service_orders set zamil_close_requested_at=clock_timestamp()-interval '2 minutes' where id=${row.id}`;
+ const resumedId=await begin();assert.equal((await apply(resumedId,make(await get(),'2026-12-29'))).action,'updated');
+ const createId=await begin();const create={kind:'source_ingest',orderId:null,externalWorkOrderId:'900888',externalOrderId:'800888',expected:{},record:{id:'900888'},patch:{request_number:'900888',external_work_order_id:'900888',external_order_id:'800888',provider_id:'zamil',source:'zamil',import_source:'zamil',closure_policy:'provider_otp',scheduled_date:'2026-12-20',preferred_date:'2026-12-20',status:'scheduled'}};
+ assert.equal((await apply(createId,create)).action,'inserted');assert.equal((await apply(createId,create)).action,'replay');
+ const [oldSource]=await sql`select capture_id,payload from zamil_capture_items where identity_key='WO:900400' and not(payload?'kind') order by capture_id limit 1`;
+ const beforeOldWriter=await get();
+ assert.equal((await sql.begin(tx=>createZamilOrderWriter(sql)(tx,{...oldSource.payload,sourceCaptureId:String(oldSource.capture_id)}))).reason,'stale_capture');
+ assert.deepEqual(await get(),beforeOldWriter);
+ const [priv]=await sql`select has_function_privilege('anon','public.apply_zamil_captured_write(bigint,jsonb)','execute') as anon,has_function_privilege('authenticated','public.apply_zamil_captured_write(bigint,jsonb)','execute') as authenticated`;
+ assert.deepEqual(priv,{anon:false,authenticated:false});
+ return {ok:true,atomicSealClaimWrite:true,replaySafe:true,casRollback:true,newerNoopNoAudit:true,sourceDateLease:true,leaseRecovery:true,createRetrySafe:true,backendOnly:true,oldVpsCannotReverseNewHttpObservation:true};
+}

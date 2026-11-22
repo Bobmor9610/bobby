@@ -48,34 +48,6 @@ export const coreRepository = {
       return getPayloadData(await projectsService.listSites(projectId, params, config));
     },
 
-    async getSchoolFormOptions(projectId) {
-      return getPayloadData(await projectsService.getSchoolFormOptions(projectId));
-    },
-
-    async getSchool(projectId, siteId) {
-      return getPayloadData(await projectsService.getSchool(projectId, siteId));
-    },
-
-    async createSchool(projectId, payload, idempotencyKey) {
-      return getPayloadData(await projectsService.createSchool(projectId, payload, idempotencyKey));
-    },
-
-    async updateSchool(projectId, siteId, payload, idempotencyKey) {
-      return getPayloadData(await projectsService.updateSchool(projectId, siteId, payload, idempotencyKey));
-    },
-
-    async setSchoolQuantities(projectId, siteId, payload, idempotencyKey) {
-      return getPayloadData(await projectsService.setSchoolQuantities(projectId, siteId, payload, idempotencyKey));
-    },
-
-    async deactivateSchool(projectId, siteId, payload, idempotencyKey) {
-      return getPayloadData(await projectsService.deactivateSchool(projectId, siteId, payload, idempotencyKey));
-    },
-
-    async reactivateSchool(projectId, siteId, payload, idempotencyKey) {
-      return getPayloadData(await projectsService.reactivateSchool(projectId, siteId, payload, idempotencyKey));
-    },
-
     async listSiteImports(projectId, params = {}) {
       return getPayloadData(await projectsService.listSiteImports(projectId, params));
     },
@@ -123,6 +95,10 @@ export const coreRepository = {
 
     async saveCatalog(projectId, payload, idempotencyKey) {
       return getPayloadData(await projectsService.saveCatalog(projectId, payload, idempotencyKey));
+    },
+
+    async adjustBaseline(projectId, payload, idempotencyKey) {
+      return getPayloadData(await projectsService.adjustBaseline(projectId, payload, idempotencyKey));
     },
 
     async saveDraft(projectId, payload) {
@@ -410,6 +386,15 @@ export const coreRepository = {
   },
 
   operations: {
+    async getClosureMonitor() {
+      const data = getPayloadData(await operationsService.getClosureMonitor());
+      return { ...data, orders: Array.isArray(data?.orders) ? data.orders : [] };
+    },
+
+    async reconcileClosure(orderId) {
+      return getPayloadData(await operationsService.reconcileClosure(orderId));
+    },
+
     async getAnalytics(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getAnalytics(params, config));
       return {
@@ -470,21 +455,28 @@ export const coreRepository = {
 
     async getDailyReport(params = {}, config = {}) {
       const data = getPayloadData(await operationsService.getDailyReport(params, config));
-      const report = data.report || data || null;
-      if (!report) return null;
-      return {
-        ...report,
-        executive: report.executive || {},
-        workload: report.workload || { total: 0, cohorts: {}, outcomes: {}, reasons: {}, carryForward: 0 },
-        managerPerformance: Array.isArray(report.managerPerformance) ? report.managerPerformance : [],
-        carryForward: report.carryForward || { total: 0, items: [], hasMore: false, nextCursor: '' },
-        policy: report.policy || {},
-        dataQuality: report.dataQuality || {},
-      };
+      const report = data.report || data;
+      if (!report?.summary || !Array.isArray(report?.issues?.items)) {
+        throw new Error('Invalid daily report response');
+      }
+      return report;
     },
 
     async getAssignmentSettings() {
       return getPayloadData(await operationsService.getAssignmentSettings());
+    },
+
+    async getAssignmentPolicies(date) {
+      return getPayloadData(await operationsService.getAssignmentPolicies(date));
+    },
+
+    async getAssignmentRuns() {
+      const data = getPayloadData(await operationsService.getAssignmentRuns());
+      return { runs: Array.isArray(data?.runs) ? data.runs : [] };
+    },
+
+    async saveAssignmentPolicy(command) {
+      return getPayloadData(await operationsService.saveAssignmentPolicy(command));
     },
 
     async updateAssignmentSettings(payload = {}) {
@@ -500,13 +492,16 @@ export const coreRepository = {
       return Array.isArray(data.snapshots) ? data.snapshots : [];
     },
 
-    async createEndOfDaySnapshot(payload = {}, { idempotencyKey = '', signal } = {}) {
-      return getPayloadData(await operationsService.createEndOfDaySnapshot(payload, {
-        ...(signal ? { signal } : {}),
-        headers: { 'Idempotency-Key': idempotencyKey },
-      }));
+    async createEndOfDaySnapshot(payload = {}) {
+      return getPayloadData(await operationsService.createEndOfDaySnapshot(payload));
     },
 
+    async reconcileZamilExport(rows) {
+      return getPayloadData(await operationsService.reconcileZamilExport(rows));
+    },
+    async getOrdersAttention() {
+      return getPayloadData(await operationsService.getOrdersAttention());
+    },
     async getAssignmentReview(params = {}) {
       const data = getPayloadData(await operationsService.getAssignmentReview(params));
       const orders = Array.isArray(data.orders) ? data.orders : Array.isArray(data.items) ? data.items : [];
@@ -573,6 +568,11 @@ export const coreRepository = {
       dateTo,
       status,
       technicianId,
+      technicianIds,
+      cities,
+      sources,
+      acTypes,
+      warehouseReceipt,
       city,
       slaRisk,
       search,
@@ -596,6 +596,7 @@ export const coreRepository = {
           dateTo,
           status: status || undefined,
           ...(technicianId ? { technicianId } : {}),
+          ...Object.fromEntries(Object.entries({ technicianIds, cities, sources, acTypes, warehouseReceipt }).filter(([, value]) => value)),
           ...(city ? { city } : {}),
           ...(slaRisk ? { slaRisk: true } : {}),
           ...(search ? { search } : {}),
@@ -606,8 +607,17 @@ export const coreRepository = {
         const pageItems = data.orders || data.items || [];
         items.push(...pageItems);
         if (!data.hasMore) break;
+        if (page === boundedMaxPages) {
+          const error = new Error('Export is too large; narrow the date range or filters.');
+          error.code = 'ORDER_EXPORT_LIMIT_EXCEEDED';
+          throw error;
+        }
         const nextCursor = data.nextCursor || '';
-        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) break;
+        if (!nextCursor || nextCursor === cursor || seenCursors.has(nextCursor)) {
+          const error = new Error('Export pagination is incomplete; retry the export.');
+          error.code = 'ORDER_EXPORT_CURSOR_INVALID';
+          throw error;
+        }
         seenCursors.add(nextCursor);
         cursor = nextCursor;
       }

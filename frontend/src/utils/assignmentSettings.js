@@ -13,7 +13,6 @@ export const defaultAssignmentSettings = Object.freeze({
   reviewUncertainMatches: true,
   strictness: 'balanced',
   priorityOrder: Object.freeze([
-    'selected_city',
     'area_availability',
     'smart_coverage',
     'remaining_capacity',
@@ -35,6 +34,16 @@ export const assignmentDecisionOptionKeys = Object.freeze([
   'allowOverCapacityFallback',
   'reviewUncertainMatches',
   'runOnNewOrders',
+]);
+
+// Options read only by the legacy engine; policy mode decides from area policies instead.
+export const legacyEngineOptionKeys = Object.freeze([
+  'smartCoverageEnabled',
+  'respectAreaAvailability',
+  'respectTeamAvailability',
+  'respectDailyCapacity',
+  'allowOverCapacityFallback',
+  'reviewUncertainMatches',
 ]);
 
 export function normalizeAssignmentSettings(value = {}) {

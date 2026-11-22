@@ -11,9 +11,9 @@ const exactStaging = {
   STAGING_SOAK_ENVIRONMENT: "staging",
   STAGING_SOAK_API_URL: "https://api-staging.trkeebpro.app",
   STAGING_SOAK_FRONTEND_URL: "https://staging.trkeebpro.app",
-  STAGING_SUPABASE_REF: "dfxmvsydcjabmlkzmsru",
+  STAGING_SUPABASE_REF: "vujcasxqmzltfmstijwu",
   STAGING_DB_HOST: "aws-0-ap-northeast-1.pooler.supabase.com",
-  STAGING_DB_USER: "postgres.dfxmvsydcjabmlkzmsru",
+  STAGING_DB_USER: "postgres.vujcasxqmzltfmstijwu",
   STAGING_DB_PASSWORD: "test-only",
   CLOUDFLARE_ACCOUNT_ID: "507f6fe5b3957bfe68fcc7f91534c3c3",
   CLOUDFLARE_STAGING_QUEUE: "tarkeeb-import-jobs-staging",
@@ -22,9 +22,9 @@ const exactStaging = {
 
 describe("Staging soak observability gate", () => {
   it("accepts only the exact Staging topology", () => {
-    assert.equal(validateSoakEnvironment(exactStaging).supabaseRef, "dfxmvsydcjabmlkzmsru");
+    assert.equal(validateSoakEnvironment(exactStaging).supabaseRef, "vujcasxqmzltfmstijwu");
     assert.throws(
-      () => validateSoakEnvironment({ ...exactStaging, STAGING_SOAK_API_URL: "https://api.trkeebpro.app" }),
+      () => validateSoakEnvironment({ ...exactStaging, STAGING_SOAK_API_URL: "https://api.kumeelalnahab.com" }),
       /Refusing non-Staging apiUrl/
     );
   });

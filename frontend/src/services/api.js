@@ -273,6 +273,9 @@ const resolveWorkspaceRole = (requestedRole, roles = [], fallbackRole = '') => {
   if (workspaceRoles.includes('excel_uploader')) {
     return 'excel_uploader';
   }
+  if (workspaceRoles.includes('accountant')) {
+    return 'accountant';
+  }
   if (workspaceRoles.includes('technician')) {
     return 'technician';
   }
@@ -878,6 +881,7 @@ export const projectsService = {
   exportProgress: (projectId, params = {}) => remoteProjectsService.exportProgress(projectId, params),
   getConfiguration: (projectId, params = {}, config = {}) => remoteProjectsService.getConfiguration(projectId, params, config),
   saveCatalog: (projectId, payload, idempotencyKey) => remoteProjectsService.saveCatalog(projectId, payload, idempotencyKey),
+  adjustBaseline: (projectId, payload, idempotencyKey) => remoteProjectsService.adjustBaseline(projectId, payload, idempotencyKey),
   saveDraft: (projectId, payload) => remoteProjectsService.saveDraft(projectId, payload),
   validateDraft: (projectId, payload) => remoteProjectsService.validateDraft(projectId, payload),
   proposeDraft: (projectId, payload) => remoteProjectsService.proposeDraft(projectId, payload),
@@ -1117,6 +1121,12 @@ export const operationsService = {
       },
       () => localOperationsService.getComplaints(params)
     ),
+  updateComplaint: (complaintId, data) =>
+    remoteOperationsService.updateComplaint(complaintId, data),
+  assignComplaintManager: (complaintId, data) =>
+    remoteOperationsService.assignComplaintManager(complaintId, data),
+  getTechnicianComplaints: (config = {}) =>
+    remoteOperationsService.getTechnicianComplaints(config),
   createComplaint: (data) =>
     withFallback(
       async () => {
@@ -1230,6 +1240,25 @@ export const operationsService = {
       () => remoteOperationsService.updateAssignmentSettings(data),
       async () => ({ data: { assignmentSettings: data } })
     ),
+  getAssignmentPolicies: (date) =>
+    withFallback(
+      () => remoteOperationsService.getAssignmentPolicies(date),
+      async () => {
+        throw new Error('Assignment policies are unavailable in local mode');
+      }
+    ),
+  saveAssignmentPolicy: (command) =>
+    withFallback(
+      () => remoteOperationsService.saveAssignmentPolicy(command),
+      async () => {
+        throw new Error('Assignment policies are unavailable in local mode');
+      }
+    ),
+  getAssignmentRuns: () =>
+    withFallback(
+      () => remoteOperationsService.getAssignmentRuns(),
+      async () => ({ data: { runs: [] } })
+    ),
   rematchExcelCodes: (data = {}) =>
     withFallback(
       async () => {
@@ -1237,6 +1266,14 @@ export const operationsService = {
       },
       async () => ({ data: { assignedCount: 0, reviewCount: 0, scannedCount: 0 } })
     ),
+  reconcileZamilExport: async (rows) => {
+    const response = await remoteOperationsService.reconcileZamilExport(rows);
+    return { data: response.data };
+  },
+  getOrdersAttention: async () => {
+    const response = await remoteOperationsService.getOrdersAttention();
+    return { data: response.data };
+  },
   getAssignmentReview: (params = {}) =>
     withFallback(
       async () => {
@@ -1302,6 +1339,11 @@ export const operationsService = {
         throw new Error('WhatsApp Cloud requires the remote operations service');
       }
     ),
+  getWhatsAppSendAttempts: (...args) => remoteOperationsService.getWhatsAppSendAttempts(...args),
+  listWhatsAppUnlinked: (...args) => remoteOperationsService.listWhatsAppUnlinked(...args),
+  listWhatsAppLinked: (...args) => remoteOperationsService.listWhatsAppLinked(...args),
+  linkWhatsAppMessage: (...args) => remoteOperationsService.linkWhatsAppMessage(...args),
+  unlinkWhatsAppMessage: (...args) => remoteOperationsService.unlinkWhatsAppMessage(...args),
   sendOrderWhatsAppChat: (orderId, payload) =>
     withFallback(
       async () => remoteOperationsService.sendOrderWhatsAppChat(orderId, payload),
@@ -1539,6 +1581,24 @@ export const operationsService = {
       },
       async () => {
         throw new Error('Direct internal completion is unavailable in local mode');
+      }
+    ),
+  getClosureMonitor: () =>
+    withFallback(
+      () => remoteOperationsService.getClosureMonitor(),
+      async () => {
+        throw new Error('The closure monitor is unavailable in local mode');
+      }
+    ),
+  reconcileClosure: (orderId) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.reconcileClosure(orderId);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      async () => {
+        throw new Error('Closure reconciliation is unavailable in local mode');
       }
     ),
   approveClosure: (orderId) =>

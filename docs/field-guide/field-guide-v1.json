@@ -1,0 +1,152 @@
+{
+  "expectedVersion": 0,
+  "title": "لائحة سياسات العمل والجزاءات الموحدة ودليل الفني",
+  "requiresAcknowledgement": true,
+  "changeNote": "النسخة الأولى من لائحة يوليو 2026، مع رفع خصم التأجيل أو الإلغاء بسبب الفني إلى 50 ريالاً (مع بقاء مهلة 48 ساعة للمناطق البعيدة)، ورقم خدمة العملاء.",
+  "sections": [
+    {
+      "id": "rescheduling",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة إعادة جدولة المواعيد وتغيير وقت الزيارة",
+        "en": "Appointment rescheduling and visit time changes"
+      },
+      "body": {
+        "ar": "• التأجيل بطلب من العميل: لا يترتب عليه أي غرامة أو خصم، بشرط تحديث حالة الموعد في النظام فوراً.\n• التأجيل أو الإلغاء بسبب الفني: داخل المدن الرئيسية يُخصم 50 ريالاً من مستحقات الجهة المتعاقدة عن كل موعد، ما لم يكن هناك عذر قاهر تقبله إدارة تركيب برو.\n• المناطق البعيدة: تُمنح الجهة المتعاقدة مهلة أقصاها 48 ساعة لتنسيق موعد بديل مع العميل قبل تطبيق خصم الـ 50 ريالاً.\n• التوثيق: يجب توثيق سبب التأجيل واسم المسؤول عن التنسيق ووقت التواصل مع العميل في النظام.",
+        "en": "• Postponement requested by the customer: no fine or deduction, provided the appointment status is updated in the system immediately.\n• Postponement or cancellation caused by the technician: inside main cities, SAR 50 is deducted from the contractor's dues per appointment, unless management accepts a force majeure excuse.\n• Remote areas: the contractor has up to 48 hours to arrange an alternative appointment with the customer before the SAR 50 deduction applies.\n• Documentation: the reason, the coordinator's name and the time of contact with the customer must be recorded in the system."
+      }
+    },
+    {
+      "id": "additional-work",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة الأعمال الإضافية في الموقع",
+        "en": "On-site additional work"
+      },
+      "body": {
+        "ar": "• يُمنع البدء في أي عمل إضافي قبل أخذ موافقة صريحة من العميل على التكلفة، كتابةً أو عبر التطبيق المعتمد.\n• يجب إبلاغ خدمة عملاء تركيب برو أو المشرف قبل تنفيذ العمل الإضافي عند وجود اختلاف في السعر أو نطاق العمل.\n• بعد إنهاء العمل الإضافي يجب تحديث النظام بالصور والملاحظات والقيمة المعتمدة قبل مغادرة الموقع.\n• أي مبلغ غير موثق أو غير معتمد لا يدخل في التسوية المالية، وقد يعرّض الجهة للمساءلة.",
+        "en": "• Starting any additional work before explicit customer approval of the cost, in writing or in the approved app, is prohibited.\n• Customer service or the supervisor must be told before the work if the price or scope differs.\n• After finishing, update the system with photos, notes and the approved value before leaving the site.\n• Any undocumented or unapproved amount is excluded from the financial settlement and may lead to accountability."
+      }
+    },
+    {
+      "id": "additional-work-payment",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة تحصيل رسوم الأعمال الإضافية ورفض العميل للدفع",
+        "en": "Collecting additional work fees and payment refusal"
+      },
+      "body": {
+        "ar": "• يتم تحصيل مبلغ الأعمال الإضافية قبل البدء بالتركيب أو قبل تنفيذ العمل الإضافي.\n• يجب إبلاغ المشرف وخدمة العملاء بقيمة الأعمال الإضافية بالتفصيل (نوع العمل، الكمية، السعر، الإجمالي) قبل التنفيذ.\n• يُمنع منعاً باتاً استلام أي مبلغ على حسابات شخصية أو محافظ شخصية أو تحويلات خارج الحساب المعتمد.\n• حساب شركة تركيب برو هو الحساب المعتمد الوحيد لتحصيل مبالغ التركيب والأعمال الإضافية.\n• عند المخالفة يُخصم كامل مبلغ الأعمال الإضافية من مستحقات الجهة المتعاقدة، وللإدارة اتخاذ إجراءات إضافية حسب جسامة المخالفة.\n• يُمنع الجدال أو رفع الصوت أو الدخول في مشادة مع العميل عند رفض الدفع.\n• يتوقف الفني عن العمل أو تسليم البضاعة فوراً عند رفض الدفع أو وجود خلاف مالي.\n• يجب الاتصال بخدمة العملاء على 0551153304 أو بالمشرف المسؤول لحل الإشكالية هاتفياً مع العميل.\n• يُمنع مغادرة الموقع قبل الحصول على توجيه مباشر من إدارة تركيب برو.",
+        "en": "• Additional work fees are collected before starting installation or the additional work.\n• Tell the supervisor and customer service the details (type, quantity, unit price, total) before doing the work.\n• Receiving any payment into personal accounts, personal wallets or transfers outside the approved account is strictly prohibited.\n• The TrkeebPro company account is the only approved channel for installation and additional work payments.\n• On violation, the full additional work amount is deducted from the contractor's dues, and management may take further action.\n• Arguing, raising your voice or entering an altercation with the customer over payment is forbidden.\n• Stop work or withhold delivery immediately on payment refusal or a financial dispute.\n• Call customer service on 0551153304 or the assigned supervisor to resolve it with the customer by phone.\n• Do not leave the site before direct instructions from TrkeebPro management."
+      }
+    },
+    {
+      "id": "distance-fees",
+      "category": "general",
+      "title": {
+        "ar": "سياسة احتساب أجور المسافات للمواقع البعيدة",
+        "en": "Out-of-city distance fees"
+      },
+      "body": {
+        "ar": "تطبق هذه السياسة عندما يبعد موقع العميل عن حدود مدينة الطلب.\n• أول 50 كم مجانية بالكامل.\n• كل كيلومتر إضافي بعد 50 كم يُحتسب بـ 0.75 ريال.\n• مثال: إذا كان الموقع يبعد 80 كم فالمسافة المحتسبة 30 كم، والمبلغ 30 × 0.75 = 22.50 ريال.\n• يجب إبلاغ خدمة العملاء بالمسافة المتوقعة وانتظار التوجيه قبل اعتماد أي مبلغ أو إبلاغ العميل به.",
+        "en": "This applies when the customer's location is outside the order city's boundary.\n• The first 50 km are free.\n• Each extra kilometre beyond 50 km is SAR 0.75.\n• Example: at 80 km the billable distance is 30 km, so 30 × 0.75 = SAR 22.50.\n• Tell customer service the expected distance and wait for instructions before approving or quoting any amount."
+      }
+    },
+    {
+      "id": "returns",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة إرجاع المنتجات والمستردات",
+        "en": "Product returns and refunds"
+      },
+      "body": {
+        "ar": "• يجب رفع طلب المرتجع أو رفض الاستلام في النظام في نفس اليوم.\n• داخل المدن الرئيسية يجب إعادة البضاعة إلى مستودعات الشركة المتعاقد معها خلال يوم عمل واحد (24 ساعة).\n• عند التأخر لليوم الثاني أو الثالث يُخصم 15 ريالاً عن كل يوم تأخير من مستحقات الجهة المتعاقدة.\n• عند التأخر لليوم الرابع فما فوق يحق للإدارة خصم كامل قيمة البضاعة أو المكونات واعتبارها مباعة للجهة المتعاقدة.\n• في المناطق البعيدة تُمنح مهلة أقصاها 48 ساعة لتسليم المرتجع قبل بدء تطبيق الخصومات.\n• يجب توثيق حالة المنتج والملحقات والصور عند الاستلام والمرتجع.",
+        "en": "• Return requests or delivery rejections must be filed in the system the same day.\n• Main cities: returned goods go back to the contracted company's warehouse within 1 business day (24 hours).\n• Delay to the 2nd or 3rd day: SAR 15 per day of delay is deducted from the contractor's dues.\n• Delay to the 4th day or beyond: management may deduct the full value of the goods, treating them as bought by the contractor.\n• Remote areas: up to 48 hours' grace for returning goods before deductions apply.\n• Document the product's condition, accessories and photos on receipt and on return."
+      }
+    },
+    {
+      "id": "uniform",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة المظهر العام والزي الموحد",
+        "en": "Appearance and uniform"
+      },
+      "body": {
+        "ar": "• تلتزم الجهة المتعاقدة بتوفير الزي المعتمد وإلزام الفنيين بالمظهر النظيف والمرتب.\n• يجب حمل بطاقة التعريف طوال الزيارة عند تطبيق هذا الشرط.\n• يُمنع الحضور للعميل بملابس غير مهنية مثل الثوب غير المخصص للعمل أو الشورت أو الملابس المتسخة.\n• عند عدم الالتزام بزي شركة تركيب برو المعتمد يُخصم 25% من المستحقات، مع حق الإدارة في فسخ العقد فوراً.",
+        "en": "• The contractor provides approved uniforms and keeps technicians clean and neat.\n• Carry the ID badge throughout the visit whenever required.\n• Unprofessional clothing (non-work thobe, shorts, dirty clothes) is forbidden at customer sites.\n• Not wearing the approved TrkeebPro uniform results in a 25% deduction from job dues, and management may terminate the contract immediately."
+      }
+    },
+    {
+      "id": "site-cleanliness",
+      "category": "deductions",
+      "title": {
+        "ar": "سياسة نظافة الموقع وسلامة الممتلكات",
+        "en": "Site cleanliness and property safety"
+      },
+      "body": {
+        "ar": "• يجب تنظيف ومسح مكان التركيب من مخلفات العمل مثل الأكياس والكرتون والأسلاك وغبار الحفر.\n• يجب استخدام المعدات المناسبة لتجميع غبار الحفر وحماية الجدران والأثاث.\n• ترك الموقع متسخاً بعد المغادرة يترتب عليه خصم 20 ريالاً بناءً على شكوى العميل أو التوثيق الصوري.\n• عند إتلاف ممتلكات العميل بسبب الإهمال تتحمل الجهة المتعاقدة كامل تكاليف الإصلاح أو التعويض التي تقرها الإدارة.",
+        "en": "• Clean and wipe the installation area of bags, cardboard, wires and drilling dust.\n• Use suitable equipment to collect drilling dust and protect walls and furniture.\n• Leaving the site dirty results in a SAR 20 deduction based on a customer complaint or photos.\n• Damage to customer property through negligence makes the contractor liable for all repair or compensation costs set by management."
+      }
+    },
+    {
+      "id": "performance",
+      "category": "general",
+      "title": {
+        "ar": "سياسة تقييم الأداء والمكافآت",
+        "en": "Performance evaluation and rewards"
+      },
+      "body": {
+        "ar": "تعتمد تركيب برو مبدأ الثواب والمحاسبة: تكافئ الجهات المتميزة، وتتابع الجهات المقصرة بخطط واضحة لتحسين جودة الخدمة وتجربة العميل.\nالنسب التالية ليست غرامات أو خصومات مباشرة، بل وزن كل مؤشر من 100 نقطة. مثال: رضا العملاء وزنه 18 نقطة؛ تحقيقه كاملاً = 18 نقطة، ونصفه = 9 نقاط. النتيجة النهائية مجموع نقاط المؤشرات.\n• رضا العملاء (تقييم العميل بعد الزيارة ورضاه عن التعامل والتنفيذ): 18%\n• الالتزام بالمواعيد (الوصول ضمن الوقت المتفق عليه واتباع إعادة الجدولة الصحيحة): 15%\n• جودة التركيب (صحة التنفيذ الفني والاختبار وعدم الحاجة لإعادة العمل): 18%\n• نظافة الموقع: 10%\n• سلامة ممتلكات العميل: 10%\n• الزي والتعريف: 7%\n• سرعة تحديث النظام (الحالة والصور والملاحظات والعوائق دون تأخير): 7%\n• انخفاض الشكاوى الصحيحة والمشاكل المتكررة: 10%\n• السلامة (أدوات آمنة وعدم وجود مخالفة سلامة جسيمة): 5%\nالحوافز: يجوز للإدارة منح مكافأة مالية، أو زيادة عدد الطلبات، أو أولوية توزيع الأعمال، أو أولوية تجديد العقد، أو شهادة شريك متميز، أو درع تميز، أو نشر اسم الجهة ضمن أفضل الشركاء، أو مشاريع خاصة، أو أي مزايا أخرى تقرها الإدارة.\nجائزة أفضل فريق تركيب: تُمنح شهرياً أو ربع سنوياً وفق مؤشرات الأداء المعتمدة.\nالحرمان من المكافآت: عند وجود مخالفات جسيمة، أو كثرة شكاوى العملاء، أو ثبوت التلاعب، أو الإخلال بإجراءات السلامة، أو عدم الالتزام بهذه اللائحة.",
+        "en": "TrkeebPro rewards top performers and follows up underperformers with clear improvement plans.\nThese percentages are not fines; each is a KPI's weight out of 100 points. Example: customer satisfaction weighs 18; full satisfaction earns 18, half earns 9. The final score is the sum.\n• Customer satisfaction: 18%\n• Punctuality and rescheduling: 15%\n• Installation quality: 18%\n• Site cleanliness: 10%\n• Property safety: 10%\n• Uniform and ID badge: 7%\n• System update speed: 7%\n• Complaint reduction: 10%\n• Safety compliance: 5%\nIncentives: cash bonuses, more orders, priority allocation, contract renewal priority, Distinguished Partner certificates, trophies, public recognition, special projects or other privileges approved by management.\nBest Installation Team Award: monthly or quarterly, based on the approved KPIs.\nForfeiture: severe violations, excessive complaints, proven fraud, safety breaches or non-compliance with these regulations."
+      }
+    },
+    {
+      "id": "status-levels",
+      "category": "general",
+      "title": {
+        "ar": "منطق تقرير السياسات",
+        "en": "Policy report status levels"
+      },
+      "body": {
+        "ar": "• أخضر: مؤهل للمكافأة عند تجاوز حد المكافأة وعدم وجود موانع تشغيلية.\n• مستقر: الأداء مقبول ولا يحتاج إجراء عقابي، مع استمرار المتابعة الدورية.\n• أصفر: تحت المراقبة عند وجود شكاوى أو تأخير أو ضعف في أحد المؤشرات.\n• برتقالي: خطة تصحيح إلزامية عند انخفاض النتيجة أو تعدد الموانع.\n• أحمر: تصعيد فوري عند هبوط الأداء للحد الحرج أو وجود مخالفة سلامة جسيمة.\nالتقرير يوضح سبب القرار، والإجراء الإداري المقترح، والتوجيه المختصر للفنيين.",
+        "en": "• Green: eligible for rewards above the threshold with no operational blockers.\n• Stable: acceptable performance, no punitive action, periodic monitoring continues.\n• Yellow: under observation for complaints, delays or a weak KPI.\n• Orange: mandatory correction plan for a dropped score or multiple infractions.\n• Red: immediate escalation for a critical drop or a major safety violation.\nReports state the reason, the recommended action and short guidance for technicians."
+      }
+    },
+    {
+      "id": "general-provisions",
+      "category": "general",
+      "title": {
+        "ar": "أحكام عامة",
+        "en": "General provisions"
+      },
+      "body": {
+        "ar": "• تعتبر هذه اللائحة جزءاً لا يتجزأ من عقد التعاقد.\n• يحق لإدارة تركيب برو تعديل السياسات بما يحقق مصلحة العمل مع إشعار الجهات المتعاقدة.\n• لا يترتب على الحصول على مكافأة في فترة سابقة أي حق تلقائي في الحصول عليها مستقبلاً.\n• تعتمد نتائج التقييم على البيانات المسجلة في أنظمة تركيب برو وتقارير الجودة وشكاوى العملاء والتوثيق الميداني.\n• يعتبر قرار الإدارة نهائياً في تفسير هذه اللائحة وتطبيق الجزاءات والحوافز.",
+        "en": "• These regulations are an integral part of the service contract.\n• TrkeebPro management may amend the policies with notice to contractors.\n• A reward in a previous period gives no automatic right to future rewards.\n• Evaluation is based on TrkeebPro system data, quality reports, customer complaints and field audits.\n• Management's interpretation of these regulations and its decisions on penalties and incentives are final."
+      }
+    },
+    {
+      "id": "customer-conduct",
+      "category": "customer_conduct",
+      "title": {
+        "ar": "التعامل مع العملاء",
+        "en": "Dealing with customers"
+      },
+      "body": {
+        "ar": "• رقم خدمة العملاء: 0551153304. اتصل به عند أي خلاف أو تغيير في السعر أو نطاق العمل أو المسافة.\n• حدّث حالة الموعد في التطبيق فوراً عند أي تأجيل يطلبه العميل.\n• احضر بالزي المعتمد وبمظهر نظيف، واحمل بطاقة التعريف عند اشتراطها.\n• لا تبدأ أي عمل إضافي قبل موافقة العميل الصريحة على التكلفة، ولا تذكر للعميل مبلغ مسافة إضافية قبل توجيه خدمة العملاء.\n• لا تستلم أي مبلغ على حساب شخصي أو محفظة شخصية؛ الحساب المعتمد هو حساب شركة تركيب برو فقط.\n• عند رفض الدفع: لا جدال ولا رفع صوت. أوقف العمل أو التسليم، واتصل بخدمة العملاء أو المشرف، ولا تغادر قبل التوجيه.\n• احمِ الجدران والأثاث، وأزل كل المخلفات وغبار الحفر قبل المغادرة.",
+        "en": "• Customer service: 0551153304. Call it for any dispute or change in price, scope or distance.\n• Update the appointment in the app immediately when the customer asks to postpone.\n• Arrive in the approved uniform, neat, with the ID badge when required.\n• Do not start additional work before the customer explicitly approves the cost, and do not quote distance fees before customer service instructs you.\n• Never receive money into a personal account or wallet; only the TrkeebPro company account is approved.\n• On payment refusal: no arguing or raised voices. Stop work or delivery, call customer service or the supervisor, and do not leave before instructions.\n• Protect walls and furniture, and remove all waste and drilling dust before leaving."
+      }
+    },
+    {
+      "id": "app-guide",
+      "category": "app_guide",
+      "title": {
+        "ar": "دليل استخدام التطبيق",
+        "en": "Using the app"
+      },
+      "body": {
+        "ar": "• الطلبات: طلبات اليوم وغداً والأسبوع. من داخل الطلب: الاتصال بالعميل، واتساب، الخريطة، إضافة الصور، و«إغلاق الطلب» برمز الإغلاق.\n• إذا تعذّر تنفيذ الطلب في الموقع فاستخدم «الإبلاغ عن مشكلة في الموقع» داخل الطلب واختر السبب؛ الإبلاغ لا يغيّر موعد الطلب، وتتولاه العمليات أو خدمة العملاء.\n• الاسترجاعات: الاسترجاعات المفتوحة مرتبة حسب الأقرب موعداً، مع الأيام المتبقية لكل طلب.\n• أعمال إضافية: متابعة حالة طلبات الأعمال الإضافية (مرفوع، معاد للتصحيح، معتمد، مرفوض).\n• المشاريع: مواقع المشاريع المسندة إليك أو لفريقك، مع جهات الاتصال والمعدات والخطوة التالية.\n• الأعمال التي تُحفظ دون إنترنت تُرسل تلقائياً عند عودة الاتصال؛ لا تسجّل الخروج وهناك عمليات لم تُرسل.\n• شروط التركيب: اقرأ النسخة الحالية ووافق عليها من هذا القسم؛ تُسجَّل موافقتك باسمك ووقتها.",
+        "en": "• Orders: today, tomorrow and this week. Inside an order: call, WhatsApp, map, add photos, and \"Close order\" with the closure code.\n• If the order cannot be done on site, use \"Report a problem on site\" in the order and pick the reason; it does not change the appointment, operations or customer service handle it.\n• Returns: open returns, most urgent first, with the days left for each.\n• Additional works: follow the status of your additional work requests (submitted, returned for correction, approved, rejected).\n• Projects: project sites assigned to you or your team, with contacts, equipment and the next step.\n• Work saved without internet is sent automatically when the connection returns; do not sign out while work is still waiting to be sent.\n• Installation terms: read and accept the current version here; your name and the time are recorded."
+      }
+    }
+  ]
+}

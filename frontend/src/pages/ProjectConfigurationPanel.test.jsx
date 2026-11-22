@@ -7,7 +7,7 @@ jest.mock('../repositories/coreRepository', () => ({
   __esModule: true,
   default: { projects: {
     getConfiguration: jest.fn(), getWorkspace: jest.fn(), listVersions: jest.fn(), saveCatalog: jest.fn(),
-    saveDraft: jest.fn(), validateDraft: jest.fn(), proposeDraft: jest.fn(), publishVersion: jest.fn(), compareVersions: jest.fn(),
+    adjustBaseline: jest.fn(), saveDraft: jest.fn(), validateDraft: jest.fn(), proposeDraft: jest.fn(), publishVersion: jest.fn(), compareVersions: jest.fn(),
   } },
 }));
 
@@ -39,6 +39,7 @@ describe('ProjectConfigurationPanel', () => {
     coreRepository.projects.getWorkspace.mockResolvedValue(workspace);
     coreRepository.projects.listVersions.mockResolvedValue({ versions: [{ ...configuration.configuration }, { id: 2, versionNumber: 1, status: 'published', version: 1 }], pagination: { page: 1, totalPages: 1 } });
     coreRepository.projects.validateDraft.mockResolvedValue({ valid: true, issues: [] });
+    coreRepository.projects.adjustBaseline.mockResolvedValue({ adjustmentId: 4, sourceRevision: 9, previousBaselineUnits: 2, newBaselineUnits: 3, requiresChangeRequest: false });
     coreRepository.projects.saveDraft.mockResolvedValue({ configurationVersionId: 3, version: 5 });
     window.confirm = jest.fn(() => true);
   });
@@ -51,6 +52,36 @@ describe('ProjectConfigurationPanel', () => {
     expect(button(container, 'Publish version')).toBeNull();
     expect(container.textContent).toContain('Central School');
     expect(container.textContent).not.toContain('School 91');
+    await act(async () => root.unmount());
+  });
+
+  it('shows audited plus and minus baseline controls only to the admin system owner', async () => {
+    const ordinary = await renderPanel({ role: 'admin' });
+    expect(ordinary.container.textContent).not.toContain('System owner baseline control');
+    await act(async () => ordinary.root.unmount());
+
+    const { container, root } = await renderPanel({ role: 'admin', systemAuthorities: ['system_owner'] });
+    expect(container.textContent).toContain('System owner baseline control');
+    const reason = container.querySelector('.project-baseline-control textarea');
+    const increase = container.querySelector('button[aria-label^="Increase baseline"]');
+    await act(async () => setTextArea(reason, 'Approved school quantity correction'));
+    await act(async () => { increase.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+    expect(coreRepository.projects.adjustBaseline).toHaveBeenCalledWith(5, {
+      siteId: 91,
+      equipmentTypeId: 7,
+      expectedSourceRevision: 8,
+      expectedBaselineUnits: 2,
+      newBaselineUnits: 3,
+      reason: 'Approved school quantity correction',
+    }, expect.any(String));
+    expect(coreRepository.projects.saveDraft).toHaveBeenCalledWith(5, expect.objectContaining({
+      configurationVersionId: null,
+      expectedVersion: 0,
+      sourceRevision: 9,
+      reason: 'Approved school quantity correction',
+    }));
+    expect(container.textContent).toContain('Baseline adjusted and a new configuration draft was created.');
     await act(async () => root.unmount());
   });
 
@@ -226,5 +257,10 @@ function button(container, label) {
 
 function setInput(input, value) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function setTextArea(input, value) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }

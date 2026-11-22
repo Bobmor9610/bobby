@@ -23,13 +23,6 @@ const worker = {
         return withSecurityHeaders(await proxyApiRequest(request, env), request);
       }
 
-      // During a domain transition, legacy hosts keep serving /api/* for
-      // webhooks and non-browser clients while browsers move to the canonical origin.
-      const canonicalRedirect = buildLegacyHostRedirect(url, env);
-      if (canonicalRedirect) {
-        return withSecurityHeaders(Response.redirect(canonicalRedirect, 308), request);
-      }
-
       if (url.pathname.endsWith(".map")) {
         return withSecurityHeaders(textResponse("Not found.", 404), request);
       }
@@ -77,18 +70,6 @@ const worker = {
 
 export default worker;
 
-function buildLegacyHostRedirect(url, env) {
-  const canonicalOrigin = String(env.CANONICAL_ORIGIN || "").trim();
-  const legacyHosts = String(env.LEGACY_REDIRECT_HOSTS || "")
-    .split(",")
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
-  if (!canonicalOrigin || !legacyHosts.includes(url.hostname.toLowerCase())) {
-    return null;
-  }
-  return new URL(`${url.pathname}${url.search}`, canonicalOrigin).toString();
-}
-
 function createSpaIndexRequest(request, url) {
   const indexUrl = new URL("/index.html", url.origin);
   const headers = new Headers();
@@ -121,7 +102,7 @@ async function proxyApiRequest(request, env) {
   let serviceBindingResponse = null;
 
   if (isExcelUploadRequest) {
-    const uploadOrigin = excelUploadOrigin || String(env.API_FALLBACK_ORIGIN || "https://api.trkeebpro.app").trim();
+    const uploadOrigin = excelUploadOrigin || String(env.API_FALLBACK_ORIGIN || "").trim();
     if (uploadOrigin) {
       try {
         const uploadUrl = new URL(`${incomingUrl.pathname}${incomingUrl.search}`, uploadOrigin);
@@ -223,6 +204,7 @@ function buildUpstreamHeaders(request, env) {
     "Idempotency-Key",
     "Origin",
     "Referer",
+    "Sec-Fetch-Site",
     "User-Agent",
     "X-Workspace-Role",
     "X-Technician-App-Key",

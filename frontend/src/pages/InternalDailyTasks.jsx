@@ -14,7 +14,7 @@ import { exportOrdersReport, getOperationalDate } from '../utils/internalOrders'
 import { fetchBoundedTaskExport } from '../utils/operations/taskExport';
 import { buildTaskFilterReplacement, normalizeTaskSearchParams } from '../utils/operations/taskQuery';
 import { getOperationsOrderRoute } from '../utils/operations/taskRoutes';
-import { canUserManageOperationsTeams, canUserPrintTaskReports } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserPrintTaskReports, canUserRescheduleOrders } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 
 const MOBILE_QUERY = '(max-width: 820px)';
@@ -23,7 +23,7 @@ const copy = {
   ar: {
     all: 'الكل', city: 'المدينة', customer: 'العميل', dailyHint: 'قائمة يومية محدودة بمرشحات تنفذ على الخادم.', dailyTitle: 'مهام اليوم',
     date: 'تاريخ المهام', dateFrom: 'من تاريخ', dateTo: 'إلى تاريخ', empty: 'لا توجد مهام مطابقة.', exportExcel: 'تصدير إكسل', exportPdf: 'تصدير PDF', exporting: 'جارٍ التصدير...',
-    exportFailed: 'تعذر تصدير التقرير.', exportSuccess: 'تم تصدير التقرير بنجاح.', filters: 'مرشحات المهام', loadFailed: 'تعذر تحميل قائمة المهام.',
+    exportTooLarge: 'عدد الطلبات أكبر من حد التصدير؛ ضيّق نطاق التاريخ أو المرشحات.', exportIncomplete: 'تعذر تحميل جميع صفحات التقرير؛ أعد المحاولة.', exportFailed: 'تعذر تصدير التقرير.', exportSuccess: 'تم تصدير التقرير بنجاح.', filters: 'مرشحات المهام', loadFailed: 'تعذر تحميل قائمة المهام.',
     loading: 'جارٍ تحميل المهام...', next: 'التالي', open: 'فتح الطلب', pagination: 'التنقل بين صفحات المهام', previous: 'السابق', retry: 'إعادة محاولة القائمة',
     scheduledDate: 'الموعد المجدول', search: 'البحث', searchButton: 'ابحث', searchPlaceholder: 'SO أو رقم الجوال أو اسم العميل', slaRisk: 'خطر تجاوز SLA', week: 'بداية الأسبوع',
     sort: 'الفرز', status: 'الحالة', technician: 'الفني', unassigned: 'غير معيّن', updatedAt: 'آخر تحديث',
@@ -34,7 +34,7 @@ const copy = {
   en: {
     all: 'All', city: 'City', customer: 'Customer', dailyHint: 'A bounded daily list with server-side filters.', dailyTitle: 'Daily tasks',
     date: 'Task date', dateFrom: 'From date', dateTo: 'To date', empty: 'No matching tasks.', exportExcel: 'Export Excel', exportPdf: 'Export PDF', exporting: 'Exporting...',
-    exportFailed: 'Unable to export report.', exportSuccess: 'Report exported successfully.', filters: 'Task filters', loadFailed: 'Unable to load the task list.',
+    exportTooLarge: 'Export is too large; narrow the date range or filters.', exportIncomplete: 'Unable to load all report pages; retry the export.', exportFailed: 'Unable to export report.', exportSuccess: 'Report exported successfully.', filters: 'Task filters', loadFailed: 'Unable to load the task list.',
     loading: 'Loading tasks...', next: 'Next', open: 'Open order', pagination: 'Task page navigation', previous: 'Previous', retry: 'Retry list',
     scheduledDate: 'Scheduled date', search: 'Search', searchButton: 'Search', searchPlaceholder: 'SO, phone, or customer name', slaRisk: 'SLA risk', week: 'Week start',
     sort: 'Sort', status: 'Status', technician: 'Technician', unassigned: 'Unassigned', updatedAt: 'Last update',
@@ -79,16 +79,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [exportingFormat, setExportingFormat] = useState('');
   const canExport = canUserPrintTaskReports(user);
-  const exportActiveDate = filterState.activeDate;
-  const exportDateFrom = filterState.dateFrom;
-  const exportDateTo = filterState.dateTo;
-  const exportSortBy = filterState.sortBy;
-  const exportSortDir = filterState.sortDir;
-  const exportStatus = filterState.status;
-  const exportTechnician = filterState.technician;
-  const exportCity = filterState.city;
-  const exportSlaRisk = filterState.slaRisk;
-  const exportSearch = filterState.search;
+
 
   useCanonicalTaskSearch({ canonicalSearch, changed: needsCanonicalReplace, rawSearch, replace: setSearchParams });
 
@@ -113,27 +104,16 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
   const exportReport = useCallback(async (format) => {
     try {
       setExportingFormat(format);
-      const exportState = {
-        activeDate: exportActiveDate,
-        dateFrom: exportDateFrom,
-        dateTo: exportDateTo,
-        city: exportCity,
-        search: exportSearch,
-        slaRisk: exportSlaRisk,
-        sortBy: exportSortBy,
-        sortDir: exportSortDir,
-        status: exportStatus,
-        technician: exportTechnician,
-      };
+      const exportState = { ...filterState };
       const reportOrders = await fetchBoundedTaskExport(coreRepository, exportState);
-      await exportOrdersReport({ orders: reportOrders, lang, scopeLabel: `${mode}-tasks`, fileDate: exportDateFrom || exportActiveDate, format });
+      await exportOrdersReport({ orders: reportOrders, lang, scopeLabel: `${mode}-tasks`, fileDate: exportState.dateFrom || exportState.activeDate, fileDateTo: exportState.dateTo, format });
       toast.success(t.exportSuccess);
     } catch (error) {
-      toast.error(error?.message || t.exportFailed);
+      toast.error(error?.code === 'ORDER_EXPORT_LIMIT_EXCEEDED' ? t.exportTooLarge : error?.code === 'ORDER_EXPORT_CURSOR_INVALID' ? t.exportIncomplete : error?.message || t.exportFailed);
     } finally {
       setExportingFormat('');
     }
-  }, [exportActiveDate, exportCity, exportDateFrom, exportDateTo, exportSearch, exportSlaRisk, exportSortBy, exportSortDir, exportStatus, exportTechnician, lang, mode, t.exportFailed, t.exportSuccess]);
+  }, [filterState, lang, mode, t.exportFailed, t.exportSuccess, t.exportTooLarge, t.exportIncomplete]);
 
   return (
     <section className="page-shell daily-tasks-page operations-task-page" dir={isRTL ? 'rtl' : 'ltr'}>
@@ -178,6 +158,7 @@ export function InternalTaskPlanner({ mode = 'daily' }) {
       />
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedOrder(null)}

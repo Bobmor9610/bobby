@@ -47,7 +47,8 @@ function readCursor(value, kind) {
   if (!parsed || parsed.kind !== kind || !validInstant(parsed.timestamp)) throw invalid();
   const id = Number(parsed.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw invalid();
-  return { timestamp: new Date(parsed.timestamp).toISOString(), id };
+  // Keep database precision: converting through Date drops PostgreSQL microseconds.
+  return { timestamp: parsed.timestamp, id };
 }
 
 function validInstant(value) {

@@ -14,7 +14,7 @@ function reducer(state, action) {
   if (action.type === 'startDraft') return {
     ...state,
     status: 'ready',
-    draft: { ...state.draft, configurationVersionId: null, expectedVersion: 0, status: 'draft', reason: '', impactSummary: '' },
+    draft: { ...state.draft, configurationVersionId: null, expectedVersion: 0, sourceRevision: state.draft.projectSourceRevision, status: 'draft', reason: '', impactSummary: '' },
     validation: null,
     comparison: null,
     serverVersion: null,
@@ -56,6 +56,7 @@ const copy = {
     catalogSaved: 'Catalog saved. Stable IDs were reloaded; review generated zero targets before saving the draft.', saved: 'Draft saved.', proposed: 'Draft proposed.', publishedMessage: 'Version published.', confirmPublish: 'Publish this immutable configuration version?', catalogConflict: 'The catalog changed or a referenced equipment identity is immutable. Your inputs are preserved; reload and reconcile the highlighted values.',
     startDraft: 'Start new draft', confirmStartDraft: 'Create a new draft from this immutable version?', rebase: 'Rebase edits on latest draft', confirmRebase: 'Use the latest draft version token while keeping your local edits?',
     lockedNotice: 'This version is {status} and can no longer be changed directly. Editing any field below will automatically start a new draft copied from it.', adminOnlyCatalog: 'Only admins can edit the project catalog (areas and equipment types). Ask an admin if a new area or equipment type is needed.',
+    baselineControl: 'System owner baseline control', baselineControlHint: 'Enter the reason once, then use + or −. Each change is audited and creates a new configuration draft.', baselineReason: 'Required adjustment reason', baselineReasonPlaceholder: 'Explain why the approved school quantity is changing (at least 10 characters).', increaseBaseline: 'Increase baseline', decreaseBaseline: 'Decrease baseline', confirmBaseline: 'Change {school} from {before} to {after}?', baselineAdjusted: 'Baseline adjusted and a new configuration draft was created.', baselineChangeRequired: 'Baseline adjusted and a new draft was created. Because execution has started, publish it through a quantity change request.', baselineReasonRequired: 'Enter an adjustment reason of at least 10 characters.', baselineBelowExecuted: 'The baseline cannot be lower than the delivered, installed, or accepted quantity.', baselineStale: 'The school registry or baseline changed. Reload and try again.', baselineRefreshRequired: 'This version is older than the school registry. Start and save a new draft before adjusting quantities.', baselineManagedElsewhere: 'This project now uses the school-operations quantity control.', baselineDraftFailed: 'The registry quantity changed, but the new draft could not be created. Reload, then start and save a new draft.',
   },
   ar: {
     title: 'الإعدادات والإصدارات', subtitle: 'إدارة خط أساس قابل للمراجعة دون تغيير التاريخ المنشور.',
@@ -69,6 +70,7 @@ const copy = {
     catalogSaved: 'حُفظ الكتالوج وأعيد تحميل المعرفات الثابتة؛ راجع الأهداف الصفرية قبل حفظ المسودة.', saved: 'حُفظت المسودة.', proposed: 'أُرسلت المسودة للاعتماد.', publishedMessage: 'نُشر الإصدار.', confirmPublish: 'هل تريد نشر إصدار الإعدادات الثابت؟', catalogConflict: 'تغير الكتالوج أو أن هوية معدات مستخدمة غير قابلة للتعديل. احتفظنا بالمدخلات؛ أعد التحميل وسوِّ القيم.',
     startDraft: 'بدء مسودة جديدة', confirmStartDraft: 'هل تريد إنشاء مسودة جديدة من هذا الإصدار الثابت؟', rebase: 'إعادة بناء التعديلات على أحدث مسودة', confirmRebase: 'هل تريد استخدام نسخة المسودة الحالية مع الاحتفاظ بتعديلاتك المحلية؟',
     lockedNotice: 'هذا الإصدار بحالة "{status}" ولا يمكن تعديله مباشرة. أي تعديل على الحقول أدناه سيبدأ تلقائيًا مسودة جديدة منسوخة منه.', adminOnlyCatalog: 'تعديل كتالوج المشروع (المناطق وأنواع المعدات) متاح للمسؤول (admin) فقط. تواصل مع مسؤول إذا احتجت إضافة منطقة أو نوع معدات جديد.',
+    baselineControl: 'تحكم الحساب الخارق بخط الأساس', baselineControlHint: 'اكتب السبب مرة واحدة ثم استخدم + أو −. يُسجل كل تعديل وتُنشأ له مسودة إعداد جديدة.', baselineReason: 'سبب تعديل الكمية (إلزامي)', baselineReasonPlaceholder: 'اشرح سبب تغيير الكمية المعتمدة للمدرسة (10 أحرف على الأقل).', increaseBaseline: 'زيادة خط الأساس', decreaseBaseline: 'إنقاص خط الأساس', confirmBaseline: 'تغيير كمية {school} من {before} إلى {after}؟', baselineAdjusted: 'عُدلت كمية خط الأساس وأُنشئت مسودة إعداد جديدة.', baselineChangeRequired: 'عُدلت الكمية وأُنشئت مسودة جديدة. لبدء التنفيذ سابقًا، يجب نشرها عبر طلب تغيير كميات.', baselineReasonRequired: 'اكتب سببًا للتعديل لا يقل عن 10 أحرف.', baselineBelowExecuted: 'لا يمكن خفض خط الأساس عن الكمية المسلمة أو المركبة أو المعتمدة.', baselineStale: 'تغير سجل المدارس أو خط الأساس. أعد التحميل ثم حاول مجددًا.', baselineRefreshRequired: 'هذا الإصدار أقدم من سجل المدارس. ابدأ مسودة جديدة واحفظها قبل تعديل الكميات.', baselineManagedElsewhere: 'هذا المشروع يستخدم الآن التحكم بالكميات من مساحة تنفيذ المدارس.', baselineDraftFailed: 'تغيرت كمية السجل، لكن تعذر إنشاء المسودة الجديدة. أعد التحميل ثم ابدأ مسودة جديدة واحفظها.',
   },
 };
 
@@ -81,11 +83,13 @@ function DerivedTarget({ label, value, detail, lang }) {
   );
 }
 
-export default function ProjectConfigurationPanel({ projectId, role, lang = 'en', catalogAreas: providedCatalogAreas }) {
+export default function ProjectConfigurationPanel({ projectId, role, systemAuthorities = [], lang = 'en', catalogAreas: providedCatalogAreas }) {
   const ui = copy[lang] || copy.en;
   const isAdmin = role === 'admin';
+  const isSystemOwner = isAdmin && systemAuthorities.includes('system_owner');
   const [state, dispatch] = useReducer(reducer, initialState);
   const [sitePage, setSitePage] = useState(1);
+  const [baselineReason, setBaselineReason] = useState('');
   const load = useCallback(async (signal, id) => {
     const [configuration, versions, workspace] = await Promise.all([
       coreRepository.projects.getConfiguration(id, {}, { signal }),
@@ -105,6 +109,7 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
   const payload = useMemo(() => state.draft ? draftPayload(state.draft) : null, [state.draft]);
   const draftStatus = state.draft?.status || 'draft';
   const isConflict = state.status === 'conflict';
+  const baselineSourceCurrent = Number(state.draft?.sourceRevision) === Number(state.draft?.projectSourceRevision);
   const siteTotalPages = Math.max(1, Math.ceil((state.draft?.siteTargets.length || 0) / PAGE_SIZE));
   const visibleSiteTargets = (state.draft?.siteTargets || []).slice((sitePage - 1) * PAGE_SIZE, sitePage * PAGE_SIZE);
 
@@ -151,6 +156,57 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
     }
   };
 
+  const adjustBaseline = async (target, delta) => {
+    const reason = baselineReason.trim();
+    if (reason.length < 10) {
+      dispatch({ type: 'failed', message: ui.baselineReasonRequired });
+      return;
+    }
+    const nextUnits = Number(target.baselineUnits) + delta;
+    if (!Number.isSafeInteger(nextUnits) || nextUnits < 0) return;
+    const school = siteLabel(target, lang);
+    const confirmation = ui.confirmBaseline
+      .replace('{school}', school)
+      .replace('{before}', String(target.baselineUnits))
+      .replace('{after}', String(nextUnits));
+    if (!window.confirm(confirmation)) return;
+
+    dispatch({ type: 'busy', value: `baseline:${target.siteId}:${target.equipmentTypeId}` });
+    let adjustment = null;
+    try {
+      adjustment = await coreRepository.projects.adjustBaseline(projectId, {
+        siteId: target.siteId,
+        equipmentTypeId: target.equipmentTypeId,
+        expectedSourceRevision: state.draft.projectSourceRevision,
+        expectedBaselineUnits: Number(target.baselineUnits),
+        newBaselineUnits: nextUnits,
+        reason,
+      }, commandKey());
+
+      const nextDraft = {
+        ...state.draft,
+        configurationVersionId: null,
+        expectedVersion: 0,
+        sourceRevision: Number(adjustment.sourceRevision),
+        reason,
+        impactSummary: `${school}: ${target.baselineUnits} → ${nextUnits}`,
+        status: 'draft',
+      };
+      const saved = await coreRepository.projects.saveDraft(projectId, draftPayload(nextDraft));
+      await query.reload();
+      setBaselineReason('');
+      dispatch({ type: 'draftCommandApplied', result: saved });
+      dispatch({ type: 'message', message: adjustment.requiresChangeRequest ? ui.baselineChangeRequired : ui.baselineAdjusted });
+    } catch (error) {
+      if (adjustment) {
+        await query.reload();
+        dispatch({ type: 'failed', message: ui.baselineDraftFailed });
+      } else {
+        dispatch({ type: 'failed', message: baselineErrorMessage(error, ui) });
+      }
+    }
+  };
+
   if (query.loading && !state.draft) return <section className="project-configuration-panel project-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'} role="status">{ui.loading}</section>;
   if (query.error && !state.draft) return <section className="project-configuration-panel project-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}><p role="alert">{errorMessage(query.error)}</p><button type="button" onClick={query.reload}>{ui.retry}</button></section>;
   if (!state.draft || !state.catalog) return null;
@@ -193,10 +249,19 @@ export default function ProjectConfigurationPanel({ projectId, role, lang = 'en'
         </div>
 
         <h3 id="siteTargets">{ui.sites}</h3>
+        {isSystemOwner ? <section className="project-baseline-control" aria-label={ui.baselineControl}>
+          <div><strong>{ui.baselineControl}</strong><p>{baselineSourceCurrent ? ui.baselineControlHint : ui.baselineRefreshRequired}</p></div>
+          <label><span>{ui.baselineReason}</span><textarea disabled={!baselineSourceCurrent} maxLength="1000" placeholder={ui.baselineReasonPlaceholder} value={baselineReason} onChange={(event) => setBaselineReason(event.target.value)} /></label>
+        </section> : null}
         <div className="project-configuration-grid project-site-target-list">
           {visibleSiteTargets.map((target) => <article className="project-configuration-row project-long-row" key={`${target.siteId}:${target.equipmentTypeId}`}>
             <strong>{siteLabel(target, lang)}</strong><small>{targetAreaCode(target, state.draft)} · {targetEquipmentCode(target, state.draft)}</small>
             <DerivedTarget label={ui.baseline} value={target.baselineUnits} detail={ui.devicesFromRegistry} lang={lang} />
+            {isSystemOwner && baselineSourceCurrent ? <div className="project-baseline-stepper">
+              <button aria-label={`${ui.decreaseBaseline} - ${siteLabel(target, lang)}`} type="button" disabled={Boolean(state.busy) || Number(target.baselineUnits) <= 0} onClick={() => void adjustBaseline(target, -1)}>−</button>
+              <output>{new Intl.NumberFormat(lang === 'ar' ? 'ar-SA' : 'en-US').format(Number(target.baselineUnits || 0))}</output>
+              <button aria-label={`${ui.increaseBaseline} - ${siteLabel(target, lang)}`} type="button" disabled={Boolean(state.busy)} onClick={() => void adjustBaseline(target, 1)}>+</button>
+            </div> : null}
           </article>)}
         </div>
         <div className="project-configuration-pagination"><button type="button" disabled={sitePage <= 1} onClick={() => setSitePage((page) => page - 1)}>{ui.previous}</button><span>{ui.page} {sitePage} {ui.of} {siteTotalPages}</span><button type="button" disabled={sitePage >= siteTotalPages} onClick={() => setSitePage((page) => page + 1)}>{ui.next}</button></div>
@@ -267,6 +332,7 @@ function completeDraft(configuration, catalog) {
     configurationVersionId: version?.id || null,
     expectedVersion: Number(version?.version || 0),
     sourceRevision: Number(version?.sourceRevision ?? configuration.project?.source_revision ?? configuration.project?.sourceRevision ?? 0),
+    projectSourceRevision: Number(configuration.project?.source_revision ?? configuration.project?.sourceRevision ?? version?.sourceRevision ?? 0),
     reason: version?.reason || '', impactSummary: version?.impactSummary || '', status: version?.status || 'draft',
     areas: filteredAreas.map((item) => ({ ...item, dailyCapacity: Number(item.dailyCapacity || 0), changeStatus: item.changeStatus || 'unchanged' })),
     equipmentTypes: catalog.equipmentTypes.map((item) => ({ ...item })), targets: (configuration.targets || []).map((item) => ({ ...item })), siteTargets: (configuration.siteTargets || []).map((item) => ({ ...item })),
@@ -346,6 +412,13 @@ function numberValue(event) { return Number(event.target.value || 0); }
 function positiveId(value) { return Number.isInteger(Number(value)) && Number(value) > 0; }
 function commandKey() { return window.crypto?.randomUUID?.() || `project-${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 function errorMessage(error) { return error?.response?.data?.message || error?.message || 'Unable to process project configuration.'; }
+function baselineErrorMessage(error, ui) {
+  const code = String(error?.response?.data?.code || error?.code || '');
+  if (code === 'PROJECT_BASELINE_BELOW_EXECUTED_QUANTITY') return ui.baselineBelowExecuted;
+  if (code === 'PROJECT_SOURCE_REVISION_CONFLICT' || code === 'PROJECT_BASELINE_VERSION_CONFLICT' || code === 'PROJECT_CONFIGURATION_VERSION_CONFLICT') return ui.baselineStale;
+  if (code === 'PROJECT_BASELINE_MANAGED_BY_SCHOOL_OPERATIONS') return ui.baselineManagedElsewhere;
+  return errorMessage(error);
+}
 function capitalize(value) { const text = String(value || ''); return text ? `${text[0].toUpperCase()}${text.slice(1)}` : '—'; }
 function comparisonText(value) {
   const targets = value?.targets || [];

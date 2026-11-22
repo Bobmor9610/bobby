@@ -29,6 +29,7 @@ const resolveNotificationUrl = (payload = {}) => {
     admin: '/admin',
     operations_manager: '/operations-manager',
     excel_uploader: '/excel-uploader',
+    accountant: '/accountant',
     technician: '/technician',
     customer_service: '/customer-service',
   };

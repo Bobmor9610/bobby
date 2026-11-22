@@ -731,7 +731,7 @@ export default function CustomerComplaints() {
         <ComplaintQueuePanel
           canAssignManager={["admin", "operations_manager"].includes(user?.role)}
           canCreate={canManageCustomerServiceIntake}
-          canManageWorkflow={["admin", "operations_manager"].includes(user?.role)}
+          canManageWorkflow={["admin", "operations_manager", "customer_service"].includes(user?.role)}
           complaints={complaints}
           lang={lang}
           loading={loading}

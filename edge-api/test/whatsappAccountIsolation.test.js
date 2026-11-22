@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';import test from 'node:test';import {createHmac} from 'node:crypto';
+import {handleWhatsAppWebhookPost} from '../src/whatsappWebhook.js';
+const payload={entry:[{changes:[{value:{metadata:{phone_number_id:'other-business'},messages:[{id:'wamid.synthetic',from:'966500000000',timestamp:'1',type:'text',text:{body:'Synthetic'}}]}}]}]};
+const request=body=>new Request('https://api.example.test/api/whatsapp/webhook',{method:'POST',body,headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256','synthetic-secret').update(body).digest('hex')}});
+test('validly signed webhook for another business phone is rejected before persistence',async()=>{let writes=0;const env={WHATSAPP_APP_SECRET:'synthetic-secret',WHATSAPP_PHONE_NUMBER_ID:'own-business',DB:{prepare(){writes++;throw Error('must not persist');}}};const r=await handleWhatsAppWebhookPost(request(JSON.stringify(payload)),env);assert.equal(r.status,403);assert.equal(writes,0);});
+test('missing business phone configuration fails closed for signed inbound',async()=>{const r=await handleWhatsAppWebhookPost(request(JSON.stringify(payload)),{WHATSAPP_APP_SECRET:'synthetic-secret'});assert.equal(r.status,503);});

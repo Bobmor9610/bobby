@@ -1,0 +1,254 @@
+{
+  "kind": "assignment-owner-scope",
+  "version": 1,
+  "date": "2026-11-04",
+  "status": "identity-and-coverage-verified-release-blocked",
+  "cityLimitsIndependent": true,
+  "managerAliases": {
+    "شهبزاد": "شهباز"
+  },
+  "globalOrderLimitRule": "sum-of-per-city-order-limits",
+  "policies": [
+    {
+      "cityName": "القطيف",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "ساجد",
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 1,
+          "managerId": 37
+        },
+        {
+          "managerName": "محسن",
+          "dailyOrders": 4,
+          "dailyDevices": 20,
+          "priority": 2,
+          "managerId": 33
+        },
+        {
+          "managerName": "شهباز",
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 3,
+          "managerId": 39
+        }
+      ],
+      "cityCode": "qatif"
+    },
+    {
+      "cityName": "الدمام",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "محسن",
+          "dailyOrders": 5,
+          "dailyDevices": 12,
+          "priority": 1,
+          "managerId": 33
+        },
+        {
+          "managerName": "راشد",
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 2,
+          "managerId": 35
+        },
+        {
+          "managerName": "غلام",
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 3,
+          "managerId": 34
+        }
+      ],
+      "cityCode": "dammam"
+    },
+    {
+      "cityName": "الخبر",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "راشد",
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 1,
+          "managerId": 35
+        },
+        {
+          "managerName": "شهباز",
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 2,
+          "managerId": 39
+        },
+        {
+          "managerName": "غلام",
+          "dailyOrders": 5,
+          "dailyDevices": 15,
+          "priority": 3,
+          "managerId": 34
+        }
+      ],
+      "cityCode": "khobar"
+    },
+    {
+      "cityName": "الأحساء",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "راشد",
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "managerId": 35
+        }
+      ],
+      "cityCode": "ahsa"
+    },
+    {
+      "cityName": "الجبيل",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "راشد",
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "managerId": 35
+        }
+      ],
+      "cityCode": "jubail"
+    },
+    {
+      "cityName": "مكة",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "وسيم",
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "managerId": 38
+        }
+      ],
+      "cityCode": "makkah"
+    },
+    {
+      "cityName": "المدينة المنورة",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "وسيم",
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "managerId": 38
+        }
+      ],
+      "cityCode": "madinah"
+    },
+    {
+      "cityName": "جدة",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "وسيم",
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "managerId": 38
+        }
+      ],
+      "cityCode": "jeddah"
+    },
+    {
+      "cityName": "الرياض",
+      "districtScope": "all",
+      "strategy": "priority",
+      "managers": [
+        {
+          "managerName": "علي",
+          "dailyOrders": 25,
+          "dailyDevices": 50,
+          "priority": 1,
+          "managerId": 36
+        }
+      ],
+      "cityCode": "riyadh"
+    }
+  ],
+  "managerLimits": [
+    {
+      "managerName": "محسن",
+      "dailyOrders": 9,
+      "dailyDevices": 20,
+      "managerId": 33
+    },
+    {
+      "managerName": "غلام",
+      "dailyOrders": 9,
+      "dailyDevices": 25,
+      "managerId": 34
+    },
+    {
+      "managerName": "راشد",
+      "dailyOrders": 31,
+      "dailyDevices": 14,
+      "managerId": 35
+    },
+    {
+      "managerName": "ساجد",
+      "dailyOrders": 4,
+      "dailyDevices": 8,
+      "managerId": 37
+    },
+    {
+      "managerName": "وسيم",
+      "dailyOrders": 45,
+      "dailyDevices": 30,
+      "managerId": 38
+    },
+    {
+      "managerName": "علي",
+      "dailyOrders": 25,
+      "dailyDevices": 50,
+      "managerId": 36
+    },
+    {
+      "managerName": "شهباز",
+      "dailyOrders": 7,
+      "dailyDevices": 12,
+      "managerId": 39
+    }
+  ],
+  "unresolvedDeploymentFields": [
+    "migrationHistoryReconciliation",
+    "nineOrdersMissingCityCode",
+    "effectivePeriodApproval",
+    "excelModeApproval",
+    "expectedPolicyVersion",
+    "approvedReleaseRevisionAndAutomationActor"
+  ],
+  "activationAuthorized": false,
+  "mappingVerification": {
+    "date": "2026-11-04",
+    "method": "provider-read-only-configuration-and-aggregate-checks",
+    "targetRef": "ebpdlfweiojtqwrragzc",
+    "activeManagers": 7,
+    "activeCities": 9,
+    "coveredAndAvailableLinks": 15,
+    "coverageAlias": {
+      "hofuf": "ahsa"
+    }
+  }
+}

@@ -6,7 +6,7 @@ const STATUSES = new Set([
   "canceled", "cancelled", "return_request", "return", "returned", "rescheduled", "suspended", "delayed",
 ]);
 const ASSIGNMENT_STATES = new Set(["", "all", "assigned_to_me", "assigned_to_team", "pending_distribution"]);
-const WORK_QUEUES = new Set(["", "all", "active", "follow-up", "completed", "returns"]);
+const WORK_QUEUES = new Set(["", "all", "active", "follow-up", "completed", "returns", "closure"]);
 
 function requestError(status, message) {
   const error = new Error(String(message || "Invalid request").slice(0, 120));

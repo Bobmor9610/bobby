@@ -106,7 +106,7 @@ describe("technician order status authorization", () => {
     assert.equal(service.wasUpdateCalled(), false);
   });
 
-  it("stores a technician reschedule request as a suspended exception in Supabase metadata", async () => {
+  it("refuses a technician reschedule request on the Supabase writer path without writing (owner decision 2026-11-12)", async () => {
     const service = createStatusService({
       technicianId: 7,
       assignedTechnicianId: 7,
@@ -116,18 +116,15 @@ describe("technician order status authorization", () => {
       suspensionNote: "طلب العميل موعداً آخر",
     });
 
-    await service.update(
+    const response = await service.update(
       new Request("https://api.example.test", { method: "PUT" }),
       "ORD-123",
       {},
     );
 
-    assert.equal(service.wasUpdateCalled(), true);
-    assert.equal(service.updateInput()[1], "in_transit");
-    assert.equal(service.updateInput()[2].suspension_reason, "الموقع غير جاهز");
-    assert.equal(service.updateInput()[2].suspension_note, "طلب العميل موعداً آخر");
-    assert.equal(service.updateInput()[2].exception_status, "rescheduled");
-    assert.ok(service.updateInput()[2].suspended_at);
+    assert.equal(response.status, 403);
+    assert.equal(response.data.code, "TECHNICIAN_RESCHEDULE_FORBIDDEN");
+    assert.equal(service.wasUpdateCalled(), false);
   });
 
   it("rejects direct technician completion and requires the OTP closure route", async () => {

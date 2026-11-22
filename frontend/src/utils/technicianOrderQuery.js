@@ -9,10 +9,16 @@ export function parseTechnicianOrderUrlQuery(search = '') {
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   const scope = clean(params.get('scope'));
   const technicianId = clean(params.get('technicianId'));
-  return {
+  const date = clean(params.get('date'));
+  const parsed = {
     scope: SUPPORTED_SCOPES.has(scope) ? scope : '',
     technicianId: /^\d+$/.test(technicianId) ? technicianId : '',
   };
+  if (scope === 'custom') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ...parsed, scope: 'today' };
+    parsed.customDate = date;
+  }
+  return parsed;
 }
 
 const addDays = (date, days) => {
@@ -59,6 +65,7 @@ export const getTechnicianOrderQueryKey = (query) => JSON.stringify(buildTechnic
 export function queryForTechnicianSection(section, operationalDate = getOperationalDate()) {
   const base = createTechnicianOrderQuery({ operationalDate });
   if (['today', 'tomorrow', 'week'].includes(section)) return { ...base, scope: section };
+  if (section === 'closure') return { ...base, workQueue: 'closure' };
   if (section === 'follow-up') return { ...base, workQueue: 'follow-up' };
   if (section === 'completed') return { ...base, workQueue: 'completed', status: 'completed' };
   if (section === 'returns') return { ...base, workQueue: 'returns' };
@@ -66,3 +73,10 @@ export function queryForTechnicianSection(section, operationalDate = getOperatio
 }
 
 export const submitTechnicianOrderQuery = (draft, patch = {}) => ({ ...draft, ...patch, page: 1, pageSize: TECHNICIAN_ORDER_PAGE_SIZE });
+
+// Use submitted server filters, not the currently selected UI tab's label.
+export function getTechnicianExportFileDate(query, fallbackDate) {
+  const { dateFrom, dateTo } = buildTechnicianOrderParams(query);
+  if (dateFrom && dateTo && dateFrom !== dateTo) return `${dateFrom}-to-${dateTo}`;
+  return dateFrom || dateTo || fallbackDate;
+}

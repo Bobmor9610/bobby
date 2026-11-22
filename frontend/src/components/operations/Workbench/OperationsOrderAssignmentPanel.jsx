@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FiRefreshCw, FiUserCheck } from 'react-icons/fi';
 
+import { getManualAssignmentReasonOptions, getManualAssignmentReasonPlaceholder } from '../../../constants/manualAssignmentReasons';
 import coreRepository from '../../../repositories/coreRepository';
 import { isOrderTerminalStatus } from '../../../utils/internalOrders';
 import { createOperationsEventOrigin } from '../../../utils/operations/events';
@@ -39,6 +40,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [reason, setReason] = useState('');
   const [technicians, setTechnicians] = useState([]);
   const [selectedId, setSelectedId] = useState(String(order?.technicianId || ''));
   const terminal = isOrderTerminalStatus(order?.status);
@@ -57,6 +59,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
 
   const openAssignment = async () => {
     setExpanded(true);
+    setReason('');
     setSelectedId(String(order?.technicianId || ''));
     if (technicians.length || loading) return;
     try {
@@ -73,6 +76,10 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
 
   const saveAssignment = async () => {
     if (!order?.id || terminal || saving || selectedId === String(order.technicianId || '')) return;
+    if (reason.trim().length < 10 || reason.trim().length > 1000) {
+      setError(lang === 'ar' ? 'اختر سبب الإسناد اليدوي' : 'Select a manual assignment reason');
+      return;
+    }
     const selectedTechnician = technicians.find((technician) => String(technician.id) === selectedId);
     if (selectedId && (
       selectedTechnician?.assignmentEligible !== true
@@ -88,7 +95,7 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
       onMutationOrigin?.(eventOriginToken);
       const data = await coreRepository.orders.update(
         order.id,
-        { technicianId: selectedId || null },
+        { technicianId: selectedId || null, assignmentReason: reason.trim() },
         { eventOriginToken }
       );
       if (data?.order) {
@@ -135,6 +142,13 @@ export default function OperationsOrderAssignmentPanel({ lang = 'ar', onMutation
               ))}
             </select>
           )}
+          <label>
+            {lang === 'ar' ? 'سبب الإسناد اليدوي (يسمح بتجاوز الحدود التلقائية)' : 'Manual assignment reason (allows exceeding automatic limits)'}
+            <select className="input" data-assignment-reason disabled={saving} value={reason} onChange={(event) => setReason(event.target.value)}>
+              <option value="">{getManualAssignmentReasonPlaceholder(lang)}</option>
+              {getManualAssignmentReasonOptions(lang).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
           <button
             className="btn-primary"
             disabled={loading || saving || selectedId === String(order?.technicianId || '')}

@@ -6,8 +6,10 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = true
 
+# Live Production API host since the 2026-10-15 cutover. kumeelalnahab.com is retired
+# and belongs to another Cloudflare account; never route it here.
 routes = [
-  { pattern = "api.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true },
+  { pattern = "api.trkeebpro.app", custom_domain = true },
 ]
 
 # Persist privacy-safe structured application logs in Production. Automatic
@@ -29,11 +31,12 @@ head_sampling_rate = 0
 persist = false
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/5 * * * *", "2-59/10 * * * *"]
 
 # CORS & Security Headers configured in code
 [vars]
 CORS_ALLOWED_ORIGINS = "capacitor://localhost,https://trkeebpro.app,https://www.trkeebpro.app,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev"
+# Must pair with the live WEB_PUSH_PRIVATE_KEY secret (live value, read 2026-11-13).
 WEB_PUSH_PUBLIC_KEY = "BAhfKEvezYIBQqsabsT0g8oj872J11B877f0FU1H53R0JXxqnY3Fnq9d41TTBmTBnx1YySYu7MLC65KpMPaN1-E"
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 DB_PROVIDER = "supabase"
@@ -56,6 +59,14 @@ WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
 WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
 WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work"
 APP_ENABLED = "true"
+# Live Production runs the assignment policy (owner-approved 2026-11-06/07).
+ASSIGNMENT_POLICY_HTTP_ENABLED = "true"
+ASSIGNMENT_POLICY_WRITES_ENABLED = "true"
+ASSIGNMENT_POLICY_QUEUE_ENABLED = "true"
+# Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
+ADDITIONAL_WORKS_HTTP_ENABLED = "true"
+ADDITIONAL_WORKS_WRITES_ENABLED = "true"
+FIELD_GUIDE_HTTP_ENABLED = "true"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files"
 SUPABASE_STORAGE_S3_ENDPOINT = "https://ebpdlfweiojtqwrragzc.storage.supabase.co/storage/v1/s3"
@@ -66,6 +77,7 @@ SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://ebpdlfweiojtqwrragzc.supabase.co/sto
 # Fallback limits for local development if Cloudflare bindings are unavailable.
 RATE_LIMIT_AUTH = "10"
 RATE_LIMIT_API = "100"
+RATE_LIMIT_IP = "3000"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
@@ -99,6 +111,15 @@ binding = "FILES_BUCKET"
 bucket_name = "rentit-files"
 
 # Production rate limiting. Namespace IDs must remain unique in this account.
+# IP admission limit (2c32cbd). R12 2026-11-22: 3000/min so carrier NAT and offices sharing an IP are not blocked; removing the binding would fall back to a per-request KV limiter.
+[[ratelimits]]
+name = "SECURITY_IP_RATE_LIMITER"
+namespace_id = "2026110605"
+
+  [ratelimits.simple]
+  limit = 3000
+  period = 60
+
 [[ratelimits]]
 name = "AUTH_RATE_LIMITER"
 namespace_id = "2026080201"
@@ -150,20 +171,33 @@ max_batch_timeout = 5
 name = "tarkeeb-pro-edge-api-staging"
 workers_dev = true
 preview_urls = true
-routes = [{ pattern = "api-staging.trkeebpro.app", zone_id = "1e0a73e4f26e6556d73b2c27cab9df27", custom_domain = true }]
+routes = [{ pattern = "api-staging.trkeebpro.app", custom_domain = true }]
+
+[env.staging.placement]
+# Run near the Staging Supabase database (AWS ap-northeast-1) so each DB round-trip stays short.
+region = "aws:ap-northeast-1"
 
 [env.staging.triggers]
-crons = []
+# Only the monitoring alert cron; the scheduled handler runs nothing else for this expression.
+crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
+FIELD_GUIDE_HTTP_ENABLED = "true"
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"
+ASSIGNMENT_POLICY_HTTP_ENABLED = "false"
+ASSIGNMENT_POLICY_WRITES_ENABLED = "false"
+ASSIGNMENT_POLICY_QUEUE_ENABLED = "false"
+# Additional works (accounting approval). Owner decision 2026-11-14: enabled for Staging
+# together with migrations 20261111120000/130000/140000. Production stays off until a separate decision.
+ADDITIONAL_WORKS_HTTP_ENABLED = "true"
+ADDITIONAL_WORKS_WRITES_ENABLED = "true"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"
-SUPABASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co"
-SUPABASE_JWKS_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/auth/v1/.well-known/jwks.json"
+SUPABASE_URL = "https://vujcasxqmzltfmstijwu.supabase.co"
+SUPABASE_JWKS_URL = "https://vujcasxqmzltfmstijwu.supabase.co/auth/v1/.well-known/jwks.json"
 SUPABASE_SCHEMA = "public"
 SUPABASE_IMPORT_STEP_ROW_LIMIT = "10"
 OBSERVABILITY_HTTP_LOGS = "true"
@@ -177,10 +211,10 @@ WEB_PUSH_PUBLIC_KEY = "BFu09aE0my0lUdaE7W74W_Py3pKl9bnG1GoGyq9P4qHq5kPtoX9OOTizQ
 WEB_PUSH_CONTACT_EMAIL = "ops@tarkeebpro.sa"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files-staging"
-SUPABASE_STORAGE_S3_ENDPOINT = "https://dfxmvsydcjabmlkzmsru.storage.supabase.co/storage/v1/s3"
+SUPABASE_STORAGE_S3_ENDPOINT = "https://vujcasxqmzltfmstijwu.storage.supabase.co/storage/v1/s3"
 SUPABASE_STORAGE_S3_REGION = "ap-northeast-1"
 SUPABASE_STORAGE_S3_BUCKET = "rentit-files-staging"
-SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://dfxmvsydcjabmlkzmsru.supabase.co/storage/v1/object/public"
+SUPABASE_STORAGE_PUBLIC_BASE_URL = "https://vujcasxqmzltfmstijwu.supabase.co/storage/v1/object/public"
 WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
 WHATSAPP_DEFAULT_TEMPLATE_LANGUAGE = "ar"
@@ -190,6 +224,7 @@ WHATSAPP_BUSINESS_DISPLAY_NAME = "kumeel work staging"
 # being mistaken for abusive Production traffic.
 RATE_LIMIT_AUTH = "100"
 RATE_LIMIT_API = "500"
+RATE_LIMIT_IP = "600"
 RATE_LIMIT_EXCEL = "5"
 RATE_LIMIT_CUSTOMER_UPLOAD = "5"
 RATE_LIMIT_TECHNICIAN = "90"
@@ -199,6 +234,10 @@ X_FRAME_OPTIONS = "DENY"
 X_CONTENT_TYPE_OPTIONS = "nosniff"
 X_XSS_PROTECTION = "1; mode=block"
 REFERRER_POLICY = "strict-origin-when-cross-origin"
+
+[[env.staging.services]]
+binding = "ZAMIL_SIMULATOR"
+service = "tarkeeb-zamil-simulator-staging"
 
 [env.staging.secrets]
 required = ["INTERNAL_PROXY_SECRET", "JWT_SECRET", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "SYNC_TOKEN", "VPS_AUTOMATION_TOKEN", "TECHNICIAN_APP_API_KEY", "WEB_PUSH_PRIVATE_KEY", "WHATSAPP_VERIFY_TOKEN", "FIREBASE_SERVICE_ACCOUNT_JSON"]
@@ -214,6 +253,14 @@ class_name = "MonitoringCounter"
 [[env.staging.r2_buckets]]
 binding = "FILES_BUCKET"
 bucket_name = "rentit-files-staging"
+
+[[env.staging.ratelimits]]
+name = "SECURITY_IP_RATE_LIMITER"
+namespace_id = "2026110606"
+
+  [env.staging.ratelimits.simple]
+  limit = 600
+  period = 60
 
 [[env.staging.ratelimits]]
 name = "AUTH_RATE_LIMITER"

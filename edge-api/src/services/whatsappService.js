@@ -1,3 +1,5 @@
+import { getDatabase } from "../db/index.js";
+
 function digitsOnly(value = "") {
   return String(value || "")
     .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
@@ -65,121 +67,42 @@ function mapWhatsAppRow(row = {}) {
   };
 }
 
-export async function listWhatsAppMessagesForRecipient(env, recipientPhone, limit = 100) {
-  const normalized = normalizeWhatsAppRecipient(recipientPhone);
-  if (!normalized) {
-    return [];
-  }
+function whatsappDatabase(env) {
+  const db = getDatabase(env).whatsapp;
+  if (!db) throw new Error("WhatsApp requires the supported Supabase persistence adapter.");
+  return db;
+}
 
-  const result = await env.DB.prepare(
-    `SELECT id, wa_message_id, direction, from_phone, to_phone, contact_name, message_type, body, status,
-            service_order_id, request_number, created_at, updated_at
-     FROM whatsapp_messages
-     WHERE from_phone = ? OR to_phone = ?
-     ORDER BY datetime(created_at) ASC, id ASC
-     LIMIT ?`
-  )
-    .bind(normalized, normalized, Math.max(1, Math.min(Number(limit) || 100, 200)))
-    .all();
+function numericOrderId(order) {
+  const id = Number(String(order?.id || '').replace(/^ORD-/, ''));
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
 
-  return (result?.results || []).map(mapWhatsAppRow);
+export async function listOrderWhatsAppMessages(env, order, limit = 100) {
+  const id = numericOrderId(order);
+  const phone = readWhatsAppSettingsFromEnv(env).phoneNumberId;
+  if (!id || !phone) return [];
+  return (await whatsappDatabase(env).listForOrder(id, phone, limit)).map(mapWhatsAppRow);
 }
 
 export async function hasOpenCustomerServiceWindow(env, recipientPhone) {
   const normalized = normalizeWhatsAppRecipient(recipientPhone);
-  if (!normalized) {
-    return false;
-  }
-
-  const row = await env.DB.prepare(
-    `SELECT created_at
-     FROM whatsapp_messages
-     WHERE direction = 'inbound' AND from_phone = ?
-     ORDER BY datetime(created_at) DESC, id DESC
-     LIMIT 1`
-  )
-    .bind(normalized)
-    .first();
-
-  if (!row?.created_at) {
-    return false;
-  }
-
-  const lastInboundMs = Date.parse(String(row.created_at));
-  if (!Number.isFinite(lastInboundMs)) {
-    return false;
-  }
-
-  return Date.now() - lastInboundMs <= 24 * 60 * 60 * 1000;
+  const phone = readWhatsAppSettingsFromEnv(env).phoneNumberId;
+  if (!normalized || !phone) return false;
+  const row = await whatsappDatabase(env).latestInbound(normalized, phone);
+  const sourceTime = Date.parse(String(row?.source_timestamp || ''));
+  const age = Date.now() - sourceTime;
+  return Number.isFinite(sourceTime) && age >= 0 && age < 24 * 60 * 60 * 1000;
 }
 
-async function insertWhatsAppMessage(env, entry = {}) {
-  await env.DB.prepare(
-    `INSERT INTO whatsapp_messages (
-      wa_message_id, direction, from_phone, to_phone, contact_name, message_type, body, status,
-      service_order_id, request_number, phone_number_id, raw_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
-  )
-    .bind(
-      String(entry.waMessageId || ""),
-      String(entry.direction || ""),
-      String(entry.fromPhone || ""),
-      String(entry.toPhone || ""),
-      String(entry.contactName || ""),
-      String(entry.messageType || "text"),
-      String(entry.body || ""),
-      String(entry.status || ""),
-      entry.serviceOrderId ? Number(entry.serviceOrderId) : null,
-      String(entry.requestNumber || ""),
-      String(entry.phoneNumberId || ""),
-      JSON.stringify(entry.raw || {})
-    )
-    .run();
-}
-
-async function updateWhatsAppMessageStatus(env, waMessageId, status) {
-  if (!waMessageId) {
-    return;
-  }
-
-  await env.DB.prepare(
-    `UPDATE whatsapp_messages
-     SET status = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE wa_message_id = ?`
-  )
-    .bind(String(status || ""), String(waMessageId))
-    .run();
-}
-
-export async function findLatestServiceOrderByWhatsAppPhone(env, recipientPhone) {
-  const normalizedRecipient = normalizeWhatsAppRecipient(recipientPhone);
-  if (!normalizedRecipient) {
-    return null;
-  }
-
-  const localRecipient = normalizedRecipient.startsWith("966")
-    ? `0${normalizedRecipient.slice(3)}`
-    : normalizedRecipient;
-
-  const row = await env.DB.prepare(
-    `SELECT id, customer_name, request_number, phone, whatsapp_phone
-     FROM service_orders
-     WHERE REPLACE(REPLACE(REPLACE(whatsapp_phone, ' ', ''), '-', ''), '+', '') IN (?, ?, ?)
-        OR REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') IN (?, ?, ?)
-     ORDER BY id DESC
-     LIMIT 1`
-  )
-    .bind(
-      normalizedRecipient,
-      localRecipient,
-      digitsOnly(recipientPhone),
-      normalizedRecipient,
-      localRecipient,
-      digitsOnly(recipientPhone)
-    )
-    .first();
-
-  return row || null;
+function sourceTimestamp(value) {
+  const seconds = Number(value);
+  const milliseconds = seconds * 1000;
+  // Unknown/malformed/future provider times are kept in the event evidence,
+  // but cannot authorize free-text sends or advance delivery status.
+  return /^\d+$/.test(String(value || '')) && Number.isFinite(milliseconds)
+    && milliseconds > 0 && milliseconds <= Date.now() && milliseconds <= 8640000000000000
+    ? new Date(milliseconds).toISOString() : null;
 }
 
 export function extractIncomingWhatsAppMessages(payload = {}) {
@@ -200,6 +123,7 @@ export function extractIncomingWhatsAppMessages(payload = {}) {
           from: String(message?.from || "").trim(),
           messageId: String(message?.id || "").trim(),
           timestamp: String(message?.timestamp || "").trim(),
+          contextId: String(message?.context?.id || "").trim(),
           type: String(message?.type || "").trim(),
           text: String(message?.text?.body || message?.button?.text || "").trim(),
         });
@@ -236,41 +160,30 @@ export function extractWhatsAppStatuses(payload = {}) {
 }
 
 export async function persistWhatsAppWebhookPayload(env, payload = {}) {
+  const phone = readWhatsAppSettingsFromEnv(env).phoneNumberId;
+  if (!phone) {
+    const error = new Error("WhatsApp business phone is not configured.");
+    error.statusCode = 503; throw error;
+  }
   const incomingMessages = extractIncomingWhatsAppMessages(payload);
   const statusUpdates = extractWhatsAppStatuses(payload);
-  let storedInbound = 0;
-  let updatedStatuses = 0;
-
-  for (const message of incomingMessages) {
-    const matchedOrder = await findLatestServiceOrderByWhatsAppPhone(env, message.from);
-    await insertWhatsAppMessage(env, {
-      waMessageId: message.messageId,
-      direction: "inbound",
-      fromPhone: normalizeWhatsAppRecipient(message.from),
-      toPhone: "",
-      contactName: message.contactName,
-      messageType: message.type || "text",
-      body: message.text,
-      status: "received",
-      serviceOrderId: matchedOrder?.id || null,
-      requestNumber: matchedOrder?.request_number || "",
-      phoneNumberId: message.phoneNumberId,
-      raw: message,
-    });
-    storedInbound += 1;
+  const events = [
+    ...incomingMessages.map(m => ({ ...m, id: m.messageId, kind: 'inbound', from: normalizeWhatsAppRecipient(m.from) })),
+    ...statusUpdates.map(m => ({ ...m, id: m.messageId, kind: 'status' })),
+  ];
+  // Validate the entire batch before writing even its first event.
+  if (events.some(e => e.phoneNumberId !== phone)) {
+    const error = new Error("WhatsApp business phone does not match this environment.");
+    error.statusCode = 403; throw error;
   }
-
-  for (const status of statusUpdates) {
-    await updateWhatsAppMessageStatus(env, status.messageId, status.status);
-    updatedStatuses += 1;
+  let storedInbound = 0; let updatedStatuses = 0;
+  for (const event of events) {
+    if (!event.id) continue;
+    const result = await whatsappDatabase(env).ingest(phone, { ...event, sourceTimestamp: sourceTimestamp(event.timestamp) });
+    if (result.stored && event.kind === 'inbound') storedInbound++;
+    if (result.stored && event.kind === 'status') updatedStatuses++;
   }
-
-  return {
-    incomingCount: incomingMessages.length,
-    storedInbound,
-    statusCount: statusUpdates.length,
-    updatedStatuses,
-  };
+  return { incomingCount: incomingMessages.length, storedInbound, statusCount: statusUpdates.length, updatedStatuses };
 }
 
 async function callWhatsAppGraphApi(settings, body, fetchImpl = fetch) {
@@ -377,17 +290,21 @@ export async function sendWhatsAppTemplateMessage(
 }
 
 export async function sendOrderWhatsAppMessage(env, order, options = {}, fetchImpl = fetch) {
+  const key = String(options.idempotencyKey || '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)) {
+    const error = new Error('Idempotency-Key UUID is required.'); error.statusCode = 428; throw error;
+  }
+  const actor = options.actor;
+  if (!actor?.role || !Number(actor.sub || actor.id)) {
+    const error = new Error('Authenticated send identity required.'); error.statusCode = 403; throw error;
+  }
   const settings = readWhatsAppSettingsFromEnv(env);
   if (!isWhatsAppCloudConfigured(settings)) {
-    throw new Error("WhatsApp Cloud API is not configured on the server.");
+    const error = new Error('WhatsApp Cloud API is not configured on the server.'); error.statusCode = 503; throw error;
   }
-
-  const recipientPhone = order?.whatsapp_phone || order?.whatsappPhone || order?.phone || "";
-  const normalizedRecipient = normalizeWhatsAppRecipient(recipientPhone);
-  if (!normalizedRecipient) {
-    throw new Error("This order does not have a valid customer WhatsApp phone.");
-  }
-
+  const orderId = numericOrderId(order);
+  const normalizedRecipient = normalizeWhatsAppRecipient(order?.whatsapp_phone || order?.whatsappPhone || order?.phone || '');
+  if (!orderId || !normalizedRecipient) { const error = new Error('Valid order and customer phone required.'); error.statusCode = 400; throw error; }
   const customMessage = String(options.message || "").trim();
   const mode = String(options.mode || "").trim().toLowerCase();
   const customerName = String(order?.customer_name || order?.customerName || "عميلنا").trim() || "عميلنا";
@@ -397,63 +314,54 @@ export async function sendOrderWhatsAppMessage(env, order, options = {}, fetchIm
   let deliveryMode = "text";
   let sentBody = customMessage;
 
-  if (customMessage) {
-    const windowOpen = await hasOpenCustomerServiceWindow(env, normalizedRecipient);
-    if (!windowOpen) {
-      throw new Error(
-        "لا يمكن إرسال رسالة نصية حرة خارج نافذة 24 ساعة. اطلب من العميل الرد أولاً، أو أنشئ قالباً معتمداً في WhatsApp Manager."
-      );
-    }
-    graphResponse = await sendWhatsAppTextMessage(settings, normalizedRecipient, customMessage, fetchImpl);
-  } else if (mode === "reminder" || mode === "template") {
-    deliveryMode = "template";
-    sentBody = `تذكير بخصوص الطلب ${requestNumber || "—"}`;
-    graphResponse = await sendWhatsAppTemplateMessage(settings, normalizedRecipient, {
-      templateName: options.templateName,
-      languageCode: options.templateLanguage,
-      bodyParameters: options.templateParameters || [customerName, requestNumber || "—"],
-    }, fetchImpl);
-  } else {
-    const windowOpen = await hasOpenCustomerServiceWindow(env, normalizedRecipient);
-    if (windowOpen) {
-      sentBody = `مرحباً ${customerName}، بخصوص طلبكم رقم ${requestNumber || "—"}.`;
-      graphResponse = await sendWhatsAppTextMessage(settings, normalizedRecipient, sentBody, fetchImpl);
-    } else {
-      deliveryMode = "template";
-      sentBody = `تذكير بخصوص الطلب ${requestNumber || "—"}`;
-      graphResponse = await sendWhatsAppTemplateMessage(settings, normalizedRecipient, {
-        templateName: options.templateName,
-        languageCode: options.templateLanguage,
-        bodyParameters: [customerName, requestNumber || "—"],
-      }, fetchImpl);
-    }
-  }
 
-  const waMessageId = String(graphResponse?.messages?.[0]?.id || "").trim();
-  await insertWhatsAppMessage(env, {
-    waMessageId,
-    direction: "outbound",
-    fromPhone: "",
-    toPhone: normalizedRecipient,
-    contactName: customerName,
-    messageType: deliveryMode,
-    body: sentBody,
-    status: "sent",
-    serviceOrderId: Number(order?.id || 0) || null,
-    requestNumber,
-    phoneNumberId: settings.phoneNumberId,
-    raw: graphResponse,
-  });
-
-  const messages = await listWhatsAppMessagesForRecipient(env, normalizedRecipient);
-  return {
-    available: true,
-    deliveryMode,
-    waMessageId,
-    recipientPhone: normalizedRecipient,
-    messages,
-    graphResponse,
+  const database = whatsappDatabase(env);
+  const token = crypto.randomUUID();
+  const templateName = String(options.templateName || settings.defaultTemplateName);
+  const templateLanguage = String(options.templateLanguage || settings.defaultTemplateLanguage);
+  const parameters = Array.isArray(options.templateParameters) ? options.templateParameters.map(value => String(value || '').trim()).filter(Boolean) : [customerName, requestNumber || '—'];
+  let windowOpen = false;
+  if (customMessage || !['template', 'reminder'].includes(mode)) windowOpen = await hasOpenCustomerServiceWindow(env, normalizedRecipient);
+  const useText = Boolean(customMessage || (!['template', 'reminder'].includes(mode) && windowOpen));
+  deliveryMode = useText ? 'text' : 'template';
+  sentBody = useText ? customMessage || `مرحباً ${customerName}، بخصوص طلبكم رقم ${requestNumber || '—'}.` : `تذكير بخصوص الطلب ${requestNumber || '—'}`;
+  const requestIdentity = customMessage ? { type: 'text', message: customMessage }
+    : { type: ['template', 'reminder'].includes(mode) ? 'template' : 'auto',
+      templateName: options.templateName || null, templateLanguage: options.templateLanguage || null,
+      templateParameters: Array.isArray(options.templateParameters) ? options.templateParameters.map(String) : null };
+  const transport = useText ? { messaging_product: 'whatsapp', recipient_type: 'individual', to: normalizedRecipient, type: 'text', text: { body: sentBody } }
+    : { messaging_product: 'whatsapp', to: normalizedRecipient, type: 'template', template: { name: templateName,
+      language: { code: templateLanguage }, ...(parameters.length ? { components: [{ type: 'body', parameters: parameters.map(text => ({ type: 'text', text })) }] } : {}) } };
+  const semanticPayload = { orderId, phoneNumberId: settings.phoneNumberId, recipient: normalizedRecipient, request: requestIdentity, transport };
+  const claimed = await database.beginSend(actor, key, token, semanticPayload);
+  const visible = (attempt) => Object.fromEntries(Object.entries(attempt).filter(([key]) => !['leaseToken', 'claimed'].includes(key)));
+  const result = async (attempt, message = null) => {
+    let messages = []; let historyAvailable = true;
+    try { messages = await listOrderWhatsAppMessages(env, order); } catch { historyAvailable = false; }
+    return { available: true, attempt: visible(attempt), messages, historyAvailable, deliveryMode,
+      recipientPhone: normalizedRecipient, waMessageId: attempt.providerMessageId || '', message,
+      httpStatus: attempt.state === 'accepted' ? 200 : attempt.state === 'rejected' ? 422 : 202 };
   };
+  if (!claimed.claimed) return result(claimed);
+  let providerStarted = false;
+  const sendFetch = (input, init) => { providerStarted = true; return fetchImpl(input, { ...init, signal: globalThis.AbortSignal.timeout(15000) }); };
+  let knownEntry = null;
+  try {
+    if (customMessage && !windowOpen) throw new Error('لا يمكن إرسال النص الحر خارج نافذة 24 ساعة.');
+    graphResponse = await callWhatsAppGraphApi(settings, transport, sendFetch);
+    const waMessageId = String(graphResponse?.messages?.[0]?.id || '').trim();
+    if (!waMessageId) throw new Error('Provider message identity unavailable');
+    knownEntry = { waMessageId, phoneNumberId: settings.phoneNumberId, to: normalizedRecipient, contactName: customerName,
+      type: deliveryMode, body: sentBody, orderId, requestNumber, providerResponse: graphResponse };
+    const attempt = await database.finishSend(claimed.id, token, 'accepted', knownEntry);
+    return result(attempt);
+  } catch (error) {
+    const state = providerStarted ? 'unknown' : 'rejected';
+    let attempt = { ...claimed, state };
+    try { attempt = await database.finishSend(claimed.id, token, state, knownEntry); }
+    catch { console.warn('whatsapp_attempt_persistence_pending', { attemptId: claimed.id }); }
+    return result(attempt, providerStarted ? 'نتيجة الإرسال غير مؤكدة؛ لن يعاد الإرسال آليًا.' : error.message);
+  }
 }
 
 export async function getOrderWhatsAppChat(env, order) {
@@ -469,6 +377,6 @@ export async function getOrderWhatsAppChat(env, order) {
     requestNumber: String(order?.request_number || order?.requestNumber || "").trim(),
     serviceWindowOpen: normalizedRecipient ? await hasOpenCustomerServiceWindow(env, normalizedRecipient) : false,
     defaultTemplateName: settings.defaultTemplateName,
-    messages: normalizedRecipient ? await listWhatsAppMessagesForRecipient(env, normalizedRecipient) : [],
+    messages: normalizedRecipient ? await listOrderWhatsAppMessages(env, order) : [],
   };
 }

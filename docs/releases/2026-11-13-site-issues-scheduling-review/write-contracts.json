@@ -1,0 +1,307 @@
+{
+  "production": {
+    "triggers": null,
+    "sequences": [
+      {
+        "table": "notifications",
+        "usage": true
+      },
+      {
+        "table": "order_messages",
+        "usage": true
+      },
+      {
+        "table": "audit_logs",
+        "usage": true
+      },
+      {
+        "table": "assignment_push_outbox",
+        "usage": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "assignment_push_outbox_attempt_count_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK (((attempt_count >= 0) AND (attempt_count <= 8)))"
+      },
+      {
+        "name": "assignment_push_outbox_last_error_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((length(last_error) <= 500))"
+      },
+      {
+        "name": "assignment_push_outbox_notification_id_fkey",
+        "table": "assignment_push_outbox",
+        "definition": "FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "assignment_push_outbox_notification_id_key",
+        "table": "assignment_push_outbox",
+        "definition": "UNIQUE (notification_id)"
+      },
+      {
+        "name": "assignment_push_outbox_payload_json_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((jsonb_typeof(payload_json) = 'object'::text))"
+      },
+      {
+        "name": "assignment_push_outbox_pkey",
+        "table": "assignment_push_outbox",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "assignment_push_outbox_request_id_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((length(request_id) <= 100))"
+      },
+      {
+        "name": "assignment_push_outbox_status_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'delivered'::text, 'no_recipients'::text, 'failed_permanent'::text])))"
+      },
+      {
+        "name": "assignment_push_outbox_user_id_fkey",
+        "table": "assignment_push_outbox",
+        "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "audit_logs_actor_user_id_fkey",
+        "table": "audit_logs",
+        "definition": "FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL"
+      },
+      {
+        "name": "audit_logs_pkey",
+        "table": "audit_logs",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "notifications_pkey",
+        "table": "notifications",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "notifications_related_order_id_fkey",
+        "table": "notifications",
+        "definition": "FOREIGN KEY (related_order_id) REFERENCES service_orders(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "notifications_user_id_fkey",
+        "table": "notifications",
+        "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "order_messages_body_not_blank",
+        "table": "order_messages",
+        "definition": "CHECK ((length(btrim(body)) > 0))"
+      },
+      {
+        "name": "order_messages_kind_check",
+        "table": "order_messages",
+        "definition": "CHECK ((kind = ANY (ARRAY['note'::text, 'system'::text])))"
+      },
+      {
+        "name": "order_messages_order_id_fkey",
+        "table": "order_messages",
+        "definition": "FOREIGN KEY (order_id) REFERENCES service_orders(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "order_messages_pkey",
+        "table": "order_messages",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "order_messages_visibility_check",
+        "table": "order_messages",
+        "definition": "CHECK ((visibility = 'internal'::text))"
+      }
+    ]
+  },
+  "staging": {
+    "triggers": null,
+    "sequences": [
+      {
+        "table": "notifications",
+        "usage": true
+      },
+      {
+        "table": "order_messages",
+        "usage": true
+      },
+      {
+        "table": "audit_logs",
+        "usage": true
+      },
+      {
+        "table": "assignment_push_outbox",
+        "usage": true
+      }
+    ],
+    "constraints": [
+      {
+        "name": "assignment_push_outbox_attempt_count_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK (((attempt_count >= 0) AND (attempt_count <= 8)))"
+      },
+      {
+        "name": "assignment_push_outbox_last_error_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((length(last_error) <= 500))"
+      },
+      {
+        "name": "assignment_push_outbox_notification_id_fkey",
+        "table": "assignment_push_outbox",
+        "definition": "FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "assignment_push_outbox_notification_id_key",
+        "table": "assignment_push_outbox",
+        "definition": "UNIQUE (notification_id)"
+      },
+      {
+        "name": "assignment_push_outbox_payload_json_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((jsonb_typeof(payload_json) = 'object'::text))"
+      },
+      {
+        "name": "assignment_push_outbox_pkey",
+        "table": "assignment_push_outbox",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "assignment_push_outbox_request_id_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((length(request_id) <= 100))"
+      },
+      {
+        "name": "assignment_push_outbox_status_check",
+        "table": "assignment_push_outbox",
+        "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'delivered'::text, 'no_recipients'::text, 'failed_permanent'::text])))"
+      },
+      {
+        "name": "assignment_push_outbox_user_id_fkey",
+        "table": "assignment_push_outbox",
+        "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "audit_logs_actor_user_id_fkey",
+        "table": "audit_logs",
+        "definition": "FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL"
+      },
+      {
+        "name": "audit_logs_pkey",
+        "table": "audit_logs",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "notifications_pkey",
+        "table": "notifications",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "notifications_related_order_id_fkey",
+        "table": "notifications",
+        "definition": "FOREIGN KEY (related_order_id) REFERENCES service_orders(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "notifications_user_id_fkey",
+        "table": "notifications",
+        "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "order_messages_body_not_blank",
+        "table": "order_messages",
+        "definition": "CHECK ((length(btrim(body)) > 0))"
+      },
+      {
+        "name": "order_messages_kind_check",
+        "table": "order_messages",
+        "definition": "CHECK ((kind = ANY (ARRAY['note'::text, 'system'::text])))"
+      },
+      {
+        "name": "order_messages_order_id_fkey",
+        "table": "order_messages",
+        "definition": "FOREIGN KEY (order_id) REFERENCES service_orders(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "order_messages_pkey",
+        "table": "order_messages",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "order_messages_visibility_check",
+        "table": "order_messages",
+        "definition": "CHECK ((visibility = 'internal'::text))"
+      }
+    ]
+  },
+  "productionPrivileges": {
+    "identity_keys": [
+      {
+        "table": "service_orders",
+        "column": "id",
+        "primary": true
+      },
+      {
+        "table": "technicians",
+        "column": "id",
+        "primary": true
+      },
+      {
+        "table": "users",
+        "column": "id",
+        "primary": true
+      }
+    ],
+    "table_privileges": [
+      {
+        "table": "users",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "user_workspace_roles",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "technicians",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "service_orders",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "order_messages",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "audit_logs",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "notifications",
+        "insert": true,
+        "select": true,
+        "update": true
+      },
+      {
+        "table": "assignment_push_outbox",
+        "insert": true,
+        "select": true,
+        "update": true
+      }
+    ]
+  }
+}

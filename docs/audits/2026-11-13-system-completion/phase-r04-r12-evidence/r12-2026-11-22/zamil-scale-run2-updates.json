@@ -1,0 +1,31 @@
+{
+ "runId": "zamil-scale-2-1795300510937",
+ "count": 10700,
+ "variant": 2,
+ "elapsedSeconds": 6142,
+ "rowsPerSecond": 1.7,
+ "job": {
+  "status": "completed",
+  "processed": 10700,
+  "total": 10700,
+  "created": 0,
+  "updated": 10700,
+  "unchanged": 0,
+  "skipped": 0,
+  "lastError": ""
+ },
+ "syntheticOrdersInLab": 10700,
+ "locks": {
+  "samples": 2954,
+  "maxWaiting": 0,
+  "avgWaiting": 0,
+  "longestWaitMs": 0,
+  "serviceOrdersWriteLockHeldPct": 27
+ },
+ "runner": {
+  "chunks": 428,
+  "errors": 2,
+  "lastError": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nPostgresError: could not obtain lock on relation \"public.service_orders\"\n    at ErrorResponse (file:///opt/tarkeeb-pro-staging/node_modules/postgres/src/connection.js:815:30)\n    at handle (file:///opt/tarkeeb-pro-staging/node_m",
+  "restarts": 2
+ }
+}

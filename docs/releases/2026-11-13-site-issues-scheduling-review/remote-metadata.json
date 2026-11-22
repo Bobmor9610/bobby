@@ -1,0 +1,2661 @@
+{
+  "checked_date_riyadh": "2026-11-13",
+  "source_head": "077500e",
+  "production_ref": "ebpdlfweiojtqwrragzc",
+  "staging_ref": "vujcasxqmzltfmstijwu",
+  "production": {
+    "tables": [
+      {
+        "rls": true,
+        "name": "assignment_push_outbox"
+      },
+      {
+        "rls": true,
+        "name": "audit_logs"
+      },
+      {
+        "rls": true,
+        "name": "notifications"
+      },
+      {
+        "rls": true,
+        "name": "order_messages"
+      },
+      {
+        "rls": true,
+        "name": "service_orders"
+      },
+      {
+        "rls": true,
+        "name": "technicians"
+      },
+      {
+        "rls": true,
+        "name": "user_workspace_roles"
+      },
+      {
+        "rls": true,
+        "name": "users"
+      }
+    ],
+    "history": [
+      {
+        "name": "zamil_orders",
+        "version": "20260417000000",
+        "statements_md5": "aa1f0dbdbb2f0154a352713d6ded0af0",
+        "statement_count": 5
+      },
+      {
+        "name": "import_jobs",
+        "version": "20260417000001",
+        "statements_md5": "df780b44e61dc61f1724e72e1836a229",
+        "statement_count": 7
+      },
+      {
+        "name": "core_schema_from_d1",
+        "version": "20260527000000",
+        "statements_md5": "e159e062bea5aeb0a632d9bd56d001d5",
+        "statement_count": 68
+      },
+      {
+        "name": "harden_identity_sequences",
+        "version": "20260527001000",
+        "statements_md5": "b4dc97d780bd007fd2372e87a3ce20b3",
+        "statement_count": 1
+      },
+      {
+        "name": "audit_logs",
+        "version": "20260612000000",
+        "statements_md5": "1b03dd0cd80b1e36a1b3cc8acde5ecfd",
+        "statement_count": 5
+      },
+      {
+        "name": "align_legacy_service_orders_customer_service",
+        "version": "20260704040610",
+        "statements_md5": "d41d8cd98f00b204e9800998ecf8427e",
+        "statement_count": 0
+      },
+      {
+        "name": "harden_supabase_runtime_compat",
+        "version": "20260704080000",
+        "statements_md5": "d41d8cd98f00b204e9800998ecf8427e",
+        "statement_count": 0
+      },
+      {
+        "name": "strengthen_order_sources_and_complaints",
+        "version": "20260709080040",
+        "statements_md5": "6f6acc5a27e4c7a198dca9f6d1328d97",
+        "statement_count": 4
+      },
+      {
+        "name": "technician_middleware_runtime",
+        "version": "20260709090000",
+        "statements_md5": "300b1ccf3ea013fcf86139910f6077dc",
+        "statement_count": 13
+      },
+      {
+        "name": "align_technician_excel_team_codes",
+        "version": "20260710235037",
+        "statements_md5": "e30582cbf1ca7023382ac7528194fe3f",
+        "statement_count": 7
+      },
+      {
+        "name": "operations_day_snapshots",
+        "version": "20260713011000",
+        "statements_md5": "0ffc1dc772465a00630aa98461c021e1",
+        "statement_count": 4
+      },
+      {
+        "name": "user_session_revocation",
+        "version": "20260715000000",
+        "statements_md5": "2bdefa1bfbe2ff89563804916a413478",
+        "statement_count": 3
+      },
+      {
+        "name": "enable_zamil_auto_sync_default",
+        "version": "20260715013000",
+        "statements_md5": "81ff537063f634012cdcf141ec2f09ce",
+        "statement_count": 2
+      },
+      {
+        "name": "repair_legacy_service_order_drift",
+        "version": "20260715020000",
+        "statements_md5": "fb3b5cbeb83684babd0a11175c1d5a9e",
+        "statement_count": 17
+      },
+      {
+        "name": "prevent_duplicate_service_order_wo_ids",
+        "version": "20260715023907",
+        "statements_md5": "ea42183dfaaf981f9da9016afef07051",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_sync_observability",
+        "version": "20260715214748",
+        "statements_md5": "d41d8cd98f00b204e9800998ecf8427e",
+        "statement_count": 0
+      },
+      {
+        "name": "import_job_chunk_retry_claims",
+        "version": "20260716093600",
+        "statements_md5": "a698103e3e9467321ba6004598b5d4d4",
+        "statement_count": 2
+      },
+      {
+        "name": "reduce_sync_io_hotspots",
+        "version": "20260717042000",
+        "statements_md5": "d4eba9a8fa1b3ea1ba9ea33ebcc5671a",
+        "statement_count": 5
+      },
+      {
+        "name": "operations_summary_rpc",
+        "version": "20260717045500",
+        "statements_md5": "4001e41abf213db0d36c5435ac1d5000",
+        "statement_count": 5
+      },
+      {
+        "name": "technician_workspace_io",
+        "version": "20260717051000",
+        "statements_md5": "848ff2fa1e2a12ba04551cadfa3a2d8a",
+        "statement_count": 3
+      },
+      {
+        "name": "order_internal_messages",
+        "version": "20260717062000",
+        "statements_md5": "5f29c197b35cd437101bd46d4a47945a",
+        "statement_count": 7
+      },
+      {
+        "name": "assignment_settings_vps_automation",
+        "version": "20260717211125",
+        "statements_md5": "db0564b2b3cddba758d5cddde1d4203c",
+        "statement_count": 6
+      },
+      {
+        "name": "kumeeltech_app_control",
+        "version": "20260718003000",
+        "statements_md5": "b0263d1f46bc63d88dd0582c93226693",
+        "statement_count": 11
+      },
+      {
+        "name": "fcm_device_tokens",
+        "version": "20260731221500",
+        "statements_md5": "88fca66d09bc87dfd268a49a5e93aa8a",
+        "statement_count": 2
+      },
+      {
+        "name": "batch_auto_assignment",
+        "version": "20260802201449",
+        "statements_md5": "0e6a04d0fb53f05b7d12f6ca5cfbe317",
+        "statement_count": 5
+      },
+      {
+        "name": "repair_technician_team_schema_drift",
+        "version": "20260802234642",
+        "statements_md5": "fc5a79ae43bbd4a0d198481794ca9307",
+        "statement_count": 3
+      },
+      {
+        "name": "harden_public_api_rls",
+        "version": "20260803002000",
+        "statements_md5": "10cd6f207c6d98757420dd96de28cd9e",
+        "statement_count": 25
+      },
+      {
+        "name": "order_export_tracking",
+        "version": "20260804123000",
+        "statements_md5": "6da8a998f8d689bc99ac414b579c73c1",
+        "statement_count": 14
+      },
+      {
+        "name": "operations_dashboard_analytics",
+        "version": "20260809040920",
+        "statements_md5": "036d0166e1a7dcf235c92f6328a4e5a5",
+        "statement_count": 5
+      },
+      {
+        "name": "assignment_integrity_outbox",
+        "version": "20260809062305",
+        "statements_md5": "a736eef8de455d943570608996ef8de4",
+        "statement_count": 32
+      },
+      {
+        "name": "tarkib_pro_app_control",
+        "version": "20260810014635",
+        "statements_md5": "6ccc5a87fc34599be6da74551340cbfb",
+        "statement_count": 17
+      },
+      {
+        "name": "link_application_users_to_supabase_auth",
+        "version": "20260815013000",
+        "statements_md5": "0aee273d0978e19d986180369e091b2d",
+        "statement_count": 4
+      },
+      {
+        "name": "atomic_import_job_chunk_processing",
+        "version": "20260815020642",
+        "statements_md5": "73bba778e2e32be7666cee579dbe8754",
+        "statement_count": 9
+      },
+      {
+        "name": "atomic_import_job_creation",
+        "version": "20260815022103",
+        "statements_md5": "aa9c233a97371e4d1fb47f1ad7ed4d2c",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_managed_user_profile_update",
+        "version": "20260815032404",
+        "statements_md5": "ff16eb2f0a28c46962142883923dcc13",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_managed_technician_lifecycle",
+        "version": "20260815213046",
+        "statements_md5": "d4c0279eb1c9eaccdd2642f23d2680ea",
+        "statement_count": 6
+      },
+      {
+        "name": "append_order_message_atomically",
+        "version": "20260815222018",
+        "statements_md5": "a781adbe5ee9f9c2a152ef8970f48315",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_manual_assignment",
+        "version": "20260815234042",
+        "statements_md5": "e263fb32e871f508ea5422349df53c73",
+        "statement_count": 6
+      },
+      {
+        "name": "project_workspace_foundation",
+        "version": "20260818090000",
+        "statements_md5": "e9aeddb490851d84704a4cb588ded685",
+        "statement_count": 39
+      },
+      {
+        "name": "create_project_workspace_rpc",
+        "version": "20260818120000",
+        "statements_md5": "f9ce946240a411386168ef80a2712936",
+        "statement_count": 4
+      },
+      {
+        "name": "project_school_registry",
+        "version": "20260818150000",
+        "statements_md5": "17abcce49f0de3ae9e8b08add1e4b1e5",
+        "statement_count": 31
+      },
+      {
+        "name": "project_school_import_rpcs",
+        "version": "20260818151000",
+        "statements_md5": "61ee864971b0b6bcdec11292ed17d8e7",
+        "statement_count": 10
+      },
+      {
+        "name": "narrow_project_school_import_privileges",
+        "version": "20260818152000",
+        "statements_md5": "08ac150726ae655c52f8c007c1fc3ade",
+        "statement_count": 17
+      },
+      {
+        "name": "atomic_order_archive_restore",
+        "version": "20260820044803",
+        "statements_md5": "ebd45b2b3979dd8ff3b47cc7000337af",
+        "statement_count": 10
+      },
+      {
+        "name": "project_planning_versions",
+        "version": "20260820070600",
+        "statements_md5": "94d95a92d1ff66d0e1efb9a404adabe1",
+        "statement_count": 21
+      },
+      {
+        "name": "project_plan_rpcs",
+        "version": "20260820070700",
+        "statements_md5": "bdc69598c3d72dd317ae125178d4a6f2",
+        "statement_count": 6
+      },
+      {
+        "name": "project_execution_lifecycle",
+        "version": "20260820074429",
+        "statements_md5": "a23f8fed695910c1abbcbd8dcfcf004d",
+        "statement_count": 49
+      },
+      {
+        "name": "project_customer_access",
+        "version": "20260820074432",
+        "statements_md5": "7472be823f40fa9479851e85984fb4fd",
+        "statement_count": 10
+      },
+      {
+        "name": "prevent_stale_project_plan_approval",
+        "version": "20260820090334",
+        "statements_md5": "0b0e1d5c46b795bd41e19b1456672f95",
+        "statement_count": 5
+      },
+      {
+        "name": "prevent_project_plan_version_rollback",
+        "version": "20260820091603",
+        "statements_md5": "2003a8b77889bf1642c84bb0b21746d8",
+        "statement_count": 1
+      },
+      {
+        "name": "add_project_site_technician_assignment",
+        "version": "20260820095534",
+        "statements_md5": "775d757088dea7e8bdb3e6b89d6f6935",
+        "statement_count": 8
+      },
+      {
+        "name": "technician_manager_team_summary",
+        "version": "20260822033551",
+        "statements_md5": "e883dcb82360f34cd17a37d57594634b",
+        "statement_count": 3
+      },
+      {
+        "name": "service_order_warehouse_receipt",
+        "version": "20260823093000",
+        "statements_md5": "5fdae44f81402c23d18b1928ff1c0747",
+        "statement_count": 4
+      },
+      {
+        "name": "harden_warehouse_receipt_and_password_rotation",
+        "version": "20260823110338",
+        "statements_md5": "4be86623e343bac4422276d11735f90d",
+        "statement_count": 17
+      },
+      {
+        "name": "correct_imported_ac_types",
+        "version": "20260823121730",
+        "statements_md5": "edc92a7b789e1e7f4ecccba0e9fdc34d",
+        "statement_count": 2
+      },
+      {
+        "name": "independent_complaint_cases",
+        "version": "20260824200505",
+        "statements_md5": "c4a64fbf0159d70a3c818aa3672a9b2f",
+        "statement_count": 32
+      },
+      {
+        "name": "project_configuration_domain",
+        "version": "20260825100000",
+        "statements_md5": "568b8936a6fdc69937e1eabc46286ec4",
+        "statement_count": 81
+      },
+      {
+        "name": "project_configuration_commands",
+        "version": "20260825101500",
+        "statements_md5": "464f31805c0c3466601178b4a5e5cf84",
+        "statement_count": 25
+      },
+      {
+        "name": "project_configuration_catalog_command",
+        "version": "20260825102500",
+        "statements_md5": "605d2b9ac7068ef8217d82f900d1d311",
+        "statement_count": 7
+      },
+      {
+        "name": "project_execution_action_contract",
+        "version": "20260825103000",
+        "statements_md5": "3dc4d4e36bdf1c7163b41cb6c72abb6e",
+        "statement_count": 23
+      },
+      {
+        "name": "project_reporting_reads",
+        "version": "20260825104500",
+        "statements_md5": "ae0b01604d4fe8a4daf289a3971340e3",
+        "statement_count": 5
+      },
+      {
+        "name": "service_order_closure_policy",
+        "version": "20260826130756",
+        "statements_md5": "11b398009022cb9be13d491fdbf9d4a8",
+        "statement_count": 21
+      },
+      {
+        "name": "complaint_regional_manager_assignment",
+        "version": "20260826202126",
+        "statements_md5": "78eecb55a97a6b9d8a3e2b59c41adeb9",
+        "statement_count": 7
+      },
+      {
+        "name": "centralized_order_reference_catalogs",
+        "version": "20260826204125",
+        "statements_md5": "19fe9546b36c30138af593b75d3ba728",
+        "statement_count": 54
+      },
+      {
+        "name": "centralized_device_catalog",
+        "version": "20260826211043",
+        "statements_md5": "73eeb342f3db28ff8cb50f7e2ac34dd3",
+        "statement_count": 17
+      },
+      {
+        "name": "preserve_inactive_password_requirement",
+        "version": "20260827073000",
+        "statements_md5": "94c7d6fff14158a6cc399e23ca91cb7b",
+        "statement_count": 4
+      },
+      {
+        "name": "technician_workspace_summary",
+        "version": "20260828084035",
+        "statements_md5": "2f763d0bcbc21b97ea63caf0dd22386e",
+        "statement_count": 4
+      },
+      {
+        "name": "fix_technician_workspace_summary_actor_scope",
+        "version": "20260828101500",
+        "statements_md5": "b2528f4801765200a12383285f3bff15",
+        "statement_count": 4
+      },
+      {
+        "name": "system_owner_authority",
+        "version": "20260829090512",
+        "statements_md5": "6e8edec0d329c6a38290a409700b8048",
+        "statement_count": 12
+      },
+      {
+        "name": "system_owner_bootstrap_actor",
+        "version": "20260829105138",
+        "statements_md5": "2ae33ae8c75261401ab7301e67ba0ea5",
+        "statement_count": 3
+      },
+      {
+        "name": "prevent_inline_service_order_photos",
+        "version": "20260829183233",
+        "statements_md5": "19c7e62bac858862986988cf2c94f5cc",
+        "statement_count": 2
+      },
+      {
+        "name": "system_owner_order_date_health",
+        "version": "20260830090000",
+        "statements_md5": "7434bd27d4833d1bebe1c76b3cedf5e0",
+        "statement_count": 3
+      },
+      {
+        "name": "harden_zamil_orders_data_api_access",
+        "version": "20260830122046",
+        "statements_md5": "6de9fb77fe01704e8df4f6c6980f2341",
+        "statement_count": 7
+      },
+      {
+        "name": "customer_service_manual_order_index",
+        "version": "20260830193110",
+        "statements_md5": "789d7a34b57a03f51bfb8d2d9e7a84db",
+        "statement_count": 3
+      },
+      {
+        "name": "project_default_equipment_catalog",
+        "version": "20260831193000",
+        "statements_md5": "6e309e4827949c2e07620773d59baa12",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_direct_ownership",
+        "version": "20260831194500",
+        "statements_md5": "7e518345a15830b5b60c2a7ccbe3e014",
+        "statement_count": 3
+      },
+      {
+        "name": "enforce_complaint_customer_order_link",
+        "version": "20260901120000",
+        "statements_md5": "5354ae9ea83d0ab8572d6cda873eac96",
+        "statement_count": 4
+      },
+      {
+        "name": "system_owner_order_control_foundation",
+        "version": "20260901232112",
+        "statements_md5": "50691e07f4109f524d881318bda91445",
+        "statement_count": 18
+      },
+      {
+        "name": "system_owner_order_control_commands",
+        "version": "20260901233434",
+        "statements_md5": "f7ad51b3f5fbbf4f22e4f50a38a84d2c",
+        "statement_count": 3
+      },
+      {
+        "name": "customer_engagement_foundation",
+        "version": "20260903103000",
+        "statements_md5": "8ece6ccae43dc5033d81f7fef326609d",
+        "statement_count": 61
+      },
+      {
+        "name": "customer_engagement_commands",
+        "version": "20260903104500",
+        "statements_md5": "6cfcf7e8bb2209bb28c309d438e8384a",
+        "statement_count": 6
+      },
+      {
+        "name": "guard_service_order_replacement_engagement",
+        "version": "20260905173818",
+        "statements_md5": "d722bd94747ea0b7d018038b9d2d32f5",
+        "statement_count": 6
+      },
+      {
+        "name": "customer_engagement_read_backbone",
+        "version": "20260906113000",
+        "statements_md5": "e92ac945e0255e38b4c4082e01562bed",
+        "statement_count": 19
+      },
+      {
+        "name": "customer_engagement_contact_lookup",
+        "version": "20260906150000",
+        "statements_md5": "b08f07b06a490161f9239384a784e417",
+        "statement_count": 3
+      },
+      {
+        "name": "customer_engagement_follow_up_automation",
+        "version": "20260906170000",
+        "statements_md5": "f387268d74228fd202db1fca3c77d1e4",
+        "statement_count": 9
+      },
+      {
+        "name": "normalize_ras_tanura_city_aliases",
+        "version": "20260908120000",
+        "statements_md5": "3d56e0fd74db8077f0349be21ea5229b",
+        "statement_count": 1
+      },
+      {
+        "name": "customer_engagement_work_queues",
+        "version": "20260908214907",
+        "statements_md5": "f37dc5668a94d3208a88fd5bd14fe041",
+        "statement_count": 3
+      },
+      {
+        "name": "project_geography",
+        "version": "20260909143000",
+        "statements_md5": "7cfea0e16430e15ce25d17ea5dcb694e",
+        "statement_count": 19
+      },
+      {
+        "name": "project_geography_commands",
+        "version": "20260909144500",
+        "statements_md5": "e4841f9b7e30793e16b8b45c0fc33136",
+        "statement_count": 8
+      },
+      {
+        "name": "national_project_creation",
+        "version": "20260909150000",
+        "statements_md5": "d37183d939dcbc831c760d2943b88b23",
+        "statement_count": 4
+      },
+      {
+        "name": "national_project_creation_idempotency",
+        "version": "20260909151000",
+        "statements_md5": "f9643c431bab2595803527c82fe00faa",
+        "statement_count": 12
+      },
+      {
+        "name": "project_site_city_import",
+        "version": "20260909153000",
+        "statements_md5": "aa01ffa664054946a7b658f77bce655a",
+        "statement_count": 11
+      },
+      {
+        "name": "project_site_city_import_concurrency",
+        "version": "20260909160000",
+        "statements_md5": "a3d446543e09d8bb53a3175024d8976e",
+        "statement_count": 6
+      },
+      {
+        "name": "project_configuration_registry_derivation",
+        "version": "20260909161000",
+        "statements_md5": "011ec19fb0297aa3320ff6dd00cb410a",
+        "statement_count": 5
+      },
+      {
+        "name": "project_configuration_registry_school_source_filter",
+        "version": "20260909162000",
+        "statements_md5": "251589407bdaea756187f05109d0599c",
+        "statement_count": 5
+      },
+      {
+        "name": "project_geography_read_models",
+        "version": "20260909163000",
+        "statements_md5": "e9833f79e4ea21bf1f6cd90ec9e48caf",
+        "statement_count": 7
+      },
+      {
+        "name": "project_geography_filtered_reads",
+        "version": "20260910051500",
+        "statements_md5": "cfd4b9c0aab28f291b34016d4d3a97a1",
+        "statement_count": 8
+      },
+      {
+        "name": "project_execution_filtered_reads",
+        "version": "20260910060000",
+        "statements_md5": "371ba6e705ddb6503076a2ed3b1d142d",
+        "statement_count": 3
+      },
+      {
+        "name": "provision_project_eastern_area",
+        "version": "20260910060001",
+        "statements_md5": "7978860c73e28053aa59c43514d37297",
+        "statement_count": 3
+      },
+      {
+        "name": "secure_project_site_import_preview_city_update",
+        "version": "20260910180437",
+        "statements_md5": "4694a246ed12d06fa86a965d5eedcb9d",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_import_commit_privilege",
+        "version": "20260910190000",
+        "statements_md5": "5cb77fd1f45b772acee09d65fa9afcc0",
+        "statement_count": 3
+      },
+      {
+        "name": "project_site_import_commit_baseline",
+        "version": "20260910200000",
+        "statements_md5": "838747edf615349f80f46043253af083",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_import_commit_internal_privileges",
+        "version": "20260910201000",
+        "statements_md5": "278c1b4810aa3c5d8078c2af564eacf2",
+        "statement_count": 5
+      },
+      {
+        "name": "project_site_import_committed_baseline_backfill",
+        "version": "20260910202000",
+        "statements_md5": "e7ca25f23b14d21a103369bf54f4c2e1",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_visibility",
+        "version": "20260913090000",
+        "statements_md5": "5cec0e53ef79f11dcdec8c9197feca39",
+        "statement_count": 4
+      },
+      {
+        "name": "project_customer_sites_evidence_count",
+        "version": "20260913090500",
+        "statements_md5": "cad3a4007927174a44a8c3b5a79267fc",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_sites_evidence_count_visibility_gate",
+        "version": "20260913090501",
+        "statements_md5": "93e55586ec7eb3e23784c1cec964d116",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_category",
+        "version": "20260913120000",
+        "statements_md5": "0387f21f68a3203aef10b1c5a549c5a2",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_category_limits",
+        "version": "20260913120500",
+        "statements_md5": "51cf9f8d4abeb95ccae11cef315977ab",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_add_evidence",
+        "version": "20260913150000",
+        "statements_md5": "20c9d92333b418bbff406df7957899d3",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_installation_report",
+        "version": "20260915090000",
+        "statements_md5": "82605f483b4d9b11cb88cdd0bea17f8a",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_sites_installed_date_filter",
+        "version": "20260916090000",
+        "statements_md5": "16fb633eab5c0f87e408d500d0181676",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_technician_scheduled_installation_date",
+        "version": "20260916100000",
+        "statements_md5": "44898282e74d51a486df0b0f18b9ab25",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_sites_installed_today_count",
+        "version": "20260916130000",
+        "statements_md5": "d77125744057680d15fe455217765972",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_sites_installed_today_count",
+        "version": "20260916140000",
+        "statements_md5": "89aeea8615c8b16af4a8ba4b7c0ae06d",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_installation_report_installed_date_filter",
+        "version": "20260916150000",
+        "statements_md5": "acdca9a75dba5ab29d4eba58170162bf",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_contacts",
+        "version": "20260916160000",
+        "statements_md5": "464f00005887d533670c5a372002195d",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_admin_override_completeness",
+        "version": "20260919120000",
+        "statements_md5": "d92882dcffea8262d8aee77169b02511",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_sites_assigned_user_filter",
+        "version": "20260919130000",
+        "statements_md5": "ea46b1c139676bc6def255588eadcba9",
+        "statement_count": 4
+      },
+      {
+        "name": "allow_team_lead_evidence_and_issues_extra_work_category",
+        "version": "20260919230554",
+        "statements_md5": "f7384494c771c01e1c10664468d34bed",
+        "statement_count": 1
+      },
+      {
+        "name": "restore_project_site_contacts_with_assignee_filter",
+        "version": "20260919232943",
+        "statements_md5": "cc535f45eefdb66d7b0236106d3dbf1d",
+        "statement_count": 1
+      },
+      {
+        "name": "school_customer_submissions_and_scheduled_tasks",
+        "version": "20260919233514",
+        "statements_md5": "d41d8cd98f00b204e9800998ecf8427e",
+        "statement_count": 0
+      },
+      {
+        "name": "project_manual_school_entry",
+        "version": "20260923213514",
+        "statements_md5": "8302ccfd49fbaefd3f240b4db7695ff5",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_import_additive_commit",
+        "version": "20260923213606",
+        "statements_md5": "ab226dc5a2640509d1b8f005e9091a36",
+        "statement_count": 1
+      },
+      {
+        "name": "kumeel_personal_platform",
+        "version": "20261011082224",
+        "statements_md5": "a857635a57bad9e5a2709d1c3b42c60a",
+        "statement_count": 1
+      },
+      {
+        "name": "daily_manager_performance_report",
+        "version": "20261012204910",
+        "statements_md5": "5e8bafc986add72978201b1e5c969358",
+        "statement_count": 1
+      },
+      {
+        "name": "versioned_end_of_day_performance_snapshots",
+        "version": "20261012204918",
+        "statements_md5": "c8dce2e0f1c14ef7750f2f38e7ae649d",
+        "statement_count": 1
+      },
+      {
+        "name": "daily_manager_performance_text_timestamp_compatibility",
+        "version": "20261013090000",
+        "statements_md5": "d9db70e98936a16cda5b82d6f29c50d0",
+        "statement_count": 1
+      },
+      {
+        "name": "operational_notification_outbox",
+        "version": "20261022165650",
+        "statements_md5": "5fe9f04cc24f84937af8a5073a3fdeff",
+        "statement_count": 1
+      },
+      {
+        "name": "expire_stale_push_outbox",
+        "version": "20261022225854",
+        "statements_md5": "51d2387011182de61859aa82bd6ef975",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_policy_foundation",
+        "version": "20261031002951",
+        "statements_md5": "8d4c1015941dbb5fadcc0ae1f57fcc47",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_preview_atomic_commit",
+        "version": "20261031005136",
+        "statements_md5": "42e6a4891020a730334e168d71c0c07e",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_policy_manager_facts",
+        "version": "20261031005844",
+        "statements_md5": "033c2b382c0905b2a15f3570b9ea1103",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_legacy_writer_guard",
+        "version": "20261031011449",
+        "statements_md5": "015a6a37b888d1ddc5903f0ac7a1a2cc",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_automation_identity",
+        "version": "20261031020000",
+        "statements_md5": "4d7b9b311daf768db813af8f353cb606",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_automation_runs",
+        "version": "20261031160453",
+        "statements_md5": "cca7bcbbe43046b940cde3d6a4829c95",
+        "statement_count": 1
+      },
+      {
+        "name": "service_order_canonical_city",
+        "version": "20261104000100",
+        "statements_md5": "e11ba5b71a06e3999c37db05d951b4f9",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_city_resolver_compatibility",
+        "version": "20261104000200",
+        "statements_md5": "a43b55d324b8e38996846cbd3df4af5a",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_operational_qassim_city",
+        "version": "20261105210334",
+        "statements_md5": "09debfd40cd88ca099240daf9219c795",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_reactive_automation_fence",
+        "version": "20261106120948",
+        "statements_md5": "f556d97e7f0f4a54d1f3a4f6d065b065",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_revoked_intake_run_recovery",
+        "version": "20261106122558",
+        "statements_md5": "c59264dab0ae0528d8c690c30b90ce4e",
+        "statement_count": 1
+      },
+      {
+        "name": "manual_assignment_operational_override",
+        "version": "20261107052819",
+        "statements_md5": "147dff5b704bc67bbd8d13fc84efbc07",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_provider_history",
+        "version": "20261107054539",
+        "statements_md5": "7b62c837c556f3283c9022a4291af9fc",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_guard_existing_owner_moves",
+        "version": "20261107120000",
+        "statements_md5": "10cde045506ef5923d573962e4db1f29",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_export_reconcile",
+        "version": "20261107120100",
+        "statements_md5": "594064cbe348e518e678aa3e8506829f",
+        "statement_count": 1
+      }
+    ],
+    "functions": [
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "e8717cb71a10eb27c4df74cffa68e7a6",
+        "signature": "apply_manual_order_assignment(bigint,bigint,bigint,jsonb,jsonb,jsonb,jsonb)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "462e82722bc2c04672a290951e00980b"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "296f7637bc466af67853b93b031a005c",
+        "signature": "claim_assignment_push_outbox(bigint,uuid,integer)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "bce02bf608d5cfbbd6c81ba4a8bb699d"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres}",
+        "invoker": true,
+        "body_md5": "27b013bfe8458075be86b3816bd7bafc",
+        "signature": "commit_project_site_import_legacy(bigint,uuid,bigint,text,integer,jsonb)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "f7f17ac1ded757747dbdc99586c98f8c"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "79a99674eeec63a62c0dd01de5fcb1c9",
+        "signature": "create_operational_notification(bigint,text,text,text,bigint,text)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "52266cf964fc1730c64b62d66c227105"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "fb3f0d4efbd3516e0ab85e24e2355717",
+        "signature": "list_pending_assignment_push_outbox(integer)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "25b3848d4a125f4af8b0546eee19b946"
+      }
+    ]
+  },
+  "staging": {
+    "tables": [
+      {
+        "rls": true,
+        "name": "assignment_push_outbox"
+      },
+      {
+        "rls": true,
+        "name": "audit_logs"
+      },
+      {
+        "rls": true,
+        "name": "notifications"
+      },
+      {
+        "rls": true,
+        "name": "order_messages"
+      },
+      {
+        "rls": true,
+        "name": "order_site_issues"
+      },
+      {
+        "rls": true,
+        "name": "service_orders"
+      },
+      {
+        "rls": true,
+        "name": "technicians"
+      },
+      {
+        "rls": true,
+        "name": "user_workspace_roles"
+      },
+      {
+        "rls": true,
+        "name": "users"
+      }
+    ],
+    "history": [
+      {
+        "name": "zamil_orders",
+        "version": "20260417000000",
+        "statements_md5": "aa1f0dbdbb2f0154a352713d6ded0af0",
+        "statement_count": 5
+      },
+      {
+        "name": "import_jobs",
+        "version": "20260417000001",
+        "statements_md5": "df780b44e61dc61f1724e72e1836a229",
+        "statement_count": 7
+      },
+      {
+        "name": "core_schema_from_d1",
+        "version": "20260527000000",
+        "statements_md5": "e159e062bea5aeb0a632d9bd56d001d5",
+        "statement_count": 68
+      },
+      {
+        "name": "harden_identity_sequences",
+        "version": "20260527001000",
+        "statements_md5": "b4dc97d780bd007fd2372e87a3ce20b3",
+        "statement_count": 1
+      },
+      {
+        "name": "audit_logs",
+        "version": "20260612000000",
+        "statements_md5": "1b03dd0cd80b1e36a1b3cc8acde5ecfd",
+        "statement_count": 5
+      },
+      {
+        "name": "align_legacy_service_orders_customer_service",
+        "version": "20260704040610",
+        "statements_md5": "30c08b86025550c8519daef84ef48542",
+        "statement_count": 17
+      },
+      {
+        "name": "harden_supabase_runtime_compat",
+        "version": "20260704080000",
+        "statements_md5": "619f4c70c5cbb0a415b750c9ea447daa",
+        "statement_count": 23
+      },
+      {
+        "name": "strengthen_order_sources_and_complaints",
+        "version": "20260709080040",
+        "statements_md5": "9ec673d64dd1bc2444c12d1bb474aa51",
+        "statement_count": 4
+      },
+      {
+        "name": "technician_middleware_runtime",
+        "version": "20260709090000",
+        "statements_md5": "300b1ccf3ea013fcf86139910f6077dc",
+        "statement_count": 13
+      },
+      {
+        "name": "align_technician_excel_team_codes",
+        "version": "20260710235037",
+        "statements_md5": "e30582cbf1ca7023382ac7528194fe3f",
+        "statement_count": 7
+      },
+      {
+        "name": "operations_day_snapshots",
+        "version": "20260713011000",
+        "statements_md5": "0ffc1dc772465a00630aa98461c021e1",
+        "statement_count": 4
+      },
+      {
+        "name": "user_session_revocation",
+        "version": "20260715000000",
+        "statements_md5": "2bdefa1bfbe2ff89563804916a413478",
+        "statement_count": 3
+      },
+      {
+        "name": "enable_zamil_auto_sync_default",
+        "version": "20260715013000",
+        "statements_md5": "81ff537063f634012cdcf141ec2f09ce",
+        "statement_count": 2
+      },
+      {
+        "name": "repair_legacy_service_order_drift",
+        "version": "20260715020000",
+        "statements_md5": "fb3b5cbeb83684babd0a11175c1d5a9e",
+        "statement_count": 17
+      },
+      {
+        "name": "prevent_duplicate_service_order_wo_ids",
+        "version": "20260715023907",
+        "statements_md5": "ea42183dfaaf981f9da9016afef07051",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_sync_observability",
+        "version": "20260715214748",
+        "statements_md5": "508082aebf5d9c354eec8b5386038148",
+        "statement_count": 23
+      },
+      {
+        "name": "import_job_chunk_retry_claims",
+        "version": "20260716093600",
+        "statements_md5": "bebfe6e36b7f5e539c99213f2e8b6b98",
+        "statement_count": 2
+      },
+      {
+        "name": "reduce_sync_io_hotspots",
+        "version": "20260717042000",
+        "statements_md5": "d4eba9a8fa1b3ea1ba9ea33ebcc5671a",
+        "statement_count": 5
+      },
+      {
+        "name": "operations_summary_rpc",
+        "version": "20260717045500",
+        "statements_md5": "4001e41abf213db0d36c5435ac1d5000",
+        "statement_count": 5
+      },
+      {
+        "name": "technician_workspace_io",
+        "version": "20260717051000",
+        "statements_md5": "848ff2fa1e2a12ba04551cadfa3a2d8a",
+        "statement_count": 3
+      },
+      {
+        "name": "order_internal_messages",
+        "version": "20260717062000",
+        "statements_md5": "5f29c197b35cd437101bd46d4a47945a",
+        "statement_count": 7
+      },
+      {
+        "name": "assignment_settings_vps_automation",
+        "version": "20260717211125",
+        "statements_md5": "db0564b2b3cddba758d5cddde1d4203c",
+        "statement_count": 6
+      },
+      {
+        "name": "kumeeltech_app_control",
+        "version": "20260718003000",
+        "statements_md5": "b0263d1f46bc63d88dd0582c93226693",
+        "statement_count": 11
+      },
+      {
+        "name": "fcm_device_tokens",
+        "version": "20260731221500",
+        "statements_md5": "88fca66d09bc87dfd268a49a5e93aa8a",
+        "statement_count": 2
+      },
+      {
+        "name": "batch_auto_assignment",
+        "version": "20260802201449",
+        "statements_md5": "0e6a04d0fb53f05b7d12f6ca5cfbe317",
+        "statement_count": 5
+      },
+      {
+        "name": "repair_technician_team_schema_drift",
+        "version": "20260802234642",
+        "statements_md5": "fc5a79ae43bbd4a0d198481794ca9307",
+        "statement_count": 3
+      },
+      {
+        "name": "harden_public_api_rls",
+        "version": "20260803002000",
+        "statements_md5": "10cd6f207c6d98757420dd96de28cd9e",
+        "statement_count": 25
+      },
+      {
+        "name": "order_export_tracking",
+        "version": "20260804123000",
+        "statements_md5": "6da8a998f8d689bc99ac414b579c73c1",
+        "statement_count": 14
+      },
+      {
+        "name": "operations_dashboard_analytics",
+        "version": "20260809040920",
+        "statements_md5": "036d0166e1a7dcf235c92f6328a4e5a5",
+        "statement_count": 5
+      },
+      {
+        "name": "assignment_integrity_outbox",
+        "version": "20260809062305",
+        "statements_md5": "a736eef8de455d943570608996ef8de4",
+        "statement_count": 32
+      },
+      {
+        "name": "tarkib_pro_app_control",
+        "version": "20260810014635",
+        "statements_md5": "6ccc5a87fc34599be6da74551340cbfb",
+        "statement_count": 17
+      },
+      {
+        "name": "link_application_users_to_supabase_auth",
+        "version": "20260815013000",
+        "statements_md5": "0aee273d0978e19d986180369e091b2d",
+        "statement_count": 4
+      },
+      {
+        "name": "atomic_import_job_chunk_processing",
+        "version": "20260815020642",
+        "statements_md5": "73bba778e2e32be7666cee579dbe8754",
+        "statement_count": 9
+      },
+      {
+        "name": "atomic_import_job_creation",
+        "version": "20260815022103",
+        "statements_md5": "aa9c233a97371e4d1fb47f1ad7ed4d2c",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_managed_user_profile_update",
+        "version": "20260815032404",
+        "statements_md5": "ff16eb2f0a28c46962142883923dcc13",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_managed_technician_lifecycle",
+        "version": "20260815213046",
+        "statements_md5": "d4c0279eb1c9eaccdd2642f23d2680ea",
+        "statement_count": 6
+      },
+      {
+        "name": "append_order_message_atomically",
+        "version": "20260815222018",
+        "statements_md5": "a781adbe5ee9f9c2a152ef8970f48315",
+        "statement_count": 3
+      },
+      {
+        "name": "atomic_manual_assignment",
+        "version": "20260815234042",
+        "statements_md5": "e263fb32e871f508ea5422349df53c73",
+        "statement_count": 6
+      },
+      {
+        "name": "project_workspace_foundation",
+        "version": "20260818090000",
+        "statements_md5": "e9aeddb490851d84704a4cb588ded685",
+        "statement_count": 39
+      },
+      {
+        "name": "create_project_workspace_rpc",
+        "version": "20260818120000",
+        "statements_md5": "f9ce946240a411386168ef80a2712936",
+        "statement_count": 4
+      },
+      {
+        "name": "project_school_registry",
+        "version": "20260818150000",
+        "statements_md5": "17abcce49f0de3ae9e8b08add1e4b1e5",
+        "statement_count": 31
+      },
+      {
+        "name": "project_school_import_rpcs",
+        "version": "20260818151000",
+        "statements_md5": "61ee864971b0b6bcdec11292ed17d8e7",
+        "statement_count": 10
+      },
+      {
+        "name": "narrow_project_school_import_privileges",
+        "version": "20260818152000",
+        "statements_md5": "08ac150726ae655c52f8c007c1fc3ade",
+        "statement_count": 17
+      },
+      {
+        "name": "atomic_order_archive_restore",
+        "version": "20260820044803",
+        "statements_md5": "ebd45b2b3979dd8ff3b47cc7000337af",
+        "statement_count": 10
+      },
+      {
+        "name": "project_planning_versions",
+        "version": "20260820070600",
+        "statements_md5": "94d95a92d1ff66d0e1efb9a404adabe1",
+        "statement_count": 21
+      },
+      {
+        "name": "project_plan_rpcs",
+        "version": "20260820070700",
+        "statements_md5": "bdc69598c3d72dd317ae125178d4a6f2",
+        "statement_count": 6
+      },
+      {
+        "name": "project_execution_lifecycle",
+        "version": "20260820074429",
+        "statements_md5": "a23f8fed695910c1abbcbd8dcfcf004d",
+        "statement_count": 49
+      },
+      {
+        "name": "project_customer_access",
+        "version": "20260820074432",
+        "statements_md5": "7472be823f40fa9479851e85984fb4fd",
+        "statement_count": 10
+      },
+      {
+        "name": "prevent_stale_project_plan_approval",
+        "version": "20260820090334",
+        "statements_md5": "0b0e1d5c46b795bd41e19b1456672f95",
+        "statement_count": 5
+      },
+      {
+        "name": "prevent_project_plan_version_rollback",
+        "version": "20260820091603",
+        "statements_md5": "2003a8b77889bf1642c84bb0b21746d8",
+        "statement_count": 1
+      },
+      {
+        "name": "add_project_site_technician_assignment",
+        "version": "20260820095534",
+        "statements_md5": "775d757088dea7e8bdb3e6b89d6f6935",
+        "statement_count": 8
+      },
+      {
+        "name": "technician_manager_team_summary",
+        "version": "20260822033551",
+        "statements_md5": "e883dcb82360f34cd17a37d57594634b",
+        "statement_count": 3
+      },
+      {
+        "name": "service_order_warehouse_receipt",
+        "version": "20260823093000",
+        "statements_md5": "5fdae44f81402c23d18b1928ff1c0747",
+        "statement_count": 4
+      },
+      {
+        "name": "harden_warehouse_receipt_and_password_rotation",
+        "version": "20260823110338",
+        "statements_md5": "4be86623e343bac4422276d11735f90d",
+        "statement_count": 17
+      },
+      {
+        "name": "correct_imported_ac_types",
+        "version": "20260823121730",
+        "statements_md5": "edc92a7b789e1e7f4ecccba0e9fdc34d",
+        "statement_count": 2
+      },
+      {
+        "name": "independent_complaint_cases",
+        "version": "20260824200505",
+        "statements_md5": "c4a64fbf0159d70a3c818aa3672a9b2f",
+        "statement_count": 32
+      },
+      {
+        "name": "project_configuration_domain",
+        "version": "20260825100000",
+        "statements_md5": "568b8936a6fdc69937e1eabc46286ec4",
+        "statement_count": 81
+      },
+      {
+        "name": "project_configuration_commands",
+        "version": "20260825101500",
+        "statements_md5": "464f31805c0c3466601178b4a5e5cf84",
+        "statement_count": 25
+      },
+      {
+        "name": "project_configuration_catalog_command",
+        "version": "20260825102500",
+        "statements_md5": "605d2b9ac7068ef8217d82f900d1d311",
+        "statement_count": 7
+      },
+      {
+        "name": "project_execution_action_contract",
+        "version": "20260825103000",
+        "statements_md5": "3dc4d4e36bdf1c7163b41cb6c72abb6e",
+        "statement_count": 23
+      },
+      {
+        "name": "project_reporting_reads",
+        "version": "20260825104500",
+        "statements_md5": "ae0b01604d4fe8a4daf289a3971340e3",
+        "statement_count": 5
+      },
+      {
+        "name": "service_order_closure_policy",
+        "version": "20260826130756",
+        "statements_md5": "11b398009022cb9be13d491fdbf9d4a8",
+        "statement_count": 21
+      },
+      {
+        "name": "complaint_regional_manager_assignment",
+        "version": "20260826202126",
+        "statements_md5": "78eecb55a97a6b9d8a3e2b59c41adeb9",
+        "statement_count": 7
+      },
+      {
+        "name": "centralized_order_reference_catalogs",
+        "version": "20260826204125",
+        "statements_md5": "19fe9546b36c30138af593b75d3ba728",
+        "statement_count": 54
+      },
+      {
+        "name": "centralized_device_catalog",
+        "version": "20260826211043",
+        "statements_md5": "73eeb342f3db28ff8cb50f7e2ac34dd3",
+        "statement_count": 17
+      },
+      {
+        "name": "preserve_inactive_password_requirement",
+        "version": "20260827073000",
+        "statements_md5": "94c7d6fff14158a6cc399e23ca91cb7b",
+        "statement_count": 4
+      },
+      {
+        "name": "technician_workspace_summary",
+        "version": "20260828084035",
+        "statements_md5": "b2528f4801765200a12383285f3bff15",
+        "statement_count": 4
+      },
+      {
+        "name": "fix_technician_workspace_summary_actor_scope",
+        "version": "20260828101500",
+        "statements_md5": "b2528f4801765200a12383285f3bff15",
+        "statement_count": 4
+      },
+      {
+        "name": "system_owner_authority",
+        "version": "20260829090512",
+        "statements_md5": "6e8edec0d329c6a38290a409700b8048",
+        "statement_count": 12
+      },
+      {
+        "name": "system_owner_bootstrap_actor",
+        "version": "20260829105138",
+        "statements_md5": "2ae33ae8c75261401ab7301e67ba0ea5",
+        "statement_count": 3
+      },
+      {
+        "name": "prevent_inline_service_order_photos",
+        "version": "20260829183233",
+        "statements_md5": "19c7e62bac858862986988cf2c94f5cc",
+        "statement_count": 2
+      },
+      {
+        "name": "system_owner_order_date_health",
+        "version": "20260830090000",
+        "statements_md5": "7434bd27d4833d1bebe1c76b3cedf5e0",
+        "statement_count": 3
+      },
+      {
+        "name": "harden_zamil_orders_data_api_access",
+        "version": "20260830122046",
+        "statements_md5": "6de9fb77fe01704e8df4f6c6980f2341",
+        "statement_count": 7
+      },
+      {
+        "name": "customer_service_manual_order_index",
+        "version": "20260830193110",
+        "statements_md5": "789d7a34b57a03f51bfb8d2d9e7a84db",
+        "statement_count": 3
+      },
+      {
+        "name": "project_default_equipment_catalog",
+        "version": "20260831193000",
+        "statements_md5": "6e309e4827949c2e07620773d59baa12",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_direct_ownership",
+        "version": "20260831194500",
+        "statements_md5": "7e518345a15830b5b60c2a7ccbe3e014",
+        "statement_count": 3
+      },
+      {
+        "name": "enforce_complaint_customer_order_link",
+        "version": "20260901120000",
+        "statements_md5": "5354ae9ea83d0ab8572d6cda873eac96",
+        "statement_count": 4
+      },
+      {
+        "name": "system_owner_order_control_foundation",
+        "version": "20260901232112",
+        "statements_md5": "50691e07f4109f524d881318bda91445",
+        "statement_count": 18
+      },
+      {
+        "name": "system_owner_order_control_commands",
+        "version": "20260901233434",
+        "statements_md5": "f7ad51b3f5fbbf4f22e4f50a38a84d2c",
+        "statement_count": 3
+      },
+      {
+        "name": "customer_engagement_foundation",
+        "version": "20260903103000",
+        "statements_md5": "8ece6ccae43dc5033d81f7fef326609d",
+        "statement_count": 61
+      },
+      {
+        "name": "customer_engagement_commands",
+        "version": "20260903104500",
+        "statements_md5": "6cfcf7e8bb2209bb28c309d438e8384a",
+        "statement_count": 6
+      },
+      {
+        "name": "guard_service_order_replacement_engagement",
+        "version": "20260905173818",
+        "statements_md5": "d722bd94747ea0b7d018038b9d2d32f5",
+        "statement_count": 6
+      },
+      {
+        "name": "customer_engagement_read_backbone",
+        "version": "20260906113000",
+        "statements_md5": "e92ac945e0255e38b4c4082e01562bed",
+        "statement_count": 19
+      },
+      {
+        "name": "customer_engagement_contact_lookup",
+        "version": "20260906150000",
+        "statements_md5": "b08f07b06a490161f9239384a784e417",
+        "statement_count": 3
+      },
+      {
+        "name": "customer_engagement_follow_up_automation",
+        "version": "20260906170000",
+        "statements_md5": "f387268d74228fd202db1fca3c77d1e4",
+        "statement_count": 9
+      },
+      {
+        "name": "normalize_ras_tanura_city_aliases",
+        "version": "20260908120000",
+        "statements_md5": "3d56e0fd74db8077f0349be21ea5229b",
+        "statement_count": 1
+      },
+      {
+        "name": "customer_engagement_work_queues",
+        "version": "20260908214907",
+        "statements_md5": "f37dc5668a94d3208a88fd5bd14fe041",
+        "statement_count": 3
+      },
+      {
+        "name": "project_geography",
+        "version": "20260909143000",
+        "statements_md5": "7cfea0e16430e15ce25d17ea5dcb694e",
+        "statement_count": 19
+      },
+      {
+        "name": "project_geography_commands",
+        "version": "20260909144500",
+        "statements_md5": "e4841f9b7e30793e16b8b45c0fc33136",
+        "statement_count": 8
+      },
+      {
+        "name": "national_project_creation",
+        "version": "20260909150000",
+        "statements_md5": "d37183d939dcbc831c760d2943b88b23",
+        "statement_count": 4
+      },
+      {
+        "name": "national_project_creation_idempotency",
+        "version": "20260909151000",
+        "statements_md5": "f9643c431bab2595803527c82fe00faa",
+        "statement_count": 12
+      },
+      {
+        "name": "project_site_city_import",
+        "version": "20260909153000",
+        "statements_md5": "aa01ffa664054946a7b658f77bce655a",
+        "statement_count": 11
+      },
+      {
+        "name": "project_site_city_import_concurrency",
+        "version": "20260909160000",
+        "statements_md5": "a3d446543e09d8bb53a3175024d8976e",
+        "statement_count": 6
+      },
+      {
+        "name": "project_configuration_registry_derivation",
+        "version": "20260909161000",
+        "statements_md5": "011ec19fb0297aa3320ff6dd00cb410a",
+        "statement_count": 5
+      },
+      {
+        "name": "project_configuration_registry_school_source_filter",
+        "version": "20260909162000",
+        "statements_md5": "251589407bdaea756187f05109d0599c",
+        "statement_count": 5
+      },
+      {
+        "name": "project_geography_read_models",
+        "version": "20260909163000",
+        "statements_md5": "e9833f79e4ea21bf1f6cd90ec9e48caf",
+        "statement_count": 7
+      },
+      {
+        "name": "project_geography_filtered_reads",
+        "version": "20260910051500",
+        "statements_md5": "cfd4b9c0aab28f291b34016d4d3a97a1",
+        "statement_count": 8
+      },
+      {
+        "name": "project_execution_filtered_reads",
+        "version": "20260910060000",
+        "statements_md5": "371ba6e705ddb6503076a2ed3b1d142d",
+        "statement_count": 3
+      },
+      {
+        "name": "provision_project_eastern_area",
+        "version": "20260910060001",
+        "statements_md5": "7978860c73e28053aa59c43514d37297",
+        "statement_count": 3
+      },
+      {
+        "name": "secure_project_site_import_preview_city_update",
+        "version": "20260910180437",
+        "statements_md5": "4694a246ed12d06fa86a965d5eedcb9d",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_import_commit_privilege",
+        "version": "20260910190000",
+        "statements_md5": "5cb77fd1f45b772acee09d65fa9afcc0",
+        "statement_count": 3
+      },
+      {
+        "name": "project_site_import_commit_baseline",
+        "version": "20260910200000",
+        "statements_md5": "838747edf615349f80f46043253af083",
+        "statement_count": 6
+      },
+      {
+        "name": "project_site_import_commit_internal_privileges",
+        "version": "20260910201000",
+        "statements_md5": "278c1b4810aa3c5d8078c2af564eacf2",
+        "statement_count": 5
+      },
+      {
+        "name": "project_site_import_committed_baseline_backfill",
+        "version": "20260910202000",
+        "statements_md5": "e7ca25f23b14d21a103369bf54f4c2e1",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_visibility",
+        "version": "20260913090000",
+        "statements_md5": "5cec0e53ef79f11dcdec8c9197feca39",
+        "statement_count": 4
+      },
+      {
+        "name": "project_customer_sites_evidence_count",
+        "version": "20260913090500",
+        "statements_md5": "cad3a4007927174a44a8c3b5a79267fc",
+        "statement_count": 1
+      },
+      {
+        "name": "project_customer_sites_evidence_count_visibility_gate",
+        "version": "20260913090501",
+        "statements_md5": "f4fc41c05259b0a3be1f9c8141e5ea17",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_category",
+        "version": "20260913120000",
+        "statements_md5": "8adb388bfa315cbcb5b1169e814edd57",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_evidence_category_limits",
+        "version": "20260913120500",
+        "statements_md5": "6aeb5132e9066c8ace0969ea578b9a84",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_add_evidence",
+        "version": "20260913150000",
+        "statements_md5": "f4cd4ed1e926e21170dfa9eecd3570c8",
+        "statement_count": 6
+      },
+      {
+        "name": "project_customer_installation_report",
+        "version": "20260915090000",
+        "statements_md5": "405759b0c8d5d5d7f8b1823985ee376b",
+        "statement_count": 4
+      },
+      {
+        "name": "project_customer_sites_installed_date_filter",
+        "version": "20260916090000",
+        "statements_md5": "c1ec1365922546671226ed463c1dfc31",
+        "statement_count": 1
+      },
+      {
+        "name": "project_site_technician_scheduled_installation_date",
+        "version": "20260916100000",
+        "statements_md5": "047f3a25da3d7803793bfeb94fcef3a0",
+        "statement_count": 4
+      },
+      {
+        "name": "project_execution_sites_installed_today_count",
+        "version": "20260916130000",
+        "statements_md5": "c4f0e85174132c25bbf740c0636e95fa",
+        "statement_count": 3
+      },
+      {
+        "name": "project_customer_sites_installed_today_count",
+        "version": "20260916140000",
+        "statements_md5": "19d17e1b719d00ac1f19bf3a2d92e765",
+        "statement_count": 3
+      },
+      {
+        "name": "project_customer_installation_report_installed_date_filter",
+        "version": "20260916150000",
+        "statements_md5": "c8da143f86169c6eeb0dccd3c58b0ec5",
+        "statement_count": 4
+      },
+      {
+        "name": "project_site_contacts",
+        "version": "20260916160000",
+        "statements_md5": "9ec24b54a80862474b416815cec20aee",
+        "statement_count": 7
+      },
+      {
+        "name": "project_execution_admin_override_completeness",
+        "version": "20260919120000",
+        "statements_md5": "d92882dcffea8262d8aee77169b02511",
+        "statement_count": 1
+      },
+      {
+        "name": "project_execution_sites_assigned_user_filter",
+        "version": "20260919130000",
+        "statements_md5": "ea46b1c139676bc6def255588eadcba9",
+        "statement_count": 4
+      },
+      {
+        "name": "allow_team_lead_evidence_and_issues_extra_work_category",
+        "version": "20260919225313",
+        "statements_md5": "36c6433663a8895cdcfcfc812f59ca98",
+        "statement_count": 8
+      },
+      {
+        "name": "restore_project_site_contacts_with_assignee_filter",
+        "version": "20260919231838",
+        "statements_md5": "07813736c8326d46a8e3526a69d72f5f",
+        "statement_count": 3
+      },
+      {
+        "name": "school_customer_submissions_and_scheduled_tasks",
+        "version": "20260919233514",
+        "statements_md5": "9f6a21f153bc7b6b1ee6a547873fb11d",
+        "statement_count": 26
+      },
+      {
+        "name": "school_operations_foundation",
+        "version": "20260921125344",
+        "statements_md5": "cbf60a30875021abf3ed34d7a1be6614",
+        "statement_count": 27
+      },
+      {
+        "name": "system_owner_project_baseline_adjustment",
+        "version": "20260921193000",
+        "statements_md5": "91ee32020de6bd23bb9eecca2425da79",
+        "statement_count": 10
+      },
+      {
+        "name": "operational_notification_outbox",
+        "version": "20261022165650",
+        "statements_md5": "1e26558fd0e00487a1d238aebd4b72e9",
+        "statement_count": 8
+      },
+      {
+        "name": "assignment_policy_foundation",
+        "version": "20261031002951",
+        "statements_md5": "094631e80c49f4e0636f1225ba210e2e",
+        "statement_count": 22
+      },
+      {
+        "name": "assignment_preview_atomic_commit",
+        "version": "20261031005136",
+        "statements_md5": "2fe49938808d6116c69afb70f3e781a9",
+        "statement_count": 13
+      },
+      {
+        "name": "assignment_policy_manager_facts",
+        "version": "20261031005844",
+        "statements_md5": "83fae7d77708704e85767e077e892888",
+        "statement_count": 20
+      },
+      {
+        "name": "assignment_legacy_writer_guard",
+        "version": "20261031011449",
+        "statements_md5": "2e6c5593ef2ee54e15bbf0582ea2412a",
+        "statement_count": 18
+      },
+      {
+        "name": "assignment_automation_identity",
+        "version": "20261031020000",
+        "statements_md5": "c0fc34022b6f69e5d8117b09103eb7fd",
+        "statement_count": 19
+      },
+      {
+        "name": "assignment_automation_runs",
+        "version": "20261031160453",
+        "statements_md5": "7fa795188287d44b443fa5306216a410",
+        "statement_count": 23
+      },
+      {
+        "name": "service_order_canonical_city",
+        "version": "20261104000100",
+        "statements_md5": "e11ba5b71a06e3999c37db05d951b4f9",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_city_resolver_compatibility",
+        "version": "20261104000200",
+        "statements_md5": "a43b55d324b8e38996846cbd3df4af5a",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_operational_qassim_city",
+        "version": "20261105210334",
+        "statements_md5": "09debfd40cd88ca099240daf9219c795",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_reactive_automation_fence",
+        "version": "20261106120948",
+        "statements_md5": "f556d97e7f0f4a54d1f3a4f6d065b065",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_revoked_intake_run_recovery",
+        "version": "20261106122558",
+        "statements_md5": "c59264dab0ae0528d8c690c30b90ce4e",
+        "statement_count": 1
+      },
+      {
+        "name": "manual_assignment_operational_override",
+        "version": "20261107052819",
+        "statements_md5": "147dff5b704bc67bbd8d13fc84efbc07",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_provider_history",
+        "version": "20261107054539",
+        "statements_md5": "7b62c837c556f3283c9022a4291af9fc",
+        "statement_count": 1
+      },
+      {
+        "name": "assignment_guard_existing_owner_moves",
+        "version": "20261107120000",
+        "statements_md5": "10cde045506ef5923d573962e4db1f29",
+        "statement_count": 1
+      },
+      {
+        "name": "zamil_export_reconcile",
+        "version": "20261107120100",
+        "statements_md5": "594064cbe348e518e678aa3e8506829f",
+        "statement_count": 1
+      },
+      {
+        "name": "internal_completion_team_manager",
+        "version": "20261108150000",
+        "statements_md5": "95915e09db071cb3bb6b165b20e75898",
+        "statement_count": 1
+      },
+      {
+        "name": "service_order_photo_upload_idempotency",
+        "version": "20261108170000",
+        "statements_md5": "6385787d48aa1e98780fdb3afcb3f58c",
+        "statement_count": 8
+      },
+      {
+        "name": "kumeeltech_device_account_binding",
+        "version": "20261109090000",
+        "statements_md5": "95e3751a1f2c45f7d208df5597765647",
+        "statement_count": 2
+      },
+      {
+        "name": "reconcile_push_outbox_expiry_contract",
+        "version": "20261112124017",
+        "statements_md5": "3d960f0c3cf4fd1fa85950b420c82aeb",
+        "statement_count": 1
+      },
+      {
+        "name": "preserve_absent_school_import_presence",
+        "version": "20261112124018",
+        "statements_md5": "ad41e9503fec6ac98a17780c5d091741",
+        "statement_count": 1
+      },
+      {
+        "name": "school_import_nonretryable_revision_conflicts",
+        "version": "20261112141547",
+        "statements_md5": "ad48f9a0ee3a2faab2fba65d5b7d61e6",
+        "statement_count": 1
+      },
+      {
+        "name": "order_site_issues",
+        "version": "20261112160000",
+        "statements_md5": "87cafc90ec0972e66f8da97bf4f04f7f",
+        "statement_count": 1
+      },
+      {
+        "name": "site_issue_notification_labels",
+        "version": "20261113090000",
+        "statements_md5": "c455ca4248752fb2bed82e60b6196442",
+        "statement_count": 1
+      }
+    ],
+    "functions": [
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "e8717cb71a10eb27c4df74cffa68e7a6",
+        "signature": "apply_manual_order_assignment(bigint,bigint,bigint,jsonb,jsonb,jsonb,jsonb)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "462e82722bc2c04672a290951e00980b"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "296f7637bc466af67853b93b031a005c",
+        "signature": "claim_assignment_push_outbox(bigint,uuid,integer)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "bce02bf608d5cfbbd6c81ba4a8bb699d"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres}",
+        "invoker": true,
+        "body_md5": "4e282ecab324cd86efb50c214290ccab",
+        "signature": "commit_project_site_import_legacy(bigint,uuid,bigint,text,integer,jsonb)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "f7aeb7fe7e2c321e32619340b311d442"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "79a99674eeec63a62c0dd01de5fcb1c9",
+        "signature": "create_operational_notification(bigint,text,text,text,bigint,text)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "52266cf964fc1730c64b62d66c227105"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "fb3f0d4efbd3516e0ab85e24e2355717",
+        "signature": "list_pending_assignment_push_outbox(integer)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "25b3848d4a125f4af8b0546eee19b946"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "29cc95776337b135cb744b44ed7d31c7",
+        "signature": "report_order_site_issue(bigint,bigint,text,text,uuid,text)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "b84cb4d8e0b4f19f39b89e6252bcd22d"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "045972d55ff4ea32a6baa2bfb6b085fa",
+        "signature": "resolve_order_site_issue(bigint,bigint,text,text,text)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "b5de228d3d78a3b352305240cf85bcf2"
+      },
+      {
+        "owner": "postgres",
+        "grants": "{postgres=X/postgres,service_role=X/postgres}",
+        "invoker": true,
+        "body_md5": "facd431f85fbe362664e55739402ddaa",
+        "signature": "site_issue_category_label(text)",
+        "configuration": [
+          "search_path=\"\""
+        ],
+        "definition_md5": "50b65401f67fb5f54e78f8d0f08cd2ea"
+      }
+    ]
+  },
+  "cloudflare": {
+    "tarkeeb-pro-edge-api": {
+      "compatibility_date": "2026-07-01",
+      "bindings": [
+        {
+          "name": "API_RATE_LIMITER",
+          "namespace_id": "2026080202",
+          "simple": {
+            "limit": 100,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "APP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_QUEUE_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "AUTH_ACCOUNT_LIFECYCLE_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "AUTH_RATE_LIMITER",
+          "namespace_id": "2026080201",
+          "simple": {
+            "limit": 10,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "AUTH_ROLLING_MIGRATION_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "CORS_ALLOWED_ORIGINS",
+          "text": "capacitor://localhost,https://trkeebpro.app,https://www.trkeebpro.app,https://tarkeeb-pro-frontend.kumeelmoon9610.workers.dev,https://tarkeeb-pro-frontend.kumeelalnahab.workers.dev",
+          "type": "plain_text"
+        },
+        {
+          "name": "DB_PROVIDER",
+          "text": "supabase",
+          "type": "plain_text"
+        },
+        {
+          "name": "EXCEL_RATE_LIMITER",
+          "namespace_id": "2026080203",
+          "simple": {
+            "limit": 5,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "bucket_name": "rentit-files",
+          "name": "FILES_BUCKET",
+          "type": "r2_bucket"
+        },
+        {
+          "name": "FIREBASE_SERVICE_ACCOUNT_JSON",
+          "type": "secret_text"
+        },
+        {
+          "name": "IMPORT_JOBS_QUEUE",
+          "queue_name": "tarkeeb-import-jobs",
+          "type": "queue"
+        },
+        {
+          "name": "INTERNAL_PROXY_SECRET",
+          "type": "secret_text"
+        },
+        {
+          "name": "JWT_SECRET",
+          "type": "secret_text"
+        },
+        {
+          "name": "LEGACY_QUERY_CREDENTIALS_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "LICENSE_KV",
+          "namespace_id": "8711e7e415f34abba4fd50c91f8a61cf",
+          "type": "kv_namespace"
+        },
+        {
+          "class_name": "MonitoringCounter",
+          "name": "MONITORING_COUNTER",
+          "namespace_id": "0e3c26962794453c8a0bed8e33341ba2",
+          "type": "durable_object_namespace"
+        },
+        {
+          "name": "RATE_LIMIT_API",
+          "text": "100",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_AUTH",
+          "text": "10",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_CUSTOMER_UPLOAD",
+          "text": "5",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_EXCEL",
+          "text": "5",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_TECHNICIAN",
+          "text": "90",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_API_MODE",
+          "text": "production",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_PUBLISHABLE_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_SECRET_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_SERVICE_ROLE_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_SQL_COMPAT_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_URL",
+          "text": "https://ebpdlfweiojtqwrragzc.supabase.co",
+          "type": "plain_text"
+        },
+        {
+          "name": "SYNC_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "TECHNICIAN_APP_API_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "TECHNICIAN_RATE_LIMITER",
+          "namespace_id": "2026080204",
+          "simple": {
+            "limit": 90,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "VPS_AUTOMATION_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "WEB_PUSH_PRIVATE_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "WEB_PUSH_PUBLIC_KEY",
+          "type": "plain_text",
+          "fingerprint": "BAhfKE…PaN1-E"
+        },
+        {
+          "name": "ZAMIL_AUTH_PUBLIC",
+          "type": "secret_text"
+        },
+        {
+          "name": "ZAMIL_LOGIN_EMAIL",
+          "type": "secret_text"
+        },
+        {
+          "name": "ZAMIL_LOGIN_PASSWORD",
+          "type": "secret_text"
+        }
+      ],
+      "deployments": [
+        {
+          "id": "7d9cc940-87f7-49a9-a6af-0bbd8e54edec",
+          "created_on": "2026-11-09T15:56:15.717689Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "a6302045-9d65-4aea-b36f-fed76e7dcdb6",
+              "percentage": 100
+            }
+          ]
+        },
+        {
+          "id": "8aafe34e-d006-406a-bebf-fc5d2cda3fab",
+          "created_on": "2026-11-09T15:45:58.560759Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "35e56690-d6f0-4c72-ac22-e0fbfce301ba",
+              "percentage": 100
+            }
+          ]
+        }
+      ],
+      "schedules": {
+        "schedules": [
+          {
+            "cron": "*/5 * * * *",
+            "created_on": "2026-07-16T10:50:19.913704Z",
+            "modified_on": "2026-10-12T22:09:47.017847Z"
+          }
+        ]
+      }
+    },
+    "tarkeeb-pro-frontend": {
+      "compatibility_date": "2026-07-01",
+      "bindings": [
+        {
+          "name": "API_FALLBACK_ORIGIN",
+          "text": "https://api.trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "name": "API_ORIGIN",
+          "text": "https://edge-api.internal",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        },
+        {
+          "name": "CANONICAL_ORIGIN",
+          "text": "https://trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "environment": "production",
+          "name": "EDGE_API",
+          "service": "tarkeeb-pro-edge-api",
+          "type": "service"
+        },
+        {
+          "name": "EXCEL_UPLOAD_ORIGIN",
+          "text": "",
+          "type": "plain_text"
+        },
+        {
+          "name": "INTERNAL_PROXY_SECRET",
+          "type": "secret_text"
+        }
+      ],
+      "deployments": [
+        {
+          "id": "7f020026-bf03-44b1-8287-c53f9220925f",
+          "created_on": "2026-11-10T22:08:09.828583Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "04b07afe-d4a5-4040-a48b-cd87877f9b0b",
+              "percentage": 100
+            }
+          ]
+        },
+        {
+          "id": "845d3996-7788-4536-a233-8d06c49bb45a",
+          "created_on": "2026-11-10T22:06:06.771092Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "ef2fd32e-e6df-4d40-8cbf-88df25168cc1",
+              "percentage": 100
+            },
+            {
+              "version_id": "04b07afe-d4a5-4040-a48b-cd87877f9b0b",
+              "percentage": 0
+            }
+          ]
+        }
+      ]
+    },
+    "tarkeeb-pro-edge-api-staging": {
+      "compatibility_date": "2026-07-01",
+      "bindings": [
+        {
+          "name": "ADDITIONAL_WORKS_HTTP_ENABLED",
+          "text": "false",
+          "type": "plain_text"
+        },
+        {
+          "name": "ADDITIONAL_WORKS_WRITES_ENABLED",
+          "text": "false",
+          "type": "plain_text"
+        },
+        {
+          "name": "API_RATE_LIMITER",
+          "namespace_id": "2026080302",
+          "simple": {
+            "limit": 500,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "APP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_QUEUE_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "AUTH_ACCOUNT_LIFECYCLE_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "AUTH_RATE_LIMITER",
+          "namespace_id": "2026080301",
+          "simple": {
+            "limit": 100,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "AUTH_ROLLING_MIGRATION_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "CORS_ALLOWED_ORIGINS",
+          "text": "https://staging.trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "name": "DB_PROVIDER",
+          "text": "supabase",
+          "type": "plain_text"
+        },
+        {
+          "name": "ENVIRONMENT",
+          "text": "staging",
+          "type": "plain_text"
+        },
+        {
+          "name": "EXCEL_RATE_LIMITER",
+          "namespace_id": "2026080303",
+          "simple": {
+            "limit": 5,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "bucket_name": "rentit-files-staging",
+          "name": "FILES_BUCKET",
+          "type": "r2_bucket"
+        },
+        {
+          "name": "FIREBASE_SERVICE_ACCOUNT_JSON",
+          "type": "secret_text"
+        },
+        {
+          "name": "IMPORT_JOBS_QUEUE",
+          "queue_name": "tarkeeb-import-jobs-staging",
+          "type": "queue"
+        },
+        {
+          "name": "INTERNAL_PROXY_SECRET",
+          "type": "secret_text"
+        },
+        {
+          "name": "JWT_SECRET",
+          "type": "secret_text"
+        },
+        {
+          "name": "LEGACY_QUERY_CREDENTIALS_ENABLED",
+          "text": "false",
+          "type": "plain_text"
+        },
+        {
+          "name": "LICENSE_KV",
+          "namespace_id": "e19db89faed34f339201951efd27c0bb",
+          "type": "kv_namespace"
+        },
+        {
+          "class_name": "MonitoringCounter",
+          "name": "MONITORING_COUNTER",
+          "namespace_id": "a6c5bb22e5dc4993ab1a9c0496fb82dc",
+          "type": "durable_object_namespace"
+        },
+        {
+          "name": "NODE_ENV",
+          "text": "production",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_API",
+          "text": "500",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_AUTH",
+          "text": "100",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_CUSTOMER_UPLOAD",
+          "text": "5",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_EXCEL",
+          "text": "5",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_IP",
+          "text": "600",
+          "type": "plain_text"
+        },
+        {
+          "name": "RATE_LIMIT_TECHNICIAN",
+          "text": "90",
+          "type": "plain_text"
+        },
+        {
+          "name": "SECURITY_IP_RATE_LIMITER",
+          "namespace_id": "2026110606",
+          "simple": {
+            "limit": 600,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "SUPABASE_API_MODE",
+          "text": "staging",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_PUBLISHABLE_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_SECRET_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "SUPABASE_SQL_COMPAT_ENABLED",
+          "text": "true",
+          "type": "plain_text"
+        },
+        {
+          "name": "SUPABASE_URL",
+          "text": "https://vujcasxqmzltfmstijwu.supabase.co",
+          "type": "plain_text"
+        },
+        {
+          "name": "SYNC_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "TECHNICIAN_APP_API_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "TECHNICIAN_RATE_LIMITER",
+          "namespace_id": "2026080304",
+          "simple": {
+            "limit": 90,
+            "period": 60
+          },
+          "type": "ratelimit"
+        },
+        {
+          "name": "VPS_AUTOMATION_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "WEB_PUSH_PRIVATE_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "WEB_PUSH_PUBLIC_KEY",
+          "type": "plain_text",
+          "fingerprint": "BFu09a…vWmwmQ"
+        },
+        {
+          "name": "WHATSAPP_VERIFY_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "environment": "production",
+          "name": "ZAMIL_SIMULATOR",
+          "service": "tarkeeb-zamil-simulator-staging",
+          "type": "service"
+        }
+      ],
+      "deployments": [
+        {
+          "id": "290439d5-c09f-4b9a-8aa6-59ac4c827ea6",
+          "created_on": "2026-11-12T20:48:28.330557Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "dd23f52f-dfbd-4041-ab1a-b78242bd95b7",
+              "percentage": 100
+            }
+          ]
+        },
+        {
+          "id": "093bb4f5-60f7-4288-81b3-59ee3f40073f",
+          "created_on": "2026-11-12T20:45:48.144356Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "dd1ddcc1-8b55-4bc3-8202-3089bbe2757d",
+              "percentage": 100
+            }
+          ]
+        }
+      ],
+      "schedules": {
+        "schedules": []
+      }
+    },
+    "tarkeeb-pro-frontend-staging": {
+      "compatibility_date": "2026-07-01",
+      "bindings": [
+        {
+          "name": "API_FALLBACK_ORIGIN",
+          "text": "https://api-staging.trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "name": "API_ORIGIN",
+          "text": "https://edge-api-staging.internal",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        },
+        {
+          "environment": "production",
+          "name": "EDGE_API",
+          "service": "tarkeeb-pro-edge-api-staging",
+          "type": "service"
+        },
+        {
+          "name": "EXCEL_UPLOAD_ORIGIN",
+          "text": "https://api-staging.trkeebpro.app",
+          "type": "plain_text"
+        },
+        {
+          "name": "INTERNAL_PROXY_SECRET",
+          "type": "secret_text"
+        }
+      ],
+      "deployments": [
+        {
+          "id": "a296fe86-e426-4def-a374-6382915ddda2",
+          "created_on": "2026-11-12T20:36:13.651594Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "a84e8df8-bc8f-4df6-b339-d0ac08dcc156",
+              "percentage": 100
+            }
+          ]
+        },
+        {
+          "id": "ee0f47c9-0b9f-49a3-8536-7d6a92bfa188",
+          "created_on": "2026-11-07T08:32:23.113269Z",
+          "strategy": "percentage",
+          "versions": [
+            {
+              "version_id": "2b84784a-2665-412f-9efa-fad59d9a37da",
+              "percentage": 100
+            }
+          ]
+        }
+      ]
+    },
+    "domains": [
+      {
+        "hostname": "api.trkeebpro.app",
+        "service": "tarkeeb-pro-edge-api",
+        "enabled": true
+      },
+      {
+        "hostname": "trkeebpro.app",
+        "service": "tarkeeb-pro-frontend",
+        "enabled": true
+      },
+      {
+        "hostname": "www.trkeebpro.app",
+        "service": "tarkeeb-pro-frontend",
+        "enabled": true
+      },
+      {
+        "hostname": "staging.trkeebpro.app",
+        "service": "tarkeeb-pro-frontend-staging",
+        "enabled": true
+      },
+      {
+        "hostname": "api-staging.trkeebpro.app",
+        "service": "tarkeeb-pro-edge-api-staging",
+        "enabled": true
+      }
+    ]
+  },
+  "mail": {
+    "routing": {
+      "zone": "1e0a73e4f26e6556d73b2c27cab9df27",
+      "routingEnabled": false,
+      "rules": []
+    },
+    "dns": {
+      "mx": [],
+      "spfPresent": false,
+      "dmarcPresent": false
+    }
+  }
+}

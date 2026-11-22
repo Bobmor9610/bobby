@@ -898,4 +898,23 @@ test.describe('Staging authenticated journey', () => {
     await expect(page.getByText(/مهامي|My tasks|جميع الطلبات|All tasks/i).first()).toBeVisible();
   });
 
+  test('admin can load the assignment policy section', async ({ page }) => {
+    const account = accounts.find(({ role }) => role === 'admin');
+    test.skip(!account?.email || !account?.password, 'Set Staging-only admin credentials.');
+
+    await signIn(page, account);
+
+    const policies = await pageApi(page, '/api/operations/assignment-policies');
+    expect(policies.status, JSON.stringify(policies.body)).toBe(200);
+    expect(policies.body.engine?.httpEnabled).toBe(true);
+    expect(policies.body.engine?.writesEnabled).toBe(true);
+    expect(Array.isArray(policies.body.cities)).toBe(true);
+    expect(Array.isArray(policies.body.managers)).toBe(true);
+
+    await page.goto('/admin/operations/assignments');
+    await page.getByRole('tab', { name: /سياسات المناطق|Area policies/ }).click();
+    await expect(page.locator('.assignment-policies-panel')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /سياسات المناطق|Area policies/ })).toBeVisible();
+  });
+
 });

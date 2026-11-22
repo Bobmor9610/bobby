@@ -1,9 +1,12 @@
 import { buildCorsHeaders, buildSecurityHeaders } from "./securityGateway.js";
+import { isRequestBodyLimitExceeded, requestBodyLimitError } from "./requestBodyLimit.js";
 
 export async function readJson(request) {
   try {
     return await request.json();
-  } catch {
+  } catch (error) {
+    // Malformed JSON keeps the historical {} fallback; an over-limit body must surface as 413.
+    if (isRequestBodyLimitExceeded(request, error)) throw requestBodyLimitError(request, error);
     return {};
   }
 }

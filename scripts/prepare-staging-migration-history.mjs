@@ -4,7 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-export const STAGING_REF = "dfxmvsydcjabmlkzmsru";
+export const STAGING_REF = "vujcasxqmzltfmstijwu";
 export const STAGING_ONLY_MIGRATIONS = Object.freeze([
   "20260829090512_system_owner_authority.sql",
   "20260829105138_system_owner_bootstrap_actor.sql",

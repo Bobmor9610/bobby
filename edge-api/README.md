@@ -48,7 +48,7 @@ npm run dev
 
 إذا أردت استقبال رفع Excel من الموقع العام على هذا الخادم المحلي:
 
-- اجعل `JWT_SECRET` المحلي مساويًا لسر الإنتاج حتى تقبل التوكنات القادمة من المستخدمين المسجلين على `trkeebpro.app`.
+- استخدم `JWT_SECRET` محليًا خاصًا وعشوائيًا في ملف `.dev.vars` غير متتبع. لا تنسخ أي سر من Production أو Staging إلى جهاز تطوير، ولا تعتمد على توكنات مستخدمين حقيقيين محليًا (راجع `AGENTS.md`). النطاق `kumeelalnahab.com` متقاعد منذ 2026-11-12.
 - انشر هذا الخادم بعنوان عام ثابت، ثم استخدم هذا العنوان في `EXCEL_UPLOAD_ORIGIN` داخل [frontend/wrangler.toml](/home/bobby/Desktop/rentit/frontend/wrangler.toml:1).
 
 ## المايغريشن

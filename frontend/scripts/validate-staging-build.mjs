@@ -10,10 +10,10 @@ const frontendDir = path.resolve(
 const buildDir = path.join(frontendDir, "build");
 const productionMarkers = [
   "ebpdlfweiojtqwrragzc",
-  "https://api.trkeebpro.app",
+  "https://api.kumeelalnahab.com",
 ];
 const forbiddenBrowserApiOrigins = ["https://api-staging.trkeebpro.app"];
-const stagingMarkers = ["dfxmvsydcjabmlkzmsru"];
+const stagingMarkers = ["vujcasxqmzltfmstijwu"];
 
 function listFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

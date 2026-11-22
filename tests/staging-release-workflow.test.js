@@ -158,24 +158,11 @@ test('deployment status JSON and captured IDs are never printed to the release l
 
 test('optional Staging runner credential export is encrypted and short-lived', () => {
   assert.match(workflow, /provision_staging_runner_credential:/);
-  assert.match(workflow, /const host = process\.env\.STAGING_DB_HOST/);
-  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*@\$\{host\}:5432/);
+  assert.match(workflow, /postgres\.\$\{ref\}[\s\S]*aws-0-ap-northeast-1\.pooler\.supabase\.com/);
   assert.match(workflow, /openssl pkeyutl -encrypt -pubin/);
   assert.match(workflow, /rsa_padding_mode:oaep/);
   assert.match(workflow, /rsa_oaep_md:sha256/);
   assert.match(workflow, /name: staging-runner-credential-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
   assert.match(workflow, /retention-days: 1/);
   assert.doesNotMatch(workflow, /echo[^\n]*SUPABASE_DB_PASSWORD/);
-});
-
-
-test('notification replay cron is temporary and removed even after a rollback', () => {
-  const open = workflow.slice(workflow.indexOf('name: Open Staging temporarily'), workflow.indexOf('name: Wait for stable enabled Staging'));
-  assert.match(open, /--triggers "\*\/5 \* \* \* \*"/);
-  assert.match(workerConfig, /\[env\.staging\.triggers\]\s+crons = \[\]/);
-  const cleanup = workflow.indexOf('name: Always remove temporary Staging cron');
-  assert.ok(cleanup > workflow.indexOf('name: Roll back both Staging Workers'));
-  assert.ok(cleanup < workflow.indexOf('name: Always verify five locked 503 checks'));
-  assert.match(workflow.slice(cleanup), /if: \$\{\{ always\(\) && steps\.rollback\.outputs\.api_version != '' \}\}/);
-  assert.match(workflow.slice(cleanup), /npx wrangler triggers deploy --env staging --config wrangler\.toml/);
 });

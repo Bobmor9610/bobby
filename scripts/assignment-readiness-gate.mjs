@@ -7,7 +7,7 @@ import postgres from "postgres";
 const repoRoot = path.resolve(new URL("..", import.meta.url).pathname);
 const productionConfig = fs.readFileSync(path.join(repoRoot, "edge-api", "wrangler.toml"), "utf8");
 const localDatabaseUrl = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-const stagingProjectRef = "dfxmvsydcjabmlkzmsru";
+const stagingProjectRef = "vujcasxqmzltfmstijwu";
 const databaseUrl = resolveDatabaseUrl();
 const batchSizes = parseBatchSizes(process.env.PHASE3_BATCH_SIZES || "50,100,250,500");
 const concurrency = boundedInteger(process.env.PHASE3_CONCURRENCY, 4, 2, 10);

@@ -16,6 +16,7 @@ const DEVELOPMENT_ORIGIN_PATTERNS = [/^https?:\/\/localhost(?::\d+)?$/i, /^https
 const EXCEL_RATE_LIMIT_PATHS = new Set([
   "/api/operations/excel-import/preview-upload",
   "/api/operations/excel-import/upload",
+  "/api/accounting/additional-works/export",
 ]);
 const PROJECT_SITE_IMPORT_PREVIEW_PATH = /^\/api\/projects\/[^/]+\/site-imports\/preview$/;
 const CUSTOMER_INSTALLATION_REPORT_EXPORT_PATH = /^\/api\/customer\/projects\/[^/]+\/installation-report\.xlsx$/;
@@ -50,6 +51,9 @@ export function isTrustedApiRequest(request, env = {}) {
     return true;
   }
   if (url.pathname === "/api/kumeeltech/app-status") {
+    // The field app's POST control check carries no shared secret; it only reads a decision
+    // and records the installation. The legacy GET keeps its token requirement.
+    if (String(request.method || "GET").toUpperCase() === "POST") return true;
     return hasValidTechnicianAppToken(request, env) || hasValidKillSwitchToken(request, env);
   }
   if (isTrustedTechnicianAppGatewayRequest(request, env)) {
@@ -174,6 +178,13 @@ export async function enforceSecurityRateLimit(request, env = {}) {
   }
 
   const policy = RATE_LIMIT_POLICIES[policyName];
+  // Credential text is caller-controlled until route authentication. Bound
+  // aggregate ingress first, so token rotation cannot create unlimited buckets.
+  // Keep the higher IP ceiling separate from office users' individual budgets.
+  if (policyName !== "auth") {
+    const admission = await enforceIpAdmission(request, env);
+    if (!admission.allowed) return admission;
+  }
   const identity = await buildRateLimitIdentity(request, policyName);
   const limiter = env[policy.binding];
   if (limiter?.limit) {
@@ -193,7 +204,31 @@ export async function enforceSecurityRateLimit(request, env = {}) {
   return enforceFallbackKvRateLimit(env, policyName, identity, policy);
 }
 
+async function enforceIpAdmission(request, env) {
+  const identity = `ip:${readClientIp(request)}`;
+  const limiter = env.SECURITY_IP_RATE_LIMITER;
+  if (limiter?.limit) {
+    try {
+      const result = await limiter.limit({ key: `ingress:${identity}` });
+      return result?.success ? { allowed: true } : { allowed: false, retryAfterSeconds: 60 };
+    } catch {
+      console.error("Cloudflare ingress limiter failed; using KV fallback");
+    }
+  }
+  return enforceFallbackKvRateLimit(env, "ingress", identity, {
+    envLimit: "RATE_LIMIT_IP", defaultLimit: 600,
+  });
+}
+
+function readClientIp(request) {
+  // Cloudflare supplies this header at the edge. Do not trust caller-provided
+  // X-Forwarded-For on direct requests.
+  return String(request.headers.get("CF-Connecting-IP") || "unknown").trim().slice(0, 80);
+}
+
 function resolveRateLimitPolicy(path, method = "GET") {
+  if (path === "/app-status") return "api";
+  if (String(path || "").startsWith("/admin/api/")) return "auth";
   if (!String(path || "").startsWith("/api/")) return "";
   if (String(path).startsWith("/api/auth/") || String(path).startsWith("/api/mobile/auth/")) return "auth";
   if (method === "POST" && CUSTOMER_SCHOOL_SUBMISSION_PATH.test(String(path))) return "customerUpload";
@@ -211,10 +246,7 @@ function resolveRateLimitPolicy(path, method = "GET") {
 }
 
 async function buildRateLimitIdentity(request, policyName) {
-  const ip = String(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown")
-    .split(",")[0]
-    .trim()
-    .slice(0, 80);
+  const ip = readClientIp(request);
 
   if (policyName === "auth") {
     return `ip:${ip}`;
@@ -273,6 +305,22 @@ export function buildSecurityHeaders() {
     Pragma: "no-cache",
     Expires: "0",
   };
+}
+
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Defense in depth for the browser session cookie (it is also SameSite=Lax and host-only):
+// a cookie-authenticated write must come from an allowed origin. Bearer/API-token clients and
+// non-browser callers without Origin/Sec-Fetch-Site are unaffected.
+export function isCrossSiteCookieWrite(request, env = {}) {
+  if (!UNSAFE_METHODS.has(String(request.method || "").toUpperCase())) return false;
+  if (/^Bearer\s+\S/i.test(String(request.headers.get("authorization") || "").trim())) return false;
+  const cookies = String(request.headers.get("cookie") || "");
+  if (!/(?:^|;\s*)tarkeeb_session=/.test(cookies)) return false;
+  const origin = String(request.headers.get("origin") || "").trim();
+  if (origin) return !getAllowedOrigins(env).includes(origin);
+  const site = String(request.headers.get("sec-fetch-site") || "").trim().toLowerCase();
+  return site === "cross-site" || site === "same-site";
 }
 
 export function buildCorsHeaders(request, env = {}) {

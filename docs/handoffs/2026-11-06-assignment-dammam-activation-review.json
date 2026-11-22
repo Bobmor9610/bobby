@@ -1,0 +1,561 @@
+{
+  "kind": "assignment-limited-activation-review",
+  "preparedOn": "2026-11-06",
+  "targetRef": "ebpdlfweiojtqwrragzc",
+  "reviewOnly": true,
+  "approvedForExecution": false,
+  "readyForActivation": false,
+  "sourceCandidate": ".superpowers/release-2026-11-06-r7",
+  "sourceManifestSha256": "f0e61792abb9abc49b7f924bdd5382b36fc056a4af77c257770aa420a052279c",
+  "ownerSelectedPilotCity": "dammam",
+  "pilotCityName": "الدمام",
+  "proposedOperatingDays": 1,
+  "actualOperatingDate": null,
+  "excelMode": "disabled",
+  "excelChoiceBasis": "Owner delegated logical choice and confirmed incoming Excel/Zamil orders have no Excel technician code. Use city policy priority and real remaining capacity.",
+  "intakeContract": {
+    "requiresExcelTechnicianCode": false,
+    "requiresCallerSuppliedCityCode": false,
+    "cityCodeIsInternal": true,
+    "resolveCityNameUsingCatalogAndReviewedAliases": true,
+    "ownerSuppliedQassimCode": "QAS",
+    "qassimOperationalMeaning": "owner-confirmed active operational city, distinct from buraidah",
+    "qassimInternalCode": "qassim",
+    "sourceCityLabelAliases": {
+      "QAS": "qassim"
+    },
+    "unknownOrAmbiguousCityAction": "review"
+  },
+  "desiredInitialEnabledCityCodes": [
+    "dammam"
+  ],
+  "draftPolicyCommands": [
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-qatif",
+        "cityCode": "qatif",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 37,
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 33,
+          "dailyOrders": 4,
+          "dailyDevices": 20,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 33,
+          "dailyOrders": 9,
+          "dailyDevices": 20
+        },
+        {
+          "managerId": 37,
+          "dailyOrders": 4,
+          "dailyDevices": 8
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 7,
+          "dailyDevices": 12
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-dammam",
+        "cityCode": "dammam",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 33,
+          "dailyOrders": 5,
+          "dailyDevices": 12,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 4,
+          "dailyDevices": 8,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 4,
+          "dailyDevices": 12,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 33,
+          "dailyOrders": 9,
+          "dailyDevices": 20
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 9,
+          "dailyDevices": 25
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-khobar",
+        "cityCode": "khobar",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 1,
+          "enabled": true
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 3,
+          "dailyDevices": 10,
+          "priority": 2,
+          "enabled": true
+        },
+        {
+          "managerId": 34,
+          "dailyOrders": 5,
+          "dailyDevices": 15,
+          "priority": 3,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 34,
+          "dailyOrders": 9,
+          "dailyDevices": 25
+        },
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        },
+        {
+          "managerId": 39,
+          "dailyOrders": 7,
+          "dailyDevices": 12
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-ahsa",
+        "cityCode": "ahsa",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-jubail",
+        "cityCode": "jubail",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 35,
+          "dailyOrders": 12,
+          "dailyDevices": 25,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 35,
+          "dailyOrders": 31,
+          "dailyDevices": 14
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-makkah",
+        "cityCode": "makkah",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-madinah",
+        "cityCode": "madinah",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-jeddah",
+        "cityCode": "jeddah",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 38,
+          "dailyOrders": 15,
+          "dailyDevices": 40,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 38,
+          "dailyOrders": 45,
+          "dailyDevices": 30
+        }
+      ]
+    },
+    {
+      "expectedVersion": null,
+      "reason": "مسودة خمول؛ تجربة الدمام دون كود Excel؛ يلزم تحديد اليوم والنسخة والاعتماد قبل الحفظ",
+      "policy": {
+        "policyKey": "owner-pilot-riyadh",
+        "cityCode": "riyadh",
+        "districtKey": "",
+        "validFrom": null,
+        "validTo": null,
+        "enabled": false,
+        "strategy": "priority",
+        "excelMode": "disabled",
+        "unmatchedAction": "review"
+      },
+      "managers": [
+        {
+          "managerId": 36,
+          "dailyOrders": 25,
+          "dailyDevices": 50,
+          "priority": 1,
+          "enabled": true
+        }
+      ],
+      "managerLimits": [
+        {
+          "managerId": 36,
+          "dailyOrders": 25,
+          "dailyDevices": 50
+        }
+      ]
+    }
+  ],
+  "managerGlobalLimits": [
+    {
+      "managerName": "محسن",
+      "dailyOrders": 9,
+      "dailyDevices": 20,
+      "managerId": 33
+    },
+    {
+      "managerName": "غلام",
+      "dailyOrders": 9,
+      "dailyDevices": 25,
+      "managerId": 34
+    },
+    {
+      "managerName": "راشد",
+      "dailyOrders": 31,
+      "dailyDevices": 14,
+      "managerId": 35
+    },
+    {
+      "managerName": "ساجد",
+      "dailyOrders": 4,
+      "dailyDevices": 8,
+      "managerId": 37
+    },
+    {
+      "managerName": "وسيم",
+      "dailyOrders": 45,
+      "dailyDevices": 30,
+      "managerId": 38
+    },
+    {
+      "managerName": "علي",
+      "dailyOrders": 25,
+      "dailyDevices": 50,
+      "managerId": 36
+    },
+    {
+      "managerName": "شهباز",
+      "dailyOrders": 7,
+      "dailyDevices": 12,
+      "managerId": 39
+    }
+  ],
+  "productionFlagsToKeepClosed": {
+    "ASSIGNMENT_POLICY_HTTP_ENABLED": false,
+    "ASSIGNMENT_POLICY_WRITES_ENABLED": false
+  },
+  "legacyAssignmentSettingsObservedEnabled": true,
+  "neverAutomaticallyReenableLegacyOnRollback": true,
+  "pendingBeforeExecution": [
+    "verified provider-side backup and authorized recovery procedure",
+    "exact owner approval for each Production mutation/deployment",
+    "fresh migration/source/history comparison",
+    "legacy scheduling stopped before policy cutover",
+    "version-checked historical city repair after the approved nine-migration install",
+    "all-date capacity readiness passes",
+    "actual operating date and fresh expected policy version",
+    "review exact dry-run decisions with current loads",
+    "authorized automation identity and expiry",
+    "final owner approval of concrete activation switches"
+  ],
+  "pilotCityChoiceApproved": true,
+  "excelChoiceDelegatedToEngineering": true,
+  "productionCityPreview": {
+    "readOnly": true,
+    "targetRef": "ebpdlfweiojtqwrragzc",
+    "basis": "reviewed compatibility plus owner-confirmed active Qassim; not installed in Production",
+    "aggregate": {
+      "scope": "assigned non-canceled orders, all dates",
+      "observedAt": "2026-11-05T21:16:26.258545+00:00",
+      "missingDate": 0,
+      "invalidQuantity": 0,
+      "missingCityCode": 1568,
+      "otherUnresolved": 0,
+      "assignedAllDates": 2874,
+      "missingCompleted": 1530,
+      "missingOtherStatuses": 38,
+      "uniqueActiveCityMatch": 1568,
+      "qassimOperationalOrders": 20,
+      "unknownNonemptyCityCode": 0,
+      "activationSettingsEnabled": true
+    }
+  },
+  "reviewedMigrations": [
+    {
+      "version": "20261031002951",
+      "path": "supabase/migrations/20261031002951_assignment_policy_foundation.sql",
+      "sha256": "8f8398df2a6850869fbf9fab2ecb16e3724335f21256d2b13b14bd70a1cea1f4"
+    },
+    {
+      "version": "20261031005136",
+      "path": "supabase/migrations/20261031005136_assignment_preview_atomic_commit.sql",
+      "sha256": "f2f4009f1e8f4fb238f226b158a1856447cf020dd55406a8af0e1fba1802275d"
+    },
+    {
+      "version": "20261031005844",
+      "path": "supabase/migrations/20261031005844_assignment_policy_manager_facts.sql",
+      "sha256": "f742ec90e4f0f6e95ca4f0051afc090a30f9d3e1ae6471811ca4216eeaed785c"
+    },
+    {
+      "version": "20261031011449",
+      "path": "supabase/migrations/20261031011449_assignment_legacy_writer_guard.sql",
+      "sha256": "c32fa5f536d346ccd0cec3a79583fe643a06755d1d280e975491e77b3579edf4"
+    },
+    {
+      "version": "20261031020000",
+      "path": "supabase/migrations/20261031020000_assignment_automation_identity.sql",
+      "sha256": "065f34ef1a58d3cb900e4d99fa6a44e9ea842aeb4f3e36dbc30a0df1ac7e28ea"
+    },
+    {
+      "version": "20261031160453",
+      "path": "supabase/migrations/20261031160453_assignment_automation_runs.sql",
+      "sha256": "caf5f5e7c66a3b2ef807203de91ecb1efc570e52fa3176325c90a3dc38c89b2d"
+    },
+    {
+      "version": "20261104000100",
+      "path": "supabase/migrations/20261104000100_service_order_canonical_city.sql",
+      "sha256": "6fe971fe7a7e13d8822ae50b53e11aee34ec1edd1d78a186f2e331b373bad992"
+    },
+    {
+      "version": "20261104000200",
+      "path": "supabase/migrations/20261104000200_assignment_city_resolver_compatibility.sql",
+      "sha256": "0712e7b78c71e0f8fe03315175588eec299c907407bada87630f0ea4c641f48c"
+    },
+    {
+      "version": "20261105210334",
+      "path": "supabase/migrations/20261105210334_assignment_operational_qassim_city.sql",
+      "sha256": "ba65922c55957da40541efd8fd21f73105dbd620f183ba26dda16dce0c3b554a"
+    }
+  ],
+  "productionAppliedMigrationCount": 0,
+  "productionConfigurationReadiness": {
+    "observedAt": "2026-11-05T21:25:23.74543+00:00",
+    "uncoveredLinks": 0,
+    "postgresVersion": "17.6",
+    "eligibleManagers": 7,
+    "expectedManagers": 7,
+    "coveredAvailableLinks": 15,
+    "policyTablesInstalled": false,
+    "requiredMigrationCount": 9,
+    "expectedCityManagerLinks": 15,
+    "requiredMigrationsApplied": 0,
+    "legacyAssignmentSettingsEnabled": true
+  },
+  "stagingVerification": {
+    "report": "docs/handoffs/2026-11-06-assignment-operational-qassim-fix.md",
+    "passed": true,
+    "migrationCount": 9,
+    "httpRequests": 29,
+    "httpErrors": 0,
+    "allSyntheticEffectsCleaned": true
+  },
+  "validation": {
+    "offline": true,
+    "productionMutation": false,
+    "draftDisabled": true,
+    "productionPayloadReady": false,
+    "commandsValidatedWithSyntheticDateAndVersionOnly": 9,
+    "operationalScenariosPassed": 8,
+    "pilot": "dammam",
+    "excelRequired": false,
+    "callerCityCodeRequired": false
+  },
+  "requiredBeforeExecution": [
+    "verified provider-side backup and authorized recovery procedure",
+    "exact owner approval for each Production mutation/deployment",
+    "fresh migration/source/history comparison",
+    "legacy scheduling stopped before policy cutover",
+    "version-checked historical city repair after the approved nine-migration install",
+    "all-date capacity readiness passes",
+    "actual operating date and fresh expected policy version",
+    "review exact dry-run decisions with current loads",
+    "authorized automation identity and expiry",
+    "final owner approval of concrete activation switches"
+  ]
+}

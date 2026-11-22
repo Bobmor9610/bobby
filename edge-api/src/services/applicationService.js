@@ -1,4 +1,18 @@
-import { buildOperationsNewOrderNotification as buildNewOrderNotification, getNotificationSoId } from './operationalNotificationPolicy.js';
+import { createWhatsAppWorkflowService } from "./whatsappWorkflowService.js";
+import { mergeZamilHistory, readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
+import {createZamilCaptureService,isZamilSourceInput} from './zamilCaptureService.js';
+import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
+import { readManualAssignmentIntent } from "./manualAssignmentIntent.js";
+import { createAssignmentAutomationQueueService } from "./assignmentAutomationQueueService.js";
+import { handleAssignmentPushOutboxMessage, scheduleAssignmentPushOutboxReplay } from "./assignmentPushOutboxService.js";
+import { createAssignmentAutomationService } from "./assignmentAutomationService.js";
+import { createOrderAttentionService, isOrderAttentionDigestDue } from "./orderAttentionQueue.js";
+import { createZamilExportReconcileService } from "./zamilExportReconcile.js";
+import { readAssignmentGeographyContext } from "./assignmentGeographyService.js";
+import { persistImportRow, retainImportedAssignment } from "./assignmentImportPersistence.js";
+import { createAssignmentPolicyWorkflowService } from "./assignmentPolicyWorkflowService.js";
+import { createAssignmentPolicyAdminService } from "./assignmentPolicyAdminService.js";
+import { buildOperationsNewOrderNotification as buildNewOrderNotification } from './operationalNotificationPolicy.js';
 import { createProjectCustomerSubmissionService } from './projectCustomerSubmissionService.js';
 /**
  * Developed by [Kumeel Taher Al Nahab / كميل طاهر ال نهاب]
@@ -24,16 +38,15 @@ import {
   normalizeExcelTechnicianCodeSingle,
   resolveTechnicianByExcelCode,
 } from "./techniciansService.js";
-import { createNotificationService } from "./notificationsService.js";
+import { createNotificationService, getNotificationTargetPath as getWorkspacePathForRole } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
+import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
-  buildDailyPerformanceReport,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
-  fingerprintDailyReport,
 } from "./dailyOperationsReportService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
@@ -55,6 +68,9 @@ import { createProjectSiteImportService } from "./projectSiteImportService.js";
 import { createProjectSchoolService } from "./projectSchoolService.js";
 import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
+import { createSchoolOperationsService } from "./schoolOperationsService.js";
+import { createAdditionalWorksService } from "./additionalWorksService.js";
+import { createOrderSiteIssuesService } from "./orderSiteIssuesService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
 import { createProjectAccessService } from "./projectAccessService.js";
@@ -91,6 +107,7 @@ import {
   readFooterSettings,
   readHomeSettings,
   writeAssignmentSettings,
+  readContentSettingsRevision,
 } from "./settingsService.js";
 import {
   AUDIT_ACTIONS,
@@ -116,7 +133,7 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
-import { isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
+import { buildOrderScheduleAudit, findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -135,9 +152,12 @@ import {
   buildCorsHeaders,
   buildSecurityHeaders,
   hasValidVpsAutomationToken,
+  isApplicationEnabled,
 } from "../modules/securityGateway.js";
 import { json, readJson } from "../modules/responseHelpers.js";
+import { createKumeeltechAppStatusService } from "./kumeeltechAppStatusService.js";
 import { createWorkerFetchHandler } from "../workerFetch.js";
+import { createPasswordChangeGate } from "../middleware/passwordChangeGate.js";
 import { withCloudflareSupabase } from "../middleware/supabaseRequest.js";
 import { createSupabaseSqlCompatBinding } from "../db/supabaseAdapter.js";
 import { EmailMessage } from "cloudflare:email";
@@ -165,17 +185,14 @@ import {
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
+import { createFieldGuideService } from "./fieldGuideService.js";
+import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
   dispatchAssignmentPushOutbox,
 } from "./assignmentBatchService.js";
 import { handleQueueReadinessProbe } from "./queueReadinessService.js";
-import {
-  handleAssignmentPushOutboxMessage,
-  handleLegacyAssignmentPushMessage,
-  scheduleAssignmentPushOutboxReplay,
-} from "./assignmentPushOutboxService.js";
 
 const LOGIN_EMAIL_ALIASES = new Map([]);
 const DEFAULT_SUPABASE_IMPORT_STEP_ROW_LIMIT = 10;
@@ -202,6 +219,8 @@ const DEFAULT_PRODUCT_IMAGE =
 
 const applicationFetchHandler = createWorkerFetchHandler({
   getRouteHandlerDependencies: createRouteHandlerDependencies,
+  enforcePasswordChange: (request, env) =>
+    createPasswordChangeGate({ readAuthUser, json })(request, env),
 });
 
 const fetchHandler = withCloudflareSupabase(
@@ -223,7 +242,8 @@ export default {
       return;
     }
 
-    if (!forwardRecipients.length && !alertRecipients.length) {
+    const canSendAlert = alertRecipients.length > 0 && typeof env.SEND_EMAIL?.send === "function";
+    if (!forwardRecipients.length && !canSendAlert) {
       message.setReject("Inbound email routing is not configured.");
       return;
     }
@@ -232,7 +252,7 @@ export default {
       await message.forward(recipient);
     }
 
-    if (alertRecipients.length && env.SEND_EMAIL) {
+    if (canSendAlert) {
       ctx.waitUntil(sendInboundEmailAlert(message, env, alertRecipients));
     }
   },
@@ -244,13 +264,53 @@ export default {
       }
 
       const messageType = String(message?.body?.type || "").trim();
+      if (messageType === "assignmentAutomationWake") {
+        await assignmentAutomationQueue.handle(message, createRuntimeDatabaseEnv(env));
+        continue;
+      }
+
       if (messageType === "assignmentPushOutbox") {
-        await handleAssignmentPushOutboxMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
+        // Database/provider setup must also fail closed: never fall through to
+        // the legacy import-job acknowledgement for an outbox message.
+        try {
+          await handleAssignmentPushOutboxMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
+        } catch {
+          console.error({ event: "assignment_push_outbox_runtime_failed" });
+          message.retry({ delaySeconds: 60 });
+        }
         continue;
       }
 
       if (messageType === "assignmentPush") {
-        await handleLegacyAssignmentPushMessage(message, createRuntimeDatabaseEnv(env), { sendPushToUser });
+        const pushStartedAtMs = Date.now();
+        const requestId = String(message.body?.requestId || "").slice(0, 100);
+        try {
+          const userId = Number(message.body?.userId || 0);
+          if (userId > 0) {
+            await sendPushToUser(createRuntimeDatabaseEnv(env), userId, message.body?.payload || {});
+          }
+          console.log(JSON.stringify({
+            event: "assignment_push_delivered",
+            requestId,
+            userId,
+            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
+            attempt: Number(message.attempts || 1),
+            durationMs: Date.now() - pushStartedAtMs,
+            createdAt: new Date().toISOString(),
+          }));
+          message.ack();
+        } catch (error) {
+          console.error(JSON.stringify({
+            event: "assignment_push_failed",
+            requestId,
+            relatedOrderId: Number(message.body?.payload?.relatedOrderId || 0) || null,
+            attempt: Number(message.attempts || 1),
+            durationMs: Date.now() - pushStartedAtMs,
+            error: String(error?.message || error || "").slice(0, 300),
+            createdAt: new Date().toISOString(),
+          }));
+          message.retry();
+        }
         continue;
       }
 
@@ -297,7 +357,18 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
+    // Dedicated alert cron: runs only the monitoring alert, never the other scheduled jobs.
+    if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
+      return;
+    }
+    assignmentAutomationQueue.schedule(ctx, createRuntimeDatabaseEnv(env));
+    if (["supabase", "postgres"].includes(String(env.DB_PROVIDER || "supabase").trim().toLowerCase())) {
+      scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
+    }
+    if (isOrderAttentionDigestDue(event?.scheduledTime ?? Date.now())) {
+      ctx.waitUntil(sendOrderAttentionDigest(createRuntimeDatabaseEnv(env))
+        .catch((error) => console.error("Order attention digest failed", { error: String(error?.message || error || "") })));
+    }
     ctx.waitUntil(
       Promise.all([
         processAutomaticOrderSourceSync(createRuntimeDatabaseEnv(env))
@@ -348,6 +419,7 @@ function createRouteHandlerDependencies() {
     saveProjectGeography,
     getProjectConfiguration,
     saveProjectConfigurationCatalog,
+    adjustProjectConfigurationBaseline,
     saveProjectConfigurationDraft,
     validateProjectConfigurationDraft,
     proposeProjectConfigurationDraft,
@@ -378,6 +450,12 @@ function createRouteHandlerDependencies() {
     approveProjectPlanVersion,
     getProjectCommandCenter,
     getProjectExecution,
+    readSchoolOperations,
+    commandSchoolOperations,
+    readCustomerSchoolOperations,
+    additionalWorks,
+    siteIssues,
+    fieldGuide,
     listTechnicianProjects,
     getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
@@ -421,14 +499,22 @@ function createRouteHandlerDependencies() {
     updateServiceTimeStandards,
     getInternalAreaClusters,
     updateInternalAreaClusters,
+    previewAssignmentPolicy,
+    commitAssignmentPolicy,
+    readAssignmentPolicies,
+    saveAssignmentPolicy,
+    listAssignmentAutomationRuns,
     getAssignmentSettings,
     updateAssignmentSettings,
     importServiceOrders,
     replaceServiceOrdersForDate,
     autoAssignServiceOrders,
+    autoAssignAssignmentPolicy,
     runVpsAutomaticAssignment,
     rematchExcelTechnicianCodes,
     listAssignmentReviewOrders,
+    listOrderAttention,
+    reconcileZamilExport,
     autoUnassignServiceOrders,
     createOperationsAnnouncement,
     getCustomerServiceCustomerFile,
@@ -453,6 +539,7 @@ function createRouteHandlerDependencies() {
     verifyTechnicianZamilInstallationOtp,
     getTechnicianRuntimeStatus,
     processTechnicianZamilSyncQueue,
+    whatsappWorkflow,
     getWhatsAppStatus,
     getOrderWhatsAppChat,
     sendOrderWhatsAppChatMessage,
@@ -483,12 +570,15 @@ function createRouteHandlerDependencies() {
     submitServiceOrderClosureOtp,
     completeInternalServiceOrder,
     approveServiceOrderClosure,
+    listClosureMonitor,
+    reconcileServiceOrderClosure,
     cancelServiceOrder,
     updateTechnicianAvailability,
     updateServiceOrderExtras,
     uploadServiceOrderPhoto,
     viewServiceOrderPhoto,
     uploadTechnicianInstallationPhotos,
+    uploadTechnicianOrderPhoto,
     pushNotification,
     subscribe,
     updateServiceOrder,
@@ -514,6 +604,7 @@ function createRouteHandlerDependencies() {
     getAdminMonitoringSummary,
     getAdminSystemControlOverview,
     getKumeeltechAppStatus,
+    postKumeeltechAppStatus,
     getAdminKumeeltechAppControl,
     updateAdminKumeeltechAppControl,
     listAdminKumeeltechDevices,
@@ -546,10 +637,10 @@ const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤ
 const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
 const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
 const DEFAULT_INBOUND_EMAIL_ADDRESSES = [
-  "hashimaldrweish@kumeelalnahab.com",
-  "bookings@kumeelalnahab.com",
-  "customerservice@kumeelalnahab.com",
-  "info@kumeelalnahab.com",
+  "hashimaldrweish@trkeebpro.app",
+  "bookings@trkeebpro.app",
+  "customerservice@trkeebpro.app",
+  "info@trkeebpro.app",
 ];
 
 function parseEmailAddressList(value) {
@@ -635,24 +726,6 @@ async function sendInboundEmailAlert(message, env, recipients = []) {
   );
 }
 
-function getWorkspacePathForRole(role, options = {}) {
-  const normalizedRole = String(role || "").trim();
-  const relatedOrderId = Number(options.relatedOrderId || 0);
-  const basePath =
-    {
-      admin: "/admin",
-      operations_manager: "/operations-manager",
-      excel_uploader: "/excel-uploader",
-      technician: "/technician",
-      customer_service: "/operations-manager",
-    }[normalizedRole] || "/signin";
-
-  if (relatedOrderId > 0 && ["admin", "operations_manager", "technician"].includes(normalizedRole)) {
-    return `${basePath}?focusOrder=${relatedOrderId}`;
-  }
-
-  return basePath;
-}
 
 const {
   readAuthUser,
@@ -664,6 +737,9 @@ const {
   normalizeServerRole,
   resolveRequestedWorkspaceRole,
 });
+
+const whatsappWorkflow = createWhatsAppWorkflowService({ getDatabase, requireRoles, readOrder: (env, id) => readServiceOrderById(env, id),
+  canAccess: (env, actor, order) => canActorAccessOrderConversation(env, actor, order), json, readJson });
 
 const {
   listInteractions: listCustomerInteractions,
@@ -719,6 +795,7 @@ const {
 const {
   getConfiguration: getProjectConfiguration,
   saveCatalog: saveProjectConfigurationCatalog,
+  adjustBaseline: adjustProjectConfigurationBaseline,
   saveDraft: saveProjectConfigurationDraft,
   validateDraft: validateProjectConfigurationDraft,
   proposeDraft: proposeProjectConfigurationDraft,
@@ -735,6 +812,30 @@ const {
   json,
   readJson,
   requireRoles,
+});
+
+const { preview: previewAssignmentPolicy, commit: commitAssignmentPolicy, autoAssign: autoAssignAssignmentPolicy, assignPersistedOrder: assignPersistedOrderByPolicy, planAutomationPage } = createAssignmentPolicyWorkflowService({
+  getDatabase, json, readJson, requireRoles, dispatchAssignmentPushOutbox, readImportedTechnicianAssignment, readAssignmentSettings, writeAuditLog, enqueueAssignmentAutomation: (env, scope) => assignmentAutomationQueue.enqueue(env, scope),
+});
+
+const { read: readAssignmentPolicies, save: saveAssignmentPolicy, listRuns: listAssignmentAutomationRuns } = createAssignmentPolicyAdminService({
+  getDatabase, json, readJson, requireRoles, writeAuditLog,
+});
+
+const { list: listOrderAttention, digest: sendOrderAttentionDigest } = createOrderAttentionService({
+  getDatabase, json, requireRoles, readAssignmentSettings,
+  notifyUsersByRoles: (...args) => notifyUsersByRoles(...args),
+  getToday: getRiyadhTodayString, shiftDate: shiftRiyadhDateString,
+});
+
+const reconcileZamilExport = createZamilExportReconcileService({ getDatabase, json, readJson, requireRoles });
+
+const { run: runAssignmentAutomation, execute: executeAssignmentAutomation } = createAssignmentAutomationService({
+  getDatabase, hasValidVpsAutomationToken, json, planAutomationPage, dispatchAssignmentPushOutbox,
+});
+
+const assignmentAutomationQueue = createAssignmentAutomationQueueService({
+  getDatabase, readAssignmentSettings, executeAutomation: executeAssignmentAutomation,
 });
 
 const {
@@ -777,6 +878,16 @@ const {
   json,
   requireRoles,
 });
+
+const {
+  read: readSchoolOperations,
+  command: commandSchoolOperations,
+  readCustomer: readCustomerSchoolOperations,
+} = createSchoolOperationsService({ getDatabase, json, requireRoles });
+
+const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
+const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
+const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
 
 const {
   getExecution: getProjectExecution,
@@ -1580,6 +1691,14 @@ async function getHomeSettings(request, env) {
   return json({ homeSettings: settings }, 200, request, env);
 }
 
+// Which engine decides: policy mode replaces the legacy engine only when its flag is the literal "true".
+function readAssignmentEngineState(env = {}) {
+  return {
+    policyModeEnabled: env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true",
+    policyWritesEnabled: env.ASSIGNMENT_POLICY_WRITES_ENABLED === "true",
+  };
+}
+
 async function getAssignmentSettings(request, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
@@ -1587,7 +1706,7 @@ async function getAssignmentSettings(request, env) {
   }
 
   const settings = await readAssignmentSettings(env);
-  return json({ assignmentSettings: settings }, 200, request, env);
+  return json({ assignmentSettings: settings, assignmentEngine: readAssignmentEngineState(env) }, 200, request, env);
 }
 
 async function updateAssignmentSettings(request, env) {
@@ -1597,15 +1716,31 @@ async function updateAssignmentSettings(request, env) {
   }
 
   const previous = await readAssignmentSettings(env);
-  const body = await readJson(request);
+  const { expectedUpdatedAt: rawExpectedUpdatedAt, ...body } = (await readJson(request)) || {};
+  // Optional optimistic-concurrency precondition; clients that omit it keep last-write-wins.
+  const expectedUpdatedAt = rawExpectedUpdatedAt === undefined || rawExpectedUpdatedAt === null ? "" : String(rawExpectedUpdatedAt).trim();
+  if (rawExpectedUpdatedAt !== undefined && rawExpectedUpdatedAt !== null && (!expectedUpdatedAt || !Number.isFinite(Date.parse(expectedUpdatedAt)))) {
+    return json({ message: "A valid expectedUpdatedAt is required", code: "INVALID_ASSIGNMENT_SETTINGS_PRECONDITION" }, 400, request, env);
+  }
+  const staleResponse = (current) => json({
+    message: "Assignment settings changed in another session",
+    code: "STALE_ASSIGNMENT_SETTINGS",
+    assignmentSettings: current,
+  }, 409, request, env);
+  if (expectedUpdatedAt && previous.updatedAt && Date.parse(previous.updatedAt) !== Date.parse(expectedUpdatedAt)) {
+    return staleResponse(previous);
+  }
   const settings = await writeAssignmentSettings(env, {
     ...previous,
-    ...(body || {}),
+    ...body,
     lastAutomaticRunAt: previous.lastAutomaticRunAt,
     lastAutomaticRunStatus: previous.lastAutomaticRunStatus,
     lastAutomaticRunError: previous.lastAutomaticRunError,
     lastAutomaticRunSummary: previous.lastAutomaticRunSummary,
-  });
+  }, undefined, { expectedUpdatedAt: expectedUpdatedAt ? previous.updatedAt || expectedUpdatedAt : "" });
+  if (!settings) {
+    return staleResponse(await readAssignmentSettings(env));
+  }
   await writeAuditLog(env, request, {
     eventType: AUDIT_EVENT_TYPES.SETTINGS_UPDATED,
     actor,
@@ -1627,7 +1762,7 @@ async function getAdminFooterSettings(request, env) {
   }
 
   const settings = await readFooterSettings(env);
-  return json({ footer: settings }, 200, request, env);
+  return json({ footer: settings, updatedAt: await readContentSettingsRevision(env, "footer") }, 200, request, env);
 }
 
 async function updateAdminFooterSettings(request, env) {
@@ -1636,13 +1771,32 @@ async function updateAdminFooterSettings(request, env) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const { expectedUpdatedAt: rawExpectedUpdatedAt, ...body } = (await readJson(request)) || {};
+  const precondition = readContentPrecondition(rawExpectedUpdatedAt);
+  if (precondition.error) return json(precondition.error, 400, request, env);
   const normalized = normalizeFooterSettingsInput(body);
   if (normalized.error) {
     return json({ message: normalized.error }, 400, request, env);
   }
 
-  await env.DB.prepare(
+  if (precondition.value || precondition.expectAbsent) {
+    const settingsStore = getDatabase(env).settings;
+    const row = await settingsStore[precondition.expectAbsent ? "insertContentSettingsRowIfAbsent" : "updateContentSettingsRowIfCurrent"]({
+      table: "footer_settings",
+      expectedUpdatedAt: precondition.value,
+      values: {
+        about_text: normalized.aboutText,
+        useful_links_json: normalized.usefulLinks,
+        customer_service_links_json: normalized.customerServiceLinks,
+        social_links_json: normalized.socialLinks,
+        copyright_text: normalized.copyrightText,
+      },
+    });
+    if (!row) {
+      return json({ message: "Footer changed in another session", code: "STALE_CONTENT_SETTINGS",
+        footer: await readFooterSettings(env), updatedAt: await readContentSettingsRevision(env, "footer") }, 409, request, env);
+    }
+  } else await env.DB.prepare(
     `INSERT INTO footer_settings (
       id,
       about_text,
@@ -1680,7 +1834,18 @@ async function updateAdminFooterSettings(request, env) {
     targetLabel: "Footer settings",
     metadata: { scope: "footer" },
   });
-  return json({ message: "Footer updated", footer: settings }, 200, request, env);
+  return json({ message: "Footer updated", footer: settings, updatedAt: await readContentSettingsRevision(env, "footer") }, 200, request, env);
+}
+
+// Optional optimistic-concurrency precondition for the admin home/footer editors.
+function readContentPrecondition(raw) {
+  if (raw === undefined || raw === null) return { value: "" };
+  const value = String(raw).trim();
+  if (raw === "") return { value: "", expectAbsent: true }; // editor loaded defaults: no row existed yet
+  if (!value || !Number.isFinite(Date.parse(value))) {
+    return { error: { message: "A valid expectedUpdatedAt is required", code: "INVALID_CONTENT_SETTINGS_PRECONDITION" } };
+  }
+  return { value };
 }
 
 async function getAdminHomeSettings(request, env) {
@@ -1690,7 +1855,7 @@ async function getAdminHomeSettings(request, env) {
   }
 
   const settings = await readHomeSettings(env);
-  return json({ homeSettings: settings }, 200, request, env);
+  return json({ homeSettings: settings, updatedAt: await readContentSettingsRevision(env, "home") }, 200, request, env);
 }
 
 async function updateAdminHomeSettings(request, env) {
@@ -1699,11 +1864,56 @@ async function updateAdminHomeSettings(request, env) {
     return json({ message: "Admin access required" }, 403, request, env);
   }
 
-  const body = await readJson(request);
+  const { expectedUpdatedAt: rawExpectedUpdatedAt, ...body } = (await readJson(request)) || {};
+  const precondition = readContentPrecondition(rawExpectedUpdatedAt);
+  if (precondition.error) return json(precondition.error, 400, request, env);
   const normalized = normalizeHomeSettingsInput(body);
   if (normalized.error) {
     return json({ message: normalized.error }, 400, request, env);
   }
+  const homePayload = {
+    contentVersion: 4,
+    heroNote: normalized.heroNote,
+    heroHighlights: normalized.heroHighlights,
+    stats: normalized.stats,
+    aboutTitle: normalized.aboutTitle,
+    aboutText: normalized.aboutText,
+    servicesTitle: normalized.servicesTitle,
+    services: normalized.services,
+    featuresTitle: normalized.featuresTitle,
+    features: normalized.features,
+    galleryTitle: normalized.galleryTitle,
+    galleryImages: normalized.galleryImages,
+    testimonialsTitle: normalized.testimonialsTitle,
+    testimonials: normalized.testimonials,
+    contactTitle: normalized.contactTitle,
+    phone: normalized.phone,
+    whatsappNumber: normalized.whatsappNumber,
+    coverageText: normalized.coverageText,
+    hoursText: normalized.hoursText,
+  };
+
+  if (precondition.value || precondition.expectAbsent) {
+    const settingsStore = getDatabase(env).settings;
+    const row = await settingsStore[precondition.expectAbsent ? "insertContentSettingsRowIfAbsent" : "updateContentSettingsRowIfCurrent"]({
+      table: "home_settings",
+      expectedUpdatedAt: precondition.value,
+      values: {
+        hero_kicker: normalized.heroKicker,
+        hero_title: normalized.heroTitle,
+        hero_subtitle: normalized.heroSubtitle,
+        primary_button_text: normalized.primaryButtonText,
+        primary_button_url: normalized.primaryButtonUrl,
+        secondary_button_text: normalized.secondaryButtonText,
+        secondary_button_url: normalized.secondaryButtonUrl,
+        stats_json: homePayload,
+      },
+    });
+    if (!row) {
+      return json({ message: "Home settings changed in another session", code: "STALE_CONTENT_SETTINGS",
+        homeSettings: await readHomeSettings(env), updatedAt: await readContentSettingsRevision(env, "home") }, 409, request, env);
+    }
+  } else {
 
   await env.DB.prepare(
     `INSERT INTO home_settings (
@@ -1738,29 +1948,10 @@ async function updateAdminHomeSettings(request, env) {
       normalized.primaryButtonUrl,
       normalized.secondaryButtonText,
       normalized.secondaryButtonUrl,
-      JSON.stringify({
-        contentVersion: 2,
-        heroNote: normalized.heroNote,
-        heroHighlights: normalized.heroHighlights,
-        stats: normalized.stats,
-        aboutTitle: normalized.aboutTitle,
-        aboutText: normalized.aboutText,
-        servicesTitle: normalized.servicesTitle,
-        services: normalized.services,
-        featuresTitle: normalized.featuresTitle,
-        features: normalized.features,
-        galleryTitle: normalized.galleryTitle,
-        galleryImages: normalized.galleryImages,
-        testimonialsTitle: normalized.testimonialsTitle,
-        testimonials: normalized.testimonials,
-        contactTitle: normalized.contactTitle,
-        phone: normalized.phone,
-        whatsappNumber: normalized.whatsappNumber,
-        coverageText: normalized.coverageText,
-        hoursText: normalized.hoursText,
-      })
+      JSON.stringify(homePayload)
     )
     .run();
+  }
 
   const settings = await readHomeSettings(env);
   await writeAuditLog(env, request, {
@@ -1772,7 +1963,7 @@ async function updateAdminHomeSettings(request, env) {
     targetLabel: "Home settings",
     metadata: { scope: "home" },
   });
-  return json({ message: "Home settings updated", homeSettings: settings }, 200, request, env);
+  return json({ message: "Home settings updated", homeSettings: settings, updatedAt: await readContentSettingsRevision(env, "home") }, 200, request, env);
 }
 
 async function ensureDesktopLicenseTables(env) {
@@ -2511,6 +2702,20 @@ async function getKumeeltechAppStatus(request, url, env) {
   }
 }
 
+/** POST /api/kumeeltech/app-status, decided in kumeeltechAppStatusService.js. */
+async function postKumeeltechAppStatus(request, env) {
+  const runtimeEnv = createRuntimeDatabaseEnv(env);
+  return createKumeeltechAppStatusService({
+    json,
+    readJson,
+    readActiveUser,
+    isApplicationEnabled,
+    readControl: () => readKumeeltechAppControl(runtimeEnv),
+    upsertDevice: (device) => upsertKumeeltechAppDevice(runtimeEnv, device),
+    defaultDisabledMessage: KUMEELTECH_DEFAULT_DISABLED_MESSAGE,
+  }).post(request, env);
+}
+
 async function getAdminKumeeltechAppControl(request, env) {
   const admin = await requireAdmin(request, env);
   if (!admin) {
@@ -2762,6 +2967,7 @@ async function upsertKumeeltechAppDevice(env, device = {}) {
       last_ip: cleanString(device.ipAddress || "", 120),
       last_user_agent: cleanString(device.userAgent || "", 300),
       updated_at: new Date().toISOString(),
+      ...(Number(device.lastUserId) > 0 ? { last_user_id: Number(device.lastUserId), last_bound_at: new Date().toISOString() } : {}),
     };
     const result = await supabaseRestRequest(env, "kumeeltech_app_devices", {
       method: "POST",
@@ -2925,6 +3131,8 @@ function mapKumeeltechDeviceRow(row = {}) {
     lastUserAgent: cleanString(row.last_user_agent || row.lastUserAgent || "", 300),
     updatedByEmail: cleanString(row.updated_by_email || row.updatedByEmail || "", 160),
     updatedAt: row.updated_at || row.updatedAt || null,
+    lastUserId: Number(row.last_user_id ?? row.lastUserId ?? 0) || null,
+    lastBoundAt: row.last_bound_at || row.lastBoundAt || null,
   };
 }
 
@@ -4832,6 +5040,10 @@ async function createAdminUser(request, env) {
     return json({ message: "Invalid role" }, 400, request, env);
   }
 
+  if (hasConflictingManagedRoles(workspaceRoles)) {
+    return json({ message: "Accountant and technician roles cannot be combined" }, 400, request, env);
+  }
+
   if (!["active", "inactive"].includes(status)) {
     return json({ message: "Invalid status" }, 400, request, env);
   }
@@ -5012,6 +5224,10 @@ async function updateAdminUser(request, id, env) {
 
   if (!isAllowedManagedRole(role) || !workspaceRoles.length || workspaceRoles.some((item) => !isAllowedManagedRole(item))) {
     return json({ message: "Invalid role" }, 400, request, env);
+  }
+
+  if (hasConflictingManagedRoles(workspaceRoles)) {
+    return json({ message: "Accountant and technician roles cannot be combined" }, 400, request, env);
   }
 
   if (!["active", "inactive"].includes(status)) {
@@ -5298,7 +5514,13 @@ async function updateManagedUserAndRevokeSessions(
 }
 
 function isAllowedManagedRole(role) {
-  return ["admin", "customer_service", "operations_manager", "excel_uploader", "technician", "customer"].includes(normalizeServerRole(role));
+  return ["admin", "customer_service", "operations_manager", "excel_uploader", "accountant", "technician", "customer"].includes(normalizeServerRole(role));
+}
+
+// Separation of duties: technicians submit additional works; accountants approve them.
+function hasConflictingManagedRoles(roles = []) {
+  const normalizedRoles = normalizeRoleList(roles);
+  return normalizedRoles.includes("accountant") && normalizedRoles.includes("technician");
 }
 
 function normalizeManagedWorkspaceRoles(primaryRole = "", roles = []) {
@@ -5880,10 +6102,13 @@ const {
   submitServiceOrderClosureOtp,
   completeInternalServiceOrder,
   approveServiceOrderClosure,
+  listClosureMonitor,
+  reconcileServiceOrderClosure,
   updateServiceOrderExtras,
   uploadServiceOrderPhoto,
   viewServiceOrderPhoto,
   uploadTechnicianInstallationPhotos,
+  uploadTechnicianOrderPhoto,
   readServiceOrderById,
   readDashboardServiceOrders,
   mapServiceOrderRow,
@@ -5923,6 +6148,7 @@ const {
     maybeNotifyOperationsManagersAboutReturnOverdue,
     writeAuditLog,
     getDatabase,
+    assignPersistedOrderByPolicy,
     resolveImportedTechnicianTarget,
     buildImportedAssignmentAuditEntry,
     readTechnicianExcelCodeLookup,
@@ -5933,6 +6159,8 @@ const {
   });
 
 const {
+  getOperationsDashboard,
+  getOperationsSummary,
   getOperationsAnalytics,
   getOperationsReferenceData,
   getOrderIntakeReferenceData,
@@ -5942,6 +6170,9 @@ const {
   requireRoles,
   readActiveUser,
   getDatabase,
+  readDashboardServiceOrders,
+  readDashboardSummary: readOperationsSummary,
+  readServiceTimeStandards,
   readTechnicians,
   readInternalAreaClusters,
   readServiceOrderById,
@@ -5976,7 +6207,6 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   requireRoles,
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
-  readPerformanceInput: readDailyPerformanceInput,
 });
 
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
@@ -5996,38 +6226,6 @@ const {
   requireRoles,
   writeAuditLog,
 });
-
-async function getOperationsDashboard(request, env) {
-  const user = await requireRoles(request, env, ["admin", "customer_service", "operations_manager", "excel_uploader"]);
-  if (!user) {
-    return json({ message: "Internal access required" }, 403, request, env);
-  }
-
-  const url = new URL(request.url);
-  const requestedIncludeOrders = String(url.searchParams.get("includeOrders") || "false").toLowerCase() === "true";
-  const includeOrders = user.role === "customer_service" ? false : requestedIncludeOrders;
-  const [orders, summary, technicians, timeStandards, areaClusters] = await Promise.all([
-    includeOrders ? readDashboardServiceOrders(env) : Promise.resolve([]),
-    readOperationsSummary(env),
-    readTechnicians(env),
-    readServiceTimeStandards(env),
-    readInternalAreaClusters(env),
-  ]);
-
-  return json(
-    {
-      orders,
-      summary,
-      technicians,
-      timeStandards,
-      areaClusters,
-      currentUser: user,
-    },
-    200,
-    request,
-    env
-  );
-}
 
 async function listEndOfDaySnapshots(request, url, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
@@ -6067,88 +6265,29 @@ async function createEndOfDaySnapshot(request, env) {
     return json({ message: "Valid report date is required" }, 400, request, env);
   }
 
-  const idempotencyKey = String(request.headers.get("Idempotency-Key") || "").trim();
-  const expectedReportFingerprint = String(body.reportFingerprint || "").trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(expectedReportFingerprint)
-      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
-    return json({ message: "Report fingerprint and UUID Idempotency-Key are required" }, 400, request, env);
-  }
-
-  const managementActions = Array.isArray(body.managementActions) ? body.managementActions.slice(0, 250).map((action) => ({
-    managerTechnicianId: Number(action?.managerTechnicianId || 0) || null,
-    explanation: String(action?.explanation || "").trim().slice(0, 2000),
-    correctiveAction: String(action?.correctiveAction || "").trim().slice(0, 2000),
-    responsiblePerson: String(action?.responsiblePerson || "").trim().slice(0, 200),
-    followUpDate: normalizeReportDate(action?.followUpDate) || null,
-  })) : [];
-
   const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  const legacyReport = buildDailyOperationsReport({
+  const report = buildDailyOperationsReport({
     operationalDate,
     orders,
     mode: "end_of_day",
     limit: 100,
     includeOrders: true,
   });
-  const performanceInput = await readDailyPerformanceInput(env, operationalDate);
-  const performanceReport = buildDailyPerformanceReport({
-    operationalDate,
-    performanceInput,
-    limit: 100,
-    includeOrders: true,
-  });
-  const report = { ...legacyReport, ...performanceReport };
-  const currentFingerprint = await fingerprintDailyReport(report);
-  if (currentFingerprint !== expectedReportFingerprint) {
-    return json({
-      message: "Daily report changed; refresh before closing the day",
-      code: "DAILY_REPORT_STALE",
-      reportFingerprint: currentFingerprint,
-    }, 409, request, env);
-  }
   const snapshot = dailyReportToSnapshotStorage({
     report,
     title: String(body.title || "").trim() || `End of day report - ${operationalDate}`,
     user,
   });
-  snapshot.reportFingerprint = currentFingerprint;
-  snapshot.idempotencyKey = idempotencyKey;
-  snapshot.performance = performanceReport;
-  snapshot.managementActions = managementActions;
-  snapshot.policy = performanceReport.policy;
-  snapshot.requestId = String(request.headers.get("x-request-id") || request.headers.get("cf-ray") || "").slice(0, 160);
 
   try {
-    const createSnapshot = getDatabase(env).operations?.createEndOfDayPerformanceSnapshot;
-    if (typeof createSnapshot !== "function") {
-      return json({ message: "Versioned end-of-day snapshot storage is not migrated yet" }, 503, request, env);
-    }
-    const row = await createSnapshot(snapshot);
+    const row = await getDatabase(env).operations.createEndOfDaySnapshotRow(snapshot);
     return json({ snapshot: mapEndOfDaySnapshotRow(row) }, 201, request, env);
   } catch (error) {
-    if (/idempotency key reused with changed report/i.test(String(error?.message || error || ""))) {
-      return json({ message: "Idempotency-Key was already used for a different report", code: "IDEMPOTENCY_CONFLICT" }, 409, request, env);
-    }
     if (isMissingOperationsSnapshotStorage(error)) {
       return json({ message: "End-of-day snapshot storage is not migrated yet" }, 503, request, env);
     }
     throw error;
   }
-}
-
-async function readDailyPerformanceInput(env, operationalDate) {
-  const database = getDatabase(env);
-  if (database.provider !== "d1" && typeof database.operations?.readDailyManagerPerformanceInput === "function") {
-    return database.operations.readDailyManagerPerformanceInput({ operationalDate, limit: 5000 });
-  }
-  const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  return {
-    operationalDate,
-    candidateCount: orders.length,
-    ownershipMode: "legacy_selected_date",
-    orders,
-    history: [],
-  };
 }
 
 async function readServiceOrdersForReportDate(env, operationalDate) {
@@ -6219,13 +6358,6 @@ function mapEndOfDaySnapshotRow(row = {}) {
     statusRows: parseSnapshotJson(row.status_rows_json, []),
     attentionOrders: parseSnapshotJson(row.attention_orders_json, []),
     orders: parseSnapshotJson(row.orders_json, []),
-    reportVersion: Number(row.report_version || 1),
-    reportFingerprint: row.report_fingerprint || "",
-    idempotencyKey: row.idempotency_key || "",
-    performance: parseSnapshotJson(row.performance_json, {}),
-    managementActions: parseSnapshotJson(row.management_actions_json, []),
-    policy: parseSnapshotJson(row.policy_json, {}),
-    requestId: row.request_id || "",
     createdByUserId: row.created_by_user_id,
     createdByRole: row.created_by_role || "",
     createdByEmail: row.created_by_email || "",
@@ -6237,12 +6369,6 @@ function isMissingOperationsSnapshotStorage(error) {
   return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(
     String(error?.message || error || "")
   );
-}
-
-async function getOperationsSummary(request, env) {
-  const summary = await readOperationsSummary(env);
-
-  return json({ summary }, 200, request, env);
 }
 
 async function getServiceTimeStandards(request, env) {
@@ -6832,7 +6958,7 @@ async function updateCustomerServiceComplaint(request, complaintId, env) {
     return json({ complaint: result.complaint, order: result.complaint }, 200, request, env);
   } catch (error) {
     const message = error?.message || "Unable to update complaint";
-    return json({ message }, /required/i.test(message) ? 400 : 500, request, env);
+    return json({ message }, error?.code === "42501" ? 403 : error?.code === "22023" || /required/i.test(message) ? 400 : 500, request, env);
   }
 }
 
@@ -6893,7 +7019,8 @@ async function getTechnicianComplaints(request, env) {
     return json({ message: "Regional technician manager access required" }, 403, request, env);
   }
   const complaintStore = getDatabase(env).complaints;
-  if (!complaintStore?.listManagerQueue) {
+  // The store exposes listCases (with a manager filter); listManagerQueue lives on the service.
+  if (typeof complaintStore?.listCases !== "function") {
     return json({ message: "Regional complaint queue is unavailable" }, 503, request, env);
   }
   const complaints = await createComplaintsService({ store: complaintStore }).listManagerQueue({
@@ -7077,6 +7204,8 @@ async function processImportJobStep(env, jobId, actor = null) {
   try {
     const report = await processImportedServiceOrders(env, batchOrders, createdByActor, {
       fileName: claimedJobRow.file_name,
+      jobId: String(jobId),
+      chunkIndex: Number(nextChunkRow.chunk_index),
       notify: false,
     });
     const completion = await imports.completeChunk({
@@ -7144,9 +7273,11 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     includeArchived: true,
     sources: rawOrders,
   });
-  const technicianCodeLookup = await readTechnicianExcelCodeLookup(env);
-  const areaClusters = await readInternalAreaClusters(env);
-  const autoAssignmentContext = await readTechnicianAutoAssignmentContext(env, areaClusters, rawOrders);
+  const policyMode = env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true";
+  const assignmentCityResolver = policyMode ? (await readAssignmentGeographyContext(getDatabase(env))).cityResolver : null;
+  const technicianCodeLookup = policyMode ? new Map() : await readTechnicianExcelCodeLookup(env);
+  const areaClusters = policyMode ? [] : await readInternalAreaClusters(env);
+  const autoAssignmentContext = policyMode ? createEmptyAutoAssignmentContext([]) : await readTechnicianAutoAssignmentContext(env, areaClusters, rawOrders);
   const assignmentSettings = await readAssignmentSettings(env);
   autoAssignmentContext.assignmentSettings = assignmentSettings;
   const assignByTeamCityOnImport =
@@ -7154,6 +7285,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     assignmentSettings.runOnNewOrders === true &&
     assignmentSettings.mode !== "excel_code";
   const importAssignmentOptions = {
+    assignmentPolicyMode: policyMode, assignmentCityResolver,
     technicianCodeLookup,
     autoAssignmentContext,
     assignmentSettings,
@@ -7166,6 +7298,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     woIds: new Map(existingReferences.woIds),
   };
   const skippedOrders = [];
+  const assignmentResults = [];
   const validationErrors = [];
   let createdCount = 0;
   let updatedCount = 0;
@@ -7175,7 +7308,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
   let assignmentReviewCount = 0;
   const actorRole = resolveImportActorRole(actor);
 
-  for (const item of Array.isArray(rawOrders) ? rawOrders : []) {
+  for (const [inputIndex, item] of (Array.isArray(rawOrders) ? rawOrders : []).entries()) {
     const normalized = normalizeServiceOrderInput(item);
     const requestNumber = String(item?.requestNumber || normalized.requestNumber || "").trim();
 
@@ -7189,95 +7322,119 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
       continue;
     }
 
-    if (doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) {
+    if (!policyMode && doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) {
       assignmentReviewCount += 1;
     }
 
     const duplicateReference = findDuplicateOrderReference(workingRegistry, normalized);
-
-    if (duplicateReference) {
-      const syncResult =
-        duplicateReference.scope === "archived" && duplicateReference.archiveId
-          ? await syncArchivedServiceOrderFromIncomingData(
-              env,
-              duplicateReference.archiveId,
-              normalized,
-              {
-                role: actorRole,
-                sub: actor.sub,
-              },
-              { notify, ...importAssignmentOptions }
-            )
-          : await syncExistingServiceOrderFromIncomingData(
-              env,
-              duplicateReference.orderId,
-              normalized,
-              {
-                role: actorRole,
-                sub: actor.sub,
-              },
-              { notify, ...importAssignmentOptions }
-            );
-      registerOrderReferenceIds(workingRegistry, normalized, {
-        orderId: syncResult?.order?.numericId || duplicateReference.orderId,
-        archiveId: duplicateReference.archiveId,
-        customerName: normalized.customerName,
-        scope: "active",
-      });
-      if (syncResult?.action === "updated_existing") {
-        updatedCount += 1;
-      } else if (syncResult?.action === "restored_existing") {
-        restoredCount += 1;
-      } else if (syncResult?.action === "restored_unchanged" || syncResult?.action === "unchanged_existing") {
-        unchangedCount += 1;
+    const persistence = await persistImportRow(async () => {
+      if (duplicateReference) {
+        const syncResult =
+          duplicateReference.scope === "archived" && duplicateReference.archiveId
+            ? await syncArchivedServiceOrderFromIncomingData(
+                env,
+                duplicateReference.archiveId,
+                normalized,
+                {
+                  role: actorRole,
+                  sub: actor.sub,
+                },
+                { notify, ...importAssignmentOptions }
+              )
+            : await syncExistingServiceOrderFromIncomingData(
+                env,
+                duplicateReference.orderId,
+                normalized,
+                {
+                  role: actorRole,
+                  sub: actor.sub,
+                },
+                { notify, ...importAssignmentOptions }
+              );
+        registerOrderReferenceIds(workingRegistry, normalized, {
+          orderId: syncResult?.order?.numericId || duplicateReference.orderId,
+          archiveId: duplicateReference.archiveId,
+          customerName: normalized.customerName,
+          scope: "active",
+        });
+        if (syncResult?.action === "updated_existing") {
+          updatedCount += 1;
+        } else if (syncResult?.action === "restored_existing") {
+          restoredCount += 1;
+        } else if (syncResult?.action === "restored_unchanged" || syncResult?.action === "unchanged_existing") {
+          unchangedCount += 1;
+        }
+        return {orderId: syncResult?.order?.numericId || duplicateReference.orderId, created:false};
       }
+
+      let orderId;
+      try {
+        orderId = await insertServiceOrderRecord(
+          env,
+          normalized,
+          Number(actor.sub || 0) || null,
+          {
+          actor: actorRole,
+          message:
+            actorRole === "admin"
+              ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة الإدارة.`
+              : actorRole === "operations_manager"
+                ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة مدير العمليات.`
+                : actorRole === "excel_uploader"
+                  ? `تم استيراد الطلب ${normalized.requestNumber} من ملف الإكسل بواسطة حساب رافع الإكسل.`
+              : `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil وإرساله إلى مدير العمليات.`,
+          },
+          importAssignmentOptions
+        );
+      } catch (error) {
+        const message = String(error?.message || error || "").toLowerCase();
+        const isUniqueConflict = message.includes("unique") || message.includes("duplicate key") || message.includes("constraint failed");
+        if (!isUniqueConflict) throw error;
+
+        // Another worker inserted the same business reference after our preflight read.
+        const concurrentRegistry = await readServiceOrderReferenceRegistry(env, null, { sources: [normalized] });
+        const concurrentOrder = findDuplicateOrderReference(concurrentRegistry, normalized);
+        if (!concurrentOrder?.orderId) throw error;
+        const syncResult = await syncExistingServiceOrderFromIncomingData(
+          env,
+          concurrentOrder.orderId,
+          normalized,
+          { role: actorRole, sub: actor.sub },
+          { notify, ...importAssignmentOptions }
+        );
+        registerOrderReferenceIds(workingRegistry, normalized, {
+          orderId: concurrentOrder.orderId,
+          customerName: normalized.customerName,
+        });
+        if (syncResult?.action === "updated_existing") updatedCount += 1;
+        else unchangedCount += 1;
+        return {orderId: concurrentOrder.orderId, created:false};
+      }
+      return {orderId,created:true};
+    }, {
+      requestNumber, fileName: sourceFileName, jobId: options.jobId,
+      chunkIndex: options.chunkIndex,
+      importOrderIndex: item?.importMeta?.importOrderIndex || (options.jobId ? null : inputIndex + 1),
+      sheetName: item?.importMeta?.sheetName,
+      rowNumber: item?.importMeta?.rowNumber,
+    }, { reviewRejections: duplicateReference?.scope !== "archived"||(isZamilSourceInput(normalized)&&getDatabase(env).provider==='supabase') });
+    if(persistence.outcome==='source_review'){skippedOrders.push(persistence.review);continue;}
+    if (persistence.outcome === "assignment_review") {
+      skippedOrders.push(persistence.review);
+      if (policyMode || !doesImportedOrderNeedAssignmentReview(normalized, technicianCodeLookup)) assignmentReviewCount += 1;
       continue;
     }
-
-    let orderId;
-    try {
-      orderId = await insertServiceOrderRecord(
-        env,
-        normalized,
-        Number(actor.sub || 0) || null,
-        {
-        actor: actorRole,
-        message:
-          actorRole === "admin"
-            ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة الإدارة.`
-            : actorRole === "operations_manager"
-              ? `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil بواسطة مدير العمليات.`
-              : actorRole === "excel_uploader"
-                ? `تم استيراد الطلب ${normalized.requestNumber} من ملف الإكسل بواسطة حساب رافع الإكسل.`
-            : `تم استيراد الطلب ${normalized.requestNumber} من تكامل Zamil وإرساله إلى مدير العمليات.`,
-        },
-        importAssignmentOptions
-      );
-    } catch (error) {
-      const message = String(error?.message || error || "").toLowerCase();
-      const isUniqueConflict = message.includes("unique") || message.includes("duplicate key") || message.includes("constraint failed");
-      if (!isUniqueConflict) throw error;
-
-      // Another worker inserted the same business reference after our preflight read.
-      const concurrentRegistry = await readServiceOrderReferenceRegistry(env, null, { sources: [normalized] });
-      const concurrentOrder = findDuplicateOrderReference(concurrentRegistry, normalized);
-      if (!concurrentOrder?.orderId) throw error;
-      const syncResult = await syncExistingServiceOrderFromIncomingData(
-        env,
-        concurrentOrder.orderId,
-        normalized,
-        { role: actorRole, sub: actor.sub },
-        { notify, ...importAssignmentOptions }
-      );
-      registerOrderReferenceIds(workingRegistry, normalized, {
-        orderId: concurrentOrder.orderId,
-        customerName: normalized.customerName,
+    const orderId = Number(persistence.value?.orderId || 0);
+    if (policyMode && orderId) {
+      const assignment = await assignPersistedOrderByPolicy(env, {
+        orderId,actor,
+        source:{kind:"excel",fileName:sourceFileName,jobId:options.jobId,
+          importOrderIndex:item?.importMeta?.importOrderIndex || (options.jobId ? null : inputIndex + 1)},
       });
-      if (syncResult?.action === "updated_existing") updatedCount += 1;
-      else unchangedCount += 1;
-      continue;
+      assignmentResults.push(assignment);
+      if (assignment.action === "review") assignmentReviewCount += 1;
     }
-    if (orderId) {
+    if (orderId && persistence.value.created) {
       registerOrderReferenceIds(workingRegistry, normalized, {
         orderId,
         customerName: normalized.customerName,
@@ -7285,9 +7442,9 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
       if (notify) {
         await notifyImportedOrderStakeholders(env, normalized, orderId, {
           technicianCodeLookup,
-          notifyTechnicians: true,
+          notifyTechnicians: !policyMode,
         });
-        await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, { technicianCodeLookup });
+        if (!policyMode) await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, { technicianCodeLookup });
       }
       createdCount += 1;
     }
@@ -7304,6 +7461,7 @@ async function processImportedServiceOrders(env, rawOrders = [], actor = {}, opt
     skippedCount: skippedOrders.length,
     skippedOrders,
     assignmentReviewCount,
+    assignmentResults,
   };
 
   console.info("Excel import persistence summary", {
@@ -7440,6 +7598,12 @@ async function replaceServiceOrdersForDate(request, env) {
 }
 
 async function autoAssignServiceOrders(request, env, runtime = {}) {
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    if (runtime.actor || runtime.forceExcelCodeOnly) {
+      return json({ code: "ASSIGNMENT_POLICY_SYSTEM_ACTOR_REQUIRED", message: "Policy automation requires an explicitly authorized operational identity." }, 503, request, env);
+    }
+    return autoAssignAssignmentPolicy(request, env);
+  }
   const assignmentStartedAtMs = Date.now();
   const assignmentRequestContext = buildAssignmentRequestContext(request);
   const actor = runtime.actor || await requireRoles(
@@ -7578,7 +7742,7 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
         ? {
             userId: technicianUserId,
             title: "Task automatically assigned",
-            body: `Task SO ID ${getNotificationSoId(order)} was automatically assigned to you.`,
+            body: `Task ${order.request_number || order.id} was automatically assigned to you.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -7680,6 +7844,10 @@ async function autoAssignServiceOrders(request, env, runtime = {}) {
 async function runVpsAutomaticAssignment(request, env) {
   if (!hasValidVpsAutomationToken(request, env)) {
     return json({ message: "VPS automation access denied" }, 403, request, env);
+  }
+
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    return runAssignmentAutomation(request, env);
   }
 
   const body = await readJson(request);
@@ -7842,6 +8010,10 @@ async function rematchExcelTechnicianCodes(request, env) {
     return json({ message: "Operations access required" }, 403, request, env);
   }
 
+  if (env.ASSIGNMENT_POLICY_HTTP_ENABLED === "true") {
+    return json({ code: "ASSIGNMENT_POLICY_EXCEL_OPTION_REQUIRED", message: "Excel matching is controlled by the area policy. Use policy assignment preview and commit." }, 409, request, env);
+  }
+
   const body = await readJson(request);
   const dateFrom = String(body?.dateFrom || getRiyadhTodayString()).slice(0, 10);
   const dateTo = String(body?.dateTo || shiftRiyadhDateString(dateFrom, 7)).slice(0, 10);
@@ -7912,7 +8084,7 @@ async function rematchExcelTechnicianCodes(request, env) {
         ? {
             userId: technicianUserId,
             title: "Task assigned after Excel code verification",
-            body: `Task SO ID ${getNotificationSoId(order)} was assigned to you after Excel code verification.`,
+            body: `Task ${order.request_number || order.id} was assigned to you after Excel code verification.`,
             kind: "assignment",
             targetRole: "technician",
           }
@@ -8442,7 +8614,16 @@ async function sendOrderMessage(request, orderId, env) {
   }
 
   try {
-    await insertOrderMessageRow(env, numericOrderId, actor, message);
+    const created = await insertOrderMessageRow(env, numericOrderId, actor, message);
+    if (Array.isArray(created?.deliveryOutboxIds) && created.deliveryOutboxIds.length) {
+      // The message and inbox/outbox intents already committed atomically.
+      // A queue outage must not turn a saved non-idempotent POST into a retry.
+      try {
+        await dispatchAssignmentPushOutbox(env, { outboxIds: created.deliveryOutboxIds });
+      } catch {
+        console.warn("internal_message_push_dispatch_pending", { messageId: created.id });
+      }
+    }
     const rows = await readOrderMessageRows(env, numericOrderId);
     return json({
       available: true,
@@ -8450,6 +8631,7 @@ async function sendOrderMessage(request, orderId, env) {
       orderId: numericOrderId,
     }, 201, request, env);
   } catch (error) {
+    if (error?.code === "42501") return json({ message: "Order access required" }, 403, request, env);
     return json({ message: error.message || "Unable to save order message." }, 500, request, env);
   }
 }
@@ -8499,6 +8681,8 @@ async function sendOrderWhatsAppChatMessage(request, orderId, env) {
   const body = await readJson(request);
   try {
     const payload = await sendOrderWhatsAppMessage(env, order, {
+      actor,
+      idempotencyKey: request.headers.get("Idempotency-Key"),
       message: body?.message,
       mode: body?.mode,
       templateName: body?.templateName,
@@ -8506,23 +8690,10 @@ async function sendOrderWhatsAppChatMessage(request, orderId, env) {
       templateParameters: body?.templateParameters,
     });
 
-    const nextAuditLog = normalizeAuditLogEntries([
-      ...normalizeAuditLogEntries(order.auditLog || []),
-      {
-        type: "whatsapp_cloud",
-        actor: actor.role || "operations_manager",
-        message: `أرسلت رسالة واتساب Cloud API إلى ${payload.recipientPhone}`,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await getDatabase(env).serviceOrders.updateById(resolveOrderNumericId(order, orderId), {
-      audit_log_json: JSON.stringify(nextAuditLog),
-    });
-
-    return json(payload, 200, request, env);
+    return json(payload, payload.httpStatus || 200, request, env);
   } catch (error) {
-    const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
+    const mappedStatus = error?.code === "PT409" ? 409 : error?.code === "42501" ? 403 : null;
+    const statusCode = mappedStatus || (Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502);
     return json({ message: error.message || "Unable to send WhatsApp message." }, statusCode, request, env);
   }
 }
@@ -8554,6 +8725,8 @@ async function sendWhatsAppMessageByReference(request, env) {
 
   try {
     const payload = await sendOrderWhatsAppMessage(env, order, {
+      actor,
+      idempotencyKey: request.headers.get("Idempotency-Key"),
       message: body?.message,
       mode: body?.mode || "reminder",
       templateName: body?.templateName,
@@ -8561,23 +8734,10 @@ async function sendWhatsAppMessageByReference(request, env) {
       templateParameters: body?.templateParameters,
     });
 
-    const auditLog = normalizeAuditLogEntries([
-      ...normalizeAuditLogEntries(parseJsonArray(order.audit_log_json)),
-      {
-        type: "whatsapp_cloud",
-        actor: actor.role || "operations_manager",
-        message: `أرسلت رسالة واتساب Cloud API إلى ${payload.recipientPhone}`,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-
-    await getDatabase(env).serviceOrders.updateById(Number(order.id), {
-      audit_log_json: JSON.stringify(auditLog),
-    });
-
-    return json({ soId, orderId: Number(order.id), ...payload }, 200, request, env);
+    return json({ soId, orderId: Number(order.id), ...payload }, payload.httpStatus || 200, request, env);
   } catch (error) {
-    const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
+    const mappedStatus = error?.code === "PT409" ? 409 : error?.code === "42501" ? 403 : null;
+    const statusCode = mappedStatus || (Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502);
     return json({ message: error.message || "Unable to send WhatsApp message." }, statusCode, request, env);
   }
 }
@@ -8644,6 +8804,9 @@ async function createImportJob(request, env) {
     });
     return json({ message: "Import job created", job: result.job, backgroundQueued: result.backgroundQueued }, 201, request, env);
   } catch (error) {
+    if (error?.code === "PT409" && String(error?.message || "").includes("IMPORT_PREVIEW_UNAVAILABLE")) {
+      return json({ message: "Import preview is no longer available; upload a new preview", code: "IMPORT_PREVIEW_UNAVAILABLE" }, 409, request, env);
+    }
     console.error("Import job create failed", {
       fileName,
       totalRows: ordersToImport.length,
@@ -8682,6 +8845,7 @@ async function processImportJob(request, jobId, env) {
     return json({ job: step.job }, 200, request, env);
   } catch (error) {
     const message = String(error?.message || error || "Import job failed").trim() || "Import job failed";
+    if (message === "Import job not found") return json({ message, code: "IMPORT_JOB_NOT_FOUND" }, 404, request, env);
     return json({ message, job: await readImportJobById(env, jobId) }, 500, request, env);
   }
 }
@@ -8725,7 +8889,10 @@ async function createPersistentImportJob({
   const effectiveChunkSize = requestedChunkSize;
   const chunks = [];
   for (let index = 0; index < ordersToImport.length; index += effectiveChunkSize) {
-    const chunkOrders = ordersToImport.slice(index, index + effectiveChunkSize);
+    const chunkOrders = ordersToImport.slice(index, index + effectiveChunkSize).map((order, offset) => ({
+      ...order,
+      importMeta: { ...order.importMeta, importOrderIndex: index + offset + 1 },
+    }));
     chunks.push({
       job_id: jobId,
       chunk_index: Math.floor(index / effectiveChunkSize),
@@ -8912,13 +9079,14 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       ? `${normalized.preferredDate}T${normalized.preferredTime || "09:00"}:00`
       : null;
   const assignmentTarget = resolveImportedTechnicianTarget(normalized, {
+    assignmentPolicyMode: options.assignmentPolicyMode,
     technicianCodeLookup: options.technicianCodeLookup,
     autoAssignmentContext: options.autoAssignmentContext,
     assignmentSettings: options.assignmentSettings,
     allowExcelCodeAssignment: options.allowExcelCodeAssignment === true,
     allowCityFallback: options.allowCityFallback === true,
   });
-  const explicitTechnicianId = Number(normalized.technicianId || normalized.technician_id || 0);
+  const explicitTechnicianId = options.assignmentPolicyMode ? 0 : Number(normalized.technicianId || normalized.technician_id || 0);
   const explicitTechnician = Number.isInteger(explicitTechnicianId) && explicitTechnicianId > 0
     ? await env.DB.prepare("SELECT id, name FROM technicians WHERE id = ?").bind(explicitTechnicianId).first()
     : null;
@@ -8926,6 +9094,12 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     throw new Error("Technician not found");
   }
   const linkedTechnician = explicitTechnician || assignmentTarget.technician;
+  if(getDatabase(env).provider==='supabase'&&isZamilSourceInput(normalized)) {
+    const result=await createZamilCaptureService({database:getDatabase(env),env}).ingest({workOrderId:normalized.woId,
+      actor:{sub:createdByUserId,role:auditEntry?.actor||'system'},technicianId:linkedTechnician?.id||null,
+      importSource:String(normalized.importSource||'excel')});
+    return Number(result.order.id);
+  }
   const assignmentAuditEntry = buildImportedAssignmentAuditEntry(
     normalized,
     linkedTechnician,
@@ -8933,6 +9107,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     assignmentTarget.assignmentMatch
   );
 
+  const cityResolution = options.assignmentPolicyMode ? options.assignmentCityResolver.resolveOrder(normalized) : null;
   const created = await env.DB.prepare(
     `INSERT INTO service_orders (
       customer_name, request_number, phone, secondary_phone, whatsapp_phone, district, city, address, address_text,
@@ -8940,8 +9115,8 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source, closure_policy, notes, customer_action,
       reschedule_reason, cancellation_reason, canceled_at, completed_at, technician_id, copper_meters, base_included,
       extras_total, service_items_json, audit_log_json, created_by_user_id, import_source, external_order_id,
-      external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`
+      external_work_order_id, zamil_status, return_phase, return_started_at, return_deadline, return_source${options.assignmentPolicyMode ? ", city_code" : ""}, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${options.assignmentPolicyMode ? "?, " : ""}CURRENT_TIMESTAMP)`
   )
     .bind(
       normalized.customerName,
@@ -9001,7 +9176,8 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
       returnPhase,
       returnStartedAt,
       returnDeadlineValue("", returnStartedAt),
-      returnSource
+      returnSource,
+      ...(options.assignmentPolicyMode ? [cityResolution.action === "resolved" ? cityResolution.cityCode : null] : [])
     )
     .run();
 
@@ -9009,6 +9185,7 @@ async function insertServiceOrderRecord(env, normalized, createdByUserId, auditE
     registerAutoAssignedOrderLoad(options.autoAssignmentContext, normalized, linkedTechnician.id);
   }
 
+  if (normalized.zamilHistory?.version===1) await getDatabase(env).serviceOrders.updateById(created.meta.last_row_id, {zamil_history_json:normalized.zamilHistory});
   return created.meta.last_row_id;
 }
 
@@ -9047,10 +9224,6 @@ function shiftRiyadhDateString(dateValue = getRiyadhTodayString(), offsetDays = 
 
   base.setUTCDate(base.getUTCDate() + Number(offsetDays || 0));
   return base.toISOString().slice(0, 10);
-}
-
-function isSameDayInstallationDate(dateValue) {
-  return String(dateValue || "").trim() === getRiyadhTodayString();
 }
 
 function buildOperationsNewOrderNotification(normalized) {
@@ -9094,6 +9267,12 @@ function mergeImportedOrderStatus(currentStatus, incomingStatus) {
 
 async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, normalized, actor = {}, options = {}) {
   const orderId = Number(existingOrderId);
+  if(getDatabase(env).provider==='supabase'&&isZamilSourceInput(normalized)) {
+    const database=getDatabase(env);const current=await database.serviceOrders.getById(orderId);
+    if(!current)return null;
+    const result=await createZamilCaptureService({database,env}).ingest({workOrderId:current.external_work_order_id||normalized.woId,existing:current,actor});
+    return {action:result.action==='updated'?'updated_existing':'unchanged_existing',order:await readServiceOrderById(env,orderId),previousStatus:current.status,nextStatus:result.order.status};
+  }
   if (!Number.isInteger(orderId) || orderId <= 0) {
     return null;
   }
@@ -9103,6 +9282,9 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
     return null;
   }
 
+  if (normalized.zamilHistory?.version===1) {
+    await getDatabase(env).serviceOrders.updateById(orderId, {zamil_history_json:mergeZamilHistory(existingOrder.zamilHistory,normalized.zamilHistory)});
+  }
   const actorRole = String(actor.role || actor.actor || "system").trim() || "system";
   const previousStatus = String(existingOrder.status || "pending").trim() || "pending";
   const nextStatus = mergeImportedOrderStatus(previousStatus, normalized.importStatus);
@@ -9148,25 +9330,17 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       ? existingOrder.canceledAt || `${nextPreferredDate || new Date().toISOString().slice(0, 10)}T${nextPreferredTime || "09:00"}:00`
       : null;
   const assignmentTarget = resolveImportedTechnicianTarget(normalized, {
+    assignmentPolicyMode: options.assignmentPolicyMode,
     technicianCodeLookup: options.technicianCodeLookup,
     autoAssignmentContext: options.autoAssignmentContext,
     assignmentSettings: options.assignmentSettings,
     allowExcelCodeAssignment: options.allowExcelCodeAssignment === true,
     allowCityFallback: options.allowCityFallback === true,
   });
-  const linkedTechnician = assignmentTarget.technician;
-  const latestAssignment = extractLatestAssignmentMetadata(existingOrder.auditLog);
-  const shouldClearImportedAutoAssignment =
-    !linkedTechnician?.id &&
-    Number(existingOrder.technicianId || 0) > 0 &&
-    isImportedAutomaticAssignmentMetadata(latestAssignment);
-  const nextTechnicianId = linkedTechnician?.id
-    ? Number(linkedTechnician.id)
-    : shouldClearImportedAutoAssignment
-      ? null
-      : existingOrder.technicianId
-      ? Number(existingOrder.technicianId)
-      : null;
+  const linkedTechnician = Number(existingOrder.technicianId || 0) > 0
+    ? await env.DB.prepare("SELECT id, name, user_id FROM technicians WHERE id = ?").bind(Number(existingOrder.technicianId)).first()
+    : assignmentTarget.technician;
+  const nextTechnicianId = retainImportedAssignment(existingOrder.technicianId, linkedTechnician?.id);
   const nextImportedWorkType = normalized.workType || normalized.serviceSummary || existingOrder.workType;
   const nextServiceCategory = inferServiceCategory(nextImportedWorkType);
   const nextServiceItemsJson = (normalized.acDetails || []).length
@@ -9245,17 +9419,6 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
           assignmentTarget.source,
           assignmentTarget.assignmentMatch
         )
-      : shouldClearImportedAutoAssignment
-        ? {
-            type: "assignment",
-            actor: "system",
-            source: "review_only",
-            autoAssigned: false,
-            technicianId: null,
-            technicianName: "",
-            message: "تم إلغاء تعيين تلقائي سابق من الإكسل. كود الفني محفوظ للمراجعة اليدوية فقط.",
-            createdAt: new Date().toISOString(),
-          }
       : null;
   const nextAuditLog = hasDataChanges
     ? normalizeAuditLogEntries([
@@ -9339,7 +9502,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
   }
 
   if (options.notify !== false) {
-    if (hasDataChanges && !["completed", "canceled"].includes(nextStatus)) {
+    if (!options.assignmentPolicyMode && hasDataChanges && !["completed", "canceled"].includes(nextStatus)) {
       await notifyUsersAboutTechnicianAssignmentReview(env, normalized, orderId, {
         technicianCodeLookup: options.technicianCodeLookup,
       });
@@ -9349,7 +9512,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
       await notifyOperationsManagersAboutStatusChange(
         env,
         "Order status updated",
-        `Task SO ID ${getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder)} was synchronized. Status: ${String(nextStatus)}.`,
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
@@ -9359,18 +9522,18 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
         env,
         ["admin", "customer_service"],
         "Order status updated",
-        `Task SO ID ${getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder)} was synchronized. Status: ${String(nextStatus)}.`,
+        `Task ${normalized.requestNumber || existingOrder.requestNumber} was synchronized. Status: ${String(nextStatus)}.`,
         orderId
       );
     }
 
     if (actorRole === "excel_uploader" && hasDataChanges) {
-      const reference = getNotificationSoId(normalized) !== "unavailable" ? getNotificationSoId(normalized) : getNotificationSoId(existingOrder);
+      const reference = normalized.requestNumber || existingOrder.requestNumber;
       await notifyUsersByRoles(
         env,
         ["admin", "operations_manager", "customer_service", "excel_uploader"],
         "Order updated from Excel",
-        `Task SO ID ${reference || "unavailable"} was updated from an Excel upload.`,
+        `Task ${reference} was updated from an Excel upload.`,
         orderId,
         "order_update"
       );
@@ -9384,7 +9547,7 @@ async function syncExistingServiceOrderFromIncomingData(env, existingOrderId, no
           await buildTechnicianTaskNotificationBody(
             env,
             linkedTechnician.id,
-            `Task SO ID ${reference || "unavailable"} in your task list was updated from Excel.`
+            `Task ${reference} in your task list was updated from Excel.`
           ),
           "assignment",
           orderId
@@ -9406,6 +9569,11 @@ async function syncArchivedServiceOrderFromIncomingData(env, archiveId, normaliz
   const archivedRow = await readArchivedServiceOrderRowById(env, archiveId);
   if (!archivedRow) {
     return null;
+  }
+
+  if(getDatabase(env).provider==='supabase'&&(isZamilSourceInput(normalized)||isZamilSourceInput(archivedRow))) {
+    const result=await createZamilCaptureService({database:getDatabase(env),env}).restoreArchive(archivedRow,actor);
+    return {action:'restored_existing',order:await readServiceOrderById(env,result.order.id),previousStatus:archivedRow.status,nextStatus:result.order.status,restoredFromArchive:true};
   }
 
   const restored = await restoreArchivedServiceOrder(env, archiveId);
@@ -9883,6 +10051,7 @@ async function updateServiceOrderAssignment({
   actor,
   orderId,
   requestedTechnicianId,
+  assignmentReason = "",
   isAdmin,
   isOperationsManager,
   isTechnician,
@@ -9956,6 +10125,8 @@ async function updateServiceOrderAssignment({
     type: "assignment",
     actor: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
     source: "manual",
+    reason: assignmentReason,
+    automaticLimitsOverride: isOperationsManager,
     autoAssigned: false,
     technicianId: technician ? Number(technician.id) : null,
     technicianName: technician ? String(technician.name || "").trim() : "",
@@ -9978,7 +10149,7 @@ async function updateServiceOrderAssignment({
       body: await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `Task SO ID ${getNotificationSoId(existing)} was assigned to you.`
+        `Task ${requestNumber} was assigned to you.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -9995,7 +10166,7 @@ async function updateServiceOrderAssignment({
       body: await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `Task SO ID ${getNotificationSoId(existing)} was removed from your task list.`
+        `Task ${requestNumber} was removed from your task list.`
       ),
       kind: "assignment",
       targetRole: "technician",
@@ -10003,19 +10174,32 @@ async function updateServiceOrderAssignment({
   }
 
   const requestContext = buildAssignmentRequestContext(request);
-  const result = await database.operations.applyManualOrderAssignment({
-    orderId,
-    expectedTechnicianId: previousTechnicianId,
-    technicianId: technician ? Number(technician.id) : null,
-    auditEntry,
-    actor: {
-      ...actor,
-      id: Number(actor.id || actor.sub || 0) || null,
-      role: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
-    },
-    requestContext,
-    notifications,
-  });
+  let result;
+  try {
+    result = await database.operations.applyManualOrderAssignment({
+      orderId,
+      expectedTechnicianId: previousTechnicianId,
+      technicianId: technician ? Number(technician.id) : null,
+      auditEntry,
+      actor: {
+        ...actor,
+        id: Number(actor.id || actor.sub || 0) || null,
+        role: isAdmin ? "admin" : isTechnician ? "technician" : "operations_manager",
+      },
+      requestContext,
+      notifications,
+    });
+  } catch (error) {
+    const conflict = readAssignmentWriteConflict(error);
+    if (conflict) return json({
+      code: conflict.reasonCode,
+      retryable: conflict.retryable,
+      message: conflict.retryable
+        ? "يجري تحديث الطلبات الآن. أعد محاولة حفظ الإسناد بعد لحظات."
+        : "تعذر الإسناد: تحقق من بيانات الطلب وصلاحية المدير وتغطيته للمدينة.",
+    }, 409, request, env);
+    throw error;
+  }
 
   if (result?.outcome === "not_found") return json({ message: "Order not found" }, 404, request, env);
   if (result?.outcome === "technician_not_found") return json({ message: "Technician not found" }, 404, request, env);
@@ -10063,8 +10247,15 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "Invalid order id" }, 400, request, env);
   }
 
-  const assignmentOnlyUpdate = touchedKeys.length === 1 && touchedKeys[0] === "technicianId";
-  if (assignmentOnlyUpdate) {
+  const assignmentIntent = readManualAssignmentIntent(body, isOperationsManager);
+  if (database.provider === 'supabase' && database.serviceOrders?.getById) {
+    const lifecycle = await database.serviceOrders.getById(orderId);
+    if (lifecycle?.archived_at) return json({
+      message: 'Restore the archived order before editing it', code: 'ORDER_ARCHIVE_READ_ONLY',
+    }, 409, request, env);
+  }
+  if (assignmentIntent.assignment) {
+    if (assignmentIntent.error) return json(assignmentIntent.error, 400, request, env);
     return updateServiceOrderAssignment({
       request,
       env,
@@ -10072,13 +10263,16 @@ async function updateServiceOrder(request, id, env) {
       actor,
       orderId,
       requestedTechnicianId: body.technicianId,
+      assignmentReason: assignmentIntent.reason,
       isAdmin,
       isOperationsManager,
       isTechnician,
     });
   }
 
-  const schedulingUpdate = isOperationsManager && isDedicatedSchedulingUpdate(body);
+  // Owner decision 2026-11-12: operations (including admin and the system owner) and customer
+  // service reschedule orders. Zamil-owned dates are refused below for every role.
+  const schedulingUpdate = (isOperationsManager || isCustomerService) && isDedicatedSchedulingUpdate(body);
   const legacyBoundary = validateLegacyOrderUpdateKeys(
     schedulingUpdate ? touchedKeys.filter((key) => key !== "status") : touchedKeys
   );
@@ -10097,8 +10291,8 @@ async function updateServiceOrder(request, id, env) {
       delay_note, work_type, ac_count, priority, delivery_type, preferred_date, preferred_time, scheduled_date, scheduled_time, coordination_note, source,
       customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status, approved_at,
       approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
-      zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, copper_meters, base_included,
-      service_items_json
+      zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, copper_meters, base_included, extras_total,
+      service_items_json, closure_policy, order_source_code
      FROM service_orders
      WHERE id = ?`
   )
@@ -10111,6 +10305,18 @@ async function updateServiceOrder(request, id, env) {
 
   if (schedulingUpdate && ["completed", "canceled"].includes(String(existing.status || "").trim())) {
     return json({ message: "Closed orders cannot be rescheduled" }, 409, request, env);
+  }
+
+  // Owner decision 2026-11-12: a Zamil order's appointment is owned by Zamil and reaches RentIT
+  // through the sync. No role may change its date locally; time slots and coordination notes
+  // remain editable.
+  const zamilDateChange = findZamilOrderDateChange(existing, body);
+  if (zamilDateChange) {
+    return json({
+      message: "This is a Zamil order: its appointment date is set in Zamil and synchronized to RentIT",
+      code: "ZAMIL_DATE_SOURCE_OWNED",
+      field: zamilDateChange,
+    }, 409, request, env);
   }
 
   const previousTechnician =
@@ -10228,13 +10434,7 @@ async function updateServiceOrder(request, id, env) {
             quantity: Math.max(1, Number(item?.quantity) || 1),
           }))
           .filter((item) => item.type)
-      : (() => {
-          try {
-            return JSON.parse(existing.service_items_json || "[]");
-          } catch {
-            return [];
-          }
-        })();
+      : parseJsonArray(existing.service_items_json);
   const acType =
     body.acType !== undefined
       ? String(body.acType || "").trim()
@@ -10444,9 +10644,13 @@ async function updateServiceOrder(request, id, env) {
   }
 
   const serviceItemsTotal = calculateServiceItemsTotal(body.serviceItems || []);
-  const extrasTotal =
-    calculateExtrasTotal(existing.copper_meters, Boolean(existing.base_included)) + serviceItemsTotal;
+  const extrasTotal = body.serviceItems === undefined
+    ? Number(existing.extras_total || 0)
+    : calculateExtrasTotal(existing.copper_meters, Boolean(existing.base_included)) + serviceItemsTotal;
 
+  const scheduleAudit = schedulingUpdate
+    ? buildOrderScheduleAudit(existing, { scheduledDate, scheduledTime, coordinationNote })
+    : null;
   const nextAuditLog = normalizeAuditLogEntries([
     ...auditLog,
     {
@@ -10456,7 +10660,9 @@ async function updateServiceOrder(request, id, env) {
         : isTechnician
           ? "technician"
           : "customer_service",
-      message: isOperationsManager
+      message: scheduleAudit
+        ? `تم تحديث الموعد من ${scheduleAudit.before.scheduledDate || "-"} ${scheduleAudit.before.scheduledTime || ""} إلى ${scheduleAudit.after.scheduledDate || "-"} ${scheduleAudit.after.scheduledTime || ""}.${scheduleAudit.reason ? ` الملاحظة: ${scheduleAudit.reason}` : ""}`
+        : isOperationsManager
         ? contactCustomerNote
           ? `سجل مدير العمليات تواصلاً مع العميل.${contactCustomerNote ? ` الملاحظة: ${contactCustomerNote}` : ""}`
           : "قام مدير العمليات بتحديث الموعد أو حالة الطلب."
@@ -10609,9 +10815,9 @@ async function updateServiceOrder(request, id, env) {
       targetType: "service_order",
       targetId: String(orderId),
       targetLabel: requestNumber || String(orderId),
-      before: {},
-      after: {},
-      metadata: { fields: touchedKeys },
+      before: scheduleAudit?.before || {},
+      after: scheduleAudit?.after || {},
+      metadata: { fields: touchedKeys, ...(scheduleAudit ? { reason: scheduleAudit.reason } : {}) },
     });
   }
 
@@ -10623,7 +10829,7 @@ async function updateServiceOrder(request, id, env) {
       await buildTechnicianTaskNotificationBody(
         env,
         technician.id,
-        `Task SO ID ${getNotificationSoId(existing)} was assigned to you.`
+        `Task ${requestNumber || orderId} was assigned to you.`
       ),
       "assignment",
       orderId,
@@ -10639,7 +10845,7 @@ async function updateServiceOrder(request, id, env) {
       await buildTechnicianTaskNotificationBody(
         env,
         previousTechnician.id,
-        `Task SO ID ${getNotificationSoId(existing)} was removed from your task list.`
+        `Task ${requestNumber || orderId} was removed from your task list.`
       ),
       "assignment",
       orderId,
@@ -10651,7 +10857,7 @@ async function updateServiceOrder(request, id, env) {
     await notifyOperationsManagersAboutStatusChange(
       env,
       "Order status updated",
-      `Task SO ID ${getNotificationSoId(existing)} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
+      `Task ${requestNumber} status: ${status}${status === "canceled" && cancellationReason ? `. Reason: ${cancellationReason}` : ""}.`,
       orderId
     );
   }
@@ -10661,7 +10867,7 @@ async function updateServiceOrder(request, id, env) {
       env,
         ["admin", "customer_service"],
         "Task appointment scheduled",
-        `Task SO ID ${getNotificationSoId(existing)} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
+        `Task ${requestNumber} is scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`,
         orderId
     );
 
@@ -10673,7 +10879,7 @@ async function updateServiceOrder(request, id, env) {
         await buildTechnicianTaskNotificationBody(
           env,
           technician.id,
-          `Task SO ID ${getNotificationSoId(existing)} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
+          `Task ${requestNumber || orderId} is now scheduled for ${scheduledDate || "-"} at ${scheduledTime || "-"}.`
         ),
         "status_update",
         orderId
@@ -10686,7 +10892,7 @@ async function updateServiceOrder(request, id, env) {
       env,
         ["admin", "customer_service"],
         "Order status updated",
-        `Task SO ID ${getNotificationSoId(existing)} status: ${status}.`,
+        `Task ${requestNumber} status: ${status}.`,
         orderId
     );
   }
@@ -11086,6 +11292,7 @@ function resolveSmartTechnicianForImportedOrder(normalized = {}, context = null)
 }
 
 function resolveImportedTechnicianTarget(normalized = {}, options = {}) {
+  if (options.assignmentPolicyMode === true) return {technician:null,source:"",assignmentMatch:null};
   const explicitMatch = resolveLinkedTechnicianFromImportedAssignment(normalized, options.technicianCodeLookup);
   const assignmentSettings = options.assignmentSettings || options.autoAssignmentContext?.assignmentSettings || {};
   const allowCityFallback = options.allowCityFallback === true || options.allowCoverageFallback === true;
@@ -11259,6 +11466,10 @@ function resolveRequestedWorkspaceRole(requestedRole, availableRoles = []) {
     return "excel_uploader";
   }
 
+  if (normalizedRoles.includes("accountant")) {
+    return "accountant";
+  }
+
   if (normalizedRoles.includes("technician")) {
     return "technician";
   }
@@ -11328,6 +11539,7 @@ function normalizeDeliveryType(value) {
 
 function normalizeImportedOrderStatus(value) {
   const normalized = String(value || "pending").trim().toLowerCase();
+  if (isZamilAwaitingOtpStatus(normalized)) return "in_transit";
   if (normalized.includes("check shipment") || normalized.includes("shipment check") || normalized.includes("warehouse")) {
     return "pending";
   }
@@ -12202,6 +12414,7 @@ function normalizeServiceOrderInput(body) {
     notes,
     soId: soId || requestNumber,
     woId,
+    zamilHistory: readZamilHistory(body.zamilHistory),
     sourceDateBasis: String(body.importMeta?.taskDateBasis || body.sourceDateBasis || "").trim().toLowerCase(),
     acDetails,
     primaryAcType: acDetails[0]?.type || "split",
@@ -12296,7 +12509,7 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
     return;
   }
 
-  const reference = getNotificationSoId(normalized);
+  const reference = normalized?.requestNumber || normalized?.soId || normalized?.woId || String(relatedOrderId || "").trim() || "-";
   const customer = String(normalized?.customerName || "").trim() || "customer";
   const issueSummary = [
     issues.missingAreaCode ? `Area code ${issues.areaCode || "-"} is missing` : "",
@@ -12310,7 +12523,7 @@ async function notifyUsersAboutTechnicianAssignmentReview(env, normalized, relat
     env,
     ["admin", "operations_manager", "customer_service", "excel_uploader"],
     "Technician assignment review required",
-    `Task SO ID ${reference || "unavailable"}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
+    `Task ${reference}, customer ${customer}, has an assignment code requiring review (${issues.techId || "-"}). ${issueSummary}. Please assign a technician manually.`,
     relatedOrderId,
     "assignment_review"
   );
@@ -12464,7 +12677,7 @@ function normalizeHomeSettingsInput(body) {
   }
 
   return {
-    contentVersion: 3,
+    contentVersion: 4,
     heroKicker,
     heroTitle,
     heroSubtitle,
@@ -12649,6 +12862,10 @@ async function encodeJsonArrayForStorage(value) {
 }
 
 async function parseStoredJsonArray(value) {
+  if (Array.isArray(value)) {
+    return value;
+  }
+
   const text = String(value || "[]");
   if (!text.startsWith(COMPRESSED_JSON_PREFIX)) {
     return parseJsonArray(text);

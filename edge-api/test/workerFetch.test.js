@@ -407,3 +407,11 @@ describe("worker fetch flow", () => {
     });
   });
 });
+
+it('maps only known archive database conflicts to a safe 409',async()=>{
+ for(const code of ['ORDER_ARCHIVE_READ_ONLY','ORDER_ARCHIVE_COMMAND_REQUIRED','ORDER_ARCHIVE_DELETE_REFUSED','ORDER_ARCHIVE_TERMINAL_REQUIRED']){
+  const fetchHandler=createWorkerFetchHandler({createHandlers:()=>({test:()=>{throw Object.assign(new Error('Supabase service_orders read failed: '+code),{code:'PT409'});}}),dispatch:async(route,handlers)=>handlers[route.id](),getRouteHandlerDependencies:()=>({}),isTrustedApi:()=>true,match:()=>({id:'test'})});
+  const response=await fetchHandler(new Request('https://api.example.test/api/test'),{ENVIRONMENT:'development'});
+  assert.equal(response.status,409);assert.equal((await response.json()).code,code);
+ }
+});

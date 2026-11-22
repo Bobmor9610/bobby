@@ -249,3 +249,18 @@ describe("project geography migrations", () => {
     });
   });
 });
+
+it('returns a non-retryable geography version conflict without changing authority or data',async()=>{
+ await withGeographyDatabase(async({execute,executeAsService})=>{
+  const definitionQuery="select pg_get_functiondef('public.save_project_geography(bigint,integer,jsonb,jsonb,bigint,text,jsonb,text,text)'::regprocedure);";
+  const authorityQuery="select jsonb_build_object('owner',proowner::regrole::text,'definer',prosecdef,'config',proconfig,'acl',proacl::text) from pg_proc where oid='public.save_project_geography(bigint,integer,jsonb,jsonb,bigint,text,jsonb,text,text)'::regprocedure;";
+  const before=(await execute(definitionQuery)).stdout.trim(),authority=(await execute(authorityQuery)).stdout.trim();
+  const migration=readFileSync(new URL('../../supabase/migrations/20261114173133_project_geography_nonretryable_version_conflict.sql',import.meta.url),'utf8');
+  await execute(migration);
+  const call=geographyCall({version:2,key:'nonretryable-stale'});
+  await executeAsService(`do $$ begin begin perform ${call};raise exception 'UNEXPECTED_SUCCESS';exception when others then if sqlstate<>'PT409' or sqlerrm<>'PROJECT_GEOGRAPHY_VERSION_CONFLICT' then raise exception 'EXPECTED_PT409_GOT_%: %',sqlstate,sqlerrm;end if;end;end $$;`);
+  assert.equal((await execute(definitionQuery)).stdout.trim(),before.replace("errcode = '40001'","errcode = 'PT409'"));
+  assert.equal((await execute(authorityQuery)).stdout.trim(),authority);
+  assert.equal((await execute("select geography_version||':'||(select count(*) from audit_logs)||':'||(select count(*) from project_command_receipts) from projects where id=10;")).stdout.trim(),'1:0:0');
+ });
+});

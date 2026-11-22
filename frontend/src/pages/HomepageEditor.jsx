@@ -70,6 +70,7 @@ const copyMap = {
     imageUrl: 'رابط الصورة',
     saved: 'تم حفظ الصفحة الرئيسية بنجاح.',
     saveError: 'تعذر حفظ الصفحة الرئيسية الآن.',
+    staleConflict: 'عدّل مسؤول آخر الصفحة قبل حفظك. عُرضت النسخة الحالية؛ راجعها ثم احفظ مجددًا.',
   },
   en: {
     eyebrow: 'Content manager',
@@ -125,6 +126,7 @@ const copyMap = {
     imageUrl: 'Image URL',
     saved: 'Homepage saved successfully.',
     saveError: 'Unable to save homepage right now.',
+    staleConflict: 'Another admin changed the homepage first. The current version is shown; review it and save again.',
   },
 };
 
@@ -145,6 +147,8 @@ export default function HomepageEditor() {
   const { lang } = useLang();
   const copy = copyMap[lang] || copyMap.ar;
   const [form, setForm] = useState(() => createDefaultHomeSettings());
+  // null until a server read succeeds; '' means the server had no saved row yet.
+  const [revision, setRevision] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -156,6 +160,7 @@ export default function HomepageEditor() {
         const response = await homeService.adminGet();
         if (mounted) {
           setForm(normalizeHomeSettings(response.data?.homeSettings));
+          setRevision(typeof response.data?.updatedAt === 'string' ? response.data.updatedAt : null);
         }
       } catch {
         if (mounted) {
@@ -239,10 +244,18 @@ export default function HomepageEditor() {
     try {
       setSaving(true);
       const payload = normalizeHomeSettings(form);
-      const response = await homeService.update(payload);
+      const response = await homeService.update(revision === null ? payload : { ...payload, expectedUpdatedAt: revision });
       setForm(normalizeHomeSettings(response.data?.homeSettings || payload));
+      setRevision(response.data?.updatedAt || '');
       toast.success(copy.saved);
     } catch (error) {
+      if (error?.response?.status === 409 && error?.response?.data?.code === 'STALE_CONTENT_SETTINGS') {
+        // Another admin saved first: show their version instead of overwriting it.
+        setForm(normalizeHomeSettings(error.response.data.homeSettings));
+        setRevision(error.response.data.updatedAt || '');
+        toast.error(copy.staleConflict);
+        return;
+      }
       toast.error(error?.response?.data?.message || copy.saveError);
     } finally {
       setSaving(false);

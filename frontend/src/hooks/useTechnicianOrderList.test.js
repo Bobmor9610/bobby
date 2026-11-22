@@ -45,3 +45,40 @@ test('a newly assigned task appears after an operations notification without sea
     expect(coreRepository.technicians.listOrders.mock.calls.at(-1)[0].search).toBeUndefined();
   } finally { act(() => root.unmount()); jest.useRealTimers(); }
 });
+
+test('a changed date scope never exposes the previous scope while loading or after failure', async () => {
+  let rejectTomorrow;
+  coreRepository.technicians.listOrders.mockReset()
+    .mockResolvedValueOnce({ orders: [{ id: 1 }], pagination: { page: 1, hasMore: false } })
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectTomorrow = reject; }));
+  const values = []; const host = document.createElement('div'); const root = createRoot(host);
+  const report = (value) => values.push(value);
+  try {
+    await act(async () => root.render(<Harness enabled query={{ scope: 'today', operationalDate: '2026-11-04' }} report={report} />));
+    expect(values.at(-1).orders).toEqual([{ id: 1 }]);
+    const transitionStart = values.length;
+    await act(async () => root.render(<Harness enabled query={{ scope: 'tomorrow', operationalDate: '2026-11-04' }} report={report} />));
+    expect(values.slice(transitionStart).every((value) => value.orders.length === 0)).toBe(true);
+    expect(values.at(-1).loading).toBe(true);
+    await act(async () => rejectTomorrow(new Error('tomorrow unavailable')));
+    expect(values.at(-1).orders).toEqual([]);
+    expect(values.at(-1).error).toBeTruthy();
+  } finally { act(() => root.unmount()); }
+});
+
+test('a late response from the previous scope cannot replace the current scope', async () => {
+  let resolveToday;
+  coreRepository.technicians.listOrders.mockReset()
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveToday = resolve; }))
+    .mockResolvedValueOnce({ orders: [{ id: 2 }], pagination: { page: 1, hasMore: false } });
+  const values = []; const host = document.createElement('div'); const root = createRoot(host);
+  const report = (value) => values.push(value);
+  try {
+    await act(async () => root.render(<Harness enabled query={{ scope: 'today', operationalDate: '2026-11-04' }} report={report} />));
+    await act(async () => root.render(<Harness enabled query={{ scope: 'tomorrow', operationalDate: '2026-11-04' }} report={report} />));
+    expect(values.at(-1).orders).toEqual([{ id: 2 }]);
+    await act(async () => resolveToday({ orders: [{ id: 1 }] }));
+    expect(values.at(-1).orders).toEqual([{ id: 2 }]);
+    expect(coreRepository.technicians.listOrders.mock.calls[0][1].signal.aborted).toBe(true);
+  } finally { act(() => root.unmount()); }
+});

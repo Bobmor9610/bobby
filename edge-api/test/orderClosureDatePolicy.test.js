@@ -1,3 +1,4 @@
+import {fixtureCaptureRpc} from './helpers/zamilCaptureFixture.js';
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -40,13 +41,6 @@ describe("order closure date policy", () => {
     assert.equal(future.body.code, ORDER_CLOSURE_DATE_CODES.notToday);
     assert.equal(future.body.dateSource, "zamil");
     assert.match(future.body.message, /موقع الزامل/);
-
-    const attemptedOverride = evaluateOrderClosureDate({
-      scheduledDate: YESTERDAY,
-      today: TODAY,
-      ownerOverride: true,
-    });
-    assert.equal(attemptedOverride.body.code, ORDER_CLOSURE_DATE_CODES.notToday);
   });
 
   it("blocks orders without a valid scheduled date", () => {
@@ -90,7 +84,7 @@ describe("order closure date enforcement", () => {
     };
   }
 
-  function createService({ order, zamilDate, role = "technician", writes, providerCalls, rpcCalls }) {
+  function createService({ order, zamilDate, owner = false, role = "technician", writes, providerCalls, rpcCalls }) {
     let reads = 0;
     return createServiceOrdersService({
       requireRoles: async () => ({ role, sub: "42" }),
@@ -101,6 +95,7 @@ describe("order closure date enforcement", () => {
       readInternalAreaClusters: async () => [],
       json: (data, status) => ({ data, status }),
       now: FIXED_NOW,
+      isSystemOwner: async () => owner,
       requestProvider: async (_env, path, options) => {
         providerCalls?.push({ path, method: options.method });
         if (options.method === "GET") {
@@ -112,6 +107,7 @@ describe("order closure date enforcement", () => {
       },
       getDatabase: () => ({
         provider: "supabase",
+        requestRpc:fixtureCaptureRpc(()=>order,async patch=>{writes?.push(patch);Object.assign(order,patch);}),
         serviceOrders: {
           getById: async () => (++reads === 1 ? order : null),
           updateById: async (_id, patch) => { writes?.push(patch); return order; },
@@ -204,10 +200,10 @@ describe("order closure date enforcement", () => {
     assert.equal(rpcCalls.length, 0);
   });
 
-  it("blocks admin approval on another day including the system owner", async () => {
+  it("blocks admin approval on another day unless the admin is the system owner", async () => {
     const order = providerOrder({ technician_user_id: null, zamil_closure_status: "otp_submitted" });
 
-    const blocked = await createService({ order, zamilDate: YESTERDAY }).approveServiceOrderClosure(
+    const blocked = await createService({ order, zamilDate: YESTERDAY, owner: false }).approveServiceOrderClosure(
       requestFor("/api/operations/orders/12/close-approve"),
       "12",
       {},
@@ -215,15 +211,14 @@ describe("order closure date enforcement", () => {
     assert.equal(blocked.status, 409);
 
     const writes = [];
-    const ownerBlocked = await createService({ order, zamilDate: YESTERDAY, writes }).approveServiceOrderClosure(
+    const allowed = await createService({ order, zamilDate: YESTERDAY, owner: true, writes }).approveServiceOrderClosure(
       requestFor("/api/operations/orders/12/close-approve"),
       "12",
       {},
     );
-    assert.equal(ownerBlocked.status, 409);
-    assert.equal(ownerBlocked.data.code, ORDER_CLOSURE_DATE_CODES.notToday);
-    assert.equal(writes.length, 1, "only the authoritative Zamil date sync may be written");
-    assert.equal(writes[0].scheduled_date, YESTERDAY);
-    assert.equal(writes.some((patch) => patch.status === "completed"), false);
+    assert.equal(allowed.status, 200);
+    const finalWrite = writes.at(-1);
+    assert.equal(finalWrite.status, "completed");
+    assert.ok(finalWrite.audit_log_json.some((entry) => entry.type === "closure_date_override"));
   });
 });

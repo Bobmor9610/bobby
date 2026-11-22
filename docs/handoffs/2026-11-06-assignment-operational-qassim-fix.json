@@ -1,0 +1,249 @@
+{
+  "productionChanged": false,
+  "ordersExported": false,
+  "ownerContract": {
+    "qassimAndBuraidahDistinct": true,
+    "qasMapsTo": "qassim",
+    "requiresExcelCode": false,
+    "requiresCallerCityCode": false,
+    "pilotCity": "dammam"
+  },
+  "migration": {
+    "targetRef": "vujcasxqmzltfmstijwu",
+    "migration": "20261105210334",
+    "sourceSha256": "ba65922c55957da40541efd8fd21f73105dbd620f183ba26dda16dce0c3b554a",
+    "registeredAtomically": true,
+    "existingHistoryRewritten": false,
+    "resolution": {
+      "qas": "qassim",
+      "qassim": "qassim",
+      "buraidah": "buraidah"
+    },
+    "flagsUnchanged": true,
+    "ordersRepaired": 0
+  },
+  "stagingDatabaseRollbackProbe": {
+    "targetRef": "vujcasxqmzltfmstijwu",
+    "sourceWithoutExcelCode": true,
+    "sourceWithoutCityCode": true,
+    "distinctCodesVerified": true,
+    "realAtomicCommit": true,
+    "realStatementGuard": true,
+    "unconfiguredBuraidahRejected": true,
+    "hardCapsVerified": {
+      "orders": 2,
+      "devices": 3
+    },
+    "backendRole": "service_role",
+    "rollbackRequired": true,
+    "rolledBack": true,
+    "operationalBaselineRestored": true,
+    "sequenceValuesMayAdvance": true
+  },
+  "workspaceWorkerTests": 1366,
+  "isolatedWorkerTests": 1348,
+  "focusedNoCodeTests": 40,
+  "canonicalPostgresChecks": 56,
+  "newOperationalPostgresChecks": 10,
+  "fullAtomicPostgresSuitePassed": true,
+  "workerRequiredChecksPassed": true,
+  "httpStatuses": {
+    "200": 29
+  },
+  "concurrentClients": 10,
+  "syntheticOrders": 501,
+  "sqlReconciliation": {
+    "verified": true,
+    "complete": true,
+    "pageScans": [
+      500,
+      1
+    ],
+    "runId": "a360efa8-97b1-4a3a-8851-06605b24427a",
+    "queueCleanupSafe": false
+  },
+  "cleanup": {
+    "restored": true,
+    "retainedActorId": 66,
+    "immutableHistoryPreserved": true
+  },
+  "remoteTemporaryDirectoryRemoved": true,
+  "provider": {
+    "verifiedAt": "2026-11-05T21:29:08.571Z",
+    "bindings": [
+      {
+        "name": "APP_ENABLED",
+        "text": "false",
+        "type": "plain_text"
+      },
+      {
+        "name": "ASSIGNMENT_POLICY_HTTP_ENABLED",
+        "text": "false",
+        "type": "plain_text"
+      },
+      {
+        "name": "ASSIGNMENT_POLICY_WRITES_ENABLED",
+        "text": "false",
+        "type": "plain_text"
+      },
+      {
+        "name": "SUPABASE_URL",
+        "text": "https://vujcasxqmzltfmstijwu.supabase.co",
+        "type": "plain_text"
+      }
+    ],
+    "versions": [
+      {
+        "version_id": "d057739c-93b6-4115-a39c-20aa53e2f43b",
+        "percentage": 100
+      }
+    ],
+    "queue": {
+      "id": "ebf546cb082d428283b5eac469bb1cf3",
+      "name": "tarkeeb-import-jobs-staging",
+      "settings": {
+        "delivery_delay": 0,
+        "delivery_paused": false,
+        "message_retention_period": 86400
+      },
+      "consumers": [
+        {
+          "script": "tarkeeb-pro-edge-api-staging",
+          "settings": {
+            "batch_size": 1,
+            "max_retries": 3,
+            "max_wait_time_ms": 5000,
+            "retry_delay": 0
+          },
+          "consumer_id": "dc1279087bba4c9fb9abfc8dcb13bcd2",
+          "type": "worker"
+        }
+      ],
+      "producers": [
+        {
+          "script": "tarkeeb-pro-edge-api-staging",
+          "type": "worker"
+        }
+      ],
+      "metrics": {
+        "backlog_count": 0,
+        "backlog_bytes": 0,
+        "oldest_message_timestamp_ms": 0
+      }
+    },
+    "schedules": []
+  },
+  "frontend": {
+    "success": true,
+    "services": [
+      {
+        "environment": "production",
+        "name": "EDGE_API",
+        "service": "tarkeeb-pro-edge-api-staging",
+        "type": "service"
+      }
+    ],
+    "versions": [
+      {
+        "version_id": "9ab5ab44-d84a-42ef-bb64-8480aa14b420",
+        "percentage": 100
+      }
+    ]
+  },
+  "finalDatabase": {
+    "readOnly": true,
+    "ref": "vujcasxqmzltfmstijwu",
+    "migrationVersionParity": true,
+    "canonicalMigrationHashMatches": true,
+    "eightAssignmentMigrationFilesPinned": true,
+    "ninthOperationalQassimMigrationHashMatches": true,
+    "historySqlFragmentsExactExceptWhitespaceAndSeparators": true,
+    "counts": {
+      "orders": 0,
+      "auth_users": 0,
+      "active_users": 0,
+      "notifications": 0,
+      "outboxes": 0,
+      "runs": 0,
+      "policies": 0,
+      "imports": 0
+    },
+    "flags": {
+      "guard": false,
+      "identity_enabled": false,
+      "settings_enabled": "false"
+    },
+    "cityFunctionsBackendOnly": true,
+    "assignmentTablesRls": 15
+  },
+  "failureTelemetry": {
+    "success": true,
+    "failures": []
+  },
+  "bootstrap": {
+    "startedAt": "2026-11-05T21:24:12.309Z",
+    "targetRef": "vujcasxqmzltfmstijwu",
+    "checks": [
+      "frontend signin accessible",
+      "security header content-security-policy",
+      "security header x-content-type-options",
+      "security header referrer-policy",
+      "HTML served without public cache",
+      "frontend hashed assets referenced",
+      "asset status /static/js/main.8d86a494.js",
+      "asset SHA256 /static/js/main.8d86a494.js",
+      "asset status /static/css/main.3f51140b.css",
+      "asset SHA256 /static/css/main.3f51140b.css",
+      "asset status /excel-import/orders.json",
+      "asset SHA256 /excel-import/orders.json",
+      "Excel public asset empty",
+      "30 requests at concurrency 10 remain closed"
+    ],
+    "closedAppOnly": true,
+    "authenticatedAssignmentVerified": false,
+    "burst": {
+      "requests": 30,
+      "concurrency": 10,
+      "statuses": [
+        503
+      ],
+      "capacityClaim": false
+    },
+    "passed": true,
+    "completedAt": "2026-11-05T21:24:23.241Z"
+  },
+  "advisors": {
+    "providerSecurityApi": "permission_denied",
+    "providerPerformanceApi": "permission_denied",
+    "fallback": "hash-pinned official Splinter SQL, read only",
+    "result": {
+      "readOnly": true,
+      "ref": "vujcasxqmzltfmstijwu",
+      "total": 390,
+      "comparisonBaseline": "2026-11-04 (not immediate pre-migration)",
+      "added": 46,
+      "removed": 1,
+      "counts": {
+        "INFO:PERFORMANCE": 285,
+        "INFO:SECURITY": 104,
+        "WARN:PERFORMANCE": 1
+      },
+      "addedNames": {
+        "INFO:unused_index": 46
+      },
+      "newImportant": [],
+      "important": [
+        {
+          "name": "duplicate_index",
+          "level": "WARN",
+          "cacheKey": "duplicate_index_public_customer_follow_ups_{customer_follow_ups_team_open_due_idx,customer_follow_ups_workspace_open_due_idx}"
+        }
+      ]
+    }
+  },
+  "candidate": ".superpowers/release-2026-11-06-r7",
+  "productionApproval": false,
+  "originalPgrst303CauseEstablished": false,
+  "frontendChanged": false,
+  "browserAndHandsetRepeated": false
+}

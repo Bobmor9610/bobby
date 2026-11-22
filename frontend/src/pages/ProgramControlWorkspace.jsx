@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { adminUsersService } from '../services/api';
 import { getTechnicianCoverageLabels, technicianCoverageOptions } from '../utils/technicianCoverage';
+import { toggleManagedRole } from '../utils/workspaceRoles';
 
 const LICENSE_API_ORIGIN = process.env.REACT_APP_LICENSE_API_ORIGIN || '';
 const PROGRAMS_STORAGE_KEY = 'kumeel-linked-programs-v2';
@@ -138,6 +139,7 @@ const copy = {
       customer_service: 'خدمة العملاء',
       operations_manager: 'مدير العمليات',
       excel_uploader: 'رافع الإكسل',
+      accountant: 'المحاسب',
       technician: 'الفني',
       customer: 'العميل',
     },
@@ -267,13 +269,15 @@ const copy = {
       customer_service: 'Customer service',
       operations_manager: 'Operations manager',
       excel_uploader: 'Excel uploader',
+      accountant: 'Accountant',
       technician: 'Technician',
       customer: 'Customer',
     },
   },
 };
 
-const MANAGED_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'technician', 'customer'];
+const MANAGED_ROLES = ['admin', 'customer_service', 'operations_manager', 'excel_uploader', 'accountant', 'technician', 'customer'];
+
 const getPrimaryRole = (roles = [], fallback = 'customer') => {
   const normalizedRoles = (Array.isArray(roles) ? roles : [roles]).filter((role) => MANAGED_ROLES.includes(role));
   return MANAGED_ROLES.find((role) => normalizedRoles.includes(role)) || fallback;
@@ -640,9 +644,7 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
   const toggleAccountFormRole = (role) => {
     setAccountForm((current) => {
       const currentRoles = Array.isArray(current.workspaceRoles) ? current.workspaceRoles : [current.role || 'customer'];
-      const nextRoles = currentRoles.includes(role)
-        ? currentRoles.filter((item) => item !== role)
-        : [...currentRoles, role];
+      const nextRoles = toggleManagedRole(currentRoles, role);
       const safeRoles = nextRoles.length ? nextRoles : ['customer'];
       return {
         ...current,
@@ -656,9 +658,7 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
     setAccountDrafts((current) => {
       const draft = current[userId] || {};
       const currentRoles = Array.isArray(draft.workspaceRoles) ? draft.workspaceRoles : [draft.role || 'customer'];
-      const nextRoles = currentRoles.includes(role)
-        ? currentRoles.filter((item) => item !== role)
-        : [...currentRoles, role];
+      const nextRoles = toggleManagedRole(currentRoles, role);
       const safeRoles = nextRoles.length ? nextRoles : ['customer'];
       return {
         ...current,

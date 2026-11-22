@@ -91,6 +91,7 @@ describe('remote projects API school registry contract', () => {
 
     await api.getConfiguration('north/7', { configurationVersionId: 3 }, { signal });
     await api.saveCatalog('north/7', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, 'catalog-key');
+    await api.adjustBaseline('north/7', { siteId: 91, equipmentTypeId: 7, expectedSourceRevision: 8, expectedBaselineUnits: 8, newBaselineUnits: 9, reason: 'Approved correction' }, 'baseline-key');
     await api.saveDraft('north/7', draft);
     await api.validateDraft('north/7', draft);
     await api.proposeDraft('north/7', { configurationVersionId: 3, expectedVersion: 2 });
@@ -106,16 +107,17 @@ describe('remote projects API school registry contract', () => {
     expect(client.get).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration', { signal, params: { configurationVersionId: 3 } });
     expect(client.put).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/catalog', { expectedCatalogVersion: 1, areas: [], equipmentTypes: [] }, { headers: { 'Idempotency-Key': 'catalog-key' } });
     expect(client.put).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/draft', draft);
-    expect(client.post).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/validate', draft);
-    expect(client.post).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/propose', { configurationVersionId: 3, expectedVersion: 2 });
-    expect(client.post).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/publish', { configurationVersionId: 3, expectedVersion: 3 }, { headers: { 'Idempotency-Key': 'publish-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(1, '/projects/north%2F7/configuration/baseline-adjustments', { siteId: 91, equipmentTypeId: 7, expectedSourceRevision: 8, expectedBaselineUnits: 8, newBaselineUnits: 9, reason: 'Approved correction' }, { headers: { 'Idempotency-Key': 'baseline-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/validate', draft);
+    expect(client.post).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/propose', { configurationVersionId: 3, expectedVersion: 2 });
+    expect(client.post).toHaveBeenNthCalledWith(4, '/projects/north%2F7/configuration/publish', { configurationVersionId: 3, expectedVersion: 3 }, { headers: { 'Idempotency-Key': 'publish-key' } });
     expect(client.get).toHaveBeenNthCalledWith(2, '/projects/north%2F7/configuration/versions', { signal, params: { page: 2, pageSize: 25 } });
     expect(client.get).toHaveBeenNthCalledWith(3, '/projects/north%2F7/configuration/compare', { signal, params: { baseVersionId: 2, targetVersionId: 3 } });
     expect(client.get).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { signal, params: { status: 'proposed' } });
-    expect(client.post).toHaveBeenNthCalledWith(4, '/projects/north%2F7/change-requests', { expectedVersion: 0, requestType: 'quantity' });
-    expect(client.post).toHaveBeenNthCalledWith(5, '/projects/north%2F7/change-requests/9/propose', { expectedVersion: 1 }, { headers: { 'Idempotency-Key': 'request-key' } });
-    expect(client.post).toHaveBeenNthCalledWith(6, '/projects/north%2F7/change-requests/9/decision', { expectedVersion: 2, decision: 'approved' }, { headers: { 'Idempotency-Key': 'decision-key' } });
-    expect(client.post).toHaveBeenNthCalledWith(7, '/projects/north%2F7/change-requests/9/apply', { expectedVersion: 3, expectedConfigurationVersion: 4 }, { headers: { 'Idempotency-Key': 'apply-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(5, '/projects/north%2F7/change-requests', { expectedVersion: 0, requestType: 'quantity' });
+    expect(client.post).toHaveBeenNthCalledWith(6, '/projects/north%2F7/change-requests/9/propose', { expectedVersion: 1 }, { headers: { 'Idempotency-Key': 'request-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(7, '/projects/north%2F7/change-requests/9/decision', { expectedVersion: 2, decision: 'approved' }, { headers: { 'Idempotency-Key': 'decision-key' } });
+    expect(client.post).toHaveBeenNthCalledWith(8, '/projects/north%2F7/change-requests/9/apply', { expectedVersion: 3, expectedConfigurationVersion: 4 }, { headers: { 'Idempotency-Key': 'apply-key' } });
   });
 
   test('sends school preview as multipart and keeps commit JSON explicit', async () => {

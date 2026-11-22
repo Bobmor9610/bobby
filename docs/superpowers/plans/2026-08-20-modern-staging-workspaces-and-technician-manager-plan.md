@@ -1330,7 +1330,7 @@ source /home/bob/rentit/.env.e2e
 set +a
 (cd edge-api && npx wrangler deploy --env staging --config wrangler.toml \
   --var APP_ENABLED:true --message "Temporary modern workspace E2E window")
-E2E_BASE_URL=https://staging.kumeelalnahab.com E2E_APP_ENABLED=true \
+E2E_BASE_URL=https://staging.trkeebpro.app E2E_APP_ENABLED=true \
   npx playwright test \
     tests/staging-auth.spec.js \
     tests/staging-modern-workspaces.spec.js \
@@ -1360,7 +1360,7 @@ git commit -m "test: verify modern staging workspaces"
 ```bash
 git status --short
 git log --oneline --decorate -8
-curl -fsS https://staging.kumeelalnahab.com/api/health
+curl -fsS https://staging.trkeebpro.app/api/health
 ```
 
 Expected: no secret or generated artifact is tracked, Staging is deliberately locked after evidence collection, both Staging rollback IDs remain recorded, and the Production Supabase ref plus API/frontend deployment IDs are byte-for-byte unchanged from the pre-work evidence.

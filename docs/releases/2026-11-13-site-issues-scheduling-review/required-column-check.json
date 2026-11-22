@@ -1,0 +1,77 @@
+{
+  "required": {
+    "users": [
+      "id",
+      "name",
+      "email",
+      "status",
+      "role"
+    ],
+    "user_workspace_roles": [
+      "user_id",
+      "role"
+    ],
+    "technicians": [
+      "id",
+      "user_id",
+      "name",
+      "status",
+      "team_role",
+      "manager_technician_id"
+    ],
+    "service_orders": [
+      "id",
+      "status",
+      "technician_id",
+      "request_number",
+      "customer_name",
+      "city",
+      "scheduled_date"
+    ],
+    "order_messages": [
+      "order_id",
+      "body",
+      "kind",
+      "visibility",
+      "actor_user_id",
+      "actor_name",
+      "actor_role",
+      "metadata_json"
+    ],
+    "audit_logs": [
+      "event_type",
+      "actor_user_id",
+      "actor_name",
+      "actor_email",
+      "actor_role",
+      "target_type",
+      "target_id",
+      "target_label",
+      "action",
+      "before_json",
+      "after_json",
+      "metadata_json",
+      "ip_address",
+      "user_agent"
+    ],
+    "notifications": [
+      "id",
+      "user_id",
+      "title",
+      "body",
+      "kind",
+      "related_order_id",
+      "target_role",
+      "is_read"
+    ],
+    "assignment_push_outbox": [
+      "id",
+      "notification_id",
+      "user_id",
+      "payload_json",
+      "status"
+    ]
+  },
+  "missing": {},
+  "all_required_columns_present": true
+}
