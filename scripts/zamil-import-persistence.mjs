@@ -41,8 +41,10 @@ function returnFields(order) {
 }
 
 async function findExistingOrder(tx, order) {
+  // xmin changes on every row update: the unchanged fast path proves the row it read is
+  // still current once its claim has serialized the identity's captured writers.
   const rows = await tx`
-    select *
+    select *, xmin::text as zamil_fast_row_version
     from service_orders
     where (lower(trim(coalesce(provider_id,'')))='zamil' or lower(trim(coalesce(source,'')))='zamil' or lower(trim(coalesce(import_source,'')))='zamil'
       or (coalesce(trim(provider_id),'')='' and coalesce(trim(source),'')='' and coalesce(trim(import_source),'')='')) and ((
@@ -228,6 +230,23 @@ upsertOrder.isNoOp = async (tx, order) => {
   if (!order.externalOrderId && !order.externalWorkOrderId) return false;
   const existing = await findExistingOrder(tx, order);
   return Boolean(existing) && !writeNeeded(existing, prepareIncoming(existing, order));
+};
+
+// Captured unchanged fast path, step 1 (unlocked read). Returns the row identity and
+// version when this captured observation needs no service_orders write, else null.
+upsertOrder.findUnchangedCaptured = async (tx, order) => {
+  if (!order.sourceCaptureId) return null;
+  if (!order.externalOrderId && !order.externalWorkOrderId) return null;
+  const existing = await findExistingOrder(tx, order);
+  if (!existing || writeNeeded(existing, prepareIncoming(existing, order))) return null;
+  return { id: existing.id, rowVersion: existing.zamil_fast_row_version };
+};
+
+// Step 2: claim the capture item (advancing the watermark) only if the row is still the
+// version step 1 read. 'changed' means the claim was undone; use the locked write path.
+upsertOrder.claimUnchangedCaptured = async (tx, order, candidate) => {
+  const [row] = await tx`select public.claim_zamil_capture_if_unchanged(${order.sourceCaptureId},${sql.json(order)},${candidate.id},${candidate.rowVersion}) as decision`;
+  return row.decision;
 };
 
 return upsertOrder;

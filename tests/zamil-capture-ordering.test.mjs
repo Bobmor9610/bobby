@@ -18,3 +18,8 @@ it('leases single-order captures per identity without replacing newer data',asyn
  const result=stdout.split('\n').filter(Boolean).map(line=>JSON.parse(line)).find(row=>row.identityLeases);
  assert.equal(result.identityLeases.ok,true);
 });
+it('batches captured unchanged rows without the table lock and keeps the locked path for writes',async()=>{
+ const {stdout}=await run(process.execPath,['scripts/test-zamil-import-persistence.mjs','--fast-unchanged'],{cwd:new URL('..',import.meta.url),timeout:180000});
+ const result=stdout.split('\n').filter(Boolean).map(line=>JSON.parse(line)).find(row=>row.fastUnchanged);
+ assert.equal(result.fastUnchanged.ok,true);
+});

@@ -2,7 +2,49 @@ import {classifyZamilRowFailure} from './zamil-sync-policy.mjs';
 
 // Commit source rows together with their cursor and counters. No order-table lock
 // survives across rows, and a crashed/retried consumer resumes the saved cursor.
+const FAST_WINDOW=25;
+
 export function createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLimit,dryRun}) {
+ // Captured rows that need no service_orders write only advance their capture watermark.
+ // Take the leading run of them together: one pipelined round of reads, then one pipelined
+ // round of claims in a savepoint, with no table lock. Anything unexpected (a row that moved,
+ // a payload mismatch, any error) undoes the savepoint and leaves those rows to the ordinary
+ // one-row locked path below, which classifies them exactly as before.
+ async function takeUnchangedCaptured(tx,batch,start,currentRows,taken,reviews) {
+  if(!upsertOrder.findUnchangedCaptured||!upsertOrder.claimUnchangedCaptured)return;
+  const window=[];
+  for(let index=start;index<Math.min(batch.length,start+FAST_WINDOW);index++) {
+   const raw=batch[index],position=index-start;
+   if(!raw||typeof raw!=='object'||Array.isArray(raw)||!raw.__zamilCaptureId)break;
+   if(JSON.stringify(currentRows[position])!==JSON.stringify(raw))break;
+   const {__zamilCaptureId,...sourceRow}=raw;
+   const order=normalizeOrder(sourceRow);order.sourceCaptureId=String(__zamilCaptureId);
+   window.push(order);
+  }
+  if(!window.length)return;
+  let decisions;
+  try {
+   decisions=await tx.savepoint(async sp=>{
+    const found=await Promise.all(window.map(order=>upsertOrder.findUnchangedCaptured(sp,order)));
+    const run=found.findIndex(candidate=>!candidate);
+    const count=run<0?found.length:run;
+    if(!count)return [];
+    const claimed=await Promise.all(window.slice(0,count).map((order,i)=>upsertOrder.claimUnchangedCaptured(sp,order,found[i])));
+    if(claimed.includes('changed'))throw Object.assign(new Error('ZAMIL_FAST_PATH_FALLBACK'),{fastFallback:true});
+    return claimed;
+   });
+  } catch {
+   // Includes the deliberate ZAMIL_FAST_PATH_FALLBACK. The savepoint is rolled back and the
+   // transaction stays usable; the ordinary path decides these rows one by one.
+   return;
+  }
+  for(const [i,decision] of decisions.entries()) {
+   const order=window[i];
+   if(decision==='stale'){taken.push('skipped');reviews.push({soId:order.soId,woId:order.woId,reason:'SOURCE_CAPTURE_STALE',captureId:order.sourceCaptureId});}
+   else taken.push('unchanged');
+  }
+  taken.fast=decisions.length>0;
+ }
  return async function processClaimedChunk(job,chunk) {
   const summary={processed:0,inserted:0,updated:0,unchanged:0,skipped:0,failed:0};
   const claimedRows=Array.isArray(chunk.orders_json)?chunk.orders_json:[];
@@ -15,9 +57,10 @@ export function createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLim
      if(!liveJob||!liveChunk||Number(liveChunk.attempt_count)!==Number(chunk.attempt_count))throw Object.assign(new Error('CHUNK_CLAIM_STALE'),{code:'CHUNK_CLAIM_STALE'});
      const currentRows=Array.isArray(liveChunk.orders_json)?liveChunk.orders_json:[];
      const taken=[],reviews=[];
+     if(!dryRun)await takeUnchangedCaptured(tx,batch,summary.processed,currentRows,taken,reviews);
      // Rows needing no write share one transaction and no table lock. A row that writes commits
      // alone, so the service_orders lock is released as soon as possible.
-     for(let index=summary.processed;index<batch.length;index++) {
+     for(let index=summary.processed+taken.length;index<batch.length&&!(taken.length&&taken.fast);index++) {
       const raw=batch[index],position=dryRun?index:taken.length;
       if(!currentRows.length||JSON.stringify(currentRows[position])!==JSON.stringify(raw))throw Object.assign(new Error('CHUNK_CLAIM_STALE'),{code:'CHUNK_CLAIM_STALE'});
       let result,review=null,order,noOp=false;
