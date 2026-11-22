@@ -343,11 +343,12 @@ customer OTP), never to `completed`; only Zamil `completed` or a verified OTP co
 receipt, and the database RPC locks the order and revalidates current direct-team ownership before changing receipt
 state and appending its order audit entry. Unassigned, cross-team, completed, and canceled orders are rejected.
 
-Closure date rule (`edge-api/src/services/orderClosureDatePolicy.js`): an order can be closed only when its
-`scheduled_date` equals today's calendar date in `Asia/Riyadh`. The rule applies to `/close-request`, `/close-otp`,
+Closure date rule (`edge-api/src/services/orderClosureDatePolicy.js`): an order can be closed when its
+`scheduled_date` is today or earlier in `Asia/Riyadh`. This lets an assigned technician clear legitimate overdue
+work without a mobile-app release, while future-dated orders and orders without a valid date remain blocked. The rule applies to `/close-request`, `/close-otp`,
 `/complete-internal`, `/close-approve`, generic `/status` updates to `completed`, and the technician Zamil middleware
 `installed`/OTP routes. A rejection returns `409` with `code` `ORDER_SCHEDULE_DATE_NOT_TODAY` or
-`ORDER_SCHEDULE_DATE_MISSING`, an Arabic `message` asking the user to update the order date first, and
+`ORDER_SCHEDULE_DATE_MISSING`, an Arabic `message` explaining the future or missing date, and
 `scheduledDate`, `today`, and `dateSource` (`zamil` or `local`). Zamil is the source of truth for provider order dates:
 the Worker reads the live work order from Zamil before deciding, stores a changed date locally with a
 `zamil_date_sync` audit entry, and falls back to the stored date only when Zamil cannot be read. A Zamil record

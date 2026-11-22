@@ -28,19 +28,15 @@ describe("order closure date policy", () => {
     assert.equal(getClosureTodayString(new Date("2026-10-01T20:59:00.000Z")), "2026-10-01");
   });
 
-  it("allows only today's scheduled date", () => {
+  it("allows today's and past scheduled dates while blocking future closure", () => {
     assert.equal(evaluateOrderClosureDate({ scheduledDate: TODAY, today: TODAY }), null);
     assert.equal(evaluateOrderClosureDate({ scheduledDate: `${TODAY}T00:00:00Z`, today: TODAY }), null);
-
-    const past = evaluateOrderClosureDate({ scheduledDate: YESTERDAY, today: TODAY });
-    assert.equal(past.status, 409);
-    assert.equal(past.body.code, ORDER_CLOSURE_DATE_CODES.notToday);
-    assert.match(past.body.message, /الرجاء تحديث تاريخ الطلب أولاً/);
+    assert.equal(evaluateOrderClosureDate({ scheduledDate: YESTERDAY, today: TODAY }), null);
 
     const future = evaluateOrderClosureDate({ scheduledDate: "2026-10-05", today: TODAY, providerSource: true });
     assert.equal(future.body.code, ORDER_CLOSURE_DATE_CODES.notToday);
     assert.equal(future.body.dateSource, "zamil");
-    assert.match(future.body.message, /موقع الزامل/);
+    assert.match(future.body.message, /لا يمكن إغلاق الطلب قبل موعده/);
   });
 
   it("blocks orders without a valid scheduled date", () => {
@@ -53,10 +49,7 @@ describe("order closure date policy", () => {
   it("treats a Zamil record without a real date as missing", () => {
     const now = FIXED_NOW();
     assert.equal(evaluateZamilRecordClosureDate({ selectedInstallationDate: TODAY }, now), null);
-    assert.equal(
-      evaluateZamilRecordClosureDate({ selectedInstallationDate: YESTERDAY }, now).body.code,
-      ORDER_CLOSURE_DATE_CODES.notToday,
-    );
+    assert.equal(evaluateZamilRecordClosureDate({ selectedInstallationDate: YESTERDAY }, now), null);
     assert.equal(evaluateZamilRecordClosureDate({}, now).body.code, ORDER_CLOSURE_DATE_CODES.missing);
   });
 
@@ -124,7 +117,7 @@ describe("order closure date enforcement", () => {
     });
   }
 
-  it("syncs the live Zamil date and blocks closure when it is not today", async () => {
+  it("syncs the live Zamil date and blocks closure when it is in the future", async () => {
     const writes = [];
     const providerCalls = [];
     const service = createService({
@@ -184,7 +177,7 @@ describe("order closure date enforcement", () => {
     assert.equal(response.data.code, ORDER_CLOSURE_DATE_CODES.missing);
   });
 
-  it("blocks direct internal completion on another day without calling the database operation", async () => {
+  it("allows direct internal completion after its scheduled day", async () => {
     const rpcCalls = [];
     const service = createService({
       order: { id: 12, technician_user_id: 42, closure_policy: "internal_direct", scheduled_date: YESTERDAY },
@@ -195,23 +188,15 @@ describe("order closure date enforcement", () => {
       "12",
       {},
     );
-    assert.equal(response.status, 409);
-    assert.equal(response.data.code, ORDER_CLOSURE_DATE_CODES.notToday);
-    assert.equal(rpcCalls.length, 0);
+    assert.equal(response.status, 200);
+    assert.equal(rpcCalls.length, 1);
   });
 
-  it("blocks admin approval on another day unless the admin is the system owner", async () => {
+  it("allows admin approval after the scheduled day without an owner override", async () => {
     const order = providerOrder({ technician_user_id: null, zamil_closure_status: "otp_submitted" });
 
-    const blocked = await createService({ order, zamilDate: YESTERDAY, owner: false }).approveServiceOrderClosure(
-      requestFor("/api/operations/orders/12/close-approve"),
-      "12",
-      {},
-    );
-    assert.equal(blocked.status, 409);
-
     const writes = [];
-    const allowed = await createService({ order, zamilDate: YESTERDAY, owner: true, writes }).approveServiceOrderClosure(
+    const allowed = await createService({ order, zamilDate: YESTERDAY, owner: false, writes }).approveServiceOrderClosure(
       requestFor("/api/operations/orders/12/close-approve"),
       "12",
       {},
@@ -219,6 +204,6 @@ describe("order closure date enforcement", () => {
     assert.equal(allowed.status, 200);
     const finalWrite = writes.at(-1);
     assert.equal(finalWrite.status, "completed");
-    assert.ok(finalWrite.audit_log_json.some((entry) => entry.type === "closure_date_override"));
+    assert.ok(!finalWrite.audit_log_json.some((entry) => entry.type === "closure_date_override"));
   });
 });

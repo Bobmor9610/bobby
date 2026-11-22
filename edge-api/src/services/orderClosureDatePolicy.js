@@ -1,4 +1,4 @@
-// Closure date policy: an order may only be closed on its scheduled date (Asia/Riyadh).
+// Closure date policy: an order may be closed on or after its scheduled date (Asia/Riyadh).
 // For Zamil provider orders the provider record is the source of truth for that date.
 
 export const ORDER_CLOSURE_TIME_ZONE = "Asia/Riyadh";
@@ -59,14 +59,17 @@ export function evaluateOrderClosureDate({
     };
   }
 
-  if (date !== currentDay) {
+  // Past-due work remains closeable so technicians can clear a legitimate backlog
+  // without changing the mobile client. Future work is still protected from early
+  // completion, and missing/invalid dates are rejected above.
+  if (date > currentDay) {
     return {
       status: 409,
       body: {
         code: ORDER_CLOSURE_DATE_CODES.notToday,
         message: providerSource
-          ? `تاريخ الطلب في الزامل هو ${date} وليس تاريخ اليوم ${currentDay}. الرجاء تحديث تاريخ الطلب في موقع الزامل أولاً ثم إعادة المحاولة.`
-          : `تاريخ الطلب هو ${date} وليس تاريخ اليوم ${currentDay}. الرجاء تحديث تاريخ الطلب أولاً.`,
+          ? `تاريخ الطلب في الزامل هو ${date} وهو بعد تاريخ اليوم ${currentDay}. لا يمكن إغلاق الطلب قبل موعده.`
+          : `تاريخ الطلب هو ${date} وهو بعد تاريخ اليوم ${currentDay}. لا يمكن إغلاق الطلب قبل موعده.`,
         scheduledDate: date,
         today: currentDay,
         dateSource: providerSource ? "zamil" : "local",
