@@ -19,6 +19,7 @@ import {
   normalizeClosureDate,
 } from "./orderClosureDatePolicy.js";
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
+import { normalizeOtpCode } from "./otpCode.js";
 import {
   decideZamilClosureReconcile,
   decideZamilClosureRequest,
@@ -3993,9 +3994,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const body = await readJson(request);
-    const otpCode = String(body.otpCode || "")
-      .replace(/\s+/g, "")
-      .trim();
+    const otpCode = normalizeOtpCode(body.otpCode);
 
     if (!/^\d{4,8}$/.test(otpCode)) {
       return json({ message: "OTP code must contain 4 to 8 digits" }, 422, request, env);
