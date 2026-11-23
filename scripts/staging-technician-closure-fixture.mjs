@@ -33,7 +33,6 @@ if (mode === "verify-cleanup") {
   const row = rows?.[0];
   if (!row) throw new Error("Synthetic closure fixture is missing");
   if (row.status !== "completed") throw new Error(`Synthetic closure fixture was not completed: ${row.status}`);
-  await rest("DELETE", `audit_logs?target_id=eq.${row.id}`);
   await rest("DELETE", `service_orders?id=eq.${row.id}`);
   console.log(JSON.stringify({ mode, fixtureFound: true, completed: true, cleanup: true }));
   process.exit(0);
