@@ -26,7 +26,7 @@ async function rest(method, path, body, extra = {}) {
   return parsed;
 }
 
-const rows = await rest("GET", `service_orders?request_number=eq.${marker}&select=id,status&limit=1`);
+const rows = await rest("GET", `service_orders?request_number=eq.${marker}&select=id,status,technician_id&limit=1`);
 if (mode === "verify-cleanup") {
   const row = rows?.[0];
   if (!row) throw new Error("Synthetic closure fixture is missing");
@@ -38,7 +38,6 @@ if (mode === "verify-cleanup") {
   process.exit(0);
 }
 
-if (rows?.length) throw new Error("Synthetic closure fixture already exists; clean it before provisioning");
 const users = await rest("GET", `users?email=eq.${encodeURIComponent(email)}&select=id&limit=1`);
 const userId = Number(users?.[0]?.id || 0);
 if (!userId) throw new Error("Synthetic technician user is missing after seed");
@@ -52,7 +51,7 @@ if (!operationsActorId) throw new Error("No active Staging operations actor is a
 const today = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(new Date()) + "T00:00:00Z");
 today.setUTCDate(today.getUTCDate() - 1);
 const yesterday = today.toISOString().slice(0, 10);
-const created = await rest("POST", "service_orders?select=id,status", {
+const created = rows?.length ? rows : await rest("POST", "service_orders?select=id,status,technician_id", {
   request_number: marker,
   customer_name: "[E2E] Android overdue closure",
   phone: "0500000099",
@@ -72,14 +71,18 @@ const created = await rest("POST", "service_orders?select=id,status", {
   notes: "Synthetic fixture; remove after Android closure verification",
 }, { prefer: "return=representation" });
 if (!created?.[0]?.id) throw new Error("Synthetic fixture insert returned no id");
-const assignment = await rest("POST", "rpc/apply_manual_order_assignment", {
-  p_order_id: created[0].id,
-  p_expected_technician_id: null,
-  p_technician_id: technicianId,
-  p_audit_entry: { type: "assignment", source: "manual", reason: "Synthetic Android closure verification" },
-  p_actor: { id: operationsActorId, role: "operations_manager" },
-  p_request_context: {},
-  p_notifications: [],
-});
-if (assignment?.outcome !== "updated") throw new Error("Synthetic fixture assignment was not applied");
+const observed = (await rest("GET", `service_orders?id=eq.${created[0].id}&select=technician_id&limit=1`))?.[0];
+const currentTechnicianId = Number(observed?.technician_id || 0) || null;
+if (currentTechnicianId !== technicianId) {
+  const assignment = await rest("POST", "rpc/apply_manual_order_assignment", {
+    p_order_id: created[0].id,
+    p_expected_technician_id: currentTechnicianId,
+    p_technician_id: technicianId,
+    p_audit_entry: { type: "assignment", source: "manual", reason: "Synthetic Android closure verification" },
+    p_actor: { id: operationsActorId, role: "operations_manager" },
+    p_request_context: {},
+    p_notifications: [],
+  });
+  if (assignment?.outcome !== "updated") throw new Error("Synthetic fixture assignment was not applied");
+}
 console.log(JSON.stringify({ mode, fixtureCreated: true, status: created[0].status, scheduled: "past", marker }));
