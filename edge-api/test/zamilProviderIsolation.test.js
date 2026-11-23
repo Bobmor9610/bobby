@@ -25,8 +25,9 @@ const LIVE_CREDENTIALS = { ZAMIL_BEARER_TOKEN: "synthetic-real", ZAMIL_AUTH_PUBL
 describe("Zamil provider target", () => {
   afterEach(() => { globalThis.fetch = realFetch; });
 
-  it("keeps Production and unmarked runtimes on the live host and ignores simulator settings", () => {
-    const liveFetch = async () => new Response("{}");
+  it("keeps Production and unmarked runtimes on the live host and ignores simulator settings", async () => {
+    const seen = [];
+    const liveFetch = async (url, init) => { seen.push([url, init?.method]); return new Response("{}"); };
     for (const env of [
       { SUPABASE_API_MODE: "production", ZAMIL_SIMULATOR: binding() },
       { ENVIRONMENT: "production", ZAMIL_API_BASE_URL: "http://127.0.0.1:4318" },
@@ -35,7 +36,9 @@ describe("Zamil provider target", () => {
       const target = resolveZamilProviderTarget(env, liveFetch);
       assert.equal(target.baseUrl, LIVE);
       assert.equal(target.simulated, false);
-      assert.equal(target.fetch, liveFetch);
+      // Delegates to the live fetch (called unbound), never to the simulator binding.
+      await target.fetch(`${LIVE}/x`, { method: "GET" });
+      assert.deepEqual(seen.at(-1), [`${LIVE}/x`, "GET"]);
     }
   });
 
@@ -295,5 +298,23 @@ describe("Zamil live session recovery", () => {
     await assert.rejects(requestZamilWithEnv(env, "installation-teams/work-orders/1", { method: "GET" }), (error) => error.httpStatus === 401);
     assert.equal(calls.login, 2);
     assert.equal(calls.data.length, 2);
+  });
+});
+
+describe("Zamil live fetch binding", () => {
+  afterEach(() => { globalThis.fetch = realFetch; });
+  it("calls the live fetch unbound, as Workers requires (no Illegal invocation)", async () => {
+    // Workers' fetch throws when invoked with any receiver other than the global scope.
+    globalThis.fetch = function strictFetch(url) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation: function called with incorrect this reference.");
+      return Promise.resolve(String(url).endsWith("/installation-teams/login")
+        ? new Response(JSON.stringify({ installationTeam: { accessToken: "token" } }), { status: 200 })
+        : new Response(JSON.stringify({ workOrder: { id: "1" } }), { status: 200 }));
+    };
+    const target = resolveZamilProviderTarget({}, globalThis.fetch);
+    await target.fetch(`${LIVE}/installation-teams/work-orders/1`, { method: "GET" });
+    const env = { ZAMIL_AUTH_PUBLIC: "synthetic-binding", ZAMIL_LOGIN_EMAIL: "x@y.z", ZAMIL_LOGIN_PASSWORD: "synthetic" };
+    const { body } = await requestZamilWithEnv(env, "installation-teams/work-orders/1", { method: "GET" });
+    assert.equal(body.workOrder.id, "1");
   });
 });
