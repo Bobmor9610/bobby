@@ -437,21 +437,29 @@ async function processQueuedSyncRow(env, row = {}) {
 
 export async function requestZamilWithEnv(env, path, options = {}) {
   const target = resolveZamilProviderTarget(env, fetch);
-  const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
   const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
   let response;
-  try {
-    response = await target.fetch(url, {
-      method: options.method || "GET",
-      headers: {
-        ...buildZamilApiHeaders(settings),
-        ...(options.body ? { "content-type": "Application/json" } : {}),
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-  } catch (error) {
-    error.retryable = true;
-    throw error;
+  // The API and the VPS runner share one Zamil account. A login elsewhere can revoke the session
+  // cached here for up to 45 minutes, so a 401/403 from the live provider drops the cache and
+  // signs in again exactly once before the request is treated as refused.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
+    try {
+      response = await target.fetch(url, {
+        method: options.method || "GET",
+        headers: {
+          ...buildZamilApiHeaders(settings),
+          ...(options.body ? { "content-type": "Application/json" } : {}),
+        },
+        body: options.body ? JSON.stringify(options.body) : undefined,
+      });
+    } catch (error) {
+      error.retryable = true;
+      throw error;
+    }
+    if (target.simulated || attempt > 0 || (response.status !== 401 && response.status !== 403)) break;
+    cachedZamilAuth = null;
+    console.warn("Zamil refused the cached session; signing in again", { status: response.status });
   }
   assertSimulatorResponse(target, response);
   const body = parseZamilJsonResponse(await response.text());

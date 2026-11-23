@@ -22,7 +22,9 @@ function requiresIsolation(env = {}) {
 // only its service binding; there is no URL setting and no fallback, so a missing
 // binding or a leftover provider setting stops here before any connection opens.
 export function resolveZamilProviderTarget(env = {}, liveFetch = globalThis.fetch) {
-  if (!requiresIsolation(env)) return { baseUrl: getZamilApiBaseUrl(), simulated: false, fetch: liveFetch };
+  // Call the live fetch unbound: Workers throws "Illegal invocation" when fetch is invoked as a
+  // method of another object (target.fetch(...)), which broke every Production closure read.
+  if (!requiresIsolation(env)) return { baseUrl: getZamilApiBaseUrl(), simulated: false, fetch: (url, init) => liveFetch(url, init) };
   if (PROVIDER_SETTINGS.some((name) => String(env[name] || "").trim())) {
     throw isolationError("Zamil provider settings are not allowed in an isolated environment.");
   }

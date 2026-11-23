@@ -1,5 +1,5 @@
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
-import {createZamilCaptureService,isZamilSourceInput,zamilCaptureFailure} from './zamilCaptureService.js';
+import {createZamilCaptureService,isZamilSourceInput,zamilCaptureFailure,zamilCaptureFailureDetail} from './zamilCaptureService.js';
 import {
   findZamilOrderDateChange,
   validateOrderControlCommand,
@@ -188,7 +188,7 @@ export function createOrderControlService({
     } catch (error) {
       if(error?.code==='42501'&&String(error.message||'').includes('SYSTEM_OWNER_REQUIRED'))return json({code:'SYSTEM_OWNER_REQUIRED',message:'System owner access required'},403,request,env);
       const conflict = readAssignmentWriteConflict(error);
-      if(!conflict&&capturedReference){const failure=zamilCaptureFailure(error);return json(failure,failure.status,request,env);}
+      if(!conflict&&capturedReference){const failure=zamilCaptureFailure(error);return json(failure,failure.status,request,env,{'x-rentit-incident-detail':zamilCaptureFailureDetail(error)});}
       if (!conflict) throw error;
       return json({code:conflict.reasonCode,retryable:conflict.retryable,
         message:conflict.retryable ? "Orders are being updated; retry in a moment" : "Check order facts and manager eligibility and coverage",

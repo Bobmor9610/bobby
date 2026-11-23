@@ -1,6 +1,6 @@
 import {normalizeZamilOperationalStatus} from '../sync/sources/zamil/zamilStatusPolicy.js';
 import { readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
-import {createZamilCaptureService,captureOrderExpectation,zamilCaptureFailure} from './zamilCaptureService.js';
+import {createZamilCaptureService,captureOrderExpectation,zamilCaptureFailure,zamilCaptureFailureDetail} from './zamilCaptureService.js';
 import { isAssignmentDate } from "./assignmentCapacityService.js";
 import { createAssignmentCityResolver } from "./assignmentGeographyService.js";
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
@@ -4117,7 +4117,7 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const observation=await readZamilScheduleDate(env, workOrderId, order);
-    if(observation.error){const failure=zamilCaptureFailure(observation.error);return json(failure,failure.status,request,env);}
+    if(observation.error){const failure=zamilCaptureFailure(observation.error);return json(failure,failure.status,request,env,{'x-rentit-incident-detail':zamilCaptureFailureDetail(observation.error)});}
     const live = readZamilLiveStatus(observation.record);
     const decision = decideZamilClosureReconcile({
       localStatus: order.status,
@@ -5444,7 +5444,7 @@ export function createServiceOrdersService(deps = {}) {
         const live = await readZamilScheduleDate(env, workOrderId, order);
         if(live.error&&!readAssignmentWriteConflict(live.error)){
           const failure=zamilCaptureFailure(live.error);
-          return {order,ownerOverride:false,response:json(failure,failure.status,request,env)};
+          return {order,ownerOverride:false,response:json(failure,failure.status,request,env,{'x-rentit-incident-detail':zamilCaptureFailureDetail(live.error)})};
         }
         if(live.order)current=live.order;
         liveRecord = live.record;

@@ -22,6 +22,16 @@ export function zamilCaptureFailure(error) {
  const conflict=code&&/ORDER_CONFLICT|BUSY|EXPIRED|PAYLOAD_MISMATCH|AMBIGUOUS_IDENTITY|IDENTITY_CHANGE|SOURCE_|CLOSURE_IN_PROGRESS/.test(code);
  return {status:conflict||error?.code==='55P03'?409:503,code:conflict?code:'ZAMIL_CAPTURE_UNAVAILABLE',message:'تعذر تثبيت قراءة الزامل بأمان. حدّث الطلب وأعد المحاولة.'};
 }
+// A short, secret-free reason for monitoring: provider HTTP status, database code, or error text.
+// Sent as a response header so the incident record says why, even when logs are sampled away.
+export function zamilCaptureFailureDetail(error) {
+ const parts=[];
+ if(error?.httpStatus)parts.push(`zamil_http_${Number(error.httpStatus)}`);
+ if(error?.code&&/^[A-Z0-9_]{2,40}$/i.test(String(error.code)))parts.push(`code_${error.code}`);
+ const text=String(error?.message||'').replace(/(bearer|token|password|secret|key)\S*\s*\S+/gi,'$1 <redacted>').replace(/[^\p{L}\p{N} ._:()\-\/]/gu,' ').replace(/\s+/g,' ').trim().slice(0,160);
+ if(text)parts.push(text);
+ return parts.join(' | ').slice(0,220)||'unknown';
+}
 
 // Supabase is the supported runtime. Absence of its RPC is a hard failure, never
 // a reason to stamp client input or to fall back to an unguarded database write.
