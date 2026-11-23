@@ -384,7 +384,11 @@ function buildAcDetails(items = []) {
     const quantity = Math.max(1, Number(item?.quantity || item?.product?.bundledQuantity || 1) || 1);
     const categoryText = cleanString(item?.product?.category?.type || item?.product?.category?.name || item?.product?.name || "", 300).toLowerCase();
     const type = categoryText.includes("window") ? "window" : categoryText.includes("cassette") ? "cassette" : "split";
-    details.push({ type, quantity });
+    // Each line carries its own product name. Without it the runner fell back to the whole-order
+    // summary, so every line of a multi-device order repeated the full device list.
+    const product = item?.product || {};
+    const name = cleanString(product.name || product.model || product.sku || "", 220).trim();
+    details.push(name ? { type, quantity, name } : { type, quantity });
   }
   return details.length ? details : [{ type: "split", quantity: 1 }];
 }

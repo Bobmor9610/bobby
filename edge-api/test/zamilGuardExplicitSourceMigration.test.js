@@ -49,7 +49,13 @@ test("non-Zamil sources get the internal closure path on insert and open rows ar
 test("captured HTTP writers wait briefly for the order table lock instead of failing immediately", async () => {
   for (const name of ["apply_zamil_captured_write", "restore_zamil_captured_archive", "apply_zamil_reference_correction"]) {
     const { file, sql } = await latestDefinition(name);
-    assert.equal(file, "20261114105713_zamil_captured_write_bounded_lock.sql", name);
+    assert.equal(
+      file,
+      name === "apply_zamil_captured_write"
+        ? "20261123100812_narrow_zamil_closure_capture_lock.sql"
+        : "20261114105713_zamil_captured_write_bounded_lock.sql",
+      name,
+    );
     const body = sql.slice(sql.indexOf(`function public.${name}(`));
     const fnText = body.slice(0, body.indexOf("$$;", body.indexOf("$$") + 2));
     assert.match(fnText, /set lock_timeout='3s'/, name);
