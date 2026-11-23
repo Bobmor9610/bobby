@@ -19,7 +19,8 @@ export function classifyMonitoringIncident(request, response, error = null) {
   const url = new URL(request.url);
   const path = url.pathname;
   const status = Number(response?.status || 0);
-  const message = String(error?.message || "").slice(0, 300);
+  // Handled failures carry a secret-free reason header (e.g. Zamil capture failures).
+  const message = String(error?.message || response?.headers?.get?.("x-rentit-incident-detail") || "").slice(0, 300);
 
   if (status === 429) {
     return { category: "rate_limit", severity: "warning", message: "Rate limit triggered" };
