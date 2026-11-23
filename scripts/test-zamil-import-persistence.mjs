@@ -7,6 +7,7 @@ import {testZamilCapturedApi} from './test-zamil-captured-api.mjs';
 import {testZamilCaptureOrdering} from './test-zamil-capture-ordering.mjs';
 import {testZamilIdentityLeases} from './test-zamil-identity-leases.mjs';
 import {testZamilFastUnchanged} from './test-zamil-fast-unchanged.mjs';
+import {testZamilClosureLock} from './test-zamil-closure-lock.mjs';
 const dir=mkdtempSync(path.join(os.tmpdir(),'rentit-zamil-pg-'));const bin='/usr/lib/postgresql/18/bin/';
 const run=(name,args)=>execFileSync(bin+name,args,{stdio:['ignore','pipe','pipe']});let sql;let started=false;
 try {
@@ -125,7 +126,8 @@ try {
  assert.equal(Number(assigned.technician_id),10);assert.equal(assigned.status,'scheduled');assert.equal(assigned.coordination_note,'Called customer');
  assert.deepEqual(assigned.zamil_history_json.review,{code:'SOURCE_SCHEDULE_CHANGED',proposedDate:'2026-11-12',localDate:'2026-11-08',assignmentReview:true});
  assert.equal((await sql.begin(tx=>writer(tx,moved))).action,'unchanged');
- const fast=process.argv.includes('--fast-unchanged');
+ const closureLock=process.argv.includes('--closure-lock');
+ const fast=closureLock||process.argv.includes('--fast-unchanged');
  const leases=fast||process.argv.includes('--identity-leases');
  if(process.argv.includes('--capture-ordering')||process.argv.includes('--captured-api')||leases) {
   await sql.unsafe('create role anon;create role authenticated;create role service_role bypassrls;');
@@ -133,6 +135,7 @@ try {
   if(process.argv.includes('--captured-api')||leases)console.log(JSON.stringify({capturedApi:await testZamilCapturedApi(sql)}));
   if(leases)console.log(JSON.stringify({identityLeases:await testZamilIdentityLeases(sql)}));
   if(fast)console.log(JSON.stringify({fastUnchanged:await testZamilFastUnchanged({sql,order,writer})}));
+  if(closureLock)console.log(JSON.stringify({closureLock:await testZamilClosureLock(sql)}));
  }
  console.log(JSON.stringify({ok:true,realPostgres:true,rows:60,failedFirstRowIsolated:true,laterHistorySaved:true,terminalAndPlanningPreserved:true,replayIdempotent:true,staleConsumerFenced:true,noopRowsTakeNoTableLock:true,newMessageStillWritten:true,oldClosedHistoryNotRewritten:true}));
 } finally {
