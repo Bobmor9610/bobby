@@ -135,6 +135,32 @@ describe("zamil order source engine", () => {
     assert.equal(preview.orders[0].woId, "52216241355");
   });
 
+  it("names each device line with its own product, never the whole order summary", () => {
+    const order = mapRecordToImportOrder(
+      {
+        id: "85046683499",
+        salesOrder: { id: "85046683498" },
+        selectedInstallationDate: "2026-11-25",
+        statusText: "Scheduled",
+        customer: { name: "Customer", phoneNumber: "0533388335" },
+        shippingAddress: { phoneNumber: "0533388335", city: { name: "Riyadh" }, address: "Riyadh" },
+        items: [
+          { quantity: 3, product: { name: "Cooline Inverter Pro X (2027) - Cold - 18000 BTU", category: { name: "split" } } },
+          { quantity: 1, product: { name: "Zamil Window 18000", category: { name: "window" } } },
+        ],
+      },
+      { rowNumber: 1 }
+    );
+
+    assert.deepEqual(order.acDetails, [
+      { type: "split", quantity: 3, name: "Cooline Inverter Pro X (2027) - Cold - 18000 BTU" },
+      { type: "window", quantity: 1, name: "Zamil Window 18000" },
+    ]);
+    for (const line of order.acDetails) assert.doesNotMatch(line.name, /\n/);
+    // The order-level summary still lists every device for notes and reports.
+    assert.equal(order.serviceSummary, "3 x Cooline Inverter Pro X (2027) - Cold - 18000 BTU\n1 x Zamil Window 18000");
+  });
+
   it("maps delivery-only Zamil records as delivery work", () => {
     const order = mapRecordToImportOrder(
       {
