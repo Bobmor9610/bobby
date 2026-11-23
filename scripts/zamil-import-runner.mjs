@@ -33,6 +33,7 @@ const claimTtlMinutes = Math.max(1, Number(process.env.ZAMIL_IMPORT_CLAIM_TTL_MI
 const syncChunkSize = Math.max(10, Math.min(200, Number(process.env.ZAMIL_SYNC_CHUNK_SIZE || 50) || 50));
 const syncStaleMinutes = Math.max(2, Number(process.env.ZAMIL_SYNC_STALE_MINUTES || 8) || 8);
 const maxSyncRows = Math.max(100, Number(process.env.ZAMIL_SYNC_MAX_ROWS || 10000) || 10000);
+const zamilRequestTimeoutMs = Math.max(10_000, Math.min(300_000, Number(process.env.ZAMIL_REQUEST_TIMEOUT_MS || 60_000) || 60_000));
 const fullSyncIntervalHours = Math.max(1, Number(process.env.ZAMIL_FULL_SYNC_INTERVAL_HOURS || 24) || 24);
 const smartCreatedLookbackDays = Math.max(1, Math.min(7, Number(process.env.ZAMIL_SMART_CREATED_LOOKBACK_DAYS || 2) || 2));
 const smartTaskWindowDays = Math.max(1, Math.min(30, Number(process.env.ZAMIL_SMART_TASK_WINDOW_DAYS || 14) || 14));
@@ -305,6 +306,7 @@ async function resolveZamilSettings() {
       "x-auth-public": directAuthPublic,
     },
     body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(zamilRequestTimeoutMs),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -335,8 +337,15 @@ async function requestZamil(_env, requestPath, options = {}) {
       ...(options.headers || {}),
     },
     body: options.body,
+    // A stalled Zamil connection must fail, not hang the runner: one hung request on 2026-11-22
+    // stopped every sync for 6.5 hours. The same signal bounds reading the body below.
+    signal: AbortSignal.timeout(zamilRequestTimeoutMs),
   });
-  const body = await response.json().catch(() => null);
+  const body = await response.json().catch((error) => {
+    // A timeout while reading is a failure, never an empty page.
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") throw error;
+    return null;
+  });
   if (!response.ok) {
     throw new Error(clean(body?.message || body?.error || `Zamil request failed (${response.status}).`, 500));
   }
