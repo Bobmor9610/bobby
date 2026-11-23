@@ -5,8 +5,8 @@ if (!new Set(["provision", "verify-cleanup"]).has(mode)) throw new Error("mode m
 
 const ref = process.env.STAGING_SUPABASE_REF;
 const key = process.env.SUPABASE_STAGING_SECRET_KEY;
-const email = String(process.env.E2E_TECHNICIAN_EMAIL || "").trim().toLowerCase();
-if (ref !== "vujcasxqmzltfmstijwu" || !key || !/^e2e\.technician@staging\.kumeelalnahab\.com$/.test(email)) {
+const email = String(process.env.E2E_TECHNICIAN_MANAGER_EMAIL || "").trim().toLowerCase();
+if (ref !== "vujcasxqmzltfmstijwu" || !key || !/^e2e\.technician-manager@staging\.kumeelalnahab\.com$/.test(email)) {
   throw new Error("Refusing non-Staging or non-synthetic fixture inputs");
 }
 
@@ -43,7 +43,7 @@ const userId = Number(users?.[0]?.id || 0);
 if (!userId) throw new Error("Synthetic technician user is missing after seed");
 const technicians = await rest("GET", `technicians?user_id=eq.${userId}&select=id&limit=1`);
 const technicianId = Number(technicians?.[0]?.id || 0);
-if (!technicianId) throw new Error("Synthetic technician row is missing after seed");
+if (!technicianId) throw new Error("Synthetic technician manager row is missing after seed");
 const operationsUsers = await rest("GET", "users?role=eq.operations_manager&status=eq.active&select=id&limit=1");
 const operationsActorId = Number(operationsUsers?.[0]?.id || 0);
 if (!operationsActorId) throw new Error("No active Staging operations actor is available for assignment");
