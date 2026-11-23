@@ -8,6 +8,7 @@ import {
 import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
+import { normalizeOtpCode } from "./otpCode.js";
 import {
   assertSimulatorResponse,
   resolveZamilProviderTarget,
@@ -149,9 +150,7 @@ export function createZamilTechnicianService(deps = {}) {
     }
 
     const body = await readJson(request);
-    const otp = String(body.otp || body.otpCode || "")
-      .replace(/\s+/g, "")
-      .trim();
+    const otp = normalizeOtpCode(body.otp || body.otpCode);
     if (!/^\d{4,8}$/.test(otp)) {
       return json({ message: "الرمز غير صحيح." }, 422, request, env);
     }

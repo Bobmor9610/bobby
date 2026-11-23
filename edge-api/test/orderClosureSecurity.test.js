@@ -62,14 +62,14 @@ describe("technician order closure security", () => {
     assert.deepEqual(providerBody, { status: "installed", notes: "" });
   });
 
-  it("never queues or writes an OTP when the provider result is unknown", async () => {
+  it("normalizes localized OTP digits and never stores them when the provider result is unknown", async () => {
     const writes=[];
     const current={id:12,technician_user_id:42,zamil_closure_status:'requested',external_work_order_id:'52216241355',closure_policy:'provider_otp',scheduled_date:TODAY};
     let providerBody = null;
     const retryableError = Object.assign(new Error("network unavailable"), { retryable: true });
     const service = createServiceOrdersService({
       requireRoles: async () => ({ role: "technician", sub: "42" }),
-      readJson: async () => ({ otpCode: "123456" }),
+      readJson: async () => ({ otpCode: "١۲3٤۵6" }),
       json: (data, status) => ({ data, status }),
       now: FIXED_NOW,
       requestProvider: async (_env, _path, options) => {
@@ -94,7 +94,7 @@ describe("technician order closure security", () => {
     const env = {};
 
     const response = await service.submitServiceOrderClosureOtp(
-      requestFor("/api/operations/orders/12/close-otp", { otpCode: "123456" }),
+      requestFor("/api/operations/orders/12/close-otp", { otpCode: "١۲3٤۵6" }),
       "12",
       env,
     );
