@@ -45,6 +45,9 @@ if (!userId) throw new Error("Synthetic technician user is missing after seed");
 const technicians = await rest("GET", `technicians?user_id=eq.${userId}&select=id&limit=1`);
 const technicianId = Number(technicians?.[0]?.id || 0);
 if (!technicianId) throw new Error("Synthetic technician row is missing after seed");
+const operationsUsers = await rest("GET", "users?role=eq.operations_manager&status=eq.active&select=id&limit=1");
+const operationsActorId = Number(operationsUsers?.[0]?.id || 0);
+if (!operationsActorId) throw new Error("No active Staging operations actor is available for assignment");
 
 const today = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(new Date()) + "T00:00:00Z");
 today.setUTCDate(today.getUTCDate() - 1);
@@ -65,9 +68,18 @@ const created = await rest("POST", "service_orders?select=id,status", {
   preferred_date: yesterday,
   source: "e2e_staging",
   closure_policy: "internal_direct",
-  technician_id: technicianId,
   created_by_user_id: userId,
   notes: "Synthetic fixture; remove after Android closure verification",
 }, { prefer: "return=representation" });
 if (!created?.[0]?.id) throw new Error("Synthetic fixture insert returned no id");
+const assignment = await rest("POST", "rpc/apply_manual_order_assignment", {
+  p_order_id: created[0].id,
+  p_expected_technician_id: null,
+  p_technician_id: technicianId,
+  p_audit_entry: { type: "assignment", source: "manual", reason: "Synthetic Android closure verification" },
+  p_actor: { id: operationsActorId, role: "operations_manager" },
+  p_request_context: {},
+  p_notifications: [],
+});
+if (assignment?.outcome !== "updated") throw new Error("Synthetic fixture assignment was not applied");
 console.log(JSON.stringify({ mode, fixtureCreated: true, status: created[0].status, scheduled: "past", marker }));
