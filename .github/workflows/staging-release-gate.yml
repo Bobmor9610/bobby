@@ -52,6 +52,7 @@ jobs:
       E2E_CUSTOMER_EMAIL: ${{ secrets.E2E_CUSTOMER_EMAIL }}
       E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
       STAGING_ZAMIL_RUNNER_ENABLED: ${{ vars.STAGING_ZAMIL_RUNNER_ENABLED || 'false' }}
+      STAGING_PUSH_REPLAY_CRON_ENABLED: ${{ vars.STAGING_PUSH_REPLAY_CRON_ENABLED || 'false' }}
       STAGING_SMOKE_WINDOW_HEADER: ${{ secrets.STAGING_SMOKE_WINDOW_HEADER }}
     steps:
       - name: Check out release candidate
@@ -268,13 +269,18 @@ jobs:
           E2E_GEOGRAPHY_FIXTURE_ENABLED: "true"
         run: npm run test:e2e -- --workers=1
 
-      - name: Report Staging runner acceptance coverage
+      - name: Report unverified Staging coverage
         if: ${{ always() }}
         run: |
           if [ "$STAGING_ZAMIL_RUNNER_ENABLED" = "true" ]; then
             echo 'Staging Zamil runner test was enabled; inspect the Playwright result for its outcome.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'Staging Zamil runner test was skipped because STAGING_ZAMIL_RUNNER_ENABLED is not true. Runner acceptance remains unverified.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$STAGING_PUSH_REPLAY_CRON_ENABLED" = "true" ]; then
+            echo 'Push outbox delivery was verified through the Staging replay cron; inspect the Playwright result for its outcome.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Push outbox delivery was not verified: Staging runs only the monitoring-alert cron and STAGING_PUSH_REPLAY_CRON_ENABLED is not true.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Relock successful Staging candidate
