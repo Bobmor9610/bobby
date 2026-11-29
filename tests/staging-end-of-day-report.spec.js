@@ -1,0 +1,114 @@
+// @ts-check
+import { randomUUID } from 'node:crypto';
+import { expect, test } from './staging-test.js';
+import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
+
+test.use({ trace: 'off', video: 'off' });
+test.describe.configure({ mode: 'serial', retries: 0 });
+
+// The two-layer end-of-day report (PR #68, re-wired after the 2026-11-22 merge): the Worker
+// builds both layers from read_daily_manager_performance_input, and closing stores an
+// immutable versioned snapshot. Each run saves one "[E2E]" snapshot for the Riyadh day.
+const appEnabled = process.env.E2E_APP_ENABLED === 'true';
+const email = String(process.env.E2E_OPERATIONS_MANAGER_EMAIL || '').trim();
+const rawPassword = String(process.env.E2E_OPERATIONS_MANAGER_PASSWORD || '').trim();
+const password = rawPassword ? buildStagingAuthPassword(rawPassword) : '';
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+
+async function signIn(page) {
+  await page.addInitScript(() => window.localStorage.setItem('lang', 'en'));
+  await page.goto('/signin');
+  await page.locator('input[name="email"]').fill(email);
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(/\/operations-manager(?:[/?#]|$)/, { timeout: 20_000 });
+}
+
+async function readReport(page) {
+  const response = await page.request.get(`/api/operations/daily-report?date=${today}&mode=end_of_day&includeOrders=true`);
+  const body = await response.json().catch(() => ({}));
+  expect(response.status(), JSON.stringify(body).slice(0, 300)).toBe(200);
+  return body.report || body;
+}
+
+test.describe('End-of-day performance report on Staging', () => {
+  test.skip(!appEnabled || !email || !password, 'An enabled Staging operations-manager session is required.');
+
+  test('the API returns both layers and a closure fingerprint', async ({ page }) => {
+    await signIn(page);
+    const report = await readReport(page);
+    expect(report.operationalDate).toBe(today);
+    expect(report.summary).toBeTruthy();
+    expect(Array.isArray(report.issues?.items)).toBe(true);
+    expect(report.executive && typeof report.executive).toBe('object');
+    expect(report.workload && typeof report.workload.total).toBe('number');
+    expect(Array.isArray(report.managerPerformance)).toBe(true);
+    expect(report.policy?.version).toBeTruthy();
+    expect(report.reportFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    for (const manager of report.managerPerformance) {
+      if (manager.score !== null && manager.score !== undefined) {
+        expect(manager.score).toBeGreaterThanOrEqual(0);
+        expect(manager.score).toBeLessThanOrEqual(100);
+      }
+    }
+  });
+
+  test('closing stores an immutable snapshot that reads back with the same evidence', async ({ page }) => {
+    await signIn(page);
+    let report = await readReport(page);
+    const key = randomUUID();
+    const close = (fingerprint) => page.request.post('/api/operations/end-of-day-snapshots', {
+      headers: { 'Idempotency-Key': key },
+      data: { operationalDate: today, title: '[E2E] End-of-day gate', reportFingerprint: fingerprint, managementActions: [] },
+    });
+
+    let created = await close(report.reportFingerprint);
+    if (created.status() === 409) {
+      // The day changed between the read and the close: read once more, as the page does.
+      report = await readReport(page);
+      created = await close(report.reportFingerprint);
+    }
+    const createdBody = await created.json().catch(() => ({}));
+    expect(created.status(), JSON.stringify(createdBody).slice(0, 300)).toBe(201);
+    const snapshot = createdBody.snapshot;
+    expect(snapshot?.id).toBeTruthy();
+    expect(snapshot.reportFingerprint).toBe(report.reportFingerprint);
+    expect(snapshot.reportVersion).toBeGreaterThanOrEqual(2);
+
+    // An exact replay with the same key returns the stored snapshot, never a second one.
+    const replay = await close(report.reportFingerprint);
+    expect([200, 201]).toContain(replay.status());
+    expect(String((await replay.json()).snapshot?.id)).toBe(String(snapshot.id));
+
+    // A fingerprint that no longer matches the day is refused before anything is stored.
+    const stale = await close('0'.repeat(64));
+    expect(stale.status()).toBe(409);
+    expect((await stale.json()).code).toBe('DAILY_REPORT_STALE');
+
+    const listed = await page.request.get(`/api/operations/end-of-day-snapshots?date=${today}&limit=12`);
+    expect(listed.status()).toBe(200);
+    const stored = ((await listed.json()).snapshots || []).find((item) => String(item.id) === String(snapshot.id));
+    expect(stored, 'saved snapshot must be listed for the day').toBeTruthy();
+    expect(stored.reportFingerprint).toBe(report.reportFingerprint);
+    expect(stored.performance?.workload?.total).toBe(report.workload.total);
+    expect((stored.performance?.managerPerformance || []).map((m) => [m.managerKey, m.score]))
+      .toEqual(report.managerPerformance.map((m) => [m.managerKey, m.score]));
+  });
+
+  test('the page shows the management layer without horizontal overflow on desktop, tablet and mobile', async ({ page }) => {
+    await signIn(page);
+    for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/operations-manager/operations-date?date=${today}`);
+      await expect(page.locator('.executive-summary'), `executive layer at ${width}px`).toBeVisible({ timeout: 20_000 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      expect(overflow, `no horizontal overflow at ${width}px`).toBe(false);
+    }
+    // The date control and the first management control are reachable with the keyboard.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#operations-date-control').focus();
+    await expect(page.locator('#operations-date-control')).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement && document.activeElement !== document.body)).toBe(true);
+  });
+});
