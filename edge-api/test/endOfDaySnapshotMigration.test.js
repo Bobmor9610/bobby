@@ -26,3 +26,12 @@ describe("versioned end-of-day performance snapshot migration", () => {
     assert.match(sql, /grant execute on function[\s\S]+to service_role/i);
   });
 });
+
+describe("end-of-day snapshot list privilege", () => {
+  it("grants the service role SELECT only, leaving writes to the definer function", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const sql = await readFile(new URL("../../supabase/migrations/20261129200000_operations_day_snapshots_service_role_select.sql", import.meta.url), "utf8");
+    const statements = sql.split("\n").filter((line) => line.trim() && !line.trim().startsWith("--"));
+    assert.deepEqual(statements, ["grant select on table public.operations_day_snapshots to service_role;"]);
+  });
+});

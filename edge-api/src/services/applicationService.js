@@ -6443,9 +6443,10 @@ function mapEndOfDaySnapshotRow(row = {}) {
 }
 
 function isMissingOperationsSnapshotStorage(error) {
-  return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(
-    String(error?.message || error || "")
-  );
+  const message = String(error?.message || error || "");
+  // A permission error names the table too; it is a misconfiguration, never "not migrated yet".
+  if (/permission denied/i.test(message)) return false;
+  return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(message);
 }
 
 async function getServiceTimeStandards(request, env) {

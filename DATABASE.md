@@ -729,3 +729,5 @@ remain unchanged. Existing follow-ups, interaction identities, audit rows and at
 Both engagement list cursors retain the full database timestamp rather than round it through JavaScript Date.
 Local acceptance used source-defined RLS/ACLs: interactions remain SELECT/INSERT-only for the backend, follow-ups
 SELECT/INSERT/UPDATE, and direct browser roles have no table privileges. Remote parity/advisors remain a deployment gate.
+
+Migration `20261129200000_operations_day_snapshots_service_role_select.sql` grants `SELECT` on `operations_day_snapshots` to `service_role` explicitly. The table relied on default privileges: Production has them (service_role all privileges), Staging did not, so listing snapshots failed with `permission denied` while saving still worked through the `SECURITY DEFINER` function `create_end_of_day_performance_snapshot`. The Worker no longer treats a permission error as missing storage.
