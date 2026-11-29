@@ -1,6 +1,7 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { stagingEdgeHeaders } from "./staging-edge-window.mjs";
 
 export const STAGING_FRONTEND_URL = "https://staging.trkeebpro.app";
 export const STAGING_API_URL = "https://api-staging.trkeebpro.app";
@@ -30,9 +31,10 @@ function readIntegerOption(args, name, fallback, { min, max }) {
   return value;
 }
 
-async function responseStatus(fetchImpl, url, timeoutMs) {
+async function responseStatus(fetchImpl, url, timeoutMs, headers = {}) {
   try {
     const response = await fetchImpl(url, {
+      headers,
       cache: "no-store",
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
@@ -52,6 +54,7 @@ export async function waitForStagingState({
   fetchImpl = fetch,
   sleep = (duration) => new Promise((resolve) => setTimeout(resolve, duration)),
   log = console.log,
+  headers = stagingEdgeHeaders(),
 } = {}) {
   const normalizedState = parseStagingState(state);
   const requiredApiStatus = expectedApiStatus[normalizedState];
@@ -64,16 +67,19 @@ export async function waitForStagingState({
         fetchImpl,
         `${STAGING_API_URL}/api/footer?release_gate=${nonce}`,
         timeoutMs,
+        headers,
       ),
       responseStatus(
         fetchImpl,
         `${STAGING_FRONTEND_URL}/api/footer?release_gate=${nonce}`,
         timeoutMs,
+        headers,
       ),
       responseStatus(
         fetchImpl,
         `${STAGING_FRONTEND_URL}/signin?release_gate=${nonce}`,
         timeoutMs,
+        headers,
       ),
     ]);
     const healthy =

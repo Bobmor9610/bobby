@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { fileURLToPath } from "node:url";
+import { stagingEdgeHeaders } from "./staging-edge-window.mjs";
 
 const EXPECTED = Object.freeze({
   environment: "staging",
@@ -124,7 +125,7 @@ async function sampleHttp(url) {
   const startedAt = performance.now();
   try {
     const response = await fetch(`${url}/api/health`, {
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...stagingEdgeHeaders() },
       signal: AbortSignal.timeout(8_000),
     });
     const body = await response.json().catch(() => null);
@@ -162,7 +163,7 @@ async function sampleDatabase(sql) {
 
 async function verifyLocked(url) {
   const response = await fetch(`${url}/api/footer`, {
-    headers: { accept: "application/json" },
+    headers: { accept: "application/json", ...stagingEdgeHeaders() },
     signal: AbortSignal.timeout(8_000),
   });
   return { ok: response.status === 503, status: response.status };

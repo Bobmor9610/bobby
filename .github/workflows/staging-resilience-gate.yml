@@ -36,6 +36,9 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       STAGING_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      # Staging is closed at the Cloudflare edge to requests without this header
+      # (owner plan 2026-11-17). Without it the gate pauses instead of reporting a breach.
+      STAGING_SMOKE_WINDOW_HEADER: ${{ secrets.STAGING_SMOKE_WINDOW_HEADER }}
     steps:
       - name: Check out tested revision
         uses: actions/checkout@v4
@@ -70,22 +73,33 @@ jobs:
           npm ci
           npm ci --prefix edge-api
 
+      - name: Check that the Staging edge admits this gate
+        id: edge
+        run: node scripts/check-staging-edge.mjs
+
       - name: Verify fail-closed guards and remote resources
         run: |
           npm run test:staging-soak
           npm run ops:staging-gate:remote
-          npm run staging:wait:locked
+
+      - name: Verify Staging is locked
+        if: ${{ steps.edge.outputs.ready == 'true' }}
+        run: npm run staging:wait:locked
 
       - name: Link exact Supabase Staging project
+        id: link
+        if: ${{ steps.edge.outputs.ready == 'true' }}
         run: |
           set -euo pipefail
           supabase link --project-ref "$STAGING_SUPABASE_REF"
           test "$(tr -d '\r\n' < supabase/.temp/project-ref)" = "$STAGING_SUPABASE_REF"
 
       - name: Run pre-soak Supabase advisors
+        if: ${{ steps.edge.outputs.ready == 'true' }}
         run: supabase db advisors --linked --type all --level warn --fail-on error
 
       - name: Run bounded Staging soak and dependency observations
+        if: ${{ steps.edge.outputs.ready == 'true' }}
         env:
           STAGING_SOAK_ALLOW_REMOTE: "true"
           STAGING_SOAK_SAMPLES: "24"
@@ -95,11 +109,12 @@ jobs:
           npm run --silent ops:staging-soak | tee staging-resilience-evidence.json
 
       - name: Always run post-soak Supabase advisors
-        if: ${{ always() }}
+        # Only once the project is linked; an unlinked run only repeats "Cannot find project ref".
+        if: ${{ always() && steps.link.outcome == 'success' }}
         run: supabase db advisors --linked --type all --level warn --fail-on error
 
       - name: Always verify Staging remains locked
-        if: ${{ always() }}
+        if: ${{ always() && steps.edge.outputs.ready == 'true' }}
         run: npm run staging:wait:locked
 
       - name: Always upload sanitized resilience evidence
@@ -129,7 +144,8 @@ jobs:
           fi
 
       - name: Close the Staging SLO alert after recovery
-        if: ${{ success() }}
+        # A paused gate measured nothing, so it never closes the alert as recovered.
+        if: ${{ success() && steps.edge.outputs.ready == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
