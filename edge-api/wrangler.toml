@@ -194,9 +194,9 @@ crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
 FIELD_GUIDE_HTTP_ENABLED = "true"
-# AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). Off until reviewed; the
+# AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). On for Staging review only; the
 # assistant_settings row in each database is the second, no-deploy switch.
-ASSISTANT_HTTP_ENABLED = "false"
+ASSISTANT_HTTP_ENABLED = "true"
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"
