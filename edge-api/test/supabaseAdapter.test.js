@@ -1370,6 +1370,23 @@ describe("Supabase adapter", () => {
       p_actor_role: "technician",
       p_audit_entry: auditEntry,
     });
+    // The newest 200 are requested, then returned oldest first.
+    assert.equal(requests[0].url.searchParams.get("order"), "created_at.desc,id.desc");
+
+    await adapter.serviceOrders.appendInternalMessage({
+      orderId: 12, body: "Keyed", actorUserId: 7, actorName: "Tech", actorRole: "technician", auditEntry,
+      clientMessageId: "5f0b6a3e-8c1d-4e2f-9a7b-1c2d3e4f5a6b",
+    });
+    assert.equal(requests[2].payload.p_client_message_id, "5f0b6a3e-8c1d-4e2f-9a7b-1c2d3e4f5a6b");
+  });
+
+  it("returns the newest 200 order messages oldest first", async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify([{ id: 30 }, { id: 29 }, { id: 28 }]), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const listed = await adapter.serviceOrders.listMessages(12);
+    assert.deepEqual(listed.results.map((row) => row.id), [28, 29, 30]);
   });
 
   it("applies an automatic assignment batch in one RPC request", async () => {
