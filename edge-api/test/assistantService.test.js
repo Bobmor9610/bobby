@@ -237,6 +237,31 @@ describe("assistant helpers", () => {
     assert.deepEqual(buildGuideContext(null, "ar", "x"), { context: "", sources: [] });
   });
 
+  it("puts preferred sections first when the question shares no words with the guide", () => {
+    const guide = { sections: [
+      { id: "page-a", title: { ar: "صفحة أ" }, body: { ar: "شرح صفحة الطلبات" } },
+      { id: "page-b", title: { ar: "صفحة ب" }, body: { ar: "شرح صفحة الحساب" } },
+      { id: "app-guide", title: { ar: "التطبيق" }, body: { ar: "العمل بلا إنترنت يُحفظ" } },
+    ] };
+    // An Urdu question against Arabic-only content matches nothing.
+    const urdu = "اگر انٹرنیٹ نہ ہو تو کام ضائع ہو جائے گا؟";
+    assert.equal(buildGuideContext(guide, "ur", urdu).sources[0].id, "page-a");
+    assert.equal(buildGuideContext(guide, "ur", urdu, 12000, [], ["app-guide"]).sources[0].id, "app-guide");
+    // A real word match still outranks a preferred section.
+    assert.equal(buildGuideContext(guide, "ar", "صفحة الحساب", 12000, [], ["app-guide"]).sources[0].id, "page-b");
+  });
+
+  it("keeps filling the budget with later sections that still fit", () => {
+    const guide = { sections: [
+      { id: "small-1", title: { ar: "أ" }, body: { ar: "قصير" } },
+      { id: "large", title: { ar: "ب" }, body: { ar: "طويل ".repeat(50) } },
+      { id: "small-2", title: { ar: "ج" }, body: { ar: "قصير" } },
+    ] };
+    const result = buildGuideContext(guide, "ar", "", 60);
+    assert.deepEqual(result.sources.map((s) => s.id), ["small-1", "small-2"]);
+    assert.ok(result.context.length <= 60);
+  });
+
   it("names the answer language for each locale", () => {
     assert.match(buildSystemPrompt("ur", "c"), /Answer in Urdu only/);
     assert.match(buildSystemPrompt("xx", "c"), /Answer in Arabic only/);

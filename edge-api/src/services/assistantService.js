@@ -74,9 +74,11 @@ const pick = (localized, locale) => (isObject(localized) ? localized[locale] || 
 const words = (text) => new Set(String(text).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
 
 // Picks the guide sections to send: the user's language (Arabic when a translation is
-// missing), most word overlap with the question first, guide order otherwise, within a
-// fixed character budget. The guide is small today; a vector index can replace this later.
-export function buildGuideContext(guide, locale, question, maxChars = ASSISTANT_LIMITS.contextChars, priorityIds = []) {
+// missing), most word overlap with the question first, then the preferred sections, then
+// guide order, within a fixed character budget. Preferred sections matter when the
+// question shares no words with the guide, as with Urdu against Arabic-only content.
+// The guide is small today; a vector index can replace this later.
+export function buildGuideContext(guide, locale, question, maxChars = ASSISTANT_LIMITS.contextChars, priorityIds = [], preferredIds = []) {
   const sections = Array.isArray(guide?.sections) ? guide.sections : [];
   const questionWords = words(question);
   const ranked = sections
@@ -87,10 +89,11 @@ export function buildGuideContext(guide, locale, question, maxChars = ASSISTANT_
       for (const word of words(`${title} ${body}`)) if (questionWords.has(word)) score += 1;
       // The page the user is on comes first, whatever the word overlap.
       if (priorityIds.includes(section.id)) score += 1000;
-      return { id: String(section.id || ""), title, body, index, score };
+      const preferred = preferredIds.includes(section.id) ? 0 : 1;
+      return { id: String(section.id || ""), title, body, index, score, preferred };
     })
     .filter((section) => section.id && section.body)
-    .sort((a, b) => b.score - a.score || a.index - b.index);
+    .sort((a, b) => b.score - a.score || a.preferred - b.preferred || a.index - b.index);
 
   const parts = [];
   const sources = [];
@@ -102,8 +105,10 @@ export function buildGuideContext(guide, locale, question, maxChars = ASSISTANT_
       if (!parts.length) {
         parts.push(block.slice(0, maxChars));
         sources.push({ id: section.id, title: section.title });
+        break;
       }
-      break;
+      // A later, smaller section may still fit.
+      continue;
     }
     parts.push(block);
     sources.push({ id: section.id, title: section.title });
@@ -205,14 +210,18 @@ export function createAssistantService({ getDatabase, requireRoles, json, provid
         // Gather the content before counting the question: no content means nothing to answer from.
         const sections = pageGuideSections(role);
         let fieldGuideVersion = null;
+        let fieldGuideIds = [];
         if (role === "technician" && database.fieldGuide) {
           const current = await database.fieldGuide.readCurrent({ actorUserId: userId });
           if (Array.isArray(current?.guide?.sections)) {
             sections.push(...current.guide.sections);
             fieldGuideVersion = current.guide.version ?? null;
+            fieldGuideIds = current.guide.sections.map((section) => String(section?.id || ""));
           }
         }
-        const { context, sources } = buildGuideContext({ sections }, locale, question, ASSISTANT_LIMITS.contextChars, pageId ? [pageId] : []);
+        // The technician's field guide is the policy content they ask about most; keep it
+        // ahead of page guides whenever the question does not single out a section.
+        const { context, sources } = buildGuideContext({ sections }, locale, question, ASSISTANT_LIMITS.contextChars, pageId ? [pageId] : [], fieldGuideIds);
         if (!context) throw new AssistantError("ASSISTANT_NO_CONTENT", 503);
 
         const claim = await database.assistant.claimQuestion({ actorUserId: userId });
