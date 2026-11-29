@@ -491,6 +491,73 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
   return { orderId, ...stagingOperationsOrderSummary() };
 }
 
+// Pre-assigned arrivals (imports, the assignment engine) must pass the Staging
+// assignment write guard, which needs exactly one enabled area policy whose pool
+// holds the order's top-level manager. This policy covers only the isolated
+// 'E2E Riyadh' district and only the E2E technician manager, so it cannot match
+// real Staging areas. It is saved through the audited policy RPC, never by table writes.
+export const STAGING_E2E_ASSIGNMENT_POLICY = Object.freeze({
+  policy_key: 'e2e-staging-riyadh',
+  city_code: 'riyadh',
+  district_key: 'E2E Riyadh',
+  valid_from: '2026-01-01',
+  valid_to: '2099-12-31',
+  enabled: true,
+  strategy: 'balanced',
+  excel_mode: 'disabled',
+  unmatched_action: 'review',
+});
+const STAGING_E2E_MANAGER_DAILY_ORDERS = 100;
+const STAGING_E2E_MANAGER_DAILY_DEVICES = 1000;
+
+export async function seedStagingAssignmentPolicy(client, actorUserId, technicianManagerId) {
+  const actorId = Number(actorUserId);
+  const managerId = Number(technicianManagerId);
+  if (!Number.isInteger(actorId) || actorId <= 0) throw new Error('Assignment policy fixture requires the E2E admin.');
+  if (!Number.isInteger(managerId) || managerId <= 0) throw new Error('Assignment policy fixture requires the E2E technician manager.');
+  const policy = STAGING_E2E_ASSIGNMENT_POLICY;
+
+  const [{ data: existing, error: policyError }, { data: members, error: memberError }, { data: limits, error: limitError }] = await Promise.all([
+    client.from('assignment_area_policies').select('*').eq('policy_key', policy.policy_key).maybeSingle(),
+    client.from('assignment_area_managers').select('manager_id,enabled,daily_orders,daily_devices,priority').eq('policy_key', policy.policy_key),
+    client.from('assignment_manager_limits').select('daily_orders,daily_devices').eq('manager_id', managerId).maybeSingle(),
+  ]);
+  failOn(policyError, 'read E2E assignment policy');
+  failOn(memberError, 'read E2E assignment policy managers');
+  failOn(limitError, 'read E2E manager limits');
+  const unchanged = existing
+    && Object.entries(policy).every(([key, value]) => existing[key] === value)
+    && members?.length === 1 && Number(members[0].manager_id) === managerId && members[0].enabled === true
+    && members[0].daily_orders === STAGING_E2E_MANAGER_DAILY_ORDERS
+    && members[0].daily_devices === STAGING_E2E_MANAGER_DAILY_DEVICES && members[0].priority === 0
+    && limits?.daily_orders === STAGING_E2E_MANAGER_DAILY_ORDERS
+    && limits?.daily_devices === STAGING_E2E_MANAGER_DAILY_DEVICES;
+  if (unchanged) return { policyKey: policy.policy_key, outcome: 'unchanged' };
+
+  const { data: state, error: stateError } = await client
+    .from('assignment_policy_state').select('version').eq('id', 1).single();
+  failOn(stateError, 'read assignment policy version');
+  const { data: saved, error: saveError } = await client.rpc('save_assignment_area_policy', {
+    p_expected_version: Number(state?.version),
+    p_actor_user_id: actorId,
+    p_reason: 'Isolated Staging E2E area policy for pre-assigned arrival fixtures',
+    p_policy: policy,
+    p_managers: [{
+      manager_id: managerId, enabled: true, priority: 0,
+      daily_orders: STAGING_E2E_MANAGER_DAILY_ORDERS, daily_devices: STAGING_E2E_MANAGER_DAILY_DEVICES,
+    }],
+    p_manager_limits: [{
+      manager_id: managerId,
+      daily_orders: STAGING_E2E_MANAGER_DAILY_ORDERS, daily_devices: STAGING_E2E_MANAGER_DAILY_DEVICES,
+    }],
+  });
+  failOn(saveError, 'save E2E assignment policy');
+  if (saved?.outcome !== 'saved') {
+    throw new Error(`E2E assignment policy was not saved: ${saved?.outcome || 'unknown'}`);
+  }
+  return { policyKey: policy.policy_key, outcome: 'saved' };
+}
+
 export async function cleanupStagingCustomerServiceOrders(client, { executeSql } = {}) {
   assertStagingTarget(client?.supabaseUrl);
   const { data: complaints, error: lookupError } = await client
@@ -2171,6 +2238,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   const managerProfileId = await linkTechnicianToManager(client, managerAccount, technicianAccount);
   const adminAccount = seeded.find((account) => account.key === 'admin');
   const operationsOrder = await seedStagingOperationsOrder(client, adminAccount?.id, managerProfileId);
+  const assignmentPolicy = await seedStagingAssignmentPolicy(client, adminAccount?.id, managerProfileId);
   const project = await seedStagingSchoolImportProject(client, adminAccount?.id);
   const commandCenterProject = await seedStagingCommandCenterProject(client, adminAccount?.id);
   const projectDomain = await seedStagingProjectDomain(client, seeded);
@@ -2185,6 +2253,7 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     projectDomain,
     geographyFixtures,
     operationsOrder,
+    assignmentPolicy,
   };
 }
 
