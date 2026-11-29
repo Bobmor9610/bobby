@@ -60,6 +60,9 @@ test('new assigned task becomes visible without search and produces English role
       // Internal fixture, not a Zamil order: without an explicit non-provider policy the
       // capture guard fails closed with ZAMIL_CAPTURE_REQUIRED (same fix as PR #126).
       closure_policy: 'internal_direct',
+      // The Staging assignment write guard rejects an assigned row without complete
+      // facts (INVALID_ASSIGNMENT_FACTS); use the fixture seed's Riyadh facts (PR #127).
+      city_code: 'riyadh', district: 'E2E Riyadh', ac_count: 1,
     }).select('id').single();
     expect(created.error?.message || '').toBe(''); orderId = Number(created.data?.id);
     expect(orderId).toBeGreaterThan(0);
