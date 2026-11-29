@@ -16,6 +16,14 @@ export function stagingEdgeHeaders(env = process.env) {
   return value ? { [STAGING_SMOKE_WINDOW_HEADER_NAME]: value } : {};
 }
 
+/** Never forward the smoke-window credential to Supabase or another external host. */
+export function stagingEdgeHeadersForUrl(url, env = process.env) {
+  const target = new URL(String(url), "https://staging.trkeebpro.app");
+  if (target.protocol !== "https:" || (target.port && target.port !== "443")) return {};
+  if (target.hostname !== "staging.trkeebpro.app" && target.hostname !== "api-staging.trkeebpro.app") return {};
+  return stagingEdgeHeaders(env);
+}
+
 /**
  * True when a response is Cloudflare's own block page rather than an answer from the
  * Worker or the frontend: the edge rule refused the request. Reads at most a short

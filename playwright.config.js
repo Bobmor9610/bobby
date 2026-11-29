@@ -12,6 +12,7 @@ if (fs.existsSync(envFile)) {
 const stagingOrigin = 'https://staging.trkeebpro.app';
 const configuredBaseUrl = process.env.E2E_BASE_URL || stagingOrigin;
 const target = new URL(configuredBaseUrl);
+const hasSmokeWindowHeader = Boolean(String(process.env.STAGING_SMOKE_WINDOW_HEADER || '').trim());
 
 if (target.protocol !== 'https:' || target.hostname !== 'staging.trkeebpro.app') {
   throw new Error(
@@ -36,7 +37,8 @@ export default defineConfig({
     : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: target.origin,
-    trace: 'on-first-retry',
+    // Playwright traces retain request headers, so do not capture the Staging WAF credential.
+    trace: hasSmokeWindowHeader ? 'off' : 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     ignoreHTTPSErrors: false,

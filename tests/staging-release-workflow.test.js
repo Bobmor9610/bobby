@@ -12,6 +12,16 @@ test('Staging Worker is locked by default', () => {
   assert.doesNotMatch(stagingVars, /^APP_ENABLED = "true"$/m);
 });
 
+test('release gate requires the Staging edge credential before migrations or deployment', () => {
+  assert.match(workflow, /STAGING_SMOKE_WINDOW_HEADER: \$\{\{ secrets\.STAGING_SMOKE_WINDOW_HEADER \}\}/);
+  assert.match(workflow, /^\s+STAGING_SMOKE_WINDOW_HEADER$/m);
+  const edgeCheck = workflow.indexOf('name: Check that the Staging edge admits this gate');
+  const migration = workflow.indexOf('name: Preview and apply Staging migrations');
+  const deploy = workflow.indexOf('name: Deploy Edge API locked');
+  assert.ok(edgeCheck > 0 && edgeCheck < migration && migration < deploy);
+  assert.match(workflow.slice(edgeCheck, migration), /node scripts\/check-staging-edge\.mjs/);
+});
+
 test('release workflow deploys only from exact Worker directories with explicit configs', () => {
   assert.doesNotMatch(workflow, /npm --prefix .*exec\s+--\s+wrangler/);
   assert.doesNotMatch(workflow, /\bnpx wrangler (?:deploy|secret put|deployments status)(?![^\n]*--config wrangler\.toml)/);
