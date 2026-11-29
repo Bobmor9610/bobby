@@ -63,7 +63,7 @@ export const performanceOrders = [
     actionableAtStart: true,
     exceedSLA: "Yes",
     expectedCohort: "prior_backlog",
-    expectedOutcome: "open",
+    expectedOutcome: "awaiting_reason",
     expectedManagerKey: "10",
   }),
   baseOrder(6, {
@@ -87,7 +87,7 @@ export const performanceOrders = [
     managerTechnicianId: null,
     managerName: "",
     expectedCohort: "today_commitment",
-    expectedOutcome: "open",
+    expectedOutcome: "awaiting_reason",
     expectedManagerKey: "unowned",
   }),
   baseOrder(8, {
@@ -98,7 +98,7 @@ export const performanceOrders = [
     returnOpen: true,
     returnOverdue: true,
     expectedCohort: "today_commitment",
-    expectedOutcome: "open",
+    expectedOutcome: "awaiting_reason",
     expectedManagerKey: "20",
   }),
 ];

@@ -1,9 +1,10 @@
-const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
-const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
+import { classifyOrderFacts, classifyOrderCohort, classifyOrderOutcome, managerIdentity } from "./dailyOrderFacts.js";
+
+export { classifyOrderCohort, classifyOrderOutcome };
 
 export const DAILY_PERFORMANCE_POLICY = Object.freeze({
   id: "daily-manager-performance",
-  version: 1,
+  version: 2,
   weights: Object.freeze({
     daily_commitment_execution: 35,
     backlog_recovery: 25,
@@ -11,21 +12,19 @@ export const DAILY_PERFORMANCE_POLICY = Object.freeze({
     closure_quality: 20,
   }),
   thresholds: Object.freeze({ onTrack: 80, watch: 60, directionDelta: 5 }),
-  emergencyResponseTargetMinutes: null,
+  // Owner decision 2026-11-29: an emergency is handled when completed the same Riyadh day.
+  emergencyRule: "completed_same_riyadh_day",
   qualityPenaltyRates: Object.freeze({
     overdue_return: 30,
     sla_exceeded: 25,
     status_mismatch: 20,
     unassigned: 15,
     missing_schedule: 5,
-    unknown_reason: 5,
+    awaiting_reason: 5,
   }),
 });
 
 const text = (value) => String(value ?? "").trim();
-const normalized = (value) => text(value).toLowerCase();
-const datePart = (value) => text(value).slice(0, 10);
-const isYes = (value) => ["yes", "true", "1", "نعم"].includes(normalized(value));
 const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Number(value) || 0));
 const ratioScore = (numerator, denominator) => denominator > 0 ? clamp((numerator / denominator) * 100) : null;
 const round = (value, precision = 2) => {
@@ -33,98 +32,12 @@ const round = (value, precision = 2) => {
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 };
 
-function isTerminalStatus(status) {
-  return TERMINAL_STATUSES.has(normalized(status));
-}
-
-function completedOnOperationalDate(order, operationalDate) {
-  if (typeof order.completedOnDate === "boolean") return order.completedOnDate;
-  return normalized(order.statusAtEnd || order.status) === "completed"
-    && datePart(order.completedAt) === operationalDate;
-}
-
-function isSameDayEmergency(order, operationalDate) {
-  const priority = normalized(order.priority || order.urgency);
-  const source = normalized(order.workloadSource || order.sourceChannel || order.source);
-  const urgent = ["urgent", "emergency", "عاجل", "طارئ"].includes(priority)
-    || source.includes("emergency")
-    || source.includes("urgent");
-  return urgent && datePart(order.receivedAt || order.createdAt) === operationalDate;
-}
-
-export function classifyOrderCohort(order = {}, operationalDate = "") {
-  if (isSameDayEmergency(order, operationalDate)) return "same_day_emergency";
-  const scheduledDate = datePart(order.scheduledDate || order.taskDate || order.preferredDate);
-  const completedBeforeDate = normalized(order.statusAtStart) === "completed"
-    || (datePart(order.completedAt) && datePart(order.completedAt) < operationalDate);
-  const actionableAtStart = typeof order.actionableAtStart === "boolean"
-    ? order.actionableAtStart
-    : !completedBeforeDate;
-  if (scheduledDate && scheduledDate < operationalDate && actionableAtStart) return "prior_backlog";
-  if (scheduledDate === operationalDate) return "today_commitment";
-  return "unclassified";
-}
-
-function nonCompletionReason(order = {}) {
-  const action = normalized(order.customerAction || order.customer_action);
-  const cancellationReason = normalized(order.cancellationReason || order.cancellation_reason);
-  if (action === "cancel_requested" || cancellationReason.includes("customer") || cancellationReason.includes("عميل")) {
-    return "customer_canceled";
-  }
-  if (action === "reschedule_requested" || action === "defer_requested") return "customer_deferred";
-  if (normalized(order.contactOutcome).includes("unreachable")) return "customer_unreachable";
-  if (text(order.delayReason || order.cancellationReason || order.cancellation_reason)) return "operational_reason";
-  return "unknown_reason";
-}
-
-export function classifyOrderOutcome(order = {}, operationalDate = "") {
-  if (completedOnOperationalDate(order, operationalDate)) {
-    return { key: "completed", completed: true, reasonCategory: "" };
-  }
-  const status = normalized(order.statusAtEnd || order.status);
-  const action = normalized(order.customerAction || order.customer_action);
-  if (CANCELED_STATUSES.has(status)) {
-    return { key: "canceled", completed: false, reasonCategory: nonCompletionReason(order) };
-  }
-  if (["reschedule_requested", "defer_requested"].includes(action)) {
-    return { key: "deferred", completed: false, reasonCategory: "customer_deferred" };
-  }
-  if (isTerminalStatus(status)) {
-    return { key: status || "other_terminal", completed: false, reasonCategory: nonCompletionReason(order) };
-  }
-  return { key: "open", completed: false, reasonCategory: nonCompletionReason(order) };
-}
-
-function managerIdentity(order = {}) {
-  const managerId = Number(order.managerTechnicianId || order.manager_technician_id || 0);
-  if (!managerId) return { managerKey: "unowned", managerTechnicianId: null, managerName: "Unowned" };
-  return {
-    managerKey: String(managerId),
-    managerTechnicianId: managerId,
-    managerName: text(order.managerName || order.manager_name) || `Manager ${managerId}`,
-  };
-}
-
-function riskFlags(order = {}, outcome = {}) {
-  const status = normalized(order.statusAtEnd || order.status);
-  const externalStatus = normalized(order.externalStatus || order.zamilStatus);
-  const taskDate = datePart(order.scheduledDate || order.taskDate || order.preferredDate);
-  return {
-    overdue_return: Boolean(order.returnOverdue),
-    sla_exceeded: isYes(order.exceedSLA) || Boolean(order.slaExceeded),
-    status_mismatch: Boolean(order.statusMismatch) || Boolean(externalStatus && (isTerminalStatus(status) !== isTerminalStatus(externalStatus))),
-    unassigned: !text(order.technicianId || order.technician_id),
-    missing_schedule: !taskDate,
-    unknown_reason: !outcome.completed && outcome.reasonCategory === "unknown_reason",
-  };
-}
-
 function newWorkload() {
   return {
     total: 0,
     cohorts: { todayCommitments: 0, priorBacklog: 0, sameDayEmergencies: 0, unclassified: 0 },
-    outcomes: { completed: 0, open: 0, canceled: 0, deferred: 0, returned: 0, refunded: 0, otherTerminal: 0 },
-    reasons: { customerCanceled: 0, customerDeferred: 0, customerUnreachable: 0, operationalReason: 0, unknownReason: 0 },
+    outcomes: { completed: 0, open: 0, canceled: 0, deferred: 0, returned: 0, refunded: 0, otherTerminal: 0, awaitingReason: 0 },
+    reasons: { customerCanceled: 0, customerDeferred: 0, customerUnreachable: 0, operationalReason: 0, awaitingReason: 0 },
     carryForward: 0,
   };
 }
@@ -140,6 +53,7 @@ function cohortCounterKey(cohort) {
 
 function outcomeCounterKey(outcome) {
   if (["completed", "open", "canceled", "deferred", "returned", "refunded"].includes(outcome)) return outcome;
+  if (outcome === "awaiting_reason") return "awaitingReason";
   return "otherTerminal";
 }
 
@@ -149,7 +63,7 @@ function reasonCounterKey(reason) {
     customer_deferred: "customerDeferred",
     customer_unreachable: "customerUnreachable",
     operational_reason: "operationalReason",
-    unknown_reason: "unknownReason",
+    awaiting_reason: "awaitingReason",
   })[reason];
 }
 
@@ -191,16 +105,15 @@ function buildManagerComponents(evidence, policy) {
       reason: backlog.length ? "" : "no_prior_backlog",
     }),
   ];
-  const emergencyTarget = Number(policy.emergencyResponseTargetMinutes || 0);
-  const emergencyHandled = emergencies.filter((item) => item.handledWithinResponseTarget).length;
+  const emergencyHandled = emergencies.filter((item) => item.emergencyHandledSameDay).length;
   components.push(buildComponent({
     key: "emergency_response",
     baseWeight: policy.weights.emergency_response,
     numerator: emergencyHandled,
     denominator: emergencies.length,
-    score: emergencyTarget > 0 ? ratioScore(emergencyHandled, emergencies.length) : null,
-    status: emergencyTarget > 0 && emergencies.length ? "scored" : emergencyTarget > 0 ? "not_applicable" : "not_scored",
-    reason: emergencyTarget > 0 ? (emergencies.length ? "" : "no_same_day_emergencies") : "response_target_not_configured",
+    score: ratioScore(emergencyHandled, emergencies.length),
+    status: emergencies.length ? "scored" : "not_applicable",
+    reason: emergencies.length ? "" : "no_same_day_emergencies",
   }));
   const penalties = Object.entries(policy.qualityPenaltyRates).map(([key, rate]) => {
     const count = evidence.filter((item) => item.risks[key]).length;
@@ -275,17 +188,9 @@ export function buildDailyManagerPerformance({ operationalDate = "", orders = []
   const workload = newWorkload();
   const managerGroups = new Map();
   const evidence = orders.map((order) => {
-    const cohort = classifyOrderCohort(order, operationalDate);
-    const outcome = classifyOrderOutcome(order, operationalDate);
+    const facts = classifyOrderFacts(order, operationalDate);
     const manager = managerIdentity(order);
-    const item = {
-      order,
-      cohort,
-      outcome,
-      manager,
-      risks: riskFlags(order, outcome),
-      handledWithinResponseTarget: Boolean(order.handledWithinResponseTarget),
-    };
+    const item = { order, cohort: facts.cohort, outcome: facts.outcome, manager, risks: facts.risks, emergencyHandledSameDay: facts.emergencyHandledSameDay };
     recordWorkload(workload, item);
     if (!managerGroups.has(manager.managerKey)) managerGroups.set(manager.managerKey, { manager, evidence: [] });
     managerGroups.get(manager.managerKey).evidence.push(item);
@@ -344,7 +249,7 @@ export function buildDailyManagerPerformance({ operationalDate = "", orders = []
       version: policy.version,
       weights: policy.weights,
       thresholds: policy.thresholds,
-      emergencyResponseTargetMinutes: policy.emergencyResponseTargetMinutes,
+      emergencyRule: policy.emergencyRule,
       qualityPenaltyRates: policy.qualityPenaltyRates,
     },
     dataQuality: {

@@ -95,7 +95,7 @@ describe("daily operations report", () => {
   });
 
   it("fingerprints only authoritative report facts", async () => {
-    const base = { operationalDate: OPERATIONAL_DATE, summary: { total: 2 }, workload: { total: 2 }, managerPerformance: [], policy: { version: 1 }, dataQuality: { totalOrders: 2 } };
+    const base = { operationalDate: OPERATIONAL_DATE, summary: { total: 2 }, workload: { total: 2 }, managerPerformance: [], policy: { version: 2 }, dataQuality: { totalOrders: 2 } };
     assert.equal(await fingerprintDailyReport({ ...base, generatedAt: "first", issues: { items: [1] } }), await fingerprintDailyReport({ ...base, generatedAt: "second", issues: { items: [2] } }));
     assert.notEqual(await fingerprintDailyReport(base), await fingerprintDailyReport({ ...base, workload: { total: 3 } }));
   });
@@ -143,7 +143,7 @@ describe("daily operations report endpoint", () => {
     assert.equal(response.data.workload.total, performanceOrders.length);
     assert.equal(response.data.managerPerformance.length, 3);
     assert.equal(response.data.executive.carryForwardTotal, response.data.workload.carryForward);
-    assert.equal(response.data.policy.version, 1);
+    assert.equal(response.data.policy.version, 2);
     assert.equal(response.data.dataQuality.ownershipMode, "current_hierarchy_reconstruction");
   });
 
