@@ -24,7 +24,9 @@ export async function fingerprintDailyReport(report = {}) {
     operationalDate: report.operationalDate,
     summary: report.summary,
     workload: report.workload,
-    managerPerformance: report.managerPerformance,
+    // direction is derived from the seven-day history, not the day's own facts; a prior-day
+    // snapshot or a transient history failure must not make the close fail as stale.
+    managerPerformance: (report.managerPerformance || []).map(({ direction, ...manager }) => manager),
     policy: report.policy,
     dataQuality: report.dataQuality,
   };

@@ -21,7 +21,7 @@ export function createEndOfDayActionItemsService({ requireRoles, readJson, json,
       const actor = await requireRoles(request, env, ["admin", "operations_manager"]);
       if (!actor) return json({ code: "ACTION_ITEM_ACCESS_DENIED", message: "Admin or operations manager access required" }, 403, request, env);
       const itemId = Number(id);
-      const body = await readJson(request).catch(() => ({}));
+      const body = await readJson(request);
       if (!Number.isSafeInteger(itemId) || itemId <= 0 || body?.status !== "done") {
         return json({ code: "ACTION_ITEM_INVALID", message: "A valid item id and status done are required" }, 400, request, env);
       }

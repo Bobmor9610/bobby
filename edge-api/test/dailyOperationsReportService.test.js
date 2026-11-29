@@ -98,6 +98,13 @@ describe("daily operations report", () => {
     const base = { operationalDate: OPERATIONAL_DATE, summary: { total: 2 }, workload: { total: 2 }, managerPerformance: [], policy: { version: 2 }, dataQuality: { totalOrders: 2 } };
     assert.equal(await fingerprintDailyReport({ ...base, generatedAt: "first", issues: { items: [1] } }), await fingerprintDailyReport({ ...base, generatedAt: "second", issues: { items: [2] } }));
     assert.notEqual(await fingerprintDailyReport(base), await fingerprintDailyReport({ ...base, workload: { total: 3 } }));
+    const withManagers = (managerPerformance, extra = {}) => ({ ...base, managerPerformance, ...extra });
+    const m = (score, direction) => [{ managerTechnicianId: 1, score, direction }];
+    assert.equal(
+      await fingerprintDailyReport(withManagers(m(80, { direction: "improving", delta: 6 }), { history: { points: [1] }, actionItems: [1] })),
+      await fingerprintDailyReport(withManagers(m(80, { direction: "insufficient_history", delta: null }), { history: { points: [] }, actionItems: [] }))
+    );
+    assert.notEqual(await fingerprintDailyReport(withManagers(m(80, null))), await fingerprintDailyReport(withManagers(m(81, null))));
   });
 });
 

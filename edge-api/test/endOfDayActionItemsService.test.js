@@ -39,6 +39,17 @@ describe("end-of-day action items", () => {
     assert.equal((await service().svc.close(request({ status: "open" }), "5", {})).status, 400);
     assert.equal((await service().svc.close(request({ status: "done" }), "x", {})).status, 400);
   });
+  it("propagates an over-limit body error instead of answering 400", async () => {
+    const tooLarge = Object.assign(new Error("too large"), { status: 413 });
+    const svc = createEndOfDayActionItemsService({
+      requireRoles: async () => ({ sub: "3" }),
+      readJson: async () => { throw tooLarge; },
+      json,
+      getDatabase: () => ({}),
+      writeAuditLog: async () => {},
+    });
+    await assert.rejects(svc.close(request({ status: "done" }), "5", {}), (error) => error === tooLarge);
+  });
   it("maps rows to the API shape", () => {
     assert.deepEqual(mapActionItem({ id: 1, manager_technician_id: 10, corrective_action: "c", explanation: "e", responsible_person: "r", follow_up_date: "2026-11-30", status: "open", operational_date: "2026-11-29", closed_at: null, closing_note: "" }), {
       id: 1, managerKey: "10", explanation: "e", correctiveAction: "c", responsiblePerson: "r", followUpDate: "2026-11-30", status: "open", operationalDate: "2026-11-29", closedAt: null, closingNote: "",
