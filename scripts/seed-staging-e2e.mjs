@@ -31,11 +31,11 @@ export const STAGING_EASTERN_GEOGRAPHY_PROJECT_CODE = 'E2E-GEOGRAPHY-EASTERN-STA
 export const STAGING_EASTERN_AREA_CODE = 'EST';
 export const STAGING_WESTERN_CANCELED_AREA_CODES = Object.freeze(['JED', 'TIF', 'MED', 'YNB', 'MAH', 'ULA', 'MKK', 'QNF', 'LTH']);
 export const STAGING_EASTERN_CITY_CODES = Object.freeze(['abqaiq', 'ahsa', 'dammam', 'jubail', 'khafji', 'khobar', 'qatif', 'ras_tanura']);
-export const STAGING_EXCEL_UPLOADER_EMAIL = 'e2e.excel-uploader@staging.kumeelalnahab.com';
+export const STAGING_EXCEL_UPLOADER_EMAIL = 'e2e.excel-uploader@staging.trkeebpro.app';
 const confirmationFlag = '--confirm-staging';
-export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.kumeelalnahab.com';
-export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.kumeelalnahab.com';
-export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.kumeelalnahab.com';
+export const STAGING_LIFECYCLE_EMAIL = 'e2e.lifecycle@staging.trkeebpro.app';
+export const STAGING_TECHNICIAN_LIFECYCLE_EMAIL = 'e2e.technician-lifecycle@staging.trkeebpro.app';
+export const STAGING_REGIONAL_MEMBER_LIFECYCLE_EMAIL = 'e2e.regional-member-lifecycle@staging.trkeebpro.app';
 export const STAGING_CONVERSATION_ORDER_REFERENCE = 'E2E-CONVERSATION-ORDER';
 export const STAGING_OPERATIONS_ORDER_REFERENCE = 'E2E-OPS-SEARCH-STAGING';
 export const STAGING_OPERATIONS_ORDER_PHONE = '0500000098';
@@ -252,7 +252,7 @@ export function buildSeedAccounts(env = process.env) {
         env.E2E_ADMIN_EMAIL ||
           env.E2E_STAGING_EMAIL ||
           env.E2E_EMAIL ||
-          'e2e.admin@staging.kumeelalnahab.com',
+          'e2e.admin@staging.trkeebpro.app',
       ),
       password: env.E2E_ADMIN_PASSWORD
         ? buildStagingAuthPassword(env.E2E_ADMIN_PASSWORD)
@@ -264,7 +264,7 @@ export function buildSeedAccounts(env = process.env) {
       key: 'operationsManager',
       name: '[E2E] Staging Operations Manager',
       email: normalizeEmail(
-        env.E2E_OPERATIONS_MANAGER_EMAIL || 'e2e.operations-manager@staging.kumeelalnahab.com',
+        env.E2E_OPERATIONS_MANAGER_EMAIL || 'e2e.operations-manager@staging.trkeebpro.app',
       ),
       password: env.E2E_OPERATIONS_MANAGER_PASSWORD
         ? buildStagingAuthPassword(env.E2E_OPERATIONS_MANAGER_PASSWORD)
@@ -276,7 +276,7 @@ export function buildSeedAccounts(env = process.env) {
       key: 'customerService',
       name: '[E2E] Staging Customer Service',
       email: normalizeEmail(
-        env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.kumeelalnahab.com',
+        env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.trkeebpro.app',
       ),
       password: env.E2E_CUSTOMER_SERVICE_PASSWORD
         ? buildStagingAuthPassword(env.E2E_CUSTOMER_SERVICE_PASSWORD)
@@ -300,7 +300,7 @@ export function buildSeedAccounts(env = process.env) {
       key: 'technicianManager',
       name: '[E2E] Staging Technician Manager',
       email: normalizeEmail(
-        env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.kumeelalnahab.com',
+        env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.trkeebpro.app',
       ),
       password: env.E2E_TECHNICIAN_MANAGER_PASSWORD
         ? buildStagingAuthPassword(env.E2E_TECHNICIAN_MANAGER_PASSWORD)
@@ -324,7 +324,7 @@ export function buildSeedAccounts(env = process.env) {
     {
       key: 'technician',
       name: '[E2E] Staging Technician',
-      email: normalizeEmail(env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.kumeelalnahab.com'),
+      email: normalizeEmail(env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.trkeebpro.app'),
       password: env.E2E_TECHNICIAN_PASSWORD
         ? buildStagingAuthPassword(env.E2E_TECHNICIAN_PASSWORD)
         : sharedPassword,
@@ -344,7 +344,7 @@ export function buildSeedAccounts(env = process.env) {
     {
       key: 'customer',
       name: '[E2E] Staging Customer',
-      email: normalizeEmail(env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com'),
+      email: normalizeEmail(env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.trkeebpro.app'),
       password: env.E2E_CUSTOMER_PASSWORD
         ? buildStagingAuthPassword(env.E2E_CUSTOMER_PASSWORD)
         : sharedPassword,
@@ -590,6 +590,80 @@ export async function cleanupStagingCustomerServiceOrders(client, { executeSql }
     .delete()
     .like('request_number', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
   failOn(orderError, 'clean isolated customer service E2E orders');
+}
+
+// The E2E accounts used to live on staging.kumeelalnahab.com, which was retired on
+// 2026-11-12 and now belongs to another party with live mail (MX). Recovery mail for
+// those addresses could reach that party, so every E2E account moves to
+// staging.trkeebpro.app (ours, no MX). Accounts are renamed in place to keep their
+// ids, technician profiles, policy memberships and history; leftovers are disabled.
+export const STAGING_E2E_EMAIL_DOMAIN = 'staging.trkeebpro.app';
+export const RETIRED_STAGING_E2E_EMAIL_DOMAIN = 'staging.kumeelalnahab.com';
+const RETIRED_E2E_EMAIL = /^e2e\.[a-z-]+@staging\.kumeelalnahab\.com$/;
+
+export function retiredStagingE2EEmail(email) {
+  const match = /^(e2e\.[a-z-]+)@staging\.trkeebpro\.app$/.exec(normalizeEmail(email));
+  return match ? `${match[1]}@${RETIRED_STAGING_E2E_EMAIL_DOMAIN}` : null;
+}
+
+export async function moveRetiredDomainAccount(client, account) {
+  const retiredEmail = retiredStagingE2EEmail(account.email);
+  if (!retiredEmail) return { key: account.key, outcome: 'not_applicable' };
+  const { data: rows, error: readError } = await client
+    .from('users').select('id,email').in('email', [account.email, retiredEmail]);
+  failOn(readError, `read ${account.key} retired-domain user`);
+  const current = (rows || []).find((row) => normalizeEmail(row.email) === account.email);
+  const retired = (rows || []).find((row) => normalizeEmail(row.email) === retiredEmail);
+  if (!retired) return { key: account.key, outcome: 'already_moved' };
+  if (current) return { key: account.key, outcome: 'both_exist' };
+
+  const retiredAuth = await findAuthIdentity(client, { key: account.key, email: retiredEmail });
+  if (retiredAuth) {
+    const { error } = await client.auth.admin.updateUserById(retiredAuth.id, {
+      email: account.email,
+      email_confirm: true,
+      ban_duration: 'none',
+    });
+    failOn(error, `move ${account.key} auth identity off the retired domain`);
+  }
+  const { error: userError } = await client
+    .from('users').update({ email: account.email }).eq('id', retired.id).eq('email', retiredEmail);
+  failOn(userError, `move ${account.key} user off the retired domain`);
+  return { key: account.key, outcome: 'moved' };
+}
+
+// Any E2E account still on the retired domain after the move (an old lifecycle or
+// rotation leftover) loses sign-in: application status inactive, Auth identity banned.
+export async function disableRetiredDomainAccounts(client) {
+  const { data: rows, error } = await client
+    .from('users').select('id,email,auth_user_id').like('email', `e2e.%@${RETIRED_STAGING_E2E_EMAIL_DOMAIN}`);
+  failOn(error, 'find retired-domain E2E users');
+  const disabled = [];
+  for (const row of rows || []) {
+    const email = normalizeEmail(row.email);
+    if (!RETIRED_E2E_EMAIL.test(email)) continue;
+    if (row.auth_user_id) {
+      const { error: banError } = await client.auth.admin.updateUserById(row.auth_user_id, { ban_duration: '876000h' });
+      failOn(banError, 'ban retired-domain E2E auth identity');
+    }
+    const { error: statusError } = await client
+      .from('users').update({ status: 'inactive' }).eq('id', row.id).eq('email', row.email);
+    failOn(statusError, 'disable retired-domain E2E user');
+    disabled.push(email);
+  }
+  // Auth identities with no application row (for example a reset rolling-migration
+  // identity) are banned too, so none of them can complete a recovery flow.
+  const { data: listed, error: listError } = await client.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  failOn(listError, 'list retired-domain E2E auth identities');
+  const handled = new Set((rows || []).map((row) => String(row.auth_user_id || '')));
+  for (const identity of listed?.users || []) {
+    const email = normalizeEmail(identity.email);
+    if (!RETIRED_E2E_EMAIL.test(email) || handled.has(String(identity.id))) continue;
+    const { error: banError } = await client.auth.admin.updateUserById(identity.id, { ban_duration: '876000h' });
+    failOn(banError, 'ban orphan retired-domain E2E auth identity');
+    disabled.push(email);
+  }
+  return disabled;
 }
 
 async function findAuthIdentity(client, account) {
@@ -2145,7 +2219,7 @@ export async function seedStagingGeographyFixtures(client, accounts) {
   return { ...stagingGeographyFixtureSummary(), national, eastern };
 }
 
-const DETERMINISTIC_ACCOUNT_EMAIL = /^e2e\.[a-z-]+@staging\.kumeelalnahab\.com$/;
+const DETERMINISTIC_ACCOUNT_EMAIL = /^e2e\.[a-z-]+@staging\.trkeebpro\.app$/;
 
 function assertDeterministicAccountEmails(accounts) {
   for (const account of accounts) {
@@ -2212,7 +2286,11 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
 
   if (requestedKeys.length) {
     const seededAccounts = [];
+    const domainMoves = [];
+    for (const account of accounts) domainMoves.push(await moveRetiredDomainAccount(client, account));
     for (const account of accounts) seededAccounts.push(await upsertAccount(client, account));
+    // Partial seeds must not disable unrequested accounts that have not moved yet.
+    const retiredDomainDisabled = [];
     const seededManager = seededAccounts.find((account) => account.key === 'technicianManager');
     const seededMember = seededAccounts.find((account) => account.key === 'technician');
     const teamLink = seededManager && seededMember
@@ -2225,6 +2303,8 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
       accountOnly: true,
       projectRef: STAGING_SUPABASE_REF,
       accounts: seededAccounts,
+      domainMoves,
+      retiredDomainDisabled,
       ...(teamLink ? { teamLink } : {}),
     };
   }
@@ -2232,7 +2312,10 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
   await cleanupLifecycleAccounts(client);
   await cleanupStagingCustomerServiceOrders(client);
   const seeded = [];
+  const domainMoves = [];
+  for (const account of accounts) domainMoves.push(await moveRetiredDomainAccount(client, account));
   for (const account of accounts) seeded.push(await upsertAccount(client, account));
+  const retiredDomainDisabled = await disableRetiredDomainAccounts(client);
   const managerAccount = seeded.find((account) => account.key === 'technicianManager');
   const technicianAccount = seeded.find((account) => account.key === 'technician');
   const managerProfileId = await linkTechnicianToManager(client, managerAccount, technicianAccount);
@@ -2248,6 +2331,8 @@ export async function seedStagingE2E({ env = process.env, dryRun = false, accoun
     dryRun: false,
     projectRef: STAGING_SUPABASE_REF,
     accounts: seeded,
+    domainMoves,
+    retiredDomainDisabled,
     project,
     commandCenterProject,
     projectDomain,

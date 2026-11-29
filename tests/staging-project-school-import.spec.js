@@ -21,7 +21,7 @@ const adminEmail = String(
   process.env.E2E_ADMIN_EMAIL
     || process.env.E2E_STAGING_EMAIL
     || process.env.E2E_EMAIL
-    || 'e2e.admin@staging.kumeelalnahab.com',
+    || 'e2e.admin@staging.trkeebpro.app',
 ).trim();
 const rawAdminPassword = String(
   process.env.E2E_ADMIN_PASSWORD

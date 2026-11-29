@@ -5,7 +5,7 @@ import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
 const appEnabled = process.env.E2E_APP_ENABLED === 'true';
 const sharedPassword = buildStagingAuthPassword(process.env.E2E_STAGING_PASSWORD || '');
 const customerServiceEmail = String(
-  process.env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.kumeelalnahab.com',
+  process.env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.trkeebpro.app',
 );
 const customerServicePassword = process.env.E2E_CUSTOMER_SERVICE_PASSWORD
   ? buildStagingAuthPassword(process.env.E2E_CUSTOMER_SERVICE_PASSWORD)

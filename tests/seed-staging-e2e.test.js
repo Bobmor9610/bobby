@@ -903,10 +903,10 @@ test('seed safety gate accepts only the exact Staging Supabase origin', () => {
 });
 
 test('seed plan uses the exact configured password for every account', () => {
-  assert.equal(STAGING_LIFECYCLE_EMAIL, 'e2e.lifecycle@staging.kumeelalnahab.com');
+  assert.equal(STAGING_LIFECYCLE_EMAIL, 'e2e.lifecycle@staging.trkeebpro.app');
   assert.equal(
     STAGING_TECHNICIAN_LIFECYCLE_EMAIL,
-    'e2e.technician-lifecycle@staging.kumeelalnahab.com',
+    'e2e.technician-lifecycle@staging.trkeebpro.app',
   );
   const accounts = buildSeedAccounts(seedEnv);
   assert.deepEqual(accounts.map(({ key, role }) => ({ key, role })), [
@@ -1007,6 +1007,8 @@ function createRecordingSeedClient({ updateRows = [{ id: 11 }] } = {}) {
     const builder = {
       select() { return builder; },
       eq(column, value) { state.filters[column] = value; return builder; },
+      in(column, values) { state.filters[column] = [...values]; return builder; },
+      like(column, pattern) { state.filters[column] = pattern; return builder; },
       single() { return Promise.resolve(result()); },
       upsert(payload) { state.op = 'upsert'; state.payload = payload; return builder; },
       insert(payload) { state.op = 'insert'; state.payload = payload; return builder; },
@@ -1045,8 +1047,8 @@ test('account-only technician pair links the member and writes nothing else', as
   assert.deepEqual(result.accounts.map(({ key }) => key), ['technicianManager', 'technician']);
   assert.deepEqual(result.teamLink, { linked: true, managerKey: 'technicianManager', memberKey: 'technician' });
   assert.deepEqual(authWrites, [
-    'e2e.technician-manager@staging.kumeelalnahab.com',
-    'e2e.technician@staging.kumeelalnahab.com',
+    'e2e.technician-manager@staging.trkeebpro.app',
+    'e2e.technician@staging.trkeebpro.app',
   ]);
   assert.deepEqual([...new Set(writes.map(({ table }) => table))].sort(), ['technicians', 'user_workspace_roles', 'users']);
   const userIds = writes.filter(({ table }) => table === 'users').map(({ payload }) => payload.email);
@@ -1164,4 +1166,91 @@ test('E2E assignment policy fails loudly on a version conflict or missing identi
   );
   await assert.rejects(stagingSeed.seedStagingAssignmentPolicy(assignmentPolicyClient(), undefined, 21), /E2E admin/);
   await assert.rejects(stagingSeed.seedStagingAssignmentPolicy(assignmentPolicyClient(), 10, 0), /technician manager/);
+});
+
+function retiredDomainClient({ users = [], authUsers = [] } = {}) {
+  const writes = [];
+  const authUpdates = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      assert.equal(table, 'users');
+      const state = { op: 'select', filters: {}, payload: null };
+      const rows = () => users.filter((row) => {
+        if (state.filters.in) return state.filters.in.includes(row.email);
+        if (state.filters.like) return row.email.endsWith(state.filters.like.replace('e2e.%', ''));
+        return true;
+      });
+      const builder = {
+        select() { return builder; },
+        in(column, values) { state.filters.in = values; return builder; },
+        like(column, pattern) { state.filters.like = pattern; return builder; },
+        update(payload) { state.op = 'update'; state.payload = payload; return builder; },
+        eq(column, value) { (state.filters.eq ||= []).push([column, value]); return builder; },
+        then(resolve, reject) {
+          if (state.op === 'update') writes.push({ payload: state.payload, eq: state.filters.eq });
+          return Promise.resolve({ data: state.op === 'select' ? rows() : null, error: null }).then(resolve, reject);
+        },
+      };
+      return builder;
+    },
+    auth: {
+      admin: {
+        listUsers: async () => ({ data: { users: authUsers }, error: null }),
+        updateUserById: async (id, attributes) => { authUpdates.push([id, attributes]); return { data: { user: { id } }, error: null }; },
+      },
+    },
+  };
+  return { client, writes, authUpdates };
+}
+
+test('retired-domain mapping only covers deterministic E2E addresses', () => {
+  assert.equal(stagingSeed.retiredStagingE2EEmail('e2e.admin@staging.trkeebpro.app'), 'e2e.admin@staging.kumeelalnahab.com');
+  assert.equal(stagingSeed.retiredStagingE2EEmail('E2E.Technician-Manager@staging.trkeebpro.app'), 'e2e.technician-manager@staging.kumeelalnahab.com');
+  assert.equal(stagingSeed.retiredStagingE2EEmail('ops@trkeebpro.app'), null);
+  assert.equal(stagingSeed.retiredStagingE2EEmail('e2e.admin@staging.kumeelalnahab.com'), null);
+});
+
+test('an E2E account on the retired domain is renamed in place and unbanned', async () => {
+  const { client, writes, authUpdates } = retiredDomainClient({
+    users: [{ id: 5, email: 'e2e.admin@staging.kumeelalnahab.com' }],
+    authUsers: [{ id: 'auth-5', email: 'e2e.admin@staging.kumeelalnahab.com' }],
+  });
+  const result = await stagingSeed.moveRetiredDomainAccount(client, { key: 'admin', email: 'e2e.admin@staging.trkeebpro.app' });
+  assert.deepEqual(result, { key: 'admin', outcome: 'moved' });
+  assert.deepEqual(authUpdates, [['auth-5', { email: 'e2e.admin@staging.trkeebpro.app', email_confirm: true, ban_duration: 'none' }]]);
+  assert.deepEqual(writes, [{
+    payload: { email: 'e2e.admin@staging.trkeebpro.app' },
+    eq: [['id', 5], ['email', 'e2e.admin@staging.kumeelalnahab.com']],
+  }]);
+});
+
+test('the rename is a no-op once moved or when both addresses exist', async () => {
+  const moved = retiredDomainClient({ users: [{ id: 5, email: 'e2e.admin@staging.trkeebpro.app' }] });
+  assert.equal((await stagingSeed.moveRetiredDomainAccount(moved.client, { key: 'admin', email: 'e2e.admin@staging.trkeebpro.app' })).outcome, 'already_moved');
+  const both = retiredDomainClient({ users: [
+    { id: 5, email: 'e2e.admin@staging.trkeebpro.app' },
+    { id: 6, email: 'e2e.admin@staging.kumeelalnahab.com' },
+  ] });
+  assert.equal((await stagingSeed.moveRetiredDomainAccount(both.client, { key: 'admin', email: 'e2e.admin@staging.trkeebpro.app' })).outcome, 'both_exist');
+  assert.deepEqual([...moved.writes, ...both.writes, ...moved.authUpdates, ...both.authUpdates], []);
+});
+
+test('leftover retired-domain E2E accounts are disabled and their identities banned', async () => {
+  const { client, writes, authUpdates } = retiredDomainClient({
+    users: [
+      { id: 6, email: 'e2e.lifecycle@staging.kumeelalnahab.com', auth_user_id: 'auth-6' },
+      { id: 7, email: 'e2e.x.y@staging.kumeelalnahab.com', auth_user_id: 'auth-7' },
+    ],
+    authUsers: [
+      { id: 'auth-6', email: 'e2e.lifecycle@staging.kumeelalnahab.com' },
+      { id: 'auth-9', email: 'e2e.rotation@staging.kumeelalnahab.com' },
+      { id: 'auth-10', email: 'e2e.admin@staging.trkeebpro.app' },
+    ],
+  });
+  const disabled = await stagingSeed.disableRetiredDomainAccounts(client);
+  assert.deepEqual(disabled, ['e2e.lifecycle@staging.kumeelalnahab.com', 'e2e.rotation@staging.kumeelalnahab.com']);
+  assert.deepEqual(authUpdates.map(([id]) => id), ['auth-6', 'auth-9']);
+  assert.ok(authUpdates.every(([, attributes]) => attributes.ban_duration === '876000h'));
+  assert.deepEqual(writes, [{ payload: { status: 'inactive' }, eq: [['id', 6], ['email', 'e2e.lifecycle@staging.kumeelalnahab.com']] }]);
 });
