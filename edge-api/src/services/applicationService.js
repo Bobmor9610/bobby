@@ -10698,8 +10698,8 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "Customer service can only request rescheduling or cancel the order" }, 403, request, env);
   }
 
-  if (isCustomerService && body.customerAction === "reschedule_requested" && !rescheduleReason) {
-    return json({ message: "Reschedule reason is required" }, 400, request, env);
+  if ((isCustomerService || isOperationsManager) && body.customerAction === "reschedule_requested" && !rescheduleReason) {
+    return json({ message: "اكتب سبب إعادة الجدولة.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
   }
 
   if (isCustomerService && status === "canceled" && !cancellationReason) {
