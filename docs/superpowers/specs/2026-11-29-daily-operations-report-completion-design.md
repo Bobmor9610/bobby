@@ -158,7 +158,7 @@ Rate limits, request IDs, authentication and workspace-role checks are unchanged
 ### 6.3 Reason prompt
 
 - The reason prompt reuses the operations dashboard's existing action dialog (`Dashboard.jsx` `actionDialog` of type `cancel` or `reschedule`). A status move to `canceled` opens that dialog instead of calling the status route directly.
-- Choosing canceled, postponed, suspended or rescheduled opens the action dialog with common reasons per state plus an optional note.
+- The dialog lists common reasons for the chosen action (cancel or reschedule) plus an optional note.
 - The confirm button is disabled until a reason is chosen; the Worker enforces the same rule.
 - Keyboard: focus moves into the dialog, Escape cancels, focus returns to the control that opened it.
 
