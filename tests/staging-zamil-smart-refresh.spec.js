@@ -7,6 +7,7 @@ test.setTimeout(180_000);
 
 const appEnabled = process.env.E2E_APP_ENABLED === 'true';
 const fixtureEnabled = process.env.E2E_ZAMIL_STAGING_FIXTURE === 'true';
+const runnerEnabled = process.env.STAGING_ZAMIL_RUNNER_ENABLED === 'true';
 const adminEmail = String(process.env.E2E_ADMIN_EMAIL || '').trim();
 const rawPassword = String(process.env.E2E_ADMIN_PASSWORD || '').trim();
 const adminPassword = rawPassword ? buildStagingAuthPassword(rawPassword) : '';
@@ -17,6 +18,10 @@ function zamilSource(payload = {}) {
 }
 
 test('admin Smart refresh reaches the isolated Staging runner and completes as smart', async ({ page }) => {
+  test.skip(
+    !runnerEnabled,
+    'Staging Zamil runner is disabled; Smart refresh acceptance is unverified.',
+  );
   test.skip(
     !appEnabled || !fixtureEnabled || !adminEmail || !adminPassword,
     'Enabled Staging, the synthetic runner, and an admin session are required.',

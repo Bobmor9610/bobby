@@ -183,6 +183,12 @@ Supabase ref: vujcasxqmzltfmstijwu
 Confirm the deployed runner environment uses this ref before operating the
 remote service; changing this documentation does not update the VPS.
 
+بوابة `Staging Release Gate` تتجاوز اختبار Smart refresh عندما لا تكون قيمة
+متغير GitHub Environment `STAGING_ZAMIL_RUNNER_ENABLED` هي `true`، وتعلن ذلك
+في ملخص التشغيل. التجاوز يعني أن قبول مسار المشغّل لم يُتحقق منه، حتى لو نجحت
+بقية البوابة. بعد تشغيل خدمة Staging والتحقق من عزلها، اضبط المتغير إلى `true`
+وشغّل البوابة مجددًا؛ تشغيل الخدمة وحده لا يغير قيمة المتغير.
+
 المزود الاصطناعي يستمع على localhost فقط ويُنتج طلبًا وهميًا مميزًا. تبقى
 `auto_sync_enabled=false` في Staging حتى لا تتولد مهام دورية؛ زر التحديث اليدوي
 يختبر نفس Queue/Runner/Import lifecycle دون نسخ بيانات عملاء حقيقية.
