@@ -496,14 +496,11 @@ export async function cleanupStagingCustomerServiceOrders(client, { executeSql }
       where f.complaint_case_id = c.id
         and c.id in (${idsSql})
         and c.reference like ${quoteSqlLiteral(`${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`)};
-      commit;`, 'Exact isolated Staging complaint follow-up cleanup', { executeSql });
+      delete from public.complaint_cases c
+      where c.id in (${idsSql})
+        and c.reference like ${quoteSqlLiteral(`${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`)};
+      commit;`, 'Exact isolated Staging complaint cleanup', { executeSql });
   }
-
-  const { error: complaintError } = await client
-    .from('complaint_cases')
-    .delete()
-    .like('reference', `${STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`);
-  failOn(complaintError, 'clean isolated customer service E2E complaints');
   const { error: orderError } = await client
     .from('service_orders')
     .delete()

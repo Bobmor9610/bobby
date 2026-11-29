@@ -137,12 +137,11 @@ test('customer service intake cleanup removes only exact fixture follow-ups befo
   assert.match(statements[0], /f\.complaint_case_id = c\.id/);
   assert.match(statements[0], /c\.id in \('17'::bigint,'19'::bigint\)/);
   assert.ok(statements[0].includes(`c.reference like '${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%'`));
+  assert.match(statements[0], /delete from public\.complaint_cases c/);
   assert.deepEqual(calls, [
     ['complaint_cases', 'select', 'id'],
     ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
     ['administrative SQL'],
-    ['complaint_cases', 'delete'],
-    ['complaint_cases', 'like', 'reference', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
     ['service_orders', 'delete'],
     ['service_orders', 'like', 'request_number', `${stagingSeed.STAGING_CUSTOMER_SERVICE_ORDER_PREFIX}%`],
   ]);
@@ -159,6 +158,25 @@ test('customer service cleanup stops before deletion when fixture lookup fails',
     }; },
   }), /find isolated customer service E2E complaints/);
   assert.equal(deletes, 0);
+});
+
+test('customer service cleanup skips complaint deletion when no fixture complaint exists', async () => {
+  const calls = [];
+  const client = {
+    supabaseUrl: STAGING_SUPABASE_URL,
+    from(table) {
+      let operation = '';
+      return {
+        select() { operation = 'select'; return this; },
+        delete() { operation = 'delete'; calls.push([table, 'delete']); return this; },
+        like() { return Promise.resolve({ data: operation === 'select' ? [] : null, error: null }); },
+      };
+    },
+  };
+  await stagingSeed.cleanupStagingCustomerServiceOrders(client, {
+    executeSql: async () => { throw new Error('unexpected administrative deletion'); },
+  });
+  assert.deepEqual(calls, [['service_orders', 'delete']]);
 });
 
 test('customer service intake cleanup rejects a Production client before mutation', async () => {
