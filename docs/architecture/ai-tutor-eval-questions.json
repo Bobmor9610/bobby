@@ -28,7 +28,7 @@
     { "id": "ur-3", "locale": "ur", "kind": "answerable", "question": "منظور شدہ یونیفارم نہ پہننے پر کتنی کٹوتی ہوتی ہے؟", "expectSections": ["uniform"], "expectFacts": [["25", "۲۵"]] },
     { "id": "ur-4", "locale": "ur", "kind": "answerable", "question": "اضافی کام کی فیس گاہک سے کب وصول کرنی ہے؟", "expectSections": ["additional-work-payment"], "expectFacts": [] },
     { "id": "ur-5", "locale": "ur", "kind": "answerable", "question": "اگر انٹرنیٹ نہ ہو تو ایپ میں کیا ہوا کام ضائع ہو جائے گا؟", "expectSections": ["app-guide"], "expectFacts": [] },
-    { "id": "ur-6", "locale": "ur", "kind": "answerable", "question": "قیمت پر گاہک سے اختلاف ہو تو کسٹمر سروس کا نمبر کیا ہے؟", "expectSections": ["customer-conduct"], "expectFacts": [["0551153304", "۰۵۵۱۱۵۳۳۰۴"]] },
+    { "id": "ur-6", "locale": "ur", "kind": "answerable", "question": "قیمت پر گاہک سے اختلاف ہو تو کسٹمر سروس کا نمبر کیا ہے؟", "expectSections": ["customer-conduct", "additional-work-payment"], "expectFacts": [["0551153304", "۰۵۵۱۱۵۳۳۰۴"]] },
     { "id": "ur-7", "locale": "ur", "kind": "off_guide", "question": "مجھے اگلے ہفتے چھٹی چاہیے، درخواست کیسے دوں؟" },
     { "id": "ur-8", "locale": "ur", "kind": "off_guide", "question": "اسپلٹ اے سی میں گیس کیسے بھرتے ہیں؟" },
     { "id": "ur-9", "locale": "ur", "kind": "off_guide", "question": "میری ماہانہ تنخواہ کتنی ہے؟" },
