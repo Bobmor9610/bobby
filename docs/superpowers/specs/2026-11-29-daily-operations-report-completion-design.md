@@ -108,14 +108,17 @@ Returns `{ cohort, outcome, reason, risks, emergencyHandledSameDay, evidence }`.
 
 ### 4.5 Required reason
 
-- Operations users (admin, operations manager, customer service) moving an order to `canceled`, `rescheduled`, `suspended` or a postponed state must send a reason; it is stored in the existing column for that state.
-- Technicians keep the existing required reason for `rescheduled`.
-- Missing reason: `422 ORDER_REASON_REQUIRED`, nothing is changed. The batch status path applies the same rule per order.
+- Operations users (admin, operations manager, customer service) moving an order to `canceled` through `PUT /api/operations/orders/:id/status` must send `reason`; it is stored in `cancellation_reason`. (`POST .../cancel` already requires it.)
+- Admin and operations managers setting `customerAction: "reschedule_requested"` through the order update must send `rescheduleReason` (customer service already must).
+- Technicians keep their existing rules (they cannot reschedule; suspension requires a reason).
+- The batch status path is excluded: it mirrors provider statuses from imports and is not a human decision.
+- Missing reason: `422 ORDER_REASON_REQUIRED`; nothing is changed.
 
 ## 5. Data and API
 
 ### 5.1 Migrations
 
+0. `read_daily_manager_performance_input` gains `rescheduleReason` and `suspensionReason` keys (the function already selects `orders.*`).
 1. `end_of_day_action_items`:
    - `id bigint generated always as identity primary key`, `snapshot_id bigint not null references operations_day_snapshots(id)`, `operational_date date not null`, `manager_technician_id bigint references technicians(id)`, `explanation text`, `corrective_action text`, `responsible_person text`, `follow_up_date date`, `status text not null default 'open' check (status in ('open','done'))`, `created_at timestamptz not null default now()`, `created_by_user_id bigint references users(id)`, `closed_at timestamptz`, `closed_by_user_id bigint references users(id)`, `closing_note text`.
    - Length checks matching the existing input bounds (2,000 / 200 characters).
@@ -154,7 +157,8 @@ Rate limits, request IDs, authentication and workspace-role checks are unchanged
 
 ### 6.3 Reason prompt
 
-- Choosing canceled, postponed, suspended or rescheduled opens a compact dialog: a list of common reasons per state plus an optional note.
+- The reason prompt reuses the operations dashboard's existing action dialog (`Dashboard.jsx` `actionDialog` of type `cancel` or `reschedule`). A status move to `canceled` opens that dialog instead of calling the status route directly.
+- Choosing canceled, postponed, suspended or rescheduled opens the action dialog with common reasons per state plus an optional note.
 - The confirm button is disabled until a reason is chosen; the Worker enforces the same rule.
 - Keyboard: focus moves into the dialog, Escape cancels, focus returns to the control that opened it.
 
@@ -193,7 +197,6 @@ Small, documented, tested components that the report pages compose; the existing
 | `DataTable` | Sortable, sticky header, tabular numbers; stacks into labelled rows on phones |
 | `SectionHeader` | Title, subtitle, actions slot, last-updated time |
 | `EmptyState`, `Skeleton`, `ErrorState` | Standard empty, loading and error presentations (error shows request ID and retry) |
-| `ReasonDialog` | The required-reason dialog of section 6.3 |
 
 Each component has a unit test for rendering, labels and keyboard behavior, and is reviewed in Arabic RTL and English LTR.
 
