@@ -4214,7 +4214,7 @@ function createRuntimeDatabaseEnv(env = {}) {
 async function runZamilOrderSourceSync(env, request, actor, trigger, requestedMode = "") {
   const before = await readOrderSourceConnection(env, "zamil");
   await expireStaleZamilSyncRunsIfSupported(env);
-  const activeSyncRun = await readActiveZamilSyncRunIfSupported(env);
+  const activeSyncRun = await readActiveZamilSyncRunIfSupported(env, requestedMode);
   if (activeSyncRun) {
     const message = `مزامنة زامل قيد التشغيل منذ ${activeSyncRun.started_at || ""}. انتظر اكتمالها أو انتهاء المهلة.`;
     await updateOrderSourceSyncStatus(env, "zamil", {
@@ -4496,7 +4496,7 @@ async function createSyncRunIfSupported(env, run = {}) {
   }
 }
 
-async function readActiveZamilSyncRunIfSupported(env) {
+async function readActiveZamilSyncRunIfSupported(env, requestedMode) {
   if (!shouldUseSupabaseRest(env)) {
     return null;
   }
@@ -4506,6 +4506,9 @@ async function readActiveZamilSyncRunIfSupported(env) {
       select: "id,started_at,trigger,status,message",
       source_id: "eq.zamil",
       status: "in.(queued,running)",
+      ...(requestedMode === "smart" ? {
+        or: "(metadata_json->>phase.is.null,metadata_json->>phase.neq.background_fetch)",
+      } : {}),
       started_at: `gte.${new Date(Date.now() - 4 * 60 * 1000).toISOString()}`,
       order: "started_at.desc",
       limit: "1",
