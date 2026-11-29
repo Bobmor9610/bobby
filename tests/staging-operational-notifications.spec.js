@@ -31,7 +31,7 @@ async function readApi(page, path) {
 test('new assigned task becomes visible without search and produces English role-scoped alerts', async ({ browser }) => {
   test.setTimeout(1350000);
   const url = String(process.env.STAGING_SUPABASE_URL || '');
-  expect(url.replace(/\/$/, '')).toBe('https://dfxmvsydcjabmlkzmsru.supabase.co');
+  expect(url.replace(/\/$/, '')).toBe('https://vujcasxqmzltfmstijwu.supabase.co');
   const secret = String(process.env.SUPABASE_STAGING_SECRET_KEY || '');
   expect(secret).not.toBe('');
   const database = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });

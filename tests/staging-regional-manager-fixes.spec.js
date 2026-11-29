@@ -46,12 +46,16 @@ test('regional manager opens a selectable printable order and can round-trip war
   await page.getByRole('button', { name: 'All details' }).click();
   const exportButton = page.getByRole('button', { name: 'Export order' }).first();
   await expect(exportButton).toBeVisible();
-  const printablePromise = page.waitForEvent('popup');
+  // Export now saves a text PDF (downloadTextPdf / jsPDF) instead of opening a printable popup.
+  const downloadPromise = page.waitForEvent('download');
   await exportButton.click();
-  const printable = await printablePromise;
-  await printable.waitForLoadState('domcontentloaded');
-  await expect(printable.locator('body')).toContainText('Installation Order / Commissioning Report');
-  await expect(printable.locator('body')).toContainText('Device name / model');
-  await expect(printable.locator('body')).toContainText('Capacity (tons)');
-  expect(await printable.locator('img, canvas').count(), 'Printable order must remain native selectable text').toBe(0);
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const pdf = Buffer.concat(chunks).toString('latin1');
+  expect(pdf.startsWith('%PDF-'), 'Export order must produce a PDF').toBe(true);
+  expect(pdf, 'Exported order must embed a text font').toMatch(/\/Type\s*\/Font/);
+  expect(pdf, 'Exported order must remain native selectable text, not images').not.toMatch(/\/Subtype\s*\/Image/);
 });

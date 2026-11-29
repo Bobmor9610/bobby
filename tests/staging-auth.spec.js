@@ -906,7 +906,9 @@ test.describe('Staging authenticated journey', () => {
 
     await signIn(page, account);
 
-    const policies = await pageApi(page, '/api/operations/assignment-policies');
+    // The route requires the operational date, as the admin panel sends it.
+    const riyadhToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+    const policies = await pageApi(page, `/api/operations/assignment-policies?date=${riyadhToday}`);
     expect(policies.status, JSON.stringify(policies.body)).toBe(200);
     expect(policies.body.engine?.httpEnabled).toBe(true);
     expect(policies.body.engine?.writesEnabled).toBe(true);
