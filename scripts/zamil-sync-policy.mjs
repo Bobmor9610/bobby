@@ -76,6 +76,24 @@ export function resolveZamilSyncMode({
   return isZamilQuietHour(nowMs) && elapsedMs >= Math.min(12 * hourMs, intervalMs) ? "full" : "smart";
 }
 
+export function selectAutomaticZamilRun({
+  nowMs, smartIntervalMinutes, latestSmartAt, latestFullAttemptAt,
+  latestFullCompletedAt, fullSyncIntervalHours,
+}) {
+  const minutes = 60_000;
+  const smartAge = nowMs - Date.parse(latestSmartAt || "");
+  if (!Number.isFinite(smartAge) || smartAge >= smartIntervalMinutes * minutes) return "smart";
+
+  const fullAttemptAge = nowMs - Date.parse(latestFullAttemptAt || "");
+  if (fullAttemptAge < 60 * minutes) return null;
+
+  return resolveZamilSyncMode({
+    nowMs,
+    latestFullStartedAt: latestFullCompletedAt,
+    fullSyncIntervalHours,
+  }) === "full" ? "full" : null;
+}
+
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
 const QUIET_FROM_HOUR = 1;
 const QUIET_TO_HOUR = 5;

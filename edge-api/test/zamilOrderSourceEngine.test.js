@@ -10,6 +10,25 @@ import {
 } from "../src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
 describe("zamil order source engine", () => {
+  for (const [name, records, paginationInfo, options, env, error, expectedCalls] of [
+    ["repeated page", [{ id: 42 }], {}, { maxRows: 10 }, {}, /repeated page/, 2],
+    ["reported row limit", [{ id: 42 }], { totalRecords: 11 }, { maxRows: 10 }, {}, /row limit/, 1],
+    ["actual row limit", [{ id: 42 }, { id: 43 }], {}, { maxRows: 1 }, {}, /row limit/, 1],
+    ["page limit", [{ id: 42 }], {}, { maxRows: 10 }, { ZAMIL_SOURCE_SYNC_MAX_PAGES: 1 }, /page limit/, 1],
+  ]) {
+    it(`rejects a bounded export with a ${name}`, async () => {
+      let calls = 0;
+      const engine = createZamilOrderSourceEngine({
+        requestZamil: async () => {
+          calls += 1;
+          return { body: { records, paginationInfo } };
+        },
+      });
+      await assert.rejects(engine.fetchPreview(env, options), error);
+      assert.equal(calls, expectedCalls);
+    });
+  }
+
   it("fetches and maps one work order for bounded reconciliation", async () => {
     const paths = [];
     const engine = createZamilOrderSourceEngine({
