@@ -31,7 +31,7 @@ async function readApi(page, path) {
 test('new assigned task becomes visible without search and produces English role-scoped alerts', async ({ browser }) => {
   test.setTimeout(1350000);
   const url = String(process.env.STAGING_SUPABASE_URL || '');
-  expect(url.replace(/\/$/, '')).toBe('https://dfxmvsydcjabmlkzmsru.supabase.co');
+  expect(url.replace(/\/$/, '')).toBe('https://vujcasxqmzltfmstijwu.supabase.co');
   const secret = String(process.env.SUPABASE_STAGING_SECRET_KEY || '');
   expect(secret).not.toBe('');
   const database = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -57,6 +57,12 @@ test('new assigned task becomes visible without search and produces English role
       address: 'Isolated Staging notification fixture', address_text: 'Isolated Staging notification fixture',
       ac_type: 'split', service_category: 'split_installation', status: 'pending',
       source: 'e2e_staging', technician_id: technicianId, scheduled_date: today, preferred_date: today,
+      // Internal fixture, not a Zamil order: without an explicit non-provider policy the
+      // capture guard fails closed with ZAMIL_CAPTURE_REQUIRED (same fix as PR #126).
+      closure_policy: 'internal_direct',
+      // The Staging assignment write guard rejects an assigned row without complete
+      // facts (INVALID_ASSIGNMENT_FACTS); use the fixture seed's Riyadh facts (PR #127).
+      city_code: 'riyadh', district: 'E2E Riyadh', ac_count: 1,
     }).select('id').single();
     expect(created.error?.message || '').toBe(''); orderId = Number(created.data?.id);
     expect(orderId).toBeGreaterThan(0);

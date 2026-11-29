@@ -1,5 +1,6 @@
 // @ts-check
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test, installStagingEdgeWindow } from './staging-test.js';
 import {
   STAGING_LIFECYCLE_EMAIL,
@@ -80,6 +81,16 @@ async function pageApi(page, path, { method = 'GET', data } = {}) {
     });
     return { status: response.status, body: await response.json().catch(() => ({})) };
   }, { nextPath: path, nextMethod: method, nextData: data });
+}
+
+function stagingWranglerFlags(names) {
+  const toml = readFileSync(new URL('../edge-api/wrangler.toml', import.meta.url), 'utf8');
+  const section = toml.split(/^\[env\.staging\.vars\]\s*$/m)[1]?.split(/^\[/m)[0] || '';
+  return Object.fromEntries(names.map((name) => {
+    const match = section.match(new RegExp(`^${name}\\s*=\\s*"(true|false)"\\s*$`, 'm'));
+    if (!match) throw new Error(`${name} is not declared in [env.staging.vars]`);
+    return [name, match[1] === 'true'];
+  }));
 }
 
 async function directPasswordLogin(request, email, password) {
@@ -500,12 +511,24 @@ test.describe('Staging authenticated journey', () => {
           status: 'Scheduled',
           shippingCity: 'Riyadh',
           shippingAddress: 'Riyadh E2E conversation address',
-          technicianId: lifecycleTechnicianId,
         },
       });
       expect(conversationOrder.status, JSON.stringify(conversationOrder.body)).toBe(201);
       conversationOrderId = String(conversationOrder.body.order.numericId);
       expect(Number(conversationOrderId)).toBeGreaterThan(0);
+
+      // The Staging assignment write guard is on, so an assigned create needs a matching
+      // area policy (ASSIGNMENT_POLICY_REQUIRES_REVIEW). Create unassigned, then assign
+      // through the audited manual-assignment path, as the fixture seed does (PR #127).
+      const assignedOrder = await pageApi(page, `/api/operations/orders/${conversationOrderId}`, {
+        method: 'PUT',
+        data: {
+          technicianId: lifecycleTechnicianId,
+          assignmentReason: 'Assign isolated Staging E2E conversation order',
+        },
+      });
+      expect(assignedOrder.status, JSON.stringify(assignedOrder.body)).toBe(200);
+      expect(String(assignedOrder.body.order.technicianId)).toBe(lifecycleTechnicianId);
 
       const delegatedOrder = await bearerApi(
         request,
@@ -906,10 +929,16 @@ test.describe('Staging authenticated journey', () => {
 
     await signIn(page, account);
 
-    const policies = await pageApi(page, '/api/operations/assignment-policies');
+    // The route requires the operational date, as the admin panel sends it.
+    const riyadhToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+    const policies = await pageApi(page, `/api/operations/assignment-policies?date=${riyadhToday}`);
     expect(policies.status, JSON.stringify(policies.body)).toBe(200);
-    expect(policies.body.engine?.httpEnabled).toBe(true);
-    expect(policies.body.engine?.writesEnabled).toBe(true);
+    // The engine flags are a deliberate per-environment setting (off on Staging since
+    // 2026-10-31). Assert the deployed Worker reports what wrangler.toml declares for
+    // Staging, instead of assuming they are on.
+    const declared = stagingWranglerFlags(['ASSIGNMENT_POLICY_HTTP_ENABLED', 'ASSIGNMENT_POLICY_WRITES_ENABLED']);
+    expect(policies.body.engine?.httpEnabled).toBe(declared.ASSIGNMENT_POLICY_HTTP_ENABLED);
+    expect(policies.body.engine?.writesEnabled).toBe(declared.ASSIGNMENT_POLICY_WRITES_ENABLED);
     expect(Array.isArray(policies.body.cities)).toBe(true);
     expect(Array.isArray(policies.body.managers)).toBe(true);
 
