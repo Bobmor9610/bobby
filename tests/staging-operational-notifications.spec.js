@@ -57,6 +57,9 @@ test('new assigned task becomes visible without search and produces English role
       address: 'Isolated Staging notification fixture', address_text: 'Isolated Staging notification fixture',
       ac_type: 'split', service_category: 'split_installation', status: 'pending',
       source: 'e2e_staging', technician_id: technicianId, scheduled_date: today, preferred_date: today,
+      // Internal fixture, not a Zamil order: without an explicit non-provider policy the
+      // capture guard fails closed with ZAMIL_CAPTURE_REQUIRED (same fix as PR #126).
+      closure_policy: 'internal_direct',
     }).select('id').single();
     expect(created.error?.message || '').toBe(''); orderId = Number(created.data?.id);
     expect(orderId).toBeGreaterThan(0);
