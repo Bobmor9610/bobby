@@ -6,15 +6,15 @@ const appEnabled = process.env.E2E_APP_ENABLED === 'true';
 const sharedPassword = buildStagingAuthPassword(process.env.E2E_STAGING_PASSWORD || '');
 const accounts = {
   admin: {
-    email: String(process.env.E2E_ADMIN_EMAIL || 'e2e.admin@staging.kumeelalnahab.com'),
+    email: String(process.env.E2E_ADMIN_EMAIL || 'e2e.admin@staging.trkeebpro.app'),
     password: process.env.E2E_ADMIN_PASSWORD ? buildStagingAuthPassword(process.env.E2E_ADMIN_PASSWORD) : sharedPassword,
   },
   customerService: {
-    email: String(process.env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.kumeelalnahab.com'),
+    email: String(process.env.E2E_CUSTOMER_SERVICE_EMAIL || 'e2e.customer-service@staging.trkeebpro.app'),
     password: process.env.E2E_CUSTOMER_SERVICE_PASSWORD ? buildStagingAuthPassword(process.env.E2E_CUSTOMER_SERVICE_PASSWORD) : sharedPassword,
   },
   operations: {
-    email: String(process.env.E2E_OPERATIONS_MANAGER_EMAIL || 'e2e.operations-manager@staging.kumeelalnahab.com'),
+    email: String(process.env.E2E_OPERATIONS_MANAGER_EMAIL || 'e2e.operations-manager@staging.trkeebpro.app'),
     password: process.env.E2E_OPERATIONS_MANAGER_PASSWORD ? buildStagingAuthPassword(process.env.E2E_OPERATIONS_MANAGER_PASSWORD) : sharedPassword,
   },
 };

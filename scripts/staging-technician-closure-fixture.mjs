@@ -8,7 +8,7 @@ if (!new Set(["provision", "make-overdue", "verify-cleanup"]).has(mode)) {
 const ref = process.env.STAGING_SUPABASE_REF;
 const key = process.env.SUPABASE_STAGING_SECRET_KEY;
 const email = String(process.env.E2E_TECHNICIAN_MANAGER_EMAIL || "").trim().toLowerCase();
-if (ref !== "vujcasxqmzltfmstijwu" || !key || !/^e2e\.technician-manager@staging\.kumeelalnahab\.com$/.test(email)) {
+if (ref !== "vujcasxqmzltfmstijwu" || !key || !/^e2e\.technician-manager@staging\.trkeebpro\.app$/.test(email)) {
   throw new Error("Refusing non-Staging or non-synthetic fixture inputs");
 }
 

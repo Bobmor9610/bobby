@@ -24,7 +24,7 @@ const accounts = [
       process.env.E2E_ADMIN_EMAIL ||
         process.env.E2E_STAGING_EMAIL ||
         process.env.E2E_EMAIL ||
-        'e2e.admin@staging.kumeelalnahab.com',
+        'e2e.admin@staging.trkeebpro.app',
     ).trim(),
     password: process.env.E2E_ADMIN_PASSWORD
       ? buildStagingAuthPassword(process.env.E2E_ADMIN_PASSWORD)
@@ -34,7 +34,7 @@ const accounts = [
   {
     role: 'technician',
     email: String(
-      process.env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.kumeelalnahab.com',
+      process.env.E2E_TECHNICIAN_EMAIL || 'e2e.technician@staging.trkeebpro.app',
     ).trim(),
     password: process.env.E2E_TECHNICIAN_PASSWORD
       ? buildStagingAuthPassword(process.env.E2E_TECHNICIAN_PASSWORD)
@@ -45,7 +45,7 @@ const accounts = [
     role: 'technician',
     kind: 'technicianManager',
     email: String(
-      process.env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.kumeelalnahab.com',
+      process.env.E2E_TECHNICIAN_MANAGER_EMAIL || 'e2e.technician-manager@staging.trkeebpro.app',
     ).trim(),
     password: process.env.E2E_TECHNICIAN_MANAGER_PASSWORD
       ? buildStagingAuthPassword(process.env.E2E_TECHNICIAN_MANAGER_PASSWORD)
@@ -57,7 +57,7 @@ const accounts = [
   {
     role: 'customer',
     email: String(
-      process.env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.kumeelalnahab.com',
+      process.env.E2E_CUSTOMER_EMAIL || 'e2e.customer@staging.trkeebpro.app',
     ).trim(),
     password: process.env.E2E_CUSTOMER_PASSWORD
       ? buildStagingAuthPassword(process.env.E2E_CUSTOMER_PASSWORD)
@@ -196,7 +196,7 @@ test.describe('Staging authenticated journey', () => {
     const manager = accounts.find(({ kind }) => kind === 'technicianManager');
     test.skip(!manager?.email || !manager?.password, 'Set Staging-only technician manager credentials.');
 
-    const rotationEmail = 'e2e.password-rotation@staging.kumeelalnahab.com';
+    const rotationEmail = 'e2e.password-rotation@staging.trkeebpro.app';
     const passwordBase = `Aa1!${randomBytes(18).toString('base64url')}`;
     const temporaryPassword = `${passwordBase}Temporary1!`;
     const chosenPassword = `${passwordBase}Chosen2!`;
