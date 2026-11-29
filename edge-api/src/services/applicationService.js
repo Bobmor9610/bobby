@@ -47,8 +47,10 @@ import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
+  buildDailyPerformanceReport,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
+  fingerprintDailyReport,
 } from "./dailyOperationsReportService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
@@ -6215,6 +6217,7 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   requireRoles,
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
+  readPerformanceInput: readDailyPerformanceInput,
 });
 
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
@@ -6273,29 +6276,88 @@ async function createEndOfDaySnapshot(request, env) {
     return json({ message: "Valid report date is required" }, 400, request, env);
   }
 
+  const idempotencyKey = String(request.headers.get("Idempotency-Key") || "").trim();
+  const expectedReportFingerprint = String(body.reportFingerprint || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(expectedReportFingerprint)
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    return json({ message: "Report fingerprint and UUID Idempotency-Key are required" }, 400, request, env);
+  }
+
+  const managementActions = Array.isArray(body.managementActions) ? body.managementActions.slice(0, 250).map((action) => ({
+    managerTechnicianId: Number(action?.managerTechnicianId || 0) || null,
+    explanation: String(action?.explanation || "").trim().slice(0, 2000),
+    correctiveAction: String(action?.correctiveAction || "").trim().slice(0, 2000),
+    responsiblePerson: String(action?.responsiblePerson || "").trim().slice(0, 200),
+    followUpDate: normalizeReportDate(action?.followUpDate) || null,
+  })) : [];
+
   const orders = await readServiceOrdersForReportDate(env, operationalDate);
-  const report = buildDailyOperationsReport({
+  const legacyReport = buildDailyOperationsReport({
     operationalDate,
     orders,
     mode: "end_of_day",
     limit: 100,
     includeOrders: true,
   });
+  const performanceInput = await readDailyPerformanceInput(env, operationalDate);
+  const performanceReport = buildDailyPerformanceReport({
+    operationalDate,
+    performanceInput,
+    limit: 100,
+    includeOrders: true,
+  });
+  const report = { ...legacyReport, ...performanceReport };
+  const currentFingerprint = await fingerprintDailyReport(report);
+  if (currentFingerprint !== expectedReportFingerprint) {
+    return json({
+      message: "Daily report changed; refresh before closing the day",
+      code: "DAILY_REPORT_STALE",
+      reportFingerprint: currentFingerprint,
+    }, 409, request, env);
+  }
   const snapshot = dailyReportToSnapshotStorage({
     report,
     title: String(body.title || "").trim() || `End of day report - ${operationalDate}`,
     user,
   });
+  snapshot.reportFingerprint = currentFingerprint;
+  snapshot.idempotencyKey = idempotencyKey;
+  snapshot.performance = performanceReport;
+  snapshot.managementActions = managementActions;
+  snapshot.policy = performanceReport.policy;
+  snapshot.requestId = String(request.headers.get("x-request-id") || request.headers.get("cf-ray") || "").slice(0, 160);
 
   try {
-    const row = await getDatabase(env).operations.createEndOfDaySnapshotRow(snapshot);
+    const createSnapshot = getDatabase(env).operations?.createEndOfDayPerformanceSnapshot;
+    if (typeof createSnapshot !== "function") {
+      return json({ message: "Versioned end-of-day snapshot storage is not migrated yet" }, 503, request, env);
+    }
+    const row = await createSnapshot(snapshot);
     return json({ snapshot: mapEndOfDaySnapshotRow(row) }, 201, request, env);
   } catch (error) {
+    if (/idempotency key reused with changed report/i.test(String(error?.message || error || ""))) {
+      return json({ message: "Idempotency-Key was already used for a different report", code: "IDEMPOTENCY_CONFLICT" }, 409, request, env);
+    }
     if (isMissingOperationsSnapshotStorage(error)) {
       return json({ message: "End-of-day snapshot storage is not migrated yet" }, 503, request, env);
     }
     throw error;
   }
+}
+
+async function readDailyPerformanceInput(env, operationalDate) {
+  const database = getDatabase(env);
+  if (database.provider !== "d1" && typeof database.operations?.readDailyManagerPerformanceInput === "function") {
+    return database.operations.readDailyManagerPerformanceInput({ operationalDate, limit: 5000 });
+  }
+  const orders = await readServiceOrdersForReportDate(env, operationalDate);
+  return {
+    operationalDate,
+    candidateCount: orders.length,
+    ownershipMode: "legacy_selected_date",
+    orders,
+    history: [],
+  };
 }
 
 async function readServiceOrdersForReportDate(env, operationalDate) {
@@ -6366,6 +6428,13 @@ function mapEndOfDaySnapshotRow(row = {}) {
     statusRows: parseSnapshotJson(row.status_rows_json, []),
     attentionOrders: parseSnapshotJson(row.attention_orders_json, []),
     orders: parseSnapshotJson(row.orders_json, []),
+    reportVersion: Number(row.report_version || 1),
+    reportFingerprint: row.report_fingerprint || "",
+    idempotencyKey: row.idempotency_key || "",
+    performance: parseSnapshotJson(row.performance_json, {}),
+    managementActions: parseSnapshotJson(row.management_actions_json, []),
+    policy: parseSnapshotJson(row.policy_json, {}),
+    requestId: row.request_id || "",
     createdByUserId: row.created_by_user_id,
     createdByRole: row.created_by_role || "",
     createdByEmail: row.created_by_email || "",
@@ -6374,9 +6443,10 @@ function mapEndOfDaySnapshotRow(row = {}) {
 }
 
 function isMissingOperationsSnapshotStorage(error) {
-  return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(
-    String(error?.message || error || "")
-  );
+  const message = String(error?.message || error || "");
+  // A permission error names the table too; it is a misconfiguration, never "not migrated yet".
+  if (/permission denied/i.test(message)) return false;
+  return /operations_day_snapshots|no such table|relation .* does not exist|could not find the table|schema cache/i.test(message);
 }
 
 async function getServiceTimeStandards(request, env) {
