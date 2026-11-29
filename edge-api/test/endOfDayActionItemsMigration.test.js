@@ -32,6 +32,7 @@ describe("end-of-day action items migration", () => {
     const after = fn(sql);
     assert.equal(after.split("parse_service_order_date(action ->> 'followUpDate')").length - 1, 2);
     assert.doesNotMatch(after, /followUpDate'[^\n]*::date/);
-    assert.match(after, /action ->> 'managerTechnicianId' ~ '\^\[1-9\]\[0-9\]\{0,15\}\$'/);
+    assert.match(after, /t\.id = case when action ->> 'managerTechnicianId' ~ '\^\[1-9\]\[0-9\]\{0,15\}\$' then \(action ->> 'managerTechnicianId'\)::bigint end/);
+    assert.doesNotMatch(after, /and t\.id = \(action ->> 'managerTechnicianId'\)::bigint/);
   });
 });

@@ -88,7 +88,7 @@ begin
     responsible_person, follow_up_date, created_by_user_id
   )
   select inserted_snapshot.id, p_operational_date,
-    (select t.id from public.technicians t where action ->> 'managerTechnicianId' ~ '^[1-9][0-9]{0,15}$' and t.id = (action ->> 'managerTechnicianId')::bigint),
+    (select t.id from public.technicians t where t.id = case when action ->> 'managerTechnicianId' ~ '^[1-9][0-9]{0,15}$' then (action ->> 'managerTechnicianId')::bigint end),
     left(coalesce(action ->> 'explanation', ''), 2000),
     left(coalesce(action ->> 'correctiveAction', ''), 2000),
     left(coalesce(action ->> 'responsiblePerson', ''), 200),
