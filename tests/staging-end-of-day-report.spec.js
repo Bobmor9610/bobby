@@ -103,15 +103,25 @@ test.describe('End-of-day performance report on Staging', () => {
     for (const point of report.history.points) expect(['snapshot', 'recalculated', 'unavailable']).toContain(point.source);
     const manager = report.managerPerformance.find((item) => item.managerTechnicianId) || null;
     test.skip(!manager, 'No owned manager on Staging today.');
-    const closed = await page.request.post('/api/operations/end-of-day-snapshots', {
+    // A per-run marker keeps leftover items from earlier runs out of the match.
+    const marker = `[E2E] follow up ${randomUUID()}`;
+    const closeWith = (fingerprint) => page.request.post('/api/operations/end-of-day-snapshots', {
       headers: { 'Idempotency-Key': randomUUID() },
-      data: { operationalDate: today, title: '[E2E] Action follow-up', reportFingerprint: report.reportFingerprint,
-        managementActions: [{ managerTechnicianId: manager.managerTechnicianId, correctiveAction: '[E2E] follow up', followUpDate: today }] },
+      data: { operationalDate: today, title: '[E2E] Action follow-up', reportFingerprint: fingerprint,
+        managementActions: [{ managerTechnicianId: manager.managerTechnicianId, correctiveAction: marker, followUpDate: today }] },
     });
+
+    let closed = await closeWith(report.reportFingerprint);
+    if (closed.status() === 409) {
+      // Live Staging orders changed between the read and the close: read once more and retry with a fresh key.
+      const fresh = await readReport(page);
+      closed = await closeWith(fresh.reportFingerprint);
+    }
     expect(closed.status()).toBe(201);
     const after = await readReport(page);
-    const item = after.actionItems.find((entry) => entry.correctiveAction === '[E2E] follow up' && entry.status === 'open');
+    const item = after.actionItems.find((entry) => entry.correctiveAction === marker && entry.status === 'open');
     expect(item, 'the new action is listed as open').toBeTruthy();
+    expect(item.managerKey).toBe(String(manager.managerTechnicianId));
     const done = await page.request.patch(`/api/operations/end-of-day-action-items/${item.id}`, { data: { status: 'done', note: '[E2E]' } });
     expect(done.status()).toBe(200);
     const again = await page.request.patch(`/api/operations/end-of-day-action-items/${item.id}`, { data: { status: 'done' } });
