@@ -4,6 +4,7 @@ import parseSpreadsheetContents from "../../node_modules/read-excel-file/modules
 import xml from "../../node_modules/read-excel-file/modules/xml/xml.js";
 import unzipFromArrayBufferSync from "../../node_modules/read-excel-file/modules/zip/unzipFromArrayBufferSync.js";
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 
 const CITY_ALIASES = new Map(
   [
@@ -840,6 +841,7 @@ const normalizeImportedStatus = (value) => {
   if (status.includes("partial") || status.includes("partially") || status.includes("جزئ")) {
     return "pending";
   }
+  if (isZamilUncompletedStatus(status)) return "pending";
   if (
     status.includes("completed") ||
     status.includes("closed") ||

@@ -42,6 +42,7 @@ import {
 import { createNotificationService, getNotificationTargetPath as getWorkspacePathForRole } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
@@ -11527,6 +11528,7 @@ function normalizeImportedOrderStatus(value) {
   if (normalized.includes("partial") || normalized.includes("partially") || normalized.includes("جزئ")) {
     return "pending";
   }
+  if (isZamilUncompletedStatus(normalized)) return "pending";
   if (
     ["completed", "done", "closed", "installed", "delivered"].includes(normalized) ||
     normalized.includes("completed") ||

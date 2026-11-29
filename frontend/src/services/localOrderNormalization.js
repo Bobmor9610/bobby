@@ -1,3 +1,4 @@
+import { isZamilAwaitingOtpStatus, isZamilUncompletedStatus } from '../utils/zamilStatus';
 const FAST_DELIVERY_CITIES = ['الدمام', 'جدة', 'الرياض', 'الخبر', 'الظهران', 'جازان', 'رأس تنورة'];
 const TECH_ASSIGNMENT_REGEX = /\*\s*([A-Z]{1,4}(?:-[A-Z]{1,4})?)\s*-\s*by:/gm;
 const REVERSED_TECH_ASSIGNMENT_OVERRIDES = new Map([['W-J', 'J-W']]);
@@ -177,6 +178,12 @@ const normalizeImportedInstallationStatus = (value) => {
   }
   if (status.includes('partial') || status.includes('partially') || status.includes('جزئ')) {
     return 'pending';
+  }
+  if (isZamilUncompletedStatus(status)) {
+    return 'pending';
+  }
+  if (isZamilAwaitingOtpStatus(status)) {
+    return 'in_transit';
   }
   if (
     status.includes('completed') ||

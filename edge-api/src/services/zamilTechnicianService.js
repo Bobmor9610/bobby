@@ -9,6 +9,7 @@ import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureD
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
 import { normalizeOtpCode } from "./otpCode.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import {
   assertSimulatorResponse,
   resolveZamilProviderTarget,
@@ -771,6 +772,7 @@ function normalizeZamilLiveStatusForSite(value) {
   if (status.includes("return") || status.includes("refund") || status.includes("استرجاع") || status.includes("ارجاع") || status.includes("إرجاع")) {
     return "return_request";
   }
+  if (isZamilUncompletedStatus(status)) return "pending";
   if (status.includes("complete") || status.includes("closed") || status.includes("done") || status.includes("installed") || status.includes("delivered") || status.includes("مكتمل") || status.includes("منجز")) {
     return "completed";
   }

@@ -1,6 +1,7 @@
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 
 const DEFAULT_PAGE_SIZE = 1000;
 
@@ -4953,6 +4954,7 @@ function normalizeServiceOrderStatus(value) {
   ) {
     return "return_request";
   }
+  if (isZamilUncompletedStatus(normalized)) return "pending";
   if (
     ["completed", "done", "closed", "installed", "delivered"].includes(normalized) ||
     normalized.includes("completed") ||
