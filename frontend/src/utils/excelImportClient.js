@@ -1,4 +1,5 @@
 import readXlsxFile from "read-excel-file/universal";
+import { isZamilAwaitingOtpStatus, isZamilUncompletedStatus } from "./zamilStatus";
 
 const CITY_ALIASES = new Map(
   [
@@ -647,7 +648,7 @@ export const buildInstallationWorkOrderAnalytics = (orders = [], options = {}) =
     const city = canonicalizeCity(order?.city) || "غير محدد";
     const courier = normalizeText(order?.courier) || "No courier";
     const isFollowUp = isIncompleteInstallationStatus(status);
-    const isCompleted = normalizeLookup(status).includes("completed");
+    const isCompleted = normalizeLookup(status).includes("completed") && !isZamilUncompletedStatus(status);
     const isCanceled = /cancel/i.test(status);
     const assignmentIssues = getTechnicianAssignmentIssues(order);
     const effectiveDate = order?.instDate || order?.pickDate || null;
@@ -824,6 +825,12 @@ const normalizeImportedStatus = (value) => {
   }
   if (status.includes("partial") || status.includes("partially") || status.includes("جزئ")) {
     return "pending";
+  }
+  if (isZamilUncompletedStatus(status)) {
+    return "pending";
+  }
+  if (isZamilAwaitingOtpStatus(status)) {
+    return "in_transit";
   }
   if (
     status.includes("completed") ||

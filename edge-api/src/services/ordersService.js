@@ -1,4 +1,6 @@
 import { readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
+import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { isAssignmentDate } from "./assignmentCapacityService.js";
 import { createAssignmentCityResolver } from "./assignmentGeographyService.js";
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
@@ -3034,6 +3036,7 @@ export function createServiceOrdersService(deps = {}) {
     const text = String(value || "").trim().toLowerCase();
     if (!text) return "";
     if (["completed", "scheduled", "in_transit", "pending", "canceled", "return_request"].includes(text)) return text;
+    if (isZamilUncompletedStatus(text)) return "pending";
     if (text.includes("complete") || text.includes("done") || text.includes("مكتمل") || text.includes("منجز")) return "completed";
     if (text.includes("transit") || text.includes("route") || text.includes("on the way") || text.includes("في الطريق")) return "in_transit";
     if (text.includes("schedule") || text.includes("resched") || text.includes("assigned") || text.includes("مجدول") || text.includes("معاد")) return "scheduled";
@@ -3049,6 +3052,9 @@ export function createServiceOrdersService(deps = {}) {
     if (isZamilClosedReturnStatus(text)) return "return_request";
     if (isZamilOpenReturnStatus(text)) return "return_request";
     if (text.includes("partial") || text.includes("partially") || text.includes("جزئ") || text.includes("wait") || text.includes("انتظار")) return "pending";
+    if (isZamilUncompletedStatus(text)) return "pending";
+    // Same reading as the other Zamil mappers: "installed" still waits for the customer OTP.
+    if (isZamilAwaitingOtpStatus(text)) return "in_transit";
     if (text.includes("complete") || text.includes("closed") || text.includes("done") || text.includes("installed") || text.includes("delivered") || text.includes("مكتمل") || text.includes("مغلق") || text.includes("منجز")) return "completed";
     if (text.includes("schedule") || text.includes("resched") || text.includes("assigned") || text.includes("ready to pickup") || text.includes("pick up requested") || text.includes("مجدول") || text.includes("معاد")) return "scheduled";
     if (text.includes("open") || text.includes("pending") || text.includes("new") || text.includes("قيد الانتظار")) return "pending";
