@@ -1,4 +1,4 @@
-import {normalizeZamilOperationalStatus} from '../sync/sources/zamil/zamilStatusPolicy.js';
+import {isZamilUncompletedStatus,normalizeZamilOperationalStatus} from '../sync/sources/zamil/zamilStatusPolicy.js';
 import { readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
 import {createZamilCaptureService,captureOrderExpectation,zamilCaptureFailure,zamilCaptureFailureDetail} from './zamilCaptureService.js';
 import { isAssignmentDate } from "./assignmentCapacityService.js";
@@ -3123,6 +3123,7 @@ export function createServiceOrdersService(deps = {}) {
     const text = String(value || "").trim().toLowerCase();
     if (!text) return "";
     if (["completed", "scheduled", "in_transit", "pending", "canceled", "return_request"].includes(text)) return text;
+    if (isZamilUncompletedStatus(text)) return "pending";
     if (text.includes("complete") || text.includes("done") || text.includes("مكتمل") || text.includes("منجز")) return "completed";
     if (text.includes("transit") || text.includes("route") || text.includes("on the way") || text.includes("في الطريق")) return "in_transit";
     if (text.includes("schedule") || text.includes("resched") || text.includes("assigned") || text.includes("مجدول") || text.includes("معاد")) return "scheduled";
