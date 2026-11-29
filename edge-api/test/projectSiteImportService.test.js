@@ -590,23 +590,25 @@ describe("project site import service", () => {
     assert.deepEqual(response.data.areaReconciliation, authoritativeAreas);
   });
 
-  it("maps a stale source revision to 409", async () => {
-    const { service } = createService({
-      storeOverrides: {
-        commit: async () => {
-          throw Object.assign(new Error("PROJECT_SOURCE_REVISION_CONFLICT"), { code: "40001" });
+  it("maps legacy and nonretryable stale source revision codes to 409", async () => {
+    for (const code of ["40001", "PT409"]) {
+      const { service } = createService({
+        storeOverrides: {
+          commit: async () => {
+            throw Object.assign(new Error("PROJECT_SOURCE_REVISION_CONFLICT"), { code });
+          },
         },
-      },
-    });
+      });
 
-    const response = await service.commitImport(
-      jsonRequest({ importId: IMPORT_ID, expectedSourceRevision: 2, varianceReason: "" }),
-      "7",
-      {},
-    );
+      const response = await service.commitImport(
+        jsonRequest({ importId: IMPORT_ID, expectedSourceRevision: 2, varianceReason: "" }),
+        "7",
+        {},
+      );
 
-    assert.equal(response.status, 409);
-    assert.deepEqual(response.data, { message: "Project source revision changed; refresh and preview again" });
+      assert.equal(response.status, 409);
+      assert.deepEqual(response.data, { message: "Project source revision changed; refresh and preview again" });
+    }
   });
 
   it("maps a required variance reason to 422 and duplicate content to 409", async () => {

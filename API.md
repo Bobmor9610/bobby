@@ -125,6 +125,9 @@ All five school-registry endpoints require an authenticated `admin` or `operatio
 
 - `POST /api/projects/:id/site-imports/preview` accepts `multipart/form-data` with one `file` part whose name ends in `.xlsx`. The file is limited to 5 MiB; the separate request `Content-Length` ceiling is 5 MiB plus 256 KiB for multipart framing. ZIP metadata is first checked for at most 256 entries, 16 MiB for any one original entry, and 32 MiB total original size. A bounded streaming validation then counts actual decompressed bytes without retaining entry contents, enforces the same size ceilings, and rejects declared/actual size mismatches before workbook parsing. The workbook must contain exactly one worksheet and at most 5,000 non-empty data rows. Required bilingual column aliases cover school code/name, an area code or name that resolves to this project, and non-negative PostgreSQL-range integer window/split quantities with at least one positive quantity; an aggregate quantity that would exceed that integer range is a blocking validation issue. Active project cities are resolved from `city_code`/`city_name`; East and West Dammam resolve to `dammam` while retaining their separate `education_office` labels. Missing city is allowed only for a single active project city; ambiguous, unknown, and out-of-scope cities are blocking issues. Address, coordinates, contact name/phone, notes, and education office are optional. A successful validation is `200` with `{ importId, projectId, status: "preview", sourceRevision, hasBlockingErrors, requiresVarianceReason, summary, areaReconciliation, issues }`. `summary` contains `rowCount`, `validRowCount`, error/warning and added/updated/unchanged/missing counts, `uniqueSchoolCount`, `windowUnitCount`, and `splitUnitCount`. Each reconciliation item contains the project area identity, imported and planned window/split totals, their deltas, and `status: "match"|"mismatch"`; each issue contains only `rowNumber`, `severity`, `code`, `fieldName`, `message`, and `safeValue`. Normalized rows, including stable project-area-city identity and education office, are persisted server-side and are not returned. Row validation errors still produce a persisted `200` preview with `hasBlockingErrors: true`; malformed multipart/XLSX/sheet input returns `400`, an unknown project returns `404`, duplicate active or already committed file content returns `409`, and request/file/archive/row-limit violations return `413`. This dynamic preview route uses the dedicated Excel rate-limit policy of five requests per minute.
 - `POST /api/projects/:id/site-imports/commit` accepts JSON `{ "importId": "<uuid>", "expectedSourceRevision": 0, "varianceReason": "" }`; the reason is trimmed, may be blank when reconciliation matches, and otherwise must contain 10-2,000 characters. A mismatched reconciliation requires at least 10 characters. `expectedSourceRevision` must be a non-negative integer and must equal both the project's current revision and the revision captured by the preview. Success is `200` with `{ importId, projectId, status: "committed", sourceRevision, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount }`. Invalid identifiers/revision or a reason longer than 2,000 characters return `400`; a reason of 1-9 characters returns `422`; a missing project or preview returns `404`; a stale revision, expired or already-consumed preview, or duplicate committed content returns `409`; blocking preview errors or a missing/short variance reason when area equipment totals differ from the plan return `422`.
+
+Local candidate `20261112141547_school_import_nonretryable_revision_conflicts.sql` changes the two deterministic source/preview revision checks in the legacy commit implementation to SQLSTATE `PT409`. PostgREST then returns HTTP 409 without treating a business conflict as a retryable serialization failure. The existing Worker message mapping preserves its public 409 response; native PostgreSQL serialization failures are unchanged. This migration is locally verified and not applied to Staging or Production.
+
 - `GET /api/projects/:id/sites` accepts optional `areaId`, `cityCode`, `educationOffice`, `presence=present|missing_from_latest`, `status=active|inactive`, and a `q` search (trimmed to 200 characters) in addition to pagination. City and office predicates are applied in Supabase before `limit`/`offset`, so `total` is not a current-page aggregation. Success is `200 { sites, page, pageSize, total, totalPages }`. Each site has `{ id, projectId, projectAreaId, projectAreaCityId, cityCode, cityName, educationOffice, siteCode, name, status, sourcePresenceStatus, sourceRevision, lastSeenImportId, equipmentTargets, windowUnitCount, splitUnitCount }`; each equipment target includes its stable type id/code, planned and published-baseline quantities, source import, and source-presence status. Invalid area, city, presence, or status filters return `400`.
 - `GET /api/projects/:id/site-imports` accepts pagination and returns `200 { imports, page, pageSize, total, totalPages }`. Each history item contains `{ id, projectId, fileName, status, sourceRevision, rowCount, validRowCount, errorCount, warningCount, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount, previewedAt, expiresAt, committedAt }`.
 - `GET /api/projects/:id/site-import-issues` requires a UUID `importId` query parameter plus optional pagination and returns `200 { issues, page, pageSize, total, totalPages }`. Each issue contains `{ id, importId, rowNumber, severity, code, fieldName, message, safeValue }`; the database query scopes the import through the requested project. An invalid or missing `importId` returns `400`.
@@ -231,11 +234,11 @@ operational reports.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
 
+Customer-service order drawers may read `GET /api/operations/orders/:id`. For `GET /api/operations/reference-data`, customer service receives only the existing intake catalogs (no technicians or internal areas); admin/operations retain the full normalized reference response. Analytics and operations summary remain restricted. This supports the customer-service site-issue resolution workflow.
+
 Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Coverage-derived automatic assignment considers only top-level technician managers, so a team member receives an order only through an explicit Excel technician code or a later manual delegation by that manager. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
 
 ## Imports and Provider Synchronization
-Customer-service order drawers may read `GET /api/operations/orders/:id`. For `GET /api/operations/reference-data`, customer service receives only the existing intake catalogs (no technicians or internal areas); admin/operations retain the full normalized reference response. Analytics and operations summary remain restricted. This supports the customer-service site-issue resolution workflow.
-
 
 - Excel preview/upload: `POST /api/operations/excel-import/preview-upload` and `/upload`
 - Import job creation/status/process: `/api/operations/orders/import-jobs...`
@@ -367,6 +370,28 @@ Errors are `{ code, message }`: `403` `SITE_ISSUE_ACTOR_INVALID`; `404` `SITE_IS
 or `SITE_ISSUE_NOT_FOUND`; `409` `SITE_ISSUE_ORDER_CLOSED`, `SITE_ISSUE_ALREADY_RESOLVED`,
 `SITE_ISSUE_IDEMPOTENCY_KEY_REUSED`; `400` `SITE_ISSUE_CATEGORY_INVALID`, `SITE_ISSUE_NOTE_REQUIRED`,
 `SITE_ISSUE_NOTE_TOO_LONG`, `SITE_ISSUE_IDEMPOTENCY_INVALID`.
+
+Technician field guide (owner decision 2026-11-13; `edge-api/src/services/fieldGuideService.js`, migration
+`20261113120000_field_guide.sql`). One document in immutable numbered versions: the cases that lead to deductions,
+how to use the app, and how to deal with customers. Technicians read the current version in the Android app and
+accept it; the acceptance names the exact version and is never changed. All routes return
+`503 FIELD_GUIDE_DISABLED` unless `FIELD_GUIDE_HTTP_ENABLED=true` (`false` in Production and Staging configuration).
+Role lists are exact.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/api/technician/field-guide` | technician | `{ guide, acknowledgedAt }`; `guide` is `null` until the first version is published, `acknowledgedAt` is `null` until this account accepts the current version. |
+| POST | `/api/technician/field-guide/acknowledgements` | technician | Body `{ version }`. Only the current version; `201` first time, `200` repeat (returns the first time). |
+| GET | `/api/operations/field-guide` | admin, operations_manager | `{ current, versions }`; history newest first with acceptance counts. |
+| POST | `/api/operations/field-guide/versions` | admin, operations_manager | Body `{ expectedVersion, title, sections, requiresAcknowledgement?, changeNote? }`; `expectedVersion` is the version the editor started from (`0` for the first). `201 { guide }`. At most 256 KiB. |
+| GET | `/api/operations/field-guide/versions/:version/acknowledgements` | admin, operations_manager | Every active technician account with `acknowledgedAt` or `null`, not-yet-accepted first. |
+
+A section is `{ id, category, title, body }`: `id` is lowercase letters, digits, `-` or `_` (unique, at most 64);
+`category` is `deductions`, `app_guide`, `customer_conduct` or `general`; `title` and `body` are `{ ar, en?, ur? }`
+with Arabic required (title at most 200, body at most 20000 characters; line breaks kept). 1 to 40 sections.
+Errors are `{ code, message }`: `403` `FIELD_GUIDE_ACTOR_INVALID`; `404` `FIELD_GUIDE_NOT_FOUND`; `409`
+`FIELD_GUIDE_VERSION_CONFLICT` (someone published first) or `FIELD_GUIDE_VERSION_STALE` (accepting an older version);
+`400` `FIELD_GUIDE_CONTENT_INVALID` with the failing field in `message`; `413`/`415` for oversized or non-JSON bodies.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they
@@ -520,6 +545,7 @@ assignment transaction, status uses `/status`, and cancellation uses `POST /canc
 service is authorized to use that dedicated cancellation route for its manual-order workflow.
 
 `POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
+An active Full run in the VPS background-fetch phase allows a Smart request to be queued.
 
 ## Additional works and accounting approval
 
