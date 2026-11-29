@@ -4,6 +4,7 @@ do $$
 declare
   tech bigint;
   ops bigint;
+  cust bigint;
   result jsonb;
   i integer;
 begin
@@ -11,18 +12,20 @@ begin
     values ('Tutor Tech', 'tutor.tech@example.invalid', 'x', 'technician', 'active') returning id into tech;
   insert into public.users (name, email, password_hash, role, status)
     values ('Tutor Ops', 'tutor.ops@example.invalid', 'x', 'operations_manager', 'active') returning id into ops;
+  insert into public.users (name, email, password_hash, role, status)
+    values ('Tutor Customer', 'tutor.customer@example.invalid', 'x', 'customer', 'active') returning id into cust;
 
   -- Off by default: nothing is counted.
   result := public.claim_assistant_question(tech);
   assert result->>'reason' = 'ASSISTANT_DISABLED', 'disabled by default';
   assert not exists (select 1 from public.assistant_usage_daily), 'a disabled claim counts nothing';
 
-  -- Only active technicians may ask.
+  -- Only active internal users may ask; customers may not.
   begin
-    perform public.claim_assistant_question(ops);
-    raise exception 'non-technician was allowed';
+    perform public.claim_assistant_question(cust);
+    raise exception 'customer was allowed';
   exception when others then
-    assert sqlerrm = 'ASSISTANT_ACTOR_INVALID', 'non-technician refused: ' || sqlerrm;
+    assert sqlerrm = 'ASSISTANT_ACTOR_INVALID', 'customer refused: ' || sqlerrm;
   end;
 
   update public.assistant_settings set enabled = true, per_user_daily_limit = 2, system_daily_limit = 3 where id = 1;
@@ -36,8 +39,7 @@ begin
   assert result->>'reason' = 'ASSISTANT_DAILY_LIMIT', 'user limit: ' || result::text;
   assert (select questions from public.assistant_usage_daily where user_id = tech) = 2, 'refused claims are not counted';
 
-  -- The system limit applies across users (2 used, limit 3).
-  update public.users set role = 'technician' where id = ops;
+  -- The system limit applies across users (2 used, limit 3); staff roles count too.
   result := public.claim_assistant_question(ops);
   assert (result->>'allowed')::boolean, 'third system question';
   result := public.claim_assistant_question(ops);

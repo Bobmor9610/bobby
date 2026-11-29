@@ -13,7 +13,7 @@
 //   node scripts/assistant-language-eval.mjs --provider workers_ai
 //   unset CF_AI_TOKEN
 //
-// Options: --provider workers_ai|gemini  --model <name>  --guide <file>  --out <file>
+// Options: --provider workers_ai|gemini  --model <name>  --guide <file>  --role <role>  --out <file>
 //          --only <id prefix, e.g. ur->  --delay-ms <n>  --dry-run (fake model, no network)
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +21,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { createAiProvider } from "../edge-api/src/services/aiProvider.js";
 import { ASSISTANT_LIMITS, buildGuideContext, buildSystemPrompt, sanitizeQuestion } from "../edge-api/src/services/assistantService.js";
+import { ASSISTANT_ROLES, pageGuideSections } from "../edge-api/src/services/assistantContent.js";
 import { scoreAnswer, summarize } from "./assistant-eval-scoring.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,13 +71,13 @@ function escapeCell(text) {
   return String(text ?? "").replace(/\|/g, "\\|").replace(/\n+/g, "<br>");
 }
 
-function report({ provider, model, guideFile, results, startedAt }) {
+function report({ provider, model, guideFile, role, results, startedAt }) {
   const summary = summarize(results);
   const lines = [
     `# تقييم لغات المعلّم الذكي — ${provider} / ${model}`,
     "",
     `- التاريخ: ${startedAt.toISOString()}`,
-    `- الدليل: \`${path.relative(root, guideFile)}\``,
+    `- الدور: ${role}؛ المحتوى: أدلة صفحات الدور${role === "technician" ? ` + \`${path.relative(root, guideFile)}\`` : ""}`,
     `- الأسئلة: \`docs/architecture/ai-tutor-eval-questions.json\` (${results.length})`,
     "- الفحص الآلي يلتقط الأخطاء الظاهرة فقط؛ كل إجابة تحتاج مراجعة من متحدث باللغة قبل اعتماد النموذج.",
     "",
@@ -128,7 +129,11 @@ async function main() {
     env = { GEMINI_API_KEY: process.env.GEMINI_API_KEY };
   } else throw new Error("--provider must be workers_ai or gemini");
 
-  const guide = JSON.parse(fs.readFileSync(guideFile, "utf8"));
+  const role = option("role", "technician");
+  if (!ASSISTANT_ROLES.includes(role)) throw new Error(`--role must be one of ${ASSISTANT_ROLES.join(", ")}`);
+  // Same content as the API: the role's page guides, plus the field guide for technicians.
+  const fieldGuide = JSON.parse(fs.readFileSync(guideFile, "utf8"));
+  const guide = { sections: [...pageGuideSections(role), ...(role === "technician" ? fieldGuide.sections : [])] };
   const { questions } = JSON.parse(fs.readFileSync(path.join(root, "docs/architecture/ai-tutor-eval-questions.json"), "utf8"));
   const selected = questions.filter((q) => q.id.startsWith(only));
   const adapter = createAiProvider({ env, provider: dryRun ? "workers_ai" : provider, model });
@@ -156,7 +161,7 @@ async function main() {
     }
   }
 
-  fs.writeFileSync(out, report({ provider, model, guideFile, results, startedAt }));
+  fs.writeFileSync(out, report({ provider, model, guideFile, role, results, startedAt }));
   console.log(JSON.stringify({ report: path.relative(root, out), summary: summarize(results) }));
 }
 

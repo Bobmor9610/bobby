@@ -1,7 +1,7 @@
--- AI tutor for new technicians (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md).
+-- Website assistant for new users (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md).
 --
--- The tutor answers "how do I…" questions from the published field guide only; it never
--- reads orders or customers. This migration holds only its switch, model choice and daily
+-- The assistant answers "how do I…" questions from the workspace page guides and the field
+-- guide only; it never reads orders or customers. This migration holds only its switch, model choice and daily
 -- limits, so the owner can turn it off or tighten it without a Worker deploy, and an atomic
 -- claim that counts one question against the user's and the whole system's daily limit.
 --
@@ -12,7 +12,7 @@ create table public.assistant_settings (
   enabled boolean not null default false,
   provider text not null default 'workers_ai' check (provider in ('workers_ai', 'gemini')),
   model text not null default '@cf/google/gemma-4-26b-a4b-it' check (length(btrim(model)) between 1 and 200),
-  -- Questions per technician per Riyadh day, and for everyone together. Staging has its own
+  -- Questions per user per Riyadh day, and for everyone together. Staging has its own
   -- database, so it sets its own (lower) system limit in its own row.
   per_user_daily_limit integer not null default 20 check (per_user_daily_limit between 0 and 500),
   system_daily_limit integer not null default 250 check (system_daily_limit between 0 and 100000),
@@ -35,7 +35,7 @@ revoke all on public.assistant_settings, public.assistant_usage_daily from publi
 grant select on public.assistant_settings to service_role;
 grant select, insert, update on public.assistant_usage_daily to service_role;
 
--- Counts one question for an active technician, or says why not. The system row is locked
+-- Counts one question for an active internal user (not a customer), or says why not. The system row is locked
 -- before the user row in every call, so concurrent claims cannot deadlock. A question is
 -- counted when it is claimed: a model failure afterwards still uses it, which also bounds
 -- retries.
@@ -51,12 +51,14 @@ declare
   today date := (now() at time zone 'Asia/Riyadh')::date;
   system_used integer;
   user_used integer;
+  -- Same list as ASSISTANT_ROLES in edge-api/src/services/assistantContent.js.
+  allowed_roles constant text[] := array['admin', 'operations_manager', 'customer_service', 'accountant', 'excel_uploader', 'technician'];
 begin
   if p_actor_user_id is null or p_actor_user_id <= 0 or not exists (
     select 1 from public.users u
     where u.id = p_actor_user_id and u.status = 'active'
-      and (u.role = 'technician' or exists (
-        select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'technician'))
+      and (u.role = any(allowed_roles) or exists (
+        select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = any(allowed_roles)))
   ) then
     raise exception 'ASSISTANT_ACTOR_INVALID';
   end if;

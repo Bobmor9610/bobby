@@ -7,11 +7,12 @@ import {
   createAssistantService,
   sanitizeQuestion,
 } from "../src/services/assistantService.js";
+import { ASSISTANT_ROLES, currentPageSectionId, pageGuideSections, pageKeysForRole } from "../src/services/assistantContent.js";
 import { AiProviderError } from "../src/services/aiProvider.js";
 import { matchRoute } from "../src/routeMatcher.js";
 
 const ENABLED = { ASSISTANT_HTTP_ENABLED: "true" };
-const GUIDE = {
+const FIELD_GUIDE = {
   version: 4,
   sections: [
     { id: "closing", category: "app_guide", title: { ar: "إغلاق طلب زامل", en: "Closing a Zamil order" },
@@ -20,14 +21,14 @@ const GUIDE = {
   ],
 };
 
-function harness({ role = "technician", claim, guide = GUIDE, generate } = {}) {
-  const calls = { claims: [], generate: [], factory: [] };
+function harness({ role = "technician", claim, fieldGuide = FIELD_GUIDE, generate } = {}) {
+  const calls = { claims: [], generate: [], factory: [], fieldGuideReads: 0 };
   const service = createAssistantService({
     json: (body, status) => ({ body, status }),
     requireRoles: async (_request, _env, roles) => (roles.includes(role) ? { sub: "41", role } : null),
     now: () => new Date("2026-11-29T09:00:00Z"),
     getDatabase: () => ({
-      fieldGuide: { readCurrent: async () => ({ guide, acknowledgedAt: null }) },
+      fieldGuide: { readCurrent: async () => { calls.fieldGuideReads += 1; return { guide: fieldGuide, acknowledgedAt: null }; } },
       assistant: {
         claimQuestion: async (input) => {
           calls.claims.push(input);
@@ -49,21 +50,32 @@ function harness({ role = "technician", claim, guide = GUIDE, generate } = {}) {
   return { service, calls };
 }
 
-const ask = (body, headers = {}) => new Request("https://api.example.test/api/technician/assistant/ask", {
+const ask = (body, headers = {}) => new Request("https://api.example.test/api/assistant/ask", {
   method: "POST",
   headers: { "content-type": "application/json", ...headers },
   body: typeof body === "string" ? body : JSON.stringify(body),
 });
+const statusRequest = () => new Request("https://api.example.test/api/assistant/status");
 
 let logs;
 const realLog = console.log;
 beforeEach(() => { logs = []; console.log = (line) => logs.push(String(line)); });
 afterEach(() => { console.log = realLog; });
 
-describe("assistant route", () => {
-  it("is a technician POST route", () => {
-    assert.equal(matchRoute("/api/technician/assistant/ask", "POST")?.id, "technicianAssistantAsk");
-    assert.equal(matchRoute("/api/technician/assistant/ask", "GET")?.id === "technicianAssistantAsk", false);
+describe("assistant routes", () => {
+  it("are POST ask and GET status", () => {
+    assert.equal(matchRoute("/api/assistant/ask", "POST")?.id, "assistantAsk");
+    assert.equal(matchRoute("/api/assistant/status", "GET")?.id, "assistantStatus");
+    assert.notEqual(matchRoute("/api/assistant/ask", "GET")?.id, "assistantAsk");
+  });
+
+  it("status reports the deploy switch for internal roles only, without touching the database", async () => {
+    const { service, calls } = harness({ role: "customer_service" });
+    assert.deepEqual((await service.status(statusRequest(), {}, ENABLED)).body, { enabled: true });
+    assert.deepEqual((await service.status(statusRequest(), {}, {})).body, { enabled: false });
+    const customer = harness({ role: "customer" });
+    assert.deepEqual((await customer.service.status(statusRequest(), {}, ENABLED)).body, { enabled: false });
+    assert.equal(calls.claims.length, 0);
   });
 });
 
@@ -76,8 +88,8 @@ describe("assistant switches and access", () => {
     assert.equal(calls.claims.length, 0);
   });
 
-  it("refuses roles other than technician", async () => {
-    const { service, calls } = harness({ role: "operations_manager" });
+  it("refuses customers", async () => {
+    const { service, calls } = harness({ role: "customer" });
     const result = await service.ask(ask({ question: "سؤال" }), {}, ENABLED);
     assert.equal(result.status, 403);
     assert.equal(calls.claims.length, 0);
@@ -92,18 +104,10 @@ describe("assistant switches and access", () => {
       assert.equal(calls.generate.length, 0, reason);
     }
   });
-
-  it("does not count a question when there is no published guide", async () => {
-    const { service, calls } = harness({ guide: null });
-    const result = await service.ask(ask({ question: "كيف أغلق الطلب؟" }), {}, ENABLED);
-    assert.equal(result.status, 503);
-    assert.equal(result.body.code, "ASSISTANT_NO_CONTENT");
-    assert.equal(calls.claims.length, 0);
-  });
 });
 
 describe("assistant request body", () => {
-  it("accepts only JSON with question and locale, within the limits", async () => {
+  it("accepts only JSON with question, locale and page, within the limits", async () => {
     const { service } = harness();
     assert.equal((await service.ask(ask({ question: "x", extra: 1 }), {}, ENABLED)).status, 400);
     assert.equal((await service.ask(ask("not json"), {}, ENABLED)).status, 400);
@@ -114,20 +118,58 @@ describe("assistant request body", () => {
   });
 });
 
+describe("assistant content by role", () => {
+  it("gives each role only its own page guides, never the customer portal", () => {
+    for (const role of ASSISTANT_ROLES) assert.ok(pageKeysForRole(role).length > 0, role);
+    assert.ok(pageKeysForRole("technician").every((key) => key.startsWith("tech-")));
+    assert.ok(pageKeysForRole("customer_service").every((key) => key.startsWith("cs-") || key === "customer-file-page"));
+    assert.deepEqual(pageKeysForRole("excel_uploader"), ["excel-sync"]);
+    assert.ok(!pageKeysForRole("admin").includes("customer-portal"));
+    assert.deepEqual(pageKeysForRole("customer"), []);
+  });
+
+  it("turns a page guide into a section with steps and warnings in both languages", () => {
+    const [section] = pageGuideSections("excel_uploader");
+    assert.equal(section.id, "page-excel-sync");
+    assert.ok(section.title.ar && section.title.en);
+    assert.match(section.body.ar, /الخطوات:\n1\. /);
+  });
+
+  it("accepts a current page only when it belongs to the role", () => {
+    assert.equal(currentPageSectionId("customer_service", "cs-complaints"), "page-cs-complaints");
+    assert.equal(currentPageSectionId("customer_service", "admin-accounts"), "");
+    assert.equal(currentPageSectionId("technician", "../x"), "");
+  });
+
+  it("staff get page guides only; the field guide is read for technicians alone", async () => {
+    const staff = harness({ role: "customer_service" });
+    const result = await staff.service.ask(ask({ question: "كيف أسجل شكوى جديدة؟", locale: "ar", page: "cs-new-complaint" }), {}, ENABLED);
+    assert.equal(result.status, 200);
+    assert.equal(staff.calls.fieldGuideReads, 0);
+    assert.equal(result.body.sources[0].id, "page-cs-new-complaint");
+    assert.ok(result.body.sources.every((s) => s.id.startsWith("page-cs-") || s.id === "page-customer-file-page"));
+    assert.equal(result.body.fieldGuideVersion, null);
+
+    const tech = harness({ role: "technician" });
+    const techResult = await tech.service.ask(ask({ question: "كيف أغلق طلب زامل؟", locale: "ar" }), {}, ENABLED);
+    assert.equal(tech.calls.fieldGuideReads, 1);
+    assert.equal(techResult.body.fieldGuideVersion, 4);
+    assert.match(tech.calls.generate[0].system, /\[closing\] إغلاق طلب زامل/);
+  });
+});
+
 describe("assistant answer", () => {
   it("sends only the guide and the cleaned question, and returns a plain answer with sources", async () => {
     const { service, calls } = harness();
     const result = await service.ask(ask({ question: "رقمي 0551234567 وبريدي a.b@example.com كيف أغلق طلب زامل؟", locale: "ar" }), {}, ENABLED);
     assert.equal(result.status, 200);
     assert.equal(result.body.answer, "1. افتح الطلب [closing]\n2. أدخل الرمز");
-    assert.deepEqual(result.body.sources.map((s) => s.id), ["closing", "delay"]);
-    assert.equal(result.body.guideVersion, 4);
+    assert.ok(result.body.sources.some((s) => s.id === "closing"));
     assert.equal(result.body.remainingToday, 19);
     const sent = calls.generate[0];
     assert.doesNotMatch(sent.question, /0551234567|a\.b@example\.com/);
     assert.match(sent.question, /\[phone\].*\[email\]/);
     assert.match(sent.system, /Answer in Arabic only/);
-    assert.match(sent.system, /\[closing\] إغلاق طلب زامل/);
     assert.equal(calls.claims[0].actorUserId, 41);
     assert.deepEqual(calls.factory[0], { provider: "workers_ai", model: "@cf/google/gemma-4-26b-a4b-it" });
   });
@@ -171,6 +213,7 @@ describe("assistant answer", () => {
     const entry = JSON.parse(logs[0]);
     assert.equal(entry.outcome, "answered");
     assert.equal(entry.requestId, "req-1");
+    assert.equal(entry.role, "technician");
     assert.doesNotMatch(logs[0], /سؤال سري|افتح الطلب|التأخير/);
   });
 });
@@ -185,10 +228,10 @@ describe("assistant helpers", () => {
     assert.equal(sanitizeQuestion("الطلب رقم 17280"), "الطلب رقم 17280");
   });
 
-  it("ranks matching sections first and respects the character budget", () => {
-    const { sources } = buildGuideContext(GUIDE, "ar", "التأخير بدون سبب");
-    assert.equal(sources[0].id, "delay");
-    const tight = buildGuideContext(GUIDE, "ar", "", 40);
+  it("ranks the current page first, then matching sections, within the character budget", () => {
+    assert.equal(buildGuideContext(FIELD_GUIDE, "ar", "التأخير بدون سبب").sources[0].id, "delay");
+    assert.equal(buildGuideContext(FIELD_GUIDE, "ar", "التأخير بدون سبب", 12000, ["closing"]).sources[0].id, "closing");
+    const tight = buildGuideContext(FIELD_GUIDE, "ar", "", 40);
     assert.equal(tight.sources.length, 1);
     assert.ok(tight.context.length <= 40);
     assert.deepEqual(buildGuideContext(null, "ar", "x"), { context: "", sources: [] });
