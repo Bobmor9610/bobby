@@ -460,6 +460,7 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
       service_category: 'split_installation',
       status: 'pending',
       source: 'e2e_staging',
+      closure_policy: 'internal_direct',
       notes: 'Managed only by scripts/seed-staging-e2e.mjs',
       created_by_user_id: actorId,
       technician_id: scopedTechnicianId,
