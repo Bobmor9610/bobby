@@ -461,9 +461,12 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
       status: 'pending',
       source: 'e2e_staging',
       closure_policy: 'internal_direct',
+      city_code: 'riyadh',
+      district: 'E2E Riyadh',
+      ac_count: 1,
+      scheduled_date: '2030-01-01',
       notes: 'Managed only by scripts/seed-staging-e2e.mjs',
       created_by_user_id: actorId,
-      technician_id: scopedTechnicianId,
     })
     .select('id')
     .single();
@@ -471,6 +474,19 @@ export async function seedStagingOperationsOrder(client, createdByUserId, techni
   const orderId = Number(data?.id);
   if (!Number.isInteger(orderId) || orderId <= 0) {
     throw new Error('Operations search fixture did not return a valid order id.');
+  }
+  const { data: assignment, error: assignmentError } = await client.rpc('apply_manual_order_assignment', {
+    p_order_id: orderId,
+    p_expected_technician_id: null,
+    p_technician_id: scopedTechnicianId,
+    p_audit_entry: { reason: 'Assign isolated Staging operations search fixture' },
+    p_actor: { id: actorId, role: 'admin' },
+    p_request_context: {},
+    p_notifications: [],
+  });
+  failOn(assignmentError, 'assign exact operations search E2E fixture');
+  if (assignment?.outcome !== 'updated') {
+    throw new Error(`Operations search fixture assignment did not update: ${assignment?.outcome || 'unknown'}`);
   }
   return { orderId, ...stagingOperationsOrderSummary() };
 }

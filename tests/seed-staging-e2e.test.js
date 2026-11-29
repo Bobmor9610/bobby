@@ -90,6 +90,7 @@ test('operations search fixture replaces only its exact Staging reference', asyn
   const calls = [];
   const client = {
     supabaseUrl: STAGING_SUPABASE_URL,
+    rpc(name, args) { calls.push(['rpc', name, args]); return Promise.resolve({ data: { outcome: 'updated' }, error: null }); },
     from(table) {
       assert.equal(table, 'service_orders');
       return {
@@ -107,9 +108,21 @@ test('operations search fixture replaces only its exact Staging reference', asyn
   assert.deepEqual(calls[1], ['eq', 'request_number', stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE]);
   assert.equal(calls[2][1].request_number, stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE);
   assert.equal(calls[2][1].closure_policy, 'internal_direct');
+  assert.equal(calls[2][1].city_code, 'riyadh');
+  assert.equal(calls[2][1].ac_count, 1);
+  assert.equal(calls[2][1].scheduled_date, '2030-01-01');
+  assert.equal(calls[2][1].technician_id, undefined);
   assert.equal(calls[2][1].phone, stagingSeed.STAGING_OPERATIONS_ORDER_PHONE);
   assert.equal(calls[2][1].created_by_user_id, 10);
-  assert.equal(calls[2][1].technician_id, 21);
+  assert.deepEqual(calls[4], ['rpc', 'apply_manual_order_assignment', {
+    p_order_id: 77,
+    p_expected_technician_id: null,
+    p_technician_id: 21,
+    p_audit_entry: { reason: 'Assign isolated Staging operations search fixture' },
+    p_actor: { id: 10, role: 'admin' },
+    p_request_context: {},
+    p_notifications: [],
+  }]);
 });
 
 test('customer service intake cleanup removes only exact fixture follow-ups before complaints', async () => {
