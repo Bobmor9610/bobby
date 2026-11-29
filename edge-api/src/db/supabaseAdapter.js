@@ -1923,6 +1923,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_actor_name: String(input.actorName || "System"),
             p_actor_role: String(input.actorRole || ""),
             p_audit_entry: input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {},
+            // Sent only with a key, so unkeyed calls work before and after the idempotency migration.
+            ...(input.clientMessageId ? { p_client_message_id: String(input.clientMessageId) } : {}),
           },
         });
         return body || null;
