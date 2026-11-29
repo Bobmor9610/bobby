@@ -12,6 +12,10 @@ routes = [
   { pattern = "api.trkeebpro.app", custom_domain = true },
 ]
 
+# Workers AI for the tutor. Bindings are not inherited by environments; staging declares its own.
+[ai]
+binding = "AI"
+
 # Persist privacy-safe structured application logs in Production. Automatic
 # invocation logs and traces stay disabled until credentials are removed from
 # every query string because Cloudflare telemetry records request URLs.
@@ -67,6 +71,9 @@ ASSIGNMENT_POLICY_QUEUE_ENABLED = "true"
 ADDITIONAL_WORKS_HTTP_ENABLED = "true"
 ADDITIONAL_WORKS_WRITES_ENABLED = "true"
 FIELD_GUIDE_HTTP_ENABLED = "true"
+# AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). Off until reviewed; the
+# assistant_settings row in each database is the second, no-deploy switch.
+ASSISTANT_HTTP_ENABLED = "false"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files"
 SUPABASE_STORAGE_S3_ENDPOINT = "https://ebpdlfweiojtqwrragzc.storage.supabase.co/storage/v1/s3"
@@ -173,6 +180,10 @@ workers_dev = true
 preview_urls = true
 routes = [{ pattern = "api-staging.trkeebpro.app", custom_domain = true }]
 
+
+[env.staging.ai]
+binding = "AI"
+
 [env.staging.placement]
 # Run near the Staging Supabase database (AWS ap-northeast-1) so each DB round-trip stays short.
 region = "aws:ap-northeast-1"
@@ -183,6 +194,9 @@ crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
 FIELD_GUIDE_HTTP_ENABLED = "true"
+# AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). Off until reviewed; the
+# assistant_settings row in each database is the second, no-deploy switch.
+ASSISTANT_HTTP_ENABLED = "false"
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"

@@ -186,6 +186,7 @@ import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSo
 import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
 import { createFieldGuideService } from "./fieldGuideService.js";
+import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import {
   buildAssignmentRequestContext,
@@ -456,6 +457,7 @@ function createRouteHandlerDependencies() {
     additionalWorks,
     siteIssues,
     fieldGuide,
+    assistant,
     listTechnicianProjects,
     getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
@@ -888,6 +890,7 @@ const {
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
 const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
 const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
+const assistant = createAssistantService({ getDatabase, json, requireRoles });
 
 const {
   getExecution: getProjectExecution,
