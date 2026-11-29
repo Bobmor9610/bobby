@@ -662,7 +662,7 @@ function runLinkedStagingSql(sql, operation) {
   const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const result = spawnSync(
     executable,
-    ['supabase', 'db', 'query', '--linked', '--output', 'json', sql],
+    ['supabase', 'db', 'query', `--remote=${STAGING_SUPABASE_REF}`, '--yes', '--output-format', 'json', sql],
     {
       cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
       encoding: 'utf8',
