@@ -128,6 +128,16 @@ test.describe('End-of-day performance report on Staging', () => {
     expect(again.status()).toBe(409);
   });
 
+  test('operations cannot cancel an order without a reason', async ({ page }) => {
+    await signIn(page);
+    const orders = await page.request.get('/api/operations/orders?page=1&pageSize=20');
+    const order = ((await orders.json()).orders || []).find((item) => !['completed', 'canceled'].includes(String(item.status)));
+    test.skip(!order, 'No open Staging order.');
+    const response = await page.request.put(`/api/operations/orders/${order.numericId || order.id}/status`, { data: { status: 'canceled' } });
+    expect(response.status()).toBe(422);
+    expect((await response.json()).code).toBe('ORDER_REASON_REQUIRED');
+  });
+
   test('the page shows the management layer without horizontal overflow on desktop, tablet and mobile', async ({ page }) => {
     await signIn(page);
     for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {

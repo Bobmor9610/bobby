@@ -48,6 +48,7 @@ import {
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { createAsyncStateGuard } from '../utils/asyncStateGuard';
+import { routeStatusMove } from '../utils/dashboardStatusMove';
 import { buildDevicePayloadText } from '../utils/deviceCatalog';
 import { subscribeToOperationsUpdates } from '../utils/operations/events';
 import {
@@ -967,6 +968,10 @@ export default function Dashboard() {
   };
 
   const moveOrderToStatus = async (orderId, targetStatus) => {
+    if (targetStatus === 'canceled') {
+      await routeStatusMove({ orderId, targetStatus, orders, onCancelOrder, updateStatus: coreRepository.orders.updateStatus });
+      return;
+    }
     try {
       setUpdatingId(orderId);
       dashboardStateGuardRef.current.markMutation();
