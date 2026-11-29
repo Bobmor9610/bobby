@@ -13,6 +13,11 @@ import {
 } from '../utils/internalOrders';
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
+import ManagerDetail from '../components/endOfDay/ManagerDetail';
+import { printEndOfDayReport } from '../utils/endOfDayPrintReport';
+import { exportEndOfDayWorkbook } from '../utils/endOfDayWorkbook';
+import './OperationsDatePage.css';
 
 const OPERATIONS_DATE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -42,6 +47,8 @@ const copy = {
     date: 'Operational date',
     updateDate: 'Load date',
     exportDayPdf: 'Export PDF report',
+    exportDayPdfAr: 'Arabic PDF',
+    exportDayPdfEn: 'English PDF',
     exportDayExcel: 'Export Excel report',
     saveSnapshot: 'Save end-of-day snapshot',
     savingSnapshot: 'Saving...',
@@ -93,6 +100,8 @@ const copy = {
     date: 'تاريخ التشغيل',
     updateDate: 'تحميل التاريخ',
     exportDayPdf: 'تصدير تقرير PDF',
+    exportDayPdfAr: 'PDF عربي',
+    exportDayPdfEn: 'PDF إنجليزي',
     exportDayExcel: 'تصدير تقرير إكسل',
     saveSnapshot: 'حفظ لقطة تقرير نهاية اليوم',
     savingSnapshot: 'جارٍ الحفظ...',
@@ -147,6 +156,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMoreCarryForward, setLoadingMoreCarryForward] = useState(false);
   const [operationalDate, setOperationalDateState] = useState(() => readInitialOperationalDate());
   const [draftDate, setDraftDate] = useState(() => readInitialOperationalDate());
   const [exportingFormat, setExportingFormat] = useState('');
@@ -154,6 +164,8 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [reloadVersion, setReloadVersion] = useState(0);
+  const [selectedManagerKey, setSelectedManagerKey] = useState('');
+  const [managerActions, setManagerActions] = useState({});
   const requestTokenRef = useRef(0);
 
   useEffect(() => {
@@ -260,6 +272,13 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     ? (lang === 'ar' ? 'طلبات تحتاج متابعة الآن' : 'Tasks needing attention now')
     : t.attentionTitle;
   const reportTitle = `${pageTitle} - ${operationalDate}`;
+  const selectedManager = (report?.managerPerformance || []).find((manager) => manager.managerKey === selectedManagerKey)
+    || report?.managerPerformance?.[0]
+    || null;
+
+  useEffect(() => {
+    if (!selectedManagerKey && report?.managerPerformance?.[0]?.managerKey) setSelectedManagerKey(report.managerPerformance[0].managerKey);
+  }, [report, selectedManagerKey]);
 
   const loadMoreIssues = async () => {
     if (!reportIssues.hasMore || !reportIssues.nextCursor || loadingMore) return;
@@ -288,6 +307,20 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     }
   };
 
+  const loadMoreCarryForwardItems = async () => {
+    const currentCarry = report?.carryForward;
+    if (!currentCarry?.hasMore || !currentCarry.nextCursor || loadingMoreCarryForward) return;
+    try {
+      setLoadingMoreCarryForward(true);
+      const nextReport = await coreRepository.operations.getDailyReport({ date: operationalDate, mode: isMonitoring ? 'monitoring' : 'end_of_day', limit: 40, carryForwardCursor: currentCarry.nextCursor });
+      setReport((current) => ({ ...nextReport, carryForward: { ...nextReport.carryForward, items: [...(current?.carryForward?.items || []), ...(nextReport?.carryForward?.items || [])] } }));
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر تحميل الأعمال المرحلة.' : 'Unable to load carry-forward work.'));
+    } finally {
+      setLoadingMoreCarryForward(false);
+    }
+  };
+
   const exportCurrentDay = async (format, showToast = true) => {
     try {
       setExportingFormat(format);
@@ -297,14 +330,13 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 100,
         includeOrders: true,
       });
-      await exportOrdersReport({
-        orders: exportReport?.orders || [],
-        lang,
-        scopeLabel: isMonitoring ? 'daily-monitoring-report' : 'end-of-day-report',
-        fileDate: operationalDate,
-        format,
-        reportTitle,
-      });
+      if (!isMonitoring && format.startsWith('pdf-')) {
+        printEndOfDayReport(exportReport, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
+      } else if (!isMonitoring && format === 'excel') {
+        await exportEndOfDayWorkbook(exportReport, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
+      } else {
+        await exportOrdersReport({ orders: exportReport?.orders || [], lang, scopeLabel: 'daily-monitoring-report', fileDate: operationalDate, format, reportTitle });
+      }
       if (showToast) {
         toast.success(t.dayExported);
       }
@@ -342,7 +374,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
       const data = await coreRepository.operations.createEndOfDaySnapshot({
         operationalDate,
         title: reportTitle,
-      });
+        reportFingerprint: report.reportFingerprint,
+        managementActions: Object.entries(managerActions).map(([managerKey, action]) => ({ managerTechnicianId: Number(managerKey) || null, ...action })),
+      }, { idempotencyKey: window.crypto?.randomUUID?.() || '00000000-0000-4000-8000-000000000001' });
       const saved = data?.snapshot;
       if (saved?.id) {
         setSnapshots((current) => [saved, ...current.filter((item) => String(item.id) !== String(saved.id))]);
@@ -425,9 +459,10 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         <div className="operations-date-panel">
           {canPrintReports ? (
             <>
-              <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf')}>
-                {exportingFormat === 'pdf' ? '...' : t.exportDayPdf}
-              </button>
+              {isMonitoring ? <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf')}>{exportingFormat === 'pdf' ? '...' : t.exportDayPdf}</button> : <>
+                <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf-ar')}>{exportingFormat === 'pdf-ar' ? '...' : t.exportDayPdfAr}</button>
+                <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('pdf-en')}>{exportingFormat === 'pdf-en' ? '...' : t.exportDayPdfEn}</button>
+              </>}
               <button className="btn-secondary" disabled={Boolean(exportingFormat)} type="button" onClick={() => exportCurrentDay('excel')}>
                 {exportingFormat === 'excel' ? '...' : t.exportDayExcel}
               </button>
@@ -474,6 +509,21 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
           <p className="muted">{t.noSnapshots}</p>
         )}
       </section>}
+
+      {isMonitoring ? null : (
+        <>
+          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} />
+          <ManagerDetail
+            manager={selectedManager}
+            carryForward={report.carryForward}
+            action={managerActions[selectedManager?.managerKey] || {}}
+            onActionChange={(action) => setManagerActions((current) => ({ ...current, [selectedManager.managerKey]: action }))}
+            lang={lang}
+            loadingMore={loadingMoreCarryForward}
+            onLoadMore={loadMoreCarryForwardItems}
+          />
+        </>
+      )}
 
       <section className="panel operations-end-day-panel">
         <div className="panel-header">

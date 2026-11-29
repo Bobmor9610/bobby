@@ -25,6 +25,7 @@ jest.mock('../services/api', () => ({
     updateOrder: jest.fn(),
     updateTechnicianStatus: jest.fn(),
     executeOrderControl: jest.fn(),
+    createEndOfDaySnapshot: jest.fn(),
   },
 }));
 
@@ -39,10 +40,27 @@ const mockExecuteOrderControl = operationsService.executeOrderControl;
 const mockGetTechnicianOrders = operationsService.getTechnicianOrders;
 const mockGetTechnicianOrderById = operationsService.getTechnicianOrderById;
 const mockGetTechnicianTeamSummary = operationsService.getTechnicianTeamSummary;
+const mockGetDailyReport = operationsService.getDailyReport;
+const mockCreateEndOfDaySnapshot = operationsService.createEndOfDaySnapshot;
 
 describe('focused operations repository clients', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  test('normalizes additive daily report sections without calculating scores', async () => {
+    mockGetDailyReport.mockResolvedValue({ data: { summary: { total: 8 }, issues: { items: [] }, managerPerformance: [{ managerKey: '10', score: 72.5 }], reportFingerprint: 'a'.repeat(64) } });
+    const result = await coreRepository.operations.getDailyReport({ date: '2026-10-12' }, { signal: 'signal' });
+    expect(result.managerPerformance[0].score).toBe(72.5);
+    expect(result.workload.total).toBe(0);
+    expect(mockGetDailyReport).toHaveBeenCalledWith({ date: '2026-10-12' }, { signal: 'signal' });
+  });
+
+  test('forwards closure identity as transport metadata', async () => {
+    mockCreateEndOfDaySnapshot.mockResolvedValue({ data: { snapshot: { id: 91 } } });
+    const payload = { operationalDate: '2026-10-12', reportFingerprint: 'a'.repeat(64) };
+    await expect(coreRepository.operations.createEndOfDaySnapshot(payload, { idempotencyKey: 'key-1', signal: 'signal' })).resolves.toEqual({ snapshot: { id: 91 } });
+    expect(mockCreateEndOfDaySnapshot).toHaveBeenCalledWith(payload, { signal: 'signal', headers: { 'Idempotency-Key': 'key-1' } });
   });
 
   test('normalizes and forwards backend-owned project geography reads and save', async () => {
@@ -295,7 +313,7 @@ describe('focused operations repository clients', () => {
   const report = { operationalDate: '2026-11-09', summary: { total: 0 }, issues: { items: [] } };
   const controller = new AbortController();
   operationsService.getDailyReport.mockResolvedValue({ data: report });
-  await expect(coreRepository.operations.getDailyReport({ date: report.operationalDate }, { signal: controller.signal })).resolves.toEqual(report);
+  await expect(coreRepository.operations.getDailyReport({ date: report.operationalDate }, { signal: controller.signal })).resolves.toMatchObject(report);
   expect(operationsService.getDailyReport).toHaveBeenCalledWith({ date: report.operationalDate }, { signal: controller.signal });
  });
  test('daily report rejects an empty successful response', async () => {
