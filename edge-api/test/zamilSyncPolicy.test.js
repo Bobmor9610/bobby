@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { isZamilQuietHour, resolveZamilSyncMode, zamilOldHistoryBackfillDue, zamilOrderInActiveWindow } from '../../scripts/zamil-sync-policy.mjs';
+import { isZamilQuietHour, resolveZamilSyncMode, selectAutomaticZamilRun, zamilOldHistoryBackfillDue, zamilOrderInActiveWindow } from '../../scripts/zamil-sync-policy.mjs';
 
 const at = (iso) => Date.parse(iso);
 const NIGHT = at('2026-11-08T00:00:00Z'); // 03:00 Riyadh
@@ -34,6 +34,22 @@ it('still lets an operator request a mode explicitly and keeps refresh bounded',
 
 it('runs a full audit when none has ever completed', () => {
   assert.equal(mode(DAY, ''), 'full');
+});
+
+it('prioritizes due Smart independently of a recent Full attempt', () => {
+  assert.equal(selectAutomaticZamilRun({
+    nowMs: NIGHT, smartIntervalMinutes: 15, latestSmartAt: '2026-11-07T23:45:00Z',
+    latestFullAttemptAt: '2026-11-07T23:59:00Z', fullSyncIntervalHours: 24,
+  }), 'smart');
+});
+
+it('allows due Full between Smart runs and backs off after a failed Full', () => {
+  const schedule = {
+    nowMs: NIGHT, smartIntervalMinutes: 15, latestSmartAt: '2026-11-07T23:59:00Z',
+    fullSyncIntervalHours: 24,
+  };
+  assert.equal(selectAutomaticZamilRun(schedule), 'full');
+  assert.equal(selectAutomaticZamilRun({ ...schedule, latestFullAttemptAt: '2026-11-07T23:55:00Z' }), null);
 });
 
 it('backfills only old closed orders with no history, only at night', () => {

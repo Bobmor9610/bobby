@@ -95,6 +95,8 @@ export function createZamilOrderSourceEngine(deps = {}) {
     const pageSize = Math.max(1, Math.min(DEFAULT_PAGE_SIZE, Number(env.ZAMIL_SOURCE_SYNC_PAGE_SIZE || DEFAULT_PAGE_SIZE) || DEFAULT_PAGE_SIZE));
     const maxPages = Math.max(1, Math.min(DEFAULT_MAX_PAGES, Number(env.ZAMIL_SOURCE_SYNC_MAX_PAGES || DEFAULT_MAX_PAGES) || DEFAULT_MAX_PAGES));
     const queryParams = options.queryParams || {};
+    const maxRows = options.maxRows;
+    const seenPages = maxRows === undefined ? null : new Set();
     const orders = [];
     const rawRecords = [];
     const invalidRows = [];
@@ -105,14 +107,34 @@ export function createZamilOrderSourceEngine(deps = {}) {
       const response = await requestPageWithRetry(
         env,
         buildWorkOrdersPath({ page, pageSize, queryParams }),
-        { method: "GET" },
+        options.signal ? { method: "GET", signal: options.signal } : { method: "GET" },
         { page }
       );
+      options.signal?.throwIfAborted();
       const body = response?.body || {};
       const records = Array.isArray(body.records) ? body.records : [];
       const pagination = body.paginationInfo || {};
       totalRows = Math.max(totalRows, Number(pagination.totalRecords || 0) || 0);
       pagesRead = page;
+      const numberOfPages = Number(pagination.numberOfPages || 0) || 0;
+      const reachedEnd = !records.length || (numberOfPages > 0 && page >= numberOfPages);
+
+      if (seenPages) {
+        if (totalRows > maxRows || rawRecords.length + records.length > maxRows) {
+          throw new Error(`Zamil export exceeded the row limit (${maxRows}) at page ${page}.`);
+        }
+        if (numberOfPages > maxPages || (!reachedEnd && page === maxPages)) {
+          throw new Error(`Zamil export exceeded the page limit (${maxPages}).`);
+        }
+        const ids = records.map(record => cleanDigits(record?.id));
+        if (ids.length && ids.every(Boolean)) {
+          const pageKey = ids.sort().join(",");
+          if (seenPages.has(pageKey)) {
+            throw new Error(`Zamil export returned a repeated page at page ${page}.`);
+          }
+          seenPages.add(pageKey);
+        }
+      }
 
       records.forEach((record, index) => {
         rawRecords.push(record);
@@ -128,8 +150,7 @@ export function createZamilOrderSourceEngine(deps = {}) {
         }
       });
 
-      const numberOfPages = Number(pagination.numberOfPages || 0) || 0;
-      if (!records.length || (numberOfPages && page >= numberOfPages)) {
+      if (reachedEnd) {
         break;
       }
     }
@@ -178,9 +199,11 @@ export function createZamilOrderSourceEngine(deps = {}) {
   async function requestPageWithRetry(env, path, options = {}, context = {}) {
     let lastError;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
+      options.signal?.throwIfAborted();
       try {
         return await requestZamil(env, path, options);
       } catch (error) {
+        options.signal?.throwIfAborted();
         lastError = error;
         const message = cleanString(error?.message || error, 500);
         const retryable =
