@@ -143,7 +143,8 @@ async function main() {
   for (const [index, q] of selected.entries()) {
     if (index && delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
     const question = sanitizeQuestion(q.question);
-    const { context } = buildGuideContext(guide, q.locale, question);
+    // Same preference as the Worker: the technician field guide before page guides.
+    const { context } = buildGuideContext(guide, q.locale, question, undefined, [], role === "technician" ? fieldGuide.sections.map((s) => s.id) : []);
     const started = Date.now();
     try {
       const { text } = await adapter.generate({
