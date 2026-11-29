@@ -184,6 +184,7 @@ import {
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
+import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
@@ -353,6 +354,10 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    // Dedicated alert cron: runs only the monitoring alert, never the other scheduled jobs.
+    if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
+      return;
+    }
     assignmentAutomationQueue.schedule(ctx, createRuntimeDatabaseEnv(env));
     if (["supabase", "postgres"].includes(String(env.DB_PROVIDER || "supabase").trim().toLowerCase())) {
       scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));

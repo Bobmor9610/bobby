@@ -78,6 +78,18 @@ function hasExplicitEmptyList(body, key) {
   return new RegExp(`^\\s*${key}\\s*=\\s*\\[\\s*\\]`, "m").test(body);
 }
 
+// Staging may run no cron, or exactly the dedicated monitoring-alert cron. The scheduled
+// handler runs only the alert for that expression (see monitoringAlertService.js).
+export const STAGING_ALLOWED_ALERT_CRON = "2-59/10 * * * *";
+export function isAllowedStagingCronList(body) {
+  if (hasExplicitEmptyList(body, "crons")) return true;
+  const match = String(body || "").match(/^\s*crons\s*=\s*\[([^\]]*)\]/m);
+  if (!match) return false;
+  const entries = [...match[1].matchAll(/"([^"]*)"/g)].map((entry) => entry[1]);
+  const leftover = match[1].replace(/"[^"]*"/g, "").replace(/[\s,]/g, "");
+  return leftover === "" && entries.length === 1 && entries[0] === STAGING_ALLOWED_ALERT_CRON;
+}
+
 function readCustomDomainRoutes(body) {
   return [...body.matchAll(/pattern\s*=\s*"([^"]+)"\s*,\s*custom_domain\s*=\s*true/g)]
     .map((entry) => entry[1]);
@@ -144,8 +156,8 @@ function validateLocalConfig() {
     stagingCustomDomains.length === 1 && stagingCustomDomains[0] === "api-staging.trkeebpro.app",
     { value: stagingCustomDomains.join(",") || "missing-or-invalid" }
   );
-  addCheck("staging_has_no_cron", hasExplicitEmptyList(stagingTriggers, "crons"), {
-    value: "explicitly disabled",
+  addCheck("staging_cron_alert_only", isAllowedStagingCronList(stagingTriggers), {
+    value: hasExplicitEmptyList(stagingTriggers, "crons") ? "explicitly disabled" : "monitoring alert only",
   });
   addCheck(
     "staging_supabase_project",
@@ -255,7 +267,8 @@ async function main() {
   process.exit(ok ? 0 : 1);
 }
 
-main().catch((error) => {
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) main().catch((error) => {
   console.error(JSON.stringify({
     ok: false,
     mode: remote ? "config-and-remote" : "config-only",
