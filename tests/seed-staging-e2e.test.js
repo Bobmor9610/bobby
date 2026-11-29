@@ -106,6 +106,7 @@ test('operations search fixture replaces only its exact Staging reference', asyn
   assert.equal(result.orderId, 77);
   assert.deepEqual(calls[1], ['eq', 'request_number', stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE]);
   assert.equal(calls[2][1].request_number, stagingSeed.STAGING_OPERATIONS_ORDER_REFERENCE);
+  assert.equal(calls[2][1].closure_policy, 'internal_direct');
   assert.equal(calls[2][1].phone, stagingSeed.STAGING_OPERATIONS_ORDER_PHONE);
   assert.equal(calls[2][1].created_by_user_id, 10);
   assert.equal(calls[2][1].technician_id, 21);
