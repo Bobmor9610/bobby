@@ -4160,9 +4160,14 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       listEndOfDayActionItems: async ({ onOrBefore = "" } = {}) => {
         const date = String(onOrBefore).slice(0, 10);
+        // closed_at is timestamptz; the day is a Riyadh (UTC+3, no DST) operational day.
+        const nextDay = new Date(`${date}T00:00:00Z`);
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const dayStart = `${date}T00:00:00+03:00`;
+        const dayEnd = `${nextDay.toISOString().slice(0, 10)}T00:00:00+03:00`;
         const { results } = await all("end_of_day_action_items", {
           select: "id,snapshot_id,operational_date,manager_technician_id,explanation,corrective_action,responsible_person,follow_up_date,status,created_at,closed_at,closing_note",
-          or: `(and(status.eq.open,or(follow_up_date.lte.${date},follow_up_date.is.null)),and(status.eq.done,closed_at.gte.${date}))`,
+          or: `(and(status.eq.open,or(follow_up_date.lte.${date},follow_up_date.is.null)),and(status.eq.done,closed_at.gte.${dayStart},closed_at.lt.${dayEnd}))`,
           order: "follow_up_date.asc.nullslast,id.asc",
           limit: "250",
         });
