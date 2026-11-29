@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 import {
   STAGING_OPERATIONS_ORDER_PHONE,
   buildStagingAuthPassword,

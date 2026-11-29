@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 import {
   buildStagingAuthPassword,
   STAGING_PROJECT_DOMAIN_CODE,

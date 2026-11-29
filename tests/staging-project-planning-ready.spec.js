@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 import { buildStagingAuthPassword } from '../scripts/seed-staging-e2e.mjs';
 
 test.use({ trace: 'off', video: 'off' });

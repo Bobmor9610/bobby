@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test, installStagingEdgeWindow } from './staging-test.js';
 import { createClient } from '@supabase/supabase-js';
 import { buildStagingAuthPassword, executeStagingFixtureCleanupSql } from '../scripts/seed-staging-e2e.mjs';
 
@@ -39,6 +39,8 @@ test('new assigned task becomes visible without search and produces English role
   // browser on that same day even when UTC is still the preceding evening.
   const managerContext = await browser.newContext({ baseURL: 'https://staging.trkeebpro.app', timezoneId: 'Asia/Riyadh' });
   const operationsContext = await browser.newContext({ baseURL: 'https://staging.trkeebpro.app', timezoneId: 'Asia/Riyadh', permissions: ['clipboard-read', 'clipboard-write'] });
+  await installStagingEdgeWindow(managerContext);
+  await installStagingEdgeWindow(operationsContext);
   const manager = await managerContext.newPage(); const operations = await operationsContext.newPage();
   const reference = `E2E-NOTIFICATION-${Date.now()}`;
   let orderId = 0;

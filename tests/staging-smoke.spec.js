@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 
 const appEnabled = process.env.E2E_APP_ENABLED === 'true';
 
@@ -21,6 +21,9 @@ test.describe('Staging safety and smoke', () => {
     expect(headers['x-frame-options']).toBe('DENY');
     expect(headers['content-security-policy']).toContain("default-src 'self'");
     expect(headers['content-security-policy']).not.toContain('https://api.trkeebpro.app');
+
+    const proxiedApi = await page.request.get('/api/footer');
+    expect(proxiedApi.status()).toBe(appEnabled ? 200 : 503);
   });
 
   test('proxies the Staging API health endpoint', async ({ request }) => {

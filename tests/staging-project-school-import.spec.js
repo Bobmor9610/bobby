@@ -1,6 +1,6 @@
 // @ts-check
 import { createRequire } from 'node:module';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 import {
   STAGING_PROJECT_CODE,
   STAGING_PROJECT_CODE_PREFIX,

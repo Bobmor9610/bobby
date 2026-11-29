@@ -1,5 +1,5 @@
 // @ts-check
-import { expect, test } from '@playwright/test';
+import { expect, test } from './staging-test.js';
 import { createRequire } from 'node:module';
 import {
   buildStagingAuthPassword,

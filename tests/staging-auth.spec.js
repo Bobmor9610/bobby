@@ -1,6 +1,6 @@
 // @ts-check
 import { randomBytes } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, installStagingEdgeWindow } from './staging-test.js';
 import {
   STAGING_LIFECYCLE_EMAIL,
   STAGING_CONVERSATION_ORDER_REFERENCE,
@@ -268,6 +268,7 @@ test.describe('Staging authenticated journey', () => {
       const userContext = await browser.newContext({
         baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
+      await installStagingEdgeWindow(userContext);
       const userPage = await userContext.newPage();
       try {
         await userPage.goto('/signin');
@@ -372,6 +373,7 @@ test.describe('Staging authenticated journey', () => {
       const rotationContext = await browser.newContext({
         baseURL: String(process.env.E2E_BASE_URL || 'https://staging.trkeebpro.app'),
       });
+      await installStagingEdgeWindow(rotationContext);
       const rotationPage = await rotationContext.newPage();
       try {
         await rotationPage.goto('/signin');
