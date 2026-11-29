@@ -1099,3 +1099,69 @@ test('account-only selection rejects a non-deterministic email before any write'
   assert.deepEqual(writes, []);
   assert.deepEqual(authWrites, []);
 });
+
+function assignmentPolicyClient({ existing = null, members = [], limits = null, saved = { outcome: 'saved' } } = {}) {
+  const calls = [];
+  const rows = {
+    assignment_area_policies: existing,
+    assignment_area_managers: members,
+    assignment_manager_limits: limits,
+    assignment_policy_state: { version: 7 },
+  };
+  return {
+    calls,
+    supabaseUrl: STAGING_SUPABASE_URL,
+    rpc(name, args) { calls.push(['rpc', name, args]); return Promise.resolve({ data: saved, error: null }); },
+    from(table) {
+      assert.ok(Object.hasOwn(rows, table), `unexpected table ${table}`);
+      const result = { data: rows[table], error: null };
+      const builder = {
+        select(columns) { calls.push([table, 'select', columns]); return builder; },
+        eq(column, value) { calls.push([table, 'eq', column, value]); return builder; },
+        maybeSingle() { return Promise.resolve(result); },
+        single() { return Promise.resolve(result); },
+        then(resolve, reject) { return Promise.resolve(result).then(resolve, reject); },
+      };
+      return builder;
+    },
+  };
+}
+
+test('E2E assignment policy is saved through the audited RPC for the E2E manager only', async () => {
+  const client = assignmentPolicyClient();
+  const result = await stagingSeed.seedStagingAssignmentPolicy(client, 10, 21);
+  assert.deepEqual(result, { policyKey: 'e2e-staging-riyadh', outcome: 'saved' });
+  const rpc = client.calls.filter(([kind]) => kind === 'rpc');
+  assert.equal(rpc.length, 1);
+  const [, name, args] = rpc[0];
+  assert.equal(name, 'save_assignment_area_policy');
+  assert.equal(args.p_expected_version, 7);
+  assert.equal(args.p_actor_user_id, 10);
+  assert.deepEqual(args.p_policy, stagingSeed.STAGING_E2E_ASSIGNMENT_POLICY);
+  assert.equal(args.p_policy.district_key, 'E2E Riyadh');
+  assert.equal(args.p_policy.enabled, true);
+  assert.deepEqual(args.p_managers.map((m) => [m.manager_id, m.enabled]), [[21, true]]);
+  assert.deepEqual(args.p_manager_limits.map((l) => l.manager_id), [21]);
+  assert.ok(client.calls.some(([table, op, column, value]) =>
+    table === 'assignment_manager_limits' && op === 'eq' && column === 'manager_id' && value === 21));
+});
+
+test('E2E assignment policy is left alone when it already matches', async () => {
+  const client = assignmentPolicyClient({
+    existing: { ...stagingSeed.STAGING_E2E_ASSIGNMENT_POLICY },
+    members: [{ manager_id: 21, enabled: true, daily_orders: 100, daily_devices: 1000, priority: 0 }],
+    limits: { daily_orders: 100, daily_devices: 1000 },
+  });
+  const result = await stagingSeed.seedStagingAssignmentPolicy(client, 10, 21);
+  assert.deepEqual(result, { policyKey: 'e2e-staging-riyadh', outcome: 'unchanged' });
+  assert.equal(client.calls.some(([kind]) => kind === 'rpc'), false);
+});
+
+test('E2E assignment policy fails loudly on a version conflict or missing identities', async () => {
+  await assert.rejects(
+    stagingSeed.seedStagingAssignmentPolicy(assignmentPolicyClient({ saved: { outcome: 'conflict', version: 8 } }), 10, 21),
+    /was not saved: conflict/,
+  );
+  await assert.rejects(stagingSeed.seedStagingAssignmentPolicy(assignmentPolicyClient(), undefined, 21), /E2E admin/);
+  await assert.rejects(stagingSeed.seedStagingAssignmentPolicy(assignmentPolicyClient(), 10, 0), /technician manager/);
+});
