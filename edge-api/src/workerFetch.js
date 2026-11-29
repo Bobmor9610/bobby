@@ -13,6 +13,7 @@ import {
 } from "./modules/securityGateway.js";
 import { json } from "./modules/responseHelpers.js";
 import { applyRequestBodyLimit, isRequestBodyLimitExceeded, requestBodyLimitError } from "./modules/requestBodyLimit.js";
+import { hasUnverifiedBearer } from "./middleware/authRequest.js";
 import { createSupabaseSqlCompatBinding } from "./db/supabaseAdapter.js";
 import { classifyMonitoringIncident, recordMonitoringIncident } from "./services/monitoringService.js";
 import {
@@ -192,7 +193,11 @@ export function createWorkerFetchHandler(options = {}) {
           request, runtimeEnv, executionContext, null, observation
         );
       }
-      return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
+      // No X-Auth-Invalidated header: the client refreshes and retries; it is not signed out.
+      const answered = response?.status === 403 && hasUnverifiedBearer(request)
+        ? jsonResponse({ message: "Authentication required" }, 401, request, runtimeEnv)
+        : response;
+      return observeResponse(answered, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
       if (isRequestBodyLimitExceeded(request, error)) {
         const limitError = requestBodyLimitError(request, error);

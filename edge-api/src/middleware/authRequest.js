@@ -86,7 +86,11 @@ export function createAuthRequestHelpers(deps = {}) {
 
   async function readActiveUser(request, env) {
     const payload = await readAuthUser(request, env);
-    if (!payload || (payload.status || "active") !== "active") {
+    if (!payload) {
+      markUnverifiedBearer(request);
+      return null;
+    }
+    if ((payload.status || "active") !== "active") {
       return null;
     }
 
@@ -147,6 +151,22 @@ export function createAuthRequestHelpers(deps = {}) {
     requireAdmin,
     requireRoles,
   };
+}
+
+// A Bearer token that could not be verified (expired, revoked or malformed) is marked on the
+// request itself. Handlers answer any failed role check with 403, but for such a request the
+// right answer is 401: it lets the field app rotate its token instead of showing "no access".
+// An active account with the wrong role is never marked and keeps its 403.
+const UNVERIFIED_BEARER = Symbol("unverifiedBearer");
+
+function markUnverifiedBearer(request) {
+  if (!request || typeof request !== "object") return;
+  if (!String(request.headers?.get?.("Authorization") || "").startsWith("Bearer ")) return;
+  request[UNVERIFIED_BEARER] = true;
+}
+
+export function hasUnverifiedBearer(request) {
+  return request?.[UNVERIFIED_BEARER] === true;
 }
 
 export function buildRevokedSessionHeaders(request) {
