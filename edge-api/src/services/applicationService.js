@@ -70,6 +70,7 @@ import { createProjectExecutionService } from "./projectExecutionService.js";
 import { createSchoolOperationsService } from "./schoolOperationsService.js";
 import { createAdditionalWorksService } from "./additionalWorksService.js";
 import { createOrderSiteIssuesService } from "./orderSiteIssuesService.js";
+import { createFieldGuideService } from "./fieldGuideService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
 import { createProjectAccessService } from "./projectAccessService.js";
@@ -439,6 +440,7 @@ function createRouteHandlerDependencies() {
     readCustomerSchoolOperations,
     additionalWorks,
     siteIssues,
+    fieldGuide,
     listTechnicianProjects,
     getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
@@ -869,6 +871,7 @@ const {
 
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
 const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
+const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
 
 const {
   getExecution: getProjectExecution,

@@ -12,6 +12,8 @@ describe('resolveWorkspaceGuideKey', () => {
     ['/admin/operations/customer-service-orders', 'cs-orders'],
     ['/admin/excel-import', 'excel-sync'],
     ['/admin/closure-monitor', 'closure-monitor'],
+    ['/admin/field-guide', 'field-guide'],
+    ['/operations-manager/field-guide', 'field-guide'],
     ['/admin/complaints/new', 'cs-new-complaint'],
     ['/admin/customer-service/zamil', 'cs-zamil'],
     ['/admin/customer-file/0500000000', 'customer-file-page'],

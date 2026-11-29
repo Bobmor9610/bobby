@@ -66,6 +66,9 @@ ASSIGNMENT_POLICY_QUEUE_ENABLED = "true"
 # Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
 ADDITIONAL_WORKS_HTTP_ENABLED = "false"
 ADDITIONAL_WORKS_WRITES_ENABLED = "false"
+# Technician field guide (versioned rules, app guide, customer conduct). Keep off until the
+# 20261113120000_field_guide.sql migration is applied and smoke-checked.
+FIELD_GUIDE_HTTP_ENABLED = "false"
 CLOUDFLARE_R2_ENDPOINT = "https://507f6fe5b3957bfe68fcc7f91534c3c3.r2.cloudflarestorage.com"
 CLOUDFLARE_R2_BUCKET = "rentit-files"
 SUPABASE_STORAGE_S3_ENDPOINT = "https://ebpdlfweiojtqwrragzc.storage.supabase.co/storage/v1/s3"
@@ -185,6 +188,9 @@ ASSIGNMENT_POLICY_QUEUE_ENABLED = "false"
 # Additional works (accounting approval). Keep off until migrations, smoke, and owner approval.
 ADDITIONAL_WORKS_HTTP_ENABLED = "false"
 ADDITIONAL_WORKS_WRITES_ENABLED = "false"
+# Technician field guide (versioned rules, app guide, customer conduct). Keep off until the
+# 20261113120000_field_guide.sql migration is applied and smoke-checked.
+FIELD_GUIDE_HTTP_ENABLED = "false"
 DB_PROVIDER = "supabase"
 SUPABASE_API_MODE = "staging"
 SUPABASE_SQL_COMPAT_ENABLED = "true"

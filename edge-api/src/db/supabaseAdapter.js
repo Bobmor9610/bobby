@@ -2329,6 +2329,27 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       readOpen: async ({ limit = 50 } = {}) =>
         (await request("rpc/read_open_site_issues", { method: "POST", body: { p_limit: limit } })).body,
     },
+    // Technician field guide: service-role RPCs only (20261113120000_field_guide.sql).
+    fieldGuide: {
+      readCurrent: async ({ actorUserId }) =>
+        (await request("rpc/read_current_field_guide", { method: "POST", body: { p_actor_user_id: actorUserId } })).body,
+      acknowledge: async ({ actorUserId, version, workerRequestId = "" }) =>
+        (await request("rpc/acknowledge_field_guide", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_version: version, p_worker_request_id: workerRequestId,
+        } })).body,
+      readAdmin: async ({ actorUserId, actorRole }) =>
+        (await request("rpc/read_field_guide_admin", { method: "POST", body: { p_actor_user_id: actorUserId, p_actor_role: actorRole } })).body,
+      publish: async ({ actorUserId, actorRole, expectedVersion, title, sections, requiresAcknowledgement, changeNote, workerRequestId = "" }) =>
+        (await request("rpc/publish_field_guide", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_actor_role: actorRole, p_expected_version: expectedVersion, p_title: title,
+          p_sections: sections, p_requires_acknowledgement: requiresAcknowledgement, p_change_note: changeNote,
+          p_worker_request_id: workerRequestId,
+        } })).body,
+      readAcknowledgements: async ({ actorUserId, actorRole, version }) =>
+        (await request("rpc/read_field_guide_acknowledgements", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_actor_role: actorRole, p_version: version,
+        } })).body,
+    },
     // Additional works: service-role RPCs only (20261111140000_additional_works_commands.sql).
     additionalWorks: {
       readCatalog: async ({ includeInactive = false } = {}) =>
