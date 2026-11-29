@@ -2389,6 +2389,11 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           p_actor_user_id: actorUserId, p_actor_role: actorRole, p_version: version,
         } })).body,
     },
+    // AI tutor: settings and daily limits only (20261129100000_assistant_tutor.sql). No question or answer is stored.
+    assistant: {
+      claimQuestion: async ({ actorUserId }) =>
+        (await request("rpc/claim_assistant_question", { method: "POST", body: { p_actor_user_id: actorUserId } })).body,
+    },
     // Additional works: service-role RPCs only (20261111140000_additional_works_commands.sql).
     additionalWorks: {
       readCatalog: async ({ includeInactive = false } = {}) =>

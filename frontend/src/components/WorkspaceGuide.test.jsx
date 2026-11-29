@@ -6,6 +6,11 @@ jest.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: '/technician/closure', search: '', hash: '' }),
 }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { role: 'technician' } }) }));
+jest.mock('../services/assistantApi', () => ({
+  assistantApi: { status: jest.fn().mockResolvedValue(false), ask: jest.fn() },
+  ASSISTANT_QUESTION_MAX: 500,
+  assistantErrorMessage: () => 'error',
+}));
 let mockIsRTL = false;
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', isRTL: mockIsRTL }) }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -128,4 +133,18 @@ it.each([false, true])('uses one tab stop and directional tab navigation (RTL: %
   expect(document.activeElement).toBe(tabs[0]);
   expect(container.querySelector('[role="tabpanel"]').getAttribute('aria-labelledby')).toBe(tabs[0].id);
   await cleanup();
+});
+
+it('adds the assistant tab only when the server enables it', async () => {
+  const assistant = { status: jest.fn().mockResolvedValue(true), ask: jest.fn() };
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(<WorkspaceGuide assistant={assistant} />); });
+  await act(async () => { openWorkspaceGuide(); });
+  const tabNames = [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  expect(tabNames).toContain('Ask the assistant');
+  expect(assistant.status).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+  container.remove();
 });

@@ -5,6 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { readStorage, writeStorage } from '../lib/storage';
 import { getWorkspaceGuide } from '../data/workspaceGuides';
+import { assistantApi } from '../services/assistantApi';
+import WorkspaceAssistant from './WorkspaceAssistant';
 import './WorkspaceGuide.css';
 
 export const OPEN_WORKSPACE_GUIDE_EVENT = 'workspace-guide:open';
@@ -19,7 +21,7 @@ const COPY = {
     triggerShort: 'الدليل',
     dialogLabel: 'دليل التشغيل',
     close: 'إغلاق الدليل',
-    tabs: { instructions: 'التعليمات', warnings: 'التحذيرات والإرشادات', navigation: 'التنقل', mobile: 'الجوال' },
+    tabs: { instructions: 'التعليمات', warnings: 'التحذيرات والإرشادات', navigation: 'التنقل', mobile: 'الجوال', assistant: 'اسأل المساعد' },
     purpose: 'ما هذه الصفحة؟',
     steps: 'خطوات العمل',
     warnings: 'تحذيرات',
@@ -35,7 +37,7 @@ const COPY = {
     triggerShort: 'Guide',
     dialogLabel: 'Operating guide',
     close: 'Close guide',
-    tabs: { instructions: 'Instructions', warnings: 'Warnings & guidelines', navigation: 'Navigation', mobile: 'Mobile' },
+    tabs: { instructions: 'Instructions', warnings: 'Warnings & guidelines', navigation: 'Navigation', mobile: 'Mobile', assistant: 'Ask the assistant' },
     purpose: 'What is this page?',
     steps: 'How to work here',
     warnings: 'Warnings',
@@ -49,6 +51,7 @@ const COPY = {
 };
 
 const TABS = ['instructions', 'warnings', 'navigation', 'mobile'];
+const ASSISTANT_TAB = 'assistant';
 
 const isVisible = (element) => {
   if (!element?.isConnected) return false;
@@ -86,7 +89,7 @@ function GuideList({ icon: Icon, items, ordered = false, title, tone = 'default'
   );
 }
 
-export default function WorkspaceGuide() {
+export default function WorkspaceGuide({ assistant = assistantApi }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const location = useLocation();
@@ -101,6 +104,23 @@ export default function WorkspaceGuide() {
   const openerRef = useRef(null);
   const openRef = useRef(false);
   const copy = COPY[lang] || COPY.ar;
+  const [assistantEnabled, setAssistantEnabled] = useState(false);
+
+  // The assistant tab appears only when the server says it can answer this account.
+  useEffect(() => {
+    if (!role || role === 'customer') {
+      setAssistantEnabled(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    // Never let the optional assistant break the guide: any failure keeps the tab hidden.
+    Promise.resolve()
+      .then(() => assistant.status({ signal: controller.signal }))
+      .then((enabled) => { if (!controller.signal.aborted) setAssistantEnabled(enabled === true); })
+      .catch(() => { if (!controller.signal.aborted) setAssistantEnabled(false); });
+    return () => controller.abort();
+  }, [assistant, role]);
+  const tabs = assistantEnabled ? [...TABS, ASSISTANT_TAB] : TABS;
 
   const guide = useMemo(
     () => getWorkspaceGuide({ pathname: location.pathname, search: location.search, lang }),
@@ -260,7 +280,7 @@ export default function WorkspaceGuide() {
             </header>
 
             <div aria-label={copy.dialogLabel} className="workspace-guide-tabs" role="tablist">
-              {TABS.map((key) => (
+              {tabs.map((key) => (
                 <button
                   aria-controls={`workspace-guide-tab-${key}`}
                   aria-selected={tab === key}
@@ -269,16 +289,16 @@ export default function WorkspaceGuide() {
                   key={key}
                   onClick={() => setTab(key)}
                   onKeyDown={(event) => {
-                    const index = TABS.indexOf(key);
+                    const index = tabs.indexOf(key);
                     let next;
                     if (event.key === 'Home') next = 0;
-                    else if (event.key === 'End') next = TABS.length - 1;
-                    else if (event.key === 'ArrowRight') next = (index + (isRTL ? -1 : 1) + TABS.length) % TABS.length;
-                    else if (event.key === 'ArrowLeft') next = (index + (isRTL ? 1 : -1) + TABS.length) % TABS.length;
+                    else if (event.key === 'End') next = tabs.length - 1;
+                    else if (event.key === 'ArrowRight') next = (index + (isRTL ? -1 : 1) + tabs.length) % tabs.length;
+                    else if (event.key === 'ArrowLeft') next = (index + (isRTL ? 1 : -1) + tabs.length) % tabs.length;
                     else return;
                     event.preventDefault();
-                    setTab(TABS[next]);
-                    panelRef.current?.querySelector(`#workspace-guide-tabbtn-${TABS[next]}`)?.focus();
+                    setTab(tabs[next]);
+                    panelRef.current?.querySelector(`#workspace-guide-tabbtn-${tabs[next]}`)?.focus();
                   }}
                   role="tab"
                   tabIndex={tab === key ? 0 : -1}
@@ -320,6 +340,10 @@ export default function WorkspaceGuide() {
               {tab === 'navigation' ? <GuideList icon={FiCompass} items={page.navigation} title={copy.navigation} /> : null}
 
               {tab === 'mobile' ? <GuideList icon={FiSmartphone} items={page.mobile} title={copy.mobile} /> : null}
+
+              {tab === ASSISTANT_TAB && assistantEnabled ? (
+                <WorkspaceAssistant api={assistant} lang={lang} pageKey={guide.pageKey} />
+              ) : null}
             </div>
           </aside>
         </div>

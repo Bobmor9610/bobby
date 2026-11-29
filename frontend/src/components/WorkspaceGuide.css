@@ -327,3 +327,40 @@ body.workspace-nav-open .workspace-guide-hint {
     padding: 14px 16px max(20px, calc(env(safe-area-inset-bottom) + 12px));
   }
 }
+
+/* Website assistant tab */
+.workspace-assistant { display: grid; gap: 12px; }
+.workspace-assistant-form { display: grid; gap: 8px; margin-top: 4px; }
+.workspace-assistant-form label { font-weight: 600; }
+.workspace-assistant-form textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.workspace-assistant-form textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.workspace-assistant-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.workspace-assistant-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.workspace-assistant-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
+.workspace-assistant-count, .workspace-assistant-note { color: var(--muted); font-size: 0.85rem; }
+.workspace-assistant-note { margin-top: 6px !important; }
+.workspace-assistant-error { margin: 0; color: var(--danger); font-weight: 600; }
+.workspace-assistant-text { white-space: pre-wrap; }
+.workspace-assistant-answer h4 { margin: 12px 0 4px; font-size: 0.9rem; }
