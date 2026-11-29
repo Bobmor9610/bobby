@@ -28,4 +28,10 @@ describe("end-of-day action items migration", () => {
     const after = fn(sql);
     assert.ok(after.indexOf("return existing_snapshot;") < after.indexOf("insert into public.end_of_day_action_items"));
   });
+  it("never aborts the close on a malformed follow-up date or manager id", () => {
+    const after = fn(sql);
+    assert.equal(after.split("parse_service_order_date(action ->> 'followUpDate')").length - 1, 2);
+    assert.doesNotMatch(after, /followUpDate'[^\n]*::date/);
+    assert.match(after, /action ->> 'managerTechnicianId' ~ '\^\[1-9\]\[0-9\]\{0,15\}\$'/);
+  });
 });

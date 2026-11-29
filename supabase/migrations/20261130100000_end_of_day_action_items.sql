@@ -88,14 +88,14 @@ begin
     responsible_person, follow_up_date, created_by_user_id
   )
   select inserted_snapshot.id, p_operational_date,
-    nullif(action ->> 'managerTechnicianId', '')::bigint,
+    (select t.id from public.technicians t where action ->> 'managerTechnicianId' ~ '^[1-9][0-9]{0,15}$' and t.id = (action ->> 'managerTechnicianId')::bigint),
     left(coalesce(action ->> 'explanation', ''), 2000),
     left(coalesce(action ->> 'correctiveAction', ''), 2000),
     left(coalesce(action ->> 'responsiblePerson', ''), 200),
-    nullif(action ->> 'followUpDate', '')::date,
+    public.parse_service_order_date(action ->> 'followUpDate'),
     p_created_by_user_id
   from jsonb_array_elements(coalesce(p_management_actions_json, '[]'::jsonb)) as action
-  where btrim(coalesce(action ->> 'correctiveAction', '')) <> '' or nullif(action ->> 'followUpDate', '') is not null;
+  where btrim(coalesce(action ->> 'correctiveAction', '')) <> '' or public.parse_service_order_date(action ->> 'followUpDate') is not null;
 
   return inserted_snapshot;
 exception
