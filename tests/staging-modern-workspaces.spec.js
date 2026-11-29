@@ -76,7 +76,12 @@ test.describe('Modern bounded Staging workspaces', () => {
     ]);
     expect(analyticsResponse.ok(), `analytics returned ${analyticsResponse.status()}`).toBe(true);
     expect(ordersResponse.ok(), `operations orders returned ${ordersResponse.status()}`).toBe(true);
-    const initialOrders = await ordersResponse.json();
+    // The sign-in redirect can navigate away before the browser keeps this body
+    // ("No data found for resource"). The request above proves the page called the
+    // endpoint; read the same URL again for its payload shape.
+    const initialOrdersResponse = await page.request.get(ordersResponse.url());
+    expect(initialOrdersResponse.ok(), `operations orders re-read returned ${initialOrdersResponse.status()}`).toBe(true);
+    const initialOrders = await initialOrdersResponse.json();
     expect(Array.isArray(initialOrders.orders)).toBe(true);
 
     await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/analytics'))).toBe(true);
