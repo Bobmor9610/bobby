@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createWorkerFetchHandler } from "../src/workerFetch.js";
 import { json } from "../src/modules/responseHelpers.js";
+import { createAuthRequestHelpers } from "../src/middleware/authRequest.js";
+import { signJwt } from "../src/services/authService.js";
 import { readAnalyticsQuery, readOperationsListQuery } from "../src/services/operationsReadContract.js";
 
 function createFetchHandler(deps = {}) {
@@ -93,6 +95,53 @@ describe("worker fetch flow", () => {
       assert.deepEqual(await response.json(), payload);
     });
   }
+
+  it("answers 401, not 403, when a Bearer token could not be verified", async () => {
+    const helpers = createAuthRequestHelpers();
+    const fetchHandler = createFetchHandler({
+      getOperationsReferenceData: async (request, env) => {
+        const user = await helpers.requireRoles(request, env, ["operations_manager"]);
+        return user ? json({ ok: true }, 200, request, env) : json({ message: "Operations access required" }, 403, request, env);
+      },
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/reference-data", { headers: { Authorization: "Bearer expired.or.junk" } }),
+      { ENVIRONMENT: "development", JWT_SECRET: "test-secret" }
+    );
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("X-Auth-Invalidated"), null);
+  });
+
+  it("keeps 403 for a verified Bearer token with the wrong role", async () => {
+    const helpers = createAuthRequestHelpers();
+    const token = await signJwt({ sub: 7, email: "tech@example.com", role: "technician", workspaceRoles: ["technician"] }, "test-secret");
+    const fetchHandler = createFetchHandler({
+      getOperationsReferenceData: async (request, env) => {
+        const user = await helpers.requireRoles(request, env, ["operations_manager"]);
+        return user ? json({ ok: true }, 200, request, env) : json({ message: "Operations access required" }, 403, request, env);
+      },
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/reference-data", { headers: { Authorization: `Bearer ${token}` } }),
+      { ENVIRONMENT: "development", JWT_SECRET: "test-secret" }
+    );
+    assert.equal(response.status, 403);
+  });
+
+  it("keeps 403 for a request without any Bearer token", async () => {
+    const helpers = createAuthRequestHelpers();
+    const fetchHandler = createFetchHandler({
+      getOperationsReferenceData: async (request, env) => {
+        const user = await helpers.requireRoles(request, env, ["operations_manager"]);
+        return user ? json({ ok: true }, 200, request, env) : json({ message: "Operations access required" }, 403, request, env);
+      },
+    });
+    const response = await fetchHandler(
+      new Request("https://api.example.test/api/operations/reference-data"),
+      { ENVIRONMENT: "development", JWT_SECRET: "test-secret" }
+    );
+    assert.equal(response.status, 403);
+  });
 
   it("serves /api/health through matcher, dispatcher, and handlers", async () => {
     const fetchHandler = createFetchHandler();

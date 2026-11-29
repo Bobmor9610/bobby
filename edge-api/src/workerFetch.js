@@ -11,6 +11,7 @@ import {
   isTrustedApiRequest,
 } from "./modules/securityGateway.js";
 import { json } from "./modules/responseHelpers.js";
+import { hasUnverifiedBearer } from "./middleware/authRequest.js";
 import { createSupabaseSqlCompatBinding } from "./db/supabaseAdapter.js";
 import { classifyMonitoringIncident, recordMonitoringIncident } from "./services/monitoringService.js";
 import {
@@ -36,7 +37,9 @@ export function createWorkerFetchHandler(options = {}) {
   } = options;
 
   return async function fetchHandler(request, env, executionContext, supabaseContext) {
-    const observation = createRequestObservation(request);
+    const observation = createRequestObservation(request, Date.now(), {
+      detailTiming: String(env?.ENVIRONMENT || "").trim().toLowerCase() === "staging",
+    });
     request = observation.request;
     let runtimeEnv = env;
     if (
@@ -160,7 +163,11 @@ export function createWorkerFetchHandler(options = {}) {
         executionContext,
         supabaseContext,
       });
-      return observeResponse(response, request, runtimeEnv, executionContext, null, observation);
+      // No X-Auth-Invalidated header: the client refreshes and retries; it is not signed out.
+      const answered = response?.status === 403 && hasUnverifiedBearer(request)
+        ? jsonResponse({ message: "Authentication required" }, 401, request, runtimeEnv)
+        : response;
+      return observeResponse(answered, request, runtimeEnv, executionContext, null, observation);
     } catch (error) {
       const clientError = Number(error?.status) === 400;
       const publicMessage = clientError ? readPublicBadRequestMessage(error) : "Internal error";

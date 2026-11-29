@@ -5,6 +5,7 @@ import {
   getSupabaseBackendKey,
   getSupabasePublicKey,
 } from "../services/supabaseKeyTransport.js";
+import { recordRequestStage } from "../services/requestObservability.js";
 
 export function createAuthRequestHelpers(deps = {}) {
   const {
@@ -35,30 +36,38 @@ export function createAuthRequestHelpers(deps = {}) {
     const secretKey = getSupabaseBackendKey(env);
     if (!baseUrl || !publishableKey || !secretKey) return null;
 
+    const readProfile = (authUserId) => readSupabaseProfileWithRoles(baseUrl, secretKey, authUserId, fetchImpl);
+
+    // The token's `sub` is NOT trusted here: it only lets the profile read start while
+    // Supabase Auth verifies the token. The prefetched profile is used only when the
+    // verified Auth id equals that `sub`; otherwise it is discarded and re-read by the
+    // verified id. This removes one sequential round-trip from every authenticated request.
+    const claimedAuthUserId = readUnverifiedJwtSubject(token);
+    const prefetchedProfile = claimedAuthUserId ? readProfile(claimedAuthUserId) : null;
+    prefetchedProfile?.catch(() => {});
+
+    const authStartedAt = Date.now();
     const authResponse = await fetchImpl(`${baseUrl}/auth/v1/user`, {
       headers: buildSupabaseUserHeaders(publishableKey, token),
     });
     if (!authResponse.ok) return null;
     const authUser = await authResponse.json().catch(() => null);
+    recordRequestStage(request, "auth_user", Date.now() - authStartedAt);
     if (!authUser?.id) return null;
 
-    const profileResponse = await fetchImpl(
-      `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUser.id)}&select=id,name,email,status,role,must_change_password`,
-      { headers: buildSupabaseServiceHeaders(secretKey) }
-    );
-    const profiles = await profileResponse.json().catch(() => []);
-    const profile = Array.isArray(profiles) ? profiles[0] : null;
-    if (!profileResponse.ok || !profile || String(profile.status || "active") !== "active") return null;
+    const verifiedAuthUserId = String(authUser.id);
+    const profileWaitStartedAt = Date.now();
+    const profile = prefetchedProfile && claimedAuthUserId === verifiedAuthUserId
+      ? await prefetchedProfile
+      : await readProfile(verifiedAuthUserId);
+    // Extra wait after Auth verification: ~0 when the prefetch already finished.
+    recordRequestStage(request, "auth_profile", Date.now() - profileWaitStartedAt);
+    if (!profile || String(profile.status || "active") !== "active") return null;
+    if (!Array.isArray(profile.user_workspace_roles)) return null;
 
-    const rolesResponse = await fetchImpl(
-      `${baseUrl}/rest/v1/user_workspace_roles?user_id=eq.${encodeURIComponent(profile.id)}&select=role`,
-      { headers: buildSupabaseServiceHeaders(secretKey) }
-    );
-    const assignedRoles = await rolesResponse.json().catch(() => []);
-    if (!rolesResponse.ok || !Array.isArray(assignedRoles)) return null;
     const roles = defaultNormalizeRoleList([
       profile.role,
-      ...assignedRoles.map((item) => item.role),
+      ...profile.user_workspace_roles.map((item) => item?.role),
     ])
       .map((role) => role === "team_manager" ? "operations_manager" : role);
 
@@ -77,7 +86,11 @@ export function createAuthRequestHelpers(deps = {}) {
 
   async function readActiveUser(request, env) {
     const payload = await readAuthUser(request, env);
-    if (!payload || (payload.status || "active") !== "active") {
+    if (!payload) {
+      markUnverifiedBearer(request);
+      return null;
+    }
+    if ((payload.status || "active") !== "active") {
       return null;
     }
 
@@ -138,6 +151,22 @@ export function createAuthRequestHelpers(deps = {}) {
     requireAdmin,
     requireRoles,
   };
+}
+
+// A Bearer token that could not be verified (expired, revoked or malformed) is marked on the
+// request itself. Handlers answer any failed role check with 403, but for such a request the
+// right answer is 401: it lets the field app rotate its token instead of showing "no access".
+// An active account with the wrong role is never marked and keeps its 403.
+const UNVERIFIED_BEARER = Symbol("unverifiedBearer");
+
+function markUnverifiedBearer(request) {
+  if (!request || typeof request !== "object") return;
+  if (!String(request.headers?.get?.("Authorization") || "").startsWith("Bearer ")) return;
+  request[UNVERIFIED_BEARER] = true;
+}
+
+export function hasUnverifiedBearer(request) {
+  return request?.[UNVERIFIED_BEARER] === true;
 }
 
 export function buildRevokedSessionHeaders(request) {
@@ -227,6 +256,39 @@ async function readSupabaseLegacySessionUser(userId, baseUrl, secretKey, fetchIm
     return null;
   }
   return Array.isArray(rows) ? rows[0] || null : null;
+}
+
+// One PostgREST read for the profile and its workspace roles (FK user_workspace_roles.user_id -> users.id).
+async function readSupabaseProfileWithRoles(baseUrl, secretKey, authUserId, fetchImpl = fetch) {
+  const response = await fetchImpl(
+    `${baseUrl}/rest/v1/users?auth_user_id=eq.${encodeURIComponent(authUserId)}&select=id,name,email,status,role,must_change_password,user_workspace_roles(role)&limit=1`,
+    { headers: buildSupabaseServiceHeaders(secretKey) }
+  );
+  const rows = await response.json().catch(() => []);
+  if (!response.ok || !Array.isArray(rows)) return null;
+  return rows[0] || null;
+}
+
+// Reads `sub` from a JWT payload WITHOUT verifying it. Only used as a prefetch key that
+// is compared against the identity Supabase Auth verifies; never as an identity itself.
+// Skips the prefetch (returns "") for oversized, non-object or expired tokens so that
+// stale or junk tokens do not cost an extra service-key read; rate limiting stays the real control.
+function readUnverifiedJwtSubject(token, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const text = String(token || "");
+  if (text.length > 4096) return "";
+  const parts = text.split(".");
+  if (parts.length !== 3 || !parts[1]) return "";
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+    if (typeof payload.exp !== "number" || payload.exp <= nowSeconds) return "";
+    const subject = typeof payload.sub === "string" ? payload.sub.trim().toLowerCase() : "";
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(subject) ? subject : "";
+  } catch {
+    return "";
+  }
 }
 
 function defaultNormalizeServerRole(role) {

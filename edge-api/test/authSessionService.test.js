@@ -258,4 +258,23 @@ describe("auth session service", () => {
     assert.equal(response.headers.get("X-Auth-Invalidated"), "true");
     assert.equal(authorityReads, 0);
   });
+  it("reads system authorities and the technician profile in parallel", async () => {
+    const started = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const service = createAuthSessionService({
+      readActiveUser: async () => ({ sub: "44", email: "tech@example.com", role: "technician", workspaceRoles: ["technician"] }),
+      readSystemAuthoritiesForUser: async () => { started.push("authorities"); await gate; return []; },
+      readTechnicianForUser: async () => { started.push("technician"); await gate; return { id: 7, user_id: 44, name: "Tech" }; },
+    });
+
+    const pending = service.getAuthSession(new Request("https://api.example.test/api/auth/session"), {});
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(started.sort(), ["authorities", "technician"]);
+    release();
+    const response = await pending;
+
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).user.technicianId, 7);
+  });
 });
