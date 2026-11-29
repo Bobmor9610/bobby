@@ -11,7 +11,7 @@ const EXPECTED = Object.freeze({
   sourceHost: "aws-0-ap-northeast-1.pooler.supabase.com",
   sourceUser: "postgres.vujcasxqmzltfmstijwu",
   targetRef: "mmgjclxdzxiwtfdrbdhp",
-  targetHost: "aws-0-ap-northeast-1.pooler.supabase.com",
+  targetHost: "aws-0-eu-west-1.pooler.supabase.com",
 });
 
 const PRODUCTION_REF = "ebpdlfweiojtqwrragzc";

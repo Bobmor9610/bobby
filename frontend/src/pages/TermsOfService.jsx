@@ -14,8 +14,8 @@ export default function TermsOfService() {
         <h1>{lang === 'ar' ? 'شروط الاستخدام' : 'Terms of Service'}</h1>
         <p>
           {lang === 'ar'
-            ? 'تنظم هذه الشروط استخدام مساحة العمليات الخاصة عبر kumeelalnahab.com من قبل الحسابات المصرح لها.'
-            : 'These terms govern use of the private operations workspace at kumeelalnahab.com by authorized accounts.'}
+            ? 'تنظم هذه الشروط استخدام مساحة العمليات الخاصة عبر trkeebpro.app من قبل الحسابات المصرح لها.'
+            : 'These terms govern use of the private operations workspace at trkeebpro.app by authorized accounts.'}
         </p>
       </div>
 

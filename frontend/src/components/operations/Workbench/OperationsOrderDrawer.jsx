@@ -87,6 +87,7 @@ const normalizeStatusText = (value) => String(value || '').trim().toLowerCase().
 
 export default function OperationsOrderDrawer({
   canManageAssignment = false,
+  canReschedule = false,
   isRTL = false,
   lang = 'en',
   loadOrder = coreRepository?.operations?.getOrderById,
@@ -207,6 +208,7 @@ export default function OperationsOrderDrawer({
 
           <OperationsOrderDetails
             canManageAssignment={canManageAssignment}
+            canReschedule={canReschedule}
             lang={lang}
             onMutationOrigin={onMutationOrigin}
             onOrderUpdated={onOrderUpdated}

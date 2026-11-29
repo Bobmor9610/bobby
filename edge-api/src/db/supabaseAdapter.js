@@ -1,6 +1,7 @@
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 
 const DEFAULT_PAGE_SIZE = 1000;
 
@@ -1862,12 +1863,16 @@ export function createSupabaseDatabaseAdapter(env = {}) {
       },
       listByFieldValues: listServiceOrdersByFieldValues,
       findByReference: findServiceOrderByReference,
-      listMessages: (orderId) => all("order_messages", {
-        select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
-        order_id: `eq.${Number(orderId || 0)}`,
-        order: "created_at.asc,id.asc",
-        limit: "200",
-      }),
+      // The newest 200, returned oldest first: a long conversation keeps its latest lines.
+      listMessages: async (orderId) => {
+        const page = await all("order_messages", {
+          select: "id,order_id,body,kind,visibility,actor_user_id,actor_name,actor_role,created_at",
+          order_id: `eq.${Number(orderId || 0)}`,
+          order: "created_at.desc,id.desc",
+          limit: "200",
+        });
+        return { ...page, results: [...(page?.results || [])].reverse() };
+      },
       appendInternalMessage: async (input = {}) => {
         const { body } = await request("rpc/append_order_message", {
           method: "POST",
@@ -1878,6 +1883,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
             p_actor_name: String(input.actorName || "System"),
             p_actor_role: String(input.actorRole || ""),
             p_audit_entry: input.auditEntry && typeof input.auditEntry === "object" ? input.auditEntry : {},
+            // Sent only with a key, so unkeyed calls work before and after the idempotency migration.
+            ...(input.clientMessageId ? { p_client_message_id: String(input.clientMessageId) } : {}),
           },
         });
         return body || null;
@@ -2304,6 +2311,44 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return Array.isArray(body) ? body[0] || null : body;
       },
+    },
+    // Technician site problems: service-role RPCs only (20261112160000_order_site_issues.sql).
+    siteIssues: {
+      report: async ({ orderId, actorUserId, category, note, idempotencyKey, workerRequestId = "" }) =>
+        (await request("rpc/report_order_site_issue", { method: "POST", body: {
+          p_order_id: orderId, p_actor_user_id: actorUserId, p_category: category, p_note: note,
+          p_idempotency_key: idempotencyKey, p_worker_request_id: workerRequestId,
+        } })).body,
+      resolve: async ({ issueId, actorUserId, actorRole, resolutionNote, workerRequestId = "" }) =>
+        (await request("rpc/resolve_order_site_issue", { method: "POST", body: {
+          p_issue_id: issueId, p_actor_user_id: actorUserId, p_actor_role: actorRole,
+          p_resolution_note: resolutionNote, p_worker_request_id: workerRequestId,
+        } })).body,
+      readForOrder: async ({ orderId }) =>
+        (await request("rpc/read_order_site_issues", { method: "POST", body: { p_order_id: orderId } })).body,
+      readOpen: async ({ limit = 50 } = {}) =>
+        (await request("rpc/read_open_site_issues", { method: "POST", body: { p_limit: limit } })).body,
+    },
+    // Technician field guide: service-role RPCs only (20261113120000_field_guide.sql).
+    fieldGuide: {
+      readCurrent: async ({ actorUserId }) =>
+        (await request("rpc/read_current_field_guide", { method: "POST", body: { p_actor_user_id: actorUserId } })).body,
+      acknowledge: async ({ actorUserId, version, workerRequestId = "" }) =>
+        (await request("rpc/acknowledge_field_guide", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_version: version, p_worker_request_id: workerRequestId,
+        } })).body,
+      readAdmin: async ({ actorUserId, actorRole }) =>
+        (await request("rpc/read_field_guide_admin", { method: "POST", body: { p_actor_user_id: actorUserId, p_actor_role: actorRole } })).body,
+      publish: async ({ actorUserId, actorRole, expectedVersion, title, sections, requiresAcknowledgement, changeNote, workerRequestId = "" }) =>
+        (await request("rpc/publish_field_guide", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_actor_role: actorRole, p_expected_version: expectedVersion, p_title: title,
+          p_sections: sections, p_requires_acknowledgement: requiresAcknowledgement, p_change_note: changeNote,
+          p_worker_request_id: workerRequestId,
+        } })).body,
+      readAcknowledgements: async ({ actorUserId, actorRole, version }) =>
+        (await request("rpc/read_field_guide_acknowledgements", { method: "POST", body: {
+          p_actor_user_id: actorUserId, p_actor_role: actorRole, p_version: version,
+        } })).body,
     },
     // Additional works: service-role RPCs only (20261111140000_additional_works_commands.sql).
     additionalWorks: {
@@ -4755,6 +4800,7 @@ function normalizeServiceOrderStatus(value) {
   ) {
     return "return_request";
   }
+  if (isZamilUncompletedStatus(normalized)) return "pending";
   if (
     ["completed", "done", "closed", "installed", "delivered"].includes(normalized) ||
     normalized.includes("completed") ||

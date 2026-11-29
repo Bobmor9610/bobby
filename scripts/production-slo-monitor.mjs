@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 
 const EXPECTED = Object.freeze({
   environment: "production",
-  apiUrl: "https://api.kumeelalnahab.com",
-  frontendUrl: "https://kumeelalnahab.com",
+  apiUrl: "https://api.trkeebpro.app",
+  frontendUrl: "https://trkeebpro.app",
   supabaseRef: "ebpdlfweiojtqwrragzc",
   dbHost: "aws-1-ap-northeast-1.pooler.supabase.com",
   dbUser: "postgres.ebpdlfweiojtqwrragzc",

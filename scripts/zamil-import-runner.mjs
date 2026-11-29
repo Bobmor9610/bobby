@@ -1,5 +1,8 @@
 import { createZamilOrderWriter } from "./zamil-import-persistence.mjs";
+import { fetchZamilJson, requestWithFreshLogin } from "./zamil-http.mjs";
+import { createZamilFullFetchSlot } from "./zamil-full-fetch-slot.mjs";
 import { createZamilBatchProcessor } from "./zamil-import-batch.mjs";
+import { normalizeZamilOperationalStatus } from "../edge-api/src/sync/sources/zamil/zamilStatusPolicy.js";
 import path from "node:path";
 import process from "node:process";
 import { createHash } from "node:crypto";
@@ -9,6 +12,8 @@ import { loadEnvFiles } from "./load-env.mjs";
 import {
   assertRunnerProviderIsolation,
   resolveZamilSyncMode,
+  resolveZamilSourceTaskDate,
+  selectAutomaticZamilRun,
 } from "./zamil-sync-policy.mjs";
 import { createZamilOrderSourceEngine } from "../edge-api/src/sync/sources/zamil/zamilOrderSourceEngine.js";
 
@@ -23,6 +28,7 @@ loadEnvFiles([
 
 const args = new Set(process.argv.slice(2));
 const once = args.has("--once") || !args.has("--loop");
+const fullFetch = createZamilFullFetchSlot();
 const dryRun = args.has("--dry-run");
 const rowLimit = Math.max(1, Math.min(25, Number(readArg("--limit") || process.env.ZAMIL_IMPORT_RUNNER_ROW_LIMIT || 100) || 100));
 const pollMs = Math.max(5000, Number(readArg("--poll-ms") || process.env.ZAMIL_IMPORT_RUNNER_POLL_MS || 30000) || 30000);
@@ -31,6 +37,8 @@ const claimTtlMinutes = Math.max(1, Number(process.env.ZAMIL_IMPORT_CLAIM_TTL_MI
 const syncChunkSize = Math.max(10, Math.min(200, Number(process.env.ZAMIL_SYNC_CHUNK_SIZE || 50) || 50));
 const syncStaleMinutes = Math.max(2, Number(process.env.ZAMIL_SYNC_STALE_MINUTES || 8) || 8);
 const maxSyncRows = Math.max(100, Number(process.env.ZAMIL_SYNC_MAX_ROWS || 10000) || 10000);
+const fullFetchTimeoutMs = Math.max(1000, Math.min(210_000, Number(process.env.ZAMIL_FULL_FETCH_TIMEOUT_MS) || 210_000));
+const zamilRequestTimeoutMs = Math.max(10_000, Math.min(300_000, Number(process.env.ZAMIL_REQUEST_TIMEOUT_MS || 60_000) || 60_000));
 const fullSyncIntervalHours = Math.max(1, Number(process.env.ZAMIL_FULL_SYNC_INTERVAL_HOURS || 24) || 24);
 const smartCreatedLookbackDays = Math.max(1, Math.min(7, Number(process.env.ZAMIL_SMART_CREATED_LOOKBACK_DAYS || 2) || 2));
 const smartTaskWindowDays = Math.max(1, Math.min(30, Number(process.env.ZAMIL_SMART_TASK_WINDOW_DAYS || 14) || 14));
@@ -39,7 +47,7 @@ const smartReconcileLimit = Math.max(1, Math.min(1000, Number(process.env.ZAMIL_
 const smartReconcileConcurrency = Math.max(1, Math.min(10, Number(process.env.ZAMIL_SMART_RECONCILE_CONCURRENCY || 5) || 5));
 const syncTimeZone = clean(process.env.ZAMIL_SYNC_TIME_ZONE || "Asia/Riyadh", 80);
 const zamilBaseUrl = clean(process.env.ZAMIL_API_BASE_URL || "https://api.zamilac.com/api", 500).replace(/\/+$/, "");
-const tarkeebApiOrigin = clean(process.env.TARKEEB_API_ORIGIN || "https://api.kumeelalnahab.com", 500).replace(/\/+$/, "");
+const tarkeebApiOrigin = clean(process.env.TARKEEB_API_ORIGIN || "https://api.trkeebpro.app", 500).replace(/\/+$/, "");
 const vpsAutomationToken = clean(process.env.VPS_AUTOMATION_TOKEN || "", 5000);
 let cachedZamilAuth = null;
 let lastVpsAutomationAttemptAt = 0;
@@ -58,6 +66,21 @@ const sql = postgres(connectionString, {
 
 const upsertOrder=createZamilOrderWriter(sql);
 const processClaimedChunk=createZamilBatchProcessor({sql,normalizeOrder,upsertOrder,rowLimit,dryRun});
+let captureSupported;
+
+async function beginSourceCapture(ttlSeconds) {
+  if (captureSupported === undefined) {
+    const [capability] = await sql`select to_regprocedure('public.begin_zamil_capture(integer)') is not null as supported`;
+    captureSupported = capability.supported;
+  }
+  if (!captureSupported) return null;
+  const [capture] = await sql`select public.begin_zamil_capture(${ttlSeconds}::integer) as id`;
+  return capture.id;
+}
+
+async function abortSourceCapture(captureId) {
+  if (captureId) await sql`select public.abort_zamil_capture(${captureId}::bigint)`;
+}
 
 function randomId(prefix) {
   if (typeof globalThis.crypto?.randomUUID === "function") return `${prefix}-${globalThis.crypto.randomUUID()}`;
@@ -166,18 +189,7 @@ function normalizeDate(value) {
 }
 
 function normalizeStatus(value) {
-  const text = clean(value, 120).toLowerCase();
-  if (!text) return "pending";
-  if (text.includes("cancel") || text.includes("ملغي")) return "canceled";
-  if (text.includes("return")) return "return_request";
-  if (text.includes("complete") || text.includes("closed") || text.includes("done") || text.includes("installed") || text.includes("delivered")) {
-    return "completed";
-  }
-  if (text.includes("schedule") || text.includes("assigned") || text.includes("ready to pickup") || text.includes("pick up requested")) {
-    return "scheduled";
-  }
-  if (text.includes("transit") || text.includes("route")) return "in_transit";
-  return "pending";
+  return normalizeZamilOperationalStatus(value);
 }
 
 function normalizeOrder(raw = {}) {
@@ -187,7 +199,7 @@ function normalizeOrder(raw = {}) {
   const requestNumber = woId || soId;
   const zamilStatus = clean(importMeta.zamilStatus || raw.zamilStatus || raw.externalStatus || raw.importStatus || raw.status || "", 120);
   const status = normalizeStatus(zamilStatus || raw.status);
-  const taskDate = normalizeDate(raw.preferredDate || raw.taskDate || raw.installationDate || raw.pickupDate || raw.orderDate) || new Date().toISOString().slice(0, 10);
+  const taskDate = resolveZamilSourceTaskDate(raw);
   const acDetails = Array.isArray(raw.acDetails) ? raw.acDetails : [];
   const serviceItems = acDetails.length
     ? acDetails.map((item) => ({
@@ -201,7 +213,8 @@ function normalizeOrder(raw = {}) {
         quantity: Math.max(1, Number(raw.totalQuantity || raw.acCount || 1) || 1),
       }];
   const acCount = Math.max(1, Number(raw.totalQuantity || raw.acCount || serviceItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 1) || 1);
-  const notes = clean(raw.notes || buildNotes(raw, soId, woId, zamilStatus), 8000);
+  const notes = clean(raw.notes || buildNotes(raw, soId, woId, zamilStatus), 8000)
+    .split('\n').filter(line=>taskDate||!/^Task date\s*:/i.test(line)).join('\n');
   const taskDateBasis = clean(importMeta.taskDateBasis || raw.taskDateBasis || readLabeledNoteValue(notes, "Task date basis"), 40).toLowerCase();
   const hasDeliverySignal =
     taskDateBasis === "delivery" ||
@@ -284,7 +297,8 @@ function normalizeBearerToken(value) {
   return clean(value, 5000).replace(/^Bearer\s+/i, "").trim();
 }
 
-async function resolveZamilSettings() {
+async function resolveZamilSettings(signal) {
+  signal?.throwIfAborted();
   const directToken = normalizeBearerToken(process.env.ZAMIL_BEARER_TOKEN);
   const directAuthPublic = clean(process.env.ZAMIL_AUTH_PUBLIC, 500).trim();
   if (directToken && directAuthPublic) {
@@ -302,8 +316,9 @@ async function resolveZamilSettings() {
     return { bearerToken: cachedZamilAuth.accessToken, authPublic: directAuthPublic };
   }
 
-  const response = await fetch(`${zamilBaseUrl}/installation-teams/login`, {
+  const { body } = await fetchZamilJson(`${zamilBaseUrl}/installation-teams/login`, {
     method: "POST",
+    signal,
     headers: {
       accept: "application/json, text/plain, */*",
       "content-type": "Application/json",
@@ -313,11 +328,7 @@ async function resolveZamilSettings() {
       "x-auth-public": directAuthPublic,
     },
     body: JSON.stringify({ email, password }),
-  });
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(clean(body?.message || body?.error || `Zamil login failed (${response.status}).`, 500));
-  }
+  }, { timeoutMs: zamilRequestTimeoutMs });
   const accessToken = normalizeBearerToken(body?.installationTeam?.accessToken);
   if (!accessToken) {
     throw new Error("Zamil login did not return an access token.");
@@ -331,9 +342,19 @@ async function resolveZamilSettings() {
 }
 
 async function requestZamil(_env, requestPath, options = {}) {
-  const settings = await resolveZamilSettings();
-  const response = await fetch(`${zamilBaseUrl}/${String(requestPath || "").replace(/^\/+/, "")}`, {
+  // Only a login this runner made can be dropped; a configured ZAMIL_BEARER_TOKEN cannot be renewed here.
+  return requestWithFreshLogin(() => requestZamilOnce(requestPath, options), () => {
+    if (!cachedZamilAuth) return false;
+    cachedZamilAuth = null;
+    return true;
+  });
+}
+
+async function requestZamilOnce(requestPath, options = {}) {
+  const settings = await resolveZamilSettings(options.signal);
+  const { body } = await fetchZamilJson(`${zamilBaseUrl}/${String(requestPath || "").replace(/^\/+/, "")}`, {
     method: options.method || "GET",
+    signal: options.signal,
     headers: {
       accept: "application/json, text/plain, */*",
       "locale-code": "en",
@@ -343,11 +364,7 @@ async function requestZamil(_env, requestPath, options = {}) {
       ...(options.headers || {}),
     },
     body: options.body,
-  });
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(clean(body?.message || body?.error || `Zamil request failed (${response.status}).`, 500));
-  }
+  }, { timeoutMs: zamilRequestTimeoutMs });
   return { body };
 }
 
@@ -398,7 +415,8 @@ async function claimQueuedSyncRun() {
       from sync_runs
       where source_id = 'zamil'
         and status = 'queued'
-      order by started_at asc
+        and (${!fullFetch.runId} or coalesce(metadata_json->>'requestedMode', '') <> 'full')
+      order by (coalesce(metadata_json->>'requestedMode', '') = 'full'), started_at asc
       limit 1
       for update skip locked
     `;
@@ -431,6 +449,8 @@ async function maybeCreateAutomaticSyncRun() {
       from sync_runs
       where source_id = 'zamil'
         and status in ('queued', 'running')
+        and id <> ${fullFetch.runId}
+        and (${!fullFetch.runId} or status <> 'queued' or coalesce(metadata_json->>'requestedMode', '') <> 'full')
         and started_at >= now() - (${syncStaleMinutes}::text || ' minutes')::interval
       limit 1
     `;
@@ -446,29 +466,49 @@ async function maybeCreateAutomaticSyncRun() {
     if (activeJob[0]) return null;
 
     const latest = await tx`
-      select max(started_at) as latest_started_at
+      select
+        max(started_at) filter (
+          where trigger = 'automatic'
+            and coalesce(metadata_json->>'syncMode', metadata_json->>'requestedMode', '') <> 'full'
+        ) as latest_smart_at,
+        max(started_at) filter (
+          where coalesce(metadata_json->>'syncMode', metadata_json->>'requestedMode', '') = 'full'
+        ) as latest_full_attempt_at,
+        max(started_at) filter (
+          where status = 'completed' and metadata_json->>'syncMode' = 'full'
+        ) as latest_full_completed_at
       from sync_runs
       where source_id = 'zamil'
-        and trigger = 'automatic'
     `;
-    const intervalMinutes = Math.max(30, Number(source.sync_interval_minutes || 30) || 30);
-    const latestStarted = latest[0]?.latest_started_at ? new Date(latest[0].latest_started_at).getTime() : 0;
-    if (latestStarted && Date.now() - latestStarted < intervalMinutes * 60 * 1000) return null;
+    const intervalMinutes = Math.max(15, Number(source.sync_interval_minutes || 30) || 30);
+    const mode = selectAutomaticZamilRun({
+      nowMs: Date.now(),
+      smartIntervalMinutes: intervalMinutes,
+      latestSmartAt: latest[0]?.latest_smart_at,
+      latestFullAttemptAt: latest[0]?.latest_full_attempt_at,
+      latestFullCompletedAt: latest[0]?.latest_full_completed_at,
+      fullSyncIntervalHours,
+    });
+    if (!mode || (mode === "full" && fullFetch.runId)) return null;
 
     const id = randomId("zamil");
+    const metadata = { actor: { name: "VPS Runner", role: "system" }, requestedMode: mode };
     await tx`
       insert into sync_runs (
         id, source_id, trigger, status, started_at, message, metadata_json, created_at, updated_at
       ) values (
-        ${id}, 'zamil', 'automatic', 'running', now(), 'بدأ VPS مزامنة زامل التلقائية.', ${sql.json({ actor: { name: "VPS Runner", role: "system" }, requestedMode: "auto" })}, now(), now()
+        ${id}, 'zamil', 'automatic', 'running', now(), 'بدأ VPS مزامنة زامل التلقائية.', ${sql.json(metadata)}, now(), now()
       )
     `;
-    return { id, trigger: "automatic", status: "running" };
+    return { id, trigger: "automatic", status: "running", metadata_json: metadata };
   });
 }
 
 async function resolveSyncPlan(run = {}) {
   const requestedMode = clean(run.metadata_json?.syncMode || run.metadata_json?.requestedMode || "", 40);
+  if (requestedMode === "smart" || requestedMode === "full") {
+    return buildSyncPlan(requestedMode);
+  }
   const latestFull = await sql`
     select started_at
     from sync_runs
@@ -531,7 +571,18 @@ function buildSyncPlan(mode) {
 async function fetchZamilOrdersForPlan(plan) {
   const engine = createZamilOrderSourceEngine({ requestZamil });
   if (plan.mode === "full") {
-    const preview = await engine.fetchPreview(process.env, { scope: "full" });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("Zamil full export exceeded its fetch deadline.")), fullFetchTimeoutMs);
+    let preview;
+    try {
+      preview = await engine.fetchPreview(process.env, {
+        scope: "full",
+        maxRows: maxSyncRows,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     return {
       preview,
       orders: Array.isArray(preview.orders) ? preview.orders : [],
@@ -714,9 +765,10 @@ async function recordSyncRunItems(tx, runId, orders = []) {
   }
 }
 
-async function createImportJobFromZamil(run) {
+async function createImportJobFromZamil(run, plan, prepared) {
   const activeJob = await latestActiveImportJob();
   if (activeJob) {
+    await abortSourceCapture(run.captureId);
     const message = `مهمة زامل الحالية قيد المعالجة (${Number(activeJob.processed_rows || 0)} من ${Number(activeJob.total_rows || 0)}).`;
     await sql`
       update sync_runs
@@ -725,7 +777,7 @@ async function createImportJobFromZamil(run) {
           finished_at = now(),
           skipped_count = 1,
           message = ${message},
-          metadata_json = ${sql.json({ importJobId: activeJob.id, totalRows: Number(activeJob.total_rows || 0), processed: Number(activeJob.processed_rows || 0) })},
+          metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({ importJobId: activeJob.id, totalRows: Number(activeJob.total_rows || 0), processed: Number(activeJob.processed_rows || 0) })}::jsonb,
           updated_at = now()
       where id = ${run.id}
     `;
@@ -749,8 +801,8 @@ async function createImportJobFromZamil(run) {
     where source_id = 'zamil'
   `;
 
+  let captureId = run.captureId ?? null;
   try {
-    const plan = await resolveSyncPlan(run);
     await sql`
       update sync_runs
       set message = ${`بدأ VPS تنفيذ ${plan.description}.`},
@@ -758,14 +810,18 @@ async function createImportJobFromZamil(run) {
           updated_at = now()
       where id = ${run.id}
     `;
-    const fetched = await fetchZamilOrdersForPlan(plan);
+    if (!prepared) captureId = await beginSourceCapture(3600);
+    const fetched = prepared ? prepared.value : await fetchZamilOrdersForPlan(plan);
     const preview = fetched.preview;
     const rawOrders = Array.isArray(fetched.orders) ? fetched.orders : [];
     const totalRows = Number(fetched.fetchedCount || preview?.summary?.totalRows || rawOrders.length || 0);
     if (totalRows > maxSyncRows) {
       throw new Error(`Zamil sync returned ${totalRows} rows, above max ${maxSyncRows}.`);
     }
-    const orders = rawOrders.map(applyZamilImportSource);
+    const sourceOrders = rawOrders.map(applyZamilImportSource);
+    const orders = captureId
+      ? sourceOrders.map(order => ({ ...order, __zamilCaptureId: String(captureId) }))
+      : sourceOrders;
     if (!orders.length && plan.mode === "full") {
       throw new Error("No Zamil orders were found to sync.");
     }
@@ -773,7 +829,12 @@ async function createImportJobFromZamil(run) {
 
     const jobId = randomId("import");
     const fileName = `zamil-source-sync-${plan.mode}-${new Date().toISOString()}.json`;
-    await sql.begin(async (tx) => {
+    const committedJobId = await sql.begin(async (tx) => {
+      const [current] = await tx`select status from sync_runs where id = ${run.id} for update`;
+      if (current?.status !== "running") return;
+      if (captureId) {
+        await tx`select public.seal_zamil_capture(${captureId}::bigint, ${sql.json(sourceOrders.map(normalizeOrder))}::jsonb)`;
+      }
       await tx`
         insert into import_jobs (
           id, file_name, status, orders_json, total_rows, processed_rows, imported_count,
@@ -827,10 +888,13 @@ async function createImportJobFromZamil(run) {
             updated_at = now()
         where source_id = 'zamil'
       `;
+      return jobId;
     });
-    console.log(`Created ${plan.mode} Zamil import job ${jobId} with ${orders.length} rows from ${totalRows} fetched rows.`);
-    return jobId;
+    if (!committedJobId) await abortSourceCapture(captureId);
+    else console.log(`Created ${plan.mode} Zamil import job ${jobId} with ${orders.length} rows from ${totalRows} fetched rows.`);
+    return committedJobId || null;
   } catch (error) {
+    await abortSourceCapture(captureId);
     const message = clean(error?.message || error || "Zamil sync failed.", 500);
     console.error("Zamil sync run failed", { runId: run.id, message });
     await sql`
@@ -839,9 +903,9 @@ async function createImportJobFromZamil(run) {
           finished_at = now(),
           failed_count = 1,
           message = ${message},
-          metadata_json = ${sql.json({ error: message, trigger: run.trigger || "automatic" })},
+          metadata_json = coalesce(metadata_json, '{}'::jsonb) || ${sql.json({ error: message, trigger: run.trigger || "automatic" })}::jsonb,
           updated_at = now()
-      where id = ${run.id}
+      where id = ${run.id} and status = 'running'
     `;
     await sql`
       update order_source_connections
@@ -857,10 +921,51 @@ async function createImportJobFromZamil(run) {
 
 async function maybeCreateZamilImportJob() {
   await expireStaleSyncRuns();
+  if (await latestActiveImportJob()) return false;
   const queued = await claimQueuedSyncRun();
   const run = queued || await maybeCreateAutomaticSyncRun();
-  if (!run) return false;
-  await createImportJobFromZamil(run);
+  if (run) {
+    const plan = await resolveSyncPlan(run);
+    if (plan.mode === "full" && !once) {
+      await sql`
+        update sync_runs
+        set metadata_json = coalesce(metadata_json, '{}'::jsonb)
+              || '{"syncMode":"full","phase":"background_fetch"}'::jsonb,
+            message = 'بدأ جلب زامل الكامل في الخلفية.', updated_at = now()
+        where id = ${run.id} and status = 'running'
+      `;
+      try {
+        const captureId = await beginSourceCapture(240);
+        fullFetch.start({ ...run, captureId }, plan, fetchZamilOrdersForPlan);
+      } catch (error) {
+        await sql`update sync_runs set status = 'failed', failed_count = 1, finished_at = now(),
+          updated_at = now(), message = ${clean(error?.message || "Zamil capture failed.", 500)}
+          where id = ${run.id} and status = 'running'`;
+      }
+    } else {
+      if (plan.mode === "smart") await abortSourceCapture(fullFetch.supersede()?.captureId);
+      await createImportJobFromZamil(run, plan);
+    }
+    return true;
+  }
+  const prepared = fullFetch.takeReady();
+  if (!prepared) return false;
+  if (prepared.superseded || prepared.result.error) {
+    if (!prepared.superseded) await abortSourceCapture(prepared.run.captureId);
+    const message = prepared.superseded
+      ? "تم تجاوز نتيجة جلب زامل الكامل بعد بدء مزامنة ذكية أحدث."
+      : clean(prepared.result.error?.message || "Zamil full fetch failed.", 500);
+    await sql`
+      update sync_runs
+      set status = ${prepared.superseded ? "skipped" : "failed"},
+          failed_count = ${prepared.superseded ? 0 : 1},
+          skipped_count = ${prepared.superseded ? 1 : 0},
+          finished_at = now(), updated_at = now(), message = ${message}
+      where id = ${prepared.run.id} and status = 'running'
+    `;
+    return false;
+  }
+  await createImportJobFromZamil(prepared.run, prepared.plan, prepared.result);
   return true;
 }
 
@@ -968,10 +1073,17 @@ async function processOneChunk() {
 
 async function runCycle() {
   let processed = 0;
-  for (let index = 0; index < maxChunksPerCycle; index += 1) {
-    const didWork = await processOneChunk();
-    if (!didWork) break;
-    processed += 1;
+  try {
+    for (let index = 0; index < maxChunksPerCycle; index += 1) {
+      const didWork = await processOneChunk();
+      if (!didWork) break;
+      processed += 1;
+    }
+  } catch (error) {
+    // One failed cycle (a database or Zamil blip) used to end the process; the restart then lost
+    // the Zamil login and any full export running in the background. The next cycle retries.
+    if (once) throw error;
+    console.error(`Zamil runner cycle failed: ${clean(error?.message || error, 500)}`);
   }
   try {
     await maybeRunVpsAutomaticAssignment({ newOrders: processed > 0 });

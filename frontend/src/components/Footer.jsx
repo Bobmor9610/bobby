@@ -43,7 +43,7 @@ const fallbackFooter = {
     { label: 'Login', url: '/signin' },
   ],
   customerServiceLinks: [
-    { label: 'Support', url: 'mailto:info@kumeelalnahab.com' },
+    { label: 'Support', url: 'mailto:info@trkeebpro.app' },
   ],
   socialLinks: [],
   copyrightText: '© 2026 Professional Customer Care',

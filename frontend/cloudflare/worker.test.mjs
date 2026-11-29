@@ -135,6 +135,19 @@ describe("frontend staging proxy", () => {
     });
   });
 
+  it("refuses Excel uploads without an explicit origin and makes no network call", async () => {
+    const fetchMock = mock.method(globalThis, "fetch", async () => {
+      throw new Error("An unconfigured upload must not leave the Worker");
+    });
+    const response = await worker.fetch(
+      new Request("https://staging.trkeebpro.app/api/operations/excel-import/upload"),
+      {}
+    );
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "excel_upload_gateway_unavailable");
+    assert.equal(fetchMock.mock.callCount(), 0);
+  });
+
   it("sends Excel uploads only to the configured Staging origin", async () => {
     const fetchMock = mock.method(globalThis, "fetch", async (request) => {
       assert.equal(new URL(request.url).origin, "https://api-staging.trkeebpro.app");

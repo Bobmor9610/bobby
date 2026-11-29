@@ -15,8 +15,8 @@ export default function DataDeletion() {
         <h1>{lang === 'ar' ? 'تعليمات حذف البيانات' : 'Data deletion instructions'}</h1>
         <p>
           {lang === 'ar'
-            ? 'يمكنك طلب حذف أو تصحيح بياناتك الشخصية المرتبطة بخدمات kumeelalnahab.com.'
-            : 'You can request deletion or correction of personal data associated with kumeelalnahab.com services.'}
+            ? 'يمكنك طلب حذف أو تصحيح بياناتك الشخصية المرتبطة بخدمات trkeebpro.app.'
+            : 'You can request deletion or correction of personal data associated with trkeebpro.app services.'}
         </p>
       </div>
 

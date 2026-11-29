@@ -102,7 +102,7 @@ async function proxyApiRequest(request, env) {
   let serviceBindingResponse = null;
 
   if (isExcelUploadRequest) {
-    const uploadOrigin = excelUploadOrigin || String(env.API_FALLBACK_ORIGIN || "https://api.kumeelalnahab.com").trim();
+    const uploadOrigin = excelUploadOrigin || String(env.API_FALLBACK_ORIGIN || "").trim();
     if (uploadOrigin) {
       try {
         const uploadUrl = new URL(`${incomingUrl.pathname}${incomingUrl.search}`, uploadOrigin);

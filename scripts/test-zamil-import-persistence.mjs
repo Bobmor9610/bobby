@@ -105,6 +105,16 @@ try {
  assert.equal(night.zamil_history_json.messages.length,1);assert.equal(night.notes,'Local note');
  const lockHolder2=await sql.reserve();await lockHolder2`begin`;await lockHolder2.unsafe('lock table service_orders in share row exclusive mode');
  try {assert.equal((await sql.begin(tx=>nightWriter(tx,oldRow))).action,'unchanged');} finally {await lockHolder2`rollback`;lockHolder2.release();}
+ // Owner decision 2026-11-12: Zamil's date is authoritative for an assigned open order; the
+ // assignment stays and the change is recorded for review. A replay changes nothing further.
+ await sql`update service_orders set technician_id=10,scheduled_date='2026-11-08',preferred_date='2026-11-08',coordination_note='Called customer' where external_work_order_id='900050'`;
+ const moved={...rows[50],scheduledDate:'2026-11-12',preferredDate:'2026-11-12'};
+ assert.equal((await sql.begin(tx=>writer(tx,moved))).action,'updated');
+ const [assigned]=await sql`select scheduled_date,preferred_date,technician_id,status,coordination_note,zamil_history_json from service_orders where external_work_order_id='900050'`;
+ assert.equal(assigned.scheduled_date.toISOString().slice(0,10),'2026-11-12');assert.equal(assigned.preferred_date.toISOString().slice(0,10),'2026-11-12');
+ assert.equal(Number(assigned.technician_id),10);assert.equal(assigned.status,'scheduled');assert.equal(assigned.coordination_note,'Called customer');
+ assert.deepEqual(assigned.zamil_history_json.review,{code:'SOURCE_SCHEDULE_CHANGED',proposedDate:'2026-11-12',localDate:'2026-11-08',assignmentReview:true});
+ assert.equal((await sql.begin(tx=>writer(tx,moved))).action,'unchanged');
  console.log(JSON.stringify({ok:true,realPostgres:true,rows:60,failedFirstRowIsolated:true,laterHistorySaved:true,terminalAndPlanningPreserved:true,replayIdempotent:true,staleConsumerFenced:true,noopRowsTakeNoTableLock:true,newMessageStillWritten:true,oldClosedHistoryNotRewritten:true}));
 } finally {
  if(sql)await sql.end({timeout:5});

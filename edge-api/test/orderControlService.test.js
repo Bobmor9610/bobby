@@ -148,3 +148,29 @@ it('reports assignment contention as a retryable conflict, retaining unknown fai
  const unknown=createHarness({error:new Error('network unavailable')});
  await assert.rejects(()=>unknown.service.executeOrderControlCommand(request(command),'42',{}),/network unavailable/);
 });
+
+// Owner decision 2026-11-12: the system owner cannot override a Zamil order's appointment date locally.
+describe("Zamil appointment date ownership in system-owner commands", () => {
+  const base = { action: "order.edit_core", reason: "Owner schedule correction for review", confirmationReference: "SO-42", expectedVersion: 3 };
+  it("refuses a local scheduled or preferred date change on a Zamil order before the database command", async () => {
+    for (const payload of [{ scheduledDate: "2026-11-20" }, { preferredDate: "2026-11-20" }]) {
+      const { service, calls } = createHarness({ order: { id: 42, request_number: "SO-42", closure_policy: "provider_otp", status: "scheduled", scheduled_date: "2026-11-12", preferred_date: "2026-11-12", control_version: 3 } });
+      const response = await service.executeOrderControlCommand(request({ ...base, payload }), "42", {});
+      assert.equal(response.status, 409);
+      assert.equal(response.data.code, "ZAMIL_DATE_SOURCE_OWNED");
+      assert.equal(calls.length, 0);
+    }
+  });
+  it("still allows the time slot and coordination note, and an unchanged date, on a Zamil order", async () => {
+    const { service, calls } = createHarness({ order: { id: 42, request_number: "SO-42", closure_policy: "provider_otp", status: "scheduled", scheduled_date: "2026-11-12", control_version: 3 } });
+    const response = await service.executeOrderControlCommand(request({ ...base, payload: { scheduledDate: "2026-11-12", scheduledTime: "14:00", coordinationNote: "Customer asked for afternoon" } }), "42", {});
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+  });
+  it("allows the date change on a manual (non-Zamil) order", async () => {
+    const { service, calls } = createHarness({ order: { id: 42, request_number: "SO-42", closure_policy: "manual", status: "scheduled", scheduled_date: "2026-11-12", control_version: 3 } });
+    const response = await service.executeOrderControlCommand(request({ ...base, payload: { scheduledDate: "2026-11-20" } }), "42", {});
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+  });
+});

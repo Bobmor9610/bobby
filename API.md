@@ -125,6 +125,9 @@ All five school-registry endpoints require an authenticated `admin` or `operatio
 
 - `POST /api/projects/:id/site-imports/preview` accepts `multipart/form-data` with one `file` part whose name ends in `.xlsx`. The file is limited to 5 MiB; the separate request `Content-Length` ceiling is 5 MiB plus 256 KiB for multipart framing. ZIP metadata is first checked for at most 256 entries, 16 MiB for any one original entry, and 32 MiB total original size. A bounded streaming validation then counts actual decompressed bytes without retaining entry contents, enforces the same size ceilings, and rejects declared/actual size mismatches before workbook parsing. The workbook must contain exactly one worksheet and at most 5,000 non-empty data rows. Required bilingual column aliases cover school code/name, an area code or name that resolves to this project, and non-negative PostgreSQL-range integer window/split quantities with at least one positive quantity; an aggregate quantity that would exceed that integer range is a blocking validation issue. Active project cities are resolved from `city_code`/`city_name`; East and West Dammam resolve to `dammam` while retaining their separate `education_office` labels. Missing city is allowed only for a single active project city; ambiguous, unknown, and out-of-scope cities are blocking issues. Address, coordinates, contact name/phone, notes, and education office are optional. A successful validation is `200` with `{ importId, projectId, status: "preview", sourceRevision, hasBlockingErrors, requiresVarianceReason, summary, areaReconciliation, issues }`. `summary` contains `rowCount`, `validRowCount`, error/warning and added/updated/unchanged/missing counts, `uniqueSchoolCount`, `windowUnitCount`, and `splitUnitCount`. Each reconciliation item contains the project area identity, imported and planned window/split totals, their deltas, and `status: "match"|"mismatch"`; each issue contains only `rowNumber`, `severity`, `code`, `fieldName`, `message`, and `safeValue`. Normalized rows, including stable project-area-city identity and education office, are persisted server-side and are not returned. Row validation errors still produce a persisted `200` preview with `hasBlockingErrors: true`; malformed multipart/XLSX/sheet input returns `400`, an unknown project returns `404`, duplicate active or already committed file content returns `409`, and request/file/archive/row-limit violations return `413`. This dynamic preview route uses the dedicated Excel rate-limit policy of five requests per minute.
 - `POST /api/projects/:id/site-imports/commit` accepts JSON `{ "importId": "<uuid>", "expectedSourceRevision": 0, "varianceReason": "" }`; the reason is trimmed, may be blank when reconciliation matches, and otherwise must contain 10-2,000 characters. A mismatched reconciliation requires at least 10 characters. `expectedSourceRevision` must be a non-negative integer and must equal both the project's current revision and the revision captured by the preview. Success is `200` with `{ importId, projectId, status: "committed", sourceRevision, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount }`. Invalid identifiers/revision or a reason longer than 2,000 characters return `400`; a reason of 1-9 characters returns `422`; a missing project or preview returns `404`; a stale revision, expired or already-consumed preview, or duplicate committed content returns `409`; blocking preview errors or a missing/short variance reason when area equipment totals differ from the plan return `422`.
+
+Local candidate `20261112141547_school_import_nonretryable_revision_conflicts.sql` changes the two deterministic source/preview revision checks in the legacy commit implementation to SQLSTATE `PT409`. PostgREST then returns HTTP 409 without treating a business conflict as a retryable serialization failure. The existing Worker message mapping preserves its public 409 response; native PostgreSQL serialization failures are unchanged. This migration is locally verified and not applied to Staging or Production.
+
 - `GET /api/projects/:id/sites` accepts optional `areaId`, `cityCode`, `educationOffice`, `presence=present|missing_from_latest`, `status=active|inactive`, and a `q` search (trimmed to 200 characters) in addition to pagination. City and office predicates are applied in Supabase before `limit`/`offset`, so `total` is not a current-page aggregation. Success is `200 { sites, page, pageSize, total, totalPages }`. Each site has `{ id, projectId, projectAreaId, projectAreaCityId, cityCode, cityName, educationOffice, siteCode, name, status, sourcePresenceStatus, sourceRevision, lastSeenImportId, equipmentTargets, windowUnitCount, splitUnitCount }`; each equipment target includes its stable type id/code, planned and published-baseline quantities, source import, and source-presence status. Invalid area, city, presence, or status filters return `400`.
 - `GET /api/projects/:id/site-imports` accepts pagination and returns `200 { imports, page, pageSize, total, totalPages }`. Each history item contains `{ id, projectId, fileName, status, sourceRevision, rowCount, validRowCount, errorCount, warningCount, addedCount, updatedCount, unchangedCount, missingCount, uniqueSchoolCount, windowUnitCount, splitUnitCount, previewedAt, expiresAt, committedAt }`.
 - `GET /api/projects/:id/site-import-issues` requires a UUID `importId` query parameter plus optional pagination and returns `200 { issues, page, pageSize, total, totalPages }`. Each issue contains `{ id, importId, rowNumber, severity, code, fieldName, message, safeValue }`; the database query scopes the import through the requested project. An invalid or missing `importId` returns `400`.
@@ -212,6 +215,8 @@ Project error mapping is stable: malformed IDs/payloads are `400`, missing scope
 
 Internal message creation atomically appends both `order_messages` and the service-order audit entry. Technicians may read or write only conversations for orders assigned to their own technician profile. A regional technician manager may additionally access orders assigned to members whose `manager_technician_id` points to that manager; unrelated technicians receive `403`.
 
+`GET .../messages` returns the newest 200 messages, oldest first. `POST .../messages` takes `{ "message": "..." }` and an optional `Idempotency-Key` UUID header (migration `20261119120000_order_message_idempotency.sql`). Without a key the previous behaviour is unchanged (text over 2000 characters is cut). With a key: a new message answers `201`, a resend of the same key by the same user for the same order and text answers `200` with `replayed: true` and adds no row or audit entry, the same key with other text or another order answers `409 ORDER_MESSAGE_IDEMPOTENCY_KEY_REUSED`, and text over 2000 characters answers `400 ORDER_MESSAGE_TOO_LONG`. Success bodies carry `messages`, `sent` (the stored row) and `replayed`. A malformed key answers `400 ORDER_MESSAGE_IDEMPOTENCY_INVALID`; storage failures answer `503 ORDER_MESSAGES_UNAVAILABLE` without database text. The KumeelTech app sends a key for every message and resends with the same key after a lost answer. Apply the migration before deploying this Worker: keyed sends need the new function signature, while unkeyed calls work before and after it.
+
 `GET /api/operations/orders` supports bounded pagination plus `search`, `dateFrom`, `dateTo`, comma-separated
 `status`, `cities`, `technicianIds`, `acTypes`, and `importMethods`, single `city`, `technicianId`, `source`, `warehouseReceipt`
 (`received|not_received`), `sortBy`, and `sortDir`. The `search` value matches the request number, external SO/WO
@@ -228,6 +233,8 @@ remains searchable and available to backend provider integrations, but is not re
 operational reports.
 
 The internal automation endpoint is `POST /api/internal/operations/orders/auto-assign` and requires the VPS token.
+
+Customer-service order drawers may read `GET /api/operations/orders/:id`. For `GET /api/operations/reference-data`, customer service receives only the existing intake catalogs (no technicians or internal areas); admin/operations retain the full normalized reference response. Analytics and operations summary remain restricted. This supports the customer-service site-issue resolution workflow.
 
 Assignment candidate reads are bounded to 500 actionable orders using the effective task date. Automatic assignment and review records are committed through one guarded batch; automatic unassignment succeeds only when the technician and latest automatic-assignment audit entry still match the values reviewed by the caller. Coverage-derived automatic assignment considers only top-level technician managers, so a team member receives an order only through an explicit Excel technician code or a later manual delegation by that manager. Manual assignment uses `PUT /api/operations/orders/:id` with only `{ "technicianId": ... }`. Admin and operations-manager callers may assign an order only to a top-level regional technician manager. A regional technician manager may then delegate an order already held by that manager or a linked member to itself or another member of the same team. Ordinary technicians, cross-team delegation, and complete unassignment by a regional manager return `403`. A concurrent assignment change returns `409` and requires a refresh before retry.
 
@@ -329,6 +336,62 @@ on `/close-approve` and on admin `/status` completion; the override is recorded 
 entry. Technicians cannot override. Provider sync and desktop batch-status imports are exempt because they mirror
 closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
 authoritative for open orders, including orders that already have a technician or coordination note.
+
+Scheduling authority (owner decision 2026-11-12):
+- Operations managers, admins and customer service reschedule orders with the dedicated scheduling update
+  (`PUT /api/operations/orders/:id` with `scheduledDate` and only `scheduledTime`, `coordinationNote`, `customerAction`
+  and `status: "scheduled"`), from the reschedule panel in the order details. Senior management is the system-owner
+  authority (an admin with an active grant); the plain `admin` role keeps its existing operations powers.
+- The source sync (`scripts/zamil-sync-policy.mjs::reconcileZamilOperationalFields`) applies a changed Zamil date to an
+  open order even when it is assigned or annotated, keeps the assignment, and stores
+  `zamil_history_json.review = { code: "SOURCE_SCHEDULE_CHANGED", proposedDate, localDate, assignmentReview }`. The
+  order detail shows this above the Zamil history so the assignment and capacity can be reviewed. The assignment guard
+  does not block such a move for work the same manager already owns. A same-day Zamil date keeps the local time slot.
+  Closed orders are never re-dated or reopened; a differing Zamil date on them, or a missing Zamil date, is recorded as
+  `SOURCE_SCHEDULE_DIFFERS` and the local date is kept.
+- No role may change a Zamil order's date locally: `PUT /api/operations/orders/:id` and the system-owner
+  `order.edit_core` command return `409` `ZAMIL_DATE_SOURCE_OWNED` (with `field`) for a changed `scheduledDate` or
+  `preferredDate`. Time slots and coordination notes stay editable; non-Zamil orders are unaffected.
+- Technicians can neither request nor perform rescheduling: `PUT /api/operations/orders/:id/status` with
+  `status: "rescheduled"` returns `403` `TECHNICIAN_RESCHEDULE_FORBIDDEN` before any writer, on every path. The
+  technician command accepts only `in_transit`, and the technician workspace no longer offers the action.
+
+Technician site problems (owner decision 2026-11-12; `edge-api/src/services/orderSiteIssuesService.js`, migration
+`20261112160000_order_site_issues.sql`). A report never changes the order's status, date or assignment. Notification inbox rows and durable push intents commit with the report; exact and concurrent retries do not create another report or notification. Queue dispatch failure/partial enqueue returns transient `503 SITE_ISSUES_DELIVERY_PENDING` after persisting the report, so the client retries the same key and recovers pending delivery even without a Staging cron.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| POST | `/api/technician/orders/:id/site-issues` | technician (assigned, or the top-level manager of the assigned direct member) | UUID `Idempotency-Key` required. Body `{ category, note? }`; `category` is one of `customer_unreachable`, `site_not_ready`, `access_refused`, `missing_parts`, `customer_refused`, `wrong_address`, `safety_hazard`, `other` (note required). `201` new, `200` exact replay. Notifies admin, operations managers and customer service once. Also used by the Android app. |
+| GET | `/api/operations/orders/:id/site-issues` | admin, operations_manager, customer_service | Issues for one order, newest first (at most 50). |
+| GET | `/api/operations/site-issues` | admin, operations_manager, customer_service | Open issues with order reference, customer, city, status and date; `limit` 1-200, default 50. |
+| POST | `/api/operations/site-issues/:id/resolve` | admin, operations_manager, customer_service | Body `{ resolutionNote }` (required, at most 1000). |
+
+Errors are `{ code, message }`: `403` `SITE_ISSUE_ACTOR_INVALID`; `404` `SITE_ISSUE_ORDER_NOT_FOUND` (also out of scope)
+or `SITE_ISSUE_NOT_FOUND`; `409` `SITE_ISSUE_ORDER_CLOSED`, `SITE_ISSUE_ALREADY_RESOLVED`,
+`SITE_ISSUE_IDEMPOTENCY_KEY_REUSED`; `400` `SITE_ISSUE_CATEGORY_INVALID`, `SITE_ISSUE_NOTE_REQUIRED`,
+`SITE_ISSUE_NOTE_TOO_LONG`, `SITE_ISSUE_IDEMPOTENCY_INVALID`.
+
+Technician field guide (owner decision 2026-11-13; `edge-api/src/services/fieldGuideService.js`, migration
+`20261113120000_field_guide.sql`). One document in immutable numbered versions: the cases that lead to deductions,
+how to use the app, and how to deal with customers. Technicians read the current version in the Android app and
+accept it; the acceptance names the exact version and is never changed. All routes return
+`503 FIELD_GUIDE_DISABLED` unless `FIELD_GUIDE_HTTP_ENABLED=true` (`false` in Production and Staging configuration).
+Role lists are exact.
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/api/technician/field-guide` | technician | `{ guide, acknowledgedAt }`; `guide` is `null` until the first version is published, `acknowledgedAt` is `null` until this account accepts the current version. |
+| POST | `/api/technician/field-guide/acknowledgements` | technician | Body `{ version }`. Only the current version; `201` first time, `200` repeat (returns the first time). |
+| GET | `/api/operations/field-guide` | admin, operations_manager | `{ current, versions }`; history newest first with acceptance counts. |
+| POST | `/api/operations/field-guide/versions` | admin, operations_manager | Body `{ expectedVersion, title, sections, requiresAcknowledgement?, changeNote? }`; `expectedVersion` is the version the editor started from (`0` for the first). `201 { guide }`. At most 256 KiB. |
+| GET | `/api/operations/field-guide/versions/:version/acknowledgements` | admin, operations_manager | Every active technician account with `acknowledgedAt` or `null`, not-yet-accepted first. |
+
+A section is `{ id, category, title, body }`: `id` is lowercase letters, digits, `-` or `_` (unique, at most 64);
+`category` is `deductions`, `app_guide`, `customer_conduct` or `general`; `title` and `body` are `{ ar, en?, ur? }`
+with Arabic required (title at most 200, body at most 20000 characters; line breaks kept). 1 to 40 sections.
+Errors are `{ code, message }`: `403` `FIELD_GUIDE_ACTOR_INVALID`; `404` `FIELD_GUIDE_NOT_FOUND`; `409`
+`FIELD_GUIDE_VERSION_CONFLICT` (someone published first) or `FIELD_GUIDE_VERSION_STALE` (accepting an older version);
+`400` `FIELD_GUIDE_CONTENT_INVALID` with the failing field in `message`; `413`/`415` for oversized or non-JSON bodies.
 The browser proof-photo route accepts its optimized raster data URL, decodes it at the API boundary, and stores the
 image bytes in the configured Supabase Storage or R2 service-photo area before saving photo metadata. Historical
 raster data URLs already stored in photo metadata remain readable through the authenticated photo-view route; they
@@ -482,6 +545,7 @@ assignment transaction, status uses `/status`, and cancellation uses `POST /canc
 service is authorized to use that dedicated cancellation route for its manual-order workflow.
 
 `POST /api/admin/order-sources/zamil/sync` accepts `{ "mode": "smart" | "full" }`. The default is `smart`. Smart refresh is available to administration and operations management and queues recent/active reads plus bounded per-WO task reconciliation. Full sync is admin-only, must be requested explicitly, and scans the complete provider history. The chosen mode is persisted in `sync_runs.metadata_json.requestedMode` and propagated through the Cloudflare Queue to the VPS runner.
+An active Full run in the VPS background-fetch phase allows a Smart request to be queued.
 
 ## Additional works and accounting approval
 

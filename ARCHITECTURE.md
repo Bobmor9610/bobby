@@ -31,6 +31,8 @@ The frontend is not a trusted security boundary. Authentication, authorization, 
 
 ### Frontend
 
+Production frontend domains are `trkeebpro.app` and `www.trkeebpro.app`, matching the Cloudflare configuration read on 2026-11-13. `frontend/wrangler.toml` binds the frontend to `tarkeeb-pro-edge-api`, declares `CANONICAL_ORIGIN=https://trkeebpro.app`, and sets the explicit upload fallback to `https://api.trkeebpro.app`. Staging retains its own domains and API binding. Excel uploads require an explicitly configured origin; without one the gateway returns 503 without making a network request. The retired domain is not an implicit fallback. This local reconciliation does not deploy or change remote routing.
+
 `frontend/` is a React application. `frontend/cloudflare/worker.js` serves its assets and proxies `/api/*` through the protected backend path. The official Production and Staging hostnames always use this same-origin gateway even if a build-time API URL is misconfigured. HTML responses receive a unique CSP nonce so Cloudflare's injected Precursor bootstrap can run without enabling `unsafe-inline`. Production builds disable source maps and run a hardening step.
 
 The public root is an entrance to a private operations workspace, not a sales surface. Its philosophical identity is documented in `BRAND_IDENTITY.md`; it uses sign-in and methodology actions and excludes customer data and public contact CTAs. The identity may name the system and code owner, while operational-data ownership and contractual rights remain separate and are stated only in the legal boundary copy.
@@ -42,6 +44,8 @@ readiness, team-load and week-plan figures describe the loaded page and show a p
 when more pages exist; they do not replace authoritative workspace totals. The shared page guide
 positions its compact-layout launcher below the measured header height so wrapped mobile headers
 cannot cover the control.
+
+The owner's approved replacement domain for local contact defaults is `trkeebpro.app`: `info@`, `customerservice@`, `bookings@`, and `hashimaldrweish@` retain their local parts. Footer/legal defaults and the API's inbound-address defaults use those addresses. This source change does not provision mailboxes, alter deployed email settings, or establish delivery readiness; those provider checks remain separate.
 
 ### API Worker
 
@@ -73,6 +77,7 @@ Service photos and generated objects use the configured Supabase Storage S3 endp
 - A SQLite-backed `MonitoringCounter` Durable Object is sharded by UTC day and owns atomic incident counters. KV retains short-lived incident details and the legacy counter baseline during the transition, but new counter increments never use KV read-modify-write.
 - Native Cloudflare Rate Limiting protects auth, general API, Excel, and technician traffic.
 - Queue processing keeps imports, source sync, and assignment pushes outside interactive request latency.
+- The VPS Zamil runner schedules Smart refreshes independently of Full audits. In loop mode it fetches Full exports in the background while Smart can fetch and import. The main loop serializes import creation and chunk processing. A Smart run started during a Full fetch supersedes that Full snapshot.
 - Workers Logs persist sampled, structured request-completion events containing the request ID, method, path, status, and duration. Query strings and request bodies are not copied into these application events, and automatic invocation logs are disabled.
 - Desktop-license clients use `X-App-Password`; administration uses bearer or `X-Admin-Token` headers. Production temporarily accepts the legacy query-string transport and emits only value-free accepted/rejected metadata; Staging rejects it. Set `LEGACY_QUERY_CREDENTIALS_ENABLED=false` in Production only after a clean observation window confirms all installed clients use headers.
 - Automatic Workers Traces remain disabled while that compatibility path exists because Cloudflare trace attributes include `url.query`. Remove the fallback and rotate affected credentials before enabling sampled Production traces.

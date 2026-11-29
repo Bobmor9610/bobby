@@ -15696,6 +15696,74 @@ textarea:focus {
   min-width: 0;
 }
 
+/* Owner decision 2026-11-12: operations and customer service reschedule from the order details. */
+.ops-order-reschedule-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ops-order-reschedule-form > * {
+  min-width: 0;
+}
+
+.ops-order-reschedule-form label:has(textarea),
+.ops-order-reschedule-actions {
+  grid-column: 1 / -1;
+}
+
+.ops-order-reschedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Owner decision 2026-11-12: technician site-problem reports. */
+.technician-site-issue-form,
+.order-site-issue-resolve {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.technician-site-issue-actions,
+.order-site-issue-actions,
+.ops-open-site-issues-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ops-open-site-issues-head {
+  justify-content: space-between;
+}
+
+.order-site-issues-open,
+.ops-open-site-issues ul {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-site-issues-open > li,
+.ops-open-site-issues li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.ops-open-site-issues {
+  margin: 12px 0;
+}
+
 /* tasks */
 .operations-task-page {
   display: grid;
@@ -17527,3 +17595,16 @@ button.ops-bi-kpi-card:focus-visible {
     padding-inline: 6px;
   }
 }
+
+/* Technician field guide editor */
+.field-guide-head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.field-guide-editor, .field-guide-current, .field-guide-history { display: grid; gap: 12px; }
+.field-guide-field { display: grid; gap: 4px; }
+.field-guide-field input, .field-guide-field textarea, .field-guide-field select { width: 100%; font: inherit; }
+.field-guide-field textarea { white-space: pre-wrap; resize: vertical; }
+.field-guide-check { display: flex; gap: 8px; align-items: center; }
+.field-guide-section-editor { display: grid; gap: 10px; }
+.field-guide-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(140px, 1fr) auto; gap: 10px; align-items: end; }
+.field-guide-section-actions { display: flex; gap: 6px; }
+.field-guide-acks ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
+@media (max-width: 640px) { .field-guide-row { grid-template-columns: 1fr; } }

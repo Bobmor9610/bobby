@@ -1,0 +1,57 @@
+{
+  "prepared_date_riyadh": "2026-11-13",
+  "branch": "recovery/staging-order-edit-hotfix-20261113",
+  "commit": "9779a96e72c1fadfebe098384836cd9acc4790b3",
+  "baseline_deployed_version": "dd23f52f-dfbd-4041-ab1a-b78242bd95b7",
+  "target_worker": "tarkeeb-pro-edge-api-staging",
+  "target_project": "vujcasxqmzltfmstijwu",
+  "runtime_diff": "Only remove project_id from existing-order SELECT in applicationService.js",
+  "g1_g8_preserved": true,
+  "frontend_deployment": false,
+  "migration_application": false,
+  "production_action": false,
+  "expected_stage_vars": {
+    "APP_ENABLED": "true",
+    "ASSIGNMENT_POLICY_HTTP_ENABLED": "true",
+    "ASSIGNMENT_POLICY_WRITES_ENABLED": "true",
+    "ASSIGNMENT_POLICY_QUEUE_ENABLED": "true",
+    "ADDITIONAL_WORKS_HTTP_ENABLED": "false",
+    "ADDITIONAL_WORKS_WRITES_ENABLED": "false"
+  },
+  "bundle_sha256": {
+    "index.js": "b7fcdb297438f115f007a8d5ad8831fb90fd5222ac51c87f44f0de7274298800",
+    "index.js.map": "3617e3d6487802837505aca456de0fa682ea849ee91ca91a0af494f35a5bf968",
+    "README.md": "cab6f00b2f50a69c0381333b00bae8cbb6c6eceff9b7b3c6021bdcf0a3431f5f"
+  },
+  "source_sha256": "353b69b117bd6ef913a1cccfb282aeed83806cbf0cef7ee291874afeec44dd62",
+  "preserved_snapshot_source_sha256": "b7f12ced4b8802269833a2b90ee0e4b9f05160b49543955a0d4b326c5b9b02fb",
+  "checks": {
+    "worker_passed": 1561,
+    "worker_failures": 0,
+    "lint": "pass",
+    "staging_gate": "pass",
+    "staging_dry_run": "pass",
+    "uploaded": true,
+    "remote_staging_gate": "pass"
+  },
+  "approval_pending": false,
+  "approval": "Owner continuation: اكمل; bounded Staging API hotfix and synthetic verification",
+  "deployed_version": "c81bf07a-bac1-40d1-b5b7-3ed0e073958d",
+  "deployed_at_utc": "2026-11-13T10:30:23.707719Z",
+  "http_verification": {
+    "operations_update": 200,
+    "customer_service_reschedule": 200,
+    "technician_reschedule": 403,
+    "technician_error_code": "TECHNICIAN_RESCHEDULE_FORBIDDEN",
+    "health": 200,
+    "all_synthetic_logouts": 200
+  },
+  "cleanup": {
+    "fixture_rows_remaining": 0,
+    "auth_users_remaining": 0,
+    "credential_file_removed": true,
+    "migration_history": 148,
+    "replication_role": "origin"
+  },
+  "physical_device_or_zamil_sync_verified": false
+}

@@ -92,12 +92,12 @@ describe("technician start and reschedule on service_orders", () => {
     assert.equal(h.notifications.length, notified);
   });
 
-  it("rejects a reused key with a different command", async () => {
+  it("refuses a reschedule even when it reuses a key already applied", async () => {
     const h = harness();
     await h.send({ status: "in_transit" }, KEY_A);
     const reused = await h.send({ status: "rescheduled", suspensionReason: "Customer absent" }, KEY_A);
-    assert.equal(reused.status, 409);
-    assert.equal(reused.data.code, "IDEMPOTENCY_KEY_REUSED");
+    assert.equal(reused.status, 403);
+    assert.equal(reused.data.code, "TECHNICIAN_RESCHEDULE_FORBIDDEN");
     assert.equal(h.writes.length, 1);
   });
 
@@ -119,28 +119,29 @@ describe("technician start and reschedule on service_orders", () => {
     assert.equal(h.writes.length, 0);
   });
 
-  it("reschedules from scheduled or in transit with a reason, once", async () => {
-    for (const status of ["scheduled", "in_transit"]) {
-      const h = harness({ status });
-      const missing = await h.send({ status: "rescheduled" }, KEY_A);
-      assert.equal(missing.status, 422);
-      const response = await h.send({ status: "rescheduled", suspensionReason: "Customer absent", suspensionNote: "Synthetic" }, KEY_B);
-      assert.equal(response.status, 200, status);
-      assert.equal(h.row().status, "suspended");
-      assert.equal(h.row().exception_status, "rescheduled");
-      assert.equal(h.row().suspension_reason, "Customer absent");
-      const notified = h.notifications.length;
-      await h.send({ status: "rescheduled", suspensionReason: "Customer absent", suspensionNote: "Synthetic" }, KEY_B);
-      assert.equal(h.writes.length, 1);
-      assert.equal(h.notifications.length, notified);
+  it("refuses technician rescheduling from every state, with or without a reason (owner decision 2026-11-12)", async () => {
+    for (const status of ["scheduled", "in_transit", "suspended", "pending"]) {
+      for (const body of [
+        { status: "rescheduled" },
+        { status: "rescheduled", suspensionReason: "Customer absent", suspensionNote: "Synthetic" },
+        { status: "Rescheduled", suspensionReason: "Customer absent" },
+      ]) {
+        const h = harness({ status });
+        const response = await h.send(body, KEY_B);
+        assert.equal(response.status, 403, `${status} -> ${body.status}`);
+        assert.equal(response.data.code, "TECHNICIAN_RESCHEDULE_FORBIDDEN");
+        assert.equal(h.writes.length, 0);
+        assert.equal(h.notifications.length, 0);
+        assert.equal(h.row().status, status);
+      }
     }
   });
 
   it("refuses transitions outside the technician table", async () => {
-    for (const [status, body] of [["suspended", { status: "in_transit" }], ["completed", { status: "rescheduled", suspensionReason: "x" }], ["scheduled", { status: "scheduled" }], ["scheduled", { status: "pending" }]]) {
+    for (const [status, body] of [["suspended", { status: "in_transit" }], ["completed", { status: "rescheduled", suspensionReason: "x" }], ["scheduled", { status: "scheduled" }], ["scheduled", { status: "pending" }], ["scheduled", { status: "suspended", suspensionReason: "x" }]]) {
       const h = harness({ status });
       const response = await h.send(body, KEY_A);
-      assert.ok([400, 409].includes(response.status), `${status} -> ${body.status}: ${response.status}`);
+      assert.ok([400, 403, 409].includes(response.status), `${status} -> ${body.status}: ${response.status}`);
       assert.equal(h.writes.length, 0);
     }
   });

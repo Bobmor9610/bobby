@@ -5,6 +5,7 @@ import {
   readMappedTechnicianAuthProfile,
 } from "./technicianAuthProfile.js";
 import { normalizeSystemAuthorities } from "./systemAuthorityService.js";
+import { recordRequestStage } from "./requestObservability.js";
 
 export function createAuthSessionService({
   readActiveUser,
@@ -41,17 +42,23 @@ export function createAuthSessionService({
         )
       );
       const userId = String(authUser.sub || authUser.id || "").trim();
+      // Independent reads: run them together instead of one round-trip after the other.
+      const contextStartedAt = Date.now();
+      const [rawSystemAuthorities, technician] = await Promise.all([
+        isNumericApplicationUserId(userId) ? readSystemAuthoritiesForUser(env, userId) : [],
+        readMappedTechnicianAuthProfile({
+          env,
+          userId,
+          role,
+          email: authUser.email,
+          readTechnicianForUser,
+          mapTechnician,
+        }),
+      ]);
+      recordRequestStage(request, "session_ctx", Date.now() - contextStartedAt);
       const systemAuthorities = isNumericApplicationUserId(userId)
-        ? normalizeSystemAuthorities(await readSystemAuthoritiesForUser(env, userId))
+        ? normalizeSystemAuthorities(rawSystemAuthorities)
         : [];
-      const technician = await readMappedTechnicianAuthProfile({
-        env,
-        userId,
-        role,
-        email: authUser.email,
-        readTechnicianForUser,
-        mapTechnician,
-      });
 
       return json(
         {

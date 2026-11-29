@@ -15,7 +15,7 @@ loadEnvFiles([
   path.join(repoRoot, "edge-api", ".dev.vars"),
 ]);
 
-const baseUrl = String(process.env.OPS_HEALTH_BASE_URL || "https://api.kumeelalnahab.com").replace(/\/+$/, "");
+const baseUrl = String(process.env.OPS_HEALTH_BASE_URL || "https://api.trkeebpro.app").replace(/\/+$/, "");
 const apiUrl = `${baseUrl}/api`;
 const checks = [];
 

@@ -226,10 +226,8 @@ describe("auth request helpers", () => {
             email: "tech@example.com",
             status: "active",
             role: "technician",
+            user_workspace_roles: [{ role: "technician" }],
           }]);
-        }
-        if (requestUrl.includes("/rest/v1/user_workspace_roles?")) {
-          return Response.json([{ role: "technician" }]);
         }
         return Response.json({ message: "unexpected request" }, { status: 500 });
       },
@@ -251,15 +249,136 @@ describe("auth request helpers", () => {
     assert.equal(user.supabaseUserId, "4aa49c80-6ed8-4525-aaca-5116be2a3a20");
     assert.equal(user.role, "technician");
     assert.deepEqual(user.workspaceRoles, ["technician"]);
-    assert.equal(requestedUrls.length, 3);
+    assert.equal(requestedUrls.length, 2);
     assert.deepEqual(requestedUrls[0].headers, {
       apikey: "sb_publishable_test",
       Authorization: "Bearer supabase-access-token",
     });
+    assert.match(requestedUrls[1].url, /select=[^&]*user_workspace_roles\(role\)/);
     assert.equal(requestedUrls[1].headers.apikey, "sb_secret_test");
     assert.equal(requestedUrls[1].headers.Authorization, undefined);
-    assert.equal(requestedUrls[2].headers.apikey, "sb_secret_test");
-    assert.equal(requestedUrls[2].headers.Authorization, undefined);
+  });
+
+  function supabaseJwt(sub) {
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    return `${encode({ alg: "ES256", typ: "JWT" })}.${encode({ sub, role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })}.signature`;
+  }
+
+  function supabaseProfileFetch({ verifiedId, onRequest }) {
+    return async (url) => {
+      const requestUrl = String(url);
+      const result = onRequest?.(requestUrl);
+      if (result) await result;
+      if (requestUrl.endsWith("/auth/v1/user")) {
+        return verifiedId ? Response.json({ id: verifiedId, email: "tech@example.com" }) : new Response("{}", { status: 401 });
+      }
+      if (requestUrl.includes("/rest/v1/users?auth_user_id=")) {
+        const authUserId = decodeURIComponent(requestUrl.match(/auth_user_id=eq\.([^&]+)/)[1]);
+        const id = authUserId === "11111111-1111-4111-8111-111111111111" ? 44 : 99;
+        return Response.json([{
+          id,
+          name: `User ${id}`,
+          email: `user${id}@example.com`,
+          status: "active",
+          role: id === 44 ? "technician" : "admin",
+          user_workspace_roles: [{ role: id === 44 ? "technician" : "admin" }],
+        }]);
+      }
+      return Response.json({ message: "unexpected request" }, { status: 500 });
+    };
+  }
+
+  const supabaseEnv = {
+    SUPABASE_URL: "https://staging-project.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+    SUPABASE_SECRET_KEY: "sb_secret_test",
+  };
+
+  it("starts the profile read in parallel with Supabase Auth verification for a JWT", async () => {
+    const started = [];
+    let releaseAuth;
+    const authGate = new Promise((resolve) => { releaseAuth = resolve; });
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: supabaseProfileFetch({
+        verifiedId: "11111111-1111-4111-8111-111111111111",
+        onRequest: (url) => {
+          started.push(url);
+          if (url.endsWith("/auth/v1/user")) return authGate;
+          return null;
+        },
+      }),
+    });
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: { Authorization: `Bearer ${supabaseJwt("11111111-1111-4111-8111-111111111111")}` },
+    });
+
+    const pending = helpers.readActiveUser(request, supabaseEnv);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(started.length, 2, "profile read must start before Auth verification finishes");
+    releaseAuth();
+    const user = await pending;
+
+    assert.equal(user.sub, "44");
+    assert.deepEqual(user.workspaceRoles, ["technician"]);
+  });
+
+  it("never uses a prefetched profile when the verified Auth id differs from the token sub", async () => {
+    const requested = [];
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: supabaseProfileFetch({
+        verifiedId: "11111111-1111-4111-8111-111111111111",
+        onRequest: (url) => { requested.push(url); return null; },
+      }),
+    });
+    const forgedSub = "22222222-2222-4222-8222-222222222222";
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: { Authorization: `Bearer ${supabaseJwt(forgedSub)}` },
+    });
+
+    const user = await helpers.readActiveUser(request, supabaseEnv);
+
+    assert.equal(user.sub, "44", "must resolve the verified identity, not the token's claimed sub");
+    assert.equal(user.role, "technician");
+    assert.equal(requested.filter((url) => url.includes("/rest/v1/users?")).length, 2);
+  });
+
+  it("returns null without trusting a prefetched profile when Supabase Auth rejects the token", async () => {
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: supabaseProfileFetch({ verifiedId: null }),
+    });
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: { Authorization: `Bearer ${supabaseJwt("11111111-1111-4111-8111-111111111111")}` },
+    });
+
+    assert.equal(await helpers.readActiveUser(request, supabaseEnv), null);
+  });
+
+  it("skips the prefetch for an expired token and still asks Supabase Auth", async () => {
+    const started = [];
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: supabaseProfileFetch({ verifiedId: null, onRequest: (url) => { started.push(url); return null; } }),
+    });
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const expired = `${encode({ alg: "ES256" })}.${encode({ sub: "11111111-1111-4111-8111-111111111111", exp: 1 })}.sig`;
+    const request = new Request("https://api.example.test/api/protected", { headers: { Authorization: `Bearer ${expired}` } });
+
+    assert.equal(await helpers.readActiveUser(request, supabaseEnv), null);
+    assert.deepEqual(started.map((url) => url.includes("/auth/v1/user")), [true]);
+  });
+
+  it("rejects the session when the embedded workspace roles are not an array", async () => {
+    const helpers = createAuthRequestHelpers({
+      fetchImpl: async (url) => {
+        const requestUrl = String(url);
+        if (requestUrl.endsWith("/auth/v1/user")) return Response.json({ id: "11111111-1111-4111-8111-111111111111" });
+        return Response.json([{ id: 44, status: "active", role: "technician", user_workspace_roles: null }]);
+      },
+    });
+    const request = new Request("https://api.example.test/api/protected", {
+      headers: { Authorization: `Bearer ${supabaseJwt("11111111-1111-4111-8111-111111111111")}` },
+    });
+
+    assert.equal(await helpers.readActiveUser(request, supabaseEnv), null);
   });
 
   it("does not elevate a customer JWT based on its email", async () => {

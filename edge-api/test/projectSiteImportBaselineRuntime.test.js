@@ -212,6 +212,7 @@ async function withDatabase(callback, { deferFinalMigration = false } = {}) {
     await callback({
       execute,
       executeAs,
+      postgresConnection: { dataDir, port },
       applyDeferredMigration: async () => {
         if (!deferFinalMigration) throw new Error("No migration was deferred for this test");
         await execute(migrations.at(-1));
@@ -519,4 +520,145 @@ test("backfills only legacy committed source targets whose baseline was never st
     `)).stdout.trim();
     assert.equal(secondBackfill, firstBackfill);
   }, { deferFinalMigration: true });
+});
+
+
+test("additive correction preserves absent school presence, targets and public wrapper grants", async () => {
+  await withDatabase(async ({ execute, executeAs }) => {
+    // Install the actual contact-schema additions and legacy function that exist
+    // in Staging, without unrelated execution-read functions outside this fixture.
+    const contacts = readFileSync(new URL("../../supabase/migrations/20260916160000_project_site_contacts.sql", import.meta.url), "utf8");
+    await execute(contacts.slice(0, contacts.indexOf("-- Preview")));
+    const start = contacts.indexOf("create or replace function public.commit_project_site_import_legacy(");
+    await execute(contacts.slice(start, contacts.indexOf("$$;", start) + 3));
+    await execute(`
+      insert into public.project_sites (project_id, project_area_id, site_code, name, source_revision, source_presence_status)
+      values (10, 20, 'ABSENT', 'Absent School', 0, 'present'),
+             (10, 20, 'ALREADY-MISSING', 'Previously Missing', 0, 'missing_from_latest');
+      insert into public.project_site_equipment_targets (
+        project_id, project_site_id, equipment_type_code, planned_unit_count, baseline_unit_count, source_import_id
+      ) select 10, id, 'window', 7, 7, '00000000-0000-0000-0000-000000000010'
+        from public.project_sites where project_id=10 and site_code='ABSENT';
+    `);
+    const snapshotSql = "select jsonb_agg(to_jsonb(t) order by id) from public.project_configuration_site_targets t;";
+    const immutableBefore = (await execute(snapshotSql)).stdout.trim();
+    const correction = readFileSync(new URL("../../supabase/migrations/20261112124018_preserve_absent_school_import_presence.sql", import.meta.url), "utf8");
+    await execute(correction);
+    await execute(correction); // Replacing the same definition is repeatable.
+    await executeAs("service_role", `select ${previewCall}; select ${commitCall};`);
+    const result = (await execute(`select site_code || ':' || source_presence_status || ':' || source_revision
+      from public.project_sites where project_id=10 order by site_code;`)).stdout.trim().split("\n");
+    assert.deepEqual(result, ['ABSENT:present:1', 'ALREADY-MISSING:missing_from_latest:1', 'S-1:present:1']);
+    assert.equal((await execute(`select target.planned_unit_count || ':' || target.baseline_unit_count || ':' || target.source_import_id || ':' || target.source_presence_status
+      from public.project_site_equipment_targets target join public.project_sites site on site.id=target.project_site_id
+      where site.site_code='ABSENT';`)).stdout.trim(), '7:7:00000000-0000-0000-0000-000000000010:present');
+    await assert.rejects(() => executeAs("service_role", `select public.commit_project_site_import_legacy(10, '${importId}', 1, '', 1, '{}'::jsonb);`), /permission denied/);
+    await assert.rejects(() => executeAs("anon", `select ${commitCall};`), /permission denied/);
+    await assert.rejects(() => executeAs("authenticated", `select ${commitCall};`), /permission denied/);
+    assert.equal((await execute("select source_revision from public.projects where id=11;")).stdout.trim(), '0');
+    assert.equal((await execute(snapshotSql)).stdout.trim(), immutableBefore);
+    assert.equal((await execute(`select string_agg(equipment_type_code || ':' || baseline_unit_count, ',' order by equipment_type_code)
+      from public.project_site_equipment_targets where project_site_id=(select id from public.project_sites where project_id=10 and site_code='S-1');`)).stdout.trim(), 'split:3,window:2');
+    await assert.rejects(() => executeAs("service_role", `select ${commitCall};`), /PROJECT_SOURCE_REVISION_CONFLICT/);
+    assert.equal((await execute("select source_revision from public.projects where id=10;")).stdout.trim(), '1');
+
+  });
+});
+
+
+async function installAdditiveImport(execute) {
+  const contacts = readFileSync(new URL("../../supabase/migrations/20260916160000_project_site_contacts.sql", import.meta.url), "utf8");
+  await execute(contacts.slice(0, contacts.indexOf("-- Preview")));
+  const start = contacts.indexOf("create or replace function public.commit_project_site_import_legacy(");
+  await execute(contacts.slice(start, contacts.indexOf("$$;", start) + 3));
+  await execute(readFileSync(new URL("../../supabase/migrations/20261112124018_preserve_absent_school_import_presence.sql", import.meta.url), "utf8"));
+}
+
+const conflictMigration = () => readFileSync(new URL(
+  "../../supabase/migrations/20261112141547_school_import_nonretryable_revision_conflicts.sql", import.meta.url,
+), "utf8");
+
+test("revision conflict migration uses PT409 for project and preview mismatches and preserves valid commits", async () => {
+  await withDatabase(async ({ execute, executeAs }) => {
+    await installAdditiveImport(execute);
+    await execute(conflictMigration());
+    await execute(conflictMigration());
+    await executeAs("service_role", `select ${previewCall};`);
+    const verbose = "\\set VERBOSITY verbose\n";
+    await assert.rejects(() => executeAs("service_role", `${verbose}select public.commit_project_site_import(10, '${importId}', 1, 'Synthetic variance', 99, '{}');`), /PT409.*PROJECT_SOURCE_REVISION_CONFLICT/);
+    await execute("update public.projects set source_revision=1 where id=10;");
+    await assert.rejects(() => executeAs("service_role", `${verbose}select public.commit_project_site_import(10, '${importId}', 1, 'Synthetic variance', 1, '{}');`), /PT409.*PROJECT_SOURCE_REVISION_CONFLICT/);
+    assert.equal((await execute("select status from public.project_site_imports where id='" + importId + "';")).stdout.trim(), "preview");
+    await execute("update public.projects set source_revision=0 where id=10;");
+    await executeAs("service_role", `select ${commitCall};`);
+    assert.equal((await execute("select source_revision from public.projects where id=10;")).stdout.trim(), "1");
+    assert.equal((await execute("select count(*) from public.project_site_equipment_targets where project_id=10;")).stdout.trim(), "2");
+    await assert.rejects(() => executeAs("service_role", `select public.commit_project_site_import_legacy(10, '${importId}', 1, '', 1, '{}');`), /permission denied/);
+    assert.equal((await execute("select prosecdef from pg_proc where oid='public.commit_project_site_import_legacy(bigint,uuid,bigint,text,integer,jsonb)'::regprocedure;")).stdout.trim(), "f");
+  });
+});
+
+// Opt-in real HTTP regression against a cached PostgREST 14.4 image. It never
+// contacts a remote project or downloads images. See the verification runbook.
+test("PostgREST revision conflicts stop retrying and concurrent HTTP commits return 200 and 409", {
+  skip: process.env.RUN_SCHOOL_IMPORT_REST_TESTS !== "true",
+  timeout: 45000,
+}, async (t) => {
+  const image = "public.ecr.aws/supabase/postgrest:v14.4";
+  await run("docker", ["image", "inspect", image, "--format", "{{.Id}}"]);
+  await withDatabase(async ({ execute, executeAs, postgresConnection }) => {
+    await installAdditiveImport(execute);
+    await executeAs("service_role", `select ${previewCall};`);
+    const name = `rentit-import-rest-conflict-${process.pid}`;
+    let running = false;
+    let origin;
+    const stop = async () => {
+      if (running) { await run("docker", ["stop", "--time", "1", name]); running = false; }
+    };
+    const start = async () => {
+      await run("docker", ["run", "--rm", "--pull=never", "-d", "--name", name,
+        "-p", "127.0.0.1::3000", "--mount", `type=bind,src=${postgresConnection.dataDir},dst=/pgsocket`,
+        "-e", `PGRST_DB_URI=postgresql://postgres@/postgres?host=/pgsocket&port=${postgresConnection.port}`,
+        "-e", "PGRST_DB_SCHEMAS=public", "-e", "PGRST_DB_ANON_ROLE=service_role",
+        "-e", "PGRST_DB_POOL=2", image]);
+      running = true;
+      const address = (await run("docker", ["port", name, "3000/tcp"])).stdout.trim();
+      assert.match(address, /^127\.0\.0\.1:\d+$/);
+      origin = `http://${address}`;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        try { if ((await fetch(origin, { signal: AbortSignal.timeout(200) })).ok) return; } catch {}
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error("Local PostgREST did not become ready");
+    };
+    let restTimeout = 1500;
+    const post = (revision) => fetch(`${origin}/rpc/commit_project_site_import`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ p_project_id: 10, p_import_id: importId, p_committed_by_user_id: 1,
+        p_variance_reason: "Synthetic variance", p_expected_source_revision: revision, p_actor: {} }),
+      signal: AbortSignal.timeout(restTimeout),
+    });
+    try {
+      await start();
+      const beforeStart = performance.now();
+      await assert.rejects(() => post(99), error => error.name === "TimeoutError");
+      t.diagnostic(`Before correction: stale REST request timed out after ${Math.round(performance.now() - beforeStart)} ms`);
+      await stop(); // Stop only this local retrying process before applying the fix.
+      await execute(conflictMigration());
+      restTimeout = 5000;
+      await start();
+      const afterStart = performance.now();
+      const stale = await post(99);
+      t.diagnostic(`After correction: stale REST returned ${stale.status} in ${Math.round(performance.now() - afterStart)} ms`);
+      assert.equal(stale.status, 409);
+      assert.equal((await stale.json()).code, "PT409");
+      const responses = await Promise.all([post(0), post(0)]);
+      assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+      t.diagnostic(`Concurrent REST commits: ${responses.map(r => r.status).join(", ")}`);
+      const conflict = responses.find(r => r.status === 409);
+      assert.equal((await conflict.json()).code, "PT409");
+      assert.equal((await execute("select source_revision from public.projects where id=10;")).stdout.trim(), "1");
+      assert.equal((await execute("select count(*) from public.project_site_equipment_targets where project_id=10;")).stdout.trim(), "2");
+    } finally { await stop(); }
+  });
 });

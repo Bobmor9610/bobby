@@ -17,6 +17,7 @@ import CopySoIdButton from '../components/CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../components/OrderDetailCoreSections';
 import OrderInternalChatPanel from '../components/OrderInternalChatPanel';
 import TechnicianClosureDialog from '../components/TechnicianClosureDialog';
+import TechnicianSiteIssueCard from '../components/technician/TechnicianSiteIssueCard';
 import TechnicianClosureCenter from '../components/technician/TechnicianClosureCenter';
 import TechnicianOrderCardActions from '../components/TechnicianOrderCardActions';
 import TechnicianOrderDetailDrawer from '../components/TechnicianOrderDetailDrawer';
@@ -170,7 +171,6 @@ const regionalCopy = {
     call: 'Call',
     startRoute: 'In transit',
     markCompleted: 'Mark completed',
-    reschedule: 'Request reschedule',
     updating: 'Updating...',
     availabilitySaved: 'Availability updated.',
     statusSaved: 'Task updated.',
@@ -320,7 +320,6 @@ const regionalCopy = {
     call: 'اتصال',
     startRoute: 'في الطريق',
     markCompleted: 'تعليم كمكتمل',
-    reschedule: 'طلب إعادة جدولة',
     updating: 'جارٍ التحديث...',
     availabilitySaved: 'تم تحديث حالة التوفر.',
     statusSaved: 'تم تحديث المهمة.',
@@ -531,16 +530,14 @@ const orderMatchesTechnicianRouteId = (order, routeId) => {
     .some((value) => String(value || '').trim() === target);
 };
 
-const getAvailableQuickActions = (order) => {
+// Technicians cannot request or perform rescheduling (owner decision 2026-11-12); the
+// server refuses it too. Operations and customer service reschedule orders.
+export const getAvailableQuickActions = (order) => {
   const status = String(order?.status || '').trim();
   const actions = [];
 
   if (!['in_transit', 'completed'].includes(status)) {
     actions.push({ value: 'in_transit', labelKey: 'startRoute', variant: 'secondary' });
-  }
-
-  if (!['completed', 'canceled', 'suspended'].includes(status)) {
-    actions.push({ value: 'rescheduled', labelKey: 'reschedule', variant: 'light' });
   }
 
   return actions;
@@ -1702,6 +1699,8 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
             </button>
           </article>
         ) : null}
+
+        <TechnicianSiteIssueCard lang={lang} order={selectedOrder} />
 
         {isRegionalLead && teamTechnicians.length && String(selectedOrder.status || '').trim() !== 'completed' ? (
           <article className="detail-card support-request-panel">

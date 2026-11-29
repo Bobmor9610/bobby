@@ -45,7 +45,7 @@ describe("auth security helpers", () => {
 
   it("requires JWT_SECRET outside local development", () => {
     const localRequest = new Request("http://localhost/api/health", { headers: { Host: "localhost" } });
-    const productionRequest = new Request("https://api.kumeelalnahab.com/api/health");
+    const productionRequest = new Request("https://api.trkeebpro.app/api/health");
 
     assert.equal(getJwtSecret({}, localRequest), "dev-secret");
     assert.equal(getJwtSecret({ JWT_SECRET: "configured" }, productionRequest), "configured");

@@ -19,6 +19,7 @@ import OperationsGlobalSearch from '../components/operations/OperationsGlobalSea
 import OperationsAnalyticsPanel from '../components/operations/Analytics/OperationsAnalyticsPanel';
 import AssignmentReviewPanel from '../components/operations/Assignment/AssignmentReviewPanel';
 import OrdersAttentionPanel from '../components/operations/Assignment/OrdersAttentionPanel';
+import OpenSiteIssuesPanel from '../components/operations/Assignment/OpenSiteIssuesPanel';
 import ZamilExportReconcilePanel from '../components/operations/Assignment/ZamilExportReconcilePanel';
 import AssignmentPoliciesPanel, { getAssignmentPoliciesCopy } from '../components/operations/Assignment/AssignmentPoliciesPanel';
 import AssignmentSettingsPanel, { AssignmentRunLogPanel } from '../components/operations/Assignment/AssignmentSettingsPanel';
@@ -69,7 +70,7 @@ import {
   doesTechnicianCoverCity,
   normalizeTechnicianCoverageKey,
 } from '../utils/technicianCoverage';
-import { canUserManageOperationsTeams } from '../utils/workspaceAccess';
+import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 import { createOperationsEventOrigin } from '../utils/operations/events';
 import { buildTaskListParams } from '../utils/operations/taskQuery';
 import {
@@ -284,6 +285,7 @@ function OperationsDashboardWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -410,6 +412,7 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
       />
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={closeOrder}
@@ -967,6 +970,7 @@ function OperationsLegacyWorkspace() {
           </div>
 
           <OrdersAttentionPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
+          <OpenSiteIssuesPanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
           <ZamilExportReconcilePanel lang={lang} ordersPath={`${operationsWorkspacePath}/orders`} />
 
           <nav className="assignment-section-tabs" aria-label={t.assignmentsTitle} role="tablist">
@@ -1123,6 +1127,7 @@ function OperationsLegacyWorkspace() {
 
       <OperationsOrderDrawer
         canManageAssignment={canManageTeams}
+        canReschedule={canUserRescheduleOrders(user)}
         isRTL={isRTL}
         lang={lang}
         onClose={() => setSelectedWorkbenchOrderId('')}

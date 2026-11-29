@@ -69,7 +69,7 @@ function assertStagingTarget(value) {
     );
   }
   const hostname = new URL(value).hostname;
-  if (!hostname.includes("staging") || hostname === "api.kumeelalnahab.com") {
+  if (!hostname.includes("staging") || hostname === "api.trkeebpro.app") {
     throw new Error("HTTP load gate refused a non-Staging target");
   }
 }

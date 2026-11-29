@@ -1,3 +1,4 @@
+import { createOrderMessageSender } from "./orderMessagesService.js";
 import { mergeZamilHistory, readZamilHistory } from "../sync/sources/zamil/zamilHistory.js";
 import { readAssignmentWriteConflict } from "./assignmentWriteConflict.js";
 import { readManualAssignmentIntent } from "./manualAssignmentIntent.js";
@@ -39,6 +40,7 @@ import {
 import { createNotificationService } from "./notificationsService.js";
 import { createServiceOrdersService } from "./ordersService.js";
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
@@ -67,6 +69,8 @@ import { createProjectPlanningService } from "./projectPlanningService.js";
 import { createProjectExecutionService } from "./projectExecutionService.js";
 import { createSchoolOperationsService } from "./schoolOperationsService.js";
 import { createAdditionalWorksService } from "./additionalWorksService.js";
+import { createOrderSiteIssuesService } from "./orderSiteIssuesService.js";
+import { createFieldGuideService } from "./fieldGuideService.js";
 import { createProjectReportingService } from "./projectReportingService.js";
 import { createProjectCustomerService } from "./projectCustomerService.js";
 import { createProjectAccessService } from "./projectAccessService.js";
@@ -128,7 +132,7 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
-import { isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
+import { findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -180,6 +184,7 @@ import {
 import { createZamilOrderSourceEngine } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { resolveZamilAuthoritativeScheduleDate } from "./orderClosureDatePolicy.js";
 import { readMonitoringSummary } from "./monitoringService.js";
+import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
@@ -349,6 +354,10 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    // Dedicated alert cron: runs only the monitoring alert, never the other scheduled jobs.
+    if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
+      return;
+    }
     assignmentAutomationQueue.schedule(ctx, createRuntimeDatabaseEnv(env));
     if (["supabase", "postgres"].includes(String(env.DB_PROVIDER || "supabase").trim().toLowerCase())) {
       scheduleAssignmentPushOutboxReplay(ctx, createRuntimeDatabaseEnv(env));
@@ -435,6 +444,8 @@ function createRouteHandlerDependencies() {
     commandSchoolOperations,
     readCustomerSchoolOperations,
     additionalWorks,
+    siteIssues,
+    fieldGuide,
     listTechnicianProjects,
     getTechnicianProjectTasks,
     upsertProjectExecutionTeam,
@@ -613,10 +624,10 @@ const KUMEELTECH_DEFAULT_DISABLED_MESSAGE = "تم إيقاف التطبيق مؤ
 const TARKIB_PRO_DEFAULT_DISABLED_MESSAGE = "تم إيقاف تطبيق تركيب برو مؤقتاً من الإدارة.";
 const TARKIB_PRO_PACKAGE_NAME = "com.tarkibpro.operations";
 const DEFAULT_INBOUND_EMAIL_ADDRESSES = [
-  "hashimaldrweish@kumeelalnahab.com",
-  "bookings@kumeelalnahab.com",
-  "customerservice@kumeelalnahab.com",
-  "info@kumeelalnahab.com",
+  "hashimaldrweish@trkeebpro.app",
+  "bookings@trkeebpro.app",
+  "customerservice@trkeebpro.app",
+  "info@trkeebpro.app",
 ];
 
 function parseEmailAddressList(value) {
@@ -864,6 +875,8 @@ const {
 } = createSchoolOperationsService({ getDatabase, json, requireRoles });
 
 const additionalWorks = createAdditionalWorksService({ getDatabase, json, requireRoles });
+const siteIssues = createOrderSiteIssuesService({ getDatabase, json, requireRoles, dispatchAssignmentPushOutbox });
+const fieldGuide = createFieldGuideService({ getDatabase, json, requireRoles });
 
 const {
   getExecution: getProjectExecution,
@@ -4115,7 +4128,7 @@ function createRuntimeDatabaseEnv(env = {}) {
 async function runZamilOrderSourceSync(env, request, actor, trigger, requestedMode = "") {
   const before = await readOrderSourceConnection(env, "zamil");
   await expireStaleZamilSyncRunsIfSupported(env);
-  const activeSyncRun = await readActiveZamilSyncRunIfSupported(env);
+  const activeSyncRun = await readActiveZamilSyncRunIfSupported(env, requestedMode);
   if (activeSyncRun) {
     const message = `مزامنة زامل قيد التشغيل منذ ${activeSyncRun.started_at || ""}. انتظر اكتمالها أو انتهاء المهلة.`;
     await updateOrderSourceSyncStatus(env, "zamil", {
@@ -4397,7 +4410,7 @@ async function createSyncRunIfSupported(env, run = {}) {
   }
 }
 
-async function readActiveZamilSyncRunIfSupported(env) {
+async function readActiveZamilSyncRunIfSupported(env, requestedMode) {
   if (!shouldUseSupabaseRest(env)) {
     return null;
   }
@@ -4407,6 +4420,9 @@ async function readActiveZamilSyncRunIfSupported(env) {
       select: "id,started_at,trigger,status,message",
       source_id: "eq.zamil",
       status: "in.(queued,running)",
+      ...(requestedMode === "smart" ? {
+        or: "(metadata_json->>phase.is.null,metadata_json->>phase.neq.background_fetch)",
+      } : {}),
       started_at: `gte.${new Date(Date.now() - 4 * 60 * 1000).toISOString()}`,
       order: "started_at.desc",
       limit: "1",
@@ -4586,7 +4602,7 @@ function buildSyncRunId(sourceId) {
 
 async function runZamilTechnicianQueueProcessing(env, request, actor, trigger) {
   const before = await readTechnicianSyncQueueSummary(env);
-  const syncRequest = new Request("https://api.kumeelalnahab.com/api/technician/sync/process", {
+  const syncRequest = new Request("https://api.trkeebpro.app/api/technician/sync/process", {
     method: "POST",
     headers: env.TECHNICIAN_APP_API_KEY ? { "x-technician-app-key": env.TECHNICIAN_APP_API_KEY } : {},
   });
@@ -8452,7 +8468,7 @@ async function readOrderMessageRows(env, orderId) {
   return results;
 }
 
-async function insertOrderMessageRow(env, orderId, actor, body) {
+async function insertOrderMessageRow(env, orderId, actor, body, clientMessageId = null) {
   const numericOrderId = Number(orderId);
   if (!Number.isInteger(numericOrderId) || numericOrderId <= 0) {
     throw new Error("Valid order id is required.");
@@ -8465,6 +8481,7 @@ async function insertOrderMessageRow(env, orderId, actor, body) {
     actorUserId: actor?.sub ? Number(actor.sub) || null : null,
     actorName: String(actor?.name || actor?.email || actor?.role || "System").trim(),
     actorRole: String(actor?.role || "").trim(),
+    clientMessageId,
     auditEntry: {
       type: "internal_order_message",
       actor: actor?.role || "user",
@@ -8516,42 +8533,21 @@ async function getOrderMessages(request, orderId, env) {
   }, 200, request, env);
 }
 
+// Validation, idempotency and error mapping live in orderMessagesService.js.
+let orderMessageSender = null;
 async function sendOrderMessage(request, orderId, env) {
-  const actor = await requireRoles(request, env, ["admin", "operations_manager", "customer_service", "technician"]);
-  if (!actor) {
-    return json({ message: "Authentication required" }, 401, request, env);
-  }
-
-  const order = await readServiceOrderById(env, Number(orderId));
-  if (!order) {
-    return json({ message: "Order not found" }, 404, request, env);
-  }
-  if (!(await canActorAccessOrderConversation(env, actor, order))) {
-    return json({ message: "Order access required" }, 403, request, env);
-  }
-
-  const numericOrderId = resolveOrderNumericId(order, orderId);
-  if (!numericOrderId) {
-    return json({ message: "Valid order id is required." }, 400, request, env);
-  }
-
-  const body = await readJson(request);
-  const message = String(body?.message || body?.body || "").trim().slice(0, 2000);
-  if (!message) {
-    return json({ message: "Message is required." }, 400, request, env);
-  }
-
-  try {
-    await insertOrderMessageRow(env, numericOrderId, actor, message);
-    const rows = await readOrderMessageRows(env, numericOrderId);
-    return json({
-      available: true,
-      messages: rows.map(mapOrderMessageRow),
-      orderId: numericOrderId,
-    }, 201, request, env);
-  } catch (error) {
-    return json({ message: error.message || "Unable to save order message." }, 500, request, env);
-  }
+  orderMessageSender ||= createOrderMessageSender({
+    requireRoles,
+    readServiceOrderById,
+    canActorAccessOrderConversation,
+    resolveOrderNumericId,
+    readJson,
+    insertOrderMessageRow,
+    readOrderMessageRows,
+    mapOrderMessageRow,
+    json,
+  });
+  return orderMessageSender(request, orderId, env);
 }
 
 async function getWhatsAppStatus(request, env) {
@@ -10183,7 +10179,9 @@ async function updateServiceOrder(request, id, env) {
     });
   }
 
-  const schedulingUpdate = isOperationsManager && isDedicatedSchedulingUpdate(body);
+  // Owner decision 2026-11-12: operations (including admin and the system owner) and customer
+  // service reschedule orders. Zamil-owned dates are refused below for every role.
+  const schedulingUpdate = (isOperationsManager || isCustomerService) && isDedicatedSchedulingUpdate(body);
   const legacyBoundary = validateLegacyOrderUpdateKeys(
     schedulingUpdate ? touchedKeys.filter((key) => key !== "status") : touchedKeys
   );
@@ -10203,7 +10201,7 @@ async function updateServiceOrder(request, id, env) {
       customer_action, reschedule_reason, cancellation_reason, canceled_at, completed_at, approval_status, proof_status, approved_at,
       approved_by, client_signature, zamil_closure_status, zamil_close_requested_at, zamil_otp_code, zamil_otp_submitted_at,
       zamil_closed_at, suspension_reason, suspension_note, suspended_at, exception_status, audit_log_json, copper_meters, base_included,
-      service_items_json
+      service_items_json, closure_policy, order_source_code
      FROM service_orders
      WHERE id = ?`
   )
@@ -10216,6 +10214,18 @@ async function updateServiceOrder(request, id, env) {
 
   if (schedulingUpdate && ["completed", "canceled"].includes(String(existing.status || "").trim())) {
     return json({ message: "Closed orders cannot be rescheduled" }, 409, request, env);
+  }
+
+  // Owner decision 2026-11-12: a Zamil order's appointment is owned by Zamil and reaches RentIT
+  // through the sync. No role may change its date locally; time slots and coordination notes
+  // remain editable.
+  const zamilDateChange = findZamilOrderDateChange(existing, body);
+  if (zamilDateChange) {
+    return json({
+      message: "This is a Zamil order: its appointment date is set in Zamil and synchronized to RentIT",
+      code: "ZAMIL_DATE_SOURCE_OWNED",
+      field: zamilDateChange,
+    }, 409, request, env);
   }
 
   const previousTechnician =
@@ -11448,6 +11458,7 @@ function normalizeImportedOrderStatus(value) {
   if (normalized.includes("partial") || normalized.includes("partially") || normalized.includes("جزئ")) {
     return "pending";
   }
+  if (isZamilUncompletedStatus(normalized)) return "pending";
   if (
     ["completed", "done", "closed", "installed", "delivered"].includes(normalized) ||
     normalized.includes("completed") ||

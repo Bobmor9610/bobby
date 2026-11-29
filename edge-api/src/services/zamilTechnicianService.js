@@ -8,6 +8,7 @@ import {
 import { evaluateOrderClosureDate, getClosureTodayString } from "./orderClosureDatePolicy.js";
 import { resolveZamilTaskDateInfo } from "../sync/sources/zamil/zamilOrderSourceEngine.js";
 import { isZamilAwaitingOtpStatus, readZamilLiveStatus } from "./zamilClosureEngine.js";
+import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import {
   assertSimulatorResponse,
   resolveZamilProviderTarget,
@@ -438,21 +439,30 @@ async function processQueuedSyncRow(env, row = {}) {
 
 export async function requestZamilWithEnv(env, path, options = {}) {
   const target = resolveZamilProviderTarget(env, fetch);
-  const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
   const url = `${target.baseUrl}/${String(path || "").replace(/^\/+/, "")}`;
   let response;
-  try {
-    response = await target.fetch(url, {
-      method: options.method || "GET",
-      headers: {
-        ...buildZamilApiHeaders(settings),
-        ...(options.body ? { "content-type": "Application/json" } : {}),
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    });
-  } catch (error) {
-    error.retryable = true;
-    throw error;
+  // The API and the VPS runner share one Zamil account. A login elsewhere can revoke the session
+  // cached here for up to 45 minutes, so a 401/403 from the live provider drops the cache and
+  // signs in again exactly once before the request is treated as refused. A refused request was
+  // not executed, so sending it again is safe. (Ported from fix/zamil-api-reauth 9a6b35b.)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const settings = target.simulated ? ZAMIL_SIMULATOR_SETTINGS : await resolveZamilSettings(env, fetch);
+    try {
+      response = await target.fetch(url, {
+        method: options.method || "GET",
+        headers: {
+          ...buildZamilApiHeaders(settings),
+          ...(options.body ? { "content-type": "Application/json" } : {}),
+        },
+        body: options.body ? JSON.stringify(options.body) : undefined,
+      });
+    } catch (error) {
+      error.retryable = true;
+      throw error;
+    }
+    if (target.simulated || attempt > 0 || (response.status !== 401 && response.status !== 403)) break;
+    cachedZamilAuth = null;
+    console.warn("Zamil refused the cached session; signing in again", { status: response.status });
   }
   assertSimulatorResponse(target, response);
   const body = parseZamilJsonResponse(await response.text());
@@ -764,6 +774,7 @@ function normalizeZamilLiveStatusForSite(value) {
   if (status.includes("return") || status.includes("refund") || status.includes("استرجاع") || status.includes("ارجاع") || status.includes("إرجاع")) {
     return "return_request";
   }
+  if (isZamilUncompletedStatus(status)) return "pending";
   if (status.includes("complete") || status.includes("closed") || status.includes("done") || status.includes("installed") || status.includes("delivered") || status.includes("مكتمل") || status.includes("منجز")) {
     return "completed";
   }

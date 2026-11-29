@@ -10,6 +10,16 @@ function normalizeDate(value) {
   return clean(value).slice(0, 10);
 }
 
+// Source-created dates and fallback clock dates describe intake, not an appointment.
+export function resolveZamilSourceTaskDate(raw = {}) {
+  const basis = clean(raw.importMeta?.taskDateBasis || raw.taskDateBasis).toLowerCase();
+  if (["created", "fallback", "unknown"].includes(basis)) return "";
+  const date = normalizeDate(raw.preferredDate || raw.taskDate || raw.installationDate || raw.pickupDate || raw.deliveryDate);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : "";
+}
+
 function canonicalJson(value) {
   if (Array.isArray(value)) return value.map(canonicalJson);
   if (value && typeof value === "object") {
@@ -64,6 +74,24 @@ export function resolveZamilSyncMode({
   const intervalMs = Math.max(1, Number(fullSyncIntervalHours) || 24) * hourMs;
   if (elapsedMs >= 2 * intervalMs) return "full";
   return isZamilQuietHour(nowMs) && elapsedMs >= Math.min(12 * hourMs, intervalMs) ? "full" : "smart";
+}
+
+export function selectAutomaticZamilRun({
+  nowMs, smartIntervalMinutes, latestSmartAt, latestFullAttemptAt,
+  latestFullCompletedAt, fullSyncIntervalHours,
+}) {
+  const minutes = 60_000;
+  const smartAge = nowMs - Date.parse(latestSmartAt || "");
+  if (!Number.isFinite(smartAge) || smartAge >= smartIntervalMinutes * minutes) return "smart";
+
+  const fullAttemptAge = nowMs - Date.parse(latestFullAttemptAt || "");
+  if (fullAttemptAge < 60 * minutes) return null;
+
+  return resolveZamilSyncMode({
+    nowMs,
+    latestFullStartedAt: latestFullCompletedAt,
+    fullSyncIntervalHours,
+  }) === "full" ? "full" : null;
 }
 
 const RIYADH_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -162,19 +190,50 @@ export function zamilOldHistoryBackfillDue(existing={},nowMs=Date.now()) {
 }
 
 // A source snapshot may propose a schedule, but cannot silently undo local planning or reopen a terminal order.
+// Owner decision 2026-11-12: for Zamil orders the authoritative appointment is Zamil's own
+// date, not the date stored in RentIT. An assignment or coordination note never keeps an
+// old local date: the new Zamil date is applied and the change is recorded for assignment
+// and capacity review (SOURCE_SCHEDULE_CHANGED). Closed orders are never re-dated or reopened;
+// a differing Zamil date on them is only recorded (SOURCE_SCHEDULE_DIFFERS).
 export function reconcileZamilOperationalFields(existing={},incoming={}) {
   const next={...incoming};
   const terminal=['completed','canceled'].includes(clean(existing.status));
   const planned=Boolean(existing.technician_id || clean(existing.coordination_note));
   const currentDate=normalizeDate(existing.scheduled_date || existing.preferred_date);
-  if ((planned||terminal) && currentDate) {
-    if (normalizeDate(incoming.scheduledDate)!==currentDate) next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:normalizeDate(incoming.scheduledDate),localDate:currentDate};
+  const sourceDate=normalizeDate(incoming.scheduledDate);
+  const keepLocalSchedule=()=>{
     next.scheduledDate=currentDate;
     next.preferredDate=normalizeDate(existing.preferred_date)||currentDate;
     next.scheduledTime=clean(existing.scheduled_time)||incoming.scheduledTime;
     next.preferredTime=clean(existing.preferred_time)||incoming.preferredTime;
+  };
+  if (terminal) {
+    if (currentDate) {
+      if (sourceDate!==currentDate) next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:sourceDate,localDate:currentDate};
+      keepLocalSchedule();
+    }
+    next.status=existing.status;
+    return next;
   }
-  if (terminal) next.status=existing.status;
+  if (currentDate && (planned || !sourceDate)) {
+    // No usable Zamil date: there is nothing authoritative to apply, keep the local plan.
+    if (!sourceDate) {
+      next.sourceReview={code:'SOURCE_SCHEDULE_DIFFERS',proposedDate:'',localDate:currentDate};
+      keepLocalSchedule();
+    } else if (sourceDate===currentDate) {
+      // Same appointment: keep the locally coordinated time slot.
+      keepLocalSchedule();
+    } else {
+      next.scheduledDate=sourceDate;
+      next.preferredDate=normalizeDate(incoming.preferredDate)||sourceDate;
+      next.sourceReview={
+        code:'SOURCE_SCHEDULE_CHANGED',
+        proposedDate:sourceDate,
+        localDate:currentDate,
+        assignmentReview:Boolean(existing.technician_id),
+      };
+    }
+  }
   return next;
 }
 
@@ -184,6 +243,9 @@ export function classifyZamilRowFailure(error) {
   if(code==='55P03')return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
   if(reason==='ZAMIL_HISTORY_WORK_ORDER_MISMATCH') return {retryable:false,code:'SOURCE_WORK_ORDER_MISMATCH'};
   if (code==='PT409') {
+    if(/^ZAMIL_SOURCE_ARCHIVE_/.test(reason))return {retryable:false,code:reason};
+    if(reason==='ZAMIL_CLOSURE_IN_PROGRESS')return {retryable:true,code:reason};
+    if (/^ZAMIL_CAPTURE_(REQUIRED|PAYLOAD_MISMATCH|IDENTITY_CHANGE|AMBIGUOUS_IDENTITY)$/.test(reason)) return {retryable:false,code:reason};
     if (/ASSIGNMENT_WRITE_BUSY|ASSIGNMENT_SNAPSHOT_STALE/.test(reason)) return {retryable:true,code:'ASSIGNMENT_WRITE_BUSY'};
     const known=reason.match(/INVALID_ASSIGNMENT_FACTS|ASSIGNMENT_POLICY_REQUIRES_REVIEW|MANAGER_OUTSIDE_POOL|MANAGER_INELIGIBLE|CAPACITY_INCOMPLETE|INVALID_MANAGER_LIMITS|DAILY_ORDER_LIMIT|DAILY_DEVICE_LIMIT/);
     if(known)return {retryable:false,code:known[0]};

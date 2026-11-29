@@ -3,13 +3,15 @@ import CopySoIdButton from '../../CopySoIdButton';
 import OrderDetailCoreSections, { buildDefaultOrderContactActions } from '../../OrderDetailCoreSections';
 import OrderInternalChatPanel from '../../OrderInternalChatPanel';
 import OperationsOrderAssignmentPanel from './OperationsOrderAssignmentPanel';
+import OrderReschedulePanel from './OrderReschedulePanel';
+import OrderSiteIssuesPanel from './OrderSiteIssuesPanel';
 import OrderControlCenter from './OrderControlCenter';
 import coreRepository from '../../../repositories/coreRepository';
 import { buildWhatsAppUrl, formatSaudiPhoneDisplay } from '../../../services/api';
 import { exportOrdersReport, getOperationalDate, getOrderSoId, getOrderTaskDate } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 
-export default function OperationsOrderDetails({ canManageAssignment = false, lang = 'ar', onMutationOrigin, onOrderUpdated, order }) {
+export default function OperationsOrderDetails({ canManageAssignment = false, canReschedule = false, lang = 'ar', onMutationOrigin, onOrderUpdated, order }) {
   const [displayOrder, setDisplayOrder] = useState(order);
   const [exportingTask, setExportingTask] = useState(false);
   const [exportError, setExportError] = useState('');
@@ -87,6 +89,16 @@ export default function OperationsOrderDetails({ canManageAssignment = false, la
       />
       {canManageAssignment && !ownerCapabilities.includes('order.assign') ? (
         <OperationsOrderAssignmentPanel
+          lang={lang}
+          onLocalOrderChange={setDisplayOrder}
+          onMutationOrigin={onMutationOrigin}
+          onOrderUpdated={onOrderUpdated}
+          order={displayOrder}
+        />
+      ) : null}
+      {canReschedule ? <OrderSiteIssuesPanel lang={lang} order={displayOrder} /> : null}
+      {canReschedule ? (
+        <OrderReschedulePanel
           lang={lang}
           onLocalOrderChange={setDisplayOrder}
           onMutationOrigin={onMutationOrigin}
