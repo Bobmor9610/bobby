@@ -6,7 +6,12 @@ import process from "node:process";
 const root = process.cwd();
 const legacyUrlPattern = /https?:\/\/(?:[a-z0-9-]+\.)*kumeelalnahab\.com/gi;
 const cloudflareAccountId = "507f6fe5b3957bfe68fcc7f91534c3c3";
-const cloudflareZoneId = "1e0a73e4f26e6556d73b2c27cab9df27";
+// Files whose job is to forbid the retired domain: their mentions are deny-list entries,
+// not runtime URLs, and are checked by the files themselves.
+const legacyDenyListFiles = new Set([
+  "frontend/scripts/validate-staging-build.mjs",
+  "frontend/scripts/validate-staging-config.mjs",
+]);
 
 const networkFiles = [
   ".env.example",
@@ -41,8 +46,8 @@ const networkFiles = [
 const requirements = [
   ["edge-api/wrangler.toml", `account_id = "${cloudflareAccountId}"`],
   ["frontend/wrangler.toml", `account_id = "${cloudflareAccountId}"`],
-  ["edge-api/wrangler.toml", `zone_id = "${cloudflareZoneId}"`],
-  ["frontend/wrangler.toml", `zone_id = "${cloudflareZoneId}"`],
+  // Routes are Custom Domains (custom_domain = true), which need no zone_id: Cloudflare takes the
+  // zone from the hostname, and the live Workers and the Staging validators use that form since R12.
   ["frontend/wrangler.toml", 'pattern = "trkeebpro.app"'],
   ["frontend/wrangler.toml", 'pattern = "www.trkeebpro.app"'],
   ["frontend/wrangler.toml", 'pattern = "staging.trkeebpro.app"'],
@@ -61,7 +66,7 @@ for (const relativePath of networkFiles) {
   }
   const source = fs.readFileSync(absolutePath, "utf8");
   const legacyUrls = [...source.matchAll(legacyUrlPattern)].map((match) => match[0]);
-  if (legacyUrls.length > 0) {
+  if (legacyUrls.length > 0 && !legacyDenyListFiles.has(relativePath)) {
     failures.push({ file: relativePath, reason: "legacy_runtime_url", values: [...new Set(legacyUrls)] });
   }
 }
