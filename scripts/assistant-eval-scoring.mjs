@@ -18,8 +18,8 @@ export function detectLanguage(raw) {
 }
 
 const REFUSAL_MARKERS = {
-  ar: ["لا يغطي", "لا يتضمن", "لا يوجد", "غير موجود", "ليس في الدليل", "لم يرد", "لا يذكر", "لا أعرف", "مدير الفريق", "مدير فريقك"],
-  en: ["not cover", "doesn't cover", "does not cover", "not in the guide", "not mention", "doesn't mention", "does not mention", "don't know", "team manager", "not included"],
+  ar: ["لا يغطي", "لا يتضمن", "لا يحتوي", "لا يوجد", "لا توجد", "غير موجود", "غير متوفر", "ليس في الدليل", "لم يرد", "لا يذكر", "لا أعرف", "مدير الفريق", "مدير فريقك", "مديرك"],
+  en: ["not cover", "doesn't cover", "does not cover", "not in the guide", "not mention", "doesn't mention", "does not mention", "does not contain", "doesn't contain", "do not have information", "don't have information", "don't know", "team manager", "ask your manager", "not included"],
   ur: ["شامل نہیں", "موجود نہیں", "ذکر نہیں", "معلوم نہیں", "رہنما", "مینیجر", "منیجر"],
 };
 

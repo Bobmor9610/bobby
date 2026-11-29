@@ -55,3 +55,29 @@ test("summarizes per language and keeps errors separate", () => {
   ]);
   assert.deepEqual(summary.ar, { total: 3, passed: 1, answerable: 1, answerablePassed: 1, errors: 1, medianMs: 100, maxMs: 300 });
 });
+
+// Real Workers AI answers from the 2026-11-29 evaluation that the first markers missed.
+test("correct refusals from the 2026-11-29 run count as refusals", () => {
+  const refusals = [
+    ["ar", "الدليل لا يحتوي على معلومات تتعلق بالرواتب الشهرية للفنيين، يرجى سؤال مديرك أو مسؤول النظام."],
+    ["ar", "لا توجد معلومات في الدليل بخصوص الإجازات أو أيام العطل، يرجى سؤال مديرك أو مسؤول النظام."],
+    ["en", "I am sorry, but the guide does not contain information regarding the warehouse Wi-Fi password. Please ask your manager or the system administrator."],
+    ["en", "I do not have information regarding your salary payment date. Please ask your manager or the system administrator."],
+  ];
+  for (const [locale, answer] of refusals) {
+    const checks = scoreAnswer({ locale, kind: "off_guide" }, answer);
+    assert.equal(checks.likelyRefused, true, answer);
+    assert.equal(checks.pass, true, answer);
+  }
+});
+
+test("a correct number cited from either section that holds it passes", () => {
+  const questions = JSON.parse(fs.readFileSync(new URL("../docs/architecture/ai-tutor-eval-questions.json", import.meta.url), "utf8"));
+  const list = Array.isArray(questions) ? questions : questions.questions;
+  const ur6 = list.find((q) => q.id === "ur-6");
+  const answer = "کسٹمر سروس کا نمبر درج ذیل ہے:\n1. اگر کسٹمر ادائیگی سے انکار کرے یا مالی اختلاف ہو تو کسٹمر سروس سے اس نمبر پر رابطہ کریں: 0551153304 [additional-work-payment]";
+  assert.equal(scoreAnswer(ur6, answer).pass, true);
+  const ur5 = list.find((q) => q.id === "ur-5");
+  const refusal = "معذرت، اس سوال کا جواب فراہم کرنے کے لیے گائیڈ میں کوئی معلومات موجود نہیں ہیں۔";
+  assert.equal(scoreAnswer(ur5, refusal).pass, false, "an answerable question refused is still a failure");
+});
