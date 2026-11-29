@@ -52,6 +52,8 @@ import {
   dailyReportToSnapshotStorage,
   fingerprintDailyReport,
 } from "./dailyOperationsReportService.js";
+import { buildDailyHistory } from "./dailyHistory.js";
+import { createEndOfDayActionItemsService, mapActionItem } from "./endOfDayActionItemsService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
 import { createTechnicianWorkspaceSummaryService } from "./technicianWorkspaceSummaryService.js";
@@ -492,6 +494,7 @@ function createRouteHandlerDependencies() {
     getDailyOperationsReport,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
+    closeEndOfDayActionItem,
     listServiceOrders,
     getOperationsAnalytics,
     getOperationsReferenceData,
@@ -6218,7 +6221,18 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
   readPerformanceInput: readDailyPerformanceInput,
+  readHistory: (env, operationalDate) => buildDailyHistory({
+    operationalDate,
+    listSnapshots: (range) => getDatabase(env).operations.listPerformanceSnapshotsInRange(range),
+    readInput: (date) => readDailyPerformanceInput(env, date),
+  }),
+  readActionItems: async (env, operationalDate) => (
+    await getDatabase(env).operations.listEndOfDayActionItems({ onOrBefore: operationalDate })
+  ).map(mapActionItem),
 });
+
+const endOfDayActionItems = createEndOfDayActionItemsService({ requireRoles, readJson, json, getDatabase, writeAuditLog });
+const closeEndOfDayActionItem = (request, id, env) => endOfDayActionItems.close(request, id, env);
 
 const { getAdminDeviceCatalog, updateAdminDeviceCatalog } = createDeviceCatalogService({
   json, requireRoles, readActiveUser, readJson, getDatabase,

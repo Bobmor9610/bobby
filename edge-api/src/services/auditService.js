@@ -12,6 +12,7 @@ export const AUDIT_EVENT_TYPES = {
   TECHNICIAN_ASSIGNMENT: "technician_assignment",
   ORDER_UPDATE: "order_update",
   COORDINATION: "coordination_note",
+  END_OF_DAY_ACTION_ITEM: "end_of_day_action_item",
 };
 
 export const AUDIT_ACTIONS = {
@@ -33,6 +34,7 @@ export const AUDIT_ACTIONS = {
   CHANGED_STATUS: "changed_status",
   UPDATED_ORDER: "updated_order",
   COORDINATION_NOTE: "coordination_note",
+  END_OF_DAY_ACTION_ITEM_CLOSED: "end_of_day_action_item_closed",
 };
 
 const LEGACY_ACTION_MAP = {

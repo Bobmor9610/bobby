@@ -209,3 +209,59 @@ describe("daily operations report endpoint", () => {
     assert.equal(response.data.code, "DAILY_REPORT_ORDER_LIMIT_EXCEEDED");
   });
 });
+
+describe("daily report history and action items", () => {
+  const makeSvc = (overrides = {}) => createDailyOperationsReportEndpointService({
+    requireRoles: async () => ({ sub: "1", role: "operations_manager" }),
+    json: (data, status) => new Response(JSON.stringify(data), { status }),
+    readActiveUser: async () => ({ id: 1 }),
+    readOrdersForDate: async () => [],
+    readPerformanceInput: async () => ({ orders: [] }),
+    readHistory: async () => ({ points: [{ operationalDate: "2026-11-28", source: "snapshot", policyVersion: 2, managers: {} }], flat: [] }),
+    readActionItems: async () => [{ id: 1, managerKey: "10", status: "open" }],
+    ...overrides,
+  });
+  const call = async (svc) => {
+    const url = "https://x/api/operations/daily-report?date=2026-11-29&mode=end_of_day";
+    const response = await svc.getDailyOperationsReport(new Request(url), new URL(url), {});
+    return response.json();
+  };
+
+  it("returns history points and action items with the report", async () => {
+    const report = await call(makeSvc());
+    assert.equal(report.history.points[0].source, "snapshot");
+    assert.equal(report.history.boundary, false);
+    assert.equal(report.actionItems[0].id, 1);
+    assert.equal(report.actionItemsError, false);
+  });
+
+  it("marks prior days unavailable when history fails, never empty", async () => {
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const report = await call(makeSvc({ readHistory: async () => { throw new Error("boom"); } }));
+      assert.equal(report.history.points.length, 6);
+      assert.ok(report.history.points.every((point) => point.source === "unavailable"));
+    } finally {
+      console.error = original;
+    }
+  });
+
+  it("flags action item read failure instead of an empty list", async () => {
+    const original = console.error;
+    console.error = () => {};
+    try {
+      const report = await call(makeSvc({ readActionItems: async () => { throw new Error("denied"); } }));
+      assert.deepEqual(report.actionItems, []);
+      assert.equal(report.actionItemsError, true);
+    } finally {
+      console.error = original;
+    }
+  });
+
+  it("keeps history and action items out of the fingerprint", async () => {
+    const a = await call(makeSvc());
+    const b = await call(makeSvc({ readActionItems: async () => [], readHistory: async () => ({ points: [], flat: [] }) }));
+    assert.equal(a.reportFingerprint, b.reportFingerprint);
+  });
+});

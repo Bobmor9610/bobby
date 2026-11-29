@@ -1,4 +1,5 @@
-import { buildDailyManagerPerformance } from "./dailyPerformanceEngine.js";
+import { buildDailyManagerPerformance, DAILY_PERFORMANCE_POLICY } from "./dailyPerformanceEngine.js";
+import { priorOperationalDates } from "./dailyHistory.js";
 
 const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
 const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
@@ -384,6 +385,8 @@ export function createDailyOperationsReportEndpointService({
   readActiveUser,
   readOrdersForDate,
   readPerformanceInput,
+  readHistory,
+  readActionItems,
 } = {}) {
   async function getDailyOperationsReport(request, url, env) {
     const user = await requireRoles(request, env, ["admin", "operations_manager"]);
@@ -429,7 +432,27 @@ export function createDailyOperationsReportEndpointService({
       const performanceInput = typeof readPerformanceInput === "function"
         ? await readPerformanceInput(env, operationalDate)
         : { operationalDate, candidateCount: orders.length, ownershipMode: "legacy_selected_date", orders, history: [] };
-      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput, limit, carryForwardCursor, includeOrders });
+      // History failure: every prior day is "unavailable", never an empty trend.
+      // Action-item failure: reported as actionItemsError, never as an empty list.
+      const unavailableHistory = () => ({
+        points: priorOperationalDates(operationalDate, 6).map((date) => ({ operationalDate: date, source: "unavailable", policyVersion: DAILY_PERFORMANCE_POLICY.version, managers: {} })),
+        flat: [],
+      });
+      const [history, actionItemsResult] = await Promise.all([
+        typeof readHistory === "function"
+          ? readHistory(env, operationalDate).catch((error) => {
+            console.error("daily_history_unavailable", { message: String(error?.message || error).slice(0, 200) });
+            return unavailableHistory();
+          })
+          : unavailableHistory(),
+        typeof readActionItems === "function"
+          ? readActionItems(env, operationalDate).then((items) => ({ items, error: false })).catch((error) => {
+            console.error("action_items_unavailable", { message: String(error?.message || error).slice(0, 200) });
+            return { items: [], error: true };
+          })
+          : { items: [], error: false },
+      ]);
+      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history.flat }, limit, carryForwardCursor, includeOrders });
       const report = buildDailyOperationsReport({
         operationalDate,
         orders,
@@ -441,6 +464,9 @@ export function createDailyOperationsReportEndpointService({
       const responseReport = {
         ...report,
         ...performanceReport,
+        history: { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 },
+        actionItems: actionItemsResult.items,
+        actionItemsError: actionItemsResult.error,
       };
       responseReport.reportFingerprint = await fingerprintDailyReport(responseReport);
       return json(responseReport, 200, request, env);
