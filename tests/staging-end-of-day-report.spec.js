@@ -95,6 +95,29 @@ test.describe('End-of-day performance report on Staging', () => {
       .toEqual(report.managerPerformance.map((m) => [m.managerKey, m.score]));
   });
 
+  test('a closing action is followed up on the next report and can be closed', async ({ page }) => {
+    await signIn(page);
+    const report = await readReport(page);
+    expect(Array.isArray(report.history?.points)).toBe(true);
+    expect(report.history.points).toHaveLength(6);
+    for (const point of report.history.points) expect(['snapshot', 'recalculated', 'unavailable']).toContain(point.source);
+    const manager = report.managerPerformance.find((item) => item.managerTechnicianId) || null;
+    test.skip(!manager, 'No owned manager on Staging today.');
+    const closed = await page.request.post('/api/operations/end-of-day-snapshots', {
+      headers: { 'Idempotency-Key': randomUUID() },
+      data: { operationalDate: today, title: '[E2E] Action follow-up', reportFingerprint: report.reportFingerprint,
+        managementActions: [{ managerTechnicianId: manager.managerTechnicianId, correctiveAction: '[E2E] follow up', followUpDate: today }] },
+    });
+    expect(closed.status()).toBe(201);
+    const after = await readReport(page);
+    const item = after.actionItems.find((entry) => entry.correctiveAction === '[E2E] follow up' && entry.status === 'open');
+    expect(item, 'the new action is listed as open').toBeTruthy();
+    const done = await page.request.patch(`/api/operations/end-of-day-action-items/${item.id}`, { data: { status: 'done', note: '[E2E]' } });
+    expect(done.status()).toBe(200);
+    const again = await page.request.patch(`/api/operations/end-of-day-action-items/${item.id}`, { data: { status: 'done' } });
+    expect(again.status()).toBe(409);
+  });
+
   test('the page shows the management layer without horizontal overflow on desktop, tablet and mobile', async ({ page }) => {
     await signIn(page);
     for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
