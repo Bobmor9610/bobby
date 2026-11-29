@@ -49,4 +49,25 @@ describe("classifyOrderFacts", () => {
     const facts = classifyOrderFacts({ ...base, priority: "emergency", createdAt: "2026-11-28T21:30:00Z" }, DATE);
     assert.equal(facts.cohort, "same_day_emergency");
   });
+  it("does not require a reason for a returned order", () => {
+    const facts = classifyOrderFacts({ ...base, status: "returned" }, DATE);
+    assert.equal(facts.outcome.key, "returned");
+    assert.equal(facts.outcome.reasonCategory, "");
+    assert.equal(facts.risks.awaiting_reason, false);
+  });
+  it("treats a completed order that was not completed on the date as other_terminal without a reason", () => {
+    const facts = classifyOrderFacts({ ...base, status: "completed", completedOnDate: false }, DATE);
+    assert.equal(facts.outcome.key, "other_terminal");
+    assert.equal(facts.outcome.reasonCategory, "");
+    assert.equal(facts.risks.awaiting_reason, false);
+  });
+  it("keeps awaiting_reason for a canceled order without a reason", () => {
+    const facts = classifyOrderFacts({ ...base, status: "canceled" }, DATE);
+    assert.equal(facts.outcome.reasonCategory, "awaiting_reason");
+    assert.equal(facts.risks.awaiting_reason, true);
+  });
+  it("falls back to the Riyadh date of completedAt when completedOnDate is absent", () => {
+    const facts = classifyOrderFacts({ ...base, status: "completed", completedAt: "2026-11-28T21:30:00Z" }, DATE);
+    assert.equal(facts.outcome.key, "completed");
+  });
 });

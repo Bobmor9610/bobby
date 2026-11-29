@@ -63,7 +63,8 @@ export function classifyOrderOutcome(order = {}, operationalDate = "") {
   const reasonCategory = recordedReason(order);
   if (CANCELED_STATUSES.has(status)) return { key: "canceled", completed: false, reasonCategory };
   if (["reschedule_requested", "defer_requested"].includes(action)) return { key: "deferred", completed: false, reasonCategory: "customer_deferred" };
-  if (isTerminalStatus(status)) return { key: ["returned", "refunded"].includes(status) ? status : "other_terminal", completed: false, reasonCategory };
+  // awaiting_reason applies only to open and canceled orders; other terminal outcomes carry no reason.
+  if (isTerminalStatus(status)) return { key: ["returned", "refunded"].includes(status) ? status : "other_terminal", completed: false, reasonCategory: reasonCategory === "awaiting_reason" ? "" : reasonCategory };
   return { key: reasonCategory === "awaiting_reason" ? "awaiting_reason" : "open", completed: false, reasonCategory };
 }
 
