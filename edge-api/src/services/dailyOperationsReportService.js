@@ -440,8 +440,13 @@ export function createDailyOperationsReportEndpointService({
         points: priorOperationalDates(operationalDate, 6).map((date) => ({ operationalDate: date, source: "unavailable", policyVersion: DAILY_PERFORMANCE_POLICY.version, managers: {} })),
         flat: [],
       });
+      // Monitoring mode shows today only (2026-11-29 design, 4.3): the seven-day history
+      // recalculation runs only for the end-of-day report.
+      const includeHistory = mode !== "monitoring";
       const [history, actionItemsResult] = await Promise.all([
-        typeof readHistory === "function"
+        !includeHistory
+          ? null
+          : typeof readHistory === "function"
           ? readHistory(env, operationalDate).catch((error) => {
             console.error("daily_history_unavailable", { message: String(error?.message || error).slice(0, 200) });
             return unavailableHistory();
@@ -454,7 +459,7 @@ export function createDailyOperationsReportEndpointService({
           })
           : { items: [], error: false },
       ]);
-      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history.flat }, limit, carryForwardCursor, includeOrders });
+      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history ? history.flat : [] }, limit, carryForwardCursor, includeOrders });
       const report = buildDailyOperationsReport({
         operationalDate,
         orders,
@@ -466,7 +471,7 @@ export function createDailyOperationsReportEndpointService({
       const responseReport = {
         ...report,
         ...performanceReport,
-        history: { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 },
+        history: history ? { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 } : null,
         actionItems: actionItemsResult.items,
         actionItemsError: actionItemsResult.error,
       };

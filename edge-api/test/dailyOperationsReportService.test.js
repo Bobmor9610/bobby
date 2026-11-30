@@ -266,6 +266,21 @@ describe("daily report history and action items", () => {
     }
   });
 
+  it("does not read history in monitoring mode and reads it for end of day", async () => {
+    let historyCalls = 0;
+    const svc = makeSvc({ readHistory: async () => { historyCalls += 1; return { points: [], flat: [] }; } });
+    const monitoringUrl = "https://x/api/operations/daily-report?date=2026-11-29&mode=monitoring";
+    const monitoringResponse = await svc.getDailyOperationsReport(new Request(monitoringUrl), new URL(monitoringUrl), {});
+    assert.equal(monitoringResponse.status, 200);
+    const monitoring = await monitoringResponse.json();
+    assert.equal(historyCalls, 0);
+    assert.equal(monitoring.history, null);
+    assert.equal(monitoring.mode, "monitoring");
+    assert.equal(typeof monitoring.workload.total, "number");
+    await call(svc);
+    assert.equal(historyCalls, 1);
+  });
+
   it("keeps history and action items out of the fingerprint", async () => {
     const a = await call(makeSvc());
     const b = await call(makeSvc({ readActionItems: async () => [], readHistory: async () => ({ points: [], flat: [] }) }));
