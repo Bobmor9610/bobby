@@ -39,3 +39,9 @@ test('the workbook has an Action Items sheet in both languages', () => {
   expect(en.data[1].map((c) => c.value)).toEqual(['X', '', '', 'open']);
   expect(buildEndOfDayWorkbook(data, { lang: 'ar' }).some((sheet) => sheet.sheet === 'إجراءات المتابعة')).toBe(true);
 });
+
+test('user-typed text stays a plain string cell (no formula type)', () => {
+  const sheet = buildEndOfDayWorkbook({ actionItems: [{ correctiveAction: '=1+1', responsiblePerson: '@SUM(A1)' }] }, { lang: 'en' }).find((s) => s.sheet === 'Action Items');
+  expect(sheet.data[1][0]).toEqual({ value: '=1+1' });
+  expect(sheet.data[1][0].type).toBeUndefined();
+});

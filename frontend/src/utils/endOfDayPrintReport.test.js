@@ -31,3 +31,8 @@ test('the printed report includes management actions and open follow-ups', () =>
   expect(html).not.toContain('Hidden done');
   expect(buildEndOfDayPrintHtml({ managementActions: [{ explanation: 'x' }] }, { lang: 'ar' })).toContain('إجراءات الإدارة');
 });
+
+test('management actions without a matching manager print a dash', () => {
+  const html = buildEndOfDayPrintHtml({ managementActions: [{ managerTechnicianId: 99, explanation: 'Orphan' }] }, { lang: 'en' });
+  expect(html).toContain('<td>-</td><td>Orphan</td>');
+});

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
-import { toManagementActions } from '../utils/managementActions';
+import { mergeManagementActions, toManagementActions } from '../utils/managementActions';
 import {
   exportOrdersReport,
   getOrderDisplayStatus,
@@ -336,7 +336,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 100,
         includeOrders: true,
       });
-      const reportWithActions = { ...exportReport, managementActions: toManagementActions(managerActions), actionItems: exportReport?.actionItems || [] };
+      const reportWithActions = { ...exportReport, managementActions: mergeManagementActions(snapshots[0]?.managementActions, managerActions), actionItems: exportReport?.actionItems || [] };
       if (!isMonitoring && format.startsWith('pdf-')) {
         printEndOfDayReport(reportWithActions, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
       } else if (!isMonitoring && format === 'excel') {
