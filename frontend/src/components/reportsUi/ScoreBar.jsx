@@ -1,8 +1,8 @@
 import React from 'react';
 
 const NAMES = {
-  ar: { daily_commitment_execution: 'الالتزامات', backlog_recovery: 'المتأخر', emergency_response: 'الطارئ', closure_quality: 'جودة الإغلاق' },
-  en: { daily_commitment_execution: 'Commitments', backlog_recovery: 'Backlog', emergency_response: 'Emergencies', closure_quality: 'Closure quality' },
+  ar: { daily_commitment_execution: 'الالتزامات', backlog_recovery: 'المتأخر', emergency_response: 'الطارئ', carry_forward_discipline: 'انضباط الترحيل', closure_quality: 'جودة الإغلاق' },
+  en: { daily_commitment_execution: 'Commitments', backlog_recovery: 'Backlog', emergency_response: 'Emergencies', carry_forward_discipline: 'Carry-forward discipline', closure_quality: 'Closure quality' },
 };
 
 export default function ScoreBar({ score = null, components = [], lang = 'ar' }) {

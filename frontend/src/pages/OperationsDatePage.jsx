@@ -413,6 +413,8 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         setSnapshots(items);
       }
       toast.success(t.snapshotSaved);
+      // The first close of the day changes the day-close badge; re-read it from the Worker.
+      if (['pending', 'not_closed'].includes(report?.dayClose?.status)) setReloadVersion((value) => value + 1);
     } catch (error) {
       toast.error(error?.response?.data?.message || error.message || t.snapshotSaveError);
     } finally {
