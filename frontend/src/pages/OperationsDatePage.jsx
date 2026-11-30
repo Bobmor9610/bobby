@@ -436,6 +436,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     source: point.source,
     score: point.managers?.[managerKey] ?? null,
   }));
+  const missingExplanations = (report.managerPerformance || [])
+    .filter((manager) => !String(managerActions[manager.managerKey]?.explanation || '').trim())
+    .map((manager) => manager.managerName);
   const orderPath = (id) => (user?.role === 'admin'
     ? `/admin/operations/orders/${encodeURIComponent(id)}`
     : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);
@@ -478,6 +481,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
                 <button className="btn-primary" disabled={Boolean(exportingFormat) || savingSnapshot} type="button" onClick={onSaveSnapshot}>
                   {savingSnapshot ? t.savingSnapshot : t.saveSnapshot}
                 </button>
+              )}
+              {isMonitoring || !missingExplanations.length ? null : (
+                <p className="muted" role="status">{lang === 'ar' ? 'لم يُكتب تفسير لـ: ' : 'No explanation yet for: '}{missingExplanations.join(lang === 'ar' ? '، ' : ', ')}</p>
               )}
             </>
           ) : null}
@@ -545,7 +551,6 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
               onClose={async (id) => {
                 try {
                   await coreRepository.operations.closeEndOfDayActionItem(id);
-                  setReloadVersion((value) => value + 1);
                 } catch (error) {
                   toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
                 }

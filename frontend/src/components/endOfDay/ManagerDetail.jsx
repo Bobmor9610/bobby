@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import CarryForwardTable from './CarryForwardTable';
 import ManagerActionFields from './ManagerActionFields';
 import PerformanceTrend from './PerformanceTrend';
@@ -24,7 +25,7 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
           columns={[
             { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
             { key: 'cohort', label: ar ? 'الفئة' : 'Cohort' },
-            { key: 'link', label: ar ? 'فتح' : 'Open', render: (item) => <a href={orderPath(item.id)}>{ar ? 'فتح الطلب' : 'Open order'}</a> },
+            { key: 'link', label: ar ? 'فتح' : 'Open', render: (item) => <Link to={orderPath(item.id)}>{ar ? 'فتح الطلب' : 'Open order'}</Link> },
           ]}
         />
       ) : null}

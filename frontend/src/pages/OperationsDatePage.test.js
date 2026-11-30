@@ -137,7 +137,11 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   const done = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Mark as done');
   await act(async () => { done.click(); });
   expect(close).toHaveBeenCalledWith(5);
-  expect(coreRepository.operations.getDailyReport.mock.calls.length).toBeGreaterThan(1);
+  expect(host.textContent).toContain('Call the customer');
+  expect(host.querySelector('.r-skeleton')).toBeNull();
+  coreRepository.operations.getDailyReport.mockResolvedValue({ ...report, actionItems: [{ ...report.actionItems[0], status: 'done' }] });
+  await act(async () => { window.dispatchEvent(new CustomEvent('operations-updated')); await new Promise((resolve) => setTimeout(resolve, 800)); });
+  expect(host.textContent).not.toContain('Mark as done');
   act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
  });
 
@@ -154,5 +158,26 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   await act(async () => { root.render(<OperationsDatePage />); });
   expect(host.textContent).toContain('Unable to load follow-up actions.');
   expect(host.textContent).not.toContain('No open actions.');
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+ });
+
+ test('warns which managers have no explanation yet while saving stays enabled', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  const mk = (key, name) => ({ managerKey: key, managerName: name, score: 60, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, components: [], technicians: [] });
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue({ ...firstReport, managerPerformance: [mk('10', 'Manager Alpha'), mk('11', 'Manager Beta')], actionItems: [] });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  const status = () => Array.from(host.querySelectorAll('[role=status]')).find((node) => node.textContent.includes('No explanation yet for:'));
+  expect(status().textContent).toContain('Manager Alpha');
+  expect(status().textContent).toContain('Manager Beta');
+  const textarea = host.querySelector('.manager-action-fields textarea');
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+  await act(async () => { setter.call(textarea, 'Explained'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+  expect(status().textContent).not.toContain('Manager Alpha');
+  expect(status().textContent).toContain('Manager Beta');
+  const save = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Save end-of-day snapshot');
+  expect(save.disabled).toBe(false);
   act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
  });
