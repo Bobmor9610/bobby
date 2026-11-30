@@ -32,6 +32,22 @@ test('the printed report includes management actions and open follow-ups', () =>
   expect(buildEndOfDayPrintHtml({ managementActions: [{ explanation: 'x' }] }, { lang: 'ar' })).toContain('إجراءات الإدارة');
 });
 
+test('open follow-ups carry a manager column, including managers absent from the day', () => {
+  const html = buildEndOfDayPrintHtml({
+    actionItems: [
+      { id: 1, status: 'open', managerKey: '10', correctiveAction: 'Present manager action' },
+      { id: 2, status: 'open', managerKey: '99', correctiveAction: 'Absent manager action' },
+      { id: 3, status: 'open', managerKey: '77', managerName: 'Named Absent', correctiveAction: 'Named action' },
+    ],
+    managerPerformance: [{ managerKey: '10', managerTechnicianId: 10, managerName: 'M Present' }],
+  }, { lang: 'en' });
+  expect(html).toContain('<th>Team manager</th><th>Corrective action</th>');
+  expect(html).toContain('<td>M Present</td><td>Present manager action</td>');
+  expect(html).toContain('<td>Manager #99</td><td>Absent manager action</td>');
+  expect(html).toContain('<td>Named Absent</td><td>Named action</td>');
+  expect(buildEndOfDayPrintHtml({ actionItems: [{ id: 4, status: 'open', managerKey: '5', correctiveAction: 'x' }] }, { lang: 'ar' })).toContain('<td>المدير #5</td>');
+});
+
 test('management actions without a matching manager print a dash', () => {
   const html = buildEndOfDayPrintHtml({ managementActions: [{ managerTechnicianId: 99, explanation: 'Orphan' }] }, { lang: 'en' });
   expect(html).toContain('<td>-</td><td>Orphan</td>');

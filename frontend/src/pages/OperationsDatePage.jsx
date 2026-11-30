@@ -17,6 +17,7 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
 import ManagerDetail from '../components/endOfDay/ManagerDetail';
 import ActionItemsList from '../components/endOfDay/ActionItemsList';
+import MonitoringOverview from '../components/endOfDay/MonitoringOverview';
 import { ErrorState, Skeleton } from '../components/reportsUi';
 import { printEndOfDayReport } from '../utils/endOfDayPrintReport';
 import { exportEndOfDayWorkbook } from '../utils/endOfDayWorkbook';
@@ -62,7 +63,8 @@ const copy = {
     snapshotSaveError: 'Unable to save end-of-day snapshot.',
     savedSnapshots: 'Saved snapshots',
     noSnapshots: 'No saved snapshots for this date yet.',
-    reportSummary: 'Report summary',
+    reportSummary: 'Scheduled orders summary',
+    scheduledOrders: 'Orders scheduled for this date',
     technicianSummary: 'Technician closure',
     citySummary: 'City workload',
     statusSummary: 'Status distribution',
@@ -115,7 +117,8 @@ const copy = {
     snapshotSaveError: 'تعذر حفظ لقطة تقرير نهاية اليوم.',
     savedSnapshots: 'اللقطات المحفوظة',
     noSnapshots: 'لا توجد لقطات محفوظة لهذا التاريخ حتى الآن.',
-    reportSummary: 'ملخص التقرير',
+    reportSummary: 'ملخص الطلبات المجدولة',
+    scheduledOrders: 'الطلبات المجدولة لهذا التاريخ',
     technicianSummary: 'إغلاق الفنيين',
     citySummary: 'حمل المدن',
     statusSummary: 'توزيع الحالات',
@@ -460,6 +463,17 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const missingExplanations = (report.managerPerformance || [])
     .filter((manager) => !String(managerActions[manager.managerKey]?.explanation || '').trim())
     .map((manager) => manager.managerName);
+  // Follow-ups whose manager has no work in today's report would otherwise never be shown (6.1).
+  const reportManagerKeys = new Set((report.managerPerformance || []).map((manager) => manager.managerKey));
+  const absentManagerActionItems = (report.actionItems || [])
+    .filter((item) => item.status === 'open' && !reportManagerKeys.has(item.managerKey));
+  const closeActionItem = async (id) => {
+    try {
+      await coreRepository.operations.closeEndOfDayActionItem(id);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
+    }
+  };
   const orderPath = (id) => (user?.role === 'admin'
     ? `/admin/operations/orders/${encodeURIComponent(id)}`
     : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);
@@ -532,7 +546,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
                   <span>{snapshot.createdAt || '—'} · {snapshot.createdByEmail || snapshot.createdByRole || '—'}</span>
                 </div>
                 <div className="operations-snapshot-metrics">
-                  <span>{t.totalOrders}: {snapshot.summary?.total || 0}</span>
+                  <span>{t.scheduledOrders}: {snapshot.summary?.total || 0}</span>
                   <span>{t.completedOrders}: {snapshot.summary?.completed || 0}</span>
                   <span>{t.openOrders}: {snapshot.summary?.open || 0}</span>
                   <span>{t.openReturns}: {snapshot.summary?.returnOpen || 0}</span>
@@ -544,6 +558,8 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
           <p className="muted">{t.noSnapshots}</p>
         )}
       </section>}
+
+      {isMonitoring ? <MonitoringOverview report={report} lang={lang} orderPath={orderPath} /> : null}
 
       {isMonitoring ? null : (
         <>
@@ -566,17 +582,24 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
               onRetry={() => setReloadVersion((value) => value + 1)}
             />
           ) : (
-            <ActionItemsList
-              lang={lang}
-              items={(report.actionItems || []).filter((item) => item.managerKey === selectedManager?.managerKey)}
-              onClose={async (id) => {
-                try {
-                  await coreRepository.operations.closeEndOfDayActionItem(id);
-                } catch (error) {
-                  toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
-                }
-              }}
-            />
+            <>
+              <ActionItemsList
+                lang={lang}
+                items={(report.actionItems || []).filter((item) => item.managerKey === selectedManager?.managerKey)}
+                onClose={closeActionItem}
+              />
+              {absentManagerActionItems.length ? (
+                <section className="panel absent-manager-actions" data-testid="absent-manager-actions">
+                  <ActionItemsList
+                    lang={lang}
+                    showManager
+                    title={lang === 'ar' ? 'متابعات مفتوحة لمديرين غير موجودين في تقرير اليوم' : "Open follow-ups for managers not in today's report"}
+                    items={absentManagerActionItems}
+                    onClose={closeActionItem}
+                  />
+                </section>
+              ) : null}
+            </>
           )}
         </>
       )}
@@ -592,7 +615,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
 
         <div className="operations-end-day-kpis">
           {[
-            [t.totalOrders, reportSummary.total || 0],
+            [t.scheduledOrders, reportSummary.total || 0],
             [t.completedOrders, reportSummary.completed || 0],
             [t.openOrders, reportSummary.open || 0],
             [t.canceledOrders, reportSummary.canceled || 0],

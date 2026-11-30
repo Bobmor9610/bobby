@@ -173,6 +173,12 @@ test.describe('End-of-day performance report on Staging', () => {
     const e = endOfDay.report || endOfDay;
     expect(m.workload.total).toBe(e.workload.total);
     expect(m.workload.outcomes).toEqual(e.workload.outcomes);
+    // The rendered monitoring page shows the same total as the end-of-day calculation.
+    const renderedTotal = page.locator('[data-testid="workload-total"]');
+    await expect(renderedTotal).toBeVisible({ timeout: 20_000 });
+    expect(Number((await renderedTotal.textContent()).trim())).toBe(e.workload.total);
+    // History recalculation does not run in monitoring mode.
+    expect(m.history ?? null).toBeNull();
   });
 
   test('a keyboard user can move from the date control to a manager card and its action fields', async ({ page }) => {
