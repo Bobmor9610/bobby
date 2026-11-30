@@ -7,6 +7,7 @@ import { riyadhClock, riyadhDate } from "./dailyOrderFacts.js";
 // A day is closed on time when its first end-of-day snapshot is created before 22:00 Riyadh on D.
 export const DAY_CLOSE_DEADLINE = "22:00";
 export const DAY_CLOSE_WINDOW_DAYS = 7;
+export const PUNCTUALITY_ROLE = "operations_manager";
 
 const text = (value) => String(value ?? "").trim();
 
@@ -59,6 +60,9 @@ export function buildDayCloseReport({ operationalDate, closes = [], today, days 
   const closers = new Map();
   for (const day of statuses) {
     if (!["on_time", "late"].includes(day.status) || !day.closedBy) continue;
+    // Owner decision 2026-12-01: only operations managers are scored. A day closed by anyone else
+    // (an admin) keeps its badge but counts for or against no operations manager.
+    if (day.closedBy.role.toLowerCase() !== PUNCTUALITY_ROLE) continue;
     const key = day.closedBy.id ? String(day.closedBy.id) : `name:${day.closedBy.name}`;
     if (!closers.has(key)) closers.set(key, { userId: day.closedBy.id, name: day.closedBy.name || (day.closedBy.id ? `User ${day.closedBy.id}` : ""), role: day.closedBy.role, onTime: 0, late: 0, score: 0 });
     closers.get(key)[day.status === "on_time" ? "onTime" : "late"] += 1;
@@ -75,6 +79,8 @@ export function buildDayCloseReport({ operationalDate, closes = [], today, days 
       // Not closed by anyone: counted late for the team, shown apart from any person.
       notClosedDays: statuses.filter((day) => day.status === "not_closed").length,
       pendingDays: statuses.filter((day) => day.status === "pending").length,
+      // Closed (on time or late) by someone other than an operations manager: not scored.
+      otherClosedDays: statuses.filter((day) => ["on_time", "late"].includes(day.status) && (day.closedBy?.role || "").toLowerCase() !== PUNCTUALITY_ROLE).length,
       days: statuses.map(({ operationalDate: date, status, closedAtRiyadh, closedBy }) => ({ operationalDate: date, status, closedAtRiyadh, closedBy })),
     },
   };

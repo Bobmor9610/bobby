@@ -78,3 +78,15 @@ test('the printed report carries day close, punctuality, carry-forward points an
   expect(en).toContain('Carry-forward discipline');
   expect(buildEndOfDayPrintHtml({ managerPerformance: [] }, { lang: 'en' })).not.toContain('Day close');
 });
+
+test('the printed punctuality excludes an admin and counts admin-closed days apart', () => {
+  const html = buildEndOfDayPrintHtml({
+    operationalDate: '2026-11-29',
+    dayClose: { status: 'late', closedAtRiyadh: { date: '2026-11-29', time: '22:45' }, closedBy: { id: 1, name: 'Admin', role: 'admin' } },
+    closePunctuality: { notClosedDays: 1, otherClosedDays: 3, closers: [{ userId: 5, name: 'Sara', onTime: 1, late: 0, score: 100 }] },
+    dayCloseError: false, managerPerformance: [],
+  }, { lang: 'ar' });
+  expect(html).toContain('أُغلق متأخراً 22:45 - Admin');
+  expect(html).not.toContain('<td>Admin</td>');
+  expect(html).toContain('أيام أغلقها غير مديري العمليات (لا تُحتسب لأحد): 3');
+});

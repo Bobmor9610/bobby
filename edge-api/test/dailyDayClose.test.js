@@ -56,6 +56,31 @@ describe("day close", () => {
     assert.equal(closePunctuality.pendingDays, 1);
   });
 
+  it("scores only operations managers; an admin close keeps its badge but counts for no one", () => {
+    const closes = [
+      row("2026-11-23", "2026-11-23T15:00:00Z", 5, "Sara"), // on time
+      row("2026-11-24", "2026-11-24T19:10:00Z", 6, "Omar"), // 22:10 late
+      row("2026-11-25", "2026-11-25T16:00:00Z", 1, "Admin", "admin"), // on time, admin: not scored
+      row("2026-11-26", "2026-11-26T20:00:00Z", 1, "Admin", "admin"), // 23:00 late, admin: not scored
+      row("2026-11-27", "2026-11-27T17:00:00Z", 6, "Omar"), // on time
+      // 2026-11-28: not closed
+      row("2026-11-29", "2026-11-29T19:45:00Z", 1, "Admin", "admin"), // D: late 22:45 by admin
+    ];
+    const report = buildDayCloseReport({ operationalDate: "2026-11-29", today: "2026-11-30", closes });
+    assert.equal(report.dayClose.status, "late");
+    assert.equal(report.dayClose.closedAtRiyadh.time, "22:45");
+    assert.deepEqual(report.dayClose.closedBy, { id: 1, name: "Admin", role: "admin" });
+    const { closePunctuality } = report;
+    // Sara 1/1 = 100; Omar 1 on time / 2 = 50; Admin absent.
+    assert.deepEqual(closePunctuality.closers.map(({ userId, onTime, late, score }) => ({ userId, onTime, late, score })), [
+      { userId: 5, onTime: 1, late: 0, score: 100 },
+      { userId: 6, onTime: 1, late: 1, score: 50 },
+    ]);
+    assert.equal(closePunctuality.otherClosedDays, 3);
+    assert.equal(closePunctuality.notClosedDays, 1);
+    assert.equal(closePunctuality.pendingDays, 0);
+  });
+
   it("derives today in Riyadh", () => {
     assert.equal(riyadhToday(new Date("2026-11-29T20:59:00Z")), "2026-11-29");
     assert.equal(riyadhToday(new Date("2026-11-29T21:00:00Z")), "2026-11-30");

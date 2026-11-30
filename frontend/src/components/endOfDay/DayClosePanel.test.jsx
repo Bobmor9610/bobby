@@ -69,3 +69,19 @@ test('a report without day-close fields (monitoring, older payload) shows neithe
   expect(host.querySelector('.r-punctuality')).toBeNull();
   unmount();
 });
+
+test('an admin-closed day shows its closer on the badge and is counted apart on the card', () => {
+  const report = {
+    operationalDate: '2026-11-29', dayCloseError: false, managerPerformance: [],
+    dayClose: { status: 'late', closedAtRiyadh: { date: '2026-11-29', time: '22:45' }, closedBy: { id: 1, name: 'Admin', role: 'admin' } },
+    closePunctuality: { ...punctuality, otherClosedDays: 3, closers: [{ userId: 5, name: 'Sara', onTime: 1, late: 0, score: 100 }, { userId: 6, name: 'Omar', onTime: 1, late: 1, score: 50 }] },
+  };
+  const { host, unmount } = render(<ExecutiveSummary report={report} lang="ar" />);
+  expect(host.querySelector('.r-day-close').textContent).toContain('أُغلق متأخراً 22:45');
+  expect(host.textContent).toContain('بواسطة Admin');
+  const names = [...host.querySelectorAll('.r-punctuality tbody tr td:first-child')].map((td) => td.textContent);
+  expect(names).toEqual(['Sara', 'Omar']);
+  expect(host.textContent).toContain('أيام أغلقها غير مديري العمليات (لا تُحتسب لأحد): 3');
+  expect(host.textContent).toContain('يُقاس مديرو العمليات فقط');
+  unmount();
+});

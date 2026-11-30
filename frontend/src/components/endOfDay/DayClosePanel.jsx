@@ -45,8 +45,8 @@ export function ClosePunctualityCard({ punctuality, error = false, lang = 'ar' }
       <h3>{title}</h3>
       <p className="r-punctuality__note">
         {ar
-          ? `آخر ٧ أيام (${punctuality.fromDate} – ${punctuality.toDate})، في الوقت = قبل ${punctuality.deadline || '22:00'} بتوقيت الرياض. لا يدخل في درجات مديري الفرق.`
-          : `Last 7 days (${punctuality.fromDate} – ${punctuality.toDate}); on time = before ${punctuality.deadline || '22:00'} Riyadh. Not part of team manager scores.`}
+          ? `آخر ٧ أيام (${punctuality.fromDate} – ${punctuality.toDate})، في الوقت = قبل ${punctuality.deadline || '22:00'} بتوقيت الرياض. يُقاس مديرو العمليات فقط، ولا يدخل في درجات مديري الفرق.`
+          : `Last 7 days (${punctuality.fromDate} – ${punctuality.toDate}); on time = before ${punctuality.deadline || '22:00'} Riyadh. Operations managers only; not part of team manager scores.`}
       </p>
       {closers.length ? (
         <DataTable
@@ -64,6 +64,11 @@ export function ClosePunctualityCard({ punctuality, error = false, lang = 'ar' }
       <p className="r-punctuality__team">
         {ar ? 'أيام لم تُغلق (تُحسب متأخرة على الفريق)' : 'Days not closed (counted late for the team)'}: <strong>{Number(punctuality.notClosedDays || 0)}</strong>
       </p>
+      {Number(punctuality.otherClosedDays || 0) ? (
+        <p className="r-punctuality__team">
+          {ar ? 'أيام أغلقها غير مديري العمليات (لا تُحتسب لأحد)' : 'Days closed by others than operations managers (not scored)'}: <strong>{Number(punctuality.otherClosedDays)}</strong>
+        </p>
+      ) : null}
     </section>
   );
 }

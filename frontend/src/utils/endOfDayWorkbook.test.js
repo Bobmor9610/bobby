@@ -91,7 +91,20 @@ test('the workbook carries day close, carry-forward points, late closures and pu
   expect(values('Executive Summary').slice(-2)).toEqual([['Day close', 'Closed on time'], ['Closed by', 'Sara']]);
   expect(values('Carry-Forward Points')[1]).toEqual(['Manager V3', 'REQ-B2', 'No reason', 'Yes', 1.5]);
   expect(values('Late Closures')[1]).toEqual(['Manager V3', 'REQ-2', '22:30']);
-  expect(values('Day-Close Punctuality').slice(1)).toEqual([['Sara', 2, 1, 66.7], ['Omar', 1, 1, 50], ['Days not closed', 1, '', '']]);
+  expect(values('Day-Close Punctuality').slice(1)).toEqual([['Sara', 2, 1, 66.7], ['Omar', 1, 1, 50], ['Days not closed', 1, '', ''], ['Days closed by others (not scored)', 0, '', '']]);
   const ar = buildEndOfDayWorkbook(v3, { lang: 'ar' });
   expect(ar[0].data.slice(-2).map((cells) => cells.map((c) => c.value))).toEqual([['إغلاق اليوم', 'أُغلق في الوقت'], ['أغلقه', 'Sara']]);
+});
+
+test('an admin-closed day keeps the day-close row and is counted apart from operations managers', () => {
+  const report = {
+    dayClose: { status: 'late', closedAtRiyadh: { date: '2026-11-29', time: '22:45' }, closedBy: { id: 1, name: 'Admin', role: 'admin' } },
+    closePunctuality: { notClosedDays: 1, otherClosedDays: 3, closers: [{ userId: 5, name: 'Sara', onTime: 1, late: 0, score: 100 }, { userId: 6, name: 'Omar', onTime: 1, late: 1, score: 50 }] },
+    dayCloseError: false, operationalDate: '2026-11-29',
+  };
+  const workbook = buildEndOfDayWorkbook(report, { lang: 'en' });
+  const values = (name) => workbook.find((sheet) => sheet.sheet === name).data.map((cells) => cells.map((c) => c.value));
+  expect(values('Executive Summary').slice(-2)).toEqual([['Day close', 'Closed late 22:45'], ['Closed by', 'Admin']]);
+  expect(values('Day-Close Punctuality').slice(1).map((r) => r[0])).toEqual(['Sara', 'Omar', 'Days not closed', 'Days closed by others (not scored)']);
+  expect(values('Day-Close Punctuality').at(-1)[1]).toBe(3);
 });
