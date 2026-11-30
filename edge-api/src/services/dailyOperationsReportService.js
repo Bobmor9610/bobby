@@ -186,7 +186,7 @@ function buildExecutiveLayer(performance) {
     customerDeferred: "customer_deferred",
     customerUnreachable: "customer_unreachable",
     operationalReason: "operational_reason",
-    unknownReason: "unknown_reason",
+    awaitingReason: "awaiting_reason",
   };
   const leadingReasons = Object.entries(performance.workload?.reasons || {})
     .filter(([, count]) => Number(count) > 0)
