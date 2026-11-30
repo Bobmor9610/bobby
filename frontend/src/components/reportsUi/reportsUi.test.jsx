@@ -30,6 +30,28 @@ test('sparkline draws solid, hollow and missing points and a text label', () => 
   expect(host.querySelector('svg').getAttribute('aria-label')).toMatch(/70.*75/);
 });
 
+test('sparkline leaves a gap across an unavailable day', () => {
+  const points = [
+    { operationalDate: '2026-11-26', source: 'snapshot', score: 70 },
+    { operationalDate: '2026-11-27', source: 'unavailable', score: null },
+    { operationalDate: '2026-11-28', source: 'recalculated', score: 75 },
+    { operationalDate: '2026-11-29', source: 'snapshot', score: 80 },
+  ];
+  const { host } = render(<Sparkline points={points} lang="en" />);
+  expect(host.querySelectorAll('circle')).toHaveLength(3);
+  const lines = host.querySelectorAll('polyline');
+  expect(lines).toHaveLength(1);
+  expect(lines[0].getAttribute('points').trim().split(' ')).toHaveLength(2);
+});
+
+test('sparkline with no scored points shows visible text and no svg', () => {
+  const en = render(<Sparkline points={[{ operationalDate: '2026-11-29', source: 'unavailable', score: null }]} lang="en" />);
+  expect(en.host.querySelector('svg')).toBeNull();
+  expect(en.host.querySelector('.r-sparkline-empty').textContent).toBe('Insufficient history');
+  const ar = render(<Sparkline points={[]} lang="ar" />);
+  expect(ar.host.querySelector('.r-sparkline-empty').textContent).toBe('لا يوجد تاريخ كافٍ');
+});
+
 test('score bar exposes the weighted components as text', () => {
   const components = [{ key: 'daily_commitment_execution', score: 80, appliedWeight: 50, status: 'scored' }, { key: 'closure_quality', score: 60, appliedWeight: 50, status: 'scored' }];
   const { host } = render(<ScoreBar score={70} components={components} lang="en" />);
@@ -53,6 +75,11 @@ test('error state shows the request id and retries', () => {
   expect(host.textContent).toContain('req-1');
   act(() => host.querySelector('button').click());
   expect(onRetry).toHaveBeenCalled();
+  expect(host.querySelector('button').textContent).toBe('إعادة المحاولة');
+  const en = render(<ErrorState message="Failed" onRetry={onRetry} lang="en" />);
+  expect(en.host.querySelector('button').textContent).toBe('Retry');
+  const custom = render(<ErrorState message="Failed" onRetry={onRetry} lang="en" retryLabel="Again" />);
+  expect(custom.host.querySelector('button').textContent).toBe('Again');
 });
 
 test('data table stacks rows with labels for phones', () => {

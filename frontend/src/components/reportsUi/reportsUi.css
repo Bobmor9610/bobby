@@ -11,6 +11,7 @@
 .reports-ui .r-kpi__delta.is-up { color: var(--r-ok); } .reports-ui .r-kpi__delta.is-down { color: var(--r-risk); }
 .reports-ui .r-kpi__hint { color: var(--r-text-muted); font-size: var(--r-text-caption); }
 .reports-ui .r-sparkline { color: var(--r-accent); overflow: visible; }
+.reports-ui .r-sparkline-empty { color: var(--r-text-muted); font-size: var(--r-text-caption); }
 .reports-ui .r-scorebar__track { display: flex; block-size: 8px; background: var(--r-surface-2); border-radius: 999px; overflow: hidden; }
 .reports-ui .r-scorebar__segment { background: var(--r-accent); } .reports-ui .r-scorebar__segment + .r-scorebar__segment { opacity: .72; }
 .reports-ui .r-scorebar__legend { display: flex; flex-wrap: wrap; gap: var(--r-space-3); margin: var(--r-space-2) 0 0; padding: 0; list-style: none; font-size: var(--r-text-caption); color: var(--r-text-muted); }
