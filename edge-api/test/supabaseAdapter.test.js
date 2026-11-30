@@ -2466,3 +2466,68 @@ it("retains unread same-day alerts outside the recent notification window", asyn
     assert.equal(url.searchParams.get('limit'), '40');
   }
 });
+
+describe("end-of-day history and action reads", () => {
+  function recordingAdapter(responder) {
+    const calls = [];
+    globalThis.fetch = async (input, init = {}) => {
+      calls.push({ url: String(input), method: init.method || "GET", body: init.body });
+      return Response.json(responder(calls.length - 1));
+    };
+    const { operations } = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+    });
+    return { operations, calls };
+  }
+
+  it("reads version-2 snapshots in a date range and open action items", async () => {
+    const { operations, calls } = recordingAdapter(() => []);
+    await operations.listPerformanceSnapshotsInRange({ fromDate: "2026-11-23", toDate: "2026-11-28" });
+    await operations.listEndOfDayActionItems({ onOrBefore: "2026-11-29" });
+    assert.match(calls[0].url, /operations_day_snapshots\?/);
+    const first = decodeURIComponent(calls[0].url);
+    assert.match(first, /and=\(operational_date\.gte\.2026-11-23,operational_date\.lte\.2026-11-28\)/);
+    assert.match(calls[0].url, /report_version=gte\.2/);
+    assert.match(calls[1].url, /end_of_day_action_items\?/);
+    assert.match(decodeURIComponent(calls[1].url), /or=\(and\(status\.eq\.open,or\(follow_up_date\.lte\.2026-11-29,follow_up_date\.is\.null\)\),and\(status\.eq\.done,closed_at\.gte\.2026-11-29T00:00:00\+03:00,closed_at\.lt\.2026-11-30T00:00:00\+03:00\)\)/);
+    assert.match(calls[1].url, /closed_at\.gte\.2026-11-29T00%3A00%3A00%2B03%3A00/);
+  });
+
+  it("throws on a failed read instead of returning an empty list", async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ message: "boom" }), { status: 500 });
+    const { operations } = createSupabaseDatabaseAdapter({
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SECRET_KEY: "sb_secret_test",
+    });
+    await assert.rejects(() => operations.listEndOfDayActionItems({ onOrBefore: "2026-11-29" }));
+    await assert.rejects(() => operations.listPerformanceSnapshotsInRange({ fromDate: "2026-11-23", toDate: "2026-11-28" }));
+  });
+
+  it("closes an action only from open", async () => {
+    const { operations, calls } = recordingAdapter(() => []);
+    const row = await operations.closeEndOfDayActionItem({ id: 5, note: "done", userId: 3 });
+    assert.equal(row, null);
+    assert.equal(calls[0].method, "PATCH");
+    assert.match(calls[0].url, /end_of_day_action_items\?/);
+    assert.match(calls[0].url, /id=eq\.5/);
+    assert.match(calls[0].url, /status=eq\.open/);
+    const body = JSON.parse(calls[0].body);
+    assert.equal(body.status, "done");
+    assert.equal(body.closed_by_user_id, 3);
+    assert.equal(body.closing_note, "done");
+  });
+
+  it("bounds the closed-on-day clause at month boundaries", async () => {
+    const { operations, calls } = recordingAdapter(() => []);
+    await operations.listEndOfDayActionItems({ onOrBefore: "2026-11-30" });
+    const decoded = decodeURIComponent(calls[0].url.replace(/\+/g, " "));
+    assert.ok(decoded.includes("closed_at.gte.2026-11-30T00:00:00+03:00,closed_at.lt.2026-12-01T00:00:00+03:00"));
+  });
+
+  it("returns the closed row when an open action was updated", async () => {
+    const { operations } = recordingAdapter(() => [{ id: 5, status: "done" }]);
+    const row = await operations.closeEndOfDayActionItem({ id: 5, note: "ok", userId: 3 });
+    assert.deepEqual(row, { id: 5, status: "done" });
+  });
+});

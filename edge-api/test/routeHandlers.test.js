@@ -631,6 +631,20 @@ describe("route handlers", () => {
     assert.equal(await handlers.endOfDaySnapshotCreate({ request: createRequest, env }), "snapshot-create");
   });
 
+  it("forwards the action-item close route with its captured id", async () => {
+    const request = new Request("https://api.example.test/api/operations/end-of-day-action-items/5", { method: "PATCH" });
+    const env = { name: "env" };
+    const handlers = createRouteHandlers({
+      closeEndOfDayActionItem: async (nextRequest, id, nextEnv) => {
+        assert.equal(nextRequest, request);
+        assert.equal(id, "5");
+        assert.equal(nextEnv, env);
+        return "action-close";
+      },
+    });
+    assert.equal(await handlers.endOfDayActionItemClose({ request, id: "5", env }), "action-close");
+  });
+
   it("forwards customer service routes to their dependencies", async () => {
     const calls = [];
     const fileRequest = new Request("https://api.example.test/api/customer-service/customer-file?phone=0500000000");

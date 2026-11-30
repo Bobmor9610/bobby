@@ -125,6 +125,7 @@ const routeDefinitions = [
   { id: "adminDeviceCatalogUpdate", method: "PUT", path: "/api/admin/order-intake/device-types" },
   { id: "endOfDaySnapshotsList", method: "GET", path: "/api/operations/end-of-day-snapshots" },
   { id: "endOfDaySnapshotCreate", method: "POST", path: "/api/operations/end-of-day-snapshots" },
+  { id: "endOfDayActionItemClose", method: "PATCH", pattern: /^\/api\/operations\/end-of-day-action-items\/([1-9]\d{0,15})$/ },
   { id: "operationsOrdersList", method: "GET", paths: ["/api/operations/orders", "/api/orders"] },
   { id: "operationsSummary", method: "GET", path: "/api/operations/summary" },
   { id: "timeStandardsList", method: "GET", path: "/api/operations/time-standards" },

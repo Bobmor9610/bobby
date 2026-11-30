@@ -4148,6 +4148,45 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           return listEndOfDaySnapshotsFromFlags(operationalDate, limit);
         }
       },
+      listPerformanceSnapshotsInRange: async ({ fromDate = "", toDate = "" } = {}) => {
+        const { results } = await all("operations_day_snapshots", {
+          select: "id,operational_date,report_version,policy_json,performance_json",
+          and: `(operational_date.gte.${String(fromDate).slice(0, 10)},operational_date.lte.${String(toDate).slice(0, 10)})`,
+          report_version: "gte.2",
+          order: "operational_date.desc,id.desc",
+          limit: "50",
+        });
+        return results;
+      },
+      listEndOfDayActionItems: async ({ onOrBefore = "" } = {}) => {
+        const date = String(onOrBefore).slice(0, 10);
+        // closed_at is timestamptz; the day is a Riyadh (UTC+3, no DST) operational day.
+        const nextDay = new Date(`${date}T00:00:00Z`);
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const dayStart = `${date}T00:00:00+03:00`;
+        const dayEnd = `${nextDay.toISOString().slice(0, 10)}T00:00:00+03:00`;
+        const { results } = await all("end_of_day_action_items", {
+          select: "id,snapshot_id,operational_date,manager_technician_id,explanation,corrective_action,responsible_person,follow_up_date,status,created_at,closed_at,closing_note",
+          or: `(and(status.eq.open,or(follow_up_date.lte.${date},follow_up_date.is.null)),and(status.eq.done,closed_at.gte.${dayStart},closed_at.lt.${dayEnd}))`,
+          order: "follow_up_date.asc.nullslast,id.asc",
+          limit: "250",
+        });
+        return results;
+      },
+      closeEndOfDayActionItem: async ({ id, note = "", userId = null } = {}) => {
+        const { body } = await request("end_of_day_action_items", {
+          method: "PATCH",
+          params: { id: `eq.${Number(id)}`, status: "eq.open" },
+          headers: { Prefer: "return=representation" },
+          body: {
+            status: "done",
+            closed_at: new Date().toISOString(),
+            closed_by_user_id: Number(userId) || null,
+            closing_note: String(note || "").slice(0, 1000),
+          },
+        });
+        return Array.isArray(body) && body.length ? body[0] : null;
+      },
       createEndOfDaySnapshotRow: async (snapshot = {}) => {
         const row = {
           operational_date: snapshot.operationalDate,

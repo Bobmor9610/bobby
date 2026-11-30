@@ -85,6 +85,7 @@ describe("route matcher smoke coverage", () => {
     ["GET", "/api/operations/orders/ORD-42", "operationsOrderGet", { id: "ORD-42" }],
     ["GET", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotsList", {}],
     ["POST", "/api/operations/end-of-day-snapshots", "endOfDaySnapshotCreate", {}],
+    ["PATCH", "/api/operations/end-of-day-action-items/5", "endOfDayActionItemClose", { id: "5" }],
     ["GET", "/api/operations/assignment-settings", "assignmentSettingsGet", {}],
     ["PUT", "/api/operations/assignment-settings", "assignmentSettingsUpdate", {}],
     ["POST", "/api/internal/operations/orders/auto-assign", "vpsOrdersAutoAssign", {}],
