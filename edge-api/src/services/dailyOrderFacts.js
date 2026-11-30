@@ -3,6 +3,9 @@
 const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
 const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
 const RIYADH_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" });
+const RIYADH_CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Riyadh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// Policy v3 (2026-12-01 design, section 2): a completion at or after 22:00 Riyadh on D is a late closure.
+export const LATE_CLOSURE_FROM_HOUR = 22;
 
 const text = (value) => String(value ?? "").trim();
 const normalized = (value) => text(value).toLowerCase();
@@ -16,6 +19,16 @@ function riyadhDate(value) {
   const instant = new Date(raw);
   return Number.isFinite(instant.getTime()) ? RIYADH_DATE.format(instant) : datePart(raw);
 }
+
+// "HH:MM" in Riyadh for an instant; "" for a date-only or unparseable value.
+export function riyadhClock(value) {
+  const raw = text(value);
+  if (!raw || /^\d{4}-\d{2}-\d{2}$/.test(raw)) return "";
+  const instant = new Date(raw);
+  return Number.isFinite(instant.getTime()) ? RIYADH_CLOCK.format(instant) : "";
+}
+
+export { riyadhDate };
 
 export function isTerminalStatus(status) {
   return TERMINAL_STATUSES.has(normalized(status));
@@ -64,7 +77,10 @@ function recordedReason(order = {}) {
 
 export function classifyOrderOutcome(order = {}, operationalDate = "") {
   if (completedOnOperationalDate(order, operationalDate)) return { key: "completed", completed: true, reasonCategory: "" };
-  const status = normalized(order.statusAtEnd || order.status);
+  let status = normalized(order.statusAtEnd || order.status);
+  // Completed after D (e.g. 00:01 Riyadh the next day) was still open at the end of D, as the
+  // read model's status_at_end already says; the legacy order path only has the current status.
+  if (status === "completed" && riyadhDate(order.completedAt) > operationalDate) status = "pending";
   const action = normalized(order.customerAction || order.customer_action);
   const reasonCategory = recordedReason(order);
   if (CANCELED_STATUSES.has(status)) return { key: "canceled", completed: false, reasonCategory };
@@ -80,7 +96,13 @@ export function managerIdentity(order = {}) {
   return { managerKey: String(managerId), managerTechnicianId: managerId, managerName: text(order.managerName || order.manager_name) || `Manager ${managerId}` };
 }
 
-function riskFlags(order = {}, outcome = {}) {
+function isLateClosure(order = {}, outcome = {}, operationalDate = "") {
+  if (!outcome.completed) return false;
+  const clock = riyadhClock(order.completedAt);
+  return Boolean(clock) && riyadhDate(order.completedAt) === operationalDate && Number(clock.slice(0, 2)) >= LATE_CLOSURE_FROM_HOUR;
+}
+
+function riskFlags(order = {}, outcome = {}, operationalDate = "") {
   const status = normalized(order.statusAtEnd || order.status);
   const externalStatus = normalized(order.externalStatus || order.zamilStatus);
   const taskDate = datePart(order.scheduledDate || order.taskDate || order.preferredDate);
@@ -91,6 +113,7 @@ function riskFlags(order = {}, outcome = {}) {
     unassigned: !text(order.technicianId || order.technician_id),
     missing_schedule: !taskDate,
     awaiting_reason: !outcome.completed && outcome.reasonCategory === "awaiting_reason",
+    late_closure: isLateClosure(order, outcome, operationalDate),
   };
 }
 
@@ -100,7 +123,7 @@ export function classifyOrderFacts(order = {}, operationalDate = "") {
   return {
     cohort,
     outcome,
-    risks: riskFlags(order, outcome),
+    risks: riskFlags(order, outcome, operationalDate),
     emergencyHandledSameDay: cohort === "same_day_emergency" && outcome.completed,
   };
 }

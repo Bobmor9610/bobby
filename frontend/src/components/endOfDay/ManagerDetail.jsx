@@ -5,6 +5,7 @@ import CarryForwardTable from './CarryForwardTable';
 import ManagerActionFields from './ManagerActionFields';
 import PerformanceTrend from './PerformanceTrend';
 import { DataTable, ScoreBar } from '../reportsUi';
+import { componentName, findComponent, reasonClassText } from '../../utils/dayCloseCopy';
 
 export const AWAITING_REASON_SECTION_ID = 'awaiting-reason-section';
 
@@ -13,13 +14,44 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
   const ar = lang === 'ar';
   const managerCarry = { ...carryForward, items: (carryForward?.items || []).filter((item) => item.managerKey === manager.managerKey) };
   const awaitingReason = (Array.isArray(manager.carryForward) ? manager.carryForward : managerCarry.items).filter((item) => item.reasonCategory === 'awaiting_reason');
+  // Policy v3 evidence: carry-forward points per order and late closures (completed at/after 22:00).
+  const carryEvidence = findComponent(manager, 'carry_forward_discipline')?.evidence || [];
+  const lateClosures = findComponent(manager, 'closure_quality')?.lateClosures || [];
   return (
     <section className="panel manager-detail" aria-labelledby="manager-detail-title">
       <div className="panel-header"><div><p className="eyebrow">{ar ? 'طبقة مدير العمليات' : 'Operations management layer'}</p><h2 id="manager-detail-title">{manager.managerName}</h2></div><PerformanceTrend trend={manager.direction} points={historyPoints} lang={lang} /></div>
       <ScoreBar score={manager.score} components={manager.components} lang={lang} />
-      <div className="component-score-grid">{(manager.components || []).map((component) => <article key={component.key}><span>{component.key}</span><strong>{component.score === null ? '—' : component.score}</strong><small>{component.numerator}/{component.denominator} · {component.appliedWeight}%</small></article>)}</div>
+      <div className="component-score-grid">{(manager.components || []).map((component) => <article key={component.key}><span>{componentName(component.key, lang)}</span><strong>{component.score === null ? '—' : component.score}</strong><small>{component.numerator}/{component.denominator} · {component.appliedWeight}%</small></article>)}</div>
       <h3>{ar ? 'الفنيون كأدلة تنفيذ' : 'Technicians as execution evidence'}</h3>
       <div className="technician-evidence-grid">{(manager.technicians || []).map((technician) => <span key={technician.technicianId || 'unassigned'}>{technician.technicianName}: {technician.completed}/{technician.total}</span>)}</div>
+      {carryEvidence.length ? (
+        <DataTable
+          caption={ar ? 'انضباط الترحيل: نقاط كل طلب مرحّل' : 'Carry-forward discipline: points per carried order'}
+          rows={carryEvidence}
+          rowKey={(item) => `carry-${item.id}`}
+          columns={[
+            { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
+            { key: 'reasonClass', label: ar ? 'فئة السبب' : 'Reason category', render: (item) => reasonClassText(item.reasonClass, lang) },
+            { key: 'priorBacklog', label: ar ? 'متأخر سابق' : 'Prior backlog', render: (item) => {
+              if (!item.priorBacklog) return '—';
+              // A customer reason carries no backlog surcharge.
+              return item.reasonClass === 'customer_reason' ? (ar ? 'نعم' : 'Yes') : (ar ? 'نعم (+0.5)' : 'Yes (+0.5)');
+            } },
+            { key: 'points', label: ar ? 'النقاط' : 'Points', numeric: true },
+          ]}
+        />
+      ) : null}
+      {lateClosures.length ? (
+        <DataTable
+          caption={ar ? 'جودة الإغلاق: طلبات أُغلقت بعد 22:00' : 'Closure quality: orders closed after 22:00'}
+          rows={lateClosures}
+          rowKey={(item) => `late-${item.id}`}
+          columns={[
+            { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
+            { key: 'completedAtRiyadh', label: ar ? 'وقت الإغلاق (الرياض)' : 'Closed at (Riyadh)', numeric: true },
+          ]}
+        />
+      ) : null}
       {awaitingReason.length ? (
         <div id={AWAITING_REASON_SECTION_ID}>
         <DataTable

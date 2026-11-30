@@ -52,3 +52,33 @@ test('each awaiting-reason row has an add-reason action and the order link carri
   expect(host.querySelector('#awaiting-reason-section')).not.toBeNull();
   act(() => root.unmount());
 });
+
+test('shows carry-forward points per order and late closures under closure quality (policy v3)', () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const manager = {
+    managerKey: '20', managerName: 'Manager V3', score: 66.9, direction: { direction: 'stable' }, technicians: [],
+    components: [
+      { key: 'carry_forward_discipline', status: 'scored', score: 62.5, numerator: 3, denominator: 8, appliedWeight: 20, evidence: [
+        { id: 't3', requestNumber: 'REQ-3', reasonClass: 'operational_reason', priorBacklog: false, points: 0.5 },
+        { id: 'b2', requestNumber: 'REQ-B2', reasonClass: 'awaiting_reason', priorBacklog: true, points: 1.5 },
+        { id: 'b3', requestNumber: 'REQ-B3', reasonClass: 'customer_reason', priorBacklog: true, points: 0 },
+      ] },
+      { key: 'closure_quality', status: 'scored', score: 96.25, numerator: 7, denominator: 8, appliedWeight: 15, lateClosures: [{ id: 't2', requestNumber: 'REQ-2', completedAtRiyadh: '22:30' }] },
+    ],
+  };
+  act(() => root.render(<MemoryRouter><ManagerDetail manager={manager} carryForward={{ total: 0, items: [] }} action={{}} lang="ar" /></MemoryRouter>));
+  const captions = [...host.querySelectorAll('caption')].map((caption) => caption.textContent);
+  expect(captions).toContain('انضباط الترحيل: نقاط كل طلب مرحّل');
+  expect(captions).toContain('جودة الإغلاق: طلبات أُغلقت بعد 22:00');
+  const carryRows = [...host.querySelectorAll('table')][0].querySelectorAll('tbody tr');
+  expect([...carryRows].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
+    ['REQ-3', 'سبب تشغيلي', '—', '0.5'],
+    ['REQ-B2', 'بلا سبب', 'نعم (+0.5)', '1.5'],
+    ['REQ-B3', 'سبب من العميل', 'نعم', '0'],
+  ]);
+  expect(host.textContent).toContain('22:30');
+  expect(host.textContent).toContain('انضباط الترحيل');
+  act(() => root.unmount());
+});

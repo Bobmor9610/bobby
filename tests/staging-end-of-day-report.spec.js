@@ -53,6 +53,44 @@ test.describe('End-of-day performance report on Staging', () => {
     }
   });
 
+  // Policy v3 (docs/superpowers/specs/2026-12-01-daily-scoring-policy-v3-design.md). Read-only.
+  test('the report uses scoring policy v3 with day-close fields', async ({ page }) => {
+    await signIn(page);
+    const report = await readReport(page);
+    expect(report.policy?.version).toBe(3);
+    const weights = report.policy?.weights || {};
+    expect(Object.values(weights).reduce((sum, value) => sum + Number(value), 0)).toBe(100);
+    expect(weights.carry_forward_discipline).toBe(20);
+    expect(report.policy?.qualityPenaltyRates?.late_closure).toBe(30);
+    expect(report.policy?.qualityPenaltyRates?.awaiting_reason).toBeUndefined();
+    for (const manager of report.managerPerformance) {
+      const carry = (manager.components || []).find((component) => component.key === 'carry_forward_discipline');
+      expect(carry, manager.managerKey).toBeTruthy();
+      expect(Array.isArray(carry.evidence)).toBe(true);
+      for (const item of carry.evidence) expect([0, 0.5, 1, 1.5]).toContain(item.points);
+      const quality = (manager.components || []).find((component) => component.key === 'closure_quality');
+      expect(Array.isArray(quality?.lateClosures)).toBe(true);
+    }
+    expect(report.dayCloseError).toBe(false);
+    expect(['on_time', 'late', 'not_closed', 'pending']).toContain(report.dayClose?.status);
+    if (['on_time', 'late'].includes(report.dayClose.status)) {
+      expect(report.dayClose.closedAt).toBeTruthy();
+      expect(report.dayClose.closedAtRiyadh?.time).toMatch(/^\d{2}:\d{2}$/);
+      expect(report.dayClose.closedBy && typeof report.dayClose.closedBy).toBe('object');
+    } else {
+      expect(report.dayClose.closedBy).toBeNull();
+    }
+    const punctuality = report.closePunctuality;
+    expect(punctuality?.toDate).toBe(today);
+    expect(punctuality?.days).toHaveLength(7);
+    expect(typeof punctuality?.notClosedDays).toBe('number');
+    for (const closer of punctuality.closers) {
+      expect(closer.onTime + closer.late).toBeGreaterThan(0);
+      expect(closer.score).toBeGreaterThanOrEqual(0);
+      expect(closer.score).toBeLessThanOrEqual(100);
+    }
+  });
+
   test('closing stores an immutable snapshot that reads back with the same evidence', async ({ page }) => {
     await signIn(page);
     let report = await readReport(page);

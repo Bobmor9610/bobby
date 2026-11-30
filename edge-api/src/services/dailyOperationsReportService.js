@@ -1,5 +1,6 @@
 import { buildDailyManagerPerformance, DAILY_PERFORMANCE_POLICY } from "./dailyPerformanceEngine.js";
 import { priorOperationalDates } from "./dailyHistory.js";
+import { buildDayCloseReport, DAY_CLOSE_WINDOW_DAYS, riyadhToday } from "./dailyDayClose.js";
 
 const TERMINAL_STATUSES = new Set(["completed", "canceled", "cancelled", "returned", "refunded"]);
 const CANCELED_STATUSES = new Set(["canceled", "cancelled"]);
@@ -24,6 +25,9 @@ export async function fingerprintDailyReport(report = {}) {
     operationalDate: report.operationalDate,
     summary: report.summary,
     workload: report.workload,
+    // Whitelist: history, actionItems, dayClose and closePunctuality (day-close punctuality of
+    // operations managers, policy v3) are outside the identity, so closing the day never
+    // changes the fingerprint it was checked against.
     // direction is derived from the seven-day history, not the day's own facts; a prior-day
     // snapshot or a transient history failure must not make the close fail as stale.
     managerPerformance: (report.managerPerformance || []).map(({ direction: _direction, ...manager }) => manager),
@@ -419,6 +423,8 @@ export function createDailyOperationsReportEndpointService({
   readPerformanceInput,
   readHistory,
   readActionItems,
+  readDayCloses,
+  now = () => new Date(),
 } = {}) {
   async function getDailyOperationsReport(request, url, env) {
     const user = await requireRoles(request, env, ["admin", "operations_manager"]);
@@ -473,7 +479,8 @@ export function createDailyOperationsReportEndpointService({
       // Monitoring mode shows today only (2026-11-29 design, 4.3): the seven-day history
       // recalculation runs only for the end-of-day report.
       const includeHistory = mode !== "monitoring";
-      const [history, actionItemsResult] = await Promise.all([
+      const dayCloseFrom = priorOperationalDates(operationalDate, DAY_CLOSE_WINDOW_DAYS - 1)[0];
+      const [history, actionItemsResult, dayCloseResult] = await Promise.all([
         !includeHistory
           ? null
           : typeof readHistory === "function"
@@ -488,6 +495,16 @@ export function createDailyOperationsReportEndpointService({
             return { items: [], error: true };
           })
           : { items: [], error: false },
+        // Day-close punctuality (policy v3, section 4): end-of-day mode only, one range read.
+        // A failed read is dayCloseError, never "not closed".
+        !includeHistory || typeof readDayCloses !== "function"
+          ? { report: null, error: includeHistory }
+          : readDayCloses(env, { fromDate: dayCloseFrom, toDate: operationalDate })
+            .then((closes) => ({ report: buildDayCloseReport({ operationalDate, closes, today: riyadhToday(now()) }), error: false }))
+            .catch((error) => {
+              console.error("day_close_unavailable", { message: String(error?.message || error).slice(0, 200) });
+              return { report: null, error: true };
+            }),
       ]);
       const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history ? history.flat : [] }, limit, carryForwardCursor, includeOrders });
       const report = buildDailyOperationsReport({
@@ -504,6 +521,9 @@ export function createDailyOperationsReportEndpointService({
         history: history ? { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 } : null,
         actionItems: actionItemsResult.items,
         actionItemsError: actionItemsResult.error,
+        dayClose: dayCloseResult.report?.dayClose || null,
+        closePunctuality: dayCloseResult.report?.closePunctuality || null,
+        dayCloseError: dayCloseResult.error,
       };
       responseReport.reportFingerprint = await fingerprintDailyReport(responseReport);
       return json(responseReport, 200, request, env);

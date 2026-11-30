@@ -80,7 +80,9 @@ describe("classifyOrderFacts", () => {
     it("does not count 00:01 Riyadh the next day (21:01 UTC) as completed on the date", () => {
       const facts = completed("2026-11-29T21:01:00Z");
       assert.equal(facts.outcome.completed, false);
-      assert.equal(facts.outcome.key, "other_terminal");
+      // Policy v3: still open at the end of D, so it is carried forward (as status_at_end says).
+      assert.ok(["open", "awaiting_reason"].includes(facts.outcome.key), facts.outcome.key);
+      assert.equal(facts.risks.late_closure, false);
     });
     it("counts 00:01 Riyadh on the date (21:01 UTC the day before) as completed on the date", () => {
       assert.equal(completed("2026-11-28T21:01:00Z").outcome.completed, true);

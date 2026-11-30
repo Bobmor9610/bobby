@@ -4158,6 +4158,29 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return results;
       },
+      // Day-close punctuality (policy v3): the first snapshot of each date in the range and the
+      // name of who created it. operations_day_snapshots.created_by_user_id has no foreign key,
+      // so the name comes from one narrow users read.
+      listDayClosesInRange: async ({ fromDate = "", toDate = "" } = {}) => {
+        const { results } = await all("operations_day_snapshots", {
+          select: "id,operational_date,created_at,created_by_user_id,created_by_role",
+          and: `(operational_date.gte.${String(fromDate).slice(0, 10)},operational_date.lte.${String(toDate).slice(0, 10)})`,
+          order: "operational_date.asc,created_at.asc,id.asc",
+          limit: "500",
+        });
+        const firstByDate = new Map();
+        for (const row of results || []) {
+          const date = String(row.operational_date).slice(0, 10);
+          if (!firstByDate.has(date)) firstByDate.set(date, row);
+        }
+        const firsts = [...firstByDate.values()];
+        const userIds = [...new Set(firsts.map((row) => Number(row.created_by_user_id)).filter((id) => Number.isInteger(id) && id > 0))];
+        const users = userIds.length
+          ? await all("users", { select: "id,name", id: `in.(${userIds.join(",")})`, limit: String(userIds.length) })
+          : { results: [] };
+        const names = new Map((users.results || []).map((user) => [Number(user.id), String(user.name || "")]));
+        return firsts.map((row) => ({ ...row, created_by_name: names.get(Number(row.created_by_user_id)) || "" }));
+      },
       listEndOfDayActionItems: async ({ onOrBefore = "" } = {}) => {
         const date = String(onOrBefore).slice(0, 10);
         // closed_at is timestamptz; the day is a Riyadh (UTC+3, no DST) operational day.

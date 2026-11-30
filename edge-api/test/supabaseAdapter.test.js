@@ -2495,6 +2495,25 @@ describe("end-of-day history and action reads", () => {
     assert.match(decodeURIComponent(calls[1].url), /select=[^&]*manager:technicians\(name\)/);
   });
 
+  it("reads the first snapshot per date with its creator's name for day-close punctuality", async () => {
+    const { operations, calls } = recordingAdapter((index) => index === 0
+      ? [
+        { id: 3, operational_date: "2026-11-28", created_at: "2026-11-28T18:00:00+00:00", created_by_user_id: 5, created_by_role: "operations_manager" },
+        { id: 4, operational_date: "2026-11-28", created_at: "2026-11-28T20:00:00+00:00", created_by_user_id: 6, created_by_role: "admin" },
+        { id: 7, operational_date: "2026-11-29", created_at: "2026-11-29T10:00:00+00:00", created_by_user_id: null, created_by_role: "" },
+      ]
+      : [{ id: 5, name: "Sara" }]);
+    const rows = await operations.listDayClosesInRange({ fromDate: "2026-11-23", toDate: "2026-11-29" });
+    const first = decodeURIComponent(calls[0].url);
+    assert.match(first, /operations_day_snapshots\?/);
+    assert.match(first, /select=id,operational_date,created_at,created_by_user_id,created_by_role&/);
+    assert.match(first, /and=\(operational_date\.gte\.2026-11-23,operational_date\.lte\.2026-11-29\)/);
+    assert.match(first, /order=operational_date\.asc,created_at\.asc,id\.asc/);
+    assert.match(decodeURIComponent(calls[1].url), /users\?select=id,name&id=in\.\(5\)/);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(rows.map((row) => [row.id, row.created_by_name]), [[3, "Sara"], [7, ""]]);
+  });
+
   it("limits open actions to those created on or before the report date", async () => {
     const { operations, calls } = recordingAdapter(() => []);
     await operations.listEndOfDayActionItems({ onOrBefore: "2026-11-20" });
