@@ -161,8 +161,14 @@ test.describe('End-of-day performance report on Staging', () => {
     await page.getByRole('link', { name: /Daily monitoring report/i }).first().click();
     await expect(page).toHaveURL(/\/operations-manager\/daily-monitoring/);
     await expect(page.locator('.reports-ui')).toBeVisible();
-    const monitoring = await (await page.request.get(`/api/operations/daily-report?date=${today}&mode=monitoring`)).json();
-    const endOfDay = await (await page.request.get(`/api/operations/daily-report?date=${today}&mode=end_of_day`)).json();
+    const [monitoringResponse, endOfDayResponse] = await Promise.all([
+      page.request.get(`/api/operations/daily-report?date=${today}&mode=monitoring`),
+      page.request.get(`/api/operations/daily-report?date=${today}&mode=end_of_day`),
+    ]);
+    expect(monitoringResponse.status(), 'monitoring layer status').toBe(200);
+    expect(endOfDayResponse.status(), 'end-of-day layer status').toBe(200);
+    const monitoring = await monitoringResponse.json();
+    const endOfDay = await endOfDayResponse.json();
     const m = monitoring.report || monitoring;
     const e = endOfDay.report || endOfDay;
     expect(m.workload.total).toBe(e.workload.total);
@@ -171,16 +177,26 @@ test.describe('End-of-day performance report on Staging', () => {
 
   test('a keyboard user can move from the date control to a manager card and its action fields', async ({ page }) => {
     await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/operations-manager/operations-date?date=${today}`);
     await expect(page.locator('.executive-summary')).toBeVisible({ timeout: 20_000 });
+    // The page auto-selects the first manager, so Enter is only proven on a card that starts unselected.
+    const cards = page.locator('.r-manager-card');
+    await cards.first().waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+    test.skip((await cards.count()) < 2, 'Need two managers on the Staging day to prove Enter activation.');
     await page.locator('#operations-date-control').focus();
-    let reachedCard = false;
-    for (let step = 0; step < 40 && !reachedCard; step += 1) {
+    const focusedCardState = () => page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.classList.contains('r-manager-card') ? el.getAttribute('aria-pressed') : null;
+    });
+    let unselectedFocused = false;
+    for (let step = 0; step < 60 && !unselectedFocused; step += 1) {
       await page.keyboard.press('Tab');
-      reachedCard = await page.evaluate(() => document.activeElement?.classList.contains('r-manager-card'));
+      unselectedFocused = (await focusedCardState()) === 'false';
     }
-    expect(reachedCard, 'a manager card is reachable by Tab').toBe(true);
+    expect(unselectedFocused, 'an unselected manager card is reachable by Tab within 60 steps').toBe(true);
+    expect(await focusedCardState()).toBe('false');
     await page.keyboard.press('Enter');
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-pressed'))).toBe('true');
+    expect(await focusedCardState(), 'Enter selects the focused manager card').toBe('true');
   });
 });
