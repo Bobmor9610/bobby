@@ -760,3 +760,14 @@ added statement: after the idempotency replay check and the snapshot insert, it 
 `p_management_actions_json` in the same transaction. An exact replay returns the stored snapshot before any insert, so
 no duplicate items are created; a concurrent replay that hits the unique idempotency key rolls back with the failed
 insert and returns the stored snapshot. Manager IDs that do not match an existing technician are stored as null.
+
+### Daily scoring policy v3 (2026-12-01 design)
+
+No schema migration. Policy version 3 is Worker code only (`edge-api/src/services/dailyPerformanceEngine.js`,
+`dailyOrderFacts.js`, `dailyDayClose.js`); `read_daily_manager_performance_input` already supplies `statusAtEnd`,
+`completedAt` and `completedOnDate`. New snapshots store `policy_json.version = 3`; version-2 snapshots are never
+re-scored. Day-close punctuality reads `operations_day_snapshots` (`operational_date`, `created_at`,
+`created_by_user_id`, `created_by_role`) for D−6..D in one range query ordered by `operational_date, created_at`
+(served by `idx_operations_day_snapshots_date_created`), keeps the first row per date, and reads the closers' names
+with one `users` `id=in.(...)` query, because `created_by_user_id` has no foreign key to `users`.
+
