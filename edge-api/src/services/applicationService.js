@@ -47,7 +47,7 @@ import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
-  buildDailyPerformanceReport,
+  buildEndOfDaySnapshotPerformance,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
   fingerprintDailyReport,
@@ -6221,11 +6221,7 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
   readPerformanceInput: readDailyPerformanceInput,
-  readHistory: (env, operationalDate) => buildDailyHistory({
-    operationalDate,
-    listSnapshots: (range) => getDatabase(env).operations.listPerformanceSnapshotsInRange(range),
-    readInput: (date) => readDailyPerformanceInput(env, date),
-  }),
+  readHistory: readDailyHistory,
   readActionItems: async (env, operationalDate) => (
     await getDatabase(env).operations.listEndOfDayActionItems({ onOrBefore: operationalDate })
   ).map(mapActionItem),
@@ -6278,6 +6274,14 @@ async function listEndOfDaySnapshots(request, url, env) {
   }
 }
 
+function readDailyHistory(env, operationalDate) {
+  return buildDailyHistory({
+    operationalDate,
+    listSnapshots: (range) => getDatabase(env).operations.listPerformanceSnapshotsInRange(range),
+    readInput: (date) => readDailyPerformanceInput(env, date),
+  });
+}
+
 async function createEndOfDaySnapshot(request, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
@@ -6314,9 +6318,11 @@ async function createEndOfDaySnapshot(request, env) {
     includeOrders: true,
   });
   const performanceInput = await readDailyPerformanceInput(env, operationalDate);
-  const performanceReport = buildDailyPerformanceReport({
+  const performanceReport = await buildEndOfDaySnapshotPerformance({
+    env,
     operationalDate,
     performanceInput,
+    readHistory: readDailyHistory,
     limit: 100,
     includeOrders: true,
   });

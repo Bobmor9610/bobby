@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildDailyOperationsReport,
+  buildEndOfDaySnapshotPerformance,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
   fingerprintDailyReport,
@@ -285,5 +286,45 @@ describe("daily report history and action items", () => {
     const a = await call(makeSvc());
     const b = await call(makeSvc({ readActionItems: async () => [], readHistory: async () => ({ points: [], flat: [] }) }));
     assert.equal(a.reportFingerprint, b.reportFingerprint);
+  });
+});
+
+describe("end-of-day snapshot performance", () => {
+  const history = ["2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11"]
+    .map((operationalDate, index) => ({ operationalDate, managerTechnicianId: 10, policyVersion: 2, score: 40 + index * 8 }));
+
+  it("stores the direction from the same history read the screen used", async () => {
+    const calls = [];
+    const performance = await buildEndOfDaySnapshotPerformance({
+      env: { marker: true },
+      operationalDate: OPERATIONAL_DATE,
+      performanceInput: { orders: performanceOrders },
+      readHistory: async (env, date) => { calls.push([env.marker, date]); return { points: [], flat: history }; },
+    });
+    assert.deepEqual(calls, [[true, OPERATIONAL_DATE]]);
+    const manager = performance.managerPerformance.find((item) => item.managerTechnicianId === 10);
+    assert.equal(manager.direction.direction, "improving");
+  });
+
+  it("falls back to insufficient_history and warns when the history read fails, with the same fingerprint", async () => {
+    const warnings = [];
+    const failed = await buildEndOfDaySnapshotPerformance({
+      operationalDate: OPERATIONAL_DATE,
+      performanceInput: { orders: performanceOrders },
+      readHistory: async () => { throw new Error("history down"); },
+      warn: (...args) => warnings.push(args),
+    });
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0][0], "end_of_day_snapshot_history_unavailable");
+    assert.ok(failed.managerPerformance.every((item) => item.direction.direction === "insufficient_history"));
+    const succeeded = await buildEndOfDaySnapshotPerformance({
+      operationalDate: OPERATIONAL_DATE,
+      performanceInput: { orders: performanceOrders },
+      readHistory: async () => ({ points: [], flat: history }),
+    });
+    assert.equal(
+      await fingerprintDailyReport({ operationalDate: OPERATIONAL_DATE, ...failed }),
+      await fingerprintDailyReport({ operationalDate: OPERATIONAL_DATE, ...succeeded }),
+    );
   });
 });
