@@ -282,6 +282,37 @@ describe("daily report history and action items", () => {
     assert.equal(historyCalls, 1);
   });
 
+  it("returns dayClose and closePunctuality in end-of-day mode, outside the fingerprint", async () => {
+    const ranges = [];
+    const closes = [{ operational_date: "2026-11-29", created_at: "2026-11-29T18:00:00Z", created_by_user_id: 5, created_by_name: "Sara", created_by_role: "operations_manager" }];
+    const withClose = await call(makeSvc({ now: () => new Date("2026-11-29T20:00:00Z"), readDayCloses: async (_env, range) => { ranges.push(range); return closes; } }));
+    assert.deepEqual(ranges, [{ fromDate: "2026-11-23", toDate: "2026-11-29" }]);
+    assert.equal(withClose.dayClose.status, "on_time");
+    assert.equal(withClose.dayClose.closedBy.name, "Sara");
+    assert.equal(withClose.closePunctuality.closers[0].score, 100);
+    assert.equal(withClose.dayCloseError, false);
+    const without = await call(makeSvc({ now: () => new Date("2026-11-29T20:00:00Z"), readDayCloses: async () => [] }));
+    assert.equal(without.dayClose.status, "pending");
+    assert.equal(withClose.reportFingerprint, without.reportFingerprint);
+  });
+
+  it("reports a failed day-close read as dayCloseError, never as not closed", async () => {
+    const report = await call(makeSvc({ readDayCloses: async () => { throw new Error("down"); } }));
+    assert.equal(report.dayClose, null);
+    assert.equal(report.closePunctuality, null);
+    assert.equal(report.dayCloseError, true);
+  });
+
+  it("skips the day-close read in monitoring mode", async () => {
+    let reads = 0;
+    const svc = makeSvc({ readDayCloses: async () => { reads += 1; return []; } });
+    const url = "https://x/api/operations/daily-report?date=2026-11-29&mode=monitoring";
+    const report = await (await svc.getDailyOperationsReport(new Request(url), new URL(url), {})).json();
+    assert.equal(reads, 0);
+    assert.equal(report.dayClose, null);
+    assert.equal(report.dayCloseError, false);
+  });
+
   it("keeps history and action items out of the fingerprint", async () => {
     const a = await call(makeSvc());
     const b = await call(makeSvc({ readActionItems: async () => [], readHistory: async () => ({ points: [], flat: [] }) }));

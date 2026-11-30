@@ -6226,6 +6226,11 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   readActionItems: async (env, operationalDate) => (
     await getDatabase(env).operations.listEndOfDayActionItems({ onOrBefore: operationalDate })
   ).map(mapActionItem),
+  readDayCloses: async (env, range) => {
+    const listDayCloses = getDatabase(env).operations?.listDayClosesInRange;
+    if (typeof listDayCloses !== "function") throw new Error("Day-close read is not supported by this database adapter");
+    return listDayCloses(range);
+  },
 });
 
 const endOfDayActionItems = createEndOfDayActionItemsService({ requireRoles, readJson, json, getDatabase, writeAuditLog });
