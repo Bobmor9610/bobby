@@ -181,3 +181,30 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   expect(save.disabled).toBe(false);
   act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
  });
+
+test('monitoring page shows the server generation time in Riyadh time and updates after a silent reload', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport')
+    .mockResolvedValueOnce({ ...firstReport, generatedAt: '2026-11-29T06:05:00.000Z' })
+    .mockResolvedValueOnce({ ...firstReport, generatedAt: '2026-11-29T07:30:00.000Z' });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => {
+    root.render(<OperationsDatePage mode="monitoring" />);
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  });
+  const stamp = () => host.querySelector('time');
+  expect(stamp().textContent).toBe('Last updated: 09:05');
+  expect(stamp().getAttribute('datetime')).toBe('2026-11-29T06:05:00.000Z');
+  await act(async () => {
+    window.dispatchEvent(new Event('operations-updated'));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  expect(stamp().textContent).toBe('Last updated: 10:30');
+  act(() => root.unmount());
+  host.remove();
+  jest.restoreAllMocks();
+});

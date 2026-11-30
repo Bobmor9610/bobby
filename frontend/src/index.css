@@ -15075,12 +15075,6 @@ textarea:focus {
   }
 }
 
-.ops-monitoring-report-panel .panel-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .ops-monitoring-kpi-grid {
   display: grid;
   gap: 12px;

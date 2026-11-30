@@ -157,6 +157,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const isMonitoring = mode === 'monitoring';
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
+  const [lastLoadedAt, setLastLoadedAt] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingMoreCarryForward, setLoadingMoreCarryForward] = useState(false);
   const [operationalDate, setOperationalDateState] = useState(() => readInitialOperationalDate());
@@ -179,6 +180,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     let controller;
     let rateLimitedUntil = 0;
     setReport(null);
+    setLastLoadedAt('');
     setLoadingMore(false);
     setLoadError('');
     const load = async (silent = false) => {
@@ -198,6 +200,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         if (disposed) return;
         if (!nextReport) throw new Error('Invalid daily report response');
         setReport(nextReport);
+        setLastLoadedAt(new Date().toISOString());
         setLoadError('');
       } catch (error) {
         if (disposed) return;
@@ -394,6 +397,20 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     }
   };
 
+  const updatedIso = (() => {
+    const candidate = report?.generatedAt || lastLoadedAt;
+    const parsed = candidate ? new Date(candidate) : null;
+    return parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : '';
+  })();
+  const updatedTime = updatedIso
+    ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(updatedIso))
+    : '';
+  const lastUpdated = updatedIso ? (
+    <p className="muted operations-last-updated">
+      <time dateTime={updatedIso}>{lang === 'ar' ? `آخر تحديث: ${updatedTime}` : `Last updated: ${updatedTime}`}</time>
+    </p>
+  ) : null;
+
   const dateControls = (
     <section className="panel" aria-label={t.date}>
       <div className="operations-date-panel">
@@ -407,6 +424,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         <button className="btn-light" type="button" onClick={() => selectReportDate(getOperationalDate())}>{lang === 'ar' ? 'اليوم الحالي' : 'Today'}</button>
         <button className="btn-light" type="button" onClick={() => moveReportDate(1)}>{lang === 'ar' ? 'اليوم التالي' : 'Next day'}</button>
       </div>
+      {lastUpdated}
       <p className="muted">{lang === 'ar'
         ? 'اختر أي تاريخ لعرض طلباته وإحصاءاته. التقرير يعكس البيانات الحالية لذلك التاريخ؛ اللقطات المحفوظة توثّق حالة التقرير وقت الحفظ.'
         : 'Choose any date to review its orders and totals. Reports use current records for that date; saved snapshots preserve the report at save time.'}</p>
