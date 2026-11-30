@@ -22,6 +22,13 @@ completed on D (already a carry-forward on D).
 Remove `awaiting_reason` from closure_quality penalties (it is now scored by component 1) to avoid
 double counting.
 
+## 2a. Emergency response with a customer reason (owner decision 2026-12-01)
+A same-day emergency that is not completed on D and whose recorded reason is a customer reason
+(customer asked to defer / reschedule / cancel, customer unreachable) is excluded from the
+emergency_response denominator: it counts neither as handled nor as unhandled. If no emergency is
+left, the component is not_applicable as usual. An emergency not completed with no reason or with
+an operational reason still counts as unhandled.
+
 ## 3. Weights (team managers)
 daily_commitment_execution 30, backlog_recovery 20, emergency_response 15,
 carry_forward_discipline 20, closure_quality 15. Policy version 3. The existing redistribution of
@@ -37,6 +44,11 @@ weights for not_applicable components stays.
   (D-6..D, excluding pending), { userId, name, onTime, late, score = on-time share x 100 }, plus
   `notClosedDays` count (not_closed days are counted late for the team: show them separately
   since no person closed them).
+- Owner decision 2026-12-01: punctuality scores operations managers only (role
+  `operations_manager`). A day closed by an admin still sets that day's `dayClose` badge
+  (on_time / late with the time and the closer's name and role), but the admin gets no punctuality
+  row and the day counts for or against no operations manager; such days are reported as
+  `otherClosedDays`.
 - This score never enters team manager scores. It is excluded from the report fingerprint.
 - Read cost: one snapshot range query (reuse listPerformanceSnapshotsInRange or add a narrow
   read of id, operational_date, created_at, created_by_user_id + user name).
@@ -56,3 +68,6 @@ weights for not_applicable components stays.
 - completion at 21:59 Riyadh (18:59Z) no late_closure; at 22:00 (19:00Z) late_closure; at 00:01 next day -> not completed on D.
 - weights sum 100 and a full manager score computed by hand.
 - dayClose on_time / late / not_closed / pending; punctuality over 7 days with two closers.
+- 3 emergencies: 1 completed, 1 customer unreachable, 1 no reason -> emergency_response 1/2 = 50;
+  all emergencies with customer reasons -> not_applicable.
+- punctuality with two operations managers and one admin closing within the 7 days.

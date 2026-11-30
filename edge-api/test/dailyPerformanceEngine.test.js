@@ -252,4 +252,42 @@ describe("policy version 3", () => {
     assert.equal(manager.score, 66.9);
     assert.equal(manager.label, "watch");
   });
+
+  const emergency = (id, extra = {}) => today(id, { priority: "urgent", createdAt: "2026-11-29T08:00:00+03:00", ...extra });
+
+  it("excludes customer-reason emergencies from the emergency_response denominator", () => {
+    const manager = run([
+      emergency("e1", { status: "completed", completedAt: "2026-11-29T12:00:00Z" }), // handled
+      emergency("e2", { delayReason: "[unreachable]" }), // customer unreachable: excluded
+      emergency("e3"), // no reason: unhandled
+    ]);
+    const response = component(manager, "emergency_response");
+    // 1 handled / 2 counted (e1, e3) = 50
+    assert.deepEqual([response.numerator, response.denominator, response.score, response.status], [1, 2, 50, "scored"]);
+  });
+
+  it("keeps an operational-reason emergency unhandled and excludes deferred and canceled-by-customer ones", () => {
+    const manager = run([
+      emergency("o1", { suspensionReason: "parts" }), // operational: unhandled
+      emergency("d1", { customerAction: "defer_requested" }), // customer: excluded
+      emergency("c1", { status: "canceled", cancellationReason: "customer request" }), // customer: excluded
+    ]);
+    // 0 handled / 1 counted (o1) = 0
+    assert.deepEqual([component(manager, "emergency_response").numerator, component(manager, "emergency_response").denominator, component(manager, "emergency_response").score], [0, 1, 0]);
+  });
+
+  it("marks emergency_response not_applicable when every emergency had a customer reason", () => {
+    const manager = run([
+      emergency("u1", { delayReason: "[unreachable]" }),
+      emergency("r1", { customerAction: "reschedule_requested" }),
+    ]);
+    const response = component(manager, "emergency_response");
+    assert.equal(response.status, "not_applicable");
+    assert.equal(response.denominator, 0);
+    assert.equal(response.reason, "no_same_day_emergencies");
+    // Only carry (20) and quality (15) are scored: 57.14 + 42.86 = 100
+    assert.deepEqual(manager.components.filter((item) => item.status === "scored").map((item) => [item.key, item.appliedWeight]), [["carry_forward_discipline", 57.14], ["closure_quality", 42.86]]);
+    // carry 0 points -> 100; quality 100 -> score 100
+    assert.equal(manager.score, 100);
+  });
 });

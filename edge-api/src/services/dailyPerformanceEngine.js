@@ -133,7 +133,10 @@ function buildManagerComponents(evidence, policy) {
   const counted = evidence.filter((item) => !isCustomerExcluded(item));
   const commitments = counted.filter((item) => item.cohort === "today_commitment");
   const backlog = counted.filter((item) => item.cohort === "prior_backlog");
-  const emergencies = evidence.filter((item) => item.cohort === "same_day_emergency");
+  // Owner decision 2026-12-01: an emergency not completed on D with a customer reason is neither
+  // handled nor unhandled; no reason or an operational reason still counts as unhandled.
+  const emergencies = evidence.filter((item) => item.cohort === "same_day_emergency"
+    && !(!item.outcome.completed && CUSTOMER_REASONS.has(item.outcome.reasonCategory)));
   const total = evidence.length;
   const components = [
     buildComponent({
