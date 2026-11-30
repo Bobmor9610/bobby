@@ -1206,6 +1206,12 @@ export function createServiceOrdersService(deps = {}) {
       if (requestedStatus === "rescheduled" && !isTechnician) {
         return json({ message: "This reschedule flow is reserved for technicians" }, 403, request, env);
       }
+      if (!isTechnician && requestedStatus === "canceled") {
+        const cancelReason = String(body.reason || "").trim();
+        if (!cancelReason || cancelReason.length > 1000) {
+          return json({ message: "اكتب سبب الإلغاء قبل إلغاء الطلب.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
+        }
+      }
       const normalizedOrderId = normalizeOrderReference(id);
       if (!normalizedOrderId) {
         return json({ message: "Invalid order id" }, 400, request, env);
@@ -1463,6 +1469,13 @@ export function createServiceOrdersService(deps = {}) {
       return json({ message: "Invalid order status" }, 400, request, env);
     }
 
+    if (!isTechnician && requestedStatus === "canceled") {
+      const cancelReason = String(body.reason || "").trim();
+      if (!cancelReason || cancelReason.length > 1000) {
+        return json({ message: "اكتب سبب الإلغاء قبل إلغاء الطلب.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
+      }
+    }
+
     if (["completed", "canceled", "cancelled"].includes(String(order.status || "").trim().toLowerCase())) {
       return json({ message: "Closed orders cannot be updated from the status route", code: "ORDER_CLOSED" }, 409, request, env);
     }
@@ -1533,6 +1546,9 @@ export function createServiceOrdersService(deps = {}) {
       suspended_at: suspendedAt,
       exception_status: exceptionStatus,
       completed_at: completedAt,
+      ...(status === "canceled"
+        ? { cancellation_reason: String(body.reason || "").trim(), canceled_at: new Date().toISOString() }
+        : {}),
       audit_log_json: nextAuditLog,
     }, {
       expect: {

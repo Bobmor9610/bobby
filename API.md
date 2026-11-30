@@ -379,6 +379,12 @@ Scheduling authority (owner decision 2026-11-12):
 - Technicians can neither request nor perform rescheduling: `PUT /api/operations/orders/:id/status` with
   `status: "rescheduled"` returns `403` `TECHNICIAN_RESCHEDULE_FORBIDDEN` before any writer, on every path. The
   technician command accepts only `in_transit`, and the technician workspace no longer offers the action.
+- A cancel and a reschedule request need a reason from operations (spec 4.5). `PUT /api/operations/orders/:id/status`
+  with `status: "canceled"` from admin, operations manager or customer service requires `reason` (1-1000 characters,
+  stored as `cancellation_reason`, with `canceled_at`); `PUT /api/operations/orders/:id` with
+  `customerAction: "reschedule_requested"` requires `rescheduleReason` from admin, operations manager and customer
+  service. A missing reason returns `422` `ORDER_REASON_REQUIRED` with an Arabic message and writes nothing.
+  Technician rules are unchanged and the batch status path (`status-updates`) is excluded.
 
 Technician site problems (owner decision 2026-11-12; `edge-api/src/services/orderSiteIssuesService.js`, migration
 `20261112160000_order_site_issues.sql`). A report never changes the order's status, date or assignment. Notification inbox rows and durable push intents commit with the report; exact and concurrent retries do not create another report or notification. Queue dispatch failure/partial enqueue returns transient `503 SITE_ISSUES_DELIVERY_PENDING` after persisting the report, so the client retries the same key and recovers pending delivery even without a Staging cron.
