@@ -154,4 +154,55 @@ test.describe('End-of-day performance report on Staging', () => {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => document.activeElement && document.activeElement !== document.body)).toBe(true);
   });
+
+  test('the monitoring report opens from the menu and matches the end-of-day totals', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/operations-manager');
+    await page.getByRole('link', { name: /Daily monitoring report/i }).first().click();
+    await expect(page).toHaveURL(/\/operations-manager\/daily-monitoring/);
+    await expect(page.locator('.reports-ui')).toBeVisible();
+    const [monitoringResponse, endOfDayResponse] = await Promise.all([
+      page.request.get(`/api/operations/daily-report?date=${today}&mode=monitoring`),
+      page.request.get(`/api/operations/daily-report?date=${today}&mode=end_of_day`),
+    ]);
+    expect(monitoringResponse.status(), 'monitoring layer status').toBe(200);
+    expect(endOfDayResponse.status(), 'end-of-day layer status').toBe(200);
+    const monitoring = await monitoringResponse.json();
+    const endOfDay = await endOfDayResponse.json();
+    const m = monitoring.report || monitoring;
+    const e = endOfDay.report || endOfDay;
+    expect(m.workload.total).toBe(e.workload.total);
+    expect(m.workload.outcomes).toEqual(e.workload.outcomes);
+    // The rendered monitoring page shows the same total as the end-of-day calculation.
+    const renderedTotal = page.locator('[data-testid="workload-total"]');
+    await expect(renderedTotal).toBeVisible({ timeout: 20_000 });
+    expect(Number((await renderedTotal.textContent()).trim())).toBe(e.workload.total);
+    // History recalculation does not run in monitoring mode.
+    expect(m.history ?? null).toBeNull();
+  });
+
+  test('a keyboard user can move from the date control to a manager card and its action fields', async ({ page }) => {
+    await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/operations-manager/operations-date?date=${today}`);
+    await expect(page.locator('.executive-summary')).toBeVisible({ timeout: 20_000 });
+    // The page auto-selects the first manager, so Enter is only proven on a card that starts unselected.
+    const cards = page.locator('.r-manager-card');
+    await cards.first().waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+    test.skip((await cards.count()) < 2, 'Need two managers on the Staging day to prove Enter activation.');
+    await page.locator('#operations-date-control').focus();
+    const focusedCardState = () => page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.classList.contains('r-manager-card') ? el.getAttribute('aria-pressed') : null;
+    });
+    let unselectedFocused = false;
+    for (let step = 0; step < 60 && !unselectedFocused; step += 1) {
+      await page.keyboard.press('Tab');
+      unselectedFocused = (await focusedCardState()) === 'false';
+    }
+    expect(unselectedFocused, 'an unselected manager card is reachable by Tab within 60 steps').toBe(true);
+    expect(await focusedCardState()).toBe('false');
+    await page.keyboard.press('Enter');
+    expect(await focusedCardState(), 'Enter selects the focused manager card').toBe('true');
+  });
 });

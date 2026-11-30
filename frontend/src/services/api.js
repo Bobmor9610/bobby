@@ -1070,6 +1070,17 @@ export const operationsService = {
         throw new Error('End-of-day snapshots require the remote operations service');
       }
     ),
+  closeEndOfDayActionItem: (id, data = {}) =>
+    withFallback(
+      async () => {
+        const response = await remoteOperationsService.closeEndOfDayActionItem(id, data);
+        window.dispatchEvent(new CustomEvent('operations-updated'));
+        return response;
+      },
+      async () => {
+        throw new Error('End-of-day action items require the remote operations service');
+      }
+    ),
   getOrders: (params = {}) =>
     withFallback(
       async () => {

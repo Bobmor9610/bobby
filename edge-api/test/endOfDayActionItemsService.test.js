@@ -5,16 +5,19 @@ import { createEndOfDayActionItemsService, mapActionItem } from "../src/services
 const json = (data, status) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const request = (body) => new Request("https://x/api/operations/end-of-day-action-items/5", { method: "PATCH", body: JSON.stringify(body) });
 
-function service({ actor = { sub: "3", role: "operations_manager" }, closed = { id: 5, status: "done" } } = {}) {
+function service({ actor = { sub: "3", role: "operations_manager" }, closed = { id: 5, status: "done" }, current = { id: 5, status: "done", manager_technician_id: 10, closed_at: "2026-11-29T10:00:00Z" }, reads = [] } = {}) {
   const audits = [];
   const svc = createEndOfDayActionItemsService({
     requireRoles: async () => actor,
     readJson: (r) => r.json(),
     json,
-    getDatabase: () => ({ operations: { closeEndOfDayActionItem: async () => closed } }),
+    getDatabase: () => ({ operations: {
+      closeEndOfDayActionItem: async () => closed,
+      getEndOfDayActionItem: async ({ id }) => { reads.push(id); return current; },
+    } }),
     writeAuditLog: async (...args) => audits.push(args),
   });
-  return { svc, audits };
+  return { svc, audits, reads };
 }
 
 describe("end-of-day action items", () => {
@@ -28,11 +31,29 @@ describe("end-of-day action items", () => {
     assert.equal(event.targetId, "5");
     assert.equal(event.actor.id, 3);
   });
-  it("answers 409 when the item was already done", async () => {
-    const { svc } = service({ closed: null });
+  it("answers 409 with the current item when it was already done", async () => {
+    const { svc, audits } = service({ closed: null });
     const response = await svc.close(request({ status: "done" }), "5", {});
     assert.equal(response.status, 409);
-    assert.equal((await response.json()).code, "ACTION_ITEM_NOT_OPEN");
+    const body = await response.json();
+    assert.equal(body.code, "ACTION_ITEM_NOT_OPEN");
+    assert.equal(body.item.id, 5);
+    assert.equal(body.item.status, "done");
+    assert.equal(body.item.closedAt, "2026-11-29T10:00:00Z");
+    assert.equal(audits.length, 0);
+  });
+  it("answers 404 when the item does not exist", async () => {
+    const { svc, audits, reads } = service({ closed: null, current: null });
+    const response = await svc.close(request({ status: "done" }), "5", {});
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).code, "ACTION_ITEM_NOT_FOUND");
+    assert.deepEqual(reads, [5]);
+    assert.equal(audits.length, 0);
+  });
+  it("does not read the row back on a successful close", async () => {
+    const { svc, reads } = service();
+    assert.equal((await svc.close(request({ status: "done" }), "5", {})).status, 200);
+    assert.deepEqual(reads, []);
   });
   it("refuses other roles and bad input", async () => {
     assert.equal((await service({ actor: null }).svc.close(request({ status: "done" }), "5", {})).status, 403);
@@ -50,9 +71,12 @@ describe("end-of-day action items", () => {
     });
     await assert.rejects(svc.close(request({ status: "done" }), "5", {}), (error) => error === tooLarge);
   });
+  it("maps the embedded manager name", () => {
+    assert.equal(mapActionItem({ id: 2, manager_technician_id: 11, manager: { name: " Manager Beta " }, status: "open" }).managerName, "Manager Beta");
+  });
   it("maps rows to the API shape", () => {
     assert.deepEqual(mapActionItem({ id: 1, manager_technician_id: 10, corrective_action: "c", explanation: "e", responsible_person: "r", follow_up_date: "2026-11-30", status: "open", operational_date: "2026-11-29", closed_at: null, closing_note: "" }), {
-      id: 1, managerKey: "10", explanation: "e", correctiveAction: "c", responsiblePerson: "r", followUpDate: "2026-11-30", status: "open", operationalDate: "2026-11-29", closedAt: null, closingNote: "",
+      id: 1, managerKey: "10", managerName: "", explanation: "e", correctiveAction: "c", responsiblePerson: "r", followUpDate: "2026-11-30", status: "open", operationalDate: "2026-11-29", closedAt: null, closingNote: "",
     });
   });
 });

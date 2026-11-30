@@ -243,6 +243,7 @@ function AppChrome() {
             <Route path="/admin/monthly" element={<ProtectedRoute allowedRoles={['admin']}><Navigate to="/admin/operations" replace /></ProtectedRoute>} />
             <Route path="/admin/excel-import" element={<ProtectedRoute allowedRoles={['admin']}><AdminExcelWorkspace /></ProtectedRoute>} />
             <Route path="/admin/operations-date" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/admin/daily-monitoring" element={<ProtectedRoute allowedRoles={['admin']}><OperationsDatePage mode="monitoring" /></ProtectedRoute>} />
             <Route path="/admin/closure-monitor" element={<ProtectedRoute allowedRoles={['admin']}><ClosureMonitorPage /></ProtectedRoute>} />
             <Route path="/admin/field-guide" element={<ProtectedRoute allowedRoles={['admin']}><FieldGuidePage /></ProtectedRoute>} />
             <Route path="/admin/homepage" element={<ProtectedRoute allowedRoles={['admin']}><HomepageEditor /></ProtectedRoute>} />
@@ -265,6 +266,7 @@ function AppChrome() {
             <Route path="/operations-manager/weekly" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsWorkspaceRoute adminPath="/admin/weekly"><InternalWeeklyTasks /></OperationsWorkspaceRoute></ProtectedRoute>} />
             <Route path="/operations-manager/monthly" element={<ProtectedRoute allowedRoles={['operations_manager']}><Navigate to="/operations-manager" replace /></ProtectedRoute>} />
             <Route path="/operations-manager/operations-date" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage /></ProtectedRoute>} />
+            <Route path="/operations-manager/daily-monitoring" element={<ProtectedRoute allowedRoles={['operations_manager']}><OperationsDatePage mode="monitoring" /></ProtectedRoute>} />
             <Route path="/operations-manager/closure-monitor" element={<ProtectedRoute allowedRoles={['operations_manager']}><ClosureMonitorPage /></ProtectedRoute>} />
             <Route path="/operations-manager/field-guide" element={<ProtectedRoute allowedRoles={['operations_manager']}><FieldGuidePage /></ProtectedRoute>} />
             <Route path="/operations-manager/system-control" element={<ProtectedRoute allowedRoles={['operations_manager']}><SystemControlOverview /></ProtectedRoute>} />

@@ -51,7 +51,11 @@ describe("daily manager performance engine", () => {
     const report = buildDailyManagerPerformance({ operationalDate: OPERATIONAL_DATE, orders: performanceOrders });
     const manager = report.managerPerformance.find((item) => item.managerKey === "10");
     const emergency = manager.components.find((component) => component.key === "emergency_response");
-    assert.equal(emergency.status, emergency.denominator > 0 ? "scored" : "not_applicable");
+    // ORD-6 is manager 10's one same-day emergency, completed the same Riyadh day.
+    assert.equal(emergency.status, "scored");
+    assert.equal(emergency.numerator, 1);
+    assert.equal(emergency.denominator, 1);
+    assert.equal(emergency.score, 100);
     assert.equal(manager.components.filter((component) => component.status === "scored").reduce((sum, component) => sum + component.appliedWeight, 0), 100);
     assert.equal(Number.isFinite(manager.score), true);
     assert.equal(manager.score >= 0 && manager.score <= 100, true);

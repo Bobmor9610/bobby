@@ -11,6 +11,13 @@ describe('focused operations API client', () => {
     expect(calls).toEqual([['/operations/end-of-day-snapshots', payload, { headers: { 'Idempotency-Key': 'key-1' } }]]);
   });
 
+  test('closes an end-of-day action item through its resource', async () => {
+    const calls = [];
+    const api = createRemoteOperationsApi({ patch: async (...args) => { calls.push(args); return { data: {} }; } });
+    await api.closeEndOfDayActionItem('7', { note: 'ok' });
+    expect(calls).toEqual([['/operations/end-of-day-action-items/7', { status: 'done', note: 'ok' }]]);
+  });
+
   test('passes AbortSignal through every focused GET request', async () => {
     const calls = [];
     const api = createRemoteOperationsApi({

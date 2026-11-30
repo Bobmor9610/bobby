@@ -467,7 +467,13 @@ export const coreRepository = {
         carryForward: report.carryForward || { total: 0, items: [], hasMore: false, nextCursor: '' },
         policy: report.policy || {},
         dataQuality: report.dataQuality || {},
+        history: report.history || { points: [], boundary: false },
+        actionItems: Array.isArray(report.actionItems) ? report.actionItems : [],
       };
+    },
+
+    async closeEndOfDayActionItem(id, { note = '' } = {}) {
+      return getPayloadData(await operationsService.closeEndOfDayActionItem(id, { note }));
     },
 
     async getAssignmentSettings() {

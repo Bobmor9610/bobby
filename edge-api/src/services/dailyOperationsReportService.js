@@ -280,6 +280,36 @@ export function buildDailyPerformanceReport({ operationalDate, performanceInput 
   };
 }
 
+// Closing the day stores the same direction the screen showed: the snapshot reads the same
+// seven-day history as the report read. A failed history read must not block the close; it
+// falls back to no history (direction insufficient_history) and logs a warning. Direction is
+// outside the fingerprint, so either way the stale check is unaffected.
+export async function buildEndOfDaySnapshotPerformance({
+  env,
+  operationalDate,
+  performanceInput = {},
+  readHistory,
+  limit = 100,
+  includeOrders = true,
+  warn = (...args) => console.warn(...args),
+} = {}) {
+  let history = [];
+  if (typeof readHistory === "function") {
+    try {
+      const result = await readHistory(env, operationalDate);
+      history = Array.isArray(result?.flat) ? result.flat : [];
+    } catch (error) {
+      warn("end_of_day_snapshot_history_unavailable", { message: String(error?.message || error).slice(0, 200) });
+    }
+  }
+  return buildDailyPerformanceReport({
+    operationalDate,
+    performanceInput: { ...performanceInput, history },
+    limit,
+    includeOrders,
+  });
+}
+
 export function buildDailyOperationsReport({ operationalDate, orders = [], mode = "end_of_day", limit = 40, cursor = "", includeOrders = false } = {}) {
   const reportMode = mode === "monitoring" ? "monitoring" : "end_of_day";
   const pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, Math.floor(Number(limit) || 40)));
@@ -440,8 +470,13 @@ export function createDailyOperationsReportEndpointService({
         points: priorOperationalDates(operationalDate, 6).map((date) => ({ operationalDate: date, source: "unavailable", policyVersion: DAILY_PERFORMANCE_POLICY.version, managers: {} })),
         flat: [],
       });
+      // Monitoring mode shows today only (2026-11-29 design, 4.3): the seven-day history
+      // recalculation runs only for the end-of-day report.
+      const includeHistory = mode !== "monitoring";
       const [history, actionItemsResult] = await Promise.all([
-        typeof readHistory === "function"
+        !includeHistory
+          ? null
+          : typeof readHistory === "function"
           ? readHistory(env, operationalDate).catch((error) => {
             console.error("daily_history_unavailable", { message: String(error?.message || error).slice(0, 200) });
             return unavailableHistory();
@@ -454,7 +489,7 @@ export function createDailyOperationsReportEndpointService({
           })
           : { items: [], error: false },
       ]);
-      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history.flat }, limit, carryForwardCursor, includeOrders });
+      const performanceReport = buildDailyPerformanceReport({ operationalDate, performanceInput: { ...performanceInput, history: history ? history.flat : [] }, limit, carryForwardCursor, includeOrders });
       const report = buildDailyOperationsReport({
         operationalDate,
         orders,
@@ -466,7 +501,7 @@ export function createDailyOperationsReportEndpointService({
       const responseReport = {
         ...report,
         ...performanceReport,
-        history: { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 },
+        history: history ? { points: history.points, boundary: new Set(history.points.map((point) => point.policyVersion)).size > 1 } : null,
         actionItems: actionItemsResult.items,
         actionItemsError: actionItemsResult.error,
       };

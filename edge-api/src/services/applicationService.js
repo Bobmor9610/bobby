@@ -40,14 +40,14 @@ import {
   resolveTechnicianByExcelCode,
 } from "./techniciansService.js";
 import { createNotificationService, getNotificationTargetPath as getWorkspacePathForRole } from "./notificationsService.js";
-import { createServiceOrdersService } from "./ordersService.js";
+import { createServiceOrdersService, isCancellationReasonMissing } from "./ordersService.js";
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
-  buildDailyPerformanceReport,
+  buildEndOfDaySnapshotPerformance,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
   fingerprintDailyReport,
@@ -6221,11 +6221,7 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
   readActiveUser,
   readOrdersForDate: readServiceOrdersForReportDate,
   readPerformanceInput: readDailyPerformanceInput,
-  readHistory: (env, operationalDate) => buildDailyHistory({
-    operationalDate,
-    listSnapshots: (range) => getDatabase(env).operations.listPerformanceSnapshotsInRange(range),
-    readInput: (date) => readDailyPerformanceInput(env, date),
-  }),
+  readHistory: readDailyHistory,
   readActionItems: async (env, operationalDate) => (
     await getDatabase(env).operations.listEndOfDayActionItems({ onOrBefore: operationalDate })
   ).map(mapActionItem),
@@ -6278,6 +6274,14 @@ async function listEndOfDaySnapshots(request, url, env) {
   }
 }
 
+function readDailyHistory(env, operationalDate) {
+  return buildDailyHistory({
+    operationalDate,
+    listSnapshots: (range) => getDatabase(env).operations.listPerformanceSnapshotsInRange(range),
+    readInput: (date) => readDailyPerformanceInput(env, date),
+  });
+}
+
 async function createEndOfDaySnapshot(request, env) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
@@ -6314,9 +6318,11 @@ async function createEndOfDaySnapshot(request, env) {
     includeOrders: true,
   });
   const performanceInput = await readDailyPerformanceInput(env, operationalDate);
-  const performanceReport = buildDailyPerformanceReport({
+  const performanceReport = await buildEndOfDaySnapshotPerformance({
+    env,
     operationalDate,
     performanceInput,
+    readHistory: readDailyHistory,
     limit: 100,
     includeOrders: true,
   });
@@ -10702,8 +10708,9 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "اكتب سبب إعادة الجدولة.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
   }
 
-  if (isCustomerService && status === "canceled" && !cancellationReason) {
-    return json({ message: "Cancellation reason is required" }, 400, request, env);
+  // Spec 4.5: every operations user who cancels through the order update gives a reason.
+  if (isCancellationReasonMissing({ isCustomerService, isOperationsManager, statusInBody: body.status !== undefined, status, cancellationReason })) {
+    return json({ message: "اكتب سبب الإلغاء قبل إلغاء الطلب.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
   }
 
   const serviceItemsTotal = calculateServiceItemsTotal(body.serviceItems || []);

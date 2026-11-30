@@ -1,9 +1,8 @@
 .executive-summary { border: 1px solid color-mix(in srgb, var(--primary-color, #176b5b) 30%, transparent); background: linear-gradient(145deg, #f7fffc, #fff); }
 .performance-policy-chip, .performance-status { display: inline-flex; align-items: center; width: fit-content; border-radius: 999px; padding: .3rem .65rem; background: #e8f4f1; color: #14584d; font-size: .78rem; font-weight: 800; }
-.executive-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; }
-.executive-kpis article, .component-score-grid article { min-width: 0; padding: 1rem; border: 1px solid #dce8e5; border-radius: 14px; background: #fff; }
-.executive-kpis span, .component-score-grid span { display: block; color: #5a6d69; font-size: .78rem; }
-.executive-kpis strong, .component-score-grid strong { display: block; margin-top: .3rem; color: #123e37; font-size: 1.65rem; }
+.component-score-grid article { min-width: 0; padding: 1rem; border: 1px solid #dce8e5; border-radius: 14px; background: #fff; }
+.component-score-grid span { display: block; color: #5a6d69; font-size: .78rem; }
+.component-score-grid strong { display: block; margin-top: .3rem; color: #123e37; font-size: 1.65rem; }
 .executive-context { display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; margin: 1rem 0; color: #425b56; }
 .manager-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; }
 .manager-performance-card { display: grid; gap: .6rem; text-align: start; padding: 1rem; border: 1px solid #d7e3e0; border-radius: 14px; background: #fff; color: inherit; cursor: pointer; }
@@ -28,6 +27,11 @@
 .manager-action-fields textarea { min-height: 76px; resize: vertical; }
 .manager-action-fields__row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .optional-warning { margin: 0; padding: .65rem .8rem; border-inline-start: 4px solid #b47900; background: #fff8e8; color: #695018; }
-@media (max-width: 900px) { .executive-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .component-score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .executive-kpis, .component-score-grid, .manager-action-fields__row { grid-template-columns: 1fr; } .manager-performance-card__head { align-items: flex-start; } }
+@media (max-width: 900px) { .component-score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .component-score-grid, .manager-action-fields__row { grid-template-columns: 1fr; } .manager-performance-card__head { align-items: flex-start; } }
 @media print { .manager-performance-card { break-inside: avoid; } .manager-action-fields, button { display: none !important; } .executive-summary, .manager-detail { box-shadow: none; border-color: #777; } }
+
+.reports-ui .r-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--r-space-4); }
+.reports-ui .r-manager-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--r-space-4); }
+@media (max-width: 1024px) { .reports-ui .r-kpi-grid, .reports-ui .r-manager-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .reports-ui .r-kpi-grid, .reports-ui .r-manager-grid { grid-template-columns: 1fr; } .reports-ui { padding-inline: 16px; } }

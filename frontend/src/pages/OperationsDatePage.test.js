@@ -66,7 +66,7 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Retry');
   expect(retry).toBeDefined();
   await act(async () => { retry.click(); });
-  expect(host.textContent).toContain('Report summary');
+  expect(host.textContent).toContain('Scheduled orders summary');
   act(() => root.unmount());
   host.remove();
   jest.restoreAllMocks();
@@ -110,3 +110,148 @@ test('end-of-day view shows the exact blocker total and loads its final cursor p
   expect(coreRepository.operations.getDailyReport.mock.calls[0][1].signal.aborted).toBe(true);
   act(() => root.unmount()); host.remove(); jest.restoreAllMocks(); window.history.replaceState({}, '', '/');
  });
+
+ test('page root is reports-ui, maps history per manager and renders/closes action items', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  const report = {
+    ...firstReport,
+    managerPerformance: [{ managerKey: '10', managerName: 'Manager Alpha', score: 60, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, components: [], technicians: [] }],
+    history: { boundary: false, points: [{ operationalDate: '2026-11-28', source: 'snapshot', policyVersion: 2, managers: { 10: 61 } }] },
+    actionItems: [
+      { id: 5, managerKey: '10', status: 'open', correctiveAction: 'Call the customer', responsiblePerson: 'Ali', followUpDate: '2026-11-30' },
+      { id: 6, managerKey: '99', status: 'open', correctiveAction: 'Other manager action' },
+    ],
+  };
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue(report);
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  const close = jest.spyOn(coreRepository.operations, 'closeEndOfDayActionItem').mockResolvedValue({});
+  await act(async () => { root.render(<OperationsDatePage />); });
+  expect(host.querySelector('.reports-ui')).not.toBeNull();
+  expect(host.querySelector('.executive-summary')).not.toBeNull();
+  expect(host.querySelector('#operations-date-control')).not.toBeNull();
+  expect(host.querySelectorAll('circle[data-source="snapshot"]').length).toBeGreaterThan(0);
+  expect(host.textContent).toContain('Call the customer');
+  // Manager 99 has no work today: its follow-up is listed in the absent-managers section, not under Manager Alpha.
+  expect(host.querySelector('.manager-detail').textContent).not.toContain('Other manager action');
+  const absent = host.querySelector('[data-testid="absent-manager-actions"]');
+  expect(absent.textContent).toContain("Open follow-ups for managers not in today's report");
+  expect(absent.textContent).toContain('Other manager action');
+  expect(absent.textContent).toContain('Manager #99');
+  expect(absent.querySelector('th').textContent).toBe('Manager');
+  const done = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Mark as done');
+  await act(async () => { done.click(); });
+  expect(close).toHaveBeenCalledWith(5);
+  expect(host.textContent).toContain('Call the customer');
+  expect(host.querySelector('.r-skeleton')).toBeNull();
+  const absentDone = Array.from(absent.querySelectorAll('button')).find((button) => button.textContent === 'Mark as done');
+  await act(async () => { absentDone.click(); });
+  expect(close).toHaveBeenCalledWith(6);
+  coreRepository.operations.getDailyReport.mockResolvedValue({ ...report, actionItems: [{ ...report.actionItems[0], status: 'done' }] });
+  await act(async () => { window.dispatchEvent(new CustomEvent('operations-updated')); await new Promise((resolve) => setTimeout(resolve, 800)); });
+  expect(host.textContent).not.toContain('Mark as done');
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+ });
+
+ test('actionItemsError shows an error state instead of an empty list', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue({
+    ...firstReport,
+    managerPerformance: [{ managerKey: '10', managerName: 'Manager Alpha', score: 60, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, components: [], technicians: [] }],
+    actionItems: [], actionItemsError: true,
+  });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  expect(host.textContent).toContain('Unable to load follow-up actions.');
+  expect(host.textContent).not.toContain('No open actions.');
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+ });
+
+ test('warns which managers have no explanation yet while saving stays enabled', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  const mk = (key, name) => ({ managerKey: key, managerName: name, score: 60, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, components: [], technicians: [] });
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue({ ...firstReport, managerPerformance: [mk('10', 'Manager Alpha'), mk('11', 'Manager Beta')], actionItems: [] });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  const status = () => Array.from(host.querySelectorAll('[role=status]')).find((node) => node.textContent.includes('No explanation yet for:'));
+  expect(status().textContent).toContain('Manager Alpha');
+  expect(status().textContent).toContain('Manager Beta');
+  const textarea = host.querySelector('.manager-action-fields textarea');
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+  await act(async () => { setter.call(textarea, 'Explained'); textarea.dispatchEvent(new Event('input', { bubbles: true })); });
+  expect(status().textContent).not.toContain('Manager Alpha');
+  expect(status().textContent).toContain('Manager Beta');
+  const save = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === 'Save end-of-day snapshot');
+  expect(save.disabled).toBe(false);
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+ });
+
+test('monitoring page shows the server generation time in Riyadh time and updates after a silent reload', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport')
+    .mockResolvedValueOnce({ ...firstReport, generatedAt: '2026-11-29T06:05:00.000Z' })
+    .mockResolvedValueOnce({ ...firstReport, generatedAt: '2026-11-29T07:30:00.000Z' });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => {
+    root.render(<OperationsDatePage mode="monitoring" />);
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  });
+  const stamp = () => host.querySelector('time');
+  expect(stamp().textContent).toBe('Last updated: 09:05');
+  expect(stamp().getAttribute('datetime')).toBe('2026-11-29T06:05:00.000Z');
+  await act(async () => {
+    window.dispatchEvent(new Event('operations-updated'));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  expect(stamp().textContent).toBe('Last updated: 10:30');
+  act(() => root.unmount());
+  host.remove();
+  jest.restoreAllMocks();
+});
+
+test('monitoring page shows workload tiles and awaiting-reason and emergency lists without history', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue({
+    ...firstReport,
+    history: null,
+    workload: { total: 12, carryForward: 3, cohorts: { sameDayEmergencies: 2 }, outcomes: { completed: 9, open: 1, canceled: 1, deferred: 0, awaitingReason: 1 } },
+    managerPerformance: [{
+      managerKey: '10', managerName: 'Manager Alpha', score: 60, label: 'watch', confidence: 'medium', components: [], technicians: [],
+      carryForward: [
+        { id: 'A1', requestNumber: 'REQ-AWAIT', cohort: 'today_commitment', outcome: 'awaiting_reason', reasonCategory: 'awaiting_reason', risks: ['awaiting_reason'] },
+        { id: 'E1', requestNumber: 'REQ-EMERG', cohort: 'same_day_emergency', outcome: 'open', reasonCategory: 'operational_reason', risks: [] },
+      ],
+    }],
+  });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => {
+    root.render(<OperationsDatePage mode="monitoring" />);
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  });
+  expect(host.querySelector('[data-testid="workload-total"]').textContent).toBe('12');
+  const tables = Array.from(host.querySelectorAll('.monitoring-overview table'));
+  const awaiting = tables.find((table) => table.querySelector('caption').textContent === 'Orders awaiting a reason');
+  const emergencies = tables.find((table) => table.querySelector('caption').textContent === 'Same-day emergencies not yet completed');
+  expect(awaiting.textContent).toContain('REQ-AWAIT');
+  expect(awaiting.textContent).not.toContain('REQ-EMERG');
+  expect(emergencies.textContent).toContain('REQ-EMERG');
+  expect(emergencies.textContent).toContain('Manager Alpha');
+  expect(host.textContent).toContain('Orders scheduled for this date');
+  expect(host.querySelector('.executive-summary')).toBeNull();
+  act(() => root.unmount());
+  host.remove();
+  jest.restoreAllMocks();
+});

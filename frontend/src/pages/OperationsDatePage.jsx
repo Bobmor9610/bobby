@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { mergeManagementActions, toManagementActions } from '../utils/managementActions';
 import {
   exportOrdersReport,
   getOrderDisplayStatus,
@@ -15,6 +16,9 @@ import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
 import ManagerDetail from '../components/endOfDay/ManagerDetail';
+import ActionItemsList from '../components/endOfDay/ActionItemsList';
+import MonitoringOverview from '../components/endOfDay/MonitoringOverview';
+import { ErrorState, Skeleton } from '../components/reportsUi';
 import { printEndOfDayReport } from '../utils/endOfDayPrintReport';
 import { exportEndOfDayWorkbook } from '../utils/endOfDayWorkbook';
 import './OperationsDatePage.css';
@@ -59,7 +63,8 @@ const copy = {
     snapshotSaveError: 'Unable to save end-of-day snapshot.',
     savedSnapshots: 'Saved snapshots',
     noSnapshots: 'No saved snapshots for this date yet.',
-    reportSummary: 'Report summary',
+    reportSummary: 'Scheduled orders summary',
+    scheduledOrders: 'Orders scheduled for this date',
     technicianSummary: 'Technician closure',
     citySummary: 'City workload',
     statusSummary: 'Status distribution',
@@ -112,7 +117,8 @@ const copy = {
     snapshotSaveError: 'تعذر حفظ لقطة تقرير نهاية اليوم.',
     savedSnapshots: 'اللقطات المحفوظة',
     noSnapshots: 'لا توجد لقطات محفوظة لهذا التاريخ حتى الآن.',
-    reportSummary: 'ملخص التقرير',
+    reportSummary: 'ملخص الطلبات المجدولة',
+    scheduledOrders: 'الطلبات المجدولة لهذا التاريخ',
     technicianSummary: 'إغلاق الفنيين',
     citySummary: 'حمل المدن',
     statusSummary: 'توزيع الحالات',
@@ -155,6 +161,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const isMonitoring = mode === 'monitoring';
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
+  const [lastLoadedAt, setLastLoadedAt] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingMoreCarryForward, setLoadingMoreCarryForward] = useState(false);
   const [operationalDate, setOperationalDateState] = useState(() => readInitialOperationalDate());
@@ -177,6 +184,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     let controller;
     let rateLimitedUntil = 0;
     setReport(null);
+    setLastLoadedAt('');
     setLoadingMore(false);
     setLoadError('');
     const load = async (silent = false) => {
@@ -196,6 +204,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         if (disposed) return;
         if (!nextReport) throw new Error('Invalid daily report response');
         setReport(nextReport);
+        setLastLoadedAt(new Date().toISOString());
         setLoadError('');
       } catch (error) {
         if (disposed) return;
@@ -330,10 +339,11 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 100,
         includeOrders: true,
       });
+      const reportWithActions = { ...exportReport, managementActions: mergeManagementActions(snapshots[0]?.managementActions, managerActions), actionItems: exportReport?.actionItems || [] };
       if (!isMonitoring && format.startsWith('pdf-')) {
-        printEndOfDayReport(exportReport, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
+        printEndOfDayReport(reportWithActions, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
       } else if (!isMonitoring && format === 'excel') {
-        await exportEndOfDayWorkbook(exportReport, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
+        await exportEndOfDayWorkbook(reportWithActions, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
       } else {
         await exportOrdersReport({ orders: exportReport?.orders || [], lang, scopeLabel: 'daily-monitoring-report', fileDate: operationalDate, format, reportTitle });
       }
@@ -375,7 +385,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         operationalDate,
         title: reportTitle,
         reportFingerprint: report.reportFingerprint,
-        managementActions: Object.entries(managerActions).map(([managerKey, action]) => ({ managerTechnicianId: Number(managerKey) || null, ...action })),
+        managementActions: toManagementActions(managerActions),
       }, { idempotencyKey: window.crypto?.randomUUID?.() || '00000000-0000-4000-8000-000000000001' });
       const saved = data?.snapshot;
       if (saved?.id) {
@@ -392,6 +402,20 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
     }
   };
 
+  const updatedIso = (() => {
+    const candidate = report?.generatedAt || lastLoadedAt;
+    const parsed = candidate ? new Date(candidate) : null;
+    return parsed && Number.isFinite(parsed.getTime()) ? parsed.toISOString() : '';
+  })();
+  const updatedTime = updatedIso
+    ? new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(updatedIso))
+    : '';
+  const lastUpdated = updatedIso ? (
+    <p className="muted operations-last-updated">
+      <time dateTime={updatedIso}>{lang === 'ar' ? `آخر تحديث: ${updatedTime}` : `Last updated: ${updatedTime}`}</time>
+    </p>
+  ) : null;
+
   const dateControls = (
     <section className="panel" aria-label={t.date}>
       <div className="operations-date-panel">
@@ -405,6 +429,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         <button className="btn-light" type="button" onClick={() => selectReportDate(getOperationalDate())}>{lang === 'ar' ? 'اليوم الحالي' : 'Today'}</button>
         <button className="btn-light" type="button" onClick={() => moveReportDate(1)}>{lang === 'ar' ? 'اليوم التالي' : 'Next day'}</button>
       </div>
+      {lastUpdated}
       <p className="muted">{lang === 'ar'
         ? 'اختر أي تاريخ لعرض طلباته وإحصاءاته. التقرير يعكس البيانات الحالية لذلك التاريخ؛ اللقطات المحفوظة توثّق حالة التقرير وقت الحفظ.'
         : 'Choose any date to review its orders and totals. Reports use current records for that date; saved snapshots preserve the report at save time.'}</p>
@@ -412,28 +437,49 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   );
 
   const errorPanel = loadError ? (
-    <div className="panel" role="alert">
-      <p>{loadError}</p>
+    <div className="panel">
+      <ErrorState message={loadError} lang={lang} onRetry={() => setReloadVersion((value) => value + 1)} />
       {report ? <p className="muted">{lang === 'ar' ? 'فشل التحديث؛ البيانات المعروضة من آخر تحميل ناجح.' : 'Refresh failed; showing the last successful report.'}</p> : null}
-      <button className="btn-light" type="button" onClick={() => setReloadVersion((value) => value + 1)}>
-        {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-      </button>
     </div>
   ) : null;
 
   if (loading || !report) {
     return (
-      <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+      <section className="page-shell reports-ui" dir={isRTL ? 'rtl' : 'ltr'}>
         {dateControls}
         <div className="panel">
-          {loading ? <p className="muted" role="status">{t.loading}</p> : errorPanel}
+          {loading ? <div role="status"><span className="sr-only">{t.loading}</span><Skeleton lines={6} /></div> : errorPanel}
         </div>
       </section>
     );
   }
 
+  const historyByManager = (managerKey) => (report.history?.points || []).map((point) => ({
+    operationalDate: point.operationalDate,
+    source: point.source,
+    policyVersion: point.policyVersion ?? null,
+    score: point.managers?.[managerKey] ?? null,
+  }));
+  const missingExplanations = (report.managerPerformance || [])
+    .filter((manager) => !String(managerActions[manager.managerKey]?.explanation || '').trim())
+    .map((manager) => manager.managerName);
+  // Follow-ups whose manager has no work in today's report would otherwise never be shown (6.1).
+  const reportManagerKeys = new Set((report.managerPerformance || []).map((manager) => manager.managerKey));
+  const absentManagerActionItems = (report.actionItems || [])
+    .filter((item) => item.status === 'open' && !reportManagerKeys.has(item.managerKey));
+  const closeActionItem = async (id) => {
+    try {
+      await coreRepository.operations.closeEndOfDayActionItem(id);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
+    }
+  };
+  const orderPath = (id) => (user?.role === 'admin'
+    ? `/admin/operations/orders/${encodeURIComponent(id)}`
+    : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);
+
   return (
-    <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+    <section className="page-shell reports-ui" dir={isRTL ? 'rtl' : 'ltr'}>
       {dateControls}
       {errorPanel}
       <div className="section-heading">
@@ -471,6 +517,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
                   {savingSnapshot ? t.savingSnapshot : t.saveSnapshot}
                 </button>
               )}
+              {isMonitoring || !missingExplanations.length ? null : (
+                <p className="muted" role="status">{lang === 'ar' ? 'لم يُكتب تفسير لـ: ' : 'No explanation yet for: '}{missingExplanations.join(lang === 'ar' ? '، ' : ', ')}</p>
+              )}
             </>
           ) : null}
           <p className="muted">{pageHint}</p>
@@ -497,7 +546,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
                   <span>{snapshot.createdAt || '—'} · {snapshot.createdByEmail || snapshot.createdByRole || '—'}</span>
                 </div>
                 <div className="operations-snapshot-metrics">
-                  <span>{t.totalOrders}: {snapshot.summary?.total || 0}</span>
+                  <span>{t.scheduledOrders}: {snapshot.summary?.total || 0}</span>
                   <span>{t.completedOrders}: {snapshot.summary?.completed || 0}</span>
                   <span>{t.openOrders}: {snapshot.summary?.open || 0}</span>
                   <span>{t.openReturns}: {snapshot.summary?.returnOpen || 0}</span>
@@ -510,9 +559,11 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         )}
       </section>}
 
+      {isMonitoring ? <MonitoringOverview report={report} lang={lang} orderPath={orderPath} /> : null}
+
       {isMonitoring ? null : (
         <>
-          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} />
+          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} historyByManager={historyByManager} />
           <ManagerDetail
             manager={selectedManager}
             carryForward={report.carryForward}
@@ -521,7 +572,35 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
             lang={lang}
             loadingMore={loadingMoreCarryForward}
             onLoadMore={loadMoreCarryForwardItems}
+            historyPoints={historyByManager(selectedManager?.managerKey)}
+            orderPath={orderPath}
           />
+          {report.actionItemsError ? (
+            <ErrorState
+              message={lang === 'ar' ? 'تعذر تحميل إجراءات المتابعة.' : 'Unable to load follow-up actions.'}
+              lang={lang}
+              onRetry={() => setReloadVersion((value) => value + 1)}
+            />
+          ) : (
+            <>
+              <ActionItemsList
+                lang={lang}
+                items={(report.actionItems || []).filter((item) => item.managerKey === selectedManager?.managerKey)}
+                onClose={closeActionItem}
+              />
+              {absentManagerActionItems.length ? (
+                <section className="panel absent-manager-actions" data-testid="absent-manager-actions">
+                  <ActionItemsList
+                    lang={lang}
+                    showManager
+                    title={lang === 'ar' ? 'متابعات مفتوحة لمديرين غير موجودين في تقرير اليوم' : "Open follow-ups for managers not in today's report"}
+                    items={absentManagerActionItems}
+                    onClose={closeActionItem}
+                  />
+                </section>
+              ) : null}
+            </>
+          )}
         </>
       )}
 
@@ -536,7 +615,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
 
         <div className="operations-end-day-kpis">
           {[
-            [t.totalOrders, reportSummary.total || 0],
+            [t.scheduledOrders, reportSummary.total || 0],
             [t.completedOrders, reportSummary.completed || 0],
             [t.openOrders, reportSummary.open || 0],
             [t.canceledOrders, reportSummary.canceled || 0],

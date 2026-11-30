@@ -41,7 +41,7 @@ The repository should remain linked to Staging during Staging work. Always verif
   application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
-- `assignment_settings`, `operations_day_snapshots`.
+- `assignment_settings`, `operations_day_snapshots`, `end_of_day_action_items`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
 Migration `20261022165650_operational_notification_outbox.sql` adds the backend-only invoker RPC
@@ -731,3 +731,32 @@ Local acceptance used source-defined RLS/ACLs: interactions remain SELECT/INSERT
 SELECT/INSERT/UPDATE, and direct browser roles have no table privileges. Remote parity/advisors remain a deployment gate.
 
 Migration `20261129200000_operations_day_snapshots_service_role_select.sql` grants `SELECT` on `operations_day_snapshots` to `service_role` explicitly. The table relied on default privileges: Production has them (service_role all privileges), Staging did not, so listing snapshots failed with `permission denied` while saving still worked through the `SECURITY DEFINER` function `create_end_of_day_performance_snapshot`. The Worker no longer treats a permission error as missing storage.
+
+### End-of-day follow-up items (daily report completion, 2026-11-29 design)
+
+Migration `20261130100000_end_of_day_action_items.sql` adds `end_of_day_action_items`: one follow-up item per management
+action saved at day closing that has a corrective action or a follow-up date.
+
+- Columns: `id bigint generated always as identity primary key`; `snapshot_id bigint not null` references
+  `operations_day_snapshots(id)` (the closing snapshot owns the item); `operational_date date not null` (the closed day);
+  `manager_technician_id bigint` references `technicians(id)` (null when the action named no existing manager);
+  `explanation`, `corrective_action` (`text not null default ''`, at most 2,000 characters each);
+  `responsible_person` (`text not null default ''`, at most 200 characters); `follow_up_date date`;
+  `status text not null default 'open'` constrained to `open` or `done`; `created_at timestamptz not null default now()`;
+  `created_by_user_id bigint` references `users(id)`; `closed_at timestamptz`; `closed_by_user_id bigint` references
+  `users(id)`; `closing_note text not null default ''` (at most 1,000 characters).
+- Indexes: `(status, follow_up_date)` for the open-items read and `(snapshot_id)`. The three other foreign keys
+  (`manager_technician_id`, `created_by_user_id`, `closed_by_user_id`) are unindexed; the advisor finding is accepted
+  until a measured query or a parent delete needs them.
+- Access: RLS is enabled with no policies; `ALL` is revoked from `public`, `anon` and `authenticated`; `service_role`
+  receives explicit `SELECT`, `INSERT`, `UPDATE` (no `DELETE`, no reliance on default privileges). Only the Worker reads
+  and closes items.
+- Reads: the daily report for date D lists open items created on or before D whose follow-up date is on or before D (or
+  unset), plus items closed on D (Riyadh day). Closing is a conditional update `where id = ? and status = 'open'`;
+  when it matches no row the Worker reads the row to answer 404 (missing) or 409 with the current item (already done).
+
+The same migration replaces `create_end_of_day_performance_snapshot(...)` with its prior body unchanged except for one
+added statement: after the idempotency replay check and the snapshot insert, it inserts the follow-up items from
+`p_management_actions_json` in the same transaction. An exact replay returns the stored snapshot before any insert, so
+no duplicate items are created; a concurrent replay that hits the unique idempotency key rolls back with the failed
+insert and returns the stored snapshot. Manager IDs that do not match an existing technician are stored as null.
