@@ -15,6 +15,8 @@ import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import ExecutiveSummary from '../components/endOfDay/ExecutiveSummary';
 import ManagerDetail from '../components/endOfDay/ManagerDetail';
+import ActionItemsList from '../components/endOfDay/ActionItemsList';
+import { ErrorState, Skeleton } from '../components/reportsUi';
 import { printEndOfDayReport } from '../utils/endOfDayPrintReport';
 import { exportEndOfDayWorkbook } from '../utils/endOfDayWorkbook';
 import './OperationsDatePage.css';
@@ -412,28 +414,34 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   );
 
   const errorPanel = loadError ? (
-    <div className="panel" role="alert">
-      <p>{loadError}</p>
+    <div className="panel">
+      <ErrorState message={loadError} lang={lang} onRetry={() => setReloadVersion((value) => value + 1)} />
       {report ? <p className="muted">{lang === 'ar' ? 'فشل التحديث؛ البيانات المعروضة من آخر تحميل ناجح.' : 'Refresh failed; showing the last successful report.'}</p> : null}
-      <button className="btn-light" type="button" onClick={() => setReloadVersion((value) => value + 1)}>
-        {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
-      </button>
     </div>
   ) : null;
 
   if (loading || !report) {
     return (
-      <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+      <section className="page-shell reports-ui" dir={isRTL ? 'rtl' : 'ltr'}>
         {dateControls}
         <div className="panel">
-          {loading ? <p className="muted" role="status">{t.loading}</p> : errorPanel}
+          {loading ? <div role="status"><span className="sr-only">{t.loading}</span><Skeleton lines={6} /></div> : errorPanel}
         </div>
       </section>
     );
   }
 
+  const historyByManager = (managerKey) => (report.history?.points || []).map((point) => ({
+    operationalDate: point.operationalDate,
+    source: point.source,
+    score: point.managers?.[managerKey] ?? null,
+  }));
+  const orderPath = (id) => (user?.role === 'admin'
+    ? `/admin/operations/orders/${encodeURIComponent(id)}`
+    : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);
+
   return (
-    <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+    <section className="page-shell reports-ui" dir={isRTL ? 'rtl' : 'ltr'}>
       {dateControls}
       {errorPanel}
       <div className="section-heading">
@@ -512,7 +520,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
 
       {isMonitoring ? null : (
         <>
-          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} />
+          <ExecutiveSummary report={report} lang={lang} selectedManagerKey={selectedManager?.managerKey} onSelectManager={setSelectedManagerKey} historyByManager={historyByManager} />
           <ManagerDetail
             manager={selectedManager}
             carryForward={report.carryForward}
@@ -521,7 +529,29 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
             lang={lang}
             loadingMore={loadingMoreCarryForward}
             onLoadMore={loadMoreCarryForwardItems}
+            historyPoints={historyByManager(selectedManager?.managerKey)}
+            orderPath={orderPath}
           />
+          {report.actionItemsError ? (
+            <ErrorState
+              message={lang === 'ar' ? 'تعذر تحميل إجراءات المتابعة.' : 'Unable to load follow-up actions.'}
+              lang={lang}
+              onRetry={() => setReloadVersion((value) => value + 1)}
+            />
+          ) : (
+            <ActionItemsList
+              lang={lang}
+              items={(report.actionItems || []).filter((item) => item.managerKey === selectedManager?.managerKey)}
+              onClose={async (id) => {
+                try {
+                  await coreRepository.operations.closeEndOfDayActionItem(id);
+                  setReloadVersion((value) => value + 1);
+                } catch (error) {
+                  toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
+                }
+              }}
+            />
+          )}
         </>
       )}
 

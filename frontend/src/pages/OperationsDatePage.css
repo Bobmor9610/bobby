@@ -31,3 +31,8 @@
 @media (max-width: 900px) { .executive-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .component-score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .executive-kpis, .component-score-grid, .manager-action-fields__row { grid-template-columns: 1fr; } .manager-performance-card__head { align-items: flex-start; } }
 @media print { .manager-performance-card { break-inside: avoid; } .manager-action-fields, button { display: none !important; } .executive-summary, .manager-detail { box-shadow: none; border-color: #777; } }
+
+.reports-ui .r-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--r-space-4); }
+.reports-ui .r-manager-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--r-space-4); }
+@media (max-width: 1024px) { .reports-ui .r-kpi-grid, .reports-ui .r-manager-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .reports-ui .r-kpi-grid, .reports-ui .r-manager-grid { grid-template-columns: 1fr; } .reports-ui { padding-inline: 16px; } }

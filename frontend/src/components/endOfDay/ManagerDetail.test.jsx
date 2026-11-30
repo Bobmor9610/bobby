@@ -14,3 +14,19 @@ test('keeps optional action warning visible without disabling closure controls',
   expect(host.querySelector('fieldset').disabled).toBe(false);
   act(() => root.unmount());
 });
+
+test('lists awaiting-reason orders with a link to the order', () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const manager = { managerKey: '10', managerName: 'Manager Alpha', score: 60, direction: { direction: 'stable' }, components: [], technicians: [] };
+  const items = [
+    { id: 'ORD-1', managerKey: '10', cohort: 'prior_backlog', outcome: 'open', reasonCategory: 'awaiting_reason' },
+    { id: 'ORD-2', managerKey: '10', cohort: 'prior_backlog', outcome: 'open', reasonCategory: 'customer' },
+  ];
+  act(() => root.render(<ManagerDetail manager={manager} carryForward={{ total: 2, items }} action={{}} lang="en" />));
+  const link = host.querySelector('a[href="/operations-manager/orders/ORD-1"]');
+  expect(link).not.toBeNull();
+  expect(host.querySelectorAll('a')).toHaveLength(1);
+  act(() => root.unmount());
+});

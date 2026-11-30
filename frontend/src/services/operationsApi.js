@@ -17,6 +17,7 @@ export function createRemoteOperationsApi(apiClient) {
     getAssignmentPolicies: (date) => apiClient.get('/operations/assignment-policies', { params: { date } }),
     saveAssignmentPolicy: (command) => apiClient.put('/operations/assignment-policies', command),
     getAssignmentRuns: () => apiClient.get('/operations/assignment-runs'),
+    closeEndOfDayActionItem: (id, data = {}) => apiClient.patch(`/operations/end-of-day-action-items/${Number(id)}`, { status: 'done', ...data }),
     listEndOfDaySnapshots: (params = {}) => apiClient.get('/operations/end-of-day-snapshots', { params }),
     createEndOfDaySnapshot: (data = {}, config = {}) => apiClient.post('/operations/end-of-day-snapshots', data, config),
     getOrders: (params = {}) => apiClient.get('/operations/orders', { params }),
