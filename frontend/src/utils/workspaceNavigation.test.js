@@ -4,6 +4,7 @@ const labels = {
   account: 'Account',
   announcements: 'Announcements',
   daily: 'Daily',
+  dailyMonitoring: 'Daily monitoring report',
   followUp: 'Follow up',
   installationTeams: 'Installation teams',
   myAccount: 'My account',
@@ -299,5 +300,16 @@ describe('accountant navigation', () => {
       ['/accountant', 'Accounting summary'],
       ['/accountant/additional-works', 'Additional works'],
     ]);
+  });
+});
+
+describe('daily monitoring navigation', () => {
+  it('links to its own route, not a removed anchor', () => {
+    const cases = [['admin', '/admin'], ['operations_manager', '/operations-manager']];
+    for (const [role, base] of cases) {
+      const items = flattenItems(getWorkspaceNavSections(role, labels, base, {}));
+      const monitoring = items.find((entry) => entry.label === 'Daily monitoring report');
+      expect(monitoring.to).toBe(`${base}/daily-monitoring`);
+    }
   });
 });

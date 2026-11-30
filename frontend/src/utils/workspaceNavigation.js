@@ -133,7 +133,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       item(`${workspaceBasePath}/audit-logs`, labels.auditLogs, 'shield'),
       item(`${workspaceBasePath}/app-control`, labels.appControl, 'smartphone'),
       item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'),
-      item(`${workspaceBasePath}/operations#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+      item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
@@ -227,7 +227,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
         grouped: true,
         items: [
           item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield'),
-          item(`${workspaceBasePath}#operations-monitoring-report`, labels.dailyMonitoring, 'clipboard'),
+          item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
         ],
       },
