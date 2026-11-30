@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
+import { toManagementActions } from '../utils/managementActions';
 import {
   exportOrdersReport,
   getOrderDisplayStatus,
@@ -335,10 +336,11 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         limit: 100,
         includeOrders: true,
       });
+      const reportWithActions = { ...exportReport, managementActions: toManagementActions(managerActions), actionItems: exportReport?.actionItems || [] };
       if (!isMonitoring && format.startsWith('pdf-')) {
-        printEndOfDayReport(exportReport, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
+        printEndOfDayReport(reportWithActions, { lang: format === 'pdf-en' ? 'en' : 'ar', title: reportTitle });
       } else if (!isMonitoring && format === 'excel') {
-        await exportEndOfDayWorkbook(exportReport, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
+        await exportEndOfDayWorkbook(reportWithActions, { lang, filename: `end-of-day-${operationalDate}-${lang}.xlsx` });
       } else {
         await exportOrdersReport({ orders: exportReport?.orders || [], lang, scopeLabel: 'daily-monitoring-report', fileDate: operationalDate, format, reportTitle });
       }
@@ -380,7 +382,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         operationalDate,
         title: reportTitle,
         reportFingerprint: report.reportFingerprint,
-        managementActions: Object.entries(managerActions).map(([managerKey, action]) => ({ managerTechnicianId: Number(managerKey) || null, ...action })),
+        managementActions: toManagementActions(managerActions),
       }, { idempotencyKey: window.crypto?.randomUUID?.() || '00000000-0000-4000-8000-000000000001' });
       const saved = data?.snapshot;
       if (saved?.id) {

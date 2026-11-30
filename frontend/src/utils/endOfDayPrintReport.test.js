@@ -21,3 +21,13 @@ if (process.env.GENERATE_END_OF_DAY_PRINT_FIXTURES === 'true') {
   const printReport = { ...report, workload: { total: 45, carryForward: 42, outcomes: { completed: 3 } }, managerPerformance: [{ ...report.managerPerformance[0], carryForward }] };
   for (const lang of ['ar', 'en']) writeFileSync(`${directory}/end-of-day-${lang}.html`, buildEndOfDayPrintHtml(printReport, { lang }));
 }
+
+test('the printed report includes management actions and open follow-ups', () => {
+  const html = buildEndOfDayPrintHtml({ managementActions: [{ managerTechnicianId: 10, explanation: 'Late parts', correctiveAction: 'Reorder <b>', responsiblePerson: 'Ali', followUpDate: '2026-11-30' }],
+    actionItems: [{ id: 1, status: 'open', correctiveAction: 'Call customer', followUpDate: '2026-11-29' }, { id: 2, status: 'done', correctiveAction: 'Hidden done' }], managerPerformance: [{ managerKey: '10', managerTechnicianId: 10, managerName: 'M' }] }, { lang: 'en' });
+  expect(html).toContain('Management actions');
+  expect(html).toContain('Reorder &lt;b&gt;');
+  expect(html).toContain('Call customer');
+  expect(html).not.toContain('Hidden done');
+  expect(buildEndOfDayPrintHtml({ managementActions: [{ explanation: 'x' }] }, { lang: 'ar' })).toContain('إجراءات الإدارة');
+});

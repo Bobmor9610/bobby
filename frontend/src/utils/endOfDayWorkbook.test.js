@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const report = { operationalDate: '2026-10-12', workload: { total: 8, carryForward: 5, outcomes: { completed: 3 } }, managerPerformance: [{ managerKey: '10', managerName: 'Manager Alpha', score: 72.5, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, carryForward: [{ id: 'ORD-7', requestNumber: 'REQ-7', cohort: 'prior_backlog', outcome: 'open', reasonCategory: 'operational_reason', risks: ['sla_exceeded'] }] }], orders: [{ id: 'ORD-7', requestNumber: 'REQ-7', customerName: 'Customer', city: 'Dammam', status: 'pending', technicianName: 'Ali' }], policy: { version: 1, weights: { daily_commitment_execution: 35, backlog_recovery: 25 } } };
 
-test.each([['ar', ['الملخص التنفيذي', 'أداء المديرين', 'الأعمال المرحلة', 'أدلة الطلبات', 'سياسة القياس']], ['en', ['Executive Summary', 'Manager Performance', 'Carry Forward', 'Order Evidence', 'Scoring Policy']]])('builds reconciled %s multi-sheet workbook data', (lang, names) => {
+test.each([['ar', ['الملخص التنفيذي', 'أداء المديرين', 'الأعمال المرحلة', 'أدلة الطلبات', 'إجراءات المتابعة', 'سياسة القياس']], ['en', ['Executive Summary', 'Manager Performance', 'Carry Forward', 'Order Evidence', 'Action Items', 'Scoring Policy']]])('builds reconciled %s multi-sheet workbook data', (lang, names) => {
   const workbook = buildEndOfDayWorkbook(report, { lang });
   expect(workbook.map((sheet) => sheet.sheet)).toEqual(names);
   expect(workbook[0].data[2][1].value).toBe(8);
@@ -32,3 +32,10 @@ if (process.env.GENERATE_END_OF_DAY_WORKBOOK_FIXTURE === 'true') {
     writeFileSync('../output/excel/end-of-day-performance.xlsx', await addEndOfDayWorkbookFilters(buffer, workbook));
   });
 }
+
+test('the workbook has an Action Items sheet in both languages', () => {
+  const data = { actionItems: [{ id: 1, correctiveAction: 'X', status: 'open' }] };
+  const en = buildEndOfDayWorkbook(data, { lang: 'en' }).find((sheet) => sheet.sheet === 'Action Items');
+  expect(en.data[1].map((c) => c.value)).toEqual(['X', '', '', 'open']);
+  expect(buildEndOfDayWorkbook(data, { lang: 'ar' }).some((sheet) => sheet.sheet === 'إجراءات المتابعة')).toBe(true);
+});
