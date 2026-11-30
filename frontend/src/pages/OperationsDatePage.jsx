@@ -454,6 +454,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const historyByManager = (managerKey) => (report.history?.points || []).map((point) => ({
     operationalDate: point.operationalDate,
     source: point.source,
+    policyVersion: point.policyVersion ?? null,
     score: point.managers?.[managerKey] ?? null,
   }));
   const missingExplanations = (report.managerPerformance || [])

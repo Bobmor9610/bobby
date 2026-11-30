@@ -87,3 +87,32 @@ test('data table stacks rows with labels for phones', () => {
   expect(host.querySelector('td[data-label="Order"]').textContent).toBe('A1');
   expect(host.querySelector('caption').textContent).toBe('Orders');
 });
+
+test('sparkline never joins points across a policy version change and marks the boundary', () => {
+  const points = [
+    { operationalDate: '2026-11-26', source: 'snapshot', policyVersion: 1, score: 60 },
+    { operationalDate: '2026-11-27', source: 'snapshot', policyVersion: 1, score: 65 },
+    { operationalDate: '2026-11-28', source: 'recalculated', policyVersion: 2, score: 70 },
+    { operationalDate: '2026-11-29', source: 'recalculated', policyVersion: 2, score: 75 },
+  ];
+  const en = render(<Sparkline points={points} lang="en" />);
+  const runs = en.host.querySelectorAll('polyline');
+  expect(runs).toHaveLength(2);
+  runs.forEach((run) => expect(run.getAttribute('points').trim().split(' ')).toHaveLength(2));
+  const boundaries = en.host.querySelectorAll('line[data-boundary="policy"]');
+  expect(boundaries).toHaveLength(1);
+  expect(boundaries[0].getAttribute('stroke-dasharray')).toBeTruthy();
+  expect(boundaries[0].querySelector('title').textContent).toBe('policy changed');
+  const ar = render(<Sparkline points={points} lang="ar" />);
+  expect(ar.host.querySelector('line[data-boundary="policy"] title').textContent).toBe('تغيّرت سياسة التقييم');
+});
+
+test('sparkline draws no boundary when every point has the same policy version', () => {
+  const points = [
+    { operationalDate: '2026-11-28', source: 'snapshot', policyVersion: 2, score: 70 },
+    { operationalDate: '2026-11-29', source: 'snapshot', policyVersion: 2, score: 75 },
+  ];
+  const { host } = render(<Sparkline points={points} lang="en" />);
+  expect(host.querySelectorAll('polyline')).toHaveLength(1);
+  expect(host.querySelector('line[data-boundary="policy"]')).toBeNull();
+});
