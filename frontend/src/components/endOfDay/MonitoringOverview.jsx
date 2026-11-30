@@ -44,14 +44,15 @@ export default function MonitoringOverview({ report = {}, lang = 'ar', returnTo 
   const workload = report.workload || {};
   const outcomes = workload.outcomes || {};
   const { awaitingReason, sameDayEmergencies } = monitoringLists(report);
-  const columns = [
+  const buildColumns = (sectionId) => [
     { key: 'requestNumber', label: t.order, render: (item) => item.requestNumber || item.id },
     { key: 'managerName', label: t.manager, render: (item) => item.managerName || '—' },
     { key: 'outcome', label: t.outcome, render: (item) => t.outcomes[item.outcome] || item.outcome || '—' },
     { key: 'risks', label: t.risks, render: (item) => (item.risks || []).map((risk) => t.riskLabels[risk] || risk).join(' · ') || '—' },
-    { key: 'link', label: t.open_link, render: (item) => <Link to={orderPath(item.id)} state={returnTo ? { from: 'daily-monitoring', returnTo } : undefined}>{t.openOrder}</Link> },
+    { key: 'link', label: t.open_link, render: (item) => <Link to={orderPath(item.id)} state={returnTo ? { from: 'daily-monitoring', returnTo: `${returnTo}#${sectionId}` } : undefined}>{t.openOrder}</Link> },
   ];
-  const awaitingColumns = [...columns, { key: 'addReason', label: t.reason, render: (item) => <AddReasonAction order={item} lang={lang} /> }];
+  const columns = buildColumns('emergencies-section');
+  const awaitingColumns = [...buildColumns('awaiting-reason-section'), { key: 'addReason', label: t.reason, render: (item) => <AddReasonAction order={item} lang={lang} /> }];
   const rowKey = (item) => `${item.managerKey || ''}-${item.id}`;
   return (
     <section className="panel monitoring-overview" aria-labelledby="monitoring-overview-title">
@@ -70,9 +71,11 @@ export default function MonitoringOverview({ report = {}, lang = 'ar', returnTo 
           ? <DataTable caption={t.awaitingTitle} rows={awaitingReason} rowKey={rowKey} columns={awaitingColumns} />
           : <><h3>{t.awaitingTitle}</h3><EmptyState message={t.noAwaiting} /></>}
       </div>
-      {sameDayEmergencies.length
-        ? <DataTable caption={t.emergencyTitle} rows={sameDayEmergencies} rowKey={rowKey} columns={columns} />
-        : <><h3>{t.emergencyTitle}</h3><EmptyState message={t.noEmergency} /></>}
+      <div id="emergencies-section">
+        {sameDayEmergencies.length
+          ? <DataTable caption={t.emergencyTitle} rows={sameDayEmergencies} rowKey={rowKey} columns={columns} />
+          : <><h3>{t.emergencyTitle}</h3><EmptyState message={t.noEmergency} /></>}
+      </div>
     </section>
   );
 }

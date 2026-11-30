@@ -38,6 +38,7 @@ const customerActionLabels = {
   none: { ar: 'لا يوجد إجراء خاص', en: 'No special action' },
   reschedule_requested: { ar: 'طلب إعادة جدولة', en: 'Reschedule requested' },
   cancel_requested: { ar: 'طلب إلغاء', en: 'Cancel requested' },
+  defer_requested: { ar: 'العميل طلب التأجيل', en: 'Customer asked to defer' },
 };
 
 const optionLabel = (options, value, lang) => options.find((item) => item.value === value)?.[lang] || value;

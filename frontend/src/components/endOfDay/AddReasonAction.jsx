@@ -6,13 +6,13 @@ import coreRepository from '../../repositories/coreRepository';
 // operations-updated so the report reloads and the row leaves the list).
 //
 // Mapping to the fields the server accepts and the report's recordedReason reads:
-//  - unreachable: delayReason starting with the [unreachable] marker -> customer_unreachable
-//    (contactOutcome is not stored on the order, so the marker carries the meaning).
+//  - unreachable: delayReason equal to the reserved [unreachable] token -> customer_unreachable
+//    (contactOutcome is not stored on the order, so the token carries the meaning).
 //  - defer: customerAction "defer_requested" -> customer_deferred (no status, schedule or
 //    notification side effects on the update route).
 //  - operational: delayReason = the typed text -> operational_reason.
 // The optional note goes to delayNote, which never counts as a reason on its own.
-export const UNREACHABLE_REASON_MARKER = '[unreachable]';
+export const UNREACHABLE_REASON_TOKEN = '[unreachable]';
 export const REASON_TEXT_MAX = 500;
 
 const COPY = {
@@ -30,12 +30,10 @@ const COPY = {
   },
 };
 
-const BILINGUAL_UNREACHABLE = 'تعذّر الوصول للعميل / Customer unreachable';
-
 export function buildReasonPayload(kind, text = '', note = '') {
   const cleanNote = String(note || '').trim();
   const payload = {};
-  if (kind === 'unreachable') payload.delayReason = `${UNREACHABLE_REASON_MARKER} ${BILINGUAL_UNREACHABLE}`;
+  if (kind === 'unreachable') payload.delayReason = UNREACHABLE_REASON_TOKEN;
   else if (kind === 'defer') payload.customerAction = 'defer_requested';
   else if (kind === 'operational') payload.delayReason = String(text || '').trim();
   if (cleanNote) payload.delayNote = cleanNote;
@@ -59,7 +57,7 @@ export default function AddReasonAction({ order, lang = 'ar', onSaved }) {
     event.preventDefault();
     if (saving) return;
     if (!kind) { setError(t.choiceRequired); return; }
-    if (kind === 'operational' && !text.trim()) { setError(t.textRequired); return; }
+    if (kind === 'operational' && (!text.trim() || text.trim() === UNREACHABLE_REASON_TOKEN)) { setError(t.textRequired); return; }
     setError('');
     setSaving(true);
     try {

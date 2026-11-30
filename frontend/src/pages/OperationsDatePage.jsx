@@ -41,7 +41,7 @@ const readInitialOperationalDate = () => {
 };
 
 
-const AWAITING_HASH = '#awaiting-reason-section';
+const RETURN_SECTION_HASHES = ['#awaiting-reason-section', '#emergencies-section'];
 const readInitialManagerKey = () => {
   if (typeof window === 'undefined') return '';
   return String(new URLSearchParams(window.location.search).get('manager') || '').slice(0, 80);
@@ -297,11 +297,11 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   }, [report, selectedManagerKey]);
 
   // Coming back from an order opened in the report: the date and manager come from the query
-  // string, and the awaiting-reason section is scrolled into view once the report has rendered.
+  // string, and the section the order was opened from is scrolled into view once the report has rendered.
   useEffect(() => {
     if (scrolledToAwaitingRef.current || loading || !report || typeof window === 'undefined') return;
-    if (window.location.hash !== AWAITING_HASH) return;
-    const section = document.getElementById(AWAITING_HASH.slice(1));
+    if (!RETURN_SECTION_HASHES.includes(window.location.hash)) return;
+    const section = document.getElementById(window.location.hash.slice(1));
     if (!section) return;
     scrolledToAwaitingRef.current = true;
     section.scrollIntoView?.({ block: 'start' });
@@ -492,7 +492,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
       toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
     }
   };
-  const returnTo = `${window.location.pathname}?date=${encodeURIComponent(operationalDate)}${!isMonitoring && selectedManager?.managerKey ? `&manager=${encodeURIComponent(selectedManager.managerKey)}` : ''}${AWAITING_HASH}`;
+  const returnTo = `${window.location.pathname}?date=${encodeURIComponent(operationalDate)}${!isMonitoring && selectedManager?.managerKey ? `&manager=${encodeURIComponent(selectedManager.managerKey)}` : ''}`;
   const orderPath = (id) => (user?.role === 'admin'
     ? `/admin/operations/orders/${encodeURIComponent(id)}`
     : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);

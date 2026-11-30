@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import AddReasonAction, { buildReasonPayload, UNREACHABLE_REASON_MARKER } from './AddReasonAction';
+import AddReasonAction, { buildReasonPayload, UNREACHABLE_REASON_TOKEN } from './AddReasonAction';
 import coreRepository from '../../repositories/coreRepository';
 
 jest.mock('../../repositories/coreRepository', () => ({ __esModule: true, default: { orders: { update: jest.fn() } } }));
@@ -29,7 +29,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
 test('payload mapping uses only fields the order update route accepts', () => {
-  expect(buildReasonPayload('unreachable')).toEqual({ delayReason: `${UNREACHABLE_REASON_MARKER} تعذّر الوصول للعميل / Customer unreachable` });
+  expect(buildReasonPayload('unreachable')).toEqual({ delayReason: UNREACHABLE_REASON_TOKEN });
+  expect(UNREACHABLE_REASON_TOKEN).toBe('[unreachable]');
   expect(buildReasonPayload('defer', '', '  call later ')).toEqual({ customerAction: 'defer_requested', delayNote: 'call later' });
   expect(buildReasonPayload('operational', '  Parts late  ', '')).toEqual({ delayReason: 'Parts late' });
 });
@@ -66,6 +67,16 @@ test('saves an operational reason', async () => {
   setValue(host.querySelector('textarea[name="reasonText"]'), 'No crane available');
   await submit();
   expect(coreRepository.orders.update).toHaveBeenCalledWith(41, { delayReason: 'No crane available' });
+});
+
+test('refuses operational text equal to the reserved unreachable token', async () => {
+  render();
+  await clickButton('Add reason');
+  setValue(host.querySelector('select'), 'operational');
+  setValue(host.querySelector('textarea[name="reasonText"]'), '[unreachable]');
+  await submit();
+  expect(host.querySelector('[role="alert"]').textContent).toBe('Write the operational reason.');
+  expect(coreRepository.orders.update).not.toHaveBeenCalled();
 });
 
 test('shows the server error and keeps the typed text', async () => {

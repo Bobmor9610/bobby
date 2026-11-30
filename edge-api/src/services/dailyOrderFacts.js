@@ -44,9 +44,10 @@ export function classifyOrderCohort(order = {}, operationalDate = "") {
   return "unclassified";
 }
 
-// The report's "add reason" action stores an unreachable customer as a delayReason that starts
-// with this marker (contactOutcome is not stored on the order, and no migration is allowed).
-export const UNREACHABLE_REASON_MARKER = "[unreachable]";
+// The report's "add reason" action stores an unreachable customer as a delayReason equal to
+// this reserved token (contactOutcome is not stored on the order, and no migration is allowed).
+// Exact match only, so typed text is never misclassified; the optional note lives in delayNote.
+export const UNREACHABLE_REASON_TOKEN = "[unreachable]";
 
 function recordedReason(order = {}) {
   const action = normalized(order.customerAction || order.customer_action);
@@ -54,7 +55,7 @@ function recordedReason(order = {}) {
   if (action === "cancel_requested" || cancellationReason.includes("customer") || cancellationReason.includes("عميل")) return "customer_canceled";
   if (action === "reschedule_requested" || action === "defer_requested") return "customer_deferred";
   if (normalized(order.contactOutcome).includes("unreachable")) return "customer_unreachable";
-  if (text(order.delayReason || order.delay_reason).startsWith(UNREACHABLE_REASON_MARKER)) return "customer_unreachable";
+  if (text(order.delayReason || order.delay_reason)=== UNREACHABLE_REASON_TOKEN) return "customer_unreachable";
   if (text(order.delayReason || order.delay_reason || order.cancellationReason || order.cancellation_reason || order.rescheduleReason || order.suspensionReason)) {
     return "operational_reason";
   }

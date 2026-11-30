@@ -14,6 +14,8 @@ describe('dashboard labels', () => {
     expect(priorityLabel('urgent', 'ar')).toBe('عاجلة');
     expect(deliveryLabel('standard', 'en')).toBe('Standard delivery');
     expect(customerActionLabel('cancel_requested', 'ar')).toBe('طلب إلغاء');
+    expect(customerActionLabel('defer_requested', 'ar')).toBe('العميل طلب التأجيل');
+    expect(customerActionLabel('defer_requested', 'en')).toBe('Customer asked to defer');
   });
 
   it('formats Excel issues in the requested language', () => {
