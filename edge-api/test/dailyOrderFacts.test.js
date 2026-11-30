@@ -70,4 +70,53 @@ describe("classifyOrderFacts", () => {
     const facts = classifyOrderFacts({ ...base, status: "completed", completedAt: "2026-11-28T21:30:00Z" }, DATE);
     assert.equal(facts.outcome.key, "completed");
   });
+  describe("Riyadh midnight boundary for completedAt", () => {
+    const completed = (completedAt) => classifyOrderFacts({ ...base, status: "completed", completedAt }, DATE);
+    it("counts 23:59 Riyadh (20:59 UTC) as completed on the date", () => {
+      const facts = completed("2026-11-29T20:59:00Z");
+      assert.equal(facts.outcome.key, "completed");
+      assert.equal(facts.outcome.completed, true);
+    });
+    it("does not count 00:01 Riyadh the next day (21:01 UTC) as completed on the date", () => {
+      const facts = completed("2026-11-29T21:01:00Z");
+      assert.equal(facts.outcome.completed, false);
+      assert.equal(facts.outcome.key, "other_terminal");
+    });
+    it("counts 00:01 Riyadh on the date (21:01 UTC the day before) as completed on the date", () => {
+      assert.equal(completed("2026-11-28T21:01:00Z").outcome.completed, true);
+      assert.equal(completed("2026-11-28T20:59:00Z").outcome.completed, false);
+    });
+    it("handles an emergency completed at 23:59 Riyadh as same-day and one at 00:01 as not", () => {
+      const emergency = { ...base, priority: "urgent", createdAt: `${DATE}T10:00:00+03:00`, status: "completed" };
+      assert.equal(classifyOrderFacts({ ...emergency, completedAt: "2026-11-29T20:59:00Z" }, DATE).emergencyHandledSameDay, true);
+      assert.equal(classifyOrderFacts({ ...emergency, completedAt: "2026-11-29T21:01:00Z" }, DATE).emergencyHandledSameDay, false);
+    });
+  });
+
+  describe("deferred, returned and refunded outcomes", () => {
+    it("classifies a reschedule request as deferred by the customer", () => {
+      const facts = classifyOrderFacts({ ...base, customerAction: "reschedule_requested", rescheduleReason: "Customer travelling" }, DATE);
+      assert.equal(facts.outcome.key, "deferred");
+      assert.equal(facts.outcome.completed, false);
+      assert.equal(facts.outcome.reasonCategory, "customer_deferred");
+      assert.equal(facts.risks.awaiting_reason, false);
+    });
+    it("classifies a defer request as deferred", () => {
+      assert.equal(classifyOrderFacts({ ...base, customer_action: "defer_requested" }, DATE).outcome.key, "deferred");
+    });
+    it("classifies returned and refunded orders as their own outcomes without a reason", () => {
+      for (const status of ["returned", "refunded"]) {
+        const facts = classifyOrderFacts({ ...base, status }, DATE);
+        assert.equal(facts.outcome.key, status);
+        assert.equal(facts.outcome.completed, false);
+        assert.equal(facts.outcome.reasonCategory, "");
+        assert.equal(facts.risks.awaiting_reason, false);
+      }
+    });
+    it("keeps a recorded reason on a refunded order", () => {
+      const facts = classifyOrderFacts({ ...base, status: "refunded", delayReason: "Unit out of stock" }, DATE);
+      assert.equal(facts.outcome.key, "refunded");
+      assert.equal(facts.outcome.reasonCategory, "operational_reason");
+    });
+  });
 });
