@@ -2490,8 +2490,18 @@ describe("end-of-day history and action reads", () => {
     assert.match(first, /and=\(operational_date\.gte\.2026-11-23,operational_date\.lte\.2026-11-28\)/);
     assert.match(calls[0].url, /report_version=gte\.2/);
     assert.match(calls[1].url, /end_of_day_action_items\?/);
-    assert.match(decodeURIComponent(calls[1].url), /or=\(and\(status\.eq\.open,or\(follow_up_date\.lte\.2026-11-29,follow_up_date\.is\.null\)\),and\(status\.eq\.done,closed_at\.gte\.2026-11-29T00:00:00\+03:00,closed_at\.lt\.2026-11-30T00:00:00\+03:00\)\)/);
+    assert.match(decodeURIComponent(calls[1].url), /or=\(and\(status\.eq\.open,operational_date\.lte\.2026-11-29,or\(follow_up_date\.lte\.2026-11-29,follow_up_date\.is\.null\)\),and\(status\.eq\.done,closed_at\.gte\.2026-11-29T00:00:00\+03:00,closed_at\.lt\.2026-11-30T00:00:00\+03:00\)\)/);
     assert.match(calls[1].url, /closed_at\.gte\.2026-11-29T00%3A00%3A00%2B03%3A00/);
+    assert.match(decodeURIComponent(calls[1].url), /select=[^&]*manager:technicians\(name\)/);
+  });
+
+  it("limits open actions to those created on or before the report date", async () => {
+    const { operations, calls } = recordingAdapter(() => []);
+    await operations.listEndOfDayActionItems({ onOrBefore: "2026-11-20" });
+    const decoded = decodeURIComponent(calls[0].url);
+    const openBranch = decoded.slice(decoded.indexOf("and(status.eq.open"), decoded.indexOf("and(status.eq.done"));
+    assert.ok(openBranch.includes("operational_date.lte.2026-11-20"));
+    assert.ok(!decoded.slice(decoded.indexOf("and(status.eq.done")).includes("operational_date"));
   });
 
   it("throws on a failed read instead of returning an empty list", async () => {
@@ -2523,6 +2533,16 @@ describe("end-of-day history and action reads", () => {
     await operations.listEndOfDayActionItems({ onOrBefore: "2026-11-30" });
     const decoded = decodeURIComponent(calls[0].url.replace(/\+/g, " "));
     assert.ok(decoded.includes("closed_at.gte.2026-11-30T00:00:00+03:00,closed_at.lt.2026-12-01T00:00:00+03:00"));
+  });
+
+  it("reads one action item by id", async () => {
+    const { operations, calls } = recordingAdapter(() => [{ id: 5, status: "done" }]);
+    const row = await operations.getEndOfDayActionItem({ id: 5 });
+    assert.deepEqual(row, { id: 5, status: "done" });
+    assert.equal(calls[0].method, "GET");
+    assert.match(calls[0].url, /end_of_day_action_items\?/);
+    assert.match(calls[0].url, /id=eq\.5/);
+    assert.match(calls[0].url, /limit=1/);
   });
 
   it("returns the closed row when an open action was updated", async () => {

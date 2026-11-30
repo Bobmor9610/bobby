@@ -4166,13 +4166,19 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const dayStart = `${date}T00:00:00+03:00`;
         const dayEnd = `${nextDay.toISOString().slice(0, 10)}T00:00:00+03:00`;
         const { results } = await all("end_of_day_action_items", {
-          select: "id,snapshot_id,operational_date,manager_technician_id,explanation,corrective_action,responsible_person,follow_up_date,status,created_at,closed_at,closing_note",
-          or: `(and(status.eq.open,or(follow_up_date.lte.${date},follow_up_date.is.null)),and(status.eq.done,closed_at.gte.${dayStart},closed_at.lt.${dayEnd}))`,
+          // manager: the one FK to technicians, so a manager absent from the day's report still has a name.
+          select: "id,snapshot_id,operational_date,manager_technician_id,explanation,corrective_action,responsible_person,follow_up_date,status,created_at,closed_at,closing_note,manager:technicians(name)",
+          // An older day must not show actions created at a later close (operational_date.lte).
+          or: `(and(status.eq.open,operational_date.lte.${date},or(follow_up_date.lte.${date},follow_up_date.is.null)),and(status.eq.done,closed_at.gte.${dayStart},closed_at.lt.${dayEnd}))`,
           order: "follow_up_date.asc.nullslast,id.asc",
           limit: "250",
         });
         return results;
       },
+      getEndOfDayActionItem: async ({ id } = {}) => first("end_of_day_action_items", {
+        select: "id,snapshot_id,operational_date,manager_technician_id,explanation,corrective_action,responsible_person,follow_up_date,status,created_at,closed_at,closing_note,manager:technicians(name)",
+        id: `eq.${Number(id)}`,
+      }),
       closeEndOfDayActionItem: async ({ id, note = "", userId = null } = {}) => {
         const { body } = await request("end_of_day_action_items", {
           method: "PATCH",
