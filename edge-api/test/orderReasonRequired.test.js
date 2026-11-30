@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { createServiceOrdersService } from "../src/services/ordersService.js";
+import { createServiceOrdersService, isCancellationReasonMissing } from "../src/services/ordersService.js";
 
 // Spec 4.5: operations users must give a reason to cancel an order through the status route,
 // and admin / operations manager must give a reason to request a reschedule (customer service
@@ -103,5 +103,38 @@ describe("order update route: reschedule needs a reason from operations too", ()
     assert.match(line, /422/);
     const write = route.indexOf("UPDATE service_orders", check);
     assert.ok(write === -1 || write > check, "the check runs before the write");
+  });
+});
+
+describe("order update route: cancel needs a reason from every operations role", () => {
+  it("requires a reason when an operations manager or admin sets status canceled", () => {
+    // isOperationsManager is true for admin too (applicationService: role === "operations_manager" || isAdmin).
+    assert.equal(isCancellationReasonMissing({ isOperationsManager: true, statusInBody: true, status: "canceled", cancellationReason: "" }), true);
+    assert.equal(isCancellationReasonMissing({ isOperationsManager: true, statusInBody: true, status: "canceled", cancellationReason: "   " }), true);
+    assert.equal(isCancellationReasonMissing({ isOperationsManager: true, statusInBody: true, status: "canceled", cancellationReason: "Customer withdrew" }), false);
+    assert.equal(isCancellationReasonMissing({ isOperationsManager: true, statusInBody: true, status: "scheduled", cancellationReason: "" }), false);
+    // An unrelated edit of an order that is already canceled is not blocked.
+    assert.equal(isCancellationReasonMissing({ isOperationsManager: true, statusInBody: false, status: "canceled", cancellationReason: "" }), false);
+  });
+
+  it("keeps the customer service rule and leaves technicians to their own rules", () => {
+    assert.equal(isCancellationReasonMissing({ isCustomerService: true, statusInBody: false, status: "canceled", cancellationReason: "" }), true);
+    assert.equal(isCancellationReasonMissing({ isCustomerService: true, statusInBody: true, status: "canceled", cancellationReason: "No longer needed" }), false);
+    assert.equal(isCancellationReasonMissing({ statusInBody: true, status: "canceled", cancellationReason: "" }), false);
+  });
+
+  it("refuses with 422 ORDER_REASON_REQUIRED before any write", async () => {
+    const source = await readFile(new URL("../src/services/applicationService.js", import.meta.url), "utf8");
+    const start = source.indexOf("async function updateServiceOrder(");
+    const route = source.slice(start, source.indexOf("function isComplaintWorkflowPatch(", start + 1));
+    const check = route.indexOf("isCancellationReasonMissing({ isCustomerService, isOperationsManager, statusInBody: body.status !== undefined, status, cancellationReason })");
+    assert.ok(check > 0, "the cancel reason check uses every operations role");
+    const line = route.slice(check, check + 300);
+    assert.match(line, /422/);
+    assert.match(line, /ORDER_REASON_REQUIRED/);
+    assert.doesNotMatch(route, /Cancellation reason is required/);
+    // The general update write (the path a status change takes) comes after the check.
+    const write = route.indexOf("UPDATE service_orders", check);
+    assert.ok(write > check, "the order update write runs after the cancel reason check");
   });
 });

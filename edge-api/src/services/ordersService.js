@@ -123,6 +123,16 @@ function isOpenTechnicianReturn(row = {}) {
   return ["return", "return_request"].includes(status) || phase === "open" || (external.includes("return") && !external.includes("return completed"));
 }
 
+// Spec 4.5 for the order update route (PUT /api/operations/orders/:id): a cancel needs a
+// reason. Customer service on any canceled update; admin and operations managers when the
+// body sets the status (an unrelated edit of a legacy canceled order is not blocked).
+// Technicians keep their own rules.
+export function isCancellationReasonMissing({ isCustomerService = false, isOperationsManager = false, statusInBody = false, status = "", cancellationReason = "" } = {}) {
+  if (String(status || "").trim() !== "canceled") return false;
+  if (String(cancellationReason || "").trim()) return false;
+  return Boolean(isCustomerService || (isOperationsManager && statusInBody));
+}
+
 export function filterTechnicianOrderRows(rows = [], filters = {}) {
   const allowedStatuses = new Set(String(filters.status || "").split(",").map((status) => status.trim().toLowerCase()).filter(Boolean).slice(0, 12));
   const dateFrom = normalizeTechnicianOrderDate(filters.dateFrom);

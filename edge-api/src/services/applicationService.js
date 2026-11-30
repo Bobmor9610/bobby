@@ -40,7 +40,7 @@ import {
   resolveTechnicianByExcelCode,
 } from "./techniciansService.js";
 import { createNotificationService, getNotificationTargetPath as getWorkspacePathForRole } from "./notificationsService.js";
-import { createServiceOrdersService } from "./ordersService.js";
+import { createServiceOrdersService, isCancellationReasonMissing } from "./ordersService.js";
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import { createOperationsReadService } from "./operationsReadService.js";
@@ -10708,8 +10708,9 @@ async function updateServiceOrder(request, id, env) {
     return json({ message: "اكتب سبب إعادة الجدولة.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
   }
 
-  if (isCustomerService && status === "canceled" && !cancellationReason) {
-    return json({ message: "Cancellation reason is required" }, 400, request, env);
+  // Spec 4.5: every operations user who cancels through the order update gives a reason.
+  if (isCancellationReasonMissing({ isCustomerService, isOperationsManager, statusInBody: body.status !== undefined, status, cancellationReason })) {
+    return json({ message: "اكتب سبب الإلغاء قبل إلغاء الطلب.", code: "ORDER_REASON_REQUIRED" }, 422, request, env);
   }
 
   const serviceItemsTotal = calculateServiceItemsTotal(body.serviceItems || []);
