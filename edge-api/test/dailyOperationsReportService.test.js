@@ -151,7 +151,7 @@ describe("daily operations report endpoint", () => {
     assert.equal(response.data.workload.total, performanceOrders.length);
     assert.equal(response.data.managerPerformance.length, 3);
     assert.equal(response.data.executive.carryForwardTotal, response.data.workload.carryForward);
-    assert.equal(response.data.policy.version, 2);
+    assert.equal(response.data.policy.version, 3);
     assert.equal(response.data.dataQuality.ownershipMode, "current_hierarchy_reconstruction");
   });
 
@@ -291,7 +291,7 @@ describe("daily report history and action items", () => {
 
 describe("end-of-day snapshot performance", () => {
   const history = ["2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11"]
-    .map((operationalDate, index) => ({ operationalDate, managerTechnicianId: 10, policyVersion: 2, score: 40 + index * 8 }));
+    .map((operationalDate, index) => ({ operationalDate, managerTechnicianId: 10, policyVersion: 3, score: 40 + index * 8 }));
 
   it("stores the direction from the same history read the screen used", async () => {
     const calls = [];

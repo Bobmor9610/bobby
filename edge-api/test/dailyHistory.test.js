@@ -19,8 +19,11 @@ describe("buildDailyHistory", () => {
     assert.equal(byDate["2026-11-28"].managers["10"], 70);
     assert.equal(byDate["2026-11-27"].source, "unavailable");
     assert.equal(byDate["2026-11-26"].source, "recalculated");
-    assert.equal(byDate["2026-11-26"].policyVersion, 2);
-    assert.ok(history.flat.every((item) => item.managerTechnicianId === 10 && item.policyVersion === 2));
+    assert.equal(byDate["2026-11-26"].policyVersion, 3);
+    assert.equal(byDate["2026-11-28"].policyVersion, 2);
+    assert.ok(history.flat.every((item) => item.managerTechnicianId === 10));
+    // A frozen v2 snapshot keeps its version; recalculated days use the current policy (v3).
+    assert.deepEqual([...new Set(history.flat.map((item) => item.policyVersion))].sort(), [2, 3]);
   });
   it("keeps a policy-1 snapshot with its own version", async () => {
     const snapshot = { operational_date: "2026-11-28", report_version: 2, policy_json: { version: 1 }, performance_json: { managerPerformance: [{ managerKey: "10", managerTechnicianId: 10, score: 90 }] } };
