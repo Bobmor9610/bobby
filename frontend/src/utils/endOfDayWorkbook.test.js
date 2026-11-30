@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 
 const report = { operationalDate: '2026-10-12', workload: { total: 8, carryForward: 5, outcomes: { completed: 3 } }, managerPerformance: [{ managerKey: '10', managerName: 'Manager Alpha', score: 72.5, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, carryForward: [{ id: 'ORD-7', requestNumber: 'REQ-7', cohort: 'prior_backlog', outcome: 'open', reasonCategory: 'operational_reason', risks: ['sla_exceeded'] }] }], orders: [{ id: 'ORD-7', requestNumber: 'REQ-7', customerName: 'Customer', city: 'Dammam', status: 'pending', technicianName: 'Ali' }], policy: { version: 1, weights: { daily_commitment_execution: 35, backlog_recovery: 25 } } };
 
-test.each([['ar', ['الملخص التنفيذي', 'أداء المديرين', 'الأعمال المرحلة', 'أدلة الطلبات', 'إجراءات الإدارة', 'إجراءات المتابعة', 'سياسة القياس']], ['en', ['Executive Summary', 'Manager Performance', 'Carry Forward', 'Order Evidence', 'Management Actions', 'Action Items', 'Scoring Policy']]])('builds reconciled %s multi-sheet workbook data', (lang, names) => {
+test.each([['ar', ['الملخص التنفيذي', 'أداء المديرين', 'الأعمال المرحلة', 'أدلة الطلبات', 'إجراءات الإدارة', 'إجراءات المتابعة', 'سياسة القياس', 'نقاط الترحيل', 'الإغلاق المتأخر', 'انضباط إغلاق اليوم']], ['en', ['Executive Summary', 'Manager Performance', 'Carry Forward', 'Order Evidence', 'Management Actions', 'Action Items', 'Scoring Policy', 'Carry-Forward Points', 'Late Closures', 'Day-Close Punctuality']]])('builds reconciled %s multi-sheet workbook data', (lang, names) => {
   const workbook = buildEndOfDayWorkbook(report, { lang });
   expect(workbook.map((sheet) => sheet.sheet)).toEqual(names);
   expect(workbook[0].data[2][1].value).toBe(8);
@@ -72,4 +72,26 @@ test("the workbook carries today's explanations and corrective actions like the 
   expect(en.data[1].map((c) => c.value)).toEqual(['Manager Alpha', 'Late parts', 'Reorder', 'Ali', '2026-11-30']);
   expect(en.data[2].map((c) => c.value)).toEqual(['-', 'Orphan', '', '', '']);
   expect(buildEndOfDayWorkbook(data, { lang: 'ar' }).some((sheet) => sheet.sheet === 'إجراءات الإدارة')).toBe(true);
+});
+
+test('the workbook carries day close, carry-forward points, late closures and punctuality (policy v3)', () => {
+  const v3 = {
+    operationalDate: '2026-11-29',
+    workload: { total: 8, carryForward: 4, outcomes: { completed: 4 } },
+    dayClose: { status: 'on_time', closedAtRiyadh: { date: '2026-11-29', time: '21:10' }, closedBy: { id: 5, name: 'Sara' } },
+    closePunctuality: { notClosedDays: 1, closers: [{ userId: 5, name: 'Sara', onTime: 2, late: 1, score: 66.7 }, { userId: 6, name: 'Omar', onTime: 1, late: 1, score: 50 }] },
+    dayCloseError: false,
+    managerPerformance: [{ managerKey: '20', managerName: 'Manager V3', components: [
+      { key: 'carry_forward_discipline', evidence: [{ id: 'b2', requestNumber: 'REQ-B2', reasonClass: 'awaiting_reason', priorBacklog: true, points: 1.5 }] },
+      { key: 'closure_quality', lateClosures: [{ id: 't2', requestNumber: 'REQ-2', completedAtRiyadh: '22:30' }] },
+    ] }],
+  };
+  const workbook = buildEndOfDayWorkbook(v3, { lang: 'en' });
+  const values = (name) => workbook.find((sheet) => sheet.sheet === name).data.map((cells) => cells.map((c) => c.value));
+  expect(values('Executive Summary').slice(-2)).toEqual([['Day close', 'Closed on time'], ['Closed by', 'Sara']]);
+  expect(values('Carry-Forward Points')[1]).toEqual(['Manager V3', 'REQ-B2', 'No reason', 'Yes', 1.5]);
+  expect(values('Late Closures')[1]).toEqual(['Manager V3', 'REQ-2', '22:30']);
+  expect(values('Day-Close Punctuality').slice(1)).toEqual([['Sara', 2, 1, 66.7], ['Omar', 1, 1, 50], ['Days not closed', 1, '', '']]);
+  const ar = buildEndOfDayWorkbook(v3, { lang: 'ar' });
+  expect(ar[0].data.slice(-2).map((cells) => cells.map((c) => c.value))).toEqual([['إغلاق اليوم', 'أُغلق في الوقت'], ['أغلقه', 'Sara']]);
 });
