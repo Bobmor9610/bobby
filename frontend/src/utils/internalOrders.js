@@ -182,6 +182,7 @@ const customerActionLabels = {
   none: { ar: 'لا يوجد', en: 'None' },
   reschedule_requested: { ar: 'طلب إعادة جدولة', en: 'Reschedule requested' },
   cancel_requested: { ar: 'طلب إلغاء', en: 'Cancellation requested' },
+  defer_requested: { ar: 'العميل طلب التأجيل', en: 'Customer asked to defer' },
 };
 
 const deliveryTaskStatuses = new Set([

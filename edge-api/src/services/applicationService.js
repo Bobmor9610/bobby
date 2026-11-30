@@ -139,7 +139,8 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
-import { buildOrderScheduleAudit, findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
+import { tryRecordOrderReason } from "./orderReasonUpdate.js";
+import { buildOrderScheduleAudit, findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys, validateOrderReasonFields } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -10339,6 +10340,14 @@ async function updateServiceOrder(request, id, env) {
     });
   }
 
+  // End-of-day "add reason": operations managers and admins record a reason through a narrow
+  // write that skips the full-row validation (other roles keep the full route below).
+  const reasonOnlyResponse = await tryRecordOrderReason({
+    isOperationsManager, env, request, actor, orderId, body, json, writeAuditLog, normalizeAuditLogEntries, parseJsonArray,
+    readOrder: (e, id) => readServiceOrderById(e, id),
+  });
+  if (reasonOnlyResponse) return reasonOnlyResponse;
+
   // Owner decision 2026-11-12: operations (including admin and the system owner) and customer
   // service reschedule orders. Zamil-owned dates are refused below for every role.
   const schedulingUpdate = (isOperationsManager || isCustomerService) && isDedicatedSchedulingUpdate(body);
@@ -10352,6 +10361,9 @@ async function updateServiceOrder(request, id, env) {
       fields: legacyBoundary.rejectedKeys,
     }, 403, request, env);
   }
+
+  const reasonFieldError = validateOrderReasonFields(body);
+  if (reasonFieldError) return json(reasonFieldError, 422, request, env);
 
   const existing = await env.DB.prepare(
     `SELECT
@@ -10719,7 +10731,7 @@ async function updateServiceOrder(request, id, env) {
     : calculateExtrasTotal(existing.copper_meters, Boolean(existing.base_included)) + serviceItemsTotal;
 
   const scheduleAudit = schedulingUpdate
-    ? buildOrderScheduleAudit(existing, { scheduledDate, scheduledTime, coordinationNote })
+    ? buildOrderScheduleAudit(existing, { scheduledDate, scheduledTime, coordinationNote, rescheduleReason: body.rescheduleReason !== undefined ? rescheduleReason : "" })
     : null;
   const nextAuditLog = normalizeAuditLogEntries([
     ...auditLog,
@@ -10731,7 +10743,7 @@ async function updateServiceOrder(request, id, env) {
           ? "technician"
           : "customer_service",
       message: scheduleAudit
-        ? `تم تحديث الموعد من ${scheduleAudit.before.scheduledDate || "-"} ${scheduleAudit.before.scheduledTime || ""} إلى ${scheduleAudit.after.scheduledDate || "-"} ${scheduleAudit.after.scheduledTime || ""}.${scheduleAudit.reason ? ` الملاحظة: ${scheduleAudit.reason}` : ""}`
+        ? `تم تحديث الموعد من ${scheduleAudit.before.scheduledDate || "-"} ${scheduleAudit.before.scheduledTime || ""} إلى ${scheduleAudit.after.scheduledDate || "-"} ${scheduleAudit.after.scheduledTime || ""}.${scheduleAudit.reason ? ` الملاحظة: ${scheduleAudit.reason}` : ""}${scheduleAudit.rescheduleReason ? ` سبب التغيير: ${scheduleAudit.rescheduleReason}` : ""}`
         : isOperationsManager
         ? contactCustomerNote
           ? `سجل مدير العمليات تواصلاً مع العميل.${contactCustomerNote ? ` الملاحظة: ${contactCustomerNote}` : ""}`
@@ -10887,7 +10899,10 @@ async function updateServiceOrder(request, id, env) {
       targetLabel: requestNumber || String(orderId),
       before: scheduleAudit?.before || {},
       after: scheduleAudit?.after || {},
-      metadata: { fields: touchedKeys, ...(scheduleAudit ? { reason: scheduleAudit.reason } : {}) },
+      metadata: {
+        fields: touchedKeys,
+        ...(scheduleAudit ? { reason: scheduleAudit.reason, ...(scheduleAudit.rescheduleReason ? { rescheduleReason: scheduleAudit.rescheduleReason } : {}) } : {}),
+      },
     });
   }
 

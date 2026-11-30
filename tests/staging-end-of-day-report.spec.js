@@ -205,4 +205,15 @@ test.describe('End-of-day performance report on Staging', () => {
     await page.keyboard.press('Enter');
     expect(await focusedCardState(), 'Enter selects the focused manager card').toBe('true');
   });
+  // Read-only: opens the inline form but never saves, so no shared Staging order is changed.
+  test('awaiting-reason rows offer an add-reason form that opens without saving', async ({ page }) => {
+    await signIn(page);
+    await page.goto(`/operations-manager/operations-date?date=${today}`);
+    await expect(page.locator('.executive-summary')).toBeVisible({ timeout: 20_000 });
+    const addReason = page.locator('#awaiting-reason-section').getByRole('button', { name: 'Add reason' }).first();
+    test.skip((await addReason.count()) === 0, 'No order is awaiting a reason on the Staging day.');
+    await addReason.click();
+    await expect(page.locator('.add-reason-form select').first()).toBeVisible();
+    await expect(page.locator('.add-reason-form').getByRole('button', { name: 'Save reason' })).toBeVisible();
+  });
 });

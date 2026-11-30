@@ -120,3 +120,30 @@ describe("classifyOrderFacts", () => {
     });
   });
 });
+
+describe("recorded reasons from the report's add-reason action", () => {
+  const open = { ...base, status: "scheduled" };
+  const cases = [
+    ["unreachable customer (reserved delayReason token)", { delayReason: "[unreachable]" }, "customer_unreachable"],
+    ["customer asked to defer (customerAction)", { customerAction: "defer_requested" }, "customer_deferred"],
+    ["operational reason (delayReason text)", { delayReason: "Parts not delivered" }, "operational_reason"],
+  ];
+  for (const [label, patch, category] of cases) {
+    it(`${label} is not awaiting a reason`, () => {
+      const facts = classifyOrderFacts({ ...open, ...patch }, DATE);
+      assert.equal(facts.outcome.reasonCategory, category);
+      assert.notEqual(facts.outcome.key, "awaiting_reason");
+      assert.equal(facts.risks.awaiting_reason, false);
+    });
+  }
+  it("accepts the snake_case delay_reason of a raw row", () => {
+    assert.equal(classifyOrderFacts({ ...open, delay_reason: "Waiting for access" }, DATE).outcome.reasonCategory, "operational_reason");
+  });
+  it("typed text that merely starts with the token is an operational reason", () => {
+    assert.equal(classifyOrderFacts({ ...open, delayReason: "[unreachable] but parts late" }, DATE).outcome.reasonCategory, "operational_reason");
+    assert.equal(classifyOrderFacts({ ...open, delayReason: "[unreachable]", delayNote: "called twice" }, DATE).outcome.reasonCategory, "customer_unreachable");
+  });
+  it("a delay note alone does not count as a reason", () => {
+    assert.equal(classifyOrderFacts({ ...open, delayNote: "call back" }, DATE).outcome.key, "awaiting_reason");
+  });
+});

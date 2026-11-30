@@ -46,7 +46,23 @@ const SCHEDULING_UPDATE_FIELDS = new Set([
   "coordinationNote",
   "status",
   "customerAction",
+  "rescheduleReason",
 ]);
+
+// Reasons recorded from the end-of-day report ("add reason") travel through the order update
+// route as delayReason / delayNote / customerAction. Lengths are bounded; any role that may
+// reach the route is held to the same limits. Returns an error body or null.
+export const ORDER_REASON_LIMITS = Object.freeze({ delayReason: 500, delayNote: 1000, rescheduleReason: 1000 });
+
+export function validateOrderReasonFields(body = {}) {
+  if (!body || typeof body !== "object") return null;
+  for (const [field, max] of Object.entries(ORDER_REASON_LIMITS)) {
+    if (body[field] === undefined || body[field] === null) continue;
+    if (typeof body[field] !== "string") return { message: "Invalid reason text.", code: "ORDER_REASON_INVALID", field };
+    if (body[field].trim().length > max) return { message: `Reason is too long (max ${max} characters).`, code: "ORDER_REASON_TOO_LONG", field };
+  }
+  return null;
+}
 
 function normalized(value) {
   return String(value || "").trim().toLowerCase();
@@ -143,6 +159,7 @@ export function buildOrderScheduleAudit(existing = {}, next = {}) {
       coordinationNote: next.coordinationNote,
     },
     reason: String(next.coordinationNote || "").trim(),
+    ...(String(next.rescheduleReason || "").trim() ? { rescheduleReason: String(next.rescheduleReason).trim() } : {}),
   };
 }
 

@@ -9,8 +9,25 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 
 const defaultCopy = {
-  ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب' },
-  en: { back: 'Back to tasks', loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details', title: 'Order details' },
+  ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب', backReport: 'العودة إلى تقرير نهاية اليوم', backMonitoring: 'العودة إلى تقرير المتابعة اليومية' },
+  en: { back: 'Back to tasks', loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details', title: 'Order details', backReport: 'Back to end-of-day report', backMonitoring: 'Back to daily monitoring report' },
+};
+
+// A returnTo carried in router state is only honoured when it is a same-origin path inside the
+// workspace base path (open-redirect guard); anything else falls back to the default back link.
+export const resolveReturnTo = (returnTo, basePath) => {
+  const value = typeof returnTo === 'string' ? returnTo : '';
+  const base = String(basePath || '');
+  // eslint-disable-next-line no-control-regex
+  if (!value || !base || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value)) return '';
+  try {
+    const parsed = new URL(value, 'https://return-to.invalid');
+    if (parsed.origin !== 'https://return-to.invalid') return '';
+    if (parsed.pathname !== base && !parsed.pathname.startsWith(`${base}/`)) return '';
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return '';
+  }
 };
 
 const loadOperationsOrder = (orderId, config) => coreRepository.operations.getOrderById(orderId, config);
@@ -22,6 +39,9 @@ export default function OperationsOrderPage() {
   const { isRTL, lang } = useLang();
   const t = defaultCopy[lang] || defaultCopy.en;
   const basePath = getWorkspaceBasePath(user?.role);
+  const returnTo = resolveReturnTo(location.state?.returnTo, basePath);
+  const backLabel = !returnTo ? t.back : location.state?.from === 'daily-monitoring' ? t.backMonitoring : t.backReport;
+  const backTo = returnTo || `${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`;
   const initialOrder = String(location.state?.order?.id || '') === String(orderId) ? location.state.order : null;
 
   return (
@@ -32,7 +52,7 @@ export default function OperationsOrderPage() {
           <h1>{getOrderSoId(initialOrder) || orderId}</h1>
           {initialOrder ? <span className={`status-badge ${initialOrder.status || ''}`}>{getOrderDisplayStatus(initialOrder, lang)}</span> : null}
         </div>
-        <Link className="btn-light" to={`${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`}>{t.back}</Link>
+        <Link className="btn-light" to={backTo}>{backLabel}</Link>
       </div>
       <section className="panel operations-order-page-content">
         <OperationsOrderPageView
