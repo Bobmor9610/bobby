@@ -43,3 +43,7 @@
   .reports-ui .r-table td { display: flex; justify-content: space-between; border: 0; padding: var(--r-space-1) 0; }
   .reports-ui .r-table td::before { content: attr(data-label); color: var(--r-text-muted); font-size: var(--r-text-caption); }
 }
+
+.reports-ui .add-reason-form { display: grid; gap: var(--r-space-2); min-width: 240px; }
+.reports-ui .add-reason-form select, .reports-ui .add-reason-form textarea { font: inherit; padding: var(--r-space-2); }
+.reports-ui .add-reason-actions { display: flex; gap: var(--r-space-2); flex-wrap: wrap; }

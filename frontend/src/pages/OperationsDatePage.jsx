@@ -41,6 +41,12 @@ const readInitialOperationalDate = () => {
 };
 
 
+const AWAITING_HASH = '#awaiting-reason-section';
+const readInitialManagerKey = () => {
+  if (typeof window === 'undefined') return '';
+  return String(new URLSearchParams(window.location.search).get('manager') || '').slice(0, 80);
+};
+
 const copy = {
   en: {
     eyebrow: 'End-of-day control',
@@ -171,7 +177,8 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const [snapshots, setSnapshots] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [reloadVersion, setReloadVersion] = useState(0);
-  const [selectedManagerKey, setSelectedManagerKey] = useState('');
+  const [selectedManagerKey, setSelectedManagerKey] = useState(readInitialManagerKey);
+  const scrolledToAwaitingRef = useRef(false);
   const [managerActions, setManagerActions] = useState({});
   const requestTokenRef = useRef(0);
 
@@ -288,6 +295,17 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   useEffect(() => {
     if (!selectedManagerKey && report?.managerPerformance?.[0]?.managerKey) setSelectedManagerKey(report.managerPerformance[0].managerKey);
   }, [report, selectedManagerKey]);
+
+  // Coming back from an order opened in the report: the date and manager come from the query
+  // string, and the awaiting-reason section is scrolled into view once the report has rendered.
+  useEffect(() => {
+    if (scrolledToAwaitingRef.current || loading || !report || typeof window === 'undefined') return;
+    if (window.location.hash !== AWAITING_HASH) return;
+    const section = document.getElementById(AWAITING_HASH.slice(1));
+    if (!section) return;
+    scrolledToAwaitingRef.current = true;
+    section.scrollIntoView?.({ block: 'start' });
+  }, [report, loading]);
 
   const loadMoreIssues = async () => {
     if (!reportIssues.hasMore || !reportIssues.nextCursor || loadingMore) return;
@@ -474,6 +492,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
       toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
     }
   };
+  const returnTo = `${window.location.pathname}?date=${encodeURIComponent(operationalDate)}${!isMonitoring && selectedManager?.managerKey ? `&manager=${encodeURIComponent(selectedManager.managerKey)}` : ''}${AWAITING_HASH}`;
   const orderPath = (id) => (user?.role === 'admin'
     ? `/admin/operations/orders/${encodeURIComponent(id)}`
     : `${workspaceBasePath}/orders/${encodeURIComponent(id)}`);
@@ -559,7 +578,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
         )}
       </section>}
 
-      {isMonitoring ? <MonitoringOverview report={report} lang={lang} orderPath={orderPath} /> : null}
+      {isMonitoring ? <MonitoringOverview report={report} lang={lang} returnTo={returnTo} orderPath={orderPath} /> : null}
 
       {isMonitoring ? null : (
         <>
@@ -573,6 +592,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
             loadingMore={loadingMoreCarryForward}
             onLoadMore={loadMoreCarryForwardItems}
             historyPoints={historyByManager(selectedManager?.managerKey)}
+            returnTo={returnTo}
             orderPath={orderPath}
           />
           {report.actionItemsError ? (

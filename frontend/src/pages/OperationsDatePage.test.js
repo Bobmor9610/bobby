@@ -255,3 +255,24 @@ test('monitoring page shows workload tiles and awaiting-reason and emergency lis
   host.remove();
   jest.restoreAllMocks();
 });
+
+test('returning from an order restores the date and manager and scrolls to the awaiting-reason section', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.pushState({}, '', '/operations-manager/operations-date?date=2026-11-29&manager=11#awaiting-reason-section');
+  const scroll = jest.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const host = document.createElement('div'); document.body.appendChild(host);
+  const root = createRoot(host);
+  const mk = (key, name, carry = []) => ({ managerKey: key, managerName: name, score: 60, label: 'watch', confidence: 'medium', direction: { direction: 'stable' }, components: [], technicians: [], carryForward: carry });
+  const awaiting = [{ id: 'ORD-9', managerKey: '11', cohort: 'prior_backlog', outcome: 'awaiting_reason', reasonCategory: 'awaiting_reason' }];
+  const spy = jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue({ ...firstReport, managerPerformance: [mk('10', 'Manager Alpha'), mk('11', 'Manager Beta', awaiting)], actionItems: [] });
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  await act(async () => { root.render(<OperationsDatePage />); });
+  expect(spy.mock.calls[0][0].date).toBe('2026-11-29');
+  expect(host.querySelector('#manager-detail-title').textContent).toBe('Manager Beta');
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('a[to="/operations-manager/orders/ORD-9"]')).not.toBeNull();
+  act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
+  delete Element.prototype.scrollIntoView;
+  window.history.pushState({}, '', '/');
+});

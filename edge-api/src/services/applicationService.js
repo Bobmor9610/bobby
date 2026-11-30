@@ -139,7 +139,7 @@ import { createSystemAuthorityService } from "./systemAuthorityService.js";
 import { createManagedAccountAuthorityService } from "./managedAccountAuthorityService.js";
 import { createManagedAccountAuthorityHandler } from "./managedAccountAuthorityHandler.js";
 import { createManagedTechnicianAuthorityGuard } from "./managedTechnicianAuthorityGuard.js";
-import { buildOrderScheduleAudit, findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys } from "./orderControlPolicy.js";
+import { buildOrderScheduleAudit, findZamilOrderDateChange, isDedicatedSchedulingUpdate, validateLegacyOrderUpdateKeys, validateOrderReasonFields } from "./orderControlPolicy.js";
 import {
   buildTechnicianAuthFields,
   readMappedTechnicianAuthProfile,
@@ -10353,6 +10353,9 @@ async function updateServiceOrder(request, id, env) {
     }, 403, request, env);
   }
 
+  const reasonFieldError = validateOrderReasonFields(body);
+  if (reasonFieldError) return json(reasonFieldError, 422, request, env);
+
   const existing = await env.DB.prepare(
     `SELECT
       id, technician_id, status, customer_name, request_number, phone, secondary_phone, whatsapp_phone, notes, district, city, address,
@@ -10718,8 +10721,12 @@ async function updateServiceOrder(request, id, env) {
     ? Number(existing.extras_total || 0)
     : calculateExtrasTotal(existing.copper_meters, Boolean(existing.base_included)) + serviceItemsTotal;
 
+  // End-of-day "add reason": a reason-only update records why the order is still open.
+  const reasonRecordedInBody = !schedulingUpdate
+    && (body.delayReason !== undefined || body.customerAction === "defer_requested")
+    && body.scheduledDate === undefined && body.status === undefined;
   const scheduleAudit = schedulingUpdate
-    ? buildOrderScheduleAudit(existing, { scheduledDate, scheduledTime, coordinationNote })
+    ? buildOrderScheduleAudit(existing, { scheduledDate, scheduledTime, coordinationNote, rescheduleReason: body.rescheduleReason !== undefined ? rescheduleReason : "" })
     : null;
   const nextAuditLog = normalizeAuditLogEntries([
     ...auditLog,
@@ -10731,7 +10738,9 @@ async function updateServiceOrder(request, id, env) {
           ? "technician"
           : "customer_service",
       message: scheduleAudit
-        ? `تم تحديث الموعد من ${scheduleAudit.before.scheduledDate || "-"} ${scheduleAudit.before.scheduledTime || ""} إلى ${scheduleAudit.after.scheduledDate || "-"} ${scheduleAudit.after.scheduledTime || ""}.${scheduleAudit.reason ? ` الملاحظة: ${scheduleAudit.reason}` : ""}`
+        ? `تم تحديث الموعد من ${scheduleAudit.before.scheduledDate || "-"} ${scheduleAudit.before.scheduledTime || ""} إلى ${scheduleAudit.after.scheduledDate || "-"} ${scheduleAudit.after.scheduledTime || ""}.${scheduleAudit.reason ? ` الملاحظة: ${scheduleAudit.reason}` : ""}${scheduleAudit.rescheduleReason ? ` سبب التغيير: ${scheduleAudit.rescheduleReason}` : ""}`
+        : isOperationsManager && reasonRecordedInBody
+        ? `سجل مدير العمليات سبباً للطلب.${delayReason ? ` السبب: ${delayReason}` : ""}${customerAction === "defer_requested" ? " العميل طلب التأجيل." : ""}`
         : isOperationsManager
         ? contactCustomerNote
           ? `سجل مدير العمليات تواصلاً مع العميل.${contactCustomerNote ? ` الملاحظة: ${contactCustomerNote}` : ""}`
@@ -10887,7 +10896,11 @@ async function updateServiceOrder(request, id, env) {
       targetLabel: requestNumber || String(orderId),
       before: scheduleAudit?.before || {},
       after: scheduleAudit?.after || {},
-      metadata: { fields: touchedKeys, ...(scheduleAudit ? { reason: scheduleAudit.reason } : {}) },
+      metadata: {
+        fields: touchedKeys,
+        ...(scheduleAudit ? { reason: scheduleAudit.reason, ...(scheduleAudit.rescheduleReason ? { rescheduleReason: scheduleAudit.rescheduleReason } : {}) } : {}),
+        ...(reasonRecordedInBody ? { reason: delayReason || customerAction, customerAction } : {}),
+      },
     });
   }
 

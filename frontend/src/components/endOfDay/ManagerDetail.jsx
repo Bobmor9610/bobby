@@ -1,11 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import AddReasonAction from './AddReasonAction';
 import CarryForwardTable from './CarryForwardTable';
 import ManagerActionFields from './ManagerActionFields';
 import PerformanceTrend from './PerformanceTrend';
 import { DataTable, ScoreBar } from '../reportsUi';
 
-export default function ManagerDetail({ manager, carryForward, action, onActionChange, lang = 'ar', loadingMore, onLoadMore, historyPoints = [], orderPath = (id) => `/operations-manager/orders/${encodeURIComponent(id)}` }) {
+export const AWAITING_REASON_SECTION_ID = 'awaiting-reason-section';
+
+export default function ManagerDetail({ manager, carryForward, action, onActionChange, lang = 'ar', loadingMore, onLoadMore, historyPoints = [], returnTo = '', orderPath = (id) => `/operations-manager/orders/${encodeURIComponent(id)}` }) {
   if (!manager) return null;
   const ar = lang === 'ar';
   const managerCarry = { ...carryForward, items: (carryForward?.items || []).filter((item) => item.managerKey === manager.managerKey) };
@@ -18,6 +21,7 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
       <h3>{ar ? 'الفنيون كأدلة تنفيذ' : 'Technicians as execution evidence'}</h3>
       <div className="technician-evidence-grid">{(manager.technicians || []).map((technician) => <span key={technician.technicianId || 'unassigned'}>{technician.technicianName}: {technician.completed}/{technician.total}</span>)}</div>
       {awaitingReason.length ? (
+        <div id={AWAITING_REASON_SECTION_ID}>
         <DataTable
           caption={ar ? 'طلبات بانتظار سبب' : 'Orders awaiting a reason'}
           rows={awaitingReason}
@@ -25,9 +29,11 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
           columns={[
             { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
             { key: 'cohort', label: ar ? 'الفئة' : 'Cohort' },
-            { key: 'link', label: ar ? 'فتح' : 'Open', render: (item) => <Link to={orderPath(item.id)}>{ar ? 'فتح الطلب' : 'Open order'}</Link> },
+            { key: 'link', label: ar ? 'فتح' : 'Open', render: (item) => <Link to={orderPath(item.id)} state={returnTo ? { from: 'daily-report', returnTo } : undefined}>{ar ? 'فتح الطلب' : 'Open order'}</Link> },
+            { key: 'addReason', label: ar ? 'السبب' : 'Reason', render: (item) => <AddReasonAction order={item} lang={lang} /> },
           ]}
         />
+        </div>
       ) : null}
       <CarryForwardTable carryForward={managerCarry} lang={lang} loading={loadingMore} onLoadMore={onLoadMore} />
       <ManagerActionFields value={action} onChange={onActionChange} lang={lang} />

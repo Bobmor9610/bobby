@@ -19,6 +19,7 @@ const copy = {
     date: 'تاريخ الموعد',
     time: 'وقت الموعد',
     note: 'ملاحظة التنسيق',
+    reason: 'سبب التغيير',
     open: 'تغيير الموعد',
     save: 'حفظ الموعد',
     saving: 'جارٍ الحفظ...',
@@ -36,6 +37,7 @@ const copy = {
     date: 'Appointment date',
     time: 'Appointment time',
     note: 'Coordination note',
+    reason: 'Reason for change',
     open: 'Change appointment',
     save: 'Save appointment',
     saving: 'Saving...',
@@ -57,6 +59,7 @@ export default function OrderReschedulePanel({ lang = 'ar', onLocalOrderChange, 
     date: dateOnly(order?.scheduledDate),
     time: String(order?.scheduledTime || '').trim(),
     note: String(order?.coordinationNote || '').trim(),
+    reason: '',
   });
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState(initial);
@@ -88,6 +91,8 @@ export default function OrderReschedulePanel({ lang = 'ar', onLocalOrderChange, 
       setNotice(t.unchanged);
       return;
     }
+    const appointmentChanged = date !== before.date || draft.time !== before.time;
+    const reason = draft.reason.trim().slice(0, 500);
     try {
       setSaving(true);
       const eventOriginToken = createOperationsEventOrigin();
@@ -98,6 +103,7 @@ export default function OrderReschedulePanel({ lang = 'ar', onLocalOrderChange, 
           scheduledDate: date,
           scheduledTime: draft.time,
           coordinationNote: draft.note,
+          ...(appointmentChanged && reason ? { rescheduleReason: reason } : {}),
           ...(String(order.status || '').trim() === 'pending' ? { status: 'scheduled' } : {}),
           customerAction: 'none',
         },
@@ -143,6 +149,10 @@ export default function OrderReschedulePanel({ lang = 'ar', onLocalOrderChange, 
           <label className="field">
             <span className="field-label">{t.note}</span>
             <textarea className="input" disabled={saving} maxLength={1000} name="coordinationNote" onChange={update('note')} rows="2" value={draft.note} />
+          </label>
+          <label className="field">
+            <span className="field-label">{t.reason}</span>
+            <textarea className="input" disabled={saving} maxLength={500} name="rescheduleReason" onChange={update('reason')} rows="2" value={draft.reason} />
           </label>
           <div className="ops-order-reschedule-actions">
             <button className="btn-primary" disabled={saving} onClick={save} type="button">{saving ? t.saving : t.save}</button>

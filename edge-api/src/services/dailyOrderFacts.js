@@ -44,13 +44,18 @@ export function classifyOrderCohort(order = {}, operationalDate = "") {
   return "unclassified";
 }
 
+// The report's "add reason" action stores an unreachable customer as a delayReason that starts
+// with this marker (contactOutcome is not stored on the order, and no migration is allowed).
+export const UNREACHABLE_REASON_MARKER = "[unreachable]";
+
 function recordedReason(order = {}) {
   const action = normalized(order.customerAction || order.customer_action);
   const cancellationReason = normalized(order.cancellationReason || order.cancellation_reason);
   if (action === "cancel_requested" || cancellationReason.includes("customer") || cancellationReason.includes("عميل")) return "customer_canceled";
   if (action === "reschedule_requested" || action === "defer_requested") return "customer_deferred";
   if (normalized(order.contactOutcome).includes("unreachable")) return "customer_unreachable";
-  if (text(order.delayReason || order.cancellationReason || order.cancellation_reason || order.rescheduleReason || order.suspensionReason)) {
+  if (text(order.delayReason || order.delay_reason).startsWith(UNREACHABLE_REASON_MARKER)) return "customer_unreachable";
+  if (text(order.delayReason || order.delay_reason || order.cancellationReason || order.cancellation_reason || order.rescheduleReason || order.suspensionReason)) {
     return "operational_reason";
   }
   return "awaiting_reason";

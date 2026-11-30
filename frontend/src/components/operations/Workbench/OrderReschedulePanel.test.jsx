@@ -85,3 +85,38 @@ test('shows the server refusal message', async () => {
   await click('Save appointment');
   expect(host.querySelector('[role="alert"]').textContent).toContain('set in Zamil');
 });
+
+test('sends the reason for change as rescheduleReason when the appointment changes', async () => {
+  render({ id: 11, status: 'scheduled', closurePolicy: 'internal_direct', scheduledDate: '2026-11-12', scheduledTime: '09:00', coordinationNote: '' });
+  await click('Change appointment');
+  expect(host.querySelector('[name="rescheduleReason"]').maxLength).toBe(500);
+  setValue(host.querySelector('[name="scheduledDate"]'), '2026-11-22');
+  setValue(host.querySelector('[name="rescheduleReason"]'), '  Customer travelling  ');
+  await click('Save appointment');
+  expect(coreRepository.orders.update).toHaveBeenCalledWith(11, expect.objectContaining({ scheduledDate: '2026-11-22', rescheduleReason: 'Customer travelling', customerAction: 'none' }), expect.any(Object));
+});
+
+test('keeps the payload unchanged when no reason is typed or only the note changes', async () => {
+  render({ id: 12, status: 'scheduled', closurePolicy: 'internal_direct', scheduledDate: '2026-11-12', scheduledTime: '09:00', coordinationNote: '' });
+  await click('Change appointment');
+  setValue(host.querySelector('[name="scheduledTime"]'), '11:00');
+  await click('Save appointment');
+  expect(coreRepository.orders.update.mock.calls[0][1]).not.toHaveProperty('rescheduleReason');
+  coreRepository.orders.update.mockClear();
+  render({ id: 13, status: 'scheduled', closurePolicy: 'internal_direct', scheduledDate: '2026-11-12', scheduledTime: '09:00', coordinationNote: '' });
+  await click('Change appointment');
+  setValue(host.querySelector('[name="coordinationNote"]'), 'call first');
+  setValue(host.querySelector('[name="rescheduleReason"]'), 'ignored without a date or time change');
+  await click('Save appointment');
+  expect(coreRepository.orders.update.mock.calls[0][1]).not.toHaveProperty('rescheduleReason');
+});
+
+test('a Zamil order time change can carry a reason but never requires one', async () => {
+  const order = { id: 14, status: 'scheduled', closurePolicy: 'provider_otp', scheduledDate: '2026-11-12', scheduledTime: '09:00', coordinationNote: '' };
+  render(order);
+  await click('Change appointment');
+  setValue(host.querySelector('[name="scheduledTime"]'), '15:00');
+  setValue(host.querySelector('[name="rescheduleReason"]'), 'Customer at work');
+  await click('Save appointment');
+  expect(coreRepository.orders.update).toHaveBeenCalledWith(14, expect.objectContaining({ scheduledDate: '2026-11-12', scheduledTime: '15:00', rescheduleReason: 'Customer at work' }), expect.any(Object));
+});

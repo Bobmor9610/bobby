@@ -361,10 +361,15 @@ entry. Technicians cannot override. Provider sync and desktop batch-status impor
 closures that already happened at the provider. The scheduled Zamil source sync also treats a real Zamil date as
 authoritative for open orders, including orders that already have a technician or coordination note.
 
+Reasons recorded from the end-of-day report: a reason-only `PUT /api/operations/orders/:id` carries `delayReason`
+(max 500; a leading `[unreachable]` marks an unreachable customer), `delayNote` (max 1000) or
+`customerAction: "defer_requested"`; `rescheduleReason` is capped at 1000. Over-long or non-string values return `422`
+(`ORDER_REASON_TOO_LONG`, `ORDER_REASON_INVALID`). These fields change neither status nor schedule and send no notification.
+
 Scheduling authority (owner decision 2026-11-12):
 - Operations managers, admins and customer service reschedule orders with the dedicated scheduling update
-  (`PUT /api/operations/orders/:id` with `scheduledDate` and only `scheduledTime`, `coordinationNote`, `customerAction`
-  and `status: "scheduled"`), from the reschedule panel in the order details. Senior management is the system-owner
+  (`PUT /api/operations/orders/:id` with `scheduledDate` and only `scheduledTime`, `coordinationNote`, `customerAction`,
+  `rescheduleReason` and `status: "scheduled"`), from the reschedule panel in the order details. Senior management is the system-owner
   authority (an admin with an active grant); the plain `admin` role keeps its existing operations powers.
 - The source sync (`scripts/zamil-sync-policy.mjs::reconcileZamilOperationalFields`) applies a changed Zamil date to an
   open order even when it is assigned or annotated, keeps the assignment, and stores
