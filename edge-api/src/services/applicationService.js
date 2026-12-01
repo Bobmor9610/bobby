@@ -44,6 +44,7 @@ import { createServiceOrdersService, isCancellationReasonMissing } from "./order
 import { isZamilAwaitingOtpStatus } from "./zamilClosureEngine.js";
 import { isZamilUncompletedStatus } from "../sync/sources/zamil/zamilStatusPolicy.js";
 import { createOperationsReadService } from "./operationsReadService.js";
+import { createOperationsDashboardService } from "./operationsDashboardService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
@@ -6145,6 +6146,8 @@ const {
     readActiveUser,
     requireRoles,
     requireAdmin,
+    // Category filters of the orders list use the dashboard's own membership (2026-12-01 design).
+    resolveOperationsCategory: (env, query) => operationsDashboard.resolveCategory(env, query),
     readJson,
     readInternalAreaClusters,
     readServiceOrderReferenceIds,
@@ -6185,6 +6188,8 @@ const {
     isSystemOwner: (env, userId) => systemAuthority.isSystemOwner(env, userId),
   });
 
+const operationsDashboard = createOperationsDashboardService({ getDatabase });
+
 const {
   getOperationsDashboard,
   getOperationsSummary,
@@ -6205,6 +6210,7 @@ const {
   readServiceOrderById,
   readOrderControlCapabilities: (env, actor, order) =>
     systemAuthority.listOrderCapabilities(env, actor, order),
+  readDashboardView: (env, query) => operationsDashboard.readView(env, query),
 });
 
 const { executeOrderControlCommand } = createOrderControlService({

@@ -2,6 +2,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import OperationsManagerWorkspace, { settleDashboardMutation } from './OperationsManagerWorkspace';
 import coreRepository from '../repositories/coreRepository';
+import { siteIssuesApi } from '../services/siteIssuesApi';
+import { operationsFixture } from '../components/operations/Dashboard/fixtures';
 
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, role: 'operations_manager' } }),
@@ -81,6 +83,7 @@ beforeEach(() => {
   jest.spyOn(coreRepository.operations, 'getAssignmentReview').mockResolvedValue({ orders: [] });
   jest.spyOn(coreRepository.operations, 'getReferenceData').mockResolvedValue({ technicians: [], areas: [] });
   jest.spyOn(coreRepository.operations, 'listOpenReturns').mockResolvedValue([]);
+  jest.spyOn(coreRepository.operations, 'getDashboardView').mockResolvedValue(operationsFixture());
 });
 
 afterEach(() => {
@@ -89,7 +92,8 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('dashboard reads aggregate analytics and one bounded task page only', async () => {
+test('analytics workspace (the former dashboard home) reads aggregate analytics and one bounded task page only', async () => {
+  mockPathname = '/operations-manager/analytics';
   await act(async () => {
     root.render(<OperationsManagerWorkspace />);
     await flush();
@@ -159,6 +163,7 @@ test('switching from all orders resets the list into the customer-service intake
 });
 
 test('aggregate dashboard omits duplicate summaries and applies critical metric as a server filter', async () => {
+  mockPathname = '/operations-manager/analytics';
   await act(async () => {
     root.render(<OperationsManagerWorkspace />);
     await flush();
@@ -335,3 +340,86 @@ test('dashboard manual assignment collects an audit reason before saving', async
   expect(update).toHaveBeenCalledWith(41, { technicianId: '5', assignmentReason: 'موازنة الأحمال بين فرق العمل' }, expect.any(Object));
 
 });
+
+test('the operations-manager home is the operations dashboard; analytics stays one tab away', async () => {
+  mockPathname = '/operations-manager';
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(coreRepository.operations.getDashboardView).toHaveBeenCalledWith({ view: 'operations' });
+  expect(coreRepository.operations.getAnalytics).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-testid="now-strip"]').children).toHaveLength(6);
+  const tabs = Array.from(host.querySelectorAll('[data-testid="workspace-switcher"] a')).map((link) => link.getAttribute('to'));
+  expect(tabs).toEqual([
+    '/operations-manager', '/operations-manager/orders', '/operations-manager/assignments', '/operations-manager/teams',
+    '/operations-manager/site-issues', '/operations-manager/zamil-reconcile', '/operations-manager/analytics',
+    '/operations-manager/returns', '/operations-manager/follow-up',
+  ]);
+});
+
+test.each([
+  ['/operations-manager/orders', 'orders'],
+  ['/operations-manager/assignments', 'assignments'],
+  ['/operations-manager/teams', 'teams'],
+  ['/operations-manager/returns', 'returns'],
+  ['/operations-manager/follow-up', 'follow-up'],
+  ['/operations-manager/analytics', 'analytics'],
+  ['/admin/operations/assignments', 'assignments'],
+])('existing tool %s keeps its route and shows the workspace switcher on its tab', async (pathname, tab) => {
+  mockPathname = pathname;
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  const current = host.querySelector('[data-testid="workspace-switcher"] a[aria-current="page"]');
+  expect(current?.dataset.workspace).toBe(tab);
+  expect(coreRepository.operations.getDashboardView).not.toHaveBeenCalled();
+});
+
+test('site issues and Zamil reconcile open as their own tabs (still kept inside assignments)', async () => {
+  jest.spyOn(siteIssuesApi, 'listOpen').mockResolvedValue([]);
+  mockPathname = '/operations-manager/site-issues';
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(siteIssuesApi.listOpen).toHaveBeenCalled();
+  expect(host.textContent).toContain('Open site problems');
+  expect(host.querySelector('[data-testid="workspace-switcher"] a[aria-current="page"]').dataset.workspace).toBe('site-issues');
+
+  mockPathname = '/operations-manager/zamil-reconcile';
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(host.querySelector('.ops-view-zamil-reconcile')).not.toBeNull();
+  expect(host.querySelector('[data-testid="workspace-switcher"] a[aria-current="page"]').dataset.workspace).toBe('zamil-reconcile');
+});
+
+test('a dashboard number opens the orders list filtered by category, team, hour and asOf', async () => {
+  mockPathname = '/operations-manager/orders';
+  mockSearch = '?category=at_risk&date=2026-12-01&team=10&asOf=2026-12-01T15%3A00%3A00.000Z';
+  coreRepository.operations.listTaskPage.mockResolvedValue({ ...page, total: 1, page: 1, category: { key: 'at_risk', date: '2026-12-01', team: '10', hour: null, asOf: '2026-12-01T15:00:00.000Z', truncated: false } });
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(coreRepository.operations.listTaskPage).toHaveBeenCalledTimes(1);
+  expect(coreRepository.operations.listTaskPage.mock.calls[0][0]).toEqual({
+    category: 'at_risk', date: '2026-12-01', team: '10', asOf: '2026-12-01T15:00:00.000Z', page: 1, pageSize: 50,
+  });
+  expect(coreRepository.operations.getReferenceData).not.toHaveBeenCalled();
+  const banner = host.querySelector('[data-testid="category-filter"]');
+  expect(banner.textContent).toContain('At risk');
+  expect(banner.textContent).toContain('Team: Team 10');
+  expect(banner.textContent).toContain('Computed at: 18:00');
+  expect(host.querySelector('[data-testid="category-total"]').textContent).toContain('1 order');
+  expect(host.textContent).toContain('Bounded customer');
+});
+
+test('a zero opens the same filter as an empty list; hour lists pass the hour', async () => {
+  mockPathname = '/operations-manager/orders';
+  mockSearch = '?category=planned_hour&date=2026-12-01&hour=9';
+  coreRepository.operations.listTaskPage.mockResolvedValue({ orders: [], items: [], total: 0, hasMore: false, category: { key: 'planned_hour', hour: 9 } });
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(coreRepository.operations.listTaskPage.mock.calls[0][0]).toMatchObject({ category: 'planned_hour', hour: 9 });
+  expect(host.querySelector('[data-testid="category-total"]').textContent).toContain('0 orders');
+  expect(host.textContent).toContain('No orders match these filters.');
+  expect(host.textContent).toContain('Hour: 09:00');
+});
+
+test('an unknown category falls back to the normal all-orders list', async () => {
+  mockPathname = '/operations-manager/orders';
+  mockSearch = '?category=everything';
+  await act(async () => { root.render(<OperationsManagerWorkspace />); await flush(); });
+  expect(host.querySelector('[data-testid="category-filter"]')).toBeNull();
+  expect(host.querySelector('.operations-all-orders-filters')).not.toBeNull();
+  expect(coreRepository.operations.listTaskPage.mock.calls.every(([params]) => params.category === undefined)).toBe(true);
+});
+

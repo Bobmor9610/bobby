@@ -10,7 +10,8 @@ import { INPUT_METHODS, ORDER_STATUSES, SOURCE_COMPANIES, USER_ROLES } from "../
 import { isZamilClosedReturnStatus, isZamilOpenReturnStatus, resolveReturnFieldsFromSyncItem } from "./returnsService.js";
 import { createR2BindingClient, readServicePhotoFromStorageUrl, uploadServicePhotoToStorage } from "./r2StorageService.js";
 import { requestZamilWithEnv } from "./zamilTechnicianService.js";
-import { encodeOperationsCursor, getOrderCursorTuple, readOperationsListQuery } from "./operationsReadContract.js";
+import { encodeOperationsCursor, getOrderCursorTuple, readOperationsCategoryQuery, readOperationsListQuery } from "./operationsReadContract.js";
+import { riyadhToday } from "./dailyDayClose.js";
 import { readTechnicianOrdersQuery } from "./technicianOrdersQuery.js";
 import {
   evaluateOrderClosureDate,
@@ -230,6 +231,7 @@ export function createServiceOrdersService(deps = {}) {
     uploadServicePhoto = uploadServicePhotoToStorage,
     createPhotoStorage = createR2BindingClient,
     isSystemOwner = async () => false,
+    resolveOperationsCategory,
     now = () => new Date(),
   } = deps;
 
@@ -261,6 +263,40 @@ export function createServiceOrdersService(deps = {}) {
     });
   }
 
+  // The list behind one dashboard number: membership comes from the dashboard model itself, then
+  // one page of those ids is read in full (2026-12-01 design, section 6).
+  async function listCategoryOrders(request, env, user, query) {
+    if (typeof resolveOperationsCategory !== "function") {
+      return json({ message: "Category filters are unavailable" }, 503, request, env);
+    }
+    const { category, operationalDate, team, hour, asOf, pagination } = query;
+    const membership = await resolveOperationsCategory(env, { category, operationalDate, team, hour, asOf });
+    const ids = membership.ids || [];
+    const pageIds = ids.slice(pagination.offset, pagination.offset + pagination.pageSize);
+    const { results } = pageIds.length ? await serviceOrderStore(env).listByIds(pageIds) : { results: [] };
+    const rowsById = new Map((results || []).filter((row) => !row.archived_at).map((row) => [Number(row.id), row]));
+    const rawRows = pageIds.map((id) => rowsById.get(id)).filter(Boolean);
+    const areaClusters = await readInternalAreaClusters(env);
+    const photosByOrderId = await readServiceOrderPhotosByOrderIds(env, rawRows.map((row) => row.id));
+    const items = rawRows.map((row) => mapServiceOrderRow(row, areaClusters, photosByOrderId.get(Number(row.id)) || []));
+    const hasMore = pagination.offset + pagination.pageSize < ids.length;
+    return json({
+      items,
+      orders: items,
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      total: ids.length,
+      totalPages: Math.ceil(ids.length / pagination.pageSize),
+      hasMore,
+      nextCursor: null,
+      totalExact: true,
+      filters: { category, date: operationalDate, team, hour },
+      sort: { by: "id", direction: "asc" },
+      category: { key: category, date: operationalDate, team, hour, asOf: membership.asOf, truncated: Boolean(membership.truncated) },
+      currentUser: user,
+    }, 200, request, env);
+  }
+
   async function listServiceOrders(request, url, env) {
     const user = await requireRoles(request, env, [
       "admin",
@@ -274,6 +310,15 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const focusedOperationsRead = url.pathname === "/api/operations/orders";
+    if (focusedOperationsRead && url.searchParams.has("category")) {
+      // Role first: a caller without the dashboard gets 403 whatever the filter values are.
+      if (!["admin", "operations_manager"].includes(user.role)) {
+        return json({ message: "Operations access required" }, 403, request, env);
+      }
+      const nowDate = now();
+      const categoryQuery = readOperationsCategoryQuery(url, riyadhToday(nowDate), new Date(nowDate).getTime());
+      if (categoryQuery) return listCategoryOrders(request, env, user, categoryQuery);
+    }
     const query = focusedOperationsRead ? readOperationsListQuery(new URL(request.url)) : null;
     const pagination = query?.pagination || readOrdersPagination(url);
     const filters = query?.filters || readOrdersFilters(url);

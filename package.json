@@ -31,6 +31,7 @@
     "staging:wait:locked": "node scripts/wait-staging-state.mjs --state=disabled",
     "test:e2e": "playwright test --project=chromium",
     "test:pdf-canvas": "node --test tests/pdfCanvasRegression.test.mjs",
+    "test:ops-dashboard-layout": "node --test tests/ops-dashboard-layout.test.mjs",
     "test:e2e:seed": "node --test tests/seed-staging-e2e.test.js",
     "test:staging-state": "node --test tests/staging-state-gate.test.js",
     "test:staging-resources": "node --test tests/staging-cloudflare-readiness.test.js",

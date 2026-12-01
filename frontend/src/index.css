@@ -17602,3 +17602,78 @@ button.ops-bi-kpi-card:focus-visible {
 .field-guide-section-actions { display: flex; gap: 6px; }
 .field-guide-acks ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 @media (max-width: 640px) { .field-guide-row { grid-template-columns: 1fr; } }
+
+/* Single-line install/alerts banner on the operations dashboard home (first three priorities above the fold). */
+.app-access-banner.is-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 14px;
+}
+.app-access-banner.is-compact .app-access-copy { min-width: 0; flex: 1 1 auto; }
+.app-access-banner.is-compact .app-access-copy strong { font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-access-banner.is-compact .app-access-actions { flex-wrap: nowrap; gap: 6px; }
+.app-access-banner.is-compact .app-access-actions .btn-light,
+.app-access-banner.is-compact .app-access-actions .btn-primary,
+.app-access-banner.is-compact .app-access-actions .btn-language { width: auto; min-height: 32px; padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; }
+
+
+/* Operations dashboard home on phones (2026-12-01 design, mobile targets): the app header is one
+   row (logo, notifications as an icon with its badge, account, and the menu button), and the
+   "new tasks due today" alert folds into a dot on the bell, so the first three priorities stay
+   above the fold. Every other page keeps its header. */
+body.ui-mobile.ops-dashboard-home .nav {
+  flex-wrap: nowrap;
+  min-height: 56px;
+  padding-block: max(8px, env(safe-area-inset-top)) 8px;
+  gap: 8px;
+}
+body.ui-mobile.ops-dashboard-home .brand { flex: 0 0 auto; }
+body.ui-mobile.ops-dashboard-home .brand span:last-child { display: none; }
+body.ui-mobile.ops-dashboard-home .nav-links-minimal { display: none; }
+body.ui-mobile.ops-dashboard-home .nav-actions {
+  width: auto;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+body.ui-mobile.ops-dashboard-home .nav-actions > * { flex: 0 0 auto; }
+body.ui-mobile.ops-dashboard-home .notification-wrap { width: auto; position: relative; }
+body.ui-mobile.ops-dashboard-home .notification-button {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  gap: 4px;
+}
+body.ui-mobile.ops-dashboard-home .notification-button > span:not(.notification-count) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+body.ui-mobile.ops-dashboard-home .notification-button > .notification-count { min-width: 20px; height: 20px; font-size: 0.72rem; }
+body.ui-mobile.ops-dashboard-home .notification-wrap > .notification-today-alert {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  width: 12px;
+  height: 12px;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #b45309;
+  color: transparent;
+  font-size: 0;
+  overflow: hidden;
+}
+body.ui-mobile.ops-dashboard-home .mobile-account-button { width: 40px; height: 40px; }
+body.ui-mobile.ops-dashboard-home .workspace-mobile-launcher {
+  /* Beside the logo (the brand name is hidden here), so the bell's badge width never overlaps it. */
+  top: max(10px, calc(env(safe-area-inset-top) + 2px));
+  inset-inline-start: 60px;
+  inset-inline-end: auto;
+  min-height: 40px;
+  padding: 0 12px;
+}

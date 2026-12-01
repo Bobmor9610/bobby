@@ -9,8 +9,8 @@ import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
 
 const defaultCopy = {
-  ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب', backReport: 'العودة إلى تقرير نهاية اليوم', backMonitoring: 'العودة إلى تقرير المتابعة اليومية' },
-  en: { back: 'Back to tasks', loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details', title: 'Order details', backReport: 'Back to end-of-day report', backMonitoring: 'Back to daily monitoring report' },
+  ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب', backReport: 'العودة إلى تقرير نهاية اليوم', backMonitoring: 'العودة إلى تقرير المتابعة اليومية', backDashboard: 'العودة إلى لوحة العمليات' },
+  en: { back: 'Back to tasks', loading: 'Loading order...', notFound: 'Order not found', failed: 'Unable to load order details', title: 'Order details', backReport: 'Back to end-of-day report', backMonitoring: 'Back to daily monitoring report', backDashboard: 'Back to the operations dashboard' },
 };
 
 // A returnTo carried in router state is only honoured when it is a same-origin path inside the
@@ -40,7 +40,8 @@ export default function OperationsOrderPage() {
   const t = defaultCopy[lang] || defaultCopy.en;
   const basePath = getWorkspaceBasePath(user?.role);
   const returnTo = resolveReturnTo(location.state?.returnTo, basePath);
-  const backLabel = !returnTo ? t.back : location.state?.from === 'daily-monitoring' ? t.backMonitoring : t.backReport;
+  const from = location.state?.from;
+  const backLabel = !returnTo ? t.back : from === 'daily-monitoring' ? t.backMonitoring : from === 'operations-dashboard' ? t.backDashboard : t.backReport;
   const backTo = returnTo || `${basePath}/${user?.role === 'customer_service' ? 'orders' : 'daily'}`;
   const initialOrder = String(location.state?.order?.id || '') === String(orderId) ? location.state.order : null;
 

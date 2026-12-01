@@ -62,47 +62,51 @@ test.describe('Modern bounded Staging workspaces', () => {
   test('operations manager loads focused endpoints and submits search explicitly', async ({ page }) => {
     const requests = [];
     page.on('request', (request) => { const path = apiPath(request); if (path) requests.push(path); });
+    // Since the 2026-12-01 operations dashboard the home page reads one dashboard view; the former
+    // home (aggregate analytics plus a bounded order page) is the /analytics workspace tab.
+    const dashboardResponsePromise = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/operations/dashboard' && url.searchParams.get('view') === 'operations';
+    });
+    await signIn(page, 'operationsManager');
+    const dashboardResponse = await dashboardResponsePromise;
+    expect(dashboardResponse.ok(), `dashboard view returned ${dashboardResponse.status()}`).toBe(true);
+    await expect(page.getByTestId('now-strip')).toBeVisible();
+    await expect(page.locator('a[href="/operations-manager/daily"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/operations-manager/weekly"]')).toHaveCount(0);
+    expect(await page.locator('a[href="/operations-manager/orders"]').count()).toBeGreaterThanOrEqual(1);
+
+    // Typing in the global search does not search until it is submitted.
+    const search = page.locator('.ops-global-search-panel input[type="search"]');
+    const encodedPhone = encodeURIComponent(STAGING_OPERATIONS_ORDER_PHONE);
+    const searchRequests = () => requests.filter((path) => path.includes(`search=${encodedPhone}`)).length;
+    const beforeSearchRequests = searchRequests();
+    await search.fill(STAGING_OPERATIONS_ORDER_PHONE);
+    await page.waitForTimeout(300);
+    expect(searchRequests()).toBe(beforeSearchRequests);
+    await expect(page).toHaveURL(/\/operations-manager\/?$/);
+
     const analyticsResponsePromise = page.waitForResponse((response) =>
       new URL(response.url()).pathname === '/api/operations/analytics');
     const ordersResponsePromise = page.waitForResponse((response) => {
       const url = new URL(response.url());
-      return url.pathname === '/api/operations/orders' && !url.searchParams.has('search');
+      return url.pathname === '/api/operations/orders' && !url.searchParams.has('search') && !url.searchParams.has('category');
     });
-    await signIn(page, 'operationsManager');
-
-    const [analyticsResponse, ordersResponse] = await Promise.all([
-      analyticsResponsePromise,
-      ordersResponsePromise,
-    ]);
+    await page.locator('[data-testid="workspace-switcher"] a[data-workspace="analytics"]').click();
+    const [analyticsResponse, ordersResponse] = await Promise.all([analyticsResponsePromise, ordersResponsePromise]);
     expect(analyticsResponse.ok(), `analytics returned ${analyticsResponse.status()}`).toBe(true);
     expect(ordersResponse.ok(), `operations orders returned ${ordersResponse.status()}`).toBe(true);
-    // The sign-in redirect can navigate away before the browser keeps this body
-    // ("No data found for resource"). The request above proves the page called the
-    // endpoint; read the same URL again for its payload shape.
     const initialOrdersResponse = await page.request.get(ordersResponse.url());
     expect(initialOrdersResponse.ok(), `operations orders re-read returned ${initialOrdersResponse.status()}`).toBe(true);
     const initialOrders = await initialOrdersResponse.json();
     expect(Array.isArray(initialOrders.orders)).toBe(true);
-
-    await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/analytics'))).toBe(true);
-    await expect.poll(() => requests.some((path) => path.startsWith('/api/operations/orders?'))).toBe(true);
-    await expect(page.locator('a[href="/operations-manager/daily"]')).toHaveCount(0);
-    await expect(page.locator('a[href="/operations-manager/weekly"]')).toHaveCount(0);
-    await expect(page.locator('a[href="/operations-manager/orders"]')).toHaveCount(1);
-
-    const search = page.locator('.ops-global-search-panel input[type="search"]');
-    const encodedPhone = encodeURIComponent(STAGING_OPERATIONS_ORDER_PHONE);
-    const beforeSearchRequests = requests.filter((path) => path.includes('/api/operations/orders?') && path.includes(`search=${encodedPhone}`)).length;
-    await search.fill(STAGING_OPERATIONS_ORDER_PHONE);
-    await page.waitForTimeout(300);
-    expect(requests.filter((path) => path.includes('/api/operations/orders?') && path.includes(`search=${encodedPhone}`)).length).toBe(beforeSearchRequests);
-    await expect(page).toHaveURL(/\/operations-manager\/?$/);
+    await expect(page).toHaveURL(/\/operations-manager\/analytics$/);
 
     const allOrdersResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === '/api/operations/orders' && url.searchParams.get('sortDir') === 'desc';
     });
-    await page.locator('a[href="/operations-manager/orders"]').click();
+    await page.locator('[data-testid="workspace-switcher"] a[data-workspace="orders"]').click();
     expect((await allOrdersResponse).ok()).toBe(true);
     await expect(page).toHaveURL(/\/operations-manager\/orders/);
     await expect(page.locator('.operations-all-orders-filters')).toBeVisible();

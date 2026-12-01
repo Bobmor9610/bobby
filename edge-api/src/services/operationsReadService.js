@@ -1,6 +1,9 @@
 import { readAnalyticsQuery } from "./operationsReadContract.js";
 import { readOperationsSummary } from "./dashboardService.js";
 import { getOrderConfirmationReference } from "./orderControlPolicy.js";
+import { isValidDashboardDate } from "./operationsDashboardModel.js";
+import { riyadhToday } from "./dailyDayClose.js";
+import { normalizeRequestId } from "./requestObservability.js";
 
 const OPERATIONS_ROLES = ["admin", "operations_manager"];
 const ORDER_INTAKE_ROLES = ["admin", "operations_manager", "customer_service"];
@@ -9,6 +12,10 @@ const MAX_DISTRIBUTION_ROWS = 20;
 const MAX_REFERENCE_ROWS = 500;
 const MAX_COVERAGE_KEYS = 20;
 const MAX_CATALOG_ROWS = 500;
+// Dashboard views (2026-12-01 design, section 6): operations for the operations manager and the
+// admin, executive for the admin only. The legacy bulk read (no view) keeps its contract.
+const DASHBOARD_VIEW_ROLES = { operations: ["admin", "operations_manager"], executive: ["admin"] };
+const DASHBOARD_VIEW_QUERY_KEYS = new Set(["view", "date"]);
 
 function badRequest(message) {
   const error = new Error(String(message || "Invalid request").slice(0, 120));
@@ -120,6 +127,7 @@ export function createOperationsReadService({
   json, requireRoles, readActiveUser, getDatabase, readTechnicians, readInternalAreaClusters, readServiceOrderById,
   readOrderControlCapabilities, readDashboardServiceOrders, readServiceTimeStandards,
   readDashboardSummary = readOperationsSummary,
+  readDashboardView,
   now = () => new Date().toISOString(),
 }) {
   async function requireOperationsAccess(request, env) {
@@ -142,13 +150,43 @@ export function createOperationsReadService({
     return json({ message }, status, request, env);
   }
 
+  async function getOperationsDashboardView(request, url, env) {
+    const access = await requireOperationsAccess(request, env);
+    if (!access.user) return accessDenied(access, request, env);
+    const view = String(url.searchParams.get("view") || "").trim();
+    if (!Object.hasOwn(DASHBOARD_VIEW_ROLES, view)) return json({ message: "Invalid dashboard view" }, 400, request, env);
+    if (!DASHBOARD_VIEW_ROLES[view].includes(access.user.role)) {
+      return json({ message: "Executive dashboard requires an administrator" }, 403, request, env);
+    }
+    for (const key of url.searchParams.keys()) {
+      if (!DASHBOARD_VIEW_QUERY_KEYS.has(key)) return json({ message: "Invalid dashboard query" }, 400, request, env);
+    }
+    const rawDate = url.searchParams.get("date");
+    const operationalDate = rawDate === null || rawDate === "" ? riyadhToday(now()) : String(rawDate).trim();
+    // Today and past dates only: a future date would read every open order of today as forgotten.
+    if (!isValidDashboardDate(operationalDate) || operationalDate > riyadhToday(now())) {
+      return json({ message: "Invalid dashboard date" }, 400, request, env);
+    }
+    if (typeof readDashboardView !== "function") return json({ message: "Operations dashboard is unavailable" }, 503, request, env);
+    try {
+      const body = await readDashboardView(env, {
+        view, operationalDate, requestId: normalizeRequestId(request.headers.get("X-Request-ID")),
+      });
+      return json(body, 200, request, env);
+    } catch (error) {
+      if (Number(error?.status) !== 503) throw error;
+      return json({ message: String(error.message || "Operations dashboard is unavailable").slice(0, 160), code: error.code || "" }, 503, request, env);
+    }
+  }
+
   async function getOperationsDashboard(request, env) {
+    const url = new URL(request.url);
+    if (url.searchParams.has("view")) return getOperationsDashboardView(request, url, env);
     const user = await requireRoles(request, env, ["admin", "operations_manager", "excel_uploader"]);
     if (!user) {
       return json({ message: "Internal access required" }, 403, request, env);
     }
 
-    const url = new URL(request.url);
     const requestedIncludeOrders = String(url.searchParams.get("includeOrders") || "false").toLowerCase() === "true";
     const includeOrders = requestedIncludeOrders;
     const [orders, summary, technicians, timeStandards, areaClusters] = await Promise.all([

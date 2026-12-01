@@ -43,6 +43,11 @@ test('from the monitoring report the back link names the monitoring report', asy
   expect(await backLink({ from: 'daily-monitoring', returnTo })).toEqual({ text: 'Back to daily monitoring report', href: returnTo });
 });
 
+test('from the operations dashboard the back link restores the dashboard and the focused item', async () => {
+  const returnTo = '/operations-manager?queue=all#ops-focus-queue-802';
+  expect(await backLink({ from: 'operations-dashboard', returnTo })).toEqual({ text: 'Back to the operations dashboard', href: returnTo });
+});
+
 test('a foreign returnTo is ignored', async () => {
   for (const returnTo of ['https://evil.example/operations-manager/x', '//evil.example/operations-manager/x', '/admin/operations-date', 'javascript:alert(1)'] /* eslint-disable-line no-script-url */) {
     expect(await backLink({ from: 'daily-report', returnTo })).toEqual({ text: 'Back to tasks', href: '/operations-manager/daily' });

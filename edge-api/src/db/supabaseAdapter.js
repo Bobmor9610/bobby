@@ -86,6 +86,14 @@ const SERVICE_ORDER_COLUMNS = [
   "archive_reason",
 ].join(",");
 
+// The operations dashboard reads only what its counters, queue, teams and flow use.
+const DASHBOARD_ORDER_COLUMNS = [
+  "id", "request_number", "external_order_id", "external_work_order_id", "status", "zamil_status",
+  "priority", "source", "closure_policy", "provider_id", "city", "technician_id",
+  "scheduled_date", "preferred_date", "scheduled_time", "created_at", "updated_at", "completed_at",
+  "work_started_at", "warehouse_received_at", "return_phase", "return_deadline",
+].join(",");
+
 const SERVICE_ORDER_WRITE_COLUMNS = new Set([
   ...SERVICE_ORDER_COLUMNS.split(",").filter((column) => !["id", "created_at", "technician_name", "technician_user_id", "archived_at", "archived_by_user_id", "archive_reason"].includes(column)),
   "created_by_user_id",
@@ -4282,6 +4290,89 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           : { results: [] };
         const names = new Map((users.results || []).map((user) => [Number(user.id), String(user.name || "")]));
         return firsts.map((row) => ({ ...row, created_by_name: names.get(Number(row.created_by_user_id)) || "" }));
+      },
+      // Operations dashboard (2026-12-01 design, section 6): the orders of D (with D's emergencies and
+      // completions) and every open order. Narrow columns, archived rows skipped. Two bounded branches
+      // so the cap can never drop an order of D: D's rows come first, then open rows newest first.
+      listDashboardOrderRows: async ({ operationalDate = "", limit = 5000 } = {}) => {
+        const date = String(operationalDate || "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Dashboard date is required");
+        const nextDay = new Date(`${date}T00:00:00Z`);
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const dayStart = `${date}T00:00:00+03:00`;
+        const dayEnd = `${nextDay.toISOString().slice(0, 10)}T00:00:00+03:00`;
+        const cap = Math.max(1, Math.min(5000, Math.floor(Number(limit) || 5000)));
+        const [dayRows, openRows] = await Promise.all([
+          fetchAll("service_orders", {
+            select: DASHBOARD_ORDER_COLUMNS,
+            archived_at: "is.null",
+            or: `(scheduled_date.eq.${date},and(scheduled_date.is.null,preferred_date.eq.${date}),and(created_at.gte.${dayStart},created_at.lt.${dayEnd}),and(completed_at.gte.${dayStart},completed_at.lt.${dayEnd}))`,
+            order: "id.asc",
+            limit: String(cap + 1),
+          }, 1000),
+          fetchAll("service_orders", {
+            select: DASHBOARD_ORDER_COLUMNS,
+            archived_at: "is.null",
+            status: "not.in.(completed,canceled,cancelled,returned,refunded)",
+            order: "id.desc",
+            limit: String(cap + 1),
+          }, 1000),
+        ]);
+        const merged = new Map();
+        for (const row of [...dayRows, ...openRows]) if (!merged.has(String(row.id))) merged.set(String(row.id), row);
+        const rows = [...merged.values()];
+        return { rows: rows.slice(0, cap), truncated: dayRows.length > cap || openRows.length > cap || rows.length > cap };
+      },
+      listRecentOrderMessageTimes: async ({ orderIds = [], since = "" } = {}) => {
+        const ids = normalizeIds(orderIds).slice(0, 500);
+        if (!ids.length || !Number.isFinite(Date.parse(String(since)))) return [];
+        const { results } = await all("order_messages", {
+          select: "order_id,created_at",
+          order_id: `in.(${ids.join(",")})`,
+          created_at: `gte.${new Date(Date.parse(String(since))).toISOString()}`,
+          order: "created_at.desc",
+          limit: "1000",
+        });
+        // A full page may hide older messages of other orders: the caller marks its read partial.
+        return { messages: results, truncated: results.length >= 1000 };
+      },
+      listTechnicianTeamRows: async () => fetchAll("technicians", {
+        select: "id,name,team_role,manager_technician_id",
+        order: "id.asc",
+        limit: "2000",
+      }),
+      readLastSuccessfulSync: async ({ sourceId = "zamil" } = {}) => first("sync_runs", {
+        select: "id,started_at,finished_at,updated_at,status",
+        source_id: `eq.${String(sourceId || "zamil").replace(/[^a-z0-9_-]/gi, "")}`,
+        status: "eq.completed",
+        order: "started_at.desc",
+      }),
+      // Orders whose effective task date falls in the trend window (narrow columns, no archived
+      // rows), for the distinct late orders per city.
+      listDashboardTrendOrderRows: async ({ fromDate = "", toDate = "", limit = 5000 } = {}) => {
+        const from = String(fromDate).slice(0, 10);
+        const to = String(toDate).slice(0, 10);
+        if (![from, to].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))) throw new Error("Trend window is required");
+        const afterTo = new Date(`${to}T00:00:00Z`);
+        afterTo.setUTCDate(afterTo.getUTCDate() + 1);
+        const cap = Math.max(1, Math.min(5000, Math.floor(Number(limit) || 5000)));
+        const rows = await fetchAll("service_orders", {
+          select: "id,city,status,scheduled_date,preferred_date,created_at,completed_at",
+          archived_at: "is.null",
+          or: `(and(scheduled_date.gte.${from},scheduled_date.lte.${to}),and(scheduled_date.is.null,preferred_date.gte.${from},preferred_date.lte.${to}),and(scheduled_date.is.null,preferred_date.is.null,created_at.gte.${from}T00:00:00+03:00,created_at.lt.${afterTo.toISOString().slice(0, 10)}T00:00:00+03:00))`,
+          order: "id.desc",
+          limit: String(cap + 1),
+        }, 1000);
+        return { rows: rows.slice(0, cap), truncated: rows.length > cap };
+      },
+      listDashboardTrendSnapshots: async ({ fromDate = "", toDate = "" } = {}) => {
+        const { results } = await all("operations_day_snapshots", {
+          select: "id,operational_date,created_at,workload:performance_json->workload,summary_json",
+          and: `(operational_date.gte.${String(fromDate).slice(0, 10)},operational_date.lte.${String(toDate).slice(0, 10)})`,
+          order: "operational_date.desc,id.desc",
+          limit: "200",
+        });
+        return results;
       },
       listEndOfDayActionItems: async ({ onOrBefore = "" } = {}) => {
         const date = String(onOrBefore).slice(0, 10);

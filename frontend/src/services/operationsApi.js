@@ -2,7 +2,7 @@ const compactOrderId = (orderId) => String(orderId).replace(/^ORD-/, '');
 
 export function createRemoteOperationsApi(apiClient) {
   return {
-    getDashboard: (params = {}) => apiClient.get('/operations/dashboard', { params }),
+    getDashboard: (params = {}, config = {}) => apiClient.get('/operations/dashboard', { ...config, params }),
     getAnalytics: (params = {}, config = {}) => apiClient.get('/operations/analytics', { ...config, params }),
     getDailyReport: (params = {}, config = {}) => apiClient.get('/operations/daily-report', { ...config, params }),
     getPerformancePeriods: (params = {}, config = {}) => apiClient.get('/operations/performance-periods', { ...config, params }),

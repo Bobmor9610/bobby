@@ -1029,6 +1029,8 @@ export const operationsService = {
       },
       () => localOperationsService.getOrders(params)
     ),
+  // Dashboard views (view=operations|executive) have their own contract and never use the demo fallback.
+  getDashboardView: (params = {}, config = {}) => remoteOperationsService.getDashboard(params, config),
   getDashboard: (params = {}) =>
     withFallback(
       async () => {
