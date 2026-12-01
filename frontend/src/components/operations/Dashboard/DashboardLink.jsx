@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { targetHref } from '../../../utils/operationsDashboard';
+import { listLinkState, targetHref } from '../../../utils/operationsDashboard';
 
 // A dashboard number: a link to the list behind it (built from the server target). A zero is grey
 // but still opens the same, empty list. Without a list the number is plain text.
@@ -12,7 +12,7 @@ export default function DashboardLink({ target, role, state, children, className
     return <span className={`${classes} is-plain`} data-testid={testId} title={title}>{children}</span>;
   }
   return (
-    <Link aria-label={ariaLabel} className={classes} data-testid={testId} id={id} onClick={onNavigate ? () => onNavigate(id) : undefined} state={state} title={title} to={href}>
+    <Link aria-label={ariaLabel} className={classes} data-testid={testId} id={id} onClick={onNavigate ? () => onNavigate(id) : undefined} state={listLinkState(state, { id, target, count: typeof children === 'number' ? children : null })} title={title} to={href}>
       {children}
     </Link>
   );
