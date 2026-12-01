@@ -229,8 +229,10 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
   }
 
   // Order ids behind one dashboard number, for GET /api/operations/orders?category=...
-  async function resolveCategory(env, { category, operationalDate, team = null, hour = null }) {
-    const asOf = resolveDashboardAsOf(operationalDate, now());
+  // A target's asOf (validated by the caller to lie within D and not after now) reproduces the
+  // counter's time boundaries; without it the list is computed at the request instant.
+  async function resolveCategory(env, { category, operationalDate, team = null, hour = null, asOf: requestedAsOf = null }) {
+    const asOf = requestedAsOf || resolveDashboardAsOf(operationalDate, now());
     const { classified, truncated, messagesTruncated } = await readClassifiedOrders(env, operationalDate, asOf);
     return { ids: selectCategoryOrderIds(classified, { category, team, hour }), asOf, truncated: truncated || messagesTruncated };
   }

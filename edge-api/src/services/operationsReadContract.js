@@ -168,20 +168,32 @@ const DASHBOARD_LIST_CATEGORIES = new Set(LIST_CATEGORIES);
 const DASHBOARD_HOUR_CATEGORIES = new Set(["planned_hour", "started_hour", "completed_hour"]);
 
 // Category filter of the paginated orders list: the list behind one dashboard number
-// (2026-12-01 design, section 6). Returns null when no category is requested.
-export function readOperationsCategoryQuery(url, today) {
+// (2026-12-01 design, section 6). Returns null when no category is requested. `asOf` (the
+// target's read instant) makes the list use the same time boundaries as the counter; it must lie
+// within D and not after now. Future dates are refused, as for the dashboard itself.
+export function readOperationsCategoryQuery(url, today, nowMs = Date.now()) {
   const category = readText(url, "category", 32);
   if (!category) return null;
   if (!DASHBOARD_LIST_CATEGORIES.has(category)) throw badRequest("Invalid category");
   const operationalDate = readDate(url, "date") || today;
-  if (!operationalDate) throw badRequest("Invalid date range");
+  if (!operationalDate || operationalDate > today) throw badRequest("Invalid date range");
   const team = readText(url, "team", 32);
   if (team && team !== "unowned" && !/^[1-9]\d{0,15}$/.test(team)) throw badRequest("Invalid team");
   const rawHour = readText(url, "hour", 2);
   if (rawHour && !DASHBOARD_HOUR_CATEGORIES.has(category)) throw badRequest("Invalid hour");
   const hour = rawHour === "" ? null : Number(rawHour);
   if (hour !== null && (!/^\d{1,2}$/.test(rawHour) || hour > 23)) throw badRequest("Invalid hour");
-  return { category, operationalDate, team: team || null, hour, pagination: readPagination(url) };
+  const rawAsOf = readText(url, "asOf", 40);
+  let asOf = null;
+  if (rawAsOf) {
+    const asOfMs = /^\d{4}-\d{2}-\d{2}T/.test(rawAsOf) ? Date.parse(rawAsOf) : Number.NaN;
+    const dayStart = Date.parse(`${operationalDate}T00:00:00+03:00`);
+    if (!Number.isFinite(asOfMs) || asOfMs < dayStart || asOfMs >= dayStart + 24 * 3600 * 1000 || asOfMs > nowMs) {
+      throw badRequest("Invalid asOf");
+    }
+    asOf = new Date(asOfMs).toISOString();
+  }
+  return { category, operationalDate, team: team || null, hour, asOf, pagination: readPagination(url) };
 }
 
 export function readAnalyticsQuery(url) {

@@ -22,6 +22,7 @@ function legacyDeps(role, calls) {
     readServiceTimeStandards: async () => [{ key: "split" }],
     readInternalAreaClusters: async () => [{ areaKey: "a" }],
     readDashboardView: async (_env, query) => { calls.push(query); return { schemaVersion: 1, view: query.view, date: query.operationalDate }; },
+    now: () => at("10:00"),
   };
 }
 
@@ -67,7 +68,7 @@ describe("GET /api/operations/dashboard views", () => {
   });
 
   it("rejects an invalid date, view or query key with 400", async () => {
-    for (const query of [`view=operations&date=2026-02-30`, `view=operations&date=yesterday`, `view=board&date=${D}`, `view=operations&date=${D}&includeOrders=true`]) {
+    for (const query of [`view=operations&date=2026-12-02`, `view=executive&date=2027-01-01`, `view=operations&date=2026-02-30`, `view=operations&date=yesterday`, `view=board&date=${D}`, `view=operations&date=${D}&includeOrders=true`]) {
       const calls = [];
       const service = createOperationsReadService(legacyDeps("admin", calls));
       const response = await service.getOperationsDashboard(new Request(`https://local.test/api/operations/dashboard?${query}`), {});
@@ -183,6 +184,13 @@ describe("operations dashboard service", () => {
     assert.equal(body.executive.dayClose.state, "closed_on_time");
   });
 
+  it("computes a list at the counter's asOf when the target carries it", async () => {
+    const { database } = dashboardDatabase();
+    const service = createOperationsDashboardService({ getDatabase: () => database, now: () => Date.parse(at("18:00")), logger: { error() {} } });
+    assert.deepEqual((await service.resolveCategory({}, { category: "late_execution", operationalDate: D, asOf: at("16:59") })).ids, []);
+    assert.deepEqual((await service.resolveCategory({}, { category: "late_execution", operationalDate: D })).ids, [1]);
+  });
+
   it("resolves the ids behind a category with the counters' membership", async () => {
     const { database } = dashboardDatabase();
     const service = createOperationsDashboardService({ getDatabase: () => database, now: () => Date.parse(at("18:00")), logger: { error() {} } });
@@ -226,7 +234,7 @@ describe("GET /api/operations/orders?category=", () => {
     const url = new URL(`https://api.example.test/api/operations/orders?category=late_execution&date=${D}&team=10&page=2&pageSize=2`);
     const response = await service.listServiceOrders(new Request(url), url, {});
     assert.equal(response.status, 200);
-    assert.deepEqual(resolved, [{ category: "late_execution", operationalDate: D, team: "10", hour: null }]);
+    assert.deepEqual(resolved, [{ category: "late_execution", operationalDate: D, team: "10", hour: null, asOf: null }]);
     assert.deepEqual(requested, [[8]]);
     assert.equal(response.data.total, 3);
     assert.equal(response.data.items.length, 1);
@@ -239,20 +247,32 @@ describe("GET /api/operations/orders?category=", () => {
     const service = ordersService("admin", async (_env, query) => { resolved.push(query); return { ids: [], asOf: at("18:00") }; }, async () => ({ results: [] }));
     const ok = new URL("https://api.example.test/api/operations/orders?category=planned_hour&hour=9");
     assert.equal((await service.listServiceOrders(new Request(ok), ok, {})).status, 200);
-    assert.deepEqual(resolved[0], { category: "planned_hour", operationalDate: D, team: null, hour: 9 });
-    for (const query of ["category=at_risk&hour=9", "category=planned_hour&hour=24", "category=bogus", "category=at_risk&team=abc", "category=at_risk&date=2026-13-01"]) {
+    assert.deepEqual(resolved[0], { category: "planned_hour", operationalDate: D, team: null, hour: 9, asOf: null });
+    for (const query of [`category=at_risk&date=2026-12-02`, `category=at_risk&asOf=${encodeURIComponent(at("18:30"))}`,
+      `category=at_risk&date=${D}&asOf=${encodeURIComponent(at("23:00", "2026-11-30"))}`, "category=at_risk&asOf=yesterday", "category=at_risk&hour=9", "category=planned_hour&hour=24", "category=bogus", "category=at_risk&team=abc", "category=at_risk&date=2026-13-01"]) {
       const url = new URL(`https://api.example.test/api/operations/orders?${query}`);
       await assert.rejects(service.listServiceOrders(new Request(url), url, {}), (error) => error.status === 400, query);
     }
   });
 
+  it("uses the target's asOf so the list shares the counter's time boundaries", async () => {
+    const resolved = [];
+    const service = ordersService("admin", async (_env, query) => { resolved.push(query); return { ids: [], asOf: query.asOf }; }, async () => ({ results: [] }));
+    const url = new URL(`https://api.example.test/api/operations/orders?category=awaiting_pickup&date=${D}&asOf=${encodeURIComponent(at("12:59"))}`);
+    const response = await service.listServiceOrders(new Request(url), url, {});
+    assert.equal(resolved[0].asOf, at("12:59"));
+    assert.equal(response.data.category.asOf, at("12:59"));
+  });
+
   it("refuses category lists to roles without the operations dashboard", async () => {
     for (const role of ["excel_uploader", "customer_service", "technician"]) {
-      let resolved = false;
-      const service = ordersService(role, async () => { resolved = true; return { ids: [] }; }, async () => ({ results: [] }));
-      const url = new URL("https://api.example.test/api/operations/orders?category=forgotten");
-      assert.equal((await service.listServiceOrders(new Request(url), url, {})).status, 403, role);
-      assert.equal(resolved, false);
+      for (const query of ["category=forgotten", "category=bogus&hour=99"]) {
+        let resolved = false;
+        const service = ordersService(role, async () => { resolved = true; return { ids: [] }; }, async () => ({ results: [] }));
+        const url = new URL(`https://api.example.test/api/operations/orders?${query}`);
+        assert.equal((await service.listServiceOrders(new Request(url), url, {})).status, 403, `${role} ${query}`);
+        assert.equal(resolved, false);
+      }
     }
   });
 });

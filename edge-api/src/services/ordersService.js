@@ -266,14 +266,11 @@ export function createServiceOrdersService(deps = {}) {
   // The list behind one dashboard number: membership comes from the dashboard model itself, then
   // one page of those ids is read in full (2026-12-01 design, section 6).
   async function listCategoryOrders(request, env, user, query) {
-    if (!["admin", "operations_manager"].includes(user.role)) {
-      return json({ message: "Operations access required" }, 403, request, env);
-    }
     if (typeof resolveOperationsCategory !== "function") {
       return json({ message: "Category filters are unavailable" }, 503, request, env);
     }
-    const { category, operationalDate, team, hour, pagination } = query;
-    const membership = await resolveOperationsCategory(env, { category, operationalDate, team, hour });
+    const { category, operationalDate, team, hour, asOf, pagination } = query;
+    const membership = await resolveOperationsCategory(env, { category, operationalDate, team, hour, asOf });
     const ids = membership.ids || [];
     const pageIds = ids.slice(pagination.offset, pagination.offset + pagination.pageSize);
     const { results } = pageIds.length ? await serviceOrderStore(env).listByIds(pageIds) : { results: [] };
@@ -313,8 +310,15 @@ export function createServiceOrdersService(deps = {}) {
     }
 
     const focusedOperationsRead = url.pathname === "/api/operations/orders";
-    const categoryQuery = focusedOperationsRead ? readOperationsCategoryQuery(url, riyadhToday(now())) : null;
-    if (categoryQuery) return listCategoryOrders(request, env, user, categoryQuery);
+    if (focusedOperationsRead && url.searchParams.has("category")) {
+      // Role first: a caller without the dashboard gets 403 whatever the filter values are.
+      if (!["admin", "operations_manager"].includes(user.role)) {
+        return json({ message: "Operations access required" }, 403, request, env);
+      }
+      const nowDate = now();
+      const categoryQuery = readOperationsCategoryQuery(url, riyadhToday(nowDate), new Date(nowDate).getTime());
+      if (categoryQuery) return listCategoryOrders(request, env, user, categoryQuery);
+    }
     const query = focusedOperationsRead ? readOperationsListQuery(new URL(request.url)) : null;
     const pagination = query?.pagination || readOrdersPagination(url);
     const filters = query?.filters || readOrdersFilters(url);

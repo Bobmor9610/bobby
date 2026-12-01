@@ -163,7 +163,10 @@ export function createOperationsReadService({
     }
     const rawDate = url.searchParams.get("date");
     const operationalDate = rawDate === null || rawDate === "" ? riyadhToday(now()) : String(rawDate).trim();
-    if (!isValidDashboardDate(operationalDate)) return json({ message: "Invalid dashboard date" }, 400, request, env);
+    // Today and past dates only: a future date would read every open order of today as forgotten.
+    if (!isValidDashboardDate(operationalDate) || operationalDate > riyadhToday(now())) {
+      return json({ message: "Invalid dashboard date" }, 400, request, env);
+    }
     if (typeof readDashboardView !== "function") return json({ message: "Operations dashboard is unavailable" }, 503, request, env);
     try {
       const body = await readDashboardView(env, {
