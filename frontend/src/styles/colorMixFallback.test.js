@@ -1,0 +1,59 @@
+// Visual system phase 3: browsers without color-mix() (older Android WebViews used by field staff)
+// drop a declaration they cannot parse. Every token-based color-mix() declaration in the operations
+// stylesheets therefore follows a fallback declaration of the same property with a plain value.
+// scripts/visual-tokenize.mjs --write emits these fallbacks.
+const fs = require('fs');
+const path = require('path');
+
+const FILES = ['../index.css', '../components/operations/Dashboard/operationsDashboard.css'];
+// Token-based mixes only: color-mix(in srgb, var(--token) ...). Mixes whose var() carries its own
+// literal fallback (older rules outside the operations area) are not produced by the codemod.
+const TOKEN_MIX = /color-mix\(in srgb,\s*var\(--[\w-]+\)/;
+
+function declarationsByRule(css) {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const rules = [];
+  // Innermost blocks: a selector (or at-rule prelude) followed by a body without nested braces.
+  for (const match of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selector = match[1].trim();
+    if (selector.startsWith('@')) continue;
+    const declarations = match[2].split(';').map((part) => {
+      const d = part.match(/^\s*([\w-]+)\s*:\s*([\s\S]*?)\s*$/);
+      return d ? { prop: d[1], value: d[2] } : null;
+    }).filter(Boolean);
+    rules.push({ selector, declarations });
+  }
+  return rules;
+}
+
+describe('color-mix() fallbacks in the operations stylesheets', () => {
+  for (const relative of FILES) {
+    test(`${path.basename(relative)}: every token color-mix() declaration has a fallback before it`, () => {
+      const css = fs.readFileSync(path.join(__dirname, relative), 'utf8');
+      const missing = [];
+      let checked = 0;
+      for (const { selector, declarations } of declarationsByRule(css)) {
+        declarations.forEach((declaration, index) => {
+          if (declaration.prop.startsWith('--') || !TOKEN_MIX.test(declaration.value)) return;
+          checked += 1;
+          const previous = declarations[index - 1];
+          const ok = previous && previous.prop === declaration.prop && !/color-mix\(/.test(previous.value);
+          if (!ok) missing.push(`${selector.replace(/\s+/g, ' ').slice(0, 80)} { ${declaration.prop} }`);
+        });
+      }
+      expect(missing).toEqual([]);
+      if (relative.endsWith('index.css')) expect(checked).toBeGreaterThan(200);
+    });
+  }
+
+  test('fallback values contain no color-mix() and no colour literal', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../index.css'), 'utf8');
+    for (const { declarations } of declarationsByRule(css)) {
+      declarations.forEach((declaration, index) => {
+        const next = declarations[index + 1];
+        if (!next || next.prop !== declaration.prop || !TOKEN_MIX.test(next.value)) return;
+        expect(declaration.value).not.toMatch(/color-mix\(|#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+      });
+    }
+  });
+});

@@ -14,7 +14,8 @@ import {
 } from 'recharts';
 import { FiAlertTriangle, FiBarChart2, FiCheckCircle, FiTruck, FiUsers } from 'react-icons/fi';
 
-const chartColors = ['#1f6b4f', '#2f6fae', '#c77824', '#c2413b', '#718078', '#ad7b3d'];
+// Visual tokens (styles/tokens.css); SVG fill/stroke attributes resolve var() like CSS.
+const chartColors = ['var(--brand-700)', 'var(--info-fg)', 'var(--warn-fg)', 'var(--bad-fg)', 'var(--n-600)', 'var(--n-400)'];
 
 const copy = {
   ar: {
@@ -85,11 +86,11 @@ function AggregateCharts({ analytics, t }) {
           {data.length ? (
             <ResponsiveContainer height={260} width="100%">
               <BarChart data={data} layout={title === t.technicians ? 'vertical' : 'horizontal'}>
-                <CartesianGrid stroke="#edf1ef" strokeDasharray="3 3" />
+                <CartesianGrid stroke="var(--line-subtle)" strokeDasharray="3 3" />
                 {title === t.technicians
                   ? <><XAxis allowDecimals={false} type="number" /><YAxis dataKey="name" type="category" width={96} /></>
                   : <><XAxis dataKey="name" /><YAxis allowDecimals={false} /></>}
-                <Tooltip /><Bar dataKey="value" fill="#1f6b4f" radius={[6, 6, 0, 0]} />
+                <Tooltip /><Bar dataKey="value" fill="var(--brand-700)" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           ) : <p className="muted">{t.noData}</p>}
