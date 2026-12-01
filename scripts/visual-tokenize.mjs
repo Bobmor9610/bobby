@@ -1,0 +1,437 @@
+#!/usr/bin/env node
+// Visual system phase 3 codemod (owner-approved RentIT visual system, 2026-12-01).
+// Replaces hard-coded colour literals in the CSS rules of one section with the nearest token from
+// frontend/src/styles/tokens.css, and raises font sizes under 13px to var(--text-xs).
+//
+// Nearest token = smallest CIE76 distance in Lab, inside a candidate set chosen by
+//   1. the property role (text / background / border / shadow),
+//   2. the colour's hue family (neutral, brand green, ok, warn, bad, info), and
+//   3. state words in the selector (semantic colours are for STATE only: red = critical/late,
+//      amber = watch, green = ok/brand, blue = info).
+// Translucent colours keep their alpha: rgba(r,g,b,a) -> color-mix(in srgb, var(--token) a%, transparent).
+// Every change goes to a review list; decisions the mapping cannot make safely are flagged there
+// for a hand review (decorative use of a state hue, state word that disagrees with the hue,
+// large colour distance, light text on a dark panel).
+//
+// A rule is in a section when every selector in its list names a class that only that section's
+// source files use (or a class with the section's prefix that no other section uses).
+//
+// Usage (from the repo root):
+//   node scripts/visual-tokenize.mjs --section ops [--write] [--review out.md] [--count]
+//     --write   apply the changes to the CSS files (default: dry run)
+//     --review  write the review list (markdown) to this path
+//     --count   print only the remaining literal count for the section (CSS rules + section JS files)
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SRC = path.join(ROOT, 'frontend/src');
+const TOKENS_FILE = path.join(SRC, 'styles/tokens.css');
+
+export const SECTIONS = {
+  ops: {
+    // Source files whose class names belong to the operations area.
+    sources: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+      'utils/operations/', 'utils/operationsDashboard.js', 'utils/assignmentSectionTabs.js',
+      'constants/operationsWorkspaceCopy.js', 'hooks/useOperations',
+    ],
+    // JS/JSX files counted for inline literals (subset of sources that render markup).
+    jsFiles: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+    ],
+    prefixes: /^(ops|operations)[-_]/,
+    // Files of sections handled in later phases (reports, customer service, projects, finance,
+    // public pages): a class any of them uses is never in this section, even with the prefix.
+    foreign: [
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'pages/ClosureMonitorPage.jsx',
+      'components/reportsUi/', 'utils/endOfDay', 'utils/dailyMonitoringReport.js', 'pages/Project', 'components/customerService/',
+      'pages/CustomerComplaints.jsx', 'pages/CustomerEngagement', 'pages/CustomerPortal.jsx', 'pages/WhatsAppTriagePage.jsx',
+      'pages/AccountantWorkspace.jsx', 'components/additionalWorks/', 'pages/TechnicianAdditionalWorks.jsx', 'pages/Home.jsx',
+      'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+    ],
+    // Shared chrome of the operations order drawer (same markup in the technician drawer).
+    extraClasses: ['order-detail-drawer', 'drawer-head', 'order-drawer-backdrop'],
+    // Classes that put a whole selector inside the section whatever else it names
+    // (App.js sets body.ops-dashboard-home only on the operations dashboard home).
+    anchorClasses: ['ops-dashboard-home'],
+    cssFiles: ['index.css', 'components/operations/Dashboard/operationsDashboard.css'],
+    // CSS files that belong to the section entirely (every rule in scope).
+    ownedCssFiles: ['components/operations/Dashboard/operationsDashboard.css'],
+  },
+};
+
+// ---------- colour math ----------
+const hex2rgb = (h) => {
+  let s = h.replace('#', '');
+  if (s.length === 3 || s.length === 4) s = s.split('').map((c) => c + c).join('');
+  const a = s.length === 8 ? parseInt(s.slice(6, 8), 16) / 255 : 1;
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), a];
+};
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+export function lab([r, g, b]) {
+  const [R, G, B] = [lin(r), lin(g), lin(b)];
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  const x = f((R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047);
+  const y = f(R * 0.2126 + G * 0.7152 + B * 0.0722);
+  const z = f((R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+export const luminance = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+export const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+
+export function parseColour(text) {
+  const t = text.trim().toLowerCase();
+  if (t === 'white') return [255, 255, 255, 1];
+  if (t === 'black') return [0, 0, 0, 1];
+  if (t.startsWith('#')) return hex2rgb(t);
+  const m = t.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+  if (m) { const a = m[4] == null ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]); return [+m[1], +m[2], +m[3], a]; }
+  return null;
+}
+
+// ---------- tokens ----------
+export function readTokens(file = TOKENS_FILE) {
+  const css = fs.readFileSync(file, 'utf8');
+  const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+  const out = {};
+  for (const m of root.matchAll(/--([\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})\s*;/g)) out[m[1]] = hex2rgb(m[2]);
+  return out;
+}
+
+const FAMILY = {
+  neutral: ['n-900', 'n-700', 'n-600', 'n-400', 'n-200', 'n-100', 'n-50', 'surface'],
+  brand: ['brand-800', 'brand-700', 'brand-600', 'brand-100', 'brand-50'],
+  ok: ['ok-fg', 'ok-bg'], warn: ['warn-fg', 'warn-bg'], bad: ['bad-fg', 'bad-bg'], info: ['info-fg', 'info-bg'],
+};
+// Text may only use tokens that pass 4.5:1 on the page and on cards.
+const TEXT_OK = new Set(['n-900', 'n-700', 'n-600', 'brand-800', 'brand-700', 'ok-fg', 'warn-fg', 'bad-fg', 'info-fg', 'on-brand']);
+// Role aliases from tokens.css: text reads fg / text-secondary / muted, borders read line.
+const ROLE_ALIAS = { text: { 'n-900': 'fg', 'n-700': 'text-secondary', 'n-600': 'muted' }, border: { 'n-200': 'line' } };
+
+const STATE_WORDS = {
+  bad: /danger|critical|error|failed|overdue|is-over\b|urgent|negative|tone-bad|is-late|-late\b/,
+  warn: /warn|watch|busy|load-high|load-medium|unassigned|disabled|drift|is-return|return\b|pending|conflict/,
+  ok: /success|\.ok\b|-ok\b|healthy|available|enabled|completed|is-ready|ready\b|\blive|done|positive|is-strong/,
+  info: /info|syncing/,
+};
+// Words that mark a state without naming which one: the colour's own hue decides (red, amber, blue).
+const GENERIC_STATE = /alert|risk|attention|priority|reason/;
+const stateOf = (sel) => Object.keys(STATE_WORDS).filter((k) => STATE_WORDS[k].test(sel));
+
+function hueFamily(rgb) {
+  const [L, a, b] = lab(rgb);
+  const C = Math.hypot(a, b);
+  // Light tints carry their hue at low chroma (#fff0f0 error, #e7f6ee success, brand-50 itself),
+  // so the neutral cut-off is lower for them. Dark slate (rgba(17, 24, 39, a) shadows and
+  // hairlines) reads as neutral, not blue.
+  if (C < (L > 85 ? 3 : 8) || L > 99 || (L < 25 && C < 22)) return { fam: 'neutral', L, C };
+  const h = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360;
+  if (h < 45 || h >= 345) return { fam: 'red', L, C, h };
+  if (h < 100) return { fam: 'amber', L, C, h };
+  if (h < 200) return { fam: 'green', L, C, h };
+  if (h < 300) return { fam: 'blue', L, C, h };
+  return { fam: 'purple', L, C, h };
+}
+
+function roleOf(prop) {
+  if (prop === 'color' || prop === 'fill' || prop === 'caret-color' || prop === 'text-decoration-color') return 'text';
+  if (prop.startsWith('background')) return 'bg';
+  if (prop.startsWith('border') || prop.startsWith('outline') || prop === 'column-rule' || prop === 'stroke') return 'border';
+  if (prop === 'box-shadow' || prop === 'text-shadow' || prop === 'filter') return 'shadow';
+  return 'other';
+}
+
+// Choose the token for one colour in one declaration.
+export function chooseToken(rgb, { role, sel, darkPanel, tokens }) {
+  const flags = [];
+  const states = stateOf(sel);
+  const generic = GENERIC_STATE.test(sel);
+  const { fam, L } = hueFamily(rgb);
+  let families;
+  let byLightness = false;
+  if (fam === 'neutral') families = ['neutral'];
+  else if (fam === 'green') families = states.includes('ok') ? ['ok', 'brand'] : ['brand', 'neutral'];
+  else if (fam === 'red' && states.includes('warn') && !states.includes('bad')) families = ['warn'];
+  else {
+    const semantic = { red: 'bad', amber: 'warn', blue: 'info' }[fam];
+    if (semantic && states.includes(semantic)) families = [semantic];
+    else if (semantic && states.length) { families = [states[0]]; flags.push(`hue ${fam} but selector says ${states[0]}`); }
+    else if (semantic && generic) families = [semantic];
+    else if (fam === 'red') { families = ['bad']; flags.push('red without a state word'); }
+    else if (L > 85) {
+      // Decorative warm or cool paper tints (sand panels, pale blue cards) become neutrals.
+      families = ['neutral'];
+    } else {
+      // Decorative bronze, orange, blue or purple: not a state, so it becomes the brand green
+      // at the same lightness (hover, accent borders, tints).
+      families = ['brand']; byLightness = true; flags.push(`decorative ${fam} -> brand by lightness`);
+    }
+  }
+  // Shadows are depth, not state: neutral unless the colour is a deliberate glow.
+  if (role === 'shadow' && (fam === 'neutral' || L < 35)) families = ['neutral'];
+  let names = families.flatMap((f) => FAMILY[f]);
+  if (role === 'text') {
+    if (darkPanel || L > 85) names = ['on-brand'];
+    else names = names.filter((n) => TEXT_OK.has(n));
+    if (!names.length) names = ['n-700'];
+  }
+  if (darkPanel && role === 'bg' && L < 40) names = ['brand-800', 'brand-700'];
+  const target = lab(rgb);
+  let best = null;
+  for (const n of names) {
+    const v = n === 'on-brand' ? [255, 255, 255] : tokens[n];
+    if (!v) continue;
+    const d = byLightness ? Math.abs(target[0] - lab(v)[0]) : dE(target, lab(v));
+    if (!best || d < best.d) best = { name: n, d };
+  }
+  if (best.d > 25) flags.push(`distance ${best.d.toFixed(1)}`);
+  // Secondary light text on a dark panel keeps a step of hierarchy below full on-brand.
+  const soft = role === 'text' && best.name === 'on-brand' && L < 97;
+  return { token: best.name, distance: best.d, flags, soft };
+}
+
+const varName = (n, role) => `var(--${(ROLE_ALIAS[role] || {})[n] || n})`;
+
+export function replacement(text, ctx) {
+  const rgb = parseColour(text);
+  if (!rgb) return null;
+  const pick = chooseToken(rgb, ctx);
+  const v = varName(pick.token, ctx.role);
+  const alpha = rgb[3];
+  let out = v;
+  if (pick.soft && alpha >= 1) out = `color-mix(in srgb, ${v} 80%, transparent)`;
+  if (alpha < 1) {
+    // Near-opaque white panels become the opaque surface (phase 2 made cards opaque).
+    if (pick.token === 'surface' && alpha >= 0.9 && ctx.role === 'bg') out = v;
+    else out = `color-mix(in srgb, ${v} ${Math.round(alpha * 1000) / 10}%, transparent)`;
+  }
+  return { out, ...pick };
+}
+
+// ---------- CSS parsing / scope ----------
+export const COLOUR_RE = /#[0-9a-fA-F]{3,8}\b|rgba?\([^()]*\)|hsla?\([^()]*\)|(?<![-\w])(?:white|black)(?![-\w])/g;
+const TW_COLOUR_RE = /(?<![-\w])(?:bg|text|border|ring|from|to|via|divide|outline|fill|stroke)-(?:white|black|(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|brand)-\d{2,3})(?:\/\d+)?(?![-\w])/g;
+
+export function parseRules(css) {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, (m) => ' '.repeat(m.length));
+  const rules = []; const stack = []; let i = 0; let selStart = 0;
+  while (i < clean.length) {
+    const ch = clean[i];
+    if (ch === '{') {
+      const sel = clean.slice(selStart, i).trim();
+      if (/^@(media|supports|layer|container)/.test(sel)) { stack.push(sel); selStart = ++i; continue; }
+      if (/^@(keyframes|-webkit-keyframes|font-face)/.test(sel)) {
+        let depth = 0; let j = i;
+        for (; j < clean.length; j += 1) { if (clean[j] === '{') depth += 1; else if (clean[j] === '}') { depth -= 1; if (!depth) break; } }
+        i = j + 1; selStart = i; continue;
+      }
+      const close = clean.indexOf('}', i);
+      rules.push({ sel, bodyStart: i + 1, bodyEnd: close, media: stack.join(' ') });
+      i = close + 1; selStart = i; continue;
+    }
+    if (ch === '}') { stack.pop(); selStart = ++i; continue; }
+    if (ch === ';' && clean.slice(selStart, i).trim().startsWith('@')) selStart = i + 1;
+    i += 1;
+  }
+  return { rules, clean };
+}
+
+function walk(dir, out = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p, out); } else out.push(p);
+  }
+  return out;
+}
+
+export function buildScope(section) {
+  const cfg = SECTIONS[section];
+  const files = walk(SRC).filter((f) => /\.(jsx?|tsx?)$/.test(f) && !/\.test\.|__tests__|setupTests/.test(f));
+  const inSection = (f) => cfg.sources.some((p) => path.relative(SRC, f).startsWith(p));
+  const words = (s) => new Set(s.match(/[A-Za-z_][\w-]*/g) || []);
+  const frags = (s) => new Set((s.match(/[\w-]+-(?=\$\{)/g) || []).filter((f) => f.length >= 6));
+  const secText = files.filter(inSection).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  const othText = files.filter((f) => !inSection(f)).map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+  const sW = words(secText); const oW = words(othText); const sF = frags(secText); const oF = frags(othText);
+  const isForeign = (f) => (cfg.foreign || []).some((p) => path.relative(SRC, f).startsWith(p));
+  const fW = words(files.filter(isForeign).map((f) => fs.readFileSync(f, 'utf8')).join('\n'));
+  const owner = (c) => {
+    if (fW.has(c) && (cfg.prefixes.test(c) || !sW.has(c))) return 'other';
+    const s = sW.has(c) || [...sF].some((f) => c.startsWith(f));
+    const o = oW.has(c) || [...oF].some((f) => c.startsWith(f));
+    return s && !o ? 'section' : o && !s ? 'other' : s && o ? 'both' : 'unused';
+  };
+  const extra = new Set(cfg.extraClasses);
+  const anchors = new Set(cfg.anchorClasses || []);
+  const partIn = (p) => {
+    const classes = (p.replace(/:not\([^)]*\)/g, '').match(/\.([A-Za-z_][\w-]*)/g) || []).map((c) => c.slice(1));
+    if (!classes.length) return false;
+    if (classes.some((c) => anchors.has(c))) return true;
+    const o = classes.map(owner);
+    if (o.includes('other')) return false;
+    if (o.includes('section')) return true;
+    return classes.some((c) => cfg.prefixes.test(c) || extra.has(c));
+  };
+  return (sel) => {
+    const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+    const r = parts.map(partIn);
+    return r.every(Boolean) ? 'in' : r.some(Boolean) ? 'partial' : 'out';
+  };
+}
+
+const DARK_PANELS = /ops-manager-command(?![-\w]*(search\s*>|search-panel))|owner-order-control(?!-action|-conflict)/;
+const TW_MAP = {
+  'bg-white': 'background-color: var(--surface)', 'border-slate-200': 'border-color: var(--line)',
+  'border-slate-100': 'border-color: var(--line-subtle)', 'bg-slate-50': 'background-color: var(--bg)',
+  'text-slate-700': 'color: var(--text-secondary)', 'text-slate-900': 'color: var(--fg)', 'text-white': 'color: var(--on-brand)',
+};
+
+function fontPx(v) {
+  const t = v.trim();
+  let m = t.match(/^([\d.]+)(px|rem)$/);
+  if (m) return parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1);
+  m = t.match(/^clamp\(\s*([\d.]+)(px|rem)/);
+  if (m) return parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1);
+  return null;
+}
+
+export function tokenizeFile(file, { scope, owned, tokens, review }) {
+  const css = fs.readFileSync(file, 'utf8');
+  const { rules, clean } = parseRules(css);
+  const edits = [];
+  const rel = path.relative(ROOT, file);
+  for (const r of rules) {
+    const sc = owned ? 'in' : scope(r.sel);
+    if (sc !== 'in') continue;
+    const sel = r.sel.replace(/\s+/g, ' ');
+    const line = css.slice(0, r.bodyStart).split('\n').length;
+    const darkPanel = DARK_PANELS.test(sel);
+    // Declarations: walk the cleaned body so comments never match, edit the original by offset.
+    const body = clean.slice(r.bodyStart, r.bodyEnd);
+    let off = 0;
+    for (const raw of body.split(';')) {
+      const start = r.bodyStart + off; off += raw.length + 1;
+      const m = raw.match(/^(\s*)([@\w-]+)(\s*:?\s*)([\s\S]*?)\s*$/);
+      if (!m) continue;
+      const prop = m[2];
+      if (prop.startsWith('--')) continue;
+      const valStart = start + m[1].length + m[2].length + m[3].length;
+      const value = m[4];
+      if (prop === '@apply') {
+        const utils = value.split(/\s+/);
+        const colourUtils = utils.filter((u) => new RegExp(`^${TW_COLOUR_RE.source}$`).test(u));
+        if (!colourUtils.length) continue;
+        const unknown = colourUtils.filter((u) => !TW_MAP[u]);
+        if (unknown.length) { review.push({ rel, line, sel, prop, from: value, to: '(unchanged)', flags: [`unmapped utilities ${unknown.join(' ')}`] }); continue; }
+        const kept = utils.filter((u) => !colourUtils.includes(u));
+        const decls = colourUtils.map((u) => TW_MAP[u]);
+        const to = `${kept.length ? `@apply ${kept.join(' ')};\n  ` : ''}${decls.join(';\n  ')}`;
+        edits.push({ start: start + m[1].length, end: start + raw.trimEnd().length, text: to });
+        review.push({ rel, line, sel, prop, from: value, to: decls.join('; '), flags: [] });
+        continue;
+      }
+      if (prop === 'font-size') {
+        const px = fontPx(value);
+        if (px !== null && px < 13) {
+          edits.push({ start: valStart, end: valStart + value.length, text: 'var(--text-xs)' });
+          review.push({ rel, line, sel, prop, from: value, to: 'var(--text-xs) (13px)', flags: [] });
+        }
+        continue;
+      }
+      const role = roleOf(prop);
+      const stripped = value.replace(/var\([^()]*\)/g, (s) => ' '.repeat(s.length));
+      const found = [...stripped.matchAll(COLOUR_RE)];
+      if (!found.length) continue;
+      let newValue = value; let shift = 0; const changes = []; const flags = [];
+      for (const f of found) {
+        const rep = replacement(f[0], { role: role === 'other' ? 'bg' : role, sel, darkPanel, tokens });
+        if (!rep) { flags.push(`unparsed ${f[0]}`); continue; }
+        newValue = newValue.slice(0, f.index + shift) + rep.out + newValue.slice(f.index + shift + f[0].length);
+        shift += rep.out.length - f[0].length;
+        changes.push(`${f[0]} -> ${rep.out} (dE ${rep.distance.toFixed(1)})`);
+        flags.push(...rep.flags);
+      }
+      if (newValue !== value) {
+        edits.push({ start: valStart, end: valStart + value.length, text: newValue });
+        review.push({ rel, line, sel, prop, from: value, to: newValue, changes, flags: [...new Set(flags)] });
+      }
+    }
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = css;
+  for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return { out, changed: edits.length };
+}
+
+export function countLiterals(section) {
+  const cfg = SECTIONS[section];
+  const scope = buildScope(section);
+  const result = { css: 0, cssDistinct: new Set(), js: 0, perFile: {} };
+  for (const f of cfg.cssFiles) {
+    const file = path.join(SRC, f);
+    const owned = cfg.ownedCssFiles.includes(f);
+    const { rules, clean } = parseRules(fs.readFileSync(file, 'utf8'));
+    let n = 0;
+    for (const r of rules) {
+      if (!owned && scope(r.sel) !== 'in') continue;
+      for (const d of clean.slice(r.bodyStart, r.bodyEnd).split(';')) {
+        const m = d.match(/^\s*([@\w-]+)\s*:?\s*([\s\S]*)$/);
+        if (!m || m[1].startsWith('--')) continue;
+        const v = m[2].replace(/var\([^()]*\)/g, '');
+        const hits = m[1] === '@apply' ? (v.match(TW_COLOUR_RE) || []) : (v.match(COLOUR_RE) || []);
+        hits.forEach((h) => result.cssDistinct.add(h.toLowerCase().replace(/\s+/g, '')));
+        n += hits.length;
+      }
+    }
+    result.perFile[f] = n; result.css += n;
+  }
+  const jsFiles = walk(SRC).filter((f) => /\.(jsx?)$/.test(f) && !/\.test\./.test(f) && cfg.jsFiles.some((p) => path.relative(SRC, f).startsWith(p)));
+  for (const f of jsFiles) {
+    const src = fs.readFileSync(f, 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
+    const hits = (src.match(/['"`][^'"`\n]*?(#[0-9a-fA-F]{3,8}\b|rgba?\()[^'"`\n]*?['"`]/g) || []).length;
+    if (hits) { result.perFile[path.relative(SRC, f)] = hits; result.js += hits; }
+  }
+  return result;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const section = opt('--section') || 'ops';
+  if (!SECTIONS[section]) { console.error(`unknown section ${section}`); process.exit(2); }
+  if (args.includes('--count')) {
+    const c = countLiterals(section);
+    console.log(JSON.stringify({ section, cssOccurrences: c.css, cssDistinct: c.cssDistinct.size, jsOccurrences: c.js, perFile: c.perFile }, null, 2));
+    return;
+  }
+  const cfg = SECTIONS[section];
+  const tokens = readTokens();
+  const scope = buildScope(section);
+  const review = [];
+  let total = 0;
+  for (const f of cfg.cssFiles) {
+    const file = path.join(SRC, f);
+    const { out, changed } = tokenizeFile(file, { scope, owned: cfg.ownedCssFiles.includes(f), tokens, review });
+    total += changed;
+    if (args.includes('--write') && changed) fs.writeFileSync(file, out);
+  }
+  const flagged = review.filter((r) => r.flags.length);
+  const reviewPath = opt('--review');
+  if (reviewPath) {
+    const lines = [`# visual-tokenize review list (section ${section})`, '', `${review.length} declarations changed, ${flagged.length} flagged for hand review.`, '',
+      '## Flagged', '', ...flagged.map((r) => `- ${r.rel}:${r.line} \`${r.sel.slice(0, 120)}\` ${r.prop}: \`${r.from}\` -> \`${r.to}\` — ${r.flags.join('; ')}`),
+      '', '## All changes', '', ...review.map((r) => `- ${r.rel}:${r.line} \`${r.sel.slice(0, 120)}\` ${r.prop}: \`${r.from}\` -> \`${r.to}\``)];
+    fs.writeFileSync(reviewPath, `${lines.join('\n')}\n`);
+  }
+  console.log(`${args.includes('--write') ? 'wrote' : 'dry run'}: ${total} declarations, ${flagged.length} flagged${reviewPath ? `, review list ${reviewPath}` : ''}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
