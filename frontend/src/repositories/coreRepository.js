@@ -449,6 +449,10 @@ export const coreRepository = {
       return getPayloadData(await operationsService.getDashboard(params));
     },
 
+    async getDashboardView(params = {}, config = {}) {
+      return getPayloadData(await operationsService.getDashboardView(params, config));
+    },
+
     async getSummary() {
       return getPayloadData(await operationsService.getSummary());
     },
