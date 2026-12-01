@@ -1054,6 +1054,13 @@ export const operationsService = {
         throw new Error('Daily operations reports require the remote operations service');
       }
     ),
+  getPerformancePeriods: (params = {}, config = {}) =>
+    withFallback(
+      () => remoteOperationsService.getPerformancePeriods(params, config),
+      async () => {
+        throw new Error('Weekly and monthly performance requires the remote operations service');
+      }
+    ),
   listEndOfDaySnapshots: (params = {}) =>
     withFallback(
       () => remoteOperationsService.listEndOfDaySnapshots(params),
