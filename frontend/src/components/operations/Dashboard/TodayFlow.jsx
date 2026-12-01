@@ -53,7 +53,7 @@ function FlowChart({ rows, currentHour, lang, t }) {
   );
 }
 
-export default function TodayFlow({ flow, role, lang = 'ar', t, linkState, sectionNote = null }) {
+export default function TodayFlow({ flow, role, lang = 'ar', t, linkState, rememberFocus, sectionNote = null }) {
   const hours = Array.isArray(flow?.hours) ? flow.hours : [];
   const { first, last } = flowHourRange(hours, flow?.currentHour);
   const byHour = new Map(hours.map((hour) => [hour.hour, hour]));
@@ -70,7 +70,7 @@ export default function TodayFlow({ flow, role, lang = 'ar', t, linkState, secti
       {unscheduled ? (
         <p className="ops-flow__unscheduled">
           <span>{t.unscheduled}</span>{' '}
-          <DashboardLink target={unscheduled.target} role={role} state={linkState} ariaLabel={`${unscheduled.planned} ${t.unscheduled}`} testId="flow-unscheduled">
+          <DashboardLink id="ops-focus-flow-unscheduled" onNavigate={rememberFocus} target={unscheduled.target} role={role} state={linkState} ariaLabel={`${unscheduled.planned} ${t.unscheduled}`} testId="flow-unscheduled">
             {unscheduled.planned}
           </DashboardLink>
         </p>
@@ -88,7 +88,7 @@ export default function TodayFlow({ flow, role, lang = 'ar', t, linkState, secti
                     <th scope="row" data-label={t.hour}>{hourLabel(row.hour)}</th>
                     {['planned', 'started', 'completed'].map((key) => (
                       <td className="is-numeric" data-label={t[key]} key={key}>
-                        <DashboardLink target={row.targets?.[key]} role={role} state={linkState} ariaLabel={`${row[key] || 0} ${t[key]} ${hourLabel(row.hour)}`} testId={`flow-${key}-${row.hour}`}>
+                        <DashboardLink id={`ops-focus-flow-${key}-${row.hour}`} onNavigate={rememberFocus} target={row.targets?.[key]} role={role} state={linkState} ariaLabel={`${row[key] || 0} ${t[key]} ${hourLabel(row.hour)}`} testId={`flow-${key}-${row.hour}`}>
                           {row[key] || 0}
                         </DashboardLink>
                       </td>

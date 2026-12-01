@@ -6,6 +6,7 @@ import { ErrorState, KpiTile, SectionHeader, Skeleton } from '../../reportsUi';
 import OperationsGlobalSearch from '../OperationsGlobalSearch';
 import DashboardLink from './DashboardLink';
 import DashboardTrends from './DashboardTrends';
+import SeverityMark from './SeverityMark';
 import OperationsWorkspaceSwitcher from './OperationsWorkspaceSwitcher';
 import TodayFlow from './TodayFlow';
 import { useAuth } from '../../../context/AuthContext';
@@ -21,6 +22,7 @@ import {
   dashboardCopy,
   durationText,
   isNumber,
+  listLinkState,
   operationsBasePath,
   riyadhTime,
   splitQueueText,
@@ -29,27 +31,11 @@ import {
 } from '../../../utils/operationsDashboard';
 import './operationsDashboard.css';
 
-const SEVERITY_ICON = {
-  critical: 'M8 2l6.5 11.5h-13z',
-  warning: 'M8 1.5l6.5 6.5-6.5 6.5-6.5-6.5z',
-  info: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z',
-  unknown: 'M5.5 6a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M8 12.5v.5',
-  none: 'M4 8h8',
-};
 const SYNC_TONE = { fresh: 'ok', late: 'watch', needs_review: 'risk', unknown: 'neutral' };
 const CLOSE_TONE = { open: 'neutral', close_due: 'risk', closed: 'ok', unknown: 'neutral' };
 const TEAM_METRICS = ['orders', 'completed', 'atRisk', 'noPickupSignal', 'late'];
 const SECTION_KEYS = ['orders', 'facts', 'command', 'trends', 'dayClose'];
 
-export function SeverityMark({ severity = 'none', t }) {
-  const key = SEVERITY_ICON[severity] ? severity : 'unknown';
-  return (
-    <span className={`ops-sev ops-sev--${key}`} data-severity={key}>
-      <svg aria-hidden="true" viewBox="0 0 16 16" width="12" height="12"><path d={SEVERITY_ICON[key]} fill={key === 'critical' || key === 'warning' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-      <span className="ops-sev__text">{t.severity[key]}</span>
-    </span>
-  );
-}
 
 function sectionProblems(sectionStatus = {}) {
   return SECTION_KEYS.filter((key) => sectionStatus?.[key] && sectionStatus[key] !== 'ok').map((key) => ({ key, state: sectionStatus[key] }));
@@ -78,6 +64,8 @@ function NowTile({ counter, role, t, linkState, rememberFocus }) {
       {severity !== 'none' ? <SeverityMark severity={severity} t={t} /> : null}
     </>
   );
+  // Collapsed on phones (height budget), open on wider screens.
+  const breakdownOpen = typeof window === 'undefined' || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 640px)').matches;
   const breakdown = counter.key === 'zamil_return' && counter.breakdown && typeof counter.breakdown.overdue === 'object' ? counter.breakdown : null;
   return (
     <li className={`ops-now-tile is-${severity}${value === 0 ? ' is-zero' : ''}`} data-counter={counter.key} data-phase={counter.phase || counter.key}>
@@ -88,20 +76,21 @@ function NowTile({ counter, role, t, linkState, rememberFocus }) {
           data-testid={`counter-${counter.key}`}
           id={`ops-focus-counter-${counter.key}`}
           onClick={() => rememberFocus?.(`ops-focus-counter-${counter.key}`)}
-          state={linkState}
+          state={listLinkState(linkState, { id: `ops-focus-counter-${counter.key}`, target: counter.target, count: value })}
           to={href}
         >
           {tile}
         </Link>
       ) : <div className="ops-now-tile__link" data-testid={`counter-${counter.key}`}>{tile}</div>}
       {breakdown ? (
-        <p className="ops-now-tile__breakdown">
+        <details className="ops-now-tile__breakdown" open={breakdownOpen}>
+          <summary>{t.breakdown}</summary>
           <span>{t.overdue}</span>{' '}
           <DashboardLink id="ops-focus-counter-return-overdue" onNavigate={rememberFocus} target={breakdown.overdue.target} role={role} state={linkState} ariaLabel={`${breakdown.overdue.value} ${t.overdue}`} testId="counter-return-overdue">{breakdown.overdue.value}</DashboardLink>
           <span aria-hidden="true"> · </span>
           <span>{t.dueSoon}</span>{' '}
           <DashboardLink id="ops-focus-counter-return-due-soon" onNavigate={rememberFocus} target={breakdown.dueSoon.target} role={role} state={linkState} ariaLabel={`${breakdown.dueSoon.value} ${t.dueSoon}`} testId="counter-return-due-soon">{breakdown.dueSoon.value}</DashboardLink>
-        </p>
+        </details>
       ) : null}
     </li>
   );
@@ -220,6 +209,31 @@ function DayCloseReadiness({ dayClose, role, t, sectionNote }) {
   );
 }
 
+// The sticky command bar sits under the app's top bar: its measured height (0 when the bar is
+// missing or not pinned) becomes --ops-sticky-top, kept current through resizes and wrapping.
+export function useTopBarOffset(selector = '.ds-topbar') {
+  const [offset, setOffset] = useState(0);
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const bar = document.querySelector(selector);
+    if (!bar) return undefined;
+    const measure = () => {
+      const position = window.getComputedStyle(bar).position;
+      const pinned = position === 'sticky' || position === 'fixed';
+      setOffset(pinned ? Math.ceil(bar.getBoundingClientRect().height) : 0);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(bar);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [selector]);
+  return offset;
+}
+
 function useClock(intervalMs = 30000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -251,6 +265,8 @@ export default function OperationsCommandDashboard() {
   const globalSearch = useOperationsGlobalSearch();
   const [searchOpen, setSearchOpen] = useState(false);
   const focusRestoredRef = useRef(false);
+  const topOffset = useTopBarOffset();
+  const rootStyle = useMemo(() => ({ '--ops-sticky-top': `${topOffset}px` }), [topOffset]);
 
   const updateParams = useCallback((patch) => {
     const next = new URLSearchParams(location.search || '');
@@ -267,6 +283,8 @@ export default function OperationsCommandDashboard() {
     const element = document.getElementById(hash.slice(1));
     if (!element) return;
     focusRestoredRef.current = true;
+    const folded = element.closest?.('details');
+    if (folded && !folded.open) folded.open = true;
     element.scrollIntoView?.({ block: 'center' });
     element.focus?.();
   }, [data, location.hash]);
@@ -368,7 +386,7 @@ export default function OperationsCommandDashboard() {
 
   if (!data) {
     return (
-      <section className="page-shell reports-ui ops-dashboard" dir={isRTL ? 'rtl' : 'ltr'} aria-busy={query.loading ? 'true' : 'false'}>
+      <section className="page-shell reports-ui ops-dashboard" dir={isRTL ? 'rtl' : 'ltr'} aria-busy={query.loading ? 'true' : 'false'} style={rootStyle}>
         {header}
         <div className="ops-panel">
           {query.loading || !query.error
@@ -380,7 +398,7 @@ export default function OperationsCommandDashboard() {
   }
 
   return (
-    <section className="page-shell reports-ui ops-dashboard" dir={isRTL ? 'rtl' : 'ltr'} aria-busy={query.refreshing ? 'true' : 'false'}>
+    <section className="page-shell reports-ui ops-dashboard" dir={isRTL ? 'rtl' : 'ltr'} aria-busy={query.refreshing ? 'true' : 'false'} style={rootStyle}>
       {header}
 
       {query.error ? (
@@ -417,10 +435,10 @@ export default function OperationsCommandDashboard() {
           t={t}
           total={data.actionQueueTotal ?? (data.actionQueue || []).length}
         />
-        <TodayFlow flow={data.flow} lang={language} linkState={linkState} role={role} t={t} />
+        <TodayFlow flow={data.flow} lang={language} linkState={linkState} rememberFocus={rememberFocus} role={role} sectionNote={ordersNote} t={t} />
       </div>
 
-      <TeamCards lang={language} linkState={linkState} rememberFocus={rememberFocus} role={role} t={t} teams={data.teams || []} />
+      <TeamCards lang={language} linkState={linkState} rememberFocus={rememberFocus} role={role} sectionNote={ordersNote} t={t} teams={data.teams || []} />
 
       <DashboardTrends
         lang={language}

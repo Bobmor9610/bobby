@@ -190,19 +190,137 @@ test('today flow: planned is dashed, actual solid, with a text table whose numbe
   expect(byTestId('flow-current-hour')).not.toBeNull();
 });
 
-test('trends toggle between 7 and 30 days; delayed cities are plain text with a tooltip', async () => {
+test('trends toggle between 7 and 30 days; trend numbers are plain, with a separate details link', async () => {
   await render();
-  expect(byTestId('trend-completion').textContent).toBe('80%');
-  expect(byTestId('trend-completion').getAttribute('href')).toContain('/operations-manager/performance?period=week');
+  const completion = byTestId('trend-completion');
+  expect(completion.textContent).toBe('80%');
+  expect(completion.tagName).toBe('SPAN');
+  expect(completion.classList.contains('is-plain')).toBe(true);
+  expect(byTestId('trend-reasons').querySelector('a')).toBeNull();
+  expect(byTestId('trend-returns').querySelector('a')).toBeNull();
+  const details = byTestId('trend-rates-details');
+  expect(details.classList.contains('ops-details-link')).toBe(true);
+  expect(details.classList.contains('ops-num')).toBe(false);
+  expect(details.textContent).toBe('View details');
+  expect(details.getAttribute('href')).toContain('/operations-manager/performance?period=week');
+  expect(details.parentElement.textContent).toContain('not an order list');
+  expect(byTestId('trend-returns-details').getAttribute('href')).toBe('/operations-manager/operations-date?date=2026-12-01');
   const thirty = Array.from(host.querySelectorAll('.ops-switch button')).find((button) => button.textContent === '30 days');
   await click(thirty);
   expect(byTestId('trend-completion').textContent).toBe('75%');
-  expect(byTestId('trend-completion').getAttribute('href')).toContain('period=month');
+  expect(byTestId('trend-reasons-details').getAttribute('href')).toContain('period=month');
   const cities = byTestId('delayed-cities');
   expect(cities.querySelector('a')).toBeNull();
   expect(cities.querySelector('.is-plain').getAttribute('title')).toContain('no order list for cities');
   const links = Array.from(host.querySelectorAll('.ops-trends__links a')).map((link) => link.getAttribute('href'));
   expect(links).toEqual(expect.arrayContaining([expect.stringContaining('/operations-manager/performance?period=week'), '/operations-manager/operations-date?date=2026-12-01']));
+});
+
+test('a counter link carries the dashboard to return to (with focus) and the clicked number', async () => {
+  await render('/operations-manager?window=30');
+  await click(byTestId('counter-at_risk'));
+  expect(probe().state).toEqual({
+    from: 'operations-dashboard',
+    returnTo: '/operations-manager?window=30#ops-focus-counter-at_risk',
+    expected: { category: 'at_risk', date: '2026-12-01', team: null, hour: null, count: 4 },
+  });
+});
+
+test('a team metric link carries its team and count for the list', async () => {
+  await render();
+  await click(byTestId('team-10-orders'));
+  expect(probe().state.expected).toEqual({ category: 'day_orders', date: '2026-12-01', team: '10', hour: null, count: 6 });
+  expect(probe().state.returnTo).toBe('/operations-manager#ops-focus-team-10-orders');
+});
+
+test('a queue row without SO or request number shows its reference once', async () => {
+  const fixture = operationsFixture();
+  fixture.actionQueue = [
+    { ...fixture.actionQueue[0], orderId: 901, soId: null, requestNumber: null, woId: null, reference: '#901', textEn: '#901: no change for 4 days.', textAr: '#901: دون تغيير منذ 4 أيام.' },
+    { ...fixture.actionQueue[1], orderId: 902, soId: null, requestNumber: null, woId: 'WO-902', textEn: 'WO-902: no change for 5 days.', textAr: 'WO-902: دون تغيير منذ 5 أيام.' },
+  ];
+  coreRepository.operations.getDashboardView.mockResolvedValue(fixture);
+  await render();
+  const first = byTestId('queue-item-901');
+  expect(first.querySelector('bdi').textContent).toBe('#901');
+  expect(first.textContent.match(/#901/g)).toHaveLength(1);
+  const second = byTestId('queue-item-902');
+  expect(second.querySelector('bdi').textContent).toBe('WO-902');
+  expect(second.textContent.match(/WO-902/g)).toHaveLength(1);
+});
+
+test('a partial orders read is noted on the queue, the flow and the team cards', async () => {
+  coreRepository.operations.getDashboardView.mockResolvedValue(operationsFixture({
+    sectionStatus: { orders: 'partial', facts: 'ok', command: 'ok', trends: 'ok', dayClose: 'ok' },
+  }));
+  await render();
+  for (const selector of ['.ops-queue', '.ops-flow', '.ops-teams']) {
+    expect(host.querySelector(`${selector} .ops-section-note`).textContent).toContain('Orders: partial data');
+  }
+});
+
+test('the sticky offset is measured from the pinned top bar, and is 0 without one', async () => {
+  await render();
+  expect(host.querySelector('.ops-dashboard').style.getPropertyValue('--ops-sticky-top')).toBe('0px');
+  act(() => root.unmount());
+  const bar = document.createElement('header');
+  bar.className = 'ds-topbar';
+  bar.style.position = 'sticky';
+  bar.getBoundingClientRect = () => ({ height: 63.4, width: 1000, top: 0, left: 0, right: 1000, bottom: 63.4 });
+  document.body.prepend(bar);
+  root = createRoot(host);
+  await render();
+  expect(host.querySelector('.ops-dashboard').style.getPropertyValue('--ops-sticky-top')).toBe('64px');
+  bar.getBoundingClientRect = () => ({ height: 110 });
+  await act(async () => { window.dispatchEvent(new Event('resize')); await flush(); });
+  expect(host.querySelector('.ops-dashboard').style.getPropertyValue('--ops-sticky-top')).toBe('110px');
+  bar.remove();
+});
+
+test('the workspace menu closes on Escape and returns focus to its button; desktop shows the tabs', async () => {
+  await render();
+  const toggle = host.querySelector('.ops-ws-switcher__toggle');
+  await click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => {
+    host.querySelector('.ops-ws-switcher__nav a').focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+  });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(toggle);
+  await click(toggle);
+  await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await flush(); });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  const css = fs.readFileSync(path.join(__dirname, 'operationsDashboard.css'), 'utf8');
+  const desktop = css.slice(css.indexOf('@media (min-width: 1024px)'));
+  expect(desktop).toMatch(/\.ops-ws-switcher__toggle \{ display: none/);
+  expect(desktop).toMatch(/\.ops-ws-switcher__nav[^{]*\{ display: block; position: static/);
+});
+
+test('phones keep the date input and the returns breakdown (collapsed)', async () => {
+  const original = window.matchMedia;
+  window.matchMedia = (query) => ({ matches: query === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} });
+  try {
+    await render();
+    const breakdown = host.querySelector('details.ops-now-tile__breakdown');
+    expect(breakdown).not.toBeNull();
+    expect(breakdown.open).toBe(false);
+    expect(breakdown.querySelector('summary').textContent).toBe('Breakdown');
+    expect(host.querySelector('.ops-command__date input[type="date"]')).not.toBeNull();
+  } finally {
+    window.matchMedia = original;
+  }
+  const css = fs.readFileSync(path.join(__dirname, 'operationsDashboard.css'), 'utf8');
+  const phone = css.slice(css.indexOf('@media (max-width: 640px)'));
+  expect(phone).not.toMatch(/ops-command__date \{ display: none/);
+  expect(phone).not.toMatch(/ops-now-tile__breakdown[^{]*\{ display: none/);
+  expect(phone).toMatch(/\.ops-command__date input \{ inline-size: 8\.5rem/);
+});
+
+test('on wider screens the returns breakdown is open', async () => {
+  await render();
+  expect(host.querySelector('details.ops-now-tile__breakdown').open).toBe(true);
 });
 
 test('day-close readiness links the awaiting-reason and follow-up numbers to the report sections', async () => {
