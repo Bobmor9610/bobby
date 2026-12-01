@@ -7,7 +7,7 @@ const labels = {
 };
 
 const cell = (value, extra = {}) => ({ value: value ?? '', ...extra });
-const header = (values) => values.map((value) => cell(value, { fontWeight: 'bold', backgroundColor: '#DDEFEA' }));
+const header = (values) => values.map((value) => cell(value, { fontWeight: 'bold', backgroundColor: '#E9EFEC' }));
 const row = (values) => values.map((value) => value instanceof Date ? cell(value, { type: Date, format: 'yyyy-mm-dd' }) : cell(value));
 
 export function buildEndOfDayWorkbook(report = {}, { lang = 'ar' } = {}) {

@@ -506,6 +506,9 @@ const waitForPdfFonts = async () => {
       await Promise.all([
         document.fonts.load('400 16px "Noto Sans Arabic"'),
         document.fonts.load('700 16px "Noto Sans Arabic"'),
+        // The app stylesheet already loads these (tokens.css); wait so html2canvas draws with them.
+        document.fonts.load('400 16px "Tajawal"'),
+        document.fonts.load('700 16px "IBM Plex Sans Arabic"'),
         document.fonts.ready,
       ]);
     } catch {
@@ -530,21 +533,28 @@ const buildKpiCards = (payload) => {
   return cards
     .map(
       ([label, value]) => `
-        <div style="padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fff;">
-          <div style="font-size:12px;color:#8a6d4f;margin-bottom:4px;">${escapeHtml(label)}</div>
-          <div style="font-size:24px;font-weight:800;color:#2f2418;">${escapeHtml(value)}</div>
+        <div style="padding:12px 14px;border:1px solid #d6dfdb;border-radius:16px;background:#ffffff;">
+          <div style="font-size:13px;color:#4f5f58;margin-bottom:4px;">${escapeHtml(label)}</div>
+          <div style="font-size:24px;font-weight:800;color:#17251f;font-variant-numeric:tabular-nums;">${escapeHtml(value)}</div>
         </div>
       `
     )
     .join('');
 };
 
-const exportMonitoringPdf = async (payload, lang) => {
-  await waitForPdfFonts();
-  const html2pdf = await loadHtml2Pdf();
+// PDF palette (visual system phase 3, reports): html2canvas renders this markup outside the app
+// stylesheet, so it carries literal colours. Each one equals a light token in styles/tokens.css:
+// n-900 text, n-600 secondary text, n-200 lines, n-100 table header with n-700 text, n-50 header tint.
+// Nothing is smaller than 13px, and headings name the heading font first.
+const PDF_HEAD_FONT = '"IBM Plex Sans Arabic", "Tajawal", "Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif';
+const pdfBodyFont = (lang) =>
+  lang === 'ar' ? '"Tajawal", "Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : '"Tajawal", Arial, "Segoe UI", sans-serif';
+
+export const monitoringPdfWrapperStyle = (lang = 'ar') =>
+  `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#ffffff;color:#17251f;font-family:${pdfBodyFont(lang)};padding:28px;`;
+
+export function buildMonitoringPdfMarkup(payload, lang = 'ar') {
   const t = payload.labels;
-  const fontFamily =
-    lang === 'ar' ? '"Noto Sans Arabic", Tahoma, "Segoe UI", Arial, sans-serif' : 'Arial, "Segoe UI", sans-serif';
   const technicianRows = payload.technicianRows.length
     ? payload.technicianRows
         .map(
@@ -612,29 +622,26 @@ const exportMonitoringPdf = async (payload, lang) => {
         .join('')
     : `<tr><td colspan="11">${escapeHtml(t.noOrders)}</td></tr>`;
 
-  const wrapper = document.createElement('div');
-  wrapper.setAttribute('data-pdf-export', 'true');
-  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  wrapper.style.cssText = `position:absolute;left:0;top:0;width:1120px;max-width:1122px;min-height:720px;overflow:visible;z-index:2147483647;opacity:1;pointer-events:none;background:#fff;color:#1f2937;font-family:${fontFamily};padding:28px;`;
-  wrapper.innerHTML = `
+  return `
     <style>
-      table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:11px; margin-top:10px; }
-      th, td { border:1px solid #eadfcf; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; overflow-wrap:anywhere; word-break:break-word; }
-      thead th { background:#f8f2e8; color:#6f4b25; font-weight:800; }
-      h2 { margin:0 0 8px; font-size:18px; color:#2f2418; }
+      table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:13px; margin-top:10px; font-variant-numeric:tabular-nums; }
+      th, td { border:1px solid #d6dfdb; padding:8px 10px; vertical-align:top; text-align:${lang === 'ar' ? 'right' : 'left'}; overflow-wrap:anywhere; word-break:break-word; }
+      thead th { background:#e9efec; color:#36463f; font-weight:800; }
+      h1, h2 { font-family:${PDF_HEAD_FONT}; color:#17251f; }
+      h2 { margin:0 0 8px; font-size:18px; }
       section { margin-top:22px; }
     </style>
-    <header style="display:grid;gap:10px;padding:20px;border-radius:24px;background:linear-gradient(135deg,#fff7eb,#ffffff);border:1px solid #eadfcf;">
+    <header style="display:grid;gap:10px;padding:20px;border-radius:24px;background:linear-gradient(135deg,#f6f9f7,#ffffff);border:1px solid #d6dfdb;">
       <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;">
         <div style="display:grid;gap:6px;">
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(t.title)}</div>
-          <h1 style="margin:0;font-size:28px;color:#2f2418;">${escapeHtml(payload.title)}</h1>
-          <p style="margin:0;color:#6b7280;">${escapeHtml(payload.subtitle)}</p>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(t.title)}</div>
+          <h1 style="margin:0;font-size:28px;color:#17251f;">${escapeHtml(payload.title)}</h1>
+          <p style="margin:0;color:#4f5f58;">${escapeHtml(payload.subtitle)}</p>
         </div>
         <div style="display:grid;gap:6px;text-align:${lang === 'ar' ? 'left' : 'right'};">
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(t.period)}</div>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(t.period)}</div>
           <strong>${escapeHtml(payload.fileDate)}</strong>
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(payload.generatedAt)}</div>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(payload.generatedAt)}</div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">${buildKpiCards(payload)}</div>
@@ -694,6 +701,16 @@ const exportMonitoringPdf = async (payload, lang) => {
       </table>
     </section>
   `;
+}
+
+const exportMonitoringPdf = async (payload, lang) => {
+  await waitForPdfFonts();
+  const html2pdf = await loadHtml2Pdf();
+  const wrapper = document.createElement('div');
+  wrapper.setAttribute('data-pdf-export', 'true');
+  wrapper.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  wrapper.style.cssText = monitoringPdfWrapperStyle(lang);
+  wrapper.innerHTML = buildMonitoringPdfMarkup(payload, lang);
 
   document.body.appendChild(wrapper);
   try {

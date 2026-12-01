@@ -23,7 +23,9 @@
 //   node scripts/visual-tokenize.mjs --section ops [--write] [--review out.md] [--count]
 //     --write   apply the changes to the CSS files (default: dry run)
 //     --review  write the review list (markdown) to this path
-//     --count   print only the remaining literal count for the section (CSS rules + section JS files)
+//     --count   print only the remaining literal count for the section (CSS rules + section JS files),
+//               literals hidden in var() fallbacks, font sizes under 13px, and for print HTML files
+//               the literals that are not light token values
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -67,6 +69,33 @@ export const SECTIONS = {
     cssFiles: ['index.css', 'components/operations/Dashboard/operationsDashboard.css'],
     // CSS files that belong to the section entirely (every rule in scope).
     ownedCssFiles: ['components/operations/Dashboard/operationsDashboard.css'],
+  },
+  reports: {
+    // End-of-day report and daily monitoring (OperationsDatePage, mode="monitoring"), the
+    // weekly/monthly performance page and the shared .reports-ui components.
+    sources: [
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx',
+      'components/reportsUi/', 'utils/endOfDay', 'utils/performancePeriods', 'utils/dayCloseCopy.js',
+    ],
+    jsFiles: ['pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'components/reportsUi/'],
+    // Print HTML is standalone (opened in its own window) and Excel cells take plain colours, so
+    // literal hex values are allowed there; they are counted separately and must equal light token values.
+    printFiles: ['utils/endOfDayPrintReport.js', 'utils/performancePeriodsExport.js', 'utils/endOfDayWorkbook.js'],
+    prefixes: /^(r|pp|operations-end-day|operations-snapshot|operations-date)[-_]/,
+    // Operations (phase 3, done), the closure monitor and the later sections stay out of scope.
+    foreign: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+      'pages/ClosureMonitorPage.jsx', 'pages/Project', 'components/customerService/',
+      'pages/CustomerComplaints.jsx', 'pages/CustomerEngagement', 'pages/CustomerPortal.jsx', 'pages/WhatsAppTriagePage.jsx',
+      'pages/AccountantWorkspace.jsx', 'components/additionalWorks/', 'pages/TechnicianAdditionalWorks.jsx', 'pages/Home.jsx',
+      'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+    ],
+    extraClasses: [],
+    anchorClasses: [],
+    cssFiles: ['index.css', 'pages/OperationsDatePage.css', 'pages/PerformancePeriodsPage.css', 'components/reportsUi/reportsUi.css'],
+    ownedCssFiles: ['pages/OperationsDatePage.css', 'pages/PerformancePeriodsPage.css', 'components/reportsUi/reportsUi.css'],
   },
 };
 
@@ -377,7 +406,7 @@ export function tokenizeFile(file, { scope, owned, tokens, review }) {
 export function countLiterals(section) {
   const cfg = SECTIONS[section];
   const scope = buildScope(section);
-  const result = { css: 0, cssDistinct: new Set(), js: 0, perFile: {} };
+  const result = { css: 0, cssDistinct: new Set(), js: 0, perFile: {}, varFallback: 0, fontUnder13: 0, print: {} };
   for (const f of cfg.cssFiles) {
     const file = path.join(SRC, f);
     const owned = cfg.ownedCssFiles.includes(f);
@@ -390,6 +419,9 @@ export function countLiterals(section) {
         if (!m || m[1].startsWith('--')) continue;
         const v = m[2].replace(/var\([^()]*\)/g, '');
         const hits = m[1] === '@apply' ? (v.match(TW_COLOUR_RE) || []) : (v.match(COLOUR_RE) || []);
+        // Literals hidden in a var() fallback (var(--undefined, #hex)) are reported separately.
+        for (const fb of m[2].matchAll(/var\(--[\w-]+\s*,([^()]*)\)/g)) result.varFallback += (fb[1].match(COLOUR_RE) || []).length;
+        if (m[1] === 'font-size') { const px = fontPx(m[2]); if (px !== null && px < 13) result.fontUnder13 += 1; }
         hits.forEach((h) => result.cssDistinct.add(h.toLowerCase().replace(/\s+/g, '')));
         n += hits.length;
       }
@@ -401,6 +433,15 @@ export function countLiterals(section) {
     const src = fs.readFileSync(f, 'utf8').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
     const hits = (src.match(/['"`][^'"`\n]*?(#[0-9a-fA-F]{3,8}\b|rgba?\()[^'"`\n]*?['"`]/g) || []).length;
     if (hits) { result.perFile[path.relative(SRC, f)] = hits; result.js += hits; }
+  }
+  // Standalone print HTML (allowed to hold literals): every literal must equal a light token value.
+  const tokenHex = new Set(Object.values(readTokens()).map((rgb) => `#${rgb.slice(0, 3).map((c) => c.toString(16).padStart(2, '0')).join('')}`));
+  for (const f of cfg.printFiles || []) {
+    const raw = fs.readFileSync(path.join(SRC, f), 'utf8');
+    // Only the <style> blocks and Excel cell colours: entities such as &#039; are not colours.
+    const src = [...raw.matchAll(/<style>([\s\S]*?)<\/style>|[cC]olor:\s*'([^']*)'/g)].map((m) => m[1] || m[2]).join('\n');
+    const hits = (src.match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\([^()]*\)/g) || []).map((h) => h.toLowerCase());
+    result.print[f] = { literals: hits.length, notTokenValues: [...new Set(hits.filter((h) => !tokenHex.has(h)))] };
   }
   return result;
 }
@@ -484,8 +525,9 @@ export function addFallbacks(file, { scope, owned, tokens, review }) {
           const role = roleOf(prop);
           const fb = fallbackValue(value, { role: role === 'other' ? 'bg' : role, darkPanel, tokens });
           if (fb) {
-            const indent = lead.replace(/^\n+/, '') || '  ';
-            inserts.push({ at: start + lead.length, text: `${prop}: ${fb};\n${indent}` });
+            // Multi-line rules get the fallback on its own line; one-line rules keep one line.
+            const sep = lead.includes('\n') ? `\n${lead.replace(/^\n+/, '') || '  '}` : ' ';
+            inserts.push({ at: start + lead.length, text: `${prop}: ${fb};${sep}` });
             review.push({ rel, line: css.slice(0, r.bodyStart).split('\n').length, sel, prop, from: value, to: `fallback ${fb}`, flags: [] });
           } else review.push({ rel, line: css.slice(0, r.bodyStart).split('\n').length, sel, prop, from: value, to: '(no fallback)', flags: ['unresolved color-mix term'] });
         }
@@ -506,7 +548,7 @@ function main() {
   if (!SECTIONS[section]) { console.error(`unknown section ${section}`); process.exit(2); }
   if (args.includes('--count')) {
     const c = countLiterals(section);
-    console.log(JSON.stringify({ section, cssOccurrences: c.css, cssDistinct: c.cssDistinct.size, jsOccurrences: c.js, perFile: c.perFile }, null, 2));
+    console.log(JSON.stringify({ section, cssOccurrences: c.css, cssDistinct: c.cssDistinct.size, jsOccurrences: c.js, varFallbackLiterals: c.varFallback, fontUnder13: c.fontUnder13, perFile: c.perFile, print: c.print }, null, 2));
     return;
   }
   const cfg = SECTIONS[section];
