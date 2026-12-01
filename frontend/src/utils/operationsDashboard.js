@@ -426,3 +426,8 @@ export function expectedCountFor(state, filter) {
     && String(expected.hour ?? '') === String(filter.hour ?? '');
   return same ? expected.count : null;
 }
+
+// The dashboard home routes, where the app header and the install banner are compacted on phones.
+export function isOperationsDashboardHomePath(pathname = '') {
+  return ['/operations-manager', '/admin/operations'].includes(String(pathname || '').replace(/\/+$/, ''));
+}

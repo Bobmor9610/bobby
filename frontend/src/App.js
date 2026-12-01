@@ -57,6 +57,7 @@ import { unregisterAppServiceWorkers } from './utils/pwa';
 import './index.css';
 import './styles/public-pages.css';
 import './styles/auth.css';
+import { isOperationsDashboardHomePath } from './utils/operationsDashboard';
 
 const MOBILE_UI_QUERY = '(max-width: 820px)';
 
@@ -194,7 +195,12 @@ function AppChrome() {
   const showAccessBanner = Boolean(token && isWorkspaceRoute && !isMobileShell);
   // The operations dashboard must show its first three priorities without scrolling, so the
   // install/alerts banner is a single line there (2026-12-01 design, mobile targets).
-  const isOperationsDashboardHome = ['/operations-manager', '/admin/operations'].includes(location.pathname.replace(/\/+$/, ''));
+  const isOperationsDashboardHome = isOperationsDashboardHomePath(location.pathname);
+
+  React.useEffect(() => {
+    document.body.classList.toggle('ops-dashboard-home', isOperationsDashboardHome);
+    return () => document.body.classList.remove('ops-dashboard-home');
+  }, [isOperationsDashboardHome]);
 
   return (
     <div className={`app-layout ui-${uiMode} ${isMobileShell ? 'mobile-route-layout' : ''} ${isAuthRoute ? 'auth-route-layout' : ''}`}>
