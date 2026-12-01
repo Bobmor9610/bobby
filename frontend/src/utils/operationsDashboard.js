@@ -133,11 +133,21 @@ export function closeCountdown(command = {}, nowMs = Date.now()) {
   return { state: 'open', minutes };
 }
 
-// Splits a server sentence "SO-2: ..." into its SO reference and the rest, so the reference can
-// be direction-isolated in Arabic text.
+// The order reference of a queue row. The server sends `reference` (the exact prefix of its
+// sentence); the fallback mirrors its rule: SO, request number, WO, then #id.
+export function orderReference(item = {}) {
+  if (item.reference) return String(item.reference);
+  if (item.soId) return String(item.soId);
+  if (item.requestNumber) return String(item.requestNumber);
+  if (item.woId) return String(item.woId);
+  return item.orderId !== undefined && item.orderId !== null ? `#${item.orderId}` : '';
+}
+
+// Splits a server sentence "SO-2: ..." into its reference and the rest, so the reference can be
+// direction-isolated in Arabic text and is never shown twice.
 export function splitQueueText(item = {}, lang = 'ar') {
   const text = String((lang === 'en' ? item.textEn : item.textAr) || item.textAr || item.textEn || '');
-  const reference = String(item.soId || item.requestNumber || item.orderId || '');
+  const reference = orderReference(item);
   if (reference && text.startsWith(`${reference}:`)) return { reference, rest: text.slice(reference.length + 1).trim() };
   return { reference, rest: text };
 }
@@ -192,7 +202,7 @@ export const DASHBOARD_COPY = {
       unassigned_today: { label: 'بلا فني اليوم', short: 'بلا فني', hint: 'طلبات اليوم دون إسناد' },
       open_emergency: { label: 'طوارئ مفتوحة', short: 'طارئ', hint: 'طوارئ اليوم غير المكتملة' },
     },
-    overdue: 'متأخرة', dueSoon: 'قريبة',
+    overdue: 'متأخرة', dueSoon: 'قريبة', breakdown: 'التفصيل',
     severity: { critical: 'حرج', warning: 'تنبيه', info: 'معلومة', none: 'لا شيء', unknown: 'غير معروف' },
     unavailableValue: 'تعذّر',
     openList: 'فتح القائمة',
@@ -226,6 +236,10 @@ export const DASHBOARD_COPY = {
     completion: 'نسبة الإنجاز', carryForward: 'نسبة الترحيل', reasons: 'أسباب الترحيل', delayedCities: 'المدن الأكثر تأخرًا',
     returnsTrend: 'مرتجعات زامل', returnsOpen: 'مفتوحة', returnsOverdue: 'متأخرة',
     citiesNoList: 'أرقام نصية: لا توجد قائمة طلبات للمدن بعد.',
+    viewDetails: 'عرض التفاصيل',
+    detailsCaptionWeek: 'أرقام الفترة من لقطات نهاية اليوم، وليست قائمة طلبات. التفاصيل في الأداء الأسبوعي.',
+    detailsCaptionMonth: 'أرقام الفترة من لقطات نهاية اليوم، وليست قائمة طلبات. التفاصيل في الأداء الشهري.',
+    detailsCaptionDay: 'أرقام ذلك اليوم، وليست قائمة طلبات. التفاصيل في تقرير اليوم.',
     notAvailable: 'غير متاح',
     ratio: (numerator, denominator) => `${numerator} من ${denominator}`,
     reasonNames: {
@@ -280,7 +294,7 @@ export const DASHBOARD_COPY = {
       unassigned_today: { label: 'Unassigned today', short: 'Unassigned', hint: "Today's orders without a technician" },
       open_emergency: { label: 'Open emergencies', short: 'Emergency', hint: "Today's emergencies not completed" },
     },
-    overdue: 'Overdue', dueSoon: 'Due soon',
+    overdue: 'Overdue', dueSoon: 'Due soon', breakdown: 'Breakdown',
     severity: { critical: 'Critical', warning: 'Warning', info: 'Info', none: 'None', unknown: 'Unknown' },
     unavailableValue: 'N/A',
     openList: 'Open list',
@@ -314,6 +328,10 @@ export const DASHBOARD_COPY = {
     completion: 'Completion rate', carryForward: 'Carry-forward rate', reasons: 'Carry-forward reasons', delayedCities: 'Cities with most delays',
     returnsTrend: 'Zamil returns', returnsOpen: 'Open', returnsOverdue: 'Overdue',
     citiesNoList: 'Plain numbers: there is no order list for cities yet.',
+    viewDetails: 'View details',
+    detailsCaptionWeek: 'Period figures from end-of-day snapshots, not an order list. Details on the weekly performance page.',
+    detailsCaptionMonth: 'Period figures from end-of-day snapshots, not an order list. Details on the monthly performance page.',
+    detailsCaptionDay: "That day's figures, not an order list. Details in the day's report.",
     notAvailable: 'Not available',
     ratio: (numerator, denominator) => `${numerator} of ${denominator}`,
     reasonNames: {
@@ -342,6 +360,8 @@ export const EXECUTIVE_COPY = {
     awaiting: (count) => `${count} بانتظار سبب`,
     openDashboard: 'فتح لوحة العمليات',
     loadFailed: 'تعذّر تحميل حالة العمليات.',
+    stale: (time) => `تعذّر التحديث. المعروض آخر قراءة ناجحة ${time}.`,
+    retry: 'إعادة المحاولة',
   },
   en: {
     title: "Today's operations status",
@@ -354,6 +374,8 @@ export const EXECUTIVE_COPY = {
     awaiting: (count) => `${count} awaiting reason`,
     openDashboard: 'Open the operations dashboard',
     loadFailed: 'Unable to load the operations status.',
+    stale: (time) => `Refresh failed. Showing the last successful read from ${time}.`,
+    retry: 'Retry',
   },
 };
 
@@ -378,4 +400,27 @@ export function readWorkspaceKey(pathname = '') {
   const path = String(pathname || '').replace(/\/+$/, '');
   const match = OPERATIONS_WORKSPACES.find((workspace) => workspace.suffix && path.endsWith(workspace.suffix));
   return match ? match.key : 'dashboard';
+}
+
+// Router state for a link to the list behind a number: the dashboard to return to (with the
+// focused link as hash) and the number that was clicked, so the list can explain a difference.
+export function listLinkState(state, { id, target, count } = {}) {
+  if (!state) return state;
+  const next = { ...state };
+  if (id && state.returnTo) next.returnTo = `${String(state.returnTo).split('#')[0]}#${id}`;
+  if (target?.kind === 'orders' && isNumber(count)) {
+    next.expected = { category: target.category, date: target.date || '', team: target.team ?? null, hour: target.hour ?? null, count };
+  }
+  return next;
+}
+
+// The clicked number when it belongs to the list now shown (same category, date, team and hour).
+export function expectedCountFor(state, filter) {
+  const expected = state?.expected;
+  if (!expected || !filter || !isNumber(expected.count)) return null;
+  const same = expected.category === filter.category
+    && (!expected.date || !filter.date || expected.date === filter.date)
+    && String(expected.team ?? '') === String(filter.team ?? '')
+    && String(expected.hour ?? '') === String(filter.hour ?? '');
+  return same ? expected.count : null;
 }

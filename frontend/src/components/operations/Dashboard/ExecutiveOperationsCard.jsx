@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorState, Skeleton } from '../../reportsUi';
 import DashboardLink from './DashboardLink';
-import { SeverityMark } from './OperationsCommandDashboard';
+import SeverityMark from './SeverityMark';
 import useOperationsDashboardView from '../../../hooks/useOperationsDashboardView';
 import { dashboardCopy, executiveCopy, isNumber, riyadhTime, targetHref } from '../../../utils/operationsDashboard';
 import './operationsDashboard.css';
@@ -36,6 +36,7 @@ export default function ExecutiveOperationsCard({ role, lang = 'ar' }) {
   const dayClose = executive.dayClose || {};
   const targets = executive.targets || {};
   const closeTime = dayClose.closedAtRiyadh?.time || riyadhTime(dayClose.closedAt);
+  const lastRead = riyadhTime(query.lastSuccessAt ? new Date(query.lastSuccessAt).toISOString() : query.data?.asOf) || '—';
   return (
     <section className="reports-ui ops-exec-card" aria-labelledby="ops-exec-title" dir={language === 'ar' ? 'rtl' : 'ltr'} data-testid="executive-card">
       <div className="ops-exec-card__status">
@@ -51,13 +52,21 @@ export default function ExecutiveOperationsCard({ role, lang = 'ar' }) {
           </DashboardLink>
           {hasScore ? <span className="ops-muted">{` · ${t.scoreState[scoreState]}`}</span> : null}
         </span>
+        {query.error ? (
+          <p className="ops-banner ops-banner--stale" role="status" data-testid="executive-stale">
+            <span>{t.stale(lastRead)}</span>
+            <button className="ops-button-link" onClick={query.refresh} type="button">{t.retry}</button>
+          </p>
+        ) : null}
       </div>
       <div>
         <h3>{t.topRisks}</h3>
         {(executive.topCategories || []).length ? (
           <ul className="ops-exec-card__risks" data-testid="executive-risks">
             {executive.topCategories.slice(0, 3).map((risk) => {
-              const label = d.counters[risk.key]?.label || risk.key;
+              // Before 13:00 an at-risk group is still "awaiting pickup".
+              const labelKey = risk.key === 'at_risk' && risk.phase === 'awaiting_pickup' ? 'awaiting_pickup' : risk.key;
+              const label = d.counters[labelKey]?.label || risk.key;
               return (
                 <li key={risk.key}>
                   <DashboardLink target={risk.target} role={role} ariaLabel={`${risk.value} ${label}`} testId={`executive-risk-${risk.key}`}>{risk.value}</DashboardLink>
