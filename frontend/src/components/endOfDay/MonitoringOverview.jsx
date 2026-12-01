@@ -45,9 +45,9 @@ export default function MonitoringOverview({ report = {}, lang = 'ar', returnTo 
   const outcomes = workload.outcomes || {};
   const { awaitingReason, sameDayEmergencies } = monitoringLists(report);
   const buildColumns = (sectionId) => [
-    { key: 'requestNumber', label: t.order, render: (item) => item.requestNumber || item.id },
-    { key: 'managerName', label: t.manager, render: (item) => item.managerName || '—' },
-    { key: 'outcome', label: t.outcome, render: (item) => t.outcomes[item.outcome] || item.outcome || '—' },
+    { key: 'requestNumber', sortable: true, sortValue: (item) => item.requestNumber || item.id, label: t.order, render: (item) => item.requestNumber || item.id },
+    { key: 'managerName', sortable: true, sortValue: (item) => item.managerName || '', label: t.manager, render: (item) => item.managerName || '—' },
+    { key: 'outcome', sortable: true, sortValue: (item) => t.outcomes[item.outcome] || item.outcome || '', label: t.outcome, render: (item) => t.outcomes[item.outcome] || item.outcome || '—' },
     { key: 'risks', label: t.risks, render: (item) => (item.risks || []).map((risk) => t.riskLabels[risk] || risk).join(' · ') || '—' },
     { key: 'link', label: t.open_link, render: (item) => <Link to={orderPath(item.id)} state={returnTo ? { from: 'daily-monitoring', returnTo: `${returnTo}#${sectionId}` } : undefined}>{t.openOrder}</Link> },
   ];
@@ -68,12 +68,12 @@ export default function MonitoringOverview({ report = {}, lang = 'ar', returnTo 
       </div>
       <div id="awaiting-reason-section">
         {awaitingReason.length
-          ? <DataTable caption={t.awaitingTitle} rows={awaitingReason} rowKey={rowKey} columns={awaitingColumns} />
+          ? <DataTable caption={t.awaitingTitle} lang={lang} rows={awaitingReason} rowKey={rowKey} columns={awaitingColumns} />
           : <><h3>{t.awaitingTitle}</h3><EmptyState message={t.noAwaiting} /></>}
       </div>
       <div id="emergencies-section">
         {sameDayEmergencies.length
-          ? <DataTable caption={t.emergencyTitle} rows={sameDayEmergencies} rowKey={rowKey} columns={columns} />
+          ? <DataTable caption={t.emergencyTitle} lang={lang} rows={sameDayEmergencies} rowKey={rowKey} columns={columns} />
           : <><h3>{t.emergencyTitle}</h3><EmptyState message={t.noEmergency} /></>}
       </div>
     </section>

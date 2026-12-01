@@ -116,3 +116,74 @@ test('sparkline draws no boundary when every point has the same policy version',
   expect(host.querySelectorAll('polyline')).toHaveLength(1);
   expect(host.querySelector('line[data-boundary="policy"]')).toBeNull();
 });
+
+describe('sortable data table', () => {
+  const columns = [
+    { key: 'name', label: 'Name', sortable: true },
+    { key: 'n', label: 'Count', numeric: true, sortable: true },
+    { key: 'd', label: 'Date', sortable: true, sortValue: (row) => new Date(row.d) },
+    { key: 'plain', label: 'Plain' },
+  ];
+  const rows = [
+    { id: 1, name: 'b', n: 10, d: '2026-11-03', plain: 'p1' },
+    { id: 2, name: 'a', n: 9, d: '2026-11-01', plain: 'p2' },
+    { id: 3, name: 'c', n: 9, d: '2026-11-02', plain: 'p3' },
+    { id: 4, name: 'd', n: null, d: '2026-11-04', plain: 'p4' },
+  ];
+  const names = (host) => Array.from(host.querySelectorAll('tbody tr td:first-child')).map((td) => td.textContent);
+  const header = (host, label) => Array.from(host.querySelectorAll('th')).find((th) => th.textContent.includes(label));
+  const press = (el, key) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+
+  test('keeps the default order until a header is used; only sortable columns get a button', () => {
+    const { host } = render(<DataTable caption="t" columns={columns} rows={rows} lang="en" />);
+    expect(names(host)).toEqual(['b', 'a', 'c', 'd']);
+    expect(header(host, 'Plain').querySelector('button')).toBeNull();
+    expect(header(host, 'Plain').hasAttribute('aria-sort')).toBe(false);
+    expect(header(host, 'Name').querySelector('button[type="button"]')).not.toBeNull();
+    expect(header(host, 'Name').getAttribute('aria-sort')).toBe('none');
+  });
+
+  test('click toggles ascending and descending with aria-sort and a visible arrow', () => {
+    const { host } = render(<DataTable caption="t" columns={columns} rows={rows} lang="en" />);
+    act(() => header(host, 'Name').querySelector('button').click());
+    expect(names(host)).toEqual(['a', 'b', 'c', 'd']);
+    expect(header(host, 'Name').getAttribute('aria-sort')).toBe('ascending');
+    expect(header(host, 'Name').textContent).toContain('▲');
+    act(() => header(host, 'Name').querySelector('button').click());
+    expect(names(host)).toEqual(['d', 'c', 'b', 'a']);
+    expect(header(host, 'Name').getAttribute('aria-sort')).toBe('descending');
+    expect(header(host, 'Name').textContent).toContain('▼');
+  });
+
+  test('Enter and Space on the header button sort', () => {
+    const { host } = render(<DataTable caption="t" columns={columns} rows={rows} lang="en" />);
+    const button = header(host, 'Name').querySelector('button');
+    press(button, 'Enter');
+    expect(names(host)).toEqual(['a', 'b', 'c', 'd']);
+    press(button, ' ');
+    expect(names(host)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  test('numbers sort numerically, blanks last, ties keep the original order, switching column resets other aria-sort', () => {
+    const { host } = render(<DataTable caption="t" columns={columns} rows={rows} lang="en" />);
+    act(() => header(host, 'Count').querySelector('button').click());
+    expect(names(host)).toEqual(['a', 'c', 'b', 'd']); // 9, 9 (stable: a before c), 10, blank last
+    act(() => header(host, 'Count').querySelector('button').click());
+    expect(names(host)).toEqual(['b', 'a', 'c', 'd']); // 10, 9, 9 (stable), blank still last
+    act(() => header(host, 'Date').querySelector('button').click());
+    expect(header(host, 'Count').getAttribute('aria-sort')).toBe('none');
+    expect(names(host)).toEqual(['a', 'c', 'b', 'd']);
+  });
+
+  test('text sorts with localeCompare in the page language', () => {
+    const words = [{ id: 1, w: 'ب' }, { id: 2, w: 'أ' }, { id: 3, w: 'ت' }];
+    const cols = [{ key: 'w', label: 'W', sortable: true }];
+    const { host } = render(<DataTable caption="t" columns={cols} rows={words} lang="ar" />);
+    act(() => host.querySelector('th button').click());
+    expect(names(host)).toEqual(['أ', 'ب', 'ت']);
+    const strings = [{ id: 1, w: 'item 10' }, { id: 2, w: 'Item 2' }, { id: 3, w: 'apple' }];
+    const en = render(<DataTable caption="t" columns={cols} rows={strings} lang="en" />);
+    act(() => en.host.querySelector('th button').click());
+    expect(names(en.host)).toEqual(['apple', 'item 10', 'Item 2']);
+  });
+});

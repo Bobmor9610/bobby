@@ -487,9 +487,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const reportManagerKeys = new Set((report.managerPerformance || []).map((manager) => manager.managerKey));
   const absentManagerActionItems = (report.actionItems || [])
     .filter((item) => item.status === 'open' && !reportManagerKeys.has(item.managerKey));
-  const closeActionItem = async (id) => {
+  const closeActionItem = async (id, note = '') => {
     try {
-      await coreRepository.operations.closeEndOfDayActionItem(id);
+      await coreRepository.operations.closeEndOfDayActionItem(id, { note });
     } catch (error) {
       toast.error(error?.response?.data?.message || error?.message || (lang === 'ar' ? 'تعذر إغلاق الإجراء.' : 'Unable to close the action.'));
     }
