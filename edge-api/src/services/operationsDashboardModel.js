@@ -118,6 +118,8 @@ export function normalizeDashboardOrder(row = {}) {
     city: text(row.city),
     technicianId: text(pick("technician_id", "technicianId")),
     taskDate: scheduledDate || preferredDate || calendarDate(createdAt),
+    // False when the task date only falls back to the creation date (no appointment was set).
+    hasSchedule: Boolean(scheduledDate || preferredDate),
     scheduledHour: scheduledHour(pick("scheduled_time", "scheduledTime")),
     createdMs: instantMs(createdAt),
     updatedMs: instantMs(pick("updated_at", "updatedAt")),
@@ -327,6 +329,13 @@ function describeCandidate(candidate, order, facts) {
         textEn: `${ref}: not completed by the 17:00 milestone — ${hoursLabel(candidate.units, false)}.`,
       };
     case "forgotten":
+      if (candidate.detail.basis === "past_schedule" && !order.hasSchedule) {
+        return {
+          messageKey: "forgotten_unscheduled",
+          textAr: `${ref}: أُنشئ قبل ${daysLabel(candidate.detail.daysPastSchedule, true)} بلا موعد وما زال مفتوحاً.`,
+          textEn: `${ref}: created ${daysLabel(candidate.detail.daysPastSchedule, false)} ago with no appointment and still open.`,
+        };
+      }
       if (candidate.detail.basis === "past_schedule") {
         return {
           messageKey: "forgotten_past_schedule",

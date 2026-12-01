@@ -180,6 +180,14 @@ describe("operations dashboard model: forgotten orders", () => {
     assert.match(view.queue.items.find((item) => item.orderId === 3).textAr, /ما زال مفتوحاً/);
   });
 
+  it("an order with no appointment is worded by its creation, never as scheduled", () => {
+    const view = model([order({ id: 1, scheduled_date: null, preferred_date: null, created_at: at("23:00", addDays(D, -1)), updated_at: at("23:00", addDays(D, -1)) })], "00:00");
+    const item = view.queue.items.find((row) => row.category === "forgotten");
+    assert.equal(item.messageKey, "forgotten_unscheduled");
+    assert.match(item.textAr, /بلا موعد/);
+    assert.doesNotMatch(item.textEn, /scheduled/);
+  });
+
   it("an order both late and forgotten appears once, under its highest-ranked reason", () => {
     // Scheduled today, untouched for 5 days: at 19:00 late = 3 x (1 + 2 h) = 9 and
     // forgotten = 3 x (1 + 2 days since the 3-day mark) = 9. Equal points: category order wins.
