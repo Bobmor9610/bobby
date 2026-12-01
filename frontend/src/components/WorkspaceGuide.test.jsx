@@ -148,3 +148,11 @@ it('adds the assistant tab only when the server enables it', async () => {
   await act(async () => root.unmount());
   container.remove();
 });
+
+test('the guide launcher is labelled and stays out of the header on phones', () => {
+  const css = require('fs').readFileSync(require('path').join(__dirname, 'WorkspaceGuide.css'), 'utf8');
+  const phone = css.slice(css.indexOf('@media (max-width: 768px)'));
+  expect(phone).toMatch(/\.workspace-guide-trigger \{[^}]*top: auto;[^}]*bottom: max\(16px/);
+  expect(phone).toMatch(/inline-size: 46px/);
+  expect(require('fs').readFileSync(require('path').join(__dirname, 'WorkspaceGuide.jsx'), 'utf8')).toContain('aria-label={copy.trigger}');
+});

@@ -121,7 +121,6 @@ test('the do-now queue shows three items, expands to the rest and links each SO 
   expect(so.textContent).toBe('SO-214');
   expect(so.getAttribute('dir')).toBe('ltr');
   expect(first.textContent).toContain('not completed by the 17:00 milestone');
-  expect(host.textContent).toContain('Showing 3 of 12');
   const toggle = byTestId('queue-toggle');
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   await click(toggle);
@@ -161,18 +160,78 @@ test('Arabic sentences keep the SO reference direction-isolated', async () => {
 test('team cards are separate links per metric, with the unknown-manager bucket', async () => {
   await render();
   const card = host.querySelector('[data-team="10"]');
-  expect(card.querySelector('h3').textContent).toBe('Ali');
+  expect(card.querySelector('.ops-team-card__name').textContent).toBe('Ali');
   expect(card.classList.contains('r-manager-card')).toBe(false);
   expect(byTestId('team-10-orders').getAttribute('href')).toContain('category=day_orders');
   expect(byTestId('team-10-orders').getAttribute('href')).toContain('team=10');
   expect(byTestId('team-10-completed').getAttribute('href')).toContain('category=day_completed');
   expect(byTestId('team-10-late').getAttribute('href')).toContain('category=late_execution');
-  expect(card.querySelectorAll('a')).toHaveLength(5);
+  expect(card.querySelectorAll('a')).toHaveLength(6);
   const unowned = host.querySelector('[data-team="unowned"]');
-  expect(unowned.querySelector('h3').textContent).toBe('No known manager');
+  expect(unowned.querySelector('.ops-team-card__name').textContent).toBe('No known manager');
   expect(byTestId('team-unowned-atRisk').getAttribute('href')).toContain('team=unowned');
   await click(byTestId('team-10-atRisk'));
   expect(probe().state.teamName).toBe('Ali');
+});
+
+test('the team card title is a keyboard-reachable link to the team day orders, also for the unknown-manager bucket', async () => {
+  await render();
+  const link = byTestId('team-10-open');
+  expect(link.tagName).toBe('A');
+  expect(link.closest('h3')).not.toBeNull();
+  expect(link.textContent).toContain('Ali');
+  expect(link.textContent).toContain('View team orders');
+  const href = link.getAttribute('href');
+  expect(href).toContain('category=day_orders');
+  expect(href).toContain('team=10');
+  expect(link.getAttribute('tabindex')).not.toBe('-1');
+  expect(link.getAttribute('aria-label')).toContain('Ali');
+  expect(byTestId('team-unowned-open').getAttribute('href')).toContain('team=unowned');
+  const css = fs.readFileSync(path.join(__dirname, 'operationsDashboard.css'), 'utf8');
+  expect(css).toMatch(/\.ops-team-card__link:hover/);
+  expect(css).toMatch(/\.ops-team-card__link:focus-visible/);
+  await click(link);
+  expect(probe().pathname).toBe('/operations-manager/orders');
+  expect(probe().state.expected).toEqual({ category: 'day_orders', date: '2026-12-01', team: '10', hour: null, count: 6 });
+  expect(probe().state.teamName).toBe('Ali');
+});
+
+test('the queue expands to every item, with a link to all orders needing action', async () => {
+  const fixture = operationsFixture();
+  const base = fixture.actionQueue[0];
+  fixture.actionQueue = Array.from({ length: 14 }, (_, index) => ({ ...base, rank: index + 1, orderId: 500 + index, reference: `SO-${500 + index}`, soId: `SO-${500 + index}`, target: { ...base.target, orderId: 500 + index } }));
+  fixture.actionQueueTotal = 14;
+  coreRepository.operations.getDashboardView.mockResolvedValue(fixture);
+  await render();
+  const items = () => host.querySelectorAll('[data-testid="action-queue"] > li');
+  expect(items()).toHaveLength(3);
+  expect(byTestId('queue-toggle').textContent).toBe('Show the remaining priorities (11)');
+  await click(byTestId('queue-toggle'));
+  expect(items()).toHaveLength(14);
+  expect(byTestId('queue-show-all')).toBeNull();
+  const all = byTestId('queue-all-link');
+  expect(all.getAttribute('href')).toContain('category=action_needed');
+  await click(all);
+  expect(probe().pathname).toBe('/operations-manager/orders');
+  expect(probe().state.expected.category).toBe('action_needed');
+  expect(probe().state.expected.count).toBe(14);
+});
+
+test('a long queue shows 20 first and reveals the rest with show all', async () => {
+  const fixture = operationsFixture();
+  const base = fixture.actionQueue[0];
+  fixture.actionQueue = Array.from({ length: 27 }, (_, index) => ({ ...base, rank: index + 1, orderId: 600 + index, reference: `SO-${600 + index}`, soId: `SO-${600 + index}`, target: { ...base.target, orderId: 600 + index } }));
+  fixture.actionQueueTotal = 27;
+  coreRepository.operations.getDashboardView.mockResolvedValue(fixture);
+  await render();
+  const items = () => host.querySelectorAll('[data-testid="action-queue"] > li');
+  await click(byTestId('queue-toggle'));
+  expect(items()).toHaveLength(20);
+  await click(byTestId('queue-show-all'));
+  expect(items()).toHaveLength(27);
+  expect(byTestId('queue-show-all')).toBeNull();
+  await click(byTestId('queue-item-626'));
+  expect(probe().state.returnTo).toBe('/operations-manager?queue=full#ops-focus-queue-626');
 });
 
 test('today flow: planned is dashed, actual solid, with a text table whose numbers open the hour lists', async () => {

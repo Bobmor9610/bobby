@@ -244,6 +244,17 @@ describe("GET /api/operations/orders?category=", () => {
     assert.deepEqual(response.data.category, { key: "late_execution", date: D, team: "10", hour: null, asOf: at("18:00"), truncated: false });
   });
 
+  it("accepts the action_needed and day_orders categories (with a team)", async () => {
+    const resolved = [];
+    const service = ordersService("operations_manager", async (_env, query) => { resolved.push(query); return { ids: [], asOf: at("18:00") }; }, async () => ({ results: [] }));
+    for (const query of ["category=action_needed", "category=day_orders&team=unowned"]) {
+      const url = new URL(`https://api.example.test/api/operations/orders?${query}&date=${D}`);
+      const response = await service.listServiceOrders(new Request(url), url, {});
+      assert.equal(response.status, 200, query);
+    }
+    assert.deepEqual(resolved.map((item) => [item.category, item.team]), [["action_needed", null], ["day_orders", "unowned"]]);
+  });
+
   it("defaults the date to today and accepts an hour only for hourly categories", async () => {
     const resolved = [];
     const service = ordersService("admin", async (_env, query) => { resolved.push(query); return { ids: [], asOf: at("18:00") }; }, async () => ({ results: [] }));

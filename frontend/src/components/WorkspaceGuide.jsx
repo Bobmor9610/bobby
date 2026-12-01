@@ -237,6 +237,7 @@ export default function WorkspaceGuide({ assistant = assistantApi }) {
       <button
         aria-expanded={open}
         aria-haspopup="dialog"
+        aria-label={copy.trigger}
         className="workspace-guide-trigger"
         onClick={openGuide}
         ref={triggerRef}

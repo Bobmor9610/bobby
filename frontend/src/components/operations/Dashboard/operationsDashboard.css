@@ -125,6 +125,12 @@
 .reports-ui .ops-team-card { padding: var(--r-space-3); border: 1px solid var(--r-border); border-radius: var(--r-radius-2); background: var(--r-surface-0); }
 .reports-ui .ops-team-card.is-unowned { border-style: dashed; }
 .reports-ui .ops-team-card h3 { margin: 0 0 var(--r-space-2); font-size: var(--r-text-body); font-weight: 700; }
+.reports-ui .ops-team-card__link { display: flex; align-items: center; justify-content: space-between; gap: var(--r-space-2); min-block-size: 44px; margin-block: calc(var(--r-space-1) * -1); padding: var(--r-space-1) var(--r-space-2); border-radius: var(--r-radius-1); color: var(--r-text); text-decoration: none; }
+.reports-ui .ops-team-card__cta { color: var(--r-accent); font-size: var(--r-text-caption); font-weight: 600; white-space: nowrap; }
+.reports-ui .ops-team-card__arrow { margin-inline-start: 4px; }
+.reports-ui .ops-team-card__link:hover, .reports-ui .ops-team-card__link:focus-visible { background: var(--r-surface-2); }
+.reports-ui .ops-team-card__link:hover .ops-team-card__cta, .reports-ui .ops-team-card__link:focus-visible .ops-team-card__cta { text-decoration: underline; }
+.reports-ui .ops-team-card__link:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 1px; }
 .reports-ui .ops-team-card dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--r-space-1); margin: 0; }
 .reports-ui .ops-team-card__metric { display: grid; gap: 2px; text-align: center; }
 .reports-ui .ops-team-card dt { color: var(--r-text-muted); font-size: 11px; line-height: 1.2; }

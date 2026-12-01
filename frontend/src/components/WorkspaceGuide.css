@@ -301,6 +301,39 @@ body.workspace-nav-open .workspace-guide-hint {
   }
 }
 
+/* Phones: a small round icon button in the bottom corner, clear of the header row, the menu and the
+   workspace switcher. The label stays available to assistive technology. */
+@media (max-width: 768px) {
+  .workspace-guide-trigger {
+    top: auto;
+    bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px));
+    inset-inline-start: auto;
+    inset-inline-end: max(12px, env(safe-area-inset-right));
+    inline-size: 46px;
+    block-size: 46px;
+    min-height: 46px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .workspace-guide-trigger-short {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .workspace-guide-hint {
+    top: auto;
+    bottom: max(70px, calc(env(safe-area-inset-bottom) + 66px));
+    inset-inline-start: auto;
+    inset-inline-end: max(12px, env(safe-area-inset-right));
+  }
+}
+
 /* Phones: the guide opens as a bottom sheet. */
 @media (max-width: 640px) {
   .workspace-guide-layer {

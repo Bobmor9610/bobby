@@ -22,7 +22,7 @@ const COPY = {
     unowned: 'دون مدير معروف',
     teamId: (id) => `فريق ${id}`,
     categories: {
-      day_orders: 'طلبات اليوم', day_completed: 'المكتمل من طلبات اليوم', completed_today: 'المكتمل اليوم', no_pickup_signal: 'بلا إشارة استلام',
+      action_needed: 'الطلبات التي تحتاج إجراء', day_orders: 'طلبات اليوم', day_completed: 'المكتمل من طلبات اليوم', completed_today: 'المكتمل اليوم', no_pickup_signal: 'بلا إشارة استلام',
       planned_hour: 'المخطط في الساعة', started_hour: 'بدأ في الساعة', completed_hour: 'اكتمل في الساعة', unscheduled_time: 'مواعيد دون ساعة',
       return_overdue: 'مرتجعات متأخرة', return_due_soon: 'مرتجعات قريبة الاستحقاق',
     },
@@ -38,7 +38,7 @@ const COPY = {
     unowned: 'No known manager',
     teamId: (id) => `Team ${id}`,
     categories: {
-      day_orders: "Today's orders", day_completed: "Today's orders completed", completed_today: 'Completed today', no_pickup_signal: 'No pickup signal',
+      action_needed: 'Orders that need action', day_orders: "Today's orders", day_completed: "Today's orders completed", completed_today: 'Completed today', no_pickup_signal: 'No pickup signal',
       planned_hour: 'Planned in the hour', started_hour: 'Started in the hour', completed_hour: 'Completed in the hour', unscheduled_time: 'Appointments without an hour',
       return_overdue: 'Overdue returns', return_due_soon: 'Returns due soon',
     },
