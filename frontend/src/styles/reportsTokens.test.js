@@ -7,7 +7,14 @@ const block = (selector) => {
   const start = css.indexOf(selector);
   return css.slice(start, css.indexOf('}', start));
 };
-const value = (scope, name) => (scope.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`)) || [])[1];
+// Light report tokens alias the global tokens (tokens.css :root); resolve var() through them.
+const tokens = fs.readFileSync(path.join(__dirname, 'tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const tokenRoot = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('}', tokens.indexOf(':root {')));
+const value = (scope, name) => {
+  const raw = (scope.match(new RegExp(`${name}:\\s*([^;]+);`)) || [])[1];
+  const ref = raw && raw.trim().match(/^var\((--[a-z0-9-]+)\)$/);
+  return ref ? value(tokenRoot, ref[1]) : raw && raw.trim();
+};
 const luminance = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;

@@ -1,12 +1,13 @@
 .customer-service-shell {
-  --ces-ink: #17352d;
-  --ces-muted: #667a73;
-  --ces-primary: #236a58;
-  --ces-primary-soft: #e4f1ec;
-  --ces-surface: #fffdf8;
-  --ces-canvas: #edf3f0;
+  /* Aliases of the global tokens (src/styles/tokens.css); --ces-sand has no equivalent. */
+  --ces-ink: var(--fg);
+  --ces-muted: var(--muted);
+  --ces-primary: var(--brand-700);
+  --ces-primary-soft: var(--brand-100);
+  --ces-surface: var(--surface);
+  --ces-canvas: var(--n-100);
   --ces-sand: #f3ead8;
-  --ces-danger: #a94532;
+  --ces-danger: var(--bad-fg);
   display: grid;
   gap: 18px;
   width: min(100%, 1280px);
