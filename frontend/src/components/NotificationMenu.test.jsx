@@ -56,3 +56,22 @@ test.each([
     expect(mockNavigate).toHaveBeenCalledWith(expected);
   } finally { act(() => root.unmount()); }
 });
+
+test.each([
+  ['operations_manager', 'day_close_reminder', '/operations-manager/operations-date?date=2026-12-01'],
+  ['admin', 'day_close_summary', '/admin/operations-date?date=2026-12-01'],
+])('opens the end-of-day report of the notification date for %s (%s)', async (role, kind, expected) => {
+  mockRole = role;
+  mockNavigate.mockClear();
+  notificationsService.list.mockResolvedValue({ data: { unreadCount: 1, notifications: [{ id: 51, title: 'Day close', body: 'لم يُغلق اليوم.\nتاريخ التشغيل: 2026-12-01', kind, relatedOrderId: null, isRead: false }] } });
+  notificationsService.markRead.mockResolvedValue({});
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<NotificationMenu />));
+    await act(async () => host.querySelector('.notification-button').click());
+    const item = [...host.querySelectorAll('.notification-item')].find(node => node.textContent.includes('Day close'));
+    await act(async () => item.click());
+    expect(mockNavigate).toHaveBeenCalledWith(expected);
+  } finally { act(() => root.unmount()); }
+});

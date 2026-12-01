@@ -1574,6 +1574,66 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         authority: `eq.${String(authority)}`,
         revoked_at: "is.null",
       }),
+      // Active system owners (an unrevoked system_owner grant on an active user).
+      listActiveSystemOwners: async () => {
+        const { results: grants } = await all("system_authority_grants", {
+          select: "user_id",
+          authority: "eq.system_owner",
+          revoked_at: "is.null",
+          limit: "20",
+        });
+        const userIds = normalizeIds(grants.map((row) => row.user_id));
+        if (!userIds.length) return [];
+        const { results: users } = await all("users", {
+          select: "id,role",
+          id: `in.(${userIds.join(",")})`,
+          status: "eq.active",
+          limit: String(userIds.length),
+        });
+        return users.map((row) => ({ id: Number(row.id), role: String(row.role || "") }));
+      },
+    },
+    // Exactly-once claims for the day-close reminder and summary (one row per kind and date).
+    dayCloseNotifications: {
+      listForDate: async ({ operationalDate } = {}) => (await all("day_close_notifications", {
+        select: "kind,status",
+        operational_date: `eq.${String(operationalDate || "").slice(0, 10)}`,
+        limit: "10",
+      })).results,
+      claim: async ({ kind, operationalDate, triggerSource = "" } = {}) => {
+        const { body } = await request("day_close_notifications", {
+          method: "POST",
+          params: { on_conflict: "kind,operational_date" },
+          headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+          body: {
+            kind: String(kind || ""),
+            operational_date: String(operationalDate || "").slice(0, 10),
+            trigger_source: String(triggerSource || "").slice(0, 40),
+          },
+        });
+        return Array.isArray(body) ? body.length > 0 : Boolean(body);
+      },
+      complete: ({ kind, operationalDate, recipientCount = 0, deliveredCount = 0 } = {}) => request("day_close_notifications", {
+        method: "PATCH",
+        params: { kind: `eq.${String(kind || "")}`, operational_date: `eq.${String(operationalDate || "").slice(0, 10)}` },
+        headers: { Prefer: "return=minimal" },
+        body: {
+          status: "sent",
+          recipient_count: Math.max(0, Number(recipientCount) || 0),
+          delivered_count: Math.max(0, Number(deliveredCount) || 0),
+          sent_at: new Date().toISOString(),
+        },
+      }),
+      // Only a still-claimed row is released; a row already marked sent stays.
+      release: ({ kind, operationalDate } = {}) => request("day_close_notifications", {
+        method: "DELETE",
+        params: {
+          kind: `eq.${String(kind || "")}`,
+          operational_date: `eq.${String(operationalDate || "").slice(0, 10)}`,
+          status: "eq.claimed",
+        },
+        headers: { Prefer: "return=minimal" },
+      }),
     },
     identity: {
       getLegacyUserByEmail: async (email) => {

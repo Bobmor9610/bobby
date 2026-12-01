@@ -57,6 +57,10 @@ AUTH_ACCOUNT_LIFECYCLE_ENABLED = "true"
 # are never logged; telemetry records only accepted/rejected metadata. Disable
 # after a clean observation window confirms all clients use headers.
 LEGACY_QUERY_CREDENTIALS_ENABLED = "true"
+# Day-close reminder (21:30) and general-manager summary (gap 8). Owner decision 2026-12-01:
+# enabled in Production without a Staging trial; set "false" to switch it off. Needs migration
+# 20261201090000_day_close_notifications applied first (without it the sender logs and sends nothing).
+DAY_CLOSE_NOTIFICATIONS_ENABLED = "true"
 # SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are Worker secrets. Do not put them in this file.
 WHATSAPP_GRAPH_VERSION = "v25.0"
 WHATSAPP_DEFAULT_TEMPLATE_NAME = "order_update_ar"
@@ -189,7 +193,8 @@ binding = "AI"
 region = "aws:ap-northeast-1"
 
 [env.staging.triggers]
-# Only the monitoring alert cron; the scheduled handler runs nothing else for this expression.
+# Only the monitoring alert cron; for this expression the scheduled handler runs nothing else
+# except the flag-gated day-close reminder/summary check (no I/O before 21:30 Riyadh).
 crons = ["2-59/10 * * * *"]
 
 [env.staging.vars]
@@ -197,6 +202,8 @@ FIELD_GUIDE_HTTP_ENABLED = "true"
 # AI tutor (docs/architecture/ai-tutor-assistant-plan-2026-11-29.md). On for Staging review only; the
 # assistant_settings row in each database is the second, no-deploy switch.
 ASSISTANT_HTTP_ENABLED = "true"
+# Day-close reminder and general-manager summary (gap 8). Runs on the Staging alert cron.
+DAY_CLOSE_NOTIFICATIONS_ENABLED = "true"
 ENVIRONMENT = "staging"
 NODE_ENV = "production"
 APP_ENABLED = "false"
