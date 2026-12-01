@@ -38,7 +38,7 @@ const COUNTER_ORDER = Object.freeze(["at_risk", "late_execution", "forgotten", "
 export const LIST_CATEGORIES = Object.freeze([
   "at_risk", "awaiting_pickup", "no_pickup_signal", "late_execution", "forgotten",
   "zamil_return", "return_overdue", "return_due_soon", "open_emergency", "unassigned_today",
-  "day_orders", "completed_today", "planned_hour", "started_hour", "completed_hour", "unscheduled_time",
+  "day_orders", "day_completed", "completed_today", "planned_hour", "started_hour", "completed_hour", "unscheduled_time",
 ]);
 const HOUR_CATEGORIES = new Set(["planned_hour", "started_hour", "completed_hour"]);
 
@@ -210,6 +210,8 @@ export function classifyDashboardOrder(order, { date, asOfMs }) {
   if (order.archived) return facts;
   if (dayOrder) add("day_orders");
   if (facts.completedToday) add("completed_today");
+  // The team card's "done": orders of D completed on D (completed_today also holds carried orders).
+  if (dayOrder && facts.completedToday) add("day_completed");
 
   if (dayOrder && open && !signal) {
     add("no_pickup_signal");
@@ -503,7 +505,7 @@ export function buildTeams(classified, { operationalDate, asOf }) {
     }
     const row = teams.get(team.teamKey);
     row.orders += 1;
-    row.completed += facts.completedToday ? 1 : 0;
+    row.completed += facts.categories.has("day_completed") ? 1 : 0;
     row.atRisk += facts.categories.has("at_risk") ? 1 : 0;
     row.noPickupSignal += facts.categories.has("no_pickup_signal") ? 1 : 0;
     row.late += facts.categories.has("late_execution") ? 1 : 0;
@@ -515,7 +517,7 @@ export function buildTeams(classified, { operationalDate, asOf }) {
       ...row,
       targets: {
         orders: target("day_orders", { ...context, team: row.teamKey }),
-        completed: target("completed_today", { ...context, team: row.teamKey }),
+        completed: target("day_completed", { ...context, team: row.teamKey }),
         atRisk: target("at_risk", { ...context, team: row.teamKey }),
         noPickupSignal: target("no_pickup_signal", { ...context, team: row.teamKey }),
         late: target("late_execution", { ...context, team: row.teamKey }),

@@ -414,3 +414,56 @@ describe("operations dashboard model: command, close, trends, executive", () => 
     assert.equal(resolveDashboardAsOf(D, Date.parse(at("10:00"))), at("10:00"));
   });
 });
+
+describe("operations dashboard model: every number equals the list behind it", () => {
+  const rows = [
+    order({ id: 1, technician_id: 10 }),
+    order({ id: 2, technician_id: 11, status: "completed", completed_at: at("12:00"), work_started_at: at("10:00") }),
+    // Carried from yesterday and completed today: in completed_today, not in the card's "done".
+    order({ id: 3, technician_id: 11, scheduled_date: addDays(D, -1), status: "completed", completed_at: at("11:00") }),
+    order({ id: 4, technician_id: null, priority: "urgent", scheduled_date: null, created_at: at("09:00") }),
+    order({ id: 5, technician_id: 20, provider_id: "zamil", zamil_status: "Ready To Pickup", scheduled_time: "" }),
+    order({ id: 6, technician_id: 12, scheduled_date: addDays(D, -3), updated_at: daysBefore(4) }),
+    order({ id: 7, status: "return_request", return_phase: "open", return_deadline: addDays(D, -1), scheduled_date: addDays(D, 4) }),
+    order({ id: 8, status: "return_request", return_phase: "open", return_deadline: D, scheduled_date: addDays(D, 4) }),
+    order({ id: 9, technician_id: 11, scheduled_time: "14:00", work_started_at: at("14:20") }),
+    order({ id: 10, archived_at: at("07:00") }),
+  ];
+
+  for (const clock of ["12:59", "13:00", "17:00", "21:00"]) {
+    it(`counters, team cards and flow cells match their targets at ${clock}`, () => {
+      const view = model(rows, clock);
+      const listed = (target) => selectCategoryOrderIds(view.classified, { category: target.category, team: target.team ?? null, hour: target.hour ?? null }).length;
+      let checked = 0;
+      for (const counter of Object.values(view.counters)) {
+        assert.equal(counter.value, listed(counter.target), `counter ${counter.key}`);
+        for (const [name, part] of Object.entries(counter.breakdown || {})) {
+          if (part?.target) { assert.equal(part.value, listed(part.target), `${counter.key}.${name}`); checked += 1; }
+        }
+        checked += 1;
+      }
+      const cardFields = { orders: "orders", completed: "completed", atRisk: "atRisk", noPickupSignal: "noPickupSignal", late: "late" };
+      for (const team of view.teams) {
+        for (const [field, key] of Object.entries(cardFields)) {
+          assert.equal(team[field], listed(team.targets[key]), `team ${team.teamKey}.${field}`);
+          checked += 1;
+        }
+      }
+      for (const cell of view.flow.hours) {
+        for (const field of ["planned", "started", "completed"]) {
+          assert.equal(cell[field], listed(cell.targets[field]), `hour ${cell.hour}.${field}`);
+          checked += 1;
+        }
+      }
+      assert.equal(view.flow.unscheduledTime.planned, listed(view.flow.unscheduledTime.target));
+      assert.ok(checked > 80);
+    });
+  }
+
+  it("the team card's done excludes a carried order completed today", () => {
+    const view = model(rows, "13:00");
+    assert.equal(view.teams.find((team) => team.teamKey === "10").completed, 1);
+    assert.deepEqual(view.ids("completed_today", { team: "10" }), [2, 3]);
+    assert.deepEqual(view.ids("day_completed", { team: "10" }), [2]);
+  });
+});
