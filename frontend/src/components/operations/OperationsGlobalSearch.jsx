@@ -38,6 +38,7 @@ const copy = {
 };
 
 export default function OperationsGlobalSearch({
+  compact = false,
   error = '',
   hasSearched = false,
   lang = 'ar',
@@ -57,9 +58,9 @@ export default function OperationsGlobalSearch({
   const totalPages = Math.max(0, Number(result.totalPages) || 0);
 
   return (
-    <section className="panel ops-global-search-panel print-hidden" aria-labelledby="ops-global-search-title">
+    <section className={`panel ops-global-search-panel print-hidden${compact ? ' ops-global-search--compact' : ''}`} aria-labelledby="ops-global-search-title">
       <div className="ops-global-search-head">
-        <div>
+        <div className={compact ? 'sr-only' : undefined}>
           <h2 id="ops-global-search-title"><FiSearch aria-hidden="true" /> {t.title}</h2>
           <p>{t.hint}</p>
         </div>
