@@ -104,6 +104,7 @@ function dashboardDatabase(overrides = {}) {
     listEndOfDayActionItems: async () => [{ status: "open" }],
     listDashboardTrendSnapshots: async (query) => { reads.push(["trends", query]); return []; },
     listPerformanceSnapshotsInRange: async () => [],
+    listDashboardTrendOrderRows: async (query) => { reads.push(["trendOrders", query]); return { rows: [], truncated: false }; },
     ...overrides,
   };
   return { reads, database: { provider: "supabase", operations } };
@@ -130,6 +131,7 @@ describe("operations dashboard service", () => {
     assert.equal(body.dayClose.state, "open");
     assert.deepEqual(reads.find(([name]) => name === "orders")[1], { operationalDate: D, limit: 5000 });
     assert.deepEqual(reads.find(([name]) => name === "trends")[1], { fromDate: "2026-11-02", toDate: D });
+    assert.deepEqual(reads.find(([name]) => name === "trendOrders")[1], { fromDate: "2026-11-02", toDate: D, limit: 5000 });
     // Only the order untouched for 3+ days needs the internal-message lookup.
     assert.deepEqual(reads.find(([name]) => name === "messages")[1].orderIds, [2]);
   });
@@ -312,6 +314,17 @@ describe("Supabase operations dashboard adapter", () => {
     assert.deepEqual(result, { rows: [{ id: 1 }, { id: 2 }, { id: 50 }], truncated: true });
   });
 
+  it("reads the trend window's orders by effective task date with narrow columns", async () => {
+    const urls = [];
+    globalThis.fetch = async (input) => { urls.push(new URL(String(input))); return Response.json([]); };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    assert.deepEqual(await adapter.operations.listDashboardTrendOrderRows({ fromDate: "2026-11-02", toDate: D }), { rows: [], truncated: false });
+    const params = urls[0].searchParams;
+    assert.equal(params.get("select"), "id,city,status,scheduled_date,preferred_date,created_at,completed_at");
+    assert.equal(params.get("archived_at"), "is.null");
+    assert.equal(params.get("or"), `(and(scheduled_date.gte.2026-11-02,scheduled_date.lte.${D}),and(scheduled_date.is.null,preferred_date.gte.2026-11-02,preferred_date.lte.${D}),and(scheduled_date.is.null,preferred_date.is.null,created_at.gte.2026-11-02T00:00:00+03:00,created_at.lt.2026-12-02T00:00:00+03:00))`);
+  });
+
   it("reads the last completed Zamil sync and the narrow trend snapshot columns", async () => {
     const urls = [];
     globalThis.fetch = async (input) => { urls.push(new URL(String(input))); return Response.json([]); };
@@ -322,7 +335,7 @@ describe("Supabase operations dashboard adapter", () => {
     assert.equal(urls[0].searchParams.get("source_id"), "eq.zamil");
     assert.equal(urls[0].searchParams.get("status"), "eq.completed");
     assert.equal(urls[0].searchParams.get("limit"), "1");
-    assert.equal(urls[1].searchParams.get("select"), "id,operational_date,created_at,workload:performance_json->workload,summary_json,city_rows_json");
+    assert.equal(urls[1].searchParams.get("select"), "id,operational_date,created_at,workload:performance_json->workload,summary_json");
     assert.equal(urls[2].searchParams.get("order_id"), "in.(4,2)");
   });
 });

@@ -4305,9 +4305,27 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         status: "eq.completed",
         order: "started_at.desc",
       }),
+      // Orders whose effective task date falls in the trend window (narrow columns, no archived
+      // rows), for the distinct late orders per city.
+      listDashboardTrendOrderRows: async ({ fromDate = "", toDate = "", limit = 5000 } = {}) => {
+        const from = String(fromDate).slice(0, 10);
+        const to = String(toDate).slice(0, 10);
+        if (![from, to].every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))) throw new Error("Trend window is required");
+        const afterTo = new Date(`${to}T00:00:00Z`);
+        afterTo.setUTCDate(afterTo.getUTCDate() + 1);
+        const cap = Math.max(1, Math.min(5000, Math.floor(Number(limit) || 5000)));
+        const rows = await fetchAll("service_orders", {
+          select: "id,city,status,scheduled_date,preferred_date,created_at,completed_at",
+          archived_at: "is.null",
+          or: `(and(scheduled_date.gte.${from},scheduled_date.lte.${to}),and(scheduled_date.is.null,preferred_date.gte.${from},preferred_date.lte.${to}),and(scheduled_date.is.null,preferred_date.is.null,created_at.gte.${from}T00:00:00+03:00,created_at.lt.${afterTo.toISOString().slice(0, 10)}T00:00:00+03:00))`,
+          order: "id.desc",
+          limit: String(cap + 1),
+        }, 1000);
+        return { rows: rows.slice(0, cap), truncated: rows.length > cap };
+      },
       listDashboardTrendSnapshots: async ({ fromDate = "", toDate = "" } = {}) => {
         const { results } = await all("operations_day_snapshots", {
-          select: "id,operational_date,created_at,workload:performance_json->workload,summary_json,city_rows_json",
+          select: "id,operational_date,created_at,workload:performance_json->workload,summary_json",
           and: `(operational_date.gte.${String(fromDate).slice(0, 10)},operational_date.lte.${String(toDate).slice(0, 10)})`,
           order: "operational_date.desc,id.desc",
           limit: "200",

@@ -598,7 +598,30 @@ const REASON_KEYS = Object.freeze({
 
 // Trends from closed-day snapshots (the report's own facts at close); today uses the live facts
 // when the day is not closed yet. A day with neither is "unavailable", never zero.
-export function buildTrends({ operationalDate, snapshots = [], liveWorkload = null, days = 30 }) {
+// Distinct orders per city whose task date in [fromDate, toDate] passed without completion:
+// completed after the task date, or still open with a task date before D. Canceled orders and
+// orders still within their own day are not late (proposal section 5, trends).
+export function buildDelayedCities(trendOrders, { fromDate, toDate, operationalDate, limit = 5 }) {
+  if (!Array.isArray(trendOrders)) return null;
+  const cities = new Map();
+  for (const row of trendOrders) {
+    const order = normalizeDashboardOrder(row);
+    if (order.archived || !Number.isSafeInteger(order.id) || !order.taskDate || order.taskDate < fromDate || order.taskDate > toDate) continue;
+    if (order.status === "canceled" || order.status === "cancelled") continue;
+    const completedDate = order.completedMs === null ? "" : riyadhDate(new Date(order.completedMs).toISOString());
+    const late = order.status === "completed"
+      ? Boolean(completedDate) && completedDate > order.taskDate
+      : !isTerminalStatus(order.status) && order.taskDate < operationalDate;
+    if (!late) continue;
+    const city = order.city || "unspecified";
+    if (!cities.has(city)) cities.set(city, new Set());
+    cities.get(city).add(order.id);
+  }
+  return [...cities.entries()].map(([city, ids]) => ({ city, lateOrders: ids.size }))
+    .sort((left, right) => right.lateOrders - left.lateOrders || left.city.localeCompare(right.city)).slice(0, limit);
+}
+
+export function buildTrends({ operationalDate, snapshots = [], liveWorkload = null, trendOrders = null, days = 30 }) {
   const latestByDate = new Map();
   for (const row of snapshots || []) {
     const date = text(row.operational_date ?? row.operationalDate).slice(0, 10);
@@ -617,7 +640,6 @@ export function buildTrends({ operationalDate, snapshots = [], liveWorkload = nu
     const completed = facts ? Number(facts.outcomes?.completed) || 0 : snapshot ? Number(summary.completed) || 0 : null;
     const carryForward = facts ? Number(facts.carryForward) || 0 : snapshot ? Number(summary.open) || 0 : null;
     const reasons = facts ? Object.fromEntries(Object.entries(REASON_KEYS).map(([key, label]) => [label, Number(facts.reasons?.[key]) || 0])) : null;
-    const cities = snapshot && Array.isArray(snapshot.city_rows_json) ? snapshot.city_rows_json : [];
     return {
       date,
       source,
@@ -627,7 +649,6 @@ export function buildTrends({ operationalDate, snapshots = [], liveWorkload = nu
       reasons,
       returnsOpen: snapshot ? Number(summary.returnOpen) || 0 : null,
       returnsOverdue: snapshot ? Number(summary.returnOverdue) || 0 : null,
-      cities: cities.map((row) => ({ city: text(row.label || row.key), open: Number(row.open) || 0 })).filter((row) => row.city),
       target: { kind: "daily_report", date },
     };
   });
@@ -637,8 +658,6 @@ export function buildTrends({ operationalDate, snapshots = [], liveWorkload = nu
     const sum = (key) => available.reduce((total, point) => total + (Number(point[key]) || 0), 0);
     const reasons = {};
     for (const point of available) for (const [key, value] of Object.entries(point.reasons || {})) reasons[key] = (reasons[key] || 0) + value;
-    const cities = new Map();
-    for (const point of available) for (const row of point.cities) cities.set(row.city, (cities.get(row.city) || 0) + row.open);
     return {
       fromDate: slice[0].date,
       toDate: slice[slice.length - 1].date,
@@ -646,16 +665,15 @@ export function buildTrends({ operationalDate, snapshots = [], liveWorkload = nu
       completion: rate(sum("completed"), sum("total")),
       carryForward: rate(sum("carryForward"), sum("total")),
       carryForwardReasons: Object.entries(reasons).filter(([, value]) => value > 0).map(([key, value]) => ({ key, value })).sort((left, right) => right.value - left.value || left.key.localeCompare(right.key)),
-      // Open (carried) orders at each day's close, summed per city: order-days, not distinct orders.
-      delayedCities: [...cities.entries()].filter(([, value]) => value > 0).map(([city, value]) => ({ city, carriedOrderDays: value }))
-        .sort((left, right) => right.carriedOrderDays - left.carriedOrderDays || left.city.localeCompare(right.city)).slice(0, 5),
+      // Distinct late orders per city in the window; null when the order read failed.
+      delayedCities: buildDelayedCities(trendOrders, { fromDate: slice[0].date, toDate: slice[slice.length - 1].date, operationalDate }),
       returns: slice.map((point) => ({ date: point.date, open: point.returnsOpen, overdue: point.returnsOverdue })),
       targets: { weekly: { kind: "performance", period: "week", date: operationalDate }, monthly: { kind: "performance", period: "month", date: operationalDate }, report: { kind: "daily_report", date: operationalDate } },
     };
   };
   return {
     windows: { 7: window(7), 30: window(30) },
-    points: points.map(({ cities: _cities, ...point }) => point),
+    points,
   };
 }
 

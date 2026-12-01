@@ -123,7 +123,7 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
 
   async function buildOperationsView(env, { operationalDate, asOf }) {
     const operations = getDatabase(env)?.operations || {};
-    const [orders, facts, sync, dayClose, actionItems, snapshots] = await Promise.all([
+    const [orders, facts, sync, dayClose, actionItems, snapshots, trendOrders] = await Promise.all([
       settle("orders", () => readClassifiedOrders(env, operationalDate, asOf), logger),
       settle("facts", () => readFacts(env, operationalDate), logger),
       settle("command", async () => {
@@ -136,6 +136,10 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
         if (typeof operations.listDashboardTrendSnapshots !== "function") throw new Error("Trend read is not supported");
         return operations.listDashboardTrendSnapshots({ fromDate: addDays(operationalDate, -(TREND_DAYS - 1)), toDate: operationalDate });
       }, logger),
+      settle("trendOrders", async () => {
+        if (typeof operations.listDashboardTrendOrderRows !== "function") throw new Error("Trend order read is not supported");
+        return operations.listDashboardTrendOrderRows({ fromDate: addDays(operationalDate, -(TREND_DAYS - 1)), toDate: operationalDate, limit: DASHBOARD_ORDER_LIMIT });
+      }, logger),
     ]);
     const context = { operationalDate, asOf };
     const classified = orders.ok ? orders.value.classified : [];
@@ -147,7 +151,7 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
         orders: !orders.ok ? "unavailable" : orders.value.truncated || orders.value.messagesTruncated ? "partial" : "ok",
         facts: facts.ok ? "ok" : "unavailable",
         command: sync.ok ? "ok" : "unavailable",
-        trends: snapshots.ok ? "ok" : "unavailable",
+        trends: !snapshots.ok ? "unavailable" : !trendOrders.ok || trendOrders.value?.truncated ? "partial" : "ok",
         dayClose: dayClose.ok && facts.ok && actionItems.ok ? "ok" : dayClose.ok || facts.ok || actionItems.ok ? "partial" : "unavailable",
       },
       command: buildCommand({
@@ -160,7 +164,13 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
       actionQueueTotal: queue.total,
       flow: orders.ok ? buildFlow(classified, context) : null,
       teams: orders.ok ? buildTeams(classified, context) : [],
-      trends: snapshots.ok ? buildTrends({ operationalDate, snapshots: snapshots.value, liveWorkload: facts.ok ? facts.value?.workload : null, days: TREND_DAYS }) : null,
+      trends: snapshots.ok ? buildTrends({
+        operationalDate,
+        snapshots: snapshots.value,
+        liveWorkload: facts.ok ? facts.value?.workload : null,
+        trendOrders: trendOrders.ok ? trendOrders.value?.rows || [] : null,
+        days: TREND_DAYS,
+      }) : null,
       dayClose: buildDayCloseSection({
         operationalDate,
         dayClose: dayClose.ok ? dayClose.value : null,

@@ -372,11 +372,24 @@ describe("operations dashboard model: command, close, trends, executive", () => 
 
   it("builds 7/30-day trends from snapshots, the live day, and unavailable days", () => {
     const snapshots = [
-      { id: 5, operational_date: addDays(D, -1), workload: { total: 10, carryForward: 2, outcomes: { completed: 8 }, reasons: { awaitingReason: 1, customerDeferred: 1 } }, summary_json: { returnOpen: 3, returnOverdue: 1 }, city_rows_json: [{ key: "Riyadh", label: "Riyadh", open: 2 }] },
+      { id: 5, operational_date: addDays(D, -1), workload: { total: 10, carryForward: 2, outcomes: { completed: 8 }, reasons: { awaitingReason: 1, customerDeferred: 1 } }, summary_json: { returnOpen: 3, returnOverdue: 1 } },
       { id: 4, operational_date: addDays(D, -1), workload: { total: 99, carryForward: 0, outcomes: { completed: 99 } } },
-      { id: 3, operational_date: addDays(D, -2), summary_json: { total: 4, completed: 3, open: 1 }, city_rows_json: [{ key: "Jeddah", label: "Jeddah", open: 1 }] },
+      { id: 3, operational_date: addDays(D, -2), summary_json: { total: 4, completed: 3, open: 1 } },
     ];
-    const trends = buildTrends({ operationalDate: D, snapshots, liveWorkload: { total: 5, carryForward: 1, outcomes: { completed: 4 }, reasons: {} } });
+    const trendOrders = [
+      // Riyadh: one order carried three days counts once; one completed a day late.
+      { id: 1, city: "Riyadh", status: "scheduled", scheduled_date: addDays(D, -3) },
+      { id: 2, city: "Riyadh", status: "completed", scheduled_date: addDays(D, -2), completed_at: at("10:00", addDays(D, -1)) },
+      // Not late: completed on its day, canceled, today's open order, archived.
+      { id: 3, city: "Riyadh", status: "completed", scheduled_date: addDays(D, -2), completed_at: at("21:00", addDays(D, -2)) },
+      { id: 4, city: "Jeddah", status: "canceled", scheduled_date: addDays(D, -2) },
+      { id: 5, city: "Jeddah", status: "scheduled", scheduled_date: D },
+      { id: 6, city: "Jeddah", status: "scheduled", scheduled_date: addDays(D, -1), archived_at: at("08:00") },
+      { id: 7, city: "Jeddah", status: "scheduled", scheduled_date: addDays(D, -1) },
+      // Outside the 7-day window, inside the 30-day one.
+      { id: 8, city: "Dammam", status: "scheduled", scheduled_date: addDays(D, -20) },
+    ];
+    const trends = buildTrends({ operationalDate: D, snapshots, trendOrders, liveWorkload: { total: 5, carryForward: 1, outcomes: { completed: 4 }, reasons: {} } });
     assert.equal(trends.points.length, 30);
     assert.equal(trends.points.at(-1).source, "live");
     assert.equal(trends.points.at(-2).source, "snapshot");
@@ -388,9 +401,11 @@ describe("operations dashboard model: command, close, trends, executive", () => 
     assert.deepEqual(week.completion, { numerator: 15, denominator: 19, value: 78.9 });
     assert.deepEqual(week.carryForward, { numerator: 4, denominator: 19, value: 21.1 });
     assert.deepEqual(week.carryForwardReasons, [{ key: "awaiting_reason", value: 1 }, { key: "customer_deferred", value: 1 }]);
-    assert.deepEqual(week.delayedCities, [{ city: "Riyadh", carriedOrderDays: 2 }, { city: "Jeddah", carriedOrderDays: 1 }]);
+    assert.deepEqual(week.delayedCities, [{ city: "Riyadh", lateOrders: 2 }, { city: "Jeddah", lateOrders: 1 }]);
+    assert.deepEqual(trends.windows[30].delayedCities, [{ city: "Riyadh", lateOrders: 2 }, { city: "Dammam", lateOrders: 1 }, { city: "Jeddah", lateOrders: 1 }]);
     assert.deepEqual(week.returns.at(-2), { date: addDays(D, -1), open: 3, overdue: 1 });
     assert.deepEqual(buildTrends({ operationalDate: D, snapshots: [] }).windows[30].completion, { numerator: 0, denominator: 0, value: null });
+    assert.equal(buildTrends({ operationalDate: D, snapshots: [] }).windows[7].delayedCities, null);
   });
 
   it("weights the team score by each scored team manager's workload, without unowned or insufficient data", () => {
