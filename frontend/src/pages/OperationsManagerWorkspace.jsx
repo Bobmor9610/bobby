@@ -30,6 +30,9 @@ import OperationsOrderDrawer from '../components/operations/Workbench/Operations
 import OperationsWorkbench from '../components/operations/Workbench/OperationsWorkbench';
 import OperationsTaskFilters from '../components/operations/Tasks/OperationsTaskFilters';
 import OperationsTaskList from '../components/operations/Tasks/OperationsTaskList';
+import OperationsCommandDashboard from '../components/operations/Dashboard/OperationsCommandDashboard';
+import DashboardCategoryOrders from '../components/operations/Dashboard/DashboardCategoryOrders';
+import OperationsWorkspaceSwitcher from '../components/operations/Dashboard/OperationsWorkspaceSwitcher';
 import { ActionDialog } from '../components/ui';
 
 import { useAuth } from '../context/AuthContext';
@@ -79,6 +82,7 @@ import {
   exportTechnicianDispatchPdf,
 } from '../utils/technicianDispatchExport';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
+import { canSeeOperationsDashboard, operationsBasePath, readCategoryFilter, readWorkspaceKey } from '../utils/operationsDashboard';
 
 import copy from '../constants/operationsWorkspaceCopy';
 
@@ -165,7 +169,18 @@ export async function settleDashboardMutation({
   }
 }
 
-function OperationsDashboardWorkspace() {
+function WorkspaceBar({ role, current, lang }) {
+  if (!canSeeOperationsDashboard(role)) return null;
+  return (
+    <div className="reports-ui ops-workspace-bar">
+      <OperationsWorkspaceSwitcher current={current} lang={lang} role={role} />
+    </div>
+  );
+}
+
+// The former dashboard home: aggregate analytics with a bounded work queue. Since the 2026-12-01
+// operations dashboard it is the "analytics" workspace tab (nothing removed).
+function OperationsAnalyticsWorkspace() {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
   const t = copy[lang] || copy.en;
@@ -238,10 +253,11 @@ function OperationsDashboardWorkspace() {
   }, [suppressAnalyticsUpdate, suppressWorkbenchUpdate]);
 
   return (
-    <section className="page-shell operations-manager-shell ops-view-dashboard" dir={isRTL ? 'rtl' : 'ltr'}>
+    <section className="page-shell operations-manager-shell ops-view-dashboard ops-view-analytics" dir={isRTL ? 'rtl' : 'ltr'}>
+      <WorkspaceBar current="analytics" lang={lang} role={user?.role} />
       <header className="panel ops-dashboard-header">
         <div>
-          <p className="eyebrow">{lang === 'ar' ? 'لوحة العمليات' : 'Operations dashboard'}</p>
+          <p className="eyebrow">{lang === 'ar' ? 'التحليلات' : 'Analytics'}</p>
           <h1>{lang === 'ar' ? 'التحكم والتحليل' : 'Control and analytics'}</h1>
           <p className="muted">{lang === 'ar' ? 'بيانات مجمعة وقائمة عمل محدودة من الخادم.' : 'Aggregate insight with a bounded server-side work queue.'}</p>
         </div>
@@ -304,7 +320,10 @@ function OperationsDashboardWorkspace() {
 function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   const { user } = useAuth();
   const { lang, isRTL } = useLang();
+  const location = useLocation();
   const manualIntakeOnly = intakeMode === 'customer_service';
+  // The list behind a dashboard number (?category=&date=&team=&hour=&asOf=), admin and operations manager only.
+  const categoryFilter = !manualIntakeOnly && canSeeOperationsDashboard(user?.role) ? readCategoryFilter(location.search) : null;
   const copySet = manualIntakeOnly ? customerServiceOrdersCopy : allOrdersCopy;
   const labels = copySet[lang] || copySet.en;
   const [filters, setFilters] = useState(() => ({
@@ -315,8 +334,8 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   }));
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [exportingFormat, setExportingFormat] = useState('');
-  const ordersQuery = useOperationsTaskList(filters, { enabled: true });
-  const references = useOperationsReferenceData({ enabled: true });
+  const ordersQuery = useOperationsTaskList(filters, { enabled: !categoryFilter });
+  const references = useOperationsReferenceData({ enabled: !categoryFilter });
 
   const changeFilter = useCallback((name, value) => {
     setFilters((current) => ({ ...current, [name]: value, cursor: '' }));
@@ -365,6 +384,19 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
 
   return (
     <section className="page-shell operations-manager-shell ops-view-all-orders" dir={isRTL ? 'rtl' : 'ltr'}>
+      {manualIntakeOnly ? null : <WorkspaceBar current="orders" lang={lang} role={user?.role} />}
+      {categoryFilter ? (
+        <DashboardCategoryOrders
+          basePath={operationsBasePath(user?.role)}
+          filter={categoryFilter}
+          isRTL={isRTL}
+          labels={labels}
+          lang={lang}
+          onOpenOrder={openOrder}
+          teamName={typeof location.state?.teamName === 'string' ? location.state.teamName : ''}
+        />
+      ) : (
+      <>
       <header className="panel ops-dashboard-header">
         <div><p className="eyebrow">{labels.eyebrow}</p><h1>{labels.title}</h1><p className="muted">{labels.hint}</p></div>
         <button className="btn-light" type="button" onClick={ordersQuery.retry}><FiRefreshCw aria-hidden="true" />{labels.retry}</button>
@@ -412,6 +444,8 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
         orders={ordersQuery.orders}
         previousAvailable={ordersQuery.previousAvailable}
       />
+      </>
+      )}
       <OperationsOrderDrawer
         canManageAssignment={canUserManageOperationsTeams(user)}
         canReschedule={canUserRescheduleOrders(user)}
@@ -426,6 +460,20 @@ function OperationsAllOrdersWorkspace({ intakeMode = 'all' }) {
   );
 }
 
+function OperationsPanelWorkspace({ view }) {
+  const { user } = useAuth();
+  const { lang, isRTL } = useLang();
+  const ordersPath = `${operationsBasePath(user?.role)}/orders`;
+  return (
+    <section className={`page-shell operations-manager-shell ops-view-${view}`} dir={isRTL ? 'rtl' : 'ltr'}>
+      <WorkspaceBar current={view} lang={lang} role={user?.role} />
+      {view === 'site-issues'
+        ? <OpenSiteIssuesPanel lang={lang} ordersPath={ordersPath} />
+        : <ZamilExportReconcilePanel lang={lang} ordersPath={ordersPath} />}
+    </section>
+  );
+}
+
 export default function OperationsManagerWorkspace() {
   const location = useLocation();
   const isCustomerServiceOrders = location.pathname.endsWith('/customer-service-orders')
@@ -433,12 +481,12 @@ export default function OperationsManagerWorkspace() {
   if (isCustomerServiceOrders) {
     return <OperationsAllOrdersWorkspace key="customer-service-orders" intakeMode="customer_service" />;
   }
-  if (location.pathname.endsWith('/orders')) {
-    return <OperationsAllOrdersWorkspace key="all-orders" />;
-  }
-  const isDashboard = !['/assignments', '/teams', '/returns', '/follow-up']
-    .some((suffix) => location.pathname.endsWith(suffix));
-  return isDashboard ? <OperationsDashboardWorkspace /> : <OperationsLegacyWorkspace />;
+  const workspace = readWorkspaceKey(location.pathname);
+  if (workspace === 'orders') return <OperationsAllOrdersWorkspace key="all-orders" />;
+  if (workspace === 'analytics') return <OperationsAnalyticsWorkspace />;
+  if (workspace === 'site-issues' || workspace === 'zamil-reconcile') return <OperationsPanelWorkspace key={workspace} view={workspace} />;
+  if (['assignments', 'teams', 'returns', 'follow-up'].includes(workspace)) return <OperationsLegacyWorkspace />;
+  return <OperationsCommandDashboard />;
 }
 
 function OperationsLegacyWorkspace() {
@@ -818,6 +866,7 @@ function OperationsLegacyWorkspace() {
   if (loading && !(workspaceView === 'assignments' && (dashboard || hasUnsavedAssignmentPolicy))) {
     return (
       <section className="page-shell" dir={isRTL ? 'rtl' : 'ltr'}>
+        <WorkspaceBar current={workspaceView} lang={lang} role={user?.role} />
         <div className="panel">
           <p className="muted">{t.loading}</p>
         </div>
@@ -827,6 +876,7 @@ function OperationsLegacyWorkspace() {
 
   return (
     <section aria-busy={loading} className={`page-shell operations-manager-shell ops-view-${workspaceView}`} dir={isRTL ? 'rtl' : 'ltr'}>
+      <WorkspaceBar current={workspaceView} lang={lang} role={user?.role} />
       {isFollowUpView ? (
         <section className="panel ops-follow-up-panel ops-section-panel">
           <div className="panel-header">

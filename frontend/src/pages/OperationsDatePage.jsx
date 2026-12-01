@@ -41,7 +41,7 @@ const readInitialOperationalDate = () => {
 };
 
 
-const RETURN_SECTION_HASHES = ['#awaiting-reason-section', '#emergencies-section'];
+const RETURN_SECTION_HASHES = ['#awaiting-reason-section', '#emergencies-section', '#action-items-section', '#executive-summary-title'];
 const readInitialManagerKey = () => {
   if (typeof window === 'undefined') return '';
   return String(new URLSearchParams(window.location.search).get('manager') || '').slice(0, 80);
@@ -619,7 +619,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
               onRetry={() => setReloadVersion((value) => value + 1)}
             />
           ) : (
-            <>
+            <div id="action-items-section">
               <ActionItemsList
                 lang={lang}
                 items={(report.actionItems || []).filter((item) => item.managerKey === selectedManager?.managerKey)}
@@ -636,7 +636,7 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
                   />
                 </section>
               ) : null}
-            </>
+            </div>
           )}
         </>
       )}
