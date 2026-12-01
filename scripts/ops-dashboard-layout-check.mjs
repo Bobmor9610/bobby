@@ -183,12 +183,77 @@ export async function measureDashboardLayout(buildDir) {
   return results;
 }
 
+// The page-guide launcher on a 360×640 phone must never overlap the header row, the menu button,
+// the workspace switcher or the command bar (their interactive boxes), on the dashboard home and
+// other pages. Screenshots go to `screenshotDir` when given.
+export const GUIDE_PAGES = ['/operations-manager', '/operations-manager/orders', '/operations-manager/returns', '/operations-manager/follow-up'];
+
+export async function measureGuideOverlap(buildDir, { screenshotDir = '', pages = GUIDE_PAGES, lang = 'ar' } = {}) {
+  const root = path.resolve(buildDir);
+  const server = await serve(root);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const results = [];
+  try {
+    for (const route of pages) {
+      for (const hint of [true, false]) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 640 }, locale: lang === 'en' ? 'en-US' : 'ar-SA', deviceScaleFactor: 1 });
+        await context.addInitScript((value) => { window.localStorage.setItem('lang', value); }, lang);
+        await context.route((url) => url.pathname.includes('/api/') || url.origin !== new URL(origin).origin, async (route2) => {
+          const url = route2.request().url();
+          if (!url.includes('/api/')) return route2.fulfill({ status: 204, body: '' });
+          return route2.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(apiAnswer(url)) });
+        });
+        const page = await context.newPage();
+        await page.goto(`${origin}${route}`);
+        await page.waitForSelector('.workspace-guide-trigger', { timeout: 20000 });
+        if (!hint) {
+          const dismiss = page.locator('.workspace-guide-hint button').last();
+          if (await dismiss.count()) await dismiss.click();
+        }
+        await page.waitForTimeout(300);
+        const measured = await page.evaluate(() => {
+          const box = (element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; };
+          const visible = (element) => { const r = element.getBoundingClientRect(); const st = getComputedStyle(element); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+          const trigger = document.querySelector('.workspace-guide-trigger');
+          const hintEl = document.querySelector('.workspace-guide-hint');
+          const floating = [['trigger', trigger], ['hint', hintEl]].filter(([, el]) => el && visible(el)).map(([name, el]) => [name, box(el)]);
+          const controls = Array.from(document.querySelectorAll('.ds-topbar, .ds-topbar button, .ds-topbar a, .ds-topbar input, [data-testid="command-bar"] button, [data-testid="command-bar"] a, [data-testid="command-bar"] input, .workspace-role-switcher, .mobile-account-button, .notification-button, .ops-workspace-switcher a'))
+            .filter(visible).map((el) => [`${el.tagName}.${String(el.className).slice(0, 40)}`, box(el)]);
+          const overlaps = [];
+          for (const [name, a] of floating) {
+            for (const [label, b] of controls) {
+              if (a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom) overlaps.push(`${name} x ${label}`);
+            }
+          }
+          const t = floating.find(([name]) => name === 'trigger')?.[1] || null;
+          return { overlaps, trigger: t, controls: controls.length, label: trigger?.getAttribute('aria-label') || trigger?.textContent || '', inViewport: Boolean(t) && t.x >= 0 && t.y >= 0 && t.right <= innerWidth && t.bottom <= innerHeight };
+        });
+        if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/guide-${route.replace(/\W+/g, '_')}-${hint ? 'hint' : 'plain'}.png` });
+        await page.keyboard.press('Tab');
+        results.push({ route, hint, ...measured });
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  return results;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const buildDir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'frontend/build';
   const results = await measureDashboardLayout(buildDir);
   for (const result of results) {
     console.log(`${result.name} ${result.width}x${result.height}: third item bottom ${result.thirdBottom}px (limit ${result.limit}), horizontal overflow ${result.overflow}px ${result.ok ? 'OK' : 'FAIL'}`);
     if (process.argv.includes('--json')) console.log(JSON.stringify({ state: result.state, parts: result.parts }));
+  }
+  const guide = await measureGuideOverlap(buildDir, { screenshotDir: process.env.OPS_GUIDE_SHOTS || '' });
+  for (const result of guide) {
+    const ok = result.overlaps.length === 0 && result.inViewport;
+    console.log(`guide ${result.route} hint=${result.hint}: ${ok ? 'OK' : `FAIL ${result.overlaps.join('; ')}`}`);
+    if (!ok) results.push({ ok: false });
   }
   process.exit(results.every((result) => result.ok) ? 0 : 1);
 }

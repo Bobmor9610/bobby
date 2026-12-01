@@ -10,6 +10,7 @@ import {
   buildFlow,
   buildTeams,
   buildTrends,
+  DASHBOARD_POLICY,
   classifyDashboardOrders,
   createTeamResolver,
   points,
@@ -282,13 +283,34 @@ describe("operations dashboard model: ranking", () => {
     assert.equal(byId.get(33).woId, "WO-33");
   });
 
-  it("keeps at most ten rows, one per order", () => {
+  it("returns the full ranked queue, one row per order, with the total", () => {
     const rows = Array.from({ length: 14 }, (_, index) => order({ id: 100 + index, technician_id: null }));
     const view = model(rows, "18:00");
-    assert.equal(view.queue.items.length, 10);
+    assert.equal(view.queue.items.length, 14);
     assert.equal(view.queue.total, 14);
-    assert.equal(new Set(view.queue.items.map((item) => item.orderId)).size, 10);
-    assert.deepEqual(view.queue.items.map((item) => item.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.equal(new Set(view.queue.items.map((item) => item.orderId)).size, 14);
+    assert.deepEqual(view.queue.items.map((item) => item.rank), Array.from({ length: 14 }, (_, index) => index + 1));
+  });
+
+  it("caps the queue at the safety limit while the total stays complete", () => {
+    const rows = Array.from({ length: 205 }, (_, index) => order({ id: 1000 + index, technician_id: null }));
+    const view = model(rows, "18:00");
+    assert.equal(DASHBOARD_POLICY.actionQueueLimit, 200);
+    assert.equal(view.queue.items.length, 200);
+    assert.equal(view.queue.total, 205);
+  });
+
+  it("action_needed lists exactly the orders of the queue", () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, index) => order({ id: 200 + index, technician_id: null })),
+      order({ id: 300, technician_id: 10, status: "completed", completed_at: at("12:00") }),
+      order({ id: 301, technician_id: 10, archived_at: at("07:00") }),
+    ];
+    const view = model(rows, "18:00");
+    const ids = view.ids("action_needed");
+    assert.deepEqual(ids, [...view.queue.items.map((item) => item.orderId)].sort((a, b) => a - b));
+    assert.equal(ids.length, view.queue.total);
+    assert.ok(!ids.includes(300) && !ids.includes(301));
   });
 });
 
@@ -319,6 +341,7 @@ describe("operations dashboard model: teams, archive and flow", () => {
     ]);
     assert.deepEqual(view.teams[0].targets.late, { kind: "orders", category: "late_execution", date: D, asOf: view.asOf, team: "10" });
     assert.deepEqual(view.ids("day_orders", { team: "10" }), [1, 2]);
+    for (const team of view.teams) assert.equal(view.ids("day_orders", { team: team.teamKey }).length, team.orders, `team ${team.teamKey} day_orders`);
     assert.deepEqual(view.ids("late_execution", { team: "unowned" }), [4]);
   });
 
@@ -500,6 +523,9 @@ describe("operations dashboard model: every number equals the list behind it", (
         }
       }
       assert.equal(view.flow.unscheduledTime.planned, listed(view.flow.unscheduledTime.target));
+      // The "do now" queue and its list: same order set, same count.
+      assert.equal(view.queue.total, listed({ category: "action_needed" }));
+      assert.equal(view.queue.items.length, view.queue.total);
       assert.ok(checked > 80);
     });
   }

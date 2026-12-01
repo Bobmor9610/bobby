@@ -18,7 +18,8 @@ export const DASHBOARD_POLICY = Object.freeze({
   syncFreshMinutes: 30,
   syncLateMinutes: 90,
   maxAgeUnits: 6,
-  actionQueueLimit: 10,
+  // Safety cap only: the queue returns every order that needs action (one row per order).
+  actionQueueLimit: 200,
 });
 
 const HOUR_MS = 3600 * 1000;
@@ -38,7 +39,7 @@ const COUNTER_ORDER = Object.freeze(["at_risk", "late_execution", "forgotten", "
 export const LIST_CATEGORIES = Object.freeze([
   "at_risk", "awaiting_pickup", "no_pickup_signal", "late_execution", "forgotten",
   "zamil_return", "return_overdue", "return_due_soon", "open_emergency", "unassigned_today",
-  "day_orders", "day_completed", "completed_today", "planned_hour", "started_hour", "completed_hour", "unscheduled_time",
+  "action_needed", "day_orders", "day_completed", "completed_today", "planned_hour", "started_hour", "completed_hour", "unscheduled_time",
 ]);
 const HOUR_CATEGORIES = new Set(["planned_hour", "started_hour", "completed_hour"]);
 
@@ -283,6 +284,8 @@ export function classifyDashboardOrder(order, { date, asOfMs }) {
   }
   if (order.workStartedMs !== null && riyadhDate(new Date(order.workStartedMs).toISOString()) === date) add("started_hour");
   if (facts.completedToday) add("completed_hour");
+  // Exactly the orders behind the "do now" queue: any order with at least one ranked reason.
+  if (facts.candidates.length) facts.categories.add("action_needed");
   return facts;
 }
 

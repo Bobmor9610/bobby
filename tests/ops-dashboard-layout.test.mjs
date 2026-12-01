@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { measureDashboardLayout } from '../scripts/ops-dashboard-layout-check.mjs';
+import { measureDashboardLayout, measureGuideOverlap } from '../scripts/ops-dashboard-layout-check.mjs';
 
 const buildDir = process.env.OPS_DASHBOARD_BUILD_DIR || 'frontend/build';
 const hasBuild = existsSync(`${buildDir}/index.html`);
@@ -15,5 +15,16 @@ test('the third queue item is above the fold on a phone and a desktop', { skip: 
     assert.ok(result.thirdBottom !== null, `${result.name}: third item not rendered`);
     assert.ok(result.thirdBottom <= result.limit, `${result.name}: third item bottom ${result.thirdBottom}px > ${result.limit}px`);
     assert.ok(result.overflow <= 1, `${result.name}: horizontal overflow ${result.overflow}px`);
+  }
+});
+
+test('the guide launcher never overlaps the header, menu, workspace switcher or command bar at 360x640', { skip: hasBuild ? false : `no build at ${buildDir}`, timeout: 180000 }, async () => {
+  const results = await measureGuideOverlap(buildDir, { screenshotDir: process.env.OPS_GUIDE_SHOTS || '' });
+  assert.ok(results.length >= 6);
+  for (const result of results) {
+    assert.ok(result.trigger, `${result.route}: guide launcher not visible`);
+    assert.ok(result.inViewport, `${result.route}: launcher outside the viewport`);
+    assert.ok(result.label, `${result.route}: launcher has no label`);
+    assert.deepEqual(result.overlaps, [], `${result.route} hint=${result.hint}: ${result.overlaps.join('; ')}`);
   }
 });

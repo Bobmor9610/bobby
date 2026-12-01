@@ -16,7 +16,7 @@ import useOperationsGlobalSearch from '../../../hooks/useOperationsGlobalSearch'
 import { isValidIsoDate, riyadhToday } from '../../../utils/performancePeriods';
 import {
   COUNTER_ORDER,
-  QUEUE_EXPANDED,
+  QUEUE_LONG,
   QUEUE_VISIBLE,
   closeCountdown,
   dashboardCopy,
@@ -96,8 +96,14 @@ function NowTile({ counter, role, t, linkState, rememberFocus }) {
   );
 }
 
-function ActionQueue({ items = [], total = 0, expanded, onToggle, role, lang, t, returnTo, sectionNote }) {
-  const visible = items.slice(0, expanded ? QUEUE_EXPANDED : QUEUE_VISIBLE);
+function ActionQueue({ items = [], total = 0, mode, onMode, role, lang, t, returnTo, sectionNote, listTarget, linkState, rememberFocus }) {
+  const expanded = mode === 'all' || mode === 'full';
+  const long = items.length > QUEUE_LONG;
+  const limit = !expanded ? QUEUE_VISIBLE : long && mode !== 'full' ? QUEUE_LONG : items.length;
+  const visible = items.slice(0, limit);
+  const rest = Math.max(0, items.length - QUEUE_VISIBLE);
+  const allCount = Math.max(items.length, isNumber(total) ? total : 0);
+  const allHref = targetHref(listTarget, { role });
   return (
     <section className="ops-panel ops-queue" aria-labelledby="ops-queue-title">
       <SectionHeader id="ops-queue-title" title={t.queueTitle} subtitle={t.queueSubtitle} />
@@ -105,22 +111,23 @@ function ActionQueue({ items = [], total = 0, expanded, onToggle, role, lang, t,
       {visible.length ? (
         <ol className="ops-queue__list" id="ops-queue-list" data-testid="action-queue">
           {visible.map((item) => {
-            const { reference, rest } = splitQueueText(item, lang);
+            const { reference, rest: sentence } = splitQueueText(item, lang);
             const focusId = `ops-focus-queue-${item.orderId}`;
-            const itemReturnTo = `${returnTo.path}${returnTo.search(item.rank > QUEUE_VISIBLE)}#${focusId}`;
+            const itemMode = item.rank > QUEUE_LONG ? 'full' : item.rank > QUEUE_VISIBLE ? 'all' : '';
+            const itemReturnTo = `${returnTo.path}${returnTo.search(itemMode)}#${focusId}`;
             return (
               <li className={`ops-queue__item is-${item.category}`} data-rank={item.rank} key={`${item.orderId}-${item.category}`}>
                 <span className="ops-queue__rank" aria-hidden="true">{item.rank}</span>
                 <Link
                   className="ops-queue__link"
-                  title={`${t.categories[item.category] || item.category} · ${reference}${rest ? `: ${rest}` : ''}`}
+                  title={`${t.categories[item.category] || item.category} · ${reference}${sentence ? `: ${sentence}` : ''}`}
                   data-testid={`queue-item-${item.orderId}`}
                   id={focusId}
                   state={{ from: 'operations-dashboard', returnTo: itemReturnTo }}
                   to={targetHref(item.target, { role })}
                 >
                   <span className={`ops-queue__tag ops-queue__tag--${item.category}`}>{t.categories[item.category] || item.category}</span>
-                  <span className="ops-queue__text"><bdi dir="ltr" className="ops-so">{reference}</bdi>{rest ? <>{': '}{rest}</> : null}</span>
+                  <span className="ops-queue__text"><bdi dir="ltr" className="ops-so">{reference}</bdi>{sentence ? <>{': '}{sentence}</> : null}</span>
                 </Link>
               </li>
             );
@@ -129,11 +136,26 @@ function ActionQueue({ items = [], total = 0, expanded, onToggle, role, lang, t,
       ) : <p className="ops-muted">{t.queueEmpty}</p>}
       <div className="ops-queue__foot">
         {items.length > QUEUE_VISIBLE ? (
-          <button aria-controls="ops-queue-list" aria-expanded={expanded ? 'true' : 'false'} className="ops-button-link" data-testid="queue-toggle" onClick={onToggle} type="button">
-            {expanded ? t.queueLess : t.queueMore}
+          <button aria-controls="ops-queue-list" aria-expanded={expanded ? 'true' : 'false'} className="ops-button-link" data-testid="queue-toggle" onClick={() => onMode(expanded ? '' : 'all')} type="button">
+            {expanded ? t.queueLess : t.queueMore(rest)}
           </button>
         ) : null}
-        {total > visible.length ? <span className="ops-muted">{t.queueShowing(visible.length, total)}</span> : null}
+        {expanded && long && mode !== 'full' ? (
+          <button className="ops-button-link" data-testid="queue-show-all" onClick={() => onMode('full')} type="button">{t.queueShowAll(items.length)}</button>
+        ) : null}
+        {total > visible.length && total > items.length ? <span className="ops-muted">{t.queueShowing(visible.length, total)}</span> : null}
+        {allHref ? (
+          <Link
+            className="ops-button-link ops-queue__all"
+            data-testid="queue-all-link"
+            id="ops-focus-queue-all"
+            onClick={() => rememberFocus?.('ops-focus-queue-all')}
+            state={listLinkState(linkState, { id: 'ops-focus-queue-all', target: listTarget, count: allCount })}
+            to={allHref}
+          >
+            {t.queueAllOrders}
+          </Link>
+        ) : null}
       </div>
     </section>
   );
@@ -150,7 +172,20 @@ function TeamCards({ teams = [], role, lang, t, linkState, sectionNote, remember
             const name = teamDisplayName(team, lang);
             return (
               <li className={`ops-team-card${team.teamKey === 'unowned' ? ' is-unowned' : ''}`} data-team={team.teamKey} key={team.teamKey}>
-                <h3>{name}</h3>
+                <h3 className="ops-team-card__title">
+                  <Link
+                    aria-label={t.teamOpenAria(name, isNumber(team.orders) ? team.orders : 0)}
+                    className="ops-team-card__link"
+                    data-testid={`team-${team.teamKey}-open`}
+                    id={`ops-focus-team-${team.teamKey}-open`}
+                    onClick={() => rememberFocus?.(`ops-focus-team-${team.teamKey}-open`)}
+                    state={listLinkState({ ...linkState, teamName: name }, { id: `ops-focus-team-${team.teamKey}-open`, target: team.targets?.orders, count: isNumber(team.orders) ? team.orders : null })}
+                    to={targetHref(team.targets?.orders, { role }) || '#'}
+                  >
+                    <span className="ops-team-card__name">{name}</span>
+                    <span className="ops-team-card__cta" aria-hidden="true">{t.teamOpen}<span className="ops-team-card__arrow">{lang === 'ar' ? '←' : '→'}</span></span>
+                  </Link>
+                </h3>
                 <dl>
                   {TEAM_METRICS.map((metric) => (
                     <div className="ops-team-card__metric" key={metric}>
@@ -257,7 +292,8 @@ export default function OperationsCommandDashboard() {
   const today = riyadhToday();
   const requestedDate = params.get('date');
   const date = isValidIsoDate(requestedDate) && requestedDate <= today ? requestedDate : '';
-  const queueExpanded = params.get('queue') === 'all';
+  const queueParam = params.get('queue');
+  const queueMode = queueParam === 'full' ? 'full' : queueParam === 'all' ? 'all' : '';
   const windowKey = params.get('window') === '30' ? '30' : '7';
   const opsBase = operationsBasePath(role);
   const query = useOperationsDashboardView({ view: 'operations', date });
@@ -292,16 +328,17 @@ export default function OperationsCommandDashboard() {
 
   const returnTo = useMemo(() => ({
     path: location.pathname,
-    search: (expanded) => {
+    search: (mode) => {
       const next = new URLSearchParams();
       if (date) next.set('date', date);
-      if (expanded || queueExpanded) next.set('queue', 'all');
+      const effective = mode === 'full' || queueMode === 'full' ? 'full' : mode || queueMode;
+      if (effective) next.set('queue', effective);
       if (windowKey !== '7') next.set('window', windowKey);
       const text = next.toString();
       return text ? `?${text}` : '';
     },
-  }), [date, location.pathname, queueExpanded, windowKey]);
-  const linkState = useMemo(() => ({ from: 'operations-dashboard', returnTo: `${returnTo.path}${returnTo.search(false)}` }), [returnTo]);
+  }), [date, location.pathname, queueMode, windowKey]);
+  const linkState = useMemo(() => ({ from: 'operations-dashboard', returnTo: `${returnTo.path}${returnTo.search('')}` }), [returnTo]);
 
   // A number opens its list as a new history entry; the current entry first records the link, so
   // the browser back button returns to the same date, queue state and focused number.
@@ -313,7 +350,7 @@ export default function OperationsCommandDashboard() {
 
   const openSearchOrder = useCallback((order) => {
     if (!order?.id) return;
-    navigate(`${opsBase}/orders/${encodeURIComponent(order.id)}`, { state: { from: 'operations-dashboard', returnTo: `${returnTo.path}${returnTo.search(false)}`, order } });
+    navigate(`${opsBase}/orders/${encodeURIComponent(order.id)}`, { state: { from: 'operations-dashboard', returnTo: `${returnTo.path}${returnTo.search('')}`, order } });
   }, [navigate, opsBase, returnTo]);
 
   const command = data?.command || null;
@@ -430,10 +467,13 @@ export default function OperationsCommandDashboard() {
 
       <div className="ops-main-grid">
         <ActionQueue
-          expanded={queueExpanded}
           items={data.actionQueue || []}
           lang={language}
-          onToggle={() => updateParams({ queue: queueExpanded ? '' : 'all' })}
+          linkState={linkState}
+          listTarget={{ kind: 'orders', category: 'action_needed', date: data.date, asOf: data.asOf }}
+          mode={queueMode}
+          onMode={(mode) => updateParams({ queue: mode })}
+          rememberFocus={rememberFocus}
           returnTo={returnTo}
           role={role}
           sectionNote={ordersNote}

@@ -6,12 +6,12 @@ import { riyadhToday, snapToPeriodStart } from './performancePeriods';
 export const DASHBOARD_REFRESH_MS = 60 * 1000;
 export const DASHBOARD_EVENT_DEBOUNCE_MS = 600;
 export const QUEUE_VISIBLE = 3;
-export const QUEUE_EXPANDED = 10;
+export const QUEUE_LONG = 20;
 
 export const COUNTER_ORDER = ['at_risk', 'late_execution', 'forgotten', 'zamil_return', 'unassigned_today', 'open_emergency'];
 
 export const LIST_CATEGORIES = new Set([
-  'at_risk', 'awaiting_pickup', 'no_pickup_signal', 'late_execution', 'forgotten', 'zamil_return', 'return_overdue',
+  'action_needed', 'at_risk', 'awaiting_pickup', 'no_pickup_signal', 'late_execution', 'forgotten', 'zamil_return', 'return_overdue',
   'return_due_soon', 'open_emergency', 'unassigned_today', 'day_orders', 'day_completed', 'completed_today',
   'planned_hour', 'started_hour', 'completed_hour', 'unscheduled_time',
 ]);
@@ -209,9 +209,11 @@ export const DASHBOARD_COPY = {
     openList: 'فتح القائمة',
     tileAria: (value, label, extra) => `${value} ${label}${extra ? ` — ${extra}` : ''}، فتح القائمة`,
     queueTitle: 'افعل الآن',
-    queueSubtitle: 'أهم الطلبات بترتيب ثابت؛ الرابط يفتح الطلب.',
+    queueSubtitle: 'كل ما يحتاج إجراء بترتيب ثابت؛ الرابط يفتح الطلب.',
     queueEmpty: 'لا يوجد ما يحتاج تدخلًا الآن.',
-    queueMore: 'عرض بقية الأولويات',
+    queueMore: (count) => `عرض بقية الأولويات (${count})`,
+    queueShowAll: (count) => `عرض الكل (${count})`,
+    queueAllOrders: 'كل الطلبات التي تحتاج إجراء',
     queueLess: 'عرض أول ثلاث فقط',
     queueShowing: (shown, total) => `يعرض ${shown} من ${total}`,
     categories: {
@@ -226,10 +228,12 @@ export const DASHBOARD_COPY = {
     flowAria: (planned, started, completed) => `سير اليوم: ${planned} مخطط، ${started} بدأ، ${completed} اكتمل`,
     flowEmpty: 'لا توجد مواعيد لهذا اليوم.',
     teamsTitle: 'الفرق',
-    teamsSubtitle: 'بطاقة لكل مدير فريق؛ كل رقم يفتح طلباته.',
+    teamsSubtitle: 'بطاقة لكل مدير فريق؛ العنوان وكل رقم يفتحان طلباته.',
     teamsEmpty: 'لا توجد طلبات مسندة لفرق اليوم.',
     teamMetrics: { orders: 'الطلبات', completed: 'المكتمل', atRisk: 'معرض للخطر', noPickupSignal: 'بلا إشارة استلام', late: 'متأخر' },
     teamAria: (value, metric, team) => `${value} ${metric} — ${team}، فتح القائمة`,
+    teamOpen: 'عرض طلبات الفريق',
+    teamOpenAria: (team, count) => `عرض طلبات الفريق ${team} (${count})`,
     trendsTitle: 'الاتجاهات',
     trendsSubtitle: 'من لقطات نهاية اليوم المحفوظة؛ اليوم من القراءة الحية.',
     window: (days) => `${days} يومًا`,
@@ -304,7 +308,9 @@ export const DASHBOARD_COPY = {
     queueTitle: 'Do now',
     queueSubtitle: 'The most important orders in a fixed order; each link opens the order.',
     queueEmpty: 'Nothing needs intervention right now.',
-    queueMore: 'Show the remaining priorities',
+    queueMore: (count) => `Show the remaining priorities (${count})`,
+    queueShowAll: (count) => `Show all (${count})`,
+    queueAllOrders: 'All orders that need action',
     queueLess: 'Show the first three only',
     queueShowing: (shown, total) => `Showing ${shown} of ${total}`,
     categories: {
@@ -319,10 +325,12 @@ export const DASHBOARD_COPY = {
     flowAria: (planned, started, completed) => `Today's flow: ${planned} planned, ${started} started, ${completed} completed`,
     flowEmpty: 'No appointments for this day.',
     teamsTitle: 'Teams',
-    teamsSubtitle: 'One card per team manager; every number opens its orders.',
+    teamsSubtitle: 'One card per team manager; the title and every number open its orders.',
     teamsEmpty: 'No team orders for this day.',
     teamMetrics: { orders: 'Orders', completed: 'Completed', atRisk: 'At risk', noPickupSignal: 'No pickup signal', late: 'Late' },
     teamAria: (value, metric, team) => `${value} ${metric} — ${team}, open list`,
+    teamOpen: 'View team orders',
+    teamOpenAria: (team, count) => `View orders of team ${team} (${count})`,
     trendsTitle: 'Trends',
     trendsSubtitle: 'From saved end-of-day snapshots; today from the live read.',
     window: (days) => `${days} days`,
