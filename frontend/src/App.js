@@ -57,7 +57,9 @@ import { unregisterAppServiceWorkers } from './utils/pwa';
 import './index.css';
 import './styles/public-pages.css';
 import './styles/auth.css';
+import './styles/shared-components.css';
 import { isOperationsDashboardHomePath } from './utils/operationsDashboard';
+import { sectionForPath } from './utils/sectionAccent';
 
 const MOBILE_UI_QUERY = '(max-width: 820px)';
 
@@ -208,7 +210,7 @@ function AppChrome() {
       {showAccessBanner ? <AppAccessBanner compact={isOperationsDashboardHome} /> : null}
       <main className={`app-shell ui-${uiMode} ${isMobileShell ? 'mobile-route-shell' : ''} ${isAuthRoute ? 'auth-route-shell' : ''} ${showSidebar ? 'app-shell-with-sidebar' : ''}`}>
         {showSidebar ? <WorkspaceSidebar /> : null}
-        <div className={`app-route-shell ui-${uiMode} ${showSidebar ? 'workspace-route-shell' : ''}`}>
+        <div className={`app-route-shell ui-${uiMode} ${showSidebar ? 'workspace-route-shell' : ''}`} data-section={sectionForPath(location.pathname) || undefined}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/about" element={<AboutUs />} />
@@ -330,7 +332,7 @@ function AppChrome() {
       <Toaster
         containerStyle={showSidebar && !isMobileUi ? { bottom: 84 } : undefined}
         position={isMobileUi ? 'top-center' : 'bottom-right'}
-        toastOptions={{ style: { background: '#103b2d', color: '#fff', border: '1px solid rgba(255,255,255,0.12)' } }}
+        toastOptions={{ style: { background: 'var(--toast-bg)', color: 'var(--toast-fg)', border: '1px solid var(--line)', fontFamily: 'var(--font-body)', fontSize: 'var(--text-sm)' } }}
       />
     </div>
   );

@@ -1,0 +1,187 @@
+/* frontend/src/styles/tokens.css
+   RentIT global visual tokens (owner-approved visual system, 2026-12-01, phases 1-2).
+   Source of truth: rentit-visual-system.html (palette, type, section colours).
+   Imported once, first, from src/index.js. Every other stylesheet reads these names;
+   older names (--ink, --muted, --accent, --status-*, ...) are aliases in index.css.
+
+   Theme switching: light on :root; dark when <html data-theme="dark">, or when the OS
+   prefers dark and <html> does not carry data-theme="light". public/index.html pins
+   data-theme="light" until the per-page literal colours are replaced (phase 3), so an
+   OS dark setting cannot produce a half-dark screen. Remove that attribute to follow the OS. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@600;700&family=Tajawal:wght@400;500;600;700;800;900&display=swap");
+
+:root {
+  /* Font families: Tajawal for body text, IBM Plex Sans Arabic for headings. */
+  --font-body: "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
+  --font-head: "IBM Plex Sans Arabic", "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
+
+  /* Brand */
+  --brand-800: #0f4d34;
+  --brand-700: #14643d;
+  --brand-600: #1d7a4d;
+  --brand-100: #e3f1e9;
+  --brand-50: #f2f8f4;
+  --on-brand: #ffffff;
+
+  /* Neutrals */
+  --n-900: #17251f;
+  --n-700: #36463f;
+  --n-600: #4f5f58;
+  --n-400: #8b9893;
+  --n-200: #d6dfdb;
+  --n-100: #e9efec;
+  --n-50: #f6f9f7;
+  --surface: #ffffff;
+
+  /* Semantic: foreground on its own background */
+  --ok-fg: #146c43;
+  --ok-bg: #e4f4ea;
+  --warn-fg: #8a5300;
+  --warn-bg: #fff1d6;
+  --bad-fg: #b42318;
+  --bad-bg: #fde8e6;
+  --info-fg: #1f5f8b;
+  --info-bg: #e3eff8;
+
+  /* Section accents (page header bar by route area) */
+  --sec-ops: #14643d;
+  --sec-reports: #1f5f8b;
+  --sec-orders: #5b4b8a;
+  --sec-projects: #8a5300;
+  --sec-finance: #0e6e6e;
+  --sec-cs: #9c3d5a;
+  --sec-accent: var(--brand-700);
+
+  /* Roles (what components read) */
+  --bg: var(--n-50);
+  --fg: var(--n-900);
+  --text-secondary: var(--n-700);
+  --muted: var(--n-600);
+  --text-disabled: var(--n-400);
+  --line: var(--n-200);
+  --line-subtle: var(--n-100);
+  --card: var(--surface);
+  --toast-bg: var(--n-900);
+  --toast-fg: var(--surface);
+
+  /* Type scale (minimum 13px) */
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --lh-body: 1.6;
+  --lh-tight: 1.3;
+  --weight-head: 700;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(15, 30, 25, 0.06);
+  --shadow-md: 0 1px 2px rgba(15, 30, 25, 0.06), 0 6px 16px rgba(15, 30, 25, 0.06);
+  --shadow-lg: 0 12px 32px rgba(15, 30, 25, 0.14);
+
+  /* Focus ring */
+  --focus-color: var(--brand-600);
+  --focus-ring: 0 0 0 3px rgba(29, 122, 77, 0.32);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --brand-800: #9fd8b8;
+    --brand-700: #6cc596;
+    --brand-600: #4fb07f;
+    --brand-100: #1b3a2b;
+    --brand-50: #13241c;
+    --on-brand: #0c1712;
+    --n-900: #e8efeb;
+    --n-700: #c9d4cf;
+    --n-600: #a9b7b1;
+    --n-400: #71807a;
+    --n-200: #2c3a34;
+    --n-100: #22302a;
+    --n-50: #121a16;
+    --surface: #18221d;
+    --ok-fg: #7fd3a3;
+    --ok-bg: #173a28;
+    --warn-fg: #f0c069;
+    --warn-bg: #3a2a0c;
+    --bad-fg: #f49a90;
+    --bad-bg: #40191a;
+    --info-fg: #8ec2ea;
+    --info-bg: #142c3d;
+    --sec-ops: #6cc596;
+    --sec-reports: #8ec2ea;
+    --sec-orders: #b9a8ea;
+    --sec-projects: #f0c069;
+    --sec-finance: #6fd3d3;
+    --sec-cs: #ee9ab3;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+    --focus-ring: 0 0 0 3px rgba(108, 197, 150, 0.4);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --brand-800: #9fd8b8;
+  --brand-700: #6cc596;
+  --brand-600: #4fb07f;
+  --brand-100: #1b3a2b;
+  --brand-50: #13241c;
+  --on-brand: #0c1712;
+  --n-900: #e8efeb;
+  --n-700: #c9d4cf;
+  --n-600: #a9b7b1;
+  --n-400: #71807a;
+  --n-200: #2c3a34;
+  --n-100: #22302a;
+  --n-50: #121a16;
+  --surface: #18221d;
+  --ok-fg: #7fd3a3;
+  --ok-bg: #173a28;
+  --warn-fg: #f0c069;
+  --warn-bg: #3a2a0c;
+  --bad-fg: #f49a90;
+  --bad-bg: #40191a;
+  --info-fg: #8ec2ea;
+  --info-bg: #142c3d;
+  --sec-ops: #6cc596;
+  --sec-reports: #8ec2ea;
+  --sec-orders: #b9a8ea;
+  --sec-projects: #f0c069;
+  --sec-finance: #6fd3d3;
+  --sec-cs: #ee9ab3;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 16px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --focus-ring: 0 0 0 3px rgba(108, 197, 150, 0.4);
+  color-scheme: dark;
+}
+
+/* Section accent by route area: the app shell sets data-section from the path
+   (src/utils/sectionAccent.js). */
+[data-section="ops"] { --sec-accent: var(--sec-ops); }
+[data-section="reports"] { --sec-accent: var(--sec-reports); }
+[data-section="orders"] { --sec-accent: var(--sec-orders); }
+[data-section="projects"] { --sec-accent: var(--sec-projects); }
+[data-section="finance"] { --sec-accent: var(--sec-finance); }
+[data-section="cs"] { --sec-accent: var(--sec-cs); }

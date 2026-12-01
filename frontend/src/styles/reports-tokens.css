@@ -1,33 +1,36 @@
 /* frontend/src/styles/reports-tokens.css
    Report visual system (2026-11-29 design, 6.5.1). Scoped to .reports-ui only. */
 .reports-ui {
-  --r-surface-0: #f4f6f5;
-  --r-surface-1: #ffffff;
-  --r-surface-2: #eef4f1;
-  --r-border: #d9e2de;
-  --r-text: #15231e;
-  --r-text-muted: #55655f;
-  --r-accent: #17654a;
-  --r-accent-soft: #e3f1ea;
+  /* Light values alias the global tokens (src/styles/tokens.css); --r-gold has no equivalent.
+     The dark blocks below keep literal values so a report still follows the OS dark setting
+     while the rest of the app is pinned light. */
+  --r-surface-0: var(--n-50);
+  --r-surface-1: var(--surface);
+  --r-surface-2: var(--brand-50);
+  --r-border: var(--n-200);
+  --r-text: var(--fg);
+  --r-text-muted: var(--muted);
+  --r-accent: var(--brand-700);
+  --r-accent-soft: var(--brand-100);
   --r-gold: #8a5d22;
-  --r-ok: #1d6b47;
-  --r-ok-soft: #e4f3ea;
-  --r-watch: #8a4f0c;
-  --r-watch-soft: #fbefdc;
-  --r-risk: #a3302b;
-  --r-risk-soft: #fbe6e4;
-  --r-neutral: #4f5d58;
-  --r-neutral-soft: #eceff0;
+  --r-ok: var(--ok-fg);
+  --r-ok-soft: var(--ok-bg);
+  --r-watch: var(--warn-fg);
+  --r-watch-soft: var(--warn-bg);
+  --r-risk: var(--bad-fg);
+  --r-risk-soft: var(--bad-bg);
+  --r-neutral: var(--n-600);
+  --r-neutral-soft: var(--n-100);
   --r-space-1: 4px; --r-space-2: 8px; --r-space-3: 12px; --r-space-4: 16px;
   --r-space-5: 20px; --r-space-6: 24px; --r-space-7: 32px; --r-space-8: 40px;
   --r-radius-1: 6px; --r-radius-2: 10px; --r-radius-3: 16px;
   --r-elev-raised: 0 1px 2px rgba(15, 30, 25, .06), 0 4px 12px rgba(15, 30, 25, .06);
   --r-elev-overlay: 0 12px 32px rgba(15, 30, 25, .18);
-  --r-text-caption: 12px; --r-text-body: 14px; --r-text-label: 13px; --r-text-title: 18px; --r-text-kpi: 28px;
+  --r-text-caption: 13px; --r-text-body: 14px; --r-text-label: 13px; --r-text-title: 18px; --r-text-kpi: 28px;
   --r-motion: 150ms ease-out;
   color: var(--r-text);
   background: var(--r-surface-0);
-  font-family: "Tajawal", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: var(--font-body);
   font-size: var(--r-text-body);
   font-variant-numeric: tabular-nums;
 }

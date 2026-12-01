@@ -1,0 +1,35 @@
+import { sectionForPath } from './sectionAccent';
+
+test.each([
+  ['/operations-manager', 'ops'],
+  ['/operations-manager/', 'ops'],
+  ['/admin/operations', 'ops'],
+  ['/admin/operations/teams', 'ops'],
+  ['/operations-manager/operations-date', 'reports'],
+  ['/admin/daily-monitoring', 'reports'],
+  ['/operations-manager/performance', 'reports'],
+  ['/admin/closure-monitor', 'reports'],
+  ['/operations-manager/orders', 'orders'],
+  ['/operations-manager/orders/2611204587', 'orders'],
+  ['/admin/operations/orders/42', 'orders'],
+  ['/customer-service/orders', 'orders'],
+  ['/operations-manager/projects', 'projects'],
+  ['/admin/projects/7/schools/3', 'projects'],
+  ['/excel-uploader/projects', 'projects'],
+  ['/accountant', 'finance'],
+  ['/accountant/additional-works', 'finance'],
+  ['/technician/additional-works', 'finance'],
+  ['/customer-service', 'cs'],
+  ['/admin/customer-service/zamil', 'cs'],
+  ['/operations-manager/complaints', 'cs'],
+  ['/admin/complaints/new', 'cs'],
+  ['/operations-manager/whatsapp', 'cs'],
+  ['/admin/operations/whatsapp', 'cs'],
+  ['/signin', null],
+  ['/', null],
+  ['/technician/today', null],
+  ['', null],
+  [undefined, null],
+])('%s → %s', (path, section) => {
+  expect(sectionForPath(path)).toBe(section);
+});
