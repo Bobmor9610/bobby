@@ -25,6 +25,7 @@ function createHarness({
     managerPerformance: [{ label: "intervention_required" }, { label: "watch" }, { label: "on_track" }, { label: "intervention_required" }],
   },
   logger = silent,
+  readReport = null,
 } = {}) {
   const claims = new Map();
   const sent = [];
@@ -62,7 +63,7 @@ function createHarness({
       if (failDeliveryFor.has(userId)) throw new Error("rpc down");
       sent.push({ userId, title, body, kind, relatedOrderId, targetRole });
     },
-    readPerformanceReport: async () => report,
+    readPerformanceReport: readReport ? (...args) => readReport(claims, ...args) : async () => report,
     now: () => state.now,
     logger,
   });
@@ -215,6 +216,29 @@ describe("general-manager summary", () => {
     assert.deepEqual(await service.notifyDayClosed(env, D), { error: true });
     assert.equal((await service.runScheduled(env)).error, true);
     assert.equal(errors.length, 2);
+  });
+
+  it("builds the daily figures before claiming, so a stuck figures read leaves no claimed row", async () => {
+    const seen = [];
+    let release;
+    const stuck = new Promise((resolve) => { release = resolve; });
+    const h = createHarness({
+      readReport: async (claims) => {
+        seen.push(claims.has(`day_close_summary|${D}`));
+        await stuck;
+        return { workload: { total: 1, outcomes: { completed: 1 }, carryForward: 0 }, managerPerformance: [] };
+      },
+    });
+    h.state.now = at("22:00");
+    const run = h.service.runScheduled(h.env);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Figures read in flight (e.g. a timeout kills the Worker here): nothing is claimed yet.
+    assert.deepEqual(seen, [false]);
+    assert.equal(h.claims.has(`day_close_summary|${D}`), false);
+    release();
+    await run;
+    assert.equal(h.claims.get(`day_close_summary|${D}`).status, "sent");
+    assert.equal(h.sent.filter((item) => item.kind === "day_close_summary").length, 1);
   });
 
   it("ignores back-dated snapshots of old days", async () => {

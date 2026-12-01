@@ -158,25 +158,24 @@ export function createDayCloseNotifications({
       .map((row) => ({ id: Number(row.id), targetRole: "" }));
   }
 
-  // Claims (kind, date), sends to every recipient, then records the outcome. Returns a result
-  // object; throws only when the claim itself cannot be read or written.
+  // Reads the recipients and builds the message (the daily figures) first, then claims
+  // (kind, date), sends to every recipient and records the outcome. Preparing before the claim
+  // means a slow or failed figures read can never leave a claimed-but-unsent row: nothing is
+  // claimed and the next cron run tries again. Throws only when the claim itself fails.
   async function claimAndSend(env, { kind, operationalDate, triggerSource, readRecipients, buildMessage }) {
     const notifications = store(env);
-    const claimed = await notifications.claim({ kind, operationalDate, triggerSource });
-    if (!claimed) return { kind, sent: false, reason: "already_claimed" };
-
     let recipients = [];
     let message = null;
     try {
       recipients = await readRecipients(env);
       message = recipients.length ? await buildMessage(env) : null;
     } catch (error) {
-      await notifications.release({ kind, operationalDate }).catch((releaseError) => {
-        logger.error("day_close_notification_release_failed", { kind, operationalDate, error: errorMessage(releaseError) });
-      });
       logger.error("day_close_notification_failed", { kind, operationalDate, stage: "prepare", error: errorMessage(error) });
       return { kind, sent: false, reason: "prepare_failed" };
     }
+
+    const claimed = await notifications.claim({ kind, operationalDate, triggerSource });
+    if (!claimed) return { kind, sent: false, reason: "already_claimed" };
 
     let delivered = 0;
     for (const recipient of recipients) {
