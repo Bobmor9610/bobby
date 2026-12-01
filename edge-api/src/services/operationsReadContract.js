@@ -1,3 +1,5 @@
+import { LIST_CATEGORIES } from "./operationsDashboardModel.js";
+
 const SORTS = new Set(["id", "createdAt", "updatedAt", "scheduledDate", "status", "city", "customerName"]);
 const DIRECTIONS = new Set(["asc", "desc"]);
 const STATUSES = new Set(["pending", "scheduled", "in_transit", "completed", "canceled", "return_request", "return", "suspended"]);
@@ -160,6 +162,26 @@ export function readOperationsListQuery(url) {
     pagination,
     includeTotal: readBoolean(url, "includeTotal"),
   };
+}
+
+const DASHBOARD_LIST_CATEGORIES = new Set(LIST_CATEGORIES);
+const DASHBOARD_HOUR_CATEGORIES = new Set(["planned_hour", "started_hour", "completed_hour"]);
+
+// Category filter of the paginated orders list: the list behind one dashboard number
+// (2026-12-01 design, section 6). Returns null when no category is requested.
+export function readOperationsCategoryQuery(url, today) {
+  const category = readText(url, "category", 32);
+  if (!category) return null;
+  if (!DASHBOARD_LIST_CATEGORIES.has(category)) throw badRequest("Invalid category");
+  const operationalDate = readDate(url, "date") || today;
+  if (!operationalDate) throw badRequest("Invalid date range");
+  const team = readText(url, "team", 32);
+  if (team && team !== "unowned" && !/^[1-9]\d{0,15}$/.test(team)) throw badRequest("Invalid team");
+  const rawHour = readText(url, "hour", 2);
+  if (rawHour && !DASHBOARD_HOUR_CATEGORIES.has(category)) throw badRequest("Invalid hour");
+  const hour = rawHour === "" ? null : Number(rawHour);
+  if (hour !== null && (!/^\d{1,2}$/.test(rawHour) || hour > 23)) throw badRequest("Invalid hour");
+  return { category, operationalDate, team: team || null, hour, pagination: readPagination(url) };
 }
 
 export function readAnalyticsQuery(url) {
