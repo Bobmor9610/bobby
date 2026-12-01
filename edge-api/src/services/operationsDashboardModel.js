@@ -551,18 +551,30 @@ export function buildFlow(classified, { operationalDate, asOf }) {
 }
 
 // Team score = the day's report policy applied to the day's facts, as the workload-weighted mean
-// of the scored team managers. Null when no manager could be scored.
+// of the scored team managers. The unowned group is not a team and a manager labelled
+// insufficient_data has no reliable score: both stay out. Null when no manager remains.
+// The aggregate itself awaits owner approval; `rule` names it so it can be changed visibly.
+export const TEAM_SCORE_RULE = "workload_weighted_team_managers";
+
 export function teamScoreFromManagers(managerPerformance = []) {
-  const scored = (managerPerformance || []).filter((manager) => manager?.score !== null && manager?.score !== undefined && Number.isFinite(Number(manager.score)));
+  const scored = (managerPerformance || []).filter((manager) => manager
+    && String(manager.managerKey ?? "") !== "unowned"
+    && manager.label !== "insufficient_data"
+    && manager.score !== null && manager.score !== undefined && Number.isFinite(Number(manager.score)));
   const sample = scored.reduce((sum, manager) => sum + Math.max(0, Number(manager.workload?.total) || 0), 0);
-  if (!scored.length || !sample) return { score: null, sample: 0, managersScored: 0 };
+  if (!scored.length || !sample) return { score: null, sample: 0, managersScored: 0, rule: TEAM_SCORE_RULE };
   const weighted = scored.reduce((sum, manager) => sum + Number(manager.score) * Math.max(0, Number(manager.workload?.total) || 0), 0);
-  return { score: Math.round((weighted / sample) * 10) / 10, sample, managersScored: scored.length };
+  return { score: Math.round((weighted / sample) * 10) / 10, sample, managersScored: scored.length, rule: TEAM_SCORE_RULE };
 }
 
 export function buildFactsSummary(performanceInput, operationalDate) {
   if (!performanceInput) return null;
-  const performance = buildDailyManagerPerformance({ operationalDate, orders: Array.isArray(performanceInput.orders) ? performanceInput.orders : [] });
+  // Same inputs as buildDailyPerformanceReport, including a policy override when the read carries one.
+  const performance = buildDailyManagerPerformance({
+    operationalDate,
+    orders: Array.isArray(performanceInput.orders) ? performanceInput.orders : [],
+    policy: performanceInput.policy || {},
+  });
   return { workload: performance.workload, managerPerformance: performance.managerPerformance, policyVersion: performance.policy.version };
 }
 
@@ -692,7 +704,7 @@ export function buildExecutive({ operationalDate, asOf, ranked = [], counters = 
   const status = !ordersAvailable ? "incomplete" : worst >= 3 ? "needs_intervention" : worst >= 1 ? "under_watch" : "stable";
   return {
     status,
-    teamScore: teamScore || { score: null, sample: 0, managersScored: 0, state: "insufficient_data" },
+    teamScore: teamScore || { score: null, sample: 0, managersScored: 0, rule: TEAM_SCORE_RULE, state: "insufficient_data" },
     topCategories,
     dayClose: dayCloseSection,
     targets: { dashboard: { kind: "dashboard", view: "operations", date: operationalDate }, score: { kind: "daily_report", date: operationalDate, section: "performance" } },

@@ -21,6 +21,7 @@ import {
   rankCandidates,
   resolveDashboardAsOf,
   selectCategoryOrderIds,
+  TEAM_SCORE_RULE,
   teamScoreFromManagers,
 } from "./operationsDashboardModel.js";
 
@@ -181,7 +182,7 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
       ? { ...teamScoreFromManagers(saved.value), state: "saved", closedAt: dayClose.value.closedAt }
       : facts.ok && facts.value
         ? { ...teamScoreFromManagers(facts.value.managerPerformance), state: "provisional" }
-        : { score: null, sample: 0, managersScored: 0, state: "unavailable" };
+        : { score: null, sample: 0, managersScored: 0, rule: TEAM_SCORE_RULE, state: "unavailable" };
     if (teamScore.score === null && teamScore.state !== "unavailable") teamScore.state = "insufficient_data";
     const dayCloseSection = buildDayCloseSection({
       operationalDate,

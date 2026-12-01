@@ -155,7 +155,9 @@ describe("operations dashboard service", () => {
     const body = await service.readView({}, { view: "executive", operationalDate: D });
     assert.deepEqual(Object.keys(body), ["schemaVersion", "view", "date", "timezone", "asOf", "requestId", "policyVersion", "sectionStatus", "executive"]);
     assert.equal(body.executive.status, "needs_intervention");
-    assert.equal(body.executive.teamScore.state, "provisional");
+    // One order gives the manager low confidence: no reliable team score yet.
+    assert.equal(body.executive.teamScore.state, "insufficient_data");
+    assert.equal(body.executive.teamScore.rule, "workload_weighted_team_managers");
     assert.deepEqual(body.executive.topCategories.map((item) => item.key), ["forgotten", "late_execution", "at_risk"]);
     assert.equal(body.executive.dayClose.awaitingReason, 1);
   });
@@ -163,11 +165,14 @@ describe("operations dashboard service", () => {
   it("shows the saved score after the day is closed", async () => {
     const { database } = dashboardDatabase({
       listDayClosesInRange: async () => [{ operational_date: D, created_at: at("21:40"), created_by_user_id: 3, created_by_role: "operations_manager", created_by_name: "Sara" }],
-      listPerformanceSnapshotsInRange: async () => [{ operational_date: D, performance_json: { managerPerformance: [{ score: 88, workload: { total: 4 } }] } }],
+      listPerformanceSnapshotsInRange: async () => [{ operational_date: D, performance_json: { managerPerformance: [
+        { managerKey: "10", score: 88, label: "on_track", workload: { total: 4 } },
+        { managerKey: "unowned", score: 20, label: "intervention_required", workload: { total: 6 } },
+      ] } }],
     });
     const service = createOperationsDashboardService({ getDatabase: () => database, now: () => Date.parse(at("22:30")), logger: { error() {} } });
     const body = await service.readView({}, { view: "executive", operationalDate: D });
-    assert.deepEqual(body.executive.teamScore, { score: 88, sample: 4, managersScored: 1, state: "saved", closedAt: at("21:40") });
+    assert.deepEqual(body.executive.teamScore, { score: 88, sample: 4, managersScored: 1, rule: "workload_weighted_team_managers", state: "saved", closedAt: at("21:40") });
     assert.equal(body.executive.dayClose.state, "closed_on_time");
   });
 

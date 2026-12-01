@@ -385,13 +385,16 @@ describe("operations dashboard model: command, close, trends, executive", () => 
     assert.deepEqual(buildTrends({ operationalDate: D, snapshots: [] }).windows[30].completion, { numerator: 0, denominator: 0, value: null });
   });
 
-  it("weights the team score by each scored manager's workload", () => {
+  it("weights the team score by each scored team manager's workload, without unowned or insufficient data", () => {
     assert.deepEqual(teamScoreFromManagers([
-      { score: 80, workload: { total: 30 } },
-      { score: 60, workload: { total: 10 } },
-      { score: null, workload: { total: 50 } },
-    ]), { score: 75, sample: 40, managersScored: 2 });
-    assert.deepEqual(teamScoreFromManagers([]), { score: null, sample: 0, managersScored: 0 });
+      { managerKey: "10", score: 80, label: "on_track", workload: { total: 30 } },
+      { managerKey: "20", score: 60, label: "watch", workload: { total: 10 } },
+      { managerKey: "30", score: null, label: "insufficient_data", workload: { total: 50 } },
+      { managerKey: "unowned", score: 10, label: "intervention_required", workload: { total: 100 } },
+      { managerKey: "40", score: 20, label: "insufficient_data", workload: { total: 3 } },
+    ]), { score: 75, sample: 40, managersScored: 2, rule: "workload_weighted_team_managers" });
+    assert.deepEqual(teamScoreFromManagers([{ managerKey: "unowned", score: 50, label: "watch", workload: { total: 9 } }]),
+      { score: null, sample: 0, managersScored: 0, rule: "workload_weighted_team_managers" });
   });
 
   it("the executive card shows the first three distinct categories and the worst live state", () => {
