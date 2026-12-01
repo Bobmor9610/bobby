@@ -1,8 +1,7 @@
 import React from 'react';
-import { SectionHeader, Sparkline } from '../../reportsUi';
-import DashboardLink from './DashboardLink';
-import { isNumber, targetHref } from '../../../utils/operationsDashboard';
 import { Link } from 'react-router-dom';
+import { SectionHeader, Sparkline } from '../../reportsUi';
+import { isNumber, targetHref } from '../../../utils/operationsDashboard';
 
 const WINDOWS = ['7', '30'];
 
@@ -24,15 +23,26 @@ function CountLine({ values, label, lang }) {
 
 const percent = (ratio) => (ratio && isNumber(ratio.value) ? `${Math.round(ratio.value * 10) / 10}%` : null);
 
-function Ratio({ label, ratio, target, role, t, testId }) {
+// Trend figures are period or day aggregates, not order lists (API.md, operations dashboard: the
+// trend exception). The numbers are plain text; a separate, differently styled link opens the page
+// that explains them, with a caption saying so.
+function Details({ target, role, caption, t, testId }) {
+  const href = targetHref(target, { role });
+  return (
+    <p className="ops-details">
+      <span>{caption}</span>
+      {href ? <Link className="ops-details-link" data-testid={testId} to={href}>{t.viewDetails}</Link> : null}
+    </p>
+  );
+}
+
+function Ratio({ label, ratio, t, testId }) {
   const value = percent(ratio);
   return (
     <div className="ops-trend__metric">
       <dt>{label}</dt>
       <dd>
-        {value === null ? <span className="ops-muted">{t.notAvailable}</span> : (
-          <DashboardLink target={target} role={role} ariaLabel={`${label} ${value} (${t.ratio(ratio.numerator, ratio.denominator)})`} testId={testId}>{value}</DashboardLink>
-        )}
+        {value === null ? <span className="ops-muted">{t.notAvailable}</span> : <span className="ops-num is-plain" data-testid={testId}>{value}</span>}
         {value !== null ? <small className="ops-muted"> {t.ratio(ratio.numerator, ratio.denominator)}</small> : null}
       </dd>
     </div>
@@ -56,6 +66,7 @@ export default function DashboardTrends({ trends, role, lang = 'ar', t, windowKe
   const latestReturn = returns.slice().reverse().find((day) => isNumber(day.open) || isNumber(day.overdue)) || null;
   const reasons = Array.isArray(window?.carryForwardReasons) ? window.carryForwardReasons : [];
   const cities = window?.delayedCities;
+  const periodCaption = windowKey === '30' ? t.detailsCaptionMonth : t.detailsCaptionWeek;
 
   return (
     <section className="ops-panel ops-trends" aria-labelledby="ops-trends-title">
@@ -74,28 +85,32 @@ export default function DashboardTrends({ trends, role, lang = 'ar', t, windowKe
       {sectionNote}
       {!window ? <p className="ops-muted">{t.notAvailable}</p> : (
         <div className="ops-trends__grid">
-          <dl className="ops-trend ops-trend--rates">
-            <Ratio label={t.completion} ratio={window.completion} target={periodTarget} role={role} t={t} testId="trend-completion" />
-            <Ratio label={t.carryForward} ratio={window.carryForward} target={periodTarget} role={role} t={t} testId="trend-carry-forward" />
-            <div className="ops-trend__metric">
-              <dt className="sr-only">{t.completion}</dt>
-              <dd><Sparkline points={completionPoints} lang={lang} /></dd>
-            </div>
+          <div className="ops-trend">
+            <dl className="ops-trend--rates">
+              <Ratio label={t.completion} ratio={window.completion} t={t} testId="trend-completion" />
+              <Ratio label={t.carryForward} ratio={window.carryForward} t={t} testId="trend-carry-forward" />
+              <div className="ops-trend__metric">
+                <dt className="sr-only">{t.completion}</dt>
+                <dd><Sparkline points={completionPoints} lang={lang} /></dd>
+              </div>
+            </dl>
             <p className="ops-muted ops-trend__days">{t.daysAvailable(window.daysAvailable ?? 0)}</p>
-          </dl>
+            <Details target={periodTarget} role={role} caption={periodCaption} t={t} testId="trend-rates-details" />
+          </div>
 
           <div className="ops-trend">
             <h3>{t.reasons}</h3>
             {reasons.length ? (
-              <ul className="ops-trend__list">
+              <ul className="ops-trend__list" data-testid="trend-reasons">
                 {reasons.map((reason) => (
                   <li key={reason.key}>
                     <span>{t.reasonNames[reason.key] || reason.key}</span>
-                    <DashboardLink target={periodTarget} role={role} ariaLabel={`${reason.value} ${t.reasonNames[reason.key] || reason.key}`}>{reason.value}</DashboardLink>
+                    <span className="ops-num is-plain">{reason.value}</span>
                   </li>
                 ))}
               </ul>
             ) : <p className="ops-muted">{t.notAvailable}</p>}
+            <Details target={periodTarget} role={role} caption={periodCaption} t={t} testId="trend-reasons-details" />
           </div>
 
           <div className="ops-trend">
@@ -118,16 +133,17 @@ export default function DashboardTrends({ trends, role, lang = 'ar', t, windowKe
             {latestReturn ? (
               <>
                 <CountLine values={returns.map((day) => day.open)} label={`${t.returnsTrend}: ${returns.map((day) => (isNumber(day.open) ? day.open : '—')).join(', ')}`} lang={lang} />
-                <ul className="ops-trend__list">
+                <ul className="ops-trend__list" data-testid="trend-returns">
                   <li>
                     <span>{`${t.returnsOpen} (${latestReturn.date})`}</span>
-                    <DashboardLink target={{ kind: 'daily_report', date: latestReturn.date }} role={role} ariaLabel={`${latestReturn.open ?? '—'} ${t.returnsOpen}`}>{isNumber(latestReturn.open) ? latestReturn.open : '—'}</DashboardLink>
+                    <span className="ops-num is-plain">{isNumber(latestReturn.open) ? latestReturn.open : '—'}</span>
                   </li>
                   <li>
                     <span>{t.returnsOverdue}</span>
-                    <DashboardLink target={{ kind: 'daily_report', date: latestReturn.date }} role={role} ariaLabel={`${latestReturn.overdue ?? '—'} ${t.returnsOverdue}`}>{isNumber(latestReturn.overdue) ? latestReturn.overdue : '—'}</DashboardLink>
+                    <span className="ops-num is-plain">{isNumber(latestReturn.overdue) ? latestReturn.overdue : '—'}</span>
                   </li>
                 </ul>
+                <Details target={{ kind: 'daily_report', date: latestReturn.date }} role={role} caption={t.detailsCaptionDay} t={t} testId="trend-returns-details" />
               </>
             ) : <p className="ops-muted">{t.notAvailable}</p>}
           </div>
