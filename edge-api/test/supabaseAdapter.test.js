@@ -2523,6 +2523,49 @@ describe("end-of-day history and action reads", () => {
     assert.ok(!decoded.slice(decoded.indexOf("and(status.eq.done")).includes("operational_date"));
   });
 
+  it("reads every snapshot of a performance period without a row cap and keeps the latest per date", async () => {
+    // 62 dates (two months) with many re-closes: 1,002 rows, more than one 1,000-row page.
+    const dates = Array.from({ length: 62 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 10, 1 + index));
+      return date.toISOString().slice(0, 10);
+    });
+    const narrow = Array.from({ length: 1002 }, (_, index) => ({
+      id: index + 1,
+      operational_date: dates[index % dates.length],
+      created_at: new Date(Date.UTC(2026, 10, 1 + (index % dates.length), 15, 0, Math.floor(index / dates.length))).toISOString(),
+      created_by_user_id: index < dates.length ? 7 : 8,
+      created_by_role: "operations_manager",
+    }));
+    const calls = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      calls.push(decodeURIComponent(url.search));
+      if (url.pathname.endsWith("/users")) return Response.json([{ id: 7, name: "Sara" }]);
+      if (url.searchParams.get("select").includes("performance_json")) {
+        const ids = url.searchParams.get("id").replace(/^in\.\(|\)$/g, "").split(",").map(Number);
+        return Response.json(ids.map((id) => ({ id, operational_date: narrow[id - 1].operational_date, report_version: 2, policy_json: { version: 3 }, performance_json: {} })));
+      }
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const limit = Number(url.searchParams.get("limit"));
+      return Response.json(narrow.slice(offset, offset + limit));
+    };
+    const { operations } = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_test" });
+    const { snapshots, closes } = await operations.listPerformancePeriodSnapshots({ fromDate: dates[0], toDate: dates[61] });
+    assert.match(calls[0], /select=id,operational_date,created_at,created_by_user_id,created_by_role&/);
+    assert.match(calls[0], /and=\(operational_date\.gte\.2026-11-01,operational_date\.lte\.2027-01-01\)/);
+    assert.match(calls[0], /limit=1000&offset=0/);
+    assert.match(calls[1], /limit=1000&offset=1000/);
+    // One snapshot per date, and it is the highest id of that date.
+    assert.equal(snapshots.length, 62);
+    const latest = new Map();
+    for (const row of narrow) latest.set(row.operational_date, Math.max(latest.get(row.operational_date) || 0, row.id));
+    for (const row of snapshots) assert.equal(row.id, latest.get(row.operational_date));
+    // The first close of each date, with the creator's name from one users read.
+    assert.equal(closes.length, 62);
+    assert.ok(closes.every((row) => row.id <= 62 && row.created_by_name === "Sara"));
+    assert.equal(calls.filter((call) => call.includes("select=id,name")).length, 1);
+  });
+
   it("throws on a failed read instead of returning an empty list", async () => {
     globalThis.fetch = async () => new Response(JSON.stringify({ message: "boom" }), { status: 500 });
     const { operations } = createSupabaseDatabaseAdapter({

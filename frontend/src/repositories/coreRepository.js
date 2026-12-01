@@ -472,6 +472,21 @@ export const coreRepository = {
       };
     },
 
+    async getPerformancePeriods(params = {}, config = {}) {
+      const data = getPayloadData(await operationsService.getPerformancePeriods(params, config));
+      const report = data.report || data;
+      if (!report?.period || !Array.isArray(report?.days) || !Array.isArray(report?.managers)) {
+        throw new Error('Invalid performance period response');
+      }
+      return {
+        ...report,
+        team: report.team || {},
+        dayClose: report.dayClose || { closers: [], days: [] },
+        previous: report.previous || {},
+        otherPolicyDays: Array.isArray(report.otherPolicyDays) ? report.otherPolicyDays : [],
+      };
+    },
+
     async closeEndOfDayActionItem(id, { note = '' } = {}) {
       return getPayloadData(await operationsService.closeEndOfDayActionItem(id, { note }));
     },

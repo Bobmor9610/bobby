@@ -4218,6 +4218,48 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         });
         return results;
       },
+      // Weekly and monthly performance (gap 9): for every date in the range, the latest snapshot
+      // (highest id) with its performance, and the first close with its creator's name. Never capped
+      // below the number of dates: the narrow id read pages through every snapshot of the range,
+      // then only one full row per date is read.
+      listPerformancePeriodSnapshots: async ({ fromDate = "", toDate = "" } = {}) => {
+        const from = String(fromDate).slice(0, 10);
+        const to = String(toDate).slice(0, 10);
+        const rows = await fetchAll("operations_day_snapshots", {
+          select: "id,operational_date,created_at,created_by_user_id,created_by_role",
+          and: `(operational_date.gte.${from},operational_date.lte.${to})`,
+          order: "operational_date.asc,id.asc",
+        });
+        const latestByDate = new Map();
+        const firstByDate = new Map();
+        for (const row of rows) {
+          const date = String(row.operational_date).slice(0, 10);
+          if (!latestByDate.has(date) || Number(row.id) > Number(latestByDate.get(date).id)) latestByDate.set(date, row);
+          const first = firstByDate.get(date);
+          if (!first || Date.parse(row.created_at) < Date.parse(first.created_at)) firstByDate.set(date, row);
+        }
+        const latestIds = [...latestByDate.values()].map((row) => Number(row.id)).filter((id) => Number.isInteger(id) && id > 0);
+        const firsts = [...firstByDate.values()];
+        const userIds = [...new Set(firsts.map((row) => Number(row.created_by_user_id)).filter((id) => Number.isInteger(id) && id > 0))];
+        const [snapshots, users] = await Promise.all([
+          latestIds.length
+            ? fetchAll("operations_day_snapshots", {
+              select: "id,operational_date,report_version,policy_json,performance_json",
+              id: `in.(${latestIds.join(",")})`,
+              order: "operational_date.asc",
+              limit: String(latestIds.length),
+            }, latestIds.length)
+            : [],
+          userIds.length
+            ? fetchAll("users", { select: "id,name", id: `in.(${userIds.join(",")})`, limit: String(userIds.length) }, userIds.length)
+            : [],
+        ]);
+        const names = new Map(users.map((user) => [Number(user.id), String(user.name || "")]));
+        return {
+          snapshots,
+          closes: firsts.map((row) => ({ ...row, created_by_name: names.get(Number(row.created_by_user_id)) || "" })),
+        };
+      },
       // Day-close punctuality (policy v3): the first snapshot of each date in the range and the
       // name of who created it. operations_day_snapshots.created_by_user_id has no foreign key,
       // so the name comes from one narrow users read.

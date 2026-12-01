@@ -38,9 +38,9 @@ export const DAILY_PERFORMANCE_POLICY = Object.freeze({
 
 const CUSTOMER_REASONS = new Set(["customer_canceled", "customer_deferred", "customer_unreachable"]);
 // Not carried forward: the order ended on D for a reason other than cancellation.
-const NON_CARRY_OUTCOMES = new Set(["returned", "refunded", "other_terminal"]);
+export const NON_CARRY_OUTCOMES = new Set(["returned", "refunded", "other_terminal"]);
 
-function carryReasonClass(reasonCategory) {
+export function carryReasonClass(reasonCategory) {
   if (CUSTOMER_REASONS.has(reasonCategory)) return "customer_reason";
   if (reasonCategory === "operational_reason") return "operational_reason";
   return "awaiting_reason";
@@ -74,12 +74,14 @@ function carryForwardEvidence(item, points) {
 }
 
 const text = (value) => String(value ?? "").trim();
-const clamp = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Number(value) || 0));
-const ratioScore = (numerator, denominator) => denominator > 0 ? clamp((numerator / denominator) * 100) : null;
-const round = (value, precision = 2) => {
+export const clampScore = (value, min = 0, max = 100) => Math.max(min, Math.min(max, Number(value) || 0));
+export const ratioScore = (numerator, denominator) => denominator > 0 ? clampScore((numerator / denominator) * 100) : null;
+const clamp = clampScore;
+export const roundTo = (value, precision = 2) => {
   const factor = 10 ** precision;
   return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
 };
+const round = roundTo;
 
 function newWorkload() {
   return {
@@ -208,6 +210,14 @@ function buildManagerComponents(evidence, policy) {
   }));
   components.push(quality);
 
+  return redistributeComponentWeights(components);
+}
+
+// The weights of not_applicable components go to the scored ones in proportion to their base
+// weights; the rounding drift lands on the last scored component so the applied weights sum to 100.
+// Exported for the weekly and monthly aggregation (performancePeriods.js), which must weigh its
+// summed components exactly as a day is weighed.
+export function redistributeComponentWeights(components = []) {
   const scored = components.filter((component) => component.status === "scored");
   const availableBaseWeight = scored.reduce((sum, component) => sum + component.baseWeight, 0);
   for (const component of scored) {
@@ -220,6 +230,21 @@ function buildManagerComponents(evidence, policy) {
   return components;
 }
 
+// The overall score: the applied-weight sum of the scored components, one decimal; null when none.
+export function weightedComponentScore(components = []) {
+  const scored = components.filter((component) => component.status === "scored");
+  return scored.length
+    ? round(scored.reduce((sum, component) => sum + (component.score * component.appliedWeight) / 100, 0), 1)
+    : null;
+}
+
+export function operationalLabelFor(score, thresholds = DAILY_PERFORMANCE_POLICY.thresholds) {
+  if (score === null || score === undefined) return "insufficient_data";
+  if (score >= thresholds.onTrack) return "on_track";
+  if (score >= thresholds.watch) return "watch";
+  return "intervention_required";
+}
+
 function confidenceFor(evidence) {
   const missingOwnership = evidence.filter((item) => item.manager.managerKey === "unowned").length;
   const unclassified = evidence.filter((item) => item.cohort === "unclassified").length;
@@ -229,10 +254,8 @@ function confidenceFor(evidence) {
 }
 
 function operationalLabel(score, confidence, policy) {
-  if (score === null || confidence === "low") return "insufficient_data";
-  if (score >= policy.thresholds.onTrack) return "on_track";
-  if (score >= policy.thresholds.watch) return "watch";
-  return "intervention_required";
+  if (confidence === "low") return "insufficient_data";
+  return operationalLabelFor(score, policy.thresholds);
 }
 
 export function derivePerformanceDirection(history = [], { managerTechnicianId = null, policyVersion = DAILY_PERFORMANCE_POLICY.version, directionDelta = DAILY_PERFORMANCE_POLICY.thresholds.directionDelta } = {}) {
@@ -278,10 +301,7 @@ export function buildDailyManagerPerformance({ operationalDate = "", orders = []
     const managerWorkload = newWorkload();
     managerEvidence.forEach((item) => recordWorkload(managerWorkload, item));
     const components = buildManagerComponents(managerEvidence, policy);
-    const scored = components.filter((component) => component.status === "scored");
-    const score = scored.length
-      ? round(scored.reduce((sum, component) => sum + (component.score * component.appliedWeight) / 100, 0), 1)
-      : null;
+    const score = weightedComponentScore(components);
     const confidence = confidenceFor(managerEvidence);
     const direction = derivePerformanceDirection(history, {
       managerTechnicianId: manager.managerTechnicianId,
