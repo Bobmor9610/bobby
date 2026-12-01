@@ -773,7 +773,7 @@ with one `users` `id=in.(...)` query, because `created_by_user_id` has no foreig
 
 ### Day-close reminder and summary claims (gap 8, owner decision 2026-12-01)
 
-Migration `20261201090000_day_close_notifications.sql` adds `day_close_notifications`, the exactly-once claim for the
+Migration `20261201100000_day_close_notifications.sql` adds `day_close_notifications`, the exactly-once claim for the
 21:30 day-close reminder and the general-manager summary sent by the Worker
 (`edge-api/src/services/dayCloseNotifications.js`).
 

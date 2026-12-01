@@ -59,7 +59,7 @@ AUTH_ACCOUNT_LIFECYCLE_ENABLED = "true"
 LEGACY_QUERY_CREDENTIALS_ENABLED = "true"
 # Day-close reminder (21:30) and general-manager summary (gap 8). Owner decision 2026-12-01:
 # enabled in Production without a Staging trial; set "false" to switch it off. Needs migration
-# 20261201090000_day_close_notifications applied first (without it the sender logs and sends nothing).
+# 20261201100000_day_close_notifications applied first (without it the sender logs and sends nothing).
 DAY_CLOSE_NOTIFICATIONS_ENABLED = "true"
 # SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY are Worker secrets. Do not put them in this file.
 WHATSAPP_GRAPH_VERSION = "v25.0"

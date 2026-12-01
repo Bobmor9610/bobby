@@ -258,7 +258,7 @@ describe("helpers and wiring", () => {
   });
 
   it("the claim table is service-role only with one row per kind and date", () => {
-    const sql = readFileSync(new URL("../../supabase/migrations/20261201090000_day_close_notifications.sql", import.meta.url), "utf8");
+    const sql = readFileSync(new URL("../../supabase/migrations/20261201100000_day_close_notifications.sql", import.meta.url), "utf8");
     assert.match(sql, /primary key \(kind, operational_date\)/);
     assert.match(sql, /enable row level security/);
     assert.match(sql, /revoke all on table public\.day_close_notifications from public, anon, authenticated, service_role;/);
