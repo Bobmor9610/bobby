@@ -1,5 +1,5 @@
 import { buildPerformancePeriodsPrintHtml, buildPerformancePeriodsWorkbook } from './performancePeriodsExport';
-import { heatTone, readPeriodQuery, shiftPeriod, snapToPeriodStart } from './performancePeriods';
+import { closedDaysCaption, daysPhrase, hasTeamScore, heatCell, heatTone, readPeriodQuery, shiftPeriod, snapToPeriodStart } from './performancePeriods';
 
 const report = {
   period: 'week', start: '2026-11-29', end: '2026-12-05', policyVersion: 3,
@@ -47,4 +47,21 @@ test('the workbook has the summary, ranking, components, calendar, reasons and p
   expect(workbook[3].data[1].map((cell) => cell.value)).toEqual(['<b>Ali</b>', 90, 'Not closed']);
   expect(workbook[4].data[1].map((cell) => cell.value)).toEqual(['<b>Ali</b>', 1, 2, 3, 6]);
   expect(workbook[5].data[1].map((cell) => cell.value)).toEqual(['Sara', 2, 1, 66.7]);
+});
+
+test('day phrases agree in number in Arabic and English', () => {
+  expect([1, 2, 3, 10, 11, 31].map((n) => daysPhrase(n, 'ar'))).toEqual(['يوم واحد', 'يومان', '3 أيام', '10 أيام', '11 يوماً', '31 يوماً']);
+  expect([1, 2, 11].map((n) => daysPhrase(n, 'en'))).toEqual(['1 day', '2 days', '11 days']);
+  expect(closedDaysCaption(1, 'en')).toBe('based on 1 closed day');
+  expect(closedDaysCaption(3, 'ar')).toBe('مبني على 3 يوم مغلق');
+});
+
+test('gap cells carry visible text and the team score needs one scored day', () => {
+  expect(heatCell({ date: '2026-12-01', status: 'not_closed', score: null }, { lang: 'ar' }).shown).toBe('لم يُغلق');
+  expect(heatCell({ date: '2026-12-05', status: 'pending', score: null }, { lang: 'ar' }).shown).toBe('لم يُغلق بعد');
+  expect(heatCell({ date: '2026-12-02', status: 'closed', policyVersion: 3, score: 88 }, { lang: 'ar', policyVersion: 3 }).shown).toBe('88');
+  expect(hasTeamScore({ score: 61.5, scoredDays: 1, sufficient: false })).toBe(true);
+  expect(hasTeamScore({ score: null, scoredDays: 0 })).toBe(false);
+  const html = buildPerformancePeriodsPrintHtml({ ...report, team: { ...report.team, sufficient: false, scoredDays: 1 } }, { lang: 'en' });
+  expect(html).toContain('<td>78.4</td>');
 });

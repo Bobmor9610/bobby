@@ -3,7 +3,7 @@
 // reaches HTML is escaped.
 import { componentName, dayCloseText } from './dayCloseCopy';
 import { addEndOfDayWorkbookFilters } from './endOfDayWorkbook';
-import { deltaText, heatCell, periodCopy } from './performancePeriods';
+import { deltaText, hasTeamScore, heatCell, periodCopy } from './performancePeriods';
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[character]));
 
@@ -60,7 +60,7 @@ export function buildPerformancePeriodsPrintHtml(report = {}, { lang = 'ar', tit
   @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:"Noto Sans Arabic","DejaVu Sans",Arial,sans-serif;color:#173c35;margin:0;font-size:10pt;line-height:1.45}header{border-bottom:3px solid #19735f;padding-bottom:8px;margin-bottom:12px}h1{font-size:19pt;margin:0}h2{font-size:14pt;margin:16px 0 6px;color:#14584d}.meta{color:#526b66}table{width:100%;border-collapse:collapse;margin:6px 0 12px}th,td{border:1px solid #cbd6d3;padding:4px;vertical-align:top;overflow-wrap:anywhere}th{background:#e8f4f1;color:#123e37}tr{break-inside:avoid}.heat{text-align:center}.heat--good{background:#dff2e7}.heat--watch{background:#fff1cf}.heat--risk{background:#fbe0dd}.heat--none{background:#eef1f0;color:#5b6b67}.note{color:#526b66}</style></head><body>
   <header><h1>${escapeHtml(heading)}</h1><div class="meta">${escapeHtml(t.period)}: ${escapeHtml(report.start)} → ${escapeHtml(report.end)} | ${escapeHtml(t.policy)} v${Number(report.policyVersion || 0)}</div><p class="note">${escapeHtml(t.onlyClosed)}</p></header>
   <main><h2>${escapeHtml(t.summary)}</h2><table><tbody>
-  <tr><th>${escapeHtml(t.teamScore)}</th><td>${escapeHtml(team.sufficient ? team.score ?? '-' : periodCopy(lng).insufficient)}</td></tr>
+  <tr><th>${escapeHtml(t.teamScore)}</th><td>${escapeHtml(hasTeamScore(team) ? team.score : periodCopy(lng).insufficient)}</td></tr>
   <tr><th>${escapeHtml(t.delta)}</th><td>${escapeHtml(`${teamDelta.arrow} ${teamDelta.value} ${teamDelta.text}`.trim())}</td></tr>
   <tr><th>${escapeHtml(t.orders)}</th><td>${Number(team.orders || 0)}</td></tr>
   <tr><th>${escapeHtml(t.completion)}</th><td>${escapeHtml(pct(team.completionRate))}</td></tr>
@@ -113,7 +113,7 @@ export function buildPerformancePeriodsWorkbook(report = {}, { lang = 'ar' } = {
       header([t.metric, t.value]),
       row([t.period, `${report.start} → ${report.end}`]),
       row([t.policy, numberOrBlank(report.policyVersion)]),
-      row([t.teamScore, team.sufficient ? numberOrBlank(team.score) : periodCopy(lng).insufficient]),
+      row([t.teamScore, hasTeamScore(team) ? numberOrBlank(team.score) : periodCopy(lng).insufficient]),
       row([t.delta, `${teamDelta.arrow} ${teamDelta.value} ${teamDelta.text}`.trim()]),
       row([t.orders, Number(team.orders || 0)]),
       row([t.completion, numberOrBlank(team.completionRate)]),

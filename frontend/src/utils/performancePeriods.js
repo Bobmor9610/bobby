@@ -93,7 +93,29 @@ export function heatCell(point = {}, { lang = 'ar', policyVersion = null, manage
   else if (point.status === 'not_closed') status = t.notClosed;
   else if (point.policyVersion !== null && policyVersion !== null && point.policyVersion !== policyVersion) status = t.otherPolicy;
   else if (point.score === null || point.score === undefined) status = t.noOrders;
-  const shown = status ? '—' : String(point.score);
+  // Gaps are labelled in the cell itself (spec section 1), not only in aria-label/title.
+  const shown = status || String(point.score);
   const label = `${managerName ? `${managerName} - ` : ''}${point.date}: ${status || point.score}`;
   return { tone: status ? 'none' : heatTone(point.score), shown, label, status: status || '' };
 }
+
+// Count-aware day phrases. Arabic: يوم واحد / يومان / 3–10 أيام / 11+ يوماً.
+export function daysPhrase(count, lang = 'ar') {
+  const n = Number(count) || 0;
+  if (lang === 'en') return n === 1 ? '1 day' : `${n} days`;
+  if (n === 1) return 'يوم واحد';
+  if (n === 2) return 'يومان';
+  const lastTwo = n % 100;
+  if (lastTwo >= 3 && lastTwo <= 10) return `${n} أيام`;
+  return `${n} يوماً`;
+}
+
+export function closedDaysCaption(count, lang = 'ar') {
+  const n = Number(count) || 0;
+  if (lang === 'en') return `based on ${n} closed ${n === 1 ? 'day' : 'days'}`;
+  return `مبني على ${n} يوم مغلق`;
+}
+
+// The team score is shown from the first closed scored day; the 3/10 minimum gates only
+// manager ranking and deltas (owner ruling 2026-12-01).
+export const hasTeamScore = (team = {}) => Number(team.scoredDays || 0) >= 1 && team.score !== null && team.score !== undefined;

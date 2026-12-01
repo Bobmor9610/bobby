@@ -19,7 +19,10 @@
 .reports-ui .pp-heat caption { text-align: start; font-weight: 600; padding-block-end: var(--r-space-2); font-size: var(--r-text-body); }
 .reports-ui .pp-heat th { color: var(--r-text-muted); font-weight: 600; text-align: center; padding: var(--r-space-1); white-space: nowrap; }
 .reports-ui .pp-heat th[scope="row"] { text-align: start; color: var(--r-text); position: sticky; inset-inline-start: 0; background: var(--r-surface-0); }
+.reports-ui .pp-heat thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--r-surface-0); z-index: 1; }
 .reports-ui .pp-heat th a { color: inherit; }
+.reports-ui .pp-heat .is-none a { font-size: 11px; line-height: 1.2; white-space: normal; }
+.reports-ui .pp-caption { color: var(--r-text-muted); }
 .reports-ui .pp-heat td { padding: 0; }
 .reports-ui .pp-heat td a { display: block; min-inline-size: 2.6rem; padding: var(--r-space-2) var(--r-space-1); border-radius: var(--r-radius-1); text-align: center; text-decoration: none; color: var(--r-text); font-variant-numeric: tabular-nums; }
 .reports-ui .pp-heat .is-good a { background: var(--r-ok-soft); color: var(--r-ok); font-weight: 600; }

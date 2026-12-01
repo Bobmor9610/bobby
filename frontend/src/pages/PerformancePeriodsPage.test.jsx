@@ -24,7 +24,7 @@ const report = (overrides = {}) => ({
   policyVersion: 3,
   minScoredDays: 3,
   days: weekDates.map((date, index) => ({ date, status: index < 4 ? 'closed' : index === 4 ? 'not_closed' : 'pending', snapshotId: index < 4 ? index + 1 : null, policyVersion: index < 4 ? 3 : null })),
-  team: { score: 78.4, sufficient: true, orders: 120, completionRate: 91.7, closedDays: 4, totalDays: 7, delta: 2.5, deltaDirection: 'up' },
+  team: { score: 78.4, sufficient: true, scoredDays: 4, orders: 120, completionRate: 91.7, closedDays: 4, totalDays: 7, delta: 2.5, deltaDirection: 'up' },
   managers: [
     { managerKey: '10', managerName: 'Ali', score: 84.6, sufficient: true, rank: 1, delta: 15.4, deltaDirection: 'up', components: [], orders: 60, completionRate: 95, carried: { customer: 1, operational: 2, noReason: 0, total: 3 }, lateClosures: 1, awaitingReason: 0, emergency: { rate: 100 }, scoredDays: 4, bestDay: { date: '2026-12-01', score: 90 }, worstDay: { date: '2026-11-29', score: 55 }, daily: daily([55, 85, 90, 70, 'n', 'p', 'p']) },
     { managerKey: '20', managerName: 'Badr', score: 40, sufficient: false, rank: null, delta: null, deltaDirection: null, components: [], orders: 5, completionRate: 40, carried: { customer: 0, operational: 0, noReason: 3, total: 3 }, lateClosures: 0, awaitingReason: 3, emergency: { rate: null }, scoredDays: 2, bestDay: null, worstDay: null, daily: daily([null, 40, 30, null, 'n', 'p', 'p']) },
@@ -73,6 +73,18 @@ test('renders KPIs, the ranking, insufficient-data rows and heat calendar labels
   const gap = host.querySelector('[data-testid="heat-10-2026-12-03"]');
   expect(gap.className).toBe('is-none');
   expect(gap.querySelector('a').getAttribute('aria-label')).toBe('Ali - 2026-12-03: Not closed');
+  // Gaps are labelled visibly in the cell, not only for screen readers.
+  expect(gap.textContent).toBe('Not closed');
+  expect(host.querySelector('[data-testid="heat-10-2026-12-04"]').textContent).toBe('Not closed yet');
+  expect(host.querySelector('[data-testid="heat-20-2026-11-29"]').textContent).toBe('No orders');
+  // The team delta tile carries an arrow and text, and the score caption names the closed days.
+  const teamTile = host.querySelector('[data-testid="kpi-team-score"]').closest('.r-kpi');
+  expect(teamTile.textContent).toContain('↑');
+  expect(teamTile.textContent).toContain('+2.5');
+  expect(teamTile.textContent).toContain('Improved');
+  expect(host.querySelector('[data-testid="team-score-caption"]').textContent).toContain('based on 4 closed days');
+  // No previous-policy days: no scope note on orders and completion.
+  expect(host.querySelector('[data-testid="kpi-orders"]').closest('.r-kpi').textContent).not.toContain('Current-policy');
   expect(host.querySelector('[data-testid="heat-10-2026-12-04"] a').getAttribute('aria-label')).toBe('Ali - 2026-12-04: Not closed yet');
   expect(host.querySelector('[data-testid="heat-20-2026-11-29"] a').getAttribute('aria-label')).toBe('Badr - 2026-11-29: No orders');
   cleanup();
@@ -126,9 +138,29 @@ test('an error keeps the last data and retries; the empty state explains only cl
   cleanup();
 });
 
-test('shows the previous-policy note when a period spans policy versions', async () => {
-  jest.spyOn(coreRepository.operations, 'getPerformancePeriods').mockResolvedValue(report({ otherPolicyDays: [{ date: '2026-11-29', policyVersion: 2, managers: [] }, { date: '2026-11-30', policyVersion: 2, managers: [] }] }));
+test('a period spanning policy versions: note, scope captions and the older days with their scores', async () => {
+  jest.spyOn(coreRepository.operations, 'getPerformancePeriods').mockResolvedValue(report({ otherPolicyDays: [
+    { date: '2026-11-29', policyVersion: 2, managers: [{ managerKey: '10', managerName: 'Ali', score: 72.5 }, { managerKey: '20', managerName: 'Badr', score: 58 }] },
+    { date: '2026-11-30', policyVersion: 2, managers: [{ managerKey: '10', managerName: 'Ali', score: 81 }] },
+  ] }));
   const { host, cleanup } = await renderPage();
   expect(host.querySelector('[data-testid="other-policy-note"]').textContent).toContain('2 days on the previous scoring policy');
+  expect(host.querySelector('[data-testid="kpi-orders"]').closest('.r-kpi').textContent).toContain('Current-policy days only (v3)');
+  expect(host.querySelector('[data-testid="kpi-completion"]').closest('.r-kpi').textContent).toContain('Current-policy days only (v3)');
+  const rows = Array.from(host.querySelectorAll('[data-testid="other-policy-table"] tbody tr')).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent));
+  expect(rows).toEqual([['2026-11-29', 'v2', 'Ali', '72.5'], ['2026-11-29', 'v2', 'Badr', '58'], ['2026-11-30', 'v2', 'Ali', '81']]);
+  cleanup();
+});
+
+test('the team score shows from the first closed scored day; the delta stays suppressed', async () => {
+  jest.spyOn(coreRepository.operations, 'getPerformancePeriods').mockResolvedValue(report({
+    team: { score: 61.5, sufficient: false, scoredDays: 1, orders: 2, completionRate: 50, closedDays: 1, totalDays: 7, delta: null, deltaDirection: null },
+  }));
+  const { host, cleanup } = await renderPage();
+  expect(host.querySelector('[data-testid="kpi-team-score"]').textContent).toBe('61.5');
+  expect(host.querySelector('[data-testid="team-score-caption"]').textContent).toContain('based on 1 closed day');
+  const tile = host.querySelector('[data-testid="kpi-team-score"]').closest('.r-kpi');
+  expect(tile.textContent).toContain('No comparison');
+  expect(tile.textContent).not.toContain('↑');
   cleanup();
 });

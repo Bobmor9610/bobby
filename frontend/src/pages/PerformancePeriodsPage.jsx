@@ -9,7 +9,10 @@ import { dayCloseText } from '../utils/dayCloseCopy';
 import { canUserPrintEndOfDayReports } from '../utils/workspaceAccess';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import {
+  closedDaysCaption,
+  daysPhrase,
   deltaText,
+  hasTeamScore,
   heatCell,
   isValidIsoDate,
   periodCopy,
@@ -38,7 +41,9 @@ const COPY = {
     reasons: 'أسباب الترحيل', customer: 'العميل', operational: 'تشغيلي', noReason: 'بلا سبب', total: 'الإجمالي',
     dayClose: 'انضباط إغلاق اليوم', dayCloseHint: 'يُقيَّم مديرو العمليات فقط؛ الأيام التي أغلقتها الإدارة تُعرض منفصلة.', name: 'الاسم', onTime: 'في الوقت', late: 'متأخر',
     notClosedDays: 'أيام لم تُغلق (تُحسب متأخرة على الفريق)', otherClosedDays: 'أيام أغلقها غير مديري العمليات (لا تُحتسب لأحد)', date: 'التاريخ', status: 'الحالة', closedBy: 'أغلقه',
-    otherPolicy: (count) => `${count} أيام على سياسة التقييم السابقة، معروضة منفصلة ولا تدخل في الحساب`,
+    otherPolicy: (count) => `${daysPhrase(count, 'ar')} على سياسة التقييم السابقة، معروضة منفصلة ولا تدخل في الحساب`,
+    otherPolicyTable: 'أيام سياسة التقييم السابقة', policyVersion: 'السياسة',
+    currentPolicyOnly: (version) => `أيام سياسة التقييم الحالية فقط (v${version})`,
     empty: 'لا توجد أيام مغلقة في هذه الفترة. تُحتسب الأيام المغلقة فقط (لقطات نهاية اليوم المحفوظة).',
     loadError: 'تعذر تحميل الأداء.', staleNote: 'فشل التحديث؛ البيانات المعروضة من آخر تحميل ناجح.', loading: 'جارٍ تحميل الأداء...',
     exportPdfAr: 'PDF عربي', exportPdfEn: 'PDF إنجليزي', exportExcel: 'تصدير إكسل', exported: 'تم التصدير.', exportError: 'تعذر التصدير.',
@@ -59,7 +64,9 @@ const COPY = {
     reasons: 'Carry-forward reasons', customer: 'Customer', operational: 'Operational', noReason: 'No reason', total: 'Total',
     dayClose: 'Day-close punctuality', dayCloseHint: 'Only operations managers are scored; days closed by an admin are shown apart.', name: 'Name', onTime: 'On time', late: 'Late',
     notClosedDays: 'Days not closed (counted late for the team)', otherClosedDays: 'Days closed by others than operations managers (not scored)', date: 'Date', status: 'Status', closedBy: 'Closed by',
-    otherPolicy: (count) => `${count} days on the previous scoring policy, shown separately and not included`,
+    otherPolicy: (count) => `${daysPhrase(count, 'en')} on the previous scoring policy, shown separately and not included`,
+    otherPolicyTable: 'Previous scoring policy days', policyVersion: 'Policy',
+    currentPolicyOnly: (version) => `Current-policy days only (v${version})`,
     empty: 'No closed days in this period. Only closed days count (saved end-of-day snapshots).',
     loadError: 'Unable to load performance.', staleNote: 'Refresh failed; showing the last successful load.', loading: 'Loading performance...',
     exportPdfAr: 'Arabic PDF', exportPdfEn: 'English PDF', exportExcel: 'Export Excel', exported: 'Exported.', exportError: 'Unable to export.',
@@ -178,6 +185,8 @@ export default function PerformancePeriodsPage() {
   const [reloadVersion, setReloadVersion] = useState(0);
   const [exporting, setExporting] = useState('');
   const tokenRef = useRef(0);
+  const loadErrorRef = useRef(t.loadError);
+  loadErrorRef.current = t.loadError;
 
   // Another ?period=&start= navigation to this page while it is open switches the period.
   useEffect(() => {
@@ -200,13 +209,13 @@ export default function PerformancePeriodsPage() {
       .catch((error) => {
         if (tokenRef.current !== token || controller.signal.aborted) return;
         // The last data stays on screen; the error offers a retry.
-        setLoadError(error?.response?.data?.message || error?.message || t.loadError);
+        setLoadError(error?.response?.data?.message || error?.message || loadErrorRef.current);
       })
       .finally(() => {
         if (tokenRef.current === token) setLoading(false);
       });
     return () => controller.abort();
-  }, [query.period, query.start, reloadVersion, t.loadError]);
+  }, [query.period, query.start, reloadVersion]);
 
   const selectPeriod = (period, start) => {
     const snapped = snapToPeriodStart(period, start);
@@ -303,6 +312,10 @@ export default function PerformancePeriodsPage() {
   const dayClose = report.dayClose || { closers: [], days: [] };
   const managers = report.managers || [];
   const otherPolicyDays = report.otherPolicyDays || [];
+  // In a period spanning policy versions, orders and completion cover the current-policy days only.
+  const policyScopeHint = otherPolicyDays.length && report.policyVersion ? t.currentPolicyOnly(report.policyVersion) : '';
+  const otherPolicyRows = otherPolicyDays.flatMap((day) => (day.managers.length ? day.managers : [{ managerKey: '', managerName: '—', score: null }])
+    .map((manager) => ({ key: `${day.date}-${manager.managerKey}`, date: day.date, policyVersion: day.policyVersion, managerName: manager.managerName || manager.managerKey, score: manager.score })));
 
   const rankingColumns = [
     { key: 'rank', label: t.rank, numeric: true, sortable: true, render: (row) => row.rank ?? '—' },
@@ -345,13 +358,19 @@ export default function PerformancePeriodsPage() {
       <div className="pp-kpis">
         <KpiTile
           label={t.teamScore}
-          value={team.sufficient ? team.score ?? '—' : insufficient}
-          delta={team.delta ?? null}
-          hint={`${deltaText(team.delta, team.deltaDirection, language).text}${report.policyVersion ? ` · ${t.policy} v${report.policyVersion}` : ''}`}
+          value={hasTeamScore(team) ? team.score : insufficient}
+          hint={(
+            <>
+              <Delta delta={team.delta} direction={team.deltaDirection} lang={language} />
+              <span className="pp-caption" data-testid="team-score-caption">
+                {' · '}{closedDaysCaption(team.scoredDays || 0, language)}{report.policyVersion ? ` · ${t.policy} v${report.policyVersion}` : ''}
+              </span>
+            </>
+          )}
           testId="kpi-team-score"
         />
-        <KpiTile label={t.orders} value={team.orders ?? 0} testId="kpi-orders" />
-        <KpiTile label={t.completion} value={pct(team.completionRate)} testId="kpi-completion" />
+        <KpiTile label={t.orders} value={team.orders ?? 0} hint={policyScopeHint} testId="kpi-orders" />
+        <KpiTile label={t.completion} value={pct(team.completionRate)} hint={policyScopeHint} testId="kpi-completion" />
         <KpiTile label={t.punctuality} value={pct(dayClose.teamScore)} hint={`${t.onTime} ${dayClose.onTimeDays || 0} · ${t.late} ${dayClose.lateDays || 0}`} testId="kpi-punctuality" />
         <KpiTile label={t.closedDays} value={`${team.closedDays ?? 0}/${team.totalDays ?? (report.days || []).length}`} testId="kpi-closed-days" />
       </div>
@@ -360,6 +379,22 @@ export default function PerformancePeriodsPage() {
         <p className="pp-note" role="note" data-testid="other-policy-note">
           {t.otherPolicy(otherPolicyDays.length)}: {otherPolicyDays.map((day) => `${day.date} (v${day.policyVersion})`).join(language === 'ar' ? '، ' : ', ')}
         </p>
+      ) : null}
+      {otherPolicyRows.length ? (
+        <section className="pp-section" data-testid="other-policy-table">
+          <DataTable
+            caption={t.otherPolicyTable}
+            lang={language}
+            rowKey={(row) => row.key}
+            rows={otherPolicyRows}
+            columns={[
+              { key: 'date', label: t.date, sortable: true },
+              { key: 'policyVersion', label: t.policyVersion, render: (row) => `v${row.policyVersion}` },
+              { key: 'managerName', label: t.manager, sortable: true },
+              { key: 'score', label: t.score, numeric: true, sortable: true, render: (row) => row.score ?? '—' },
+            ]}
+          />
+        </section>
       ) : null}
 
       {managers.length ? (
