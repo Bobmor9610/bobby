@@ -41,7 +41,7 @@ The repository should remain linked to Staging during Staging work. Always verif
   application user; every change is also appended to the order and global audit trails.
 - `service_order_photos`, `service_order_archives`, `order_messages`.
 - `technicians`, `service_time_standards`, `internal_area_clusters`.
-- `assignment_settings`, `operations_day_snapshots`, `end_of_day_action_items`.
+- `assignment_settings`, `operations_day_snapshots`, `end_of_day_action_items`, `day_close_notifications`.
 - `notifications`, `push_subscriptions`, `fcm_device_tokens`.
 
 Migration `20261022165650_operational_notification_outbox.sql` adds the backend-only invoker RPC
@@ -770,4 +770,25 @@ re-scored. Day-close punctuality reads `operations_day_snapshots` (`operational_
 `created_by_user_id`, `created_by_role`) for D−6..D in one range query ordered by `operational_date, created_at`
 (served by `idx_operations_day_snapshots_date_created`), keeps the first row per date, and reads the closers' names
 with one `users` `id=in.(...)` query, because `created_by_user_id` has no foreign key to `users`.
+
+### Day-close reminder and summary claims (gap 8, owner decision 2026-12-01)
+
+Migration `20261201100000_day_close_notifications.sql` adds `day_close_notifications`, the exactly-once claim for the
+21:30 day-close reminder and the general-manager summary sent by the Worker
+(`edge-api/src/services/dayCloseNotifications.js`).
+
+- Columns: `kind text` constrained to `day_close_reminder` or `day_close_summary`; `operational_date date` (Riyadh day D);
+  `status text default 'claimed'` constrained to `claimed` or `sent`; `trigger_source text` (at most 40 characters:
+  `cron`, `cron_closed`, `cron_not_closed` or `close`); `recipient_count`, `delivered_count` (`integer >= 0`);
+  `claimed_at timestamptz default now()`; `sent_at timestamptz`. Primary key `(kind, operational_date)`.
+- Access: RLS is enabled with no policies; `ALL` is revoked from `public`, `anon`, `authenticated` and `service_role`;
+  `service_role` then receives explicit `SELECT`, `INSERT`, `UPDATE`, `DELETE`. No browser access.
+- Use: the Worker inserts with `on_conflict=kind,operational_date` and `resolution=ignore-duplicates`; only the call whose
+  insert returns a row sends. After sending it marks the row `sent` with counts. When no recipient could be reached (or
+  the recipients/message could not be read) it deletes the row only while it is still `claimed`, so a later cron run
+  retries. A Worker crash between claim and send leaves a `claimed` row that is never retried (at most once, by design).
+- The notifications themselves use the existing `create_operational_notification(...)` (in-app row plus push outbox):
+  kind `day_close_reminder` with target role `operations_manager`, kind `day_close_summary` with an empty target role.
+  System owners are read from `system_authority_grants` (`authority = 'system_owner'`, `revoked_at is null`) joined to
+  active `users`.
 

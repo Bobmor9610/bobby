@@ -76,6 +76,9 @@ The Worker exports:
 - `fetch`: HTTP API and desktop-license endpoints.
 - `queue`: import, source-sync, and push-notification jobs.
 - `scheduled`: periodic provider/source synchronization.
+- `scheduled` (every cron expression, including the Staging-only alert cron): the flag-gated day-close reminder
+  (21:30 Riyadh, operations managers) and general-manager summary (22:00 if not closed, or on the first close).
+  It does no I/O before 21:30 Riyadh and claims each (kind, day) once in `day_close_notifications`; see API.md.
 - `email`: guarded inbound-email forwarding when bindings are configured.
 
 ### Database and Storage

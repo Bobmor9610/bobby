@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import coreRepository from '../repositories/coreRepository';
@@ -181,6 +181,16 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
   const scrolledToAwaitingRef = useRef(false);
   const [managerActions, setManagerActions] = useState({});
   const requestTokenRef = useRef(0);
+  const location = useLocation();
+  const routeDate = new URLSearchParams(location?.search || '').get('date');
+
+  // A navigation to this page with another ?date= (e.g. a day-close notification clicked while the
+  // report is already open) switches the shown date; the component is not remounted.
+  useEffect(() => {
+    if (!isValidDate(routeDate)) return;
+    setOperationalDateState((current) => (current === routeDate ? current : routeDate));
+    setDraftDate((current) => (current === routeDate ? current : routeDate));
+  }, [routeDate]);
 
   useEffect(() => {
     let disposed = false;

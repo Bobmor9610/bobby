@@ -5,7 +5,11 @@ import coreRepository from '../repositories/coreRepository';
 
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 1, role: 'operations_manager' } }) }));
 jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en', isRTL: false }) }));
-jest.mock('react-router-dom', () => ({ Link: ({ children, ...props }) => <a {...props}>{children}</a> }));
+let mockRouteSearch = null;
+jest.mock('react-router-dom', () => ({
+  Link: ({ children, ...props }) => <a {...props}>{children}</a>,
+  useLocation: () => ({ pathname: global.location.pathname, search: mockRouteSearch ?? global.location.search, hash: global.location.hash }),
+}));
 
 const items = Array.from({ length: 40 }, (_, index) => ({
   id: `ORD-${index + 1}`,
@@ -278,4 +282,36 @@ test('returning from an order restores the date and manager and scrolls to the a
   act(() => root.unmount()); host.remove(); jest.restoreAllMocks();
   delete Element.prototype.scrollIntoView;
   window.history.pushState({}, '', '/');
+});
+
+test('a navigation to another ?date= while the report is open switches the shown date', async () => {
+  window.IS_REACT_ACT_ENVIRONMENT = true;
+  window.history.replaceState({}, '', '/operations-manager/operations-date?date=2026-11-30');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  jest.spyOn(coreRepository.operations, 'getDailyReport').mockResolvedValue(firstReport);
+  jest.spyOn(coreRepository.operations, 'listEndOfDaySnapshots').mockResolvedValue([]);
+  try {
+    await act(async () => {
+      root.render(<OperationsDatePage />);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+    expect(coreRepository.operations.getDailyReport.mock.calls.at(-1)[0]).toMatchObject({ date: '2026-11-30' });
+
+    // The router navigates (notification click) without remounting the page.
+    mockRouteSearch = '?date=2026-12-01';
+    await act(async () => {
+      root.render(<OperationsDatePage />);
+      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+    });
+    expect(coreRepository.operations.getDailyReport.mock.calls.at(-1)[0]).toMatchObject({ date: '2026-12-01' });
+    expect(host.querySelector('input[type="date"]')?.value).toBe('2026-12-01');
+  } finally {
+    mockRouteSearch = null;
+    act(() => root.unmount());
+    host.remove();
+    jest.restoreAllMocks();
+    window.history.replaceState({}, '', '/');
+  }
 });

@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import { createFcmSender } from "./fcmSender.js";
+import { DAY_CLOSE_NOTIFICATION_KINDS, dayCloseReportPath, readDayCloseNotificationDate } from "./dayCloseNotifications.js";
 
 const DEFAULT_VAPID_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo";
 const DEFAULT_VAPID_CONTACT_EMAIL = "kumeelalnahab@gmail.com";
@@ -156,9 +157,12 @@ export function createNotificationService(deps = {}) {
     }
 
     const role = String(payload.role || results[0]?.role || "").trim();
+    // Day-close notifications open the end-of-day report page for their date (gap 8).
     const targetUrl =
       payload.url ||
-      getWorkspacePathForRole(role, { relatedOrderId: payload.relatedOrderId || null });
+      (DAY_CLOSE_NOTIFICATION_KINDS.includes(String(payload.kind || ""))
+        ? dayCloseReportPath(role, readDayCloseNotificationDate(payload.body))
+        : getWorkspacePathForRole(role, { relatedOrderId: payload.relatedOrderId || null }));
     const message = JSON.stringify({
       title: payload.title || "Professional Customer Care",
       body: payload.body || "",

@@ -19,6 +19,15 @@ function resolveNotificationTargetPath(role, relatedOrderId) {
   return basePath;
 }
 
+// Day-close reminder and summary (gap 8) open the end-of-day report of the date in their body.
+const DAY_CLOSE_NOTIFICATION_KINDS = new Set(['day_close_reminder', 'day_close_summary']);
+export function resolveDayCloseNotificationPath(role, body) {
+  const base = role === 'operations_manager' ? '/operations-manager' : role === 'admin' ? '/admin' : '';
+  if (!base) return '';
+  const match = String(body || '').match(/تاريخ التشغيل: (\d{4}-\d{2}-\d{2})/);
+  return `${base}/operations-date${match ? `?date=${match[1]}` : ''}`;
+}
+
 export function NotificationMenu() {
   const { token, user } = useAuth();
   const { lang } = useLang();
@@ -173,6 +182,11 @@ export function NotificationMenu() {
     }
 
     setOpen(false);
+    if (DAY_CLOSE_NOTIFICATION_KINDS.has(item?.kind)) {
+      const path = resolveDayCloseNotificationPath(user?.role, item.body);
+      if (path) navigate(path);
+      return;
+    }
     if (item?.relatedOrderId) {
       navigate(resolveNotificationTargetPath(user?.role, item.relatedOrderId));
       window.dispatchEvent(new CustomEvent('operations-updated'));

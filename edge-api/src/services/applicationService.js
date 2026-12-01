@@ -47,6 +47,7 @@ import { createOperationsReadService } from "./operationsReadService.js";
 import { createOrderControlService } from "./orderControlService.js";
 import {
   buildDailyOperationsReport,
+  buildDailyPerformanceReport,
   buildEndOfDaySnapshotPerformance,
   createDailyOperationsReportEndpointService,
   dailyReportToSnapshotStorage,
@@ -195,6 +196,7 @@ import { readMonitoringSummary } from "./monitoringService.js";
 import { createFieldGuideService } from "./fieldGuideService.js";
 import { createAssistantService } from "./assistantService.js";
 import { handleMonitoringAlertCron } from "./monitoringAlertService.js";
+import { createDayCloseNotifications, isDayCloseNotificationsEnabled } from "./dayCloseNotifications.js";
 import {
   buildAssignmentRequestContext,
   enqueueAssignmentPushNotifications,
@@ -365,7 +367,15 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // Dedicated alert cron: runs only the monitoring alert, never the other scheduled jobs.
+    // Day-close reminder/summary (gap 8): runs on every cron expression, so Staging (which has
+    // only the alert cron) needs no new trigger. It is flag-gated, does no I/O before 21:30
+    // Riyadh and is idempotent per day, so firing on both Production expressions is harmless.
+    if (isDayCloseNotificationsEnabled(env)) {
+      ctx.waitUntil(dayCloseNotifications.runScheduled(createRuntimeDatabaseEnv(env))
+        .catch((error) => console.error("Day-close notifications failed", { error: String(error?.message || error || "") })));
+    }
+    // Dedicated alert cron: runs only the monitoring alert (and the flag-gated day-close check
+    // above), never the other scheduled jobs.
     if (handleMonitoringAlertCron(event, createRuntimeDatabaseEnv(env), ctx, { readSummary: readMonitoringSummary, notify: notifyUsersByRoles })) {
       return;
     }
@@ -1030,6 +1040,7 @@ const notificationsHelpers = createNotificationHelpers({
 
 const {
   createNotification,
+  readActiveUsersByRoles,
   notifyUsersByRoles,
   notifyOperationsManagersAboutNewOrder,
   notifyImportedOrderStakeholders,
@@ -6216,6 +6227,16 @@ const { getTechnicianWorkspaceSummary } = createTechnicianWorkspaceSummaryServic
   getDatabase,
 });
 
+const dayCloseNotifications = createDayCloseNotifications({
+  getDatabase,
+  readActiveUsersByRoles: (...args) => readActiveUsersByRoles(...args),
+  createNotification: (...args) => createNotification(...args),
+  readPerformanceReport: async (env, operationalDate) => buildDailyPerformanceReport({
+    operationalDate,
+    performanceInput: await readDailyPerformanceInput(env, operationalDate),
+  }),
+});
+
 const { getDailyOperationsReport } = createDailyOperationsReportEndpointService({
   json,
   requireRoles,
@@ -6288,7 +6309,7 @@ function readDailyHistory(env, operationalDate) {
   });
 }
 
-async function createEndOfDaySnapshot(request, env) {
+async function createEndOfDaySnapshot(request, env, executionContext = null) {
   const user = await requireRoles(request, env, ["admin", "operations_manager"]);
   if (!user) {
     return json({ message: "Admin or operations manager access required" }, 403, request, env);
@@ -6359,6 +6380,13 @@ async function createEndOfDaySnapshot(request, env) {
       return json({ message: "Versioned end-of-day snapshot storage is not migrated yet" }, 503, request, env);
     }
     const row = await createSnapshot(snapshot);
+    // General-manager summary on the first close (gap 8). Background only: a failed send is
+    // logged inside and never changes this response.
+    if (isDayCloseNotificationsEnabled(env)) {
+      const summaryTask = dayCloseNotifications.notifyDayClosed(env, operationalDate, { performanceReport })
+        .catch((error) => console.error("day_close_summary_on_close_failed", { error: String(error?.message || error || "") }));
+      if (executionContext?.waitUntil) executionContext.waitUntil(summaryTask);
+    }
     return json({ snapshot: mapEndOfDaySnapshotRow(row) }, 201, request, env);
   } catch (error) {
     if (/idempotency key reused with changed report/i.test(String(error?.message || error || ""))) {
