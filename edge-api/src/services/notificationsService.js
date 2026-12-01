@@ -2,7 +2,7 @@ import webpush from "web-push";
 import { createFcmSender } from "./fcmSender.js";
 
 const DEFAULT_VAPID_PUBLIC_KEY = "BJDe1im_oVNRMdPrjtBjE7qwlb-CJUDIxxc_Dp-mhPwuiuSgTHcFxWgS3MX-gyVyy3YPMS8nGQ6YaJIb1rrGgyo";
-const DEFAULT_VAPID_CONTACT_EMAIL = "ops@tarkeebpro.sa";
+const DEFAULT_VAPID_CONTACT_EMAIL = "kumeelalnahab@gmail.com";
 
 let webPushConfigCacheKey = "";
 

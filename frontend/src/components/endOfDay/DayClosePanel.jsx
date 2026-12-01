@@ -52,12 +52,13 @@ export function ClosePunctualityCard({ punctuality, error = false, lang = 'ar' }
         <DataTable
           caption={ar ? 'مديرو العمليات' : 'Operations managers'}
           rows={closers}
+          lang={lang}
           rowKey={(row) => String(row.userId ?? row.name)}
           columns={[
-            { key: 'name', label: ar ? 'الاسم' : 'Name' },
-            { key: 'onTime', label: ar ? 'في الوقت' : 'On time', numeric: true },
-            { key: 'late', label: ar ? 'متأخر' : 'Late', numeric: true },
-            { key: 'score', label: ar ? 'الدرجة' : 'Score', numeric: true },
+            { key: 'name', sortable: true, label: ar ? 'الاسم' : 'Name' },
+            { key: 'onTime', sortable: true, label: ar ? 'في الوقت' : 'On time', numeric: true },
+            { key: 'late', sortable: true, label: ar ? 'متأخر' : 'Late', numeric: true },
+            { key: 'score', sortable: true, label: ar ? 'الدرجة' : 'Score', numeric: true },
           ]}
         />
       ) : <p className="r-punctuality__note">{ar ? 'لم يُغلق أي يوم في هذه الفترة.' : 'No day was closed in this period.'}</p>}

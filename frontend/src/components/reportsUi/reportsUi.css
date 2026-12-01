@@ -31,6 +31,15 @@
 .reports-ui .r-table th { position: sticky; inset-block-start: 0; background: var(--r-surface-2); color: var(--r-text-muted); font-size: var(--r-text-label); text-align: start; padding: var(--r-space-2) var(--r-space-3); }
 .reports-ui .r-table td { padding: var(--r-space-2) var(--r-space-3); border-block-end: 1px solid var(--r-border); }
 .reports-ui .r-table .is-numeric { text-align: end; }
+.reports-ui .r-sort { display: inline-flex; align-items: center; gap: var(--r-space-1); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.reports-ui .r-sort:focus-visible { outline: 3px solid var(--r-gold); outline-offset: 2px; }
+.reports-ui .r-sort__arrow { font-size: var(--r-text-caption); opacity: .6; }
+.reports-ui .r-table th[aria-sort="ascending"] .r-sort__arrow, .reports-ui .r-table th[aria-sort="descending"] .r-sort__arrow { opacity: 1; color: var(--r-accent); }
+.reports-ui .r-note { display: grid; gap: var(--r-space-1); }
+.reports-ui .r-note textarea { inline-size: 100%; min-inline-size: 14rem; font: inherit; padding: var(--r-space-2); border: 1px solid var(--r-border); border-radius: var(--r-radius-1); }
+.reports-ui .r-note__actions { display: flex; gap: var(--r-space-2); flex-wrap: wrap; }
+.reports-ui .r-note__count { color: var(--r-text-muted); font-size: var(--r-text-caption); }
+.reports-ui .r-closing-note { display: block; color: var(--r-text-muted); font-size: var(--r-text-caption); white-space: pre-wrap; }
 .reports-ui .r-manager-card { display: grid; gap: var(--r-space-2); inline-size: 100%; padding: var(--r-space-4); text-align: start; background: var(--r-surface-1); color: inherit; font: inherit; border: 1px solid var(--r-border); border-radius: var(--r-radius-2); cursor: pointer; transition: border-color var(--r-motion), box-shadow var(--r-motion); }
 .reports-ui .r-manager-card.is-selected { border-color: var(--r-accent); box-shadow: var(--r-elev-raised); background: var(--r-surface-2); }
 .reports-ui .r-manager-card__head, .reports-ui .r-manager-card__trend { display: flex; justify-content: space-between; align-items: center; gap: var(--r-space-2); }

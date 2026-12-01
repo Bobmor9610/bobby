@@ -28,16 +28,17 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
         <DataTable
           caption={ar ? 'انضباط الترحيل: نقاط كل طلب مرحّل' : 'Carry-forward discipline: points per carried order'}
           rows={carryEvidence}
+          lang={lang}
           rowKey={(item) => `carry-${item.id}`}
           columns={[
-            { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
-            { key: 'reasonClass', label: ar ? 'فئة السبب' : 'Reason category', render: (item) => reasonClassText(item.reasonClass, lang) },
+            { key: 'requestNumber', sortable: true, sortValue: (item) => item.requestNumber || item.id, label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
+            { key: 'reasonClass', sortable: true, sortValue: (item) => reasonClassText(item.reasonClass, lang), label: ar ? 'فئة السبب' : 'Reason category', render: (item) => reasonClassText(item.reasonClass, lang) },
             { key: 'priorBacklog', label: ar ? 'متأخر سابق' : 'Prior backlog', render: (item) => {
               if (!item.priorBacklog) return '—';
               // A customer reason carries no backlog surcharge.
               return item.reasonClass === 'customer_reason' ? (ar ? 'نعم' : 'Yes') : (ar ? 'نعم (+0.5)' : 'Yes (+0.5)');
             } },
-            { key: 'points', label: ar ? 'النقاط' : 'Points', numeric: true },
+            { key: 'points', sortable: true, label: ar ? 'النقاط' : 'Points', numeric: true },
           ]}
         />
       ) : null}
@@ -45,10 +46,11 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
         <DataTable
           caption={ar ? 'جودة الإغلاق: طلبات أُغلقت بعد 22:00' : 'Closure quality: orders closed after 22:00'}
           rows={lateClosures}
+          lang={lang}
           rowKey={(item) => `late-${item.id}`}
           columns={[
-            { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
-            { key: 'completedAtRiyadh', label: ar ? 'وقت الإغلاق (الرياض)' : 'Closed at (Riyadh)', numeric: true },
+            { key: 'requestNumber', sortable: true, sortValue: (item) => item.requestNumber || item.id, label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
+            { key: 'completedAtRiyadh', sortable: true, label: ar ? 'وقت الإغلاق (الرياض)' : 'Closed at (Riyadh)', numeric: true },
           ]}
         />
       ) : null}
@@ -57,10 +59,11 @@ export default function ManagerDetail({ manager, carryForward, action, onActionC
         <DataTable
           caption={ar ? 'طلبات بانتظار سبب' : 'Orders awaiting a reason'}
           rows={awaitingReason}
+          lang={lang}
           rowKey={(item) => `${item.managerKey || ''}-${item.id}`}
           columns={[
-            { key: 'requestNumber', label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
-            { key: 'cohort', label: ar ? 'الفئة' : 'Cohort' },
+            { key: 'requestNumber', sortable: true, sortValue: (item) => item.requestNumber || item.id, label: ar ? 'الطلب' : 'Order', render: (item) => item.requestNumber || item.id },
+            { key: 'cohort', sortable: true, label: ar ? 'الفئة' : 'Cohort' },
             { key: 'link', label: ar ? 'فتح' : 'Open', render: (item) => <Link to={orderPath(item.id)} state={returnTo ? { from: 'daily-report', returnTo: `${returnTo}#${AWAITING_REASON_SECTION_ID}` } : undefined}>{ar ? 'فتح الطلب' : 'Open order'}</Link> },
             { key: 'addReason', label: ar ? 'السبب' : 'Reason', render: (item) => <AddReasonAction order={item} lang={lang} /> },
           ]}
