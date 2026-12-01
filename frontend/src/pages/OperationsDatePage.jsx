@@ -54,6 +54,7 @@ const copy = {
     subtitle: 'Review the selected operational date, verify risks, then export a clean PDF or Excel report.',
     loading: 'Loading end-of-day report...',
     backDashboard: 'Back to dashboard',
+    performancePeriods: 'Weekly and monthly performance',
     date: 'Operational date',
     updateDate: 'Load date',
     exportDayPdf: 'Export PDF report',
@@ -108,6 +109,7 @@ const copy = {
     subtitle: 'راجع تاريخ التشغيل المحدد، تحقق من المخاطر، ثم صدّر تقرير PDF أو Excel واضح.',
     loading: 'جارٍ تحميل تقرير نهاية اليوم...',
     backDashboard: 'العودة إلى اللوحة',
+    performancePeriods: 'الأداء الأسبوعي والشهري',
     date: 'تاريخ التشغيل',
     updateDate: 'تحميل التاريخ',
     exportDayPdf: 'تصدير تقرير PDF',
@@ -528,6 +530,9 @@ export default function OperationsDatePage({ mode = 'end_of_day' }) {
           <div className="helper-actions">
             <Link className="btn-light" to={workspaceBasePath}>
               {t.backDashboard}
+            </Link>
+            <Link className="btn-light" to={`${workspaceBasePath}/performance`}>
+              {t.performancePeriods}
             </Link>
             <span className="user-chip">{t.roleBadges[user?.role]}</span>
           </div>

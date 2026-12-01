@@ -135,6 +135,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
       item(`${workspaceBasePath}/tarkib-pro-control`, labels.tarkibProControl, 'smartphone'),
       item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
       item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
+      item(`${workspaceBasePath}/performance`, labels.performancePeriods || 'الأداء الأسبوعي والشهري', 'barChart'),
       item(`${workspaceBasePath}/homepage`, labels.homepage, 'home'),
     ];
 
@@ -229,6 +230,7 @@ export function getWorkspaceNavSections(role, labels, workspaceBasePath, user = 
           item(`${workspaceBasePath}/system-control`, labels.systemControl, 'shield'),
           item(`${workspaceBasePath}/daily-monitoring`, labels.dailyMonitoring, 'clipboard'),
           item(`${workspaceBasePath}/operations-date`, labels.endOfDay, 'fileText'),
+          item(`${workspaceBasePath}/performance`, labels.performancePeriods || 'الأداء الأسبوعي والشهري', 'barChart'),
         ],
       },
     ];
