@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// Operations dashboard layout check (2026-12-01 design, proposal section 2): the third "do now"
+// item must be visible without scrolling on a 360×640 phone and a 1366×768 desktop.
+// Serves a production build (frontend/build) on 127.0.0.1, answers every /api/ call locally with a
+// realistic Arabic payload (no network, no Staging, no credentials) and measures real layout in
+// headless Chromium. Usage: node scripts/ops-dashboard-layout-check.mjs [buildDir] [--json]
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import process from 'node:process';
+import { chromium } from '@playwright/test';
+
+const VIEWPORTS = [
+  { name: 'phone', width: 360, height: 640 },
+  { name: 'desktop', width: 1366, height: 768 },
+];
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
+
+export function arabicDashboardPayload(now = new Date()) {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(now);
+  const asOf = now.toISOString();
+  const list = (category, extra = {}) => ({ kind: 'orders', category, date, asOf, ...extra });
+  const item = (rank, orderId, category, textAr, textEn) => ({
+    rank, orderId, soId: `SO-${orderId}`, requestNumber: null, woId: null, reference: `SO-${orderId}`, category, reasons: [category],
+    severity: 3, points: 12 - rank, ageUnits: 2, ageUnit: 'hour', eventAt: asOf, zamil: true, teamKey: '10', messageKey: category,
+    textAr: `SO-${orderId}: ${textAr}`, textEn: `SO-${orderId}: ${textEn}`,
+    target: { kind: 'order', orderId, date, asOf }, listTarget: list(category),
+  });
+  const hours = Array.from({ length: 24 }, (_, hour) => ({
+    hour, planned: hour === 9 ? 38 : 0, started: [8, 9, 10, 11].includes(hour) ? 6 : 0, completed: [11, 12, 13, 14, 15].includes(hour) ? 5 : 0,
+    targets: { planned: list('planned_hour', { hour }), started: list('started_hour', { hour }), completed: list('completed_hour', { hour }) },
+  }));
+  const team = (key, name) => ({
+    teamKey: key, managerTechnicianId: Number(key) || null, name, orders: 14, completed: 6, atRisk: 3, noPickupSignal: 2, late: 4,
+    targets: { orders: list('day_orders', { team: key }), completed: list('day_completed', { team: key }), atRisk: list('at_risk', { team: key }), noPickupSignal: list('no_pickup_signal', { team: key }), late: list('late_execution', { team: key }) },
+  });
+  const windowShape = (days) => ({
+    fromDate: date, toDate: date, daysAvailable: days,
+    completion: { numerator: 210, denominator: 260, value: 80.8 }, carryForward: { numerator: 50, denominator: 260, value: 19.2 },
+    carryForwardReasons: [{ key: 'customer_deferred', value: 21 }, { key: 'customer_unreachable', value: 12 }, { key: 'awaiting_reason', value: 9 }],
+    delayedCities: [{ city: 'الرياض', lateOrders: 18 }, { city: 'الدمام', lateOrders: 7 }],
+    returns: [{ date, open: 6, overdue: 2 }],
+    targets: { weekly: { kind: 'performance', period: 'week', date }, monthly: { kind: 'performance', period: 'month', date }, report: { kind: 'daily_report', date } },
+  });
+  return {
+    schemaVersion: 1, view: 'operations', date, timezone: 'Asia/Riyadh', asOf, requestId: 'layout-check',
+    policyVersion: { dashboard: 1, report: 3 },
+    sectionStatus: { orders: 'ok', facts: 'ok', command: 'ok', trends: 'ok', dayClose: 'ok' },
+    command: {
+      lastSuccessfulSyncAt: asOf, minutesSinceSync: 47, syncState: 'late',
+      closeTargetAt: new Date(now.getTime() + 185 * 60000).toISOString(), minutesToClose: 185, closeState: 'open', closedAt: null,
+      targets: { sync: { kind: 'sync_log', source: 'zamil' }, close: { kind: 'daily_report', date } },
+    },
+    counters: [
+      { key: 'at_risk', phase: 'at_risk', value: 17, severity: 'critical', breakdown: { zamilNotShipped: 11, noPickupSignal: 6 }, target: list('at_risk') },
+      { key: 'late_execution', value: 23, severity: 'critical', target: list('late_execution') },
+      { key: 'forgotten', value: 128, severity: 'critical', target: list('forgotten') },
+      { key: 'zamil_return', value: 9, severity: 'critical', breakdown: { overdue: { value: 4, target: list('return_overdue') }, dueSoon: { value: 5, target: list('return_due_soon') }, unknownDeadline: 1 }, target: list('zamil_return') },
+      { key: 'unassigned_today', value: 0, severity: 'none', target: list('unassigned_today') },
+      { key: 'open_emergency', value: 3, severity: 'warning', target: list('open_emergency') },
+    ],
+    actionQueue: [
+      item(1, 2611204587, 'late_execution', 'لم يكتمل بعد موعد الإنجاز 17:00 — منذ ساعتين، وما زال لدى فريق المنطقة الشرقية دون تحديث للحالة.', 'not completed by the 17:00 milestone — 2 hours ago, still with the eastern team and no status update.'),
+      item(2, 2611198830, 'forgotten', 'مرّت 6 أيام دون أي تغيير على الطلب أو رسالة داخلية، والموعد المسجل قبل أسبوع وما زال مفتوحًا.', 'no change or internal message for 6 days; the recorded appointment was a week ago and it is still open.'),
+      item(3, 2611187112, 'zamil_return', 'انقضت مهلة مرتجع زامل أمس دون تسجيل الاستلام من العميل أو تحديث مرحلة الإرجاع في النظام.', 'the Zamil return deadline passed yesterday with no pickup recorded and no return-phase update.'),
+      item(4, 2611210045, 'at_risk', 'بلا إشارة استلام منذ 13:00 — لم يُسجَّل شحن زامل ولا بدء العمل.', 'no pickup signal since 13:00 — no Zamil shipment and no work start.'),
+      item(5, 2611210099, 'open_emergency', 'طارئ مفتوح منذ 3 ساعات دون إغلاق.', 'emergency open for 3 hours.'),
+    ],
+    actionQueueTotal: 44,
+    flow: { currentHour: 19, hours, unscheduledTime: { planned: 4, target: list('unscheduled_time') } },
+    teams: [team('10', 'م. عبدالله القحطاني'), team('20', 'م. فهد الدوسري'), team('unowned', null)],
+    trends: { windows: { 7: windowShape(7), 30: windowShape(30) }, points: [{ date, source: 'live', total: 120, completed: 80, carryForward: 40, reasons: {}, target: { kind: 'daily_report', date } }] },
+    dayClose: {
+      state: 'open', awaitingReason: 7, openFollowUps: 3, closedAt: null, closedAtRiyadh: null, closedBy: null,
+      targets: { awaitingReason: { kind: 'daily_report', date, section: 'awaiting_reason' }, openFollowUps: { kind: 'daily_report', date, section: 'action_items' }, report: { kind: 'daily_report', date } },
+    },
+  };
+}
+
+const USER = { id: 1, name: 'مدير العمليات', email: 'ops@example.invalid', role: 'operations_manager', workspaceRoles: ['operations_manager'], systemAuthorities: [] };
+
+function apiAnswer(url) {
+  const pathname = new URL(url).pathname.replace(/^.*?\/api\//, '/api/');
+  if (pathname === '/api/auth/session') return { user: USER };
+  if (pathname === '/api/operations/dashboard') return arabicDashboardPayload();
+  if (pathname.startsWith('/api/notifications')) return { notifications: [], items: [], unreadCount: 0 };
+  return {};
+}
+
+async function serve(root) {
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    let file = path.join(root, decodeURIComponent(url.pathname));
+    if (!file.startsWith(root)) { response.writeHead(403).end(); return; }
+    try {
+      if (!(await stat(file)).isFile()) throw new Error('dir');
+    } catch {
+      file = path.join(root, 'index.html');
+    }
+    response.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    response.end(await readFile(file));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return server;
+}
+
+export async function measureDashboardLayout(buildDir) {
+  const root = path.resolve(buildDir);
+  const server = await serve(root);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const results = [];
+  try {
+    for (const viewport of VIEWPORTS) {
+      const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, locale: 'ar-SA', deviceScaleFactor: 1 });
+      await context.addInitScript(() => { window.localStorage.setItem('lang', 'ar'); });
+      await context.route((url) => url.pathname.includes('/api/') || url.origin !== new URL(origin).origin, async (route) => {
+        const url = route.request().url();
+        if (!url.includes('/api/')) return route.fulfill({ status: 204, body: '' });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(apiAnswer(url)) });
+      });
+      const page = await context.newPage();
+      await page.goto(`${origin}/operations-manager`);
+      await page.waitForSelector('[data-testid="action-queue"] > li:nth-child(3)', { timeout: 20000 });
+      const third = await page.locator('[data-testid="action-queue"] > li').nth(2).boundingBox();
+      const parts = await page.evaluate(() => Object.fromEntries(
+        ['.ds-topbar', '[data-testid="command-bar"]', '[data-testid="now-strip"]', '.ops-queue .r-section-header', '[data-testid="action-queue"]']
+          .map((selector) => [selector, (() => { const box = document.querySelector(selector)?.getBoundingClientRect(); return box ? { top: Math.round(box.top), height: Math.round(box.height) } : null; })()])
+      ));
+      if (process.env.OPS_LAYOUT_DEBUG) {
+        await page.screenshot({ path: `${process.env.OPS_LAYOUT_DEBUG}/${viewport.name}.png` });
+        const chain = await page.evaluate(() => {
+          const target = document.querySelector('[data-testid="command-bar"]');
+          const rows = [];
+          for (let node = target; node && node !== document.body; node = node.parentElement) {
+            for (const sibling of node.parentElement ? Array.from(node.parentElement.children) : []) {
+              if (sibling === node) break;
+              const box = sibling.getBoundingClientRect();
+              if (box.height > 0) rows.push(`${sibling.tagName}.${String(sibling.className).slice(0, 60)} top=${Math.round(box.top)} h=${Math.round(box.height)}`);
+            }
+            const box = node.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            rows.push(`> ${node.tagName}.${String(node.className).slice(0, 60)} top=${Math.round(box.top)} pad=${style.paddingTop} mar=${style.marginTop}`);
+          }
+          return rows;
+        });
+        console.log(viewport.name, chain.join('\n'));
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      results.push({ ...viewport, thirdBottom: third ? Math.round((third.y + third.height) * 10) / 10 : null, overflow, parts, ok: Boolean(third) && third.y + third.height <= viewport.height && overflow <= 1 });
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  return results;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const buildDir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'frontend/build';
+  const results = await measureDashboardLayout(buildDir);
+  for (const result of results) {
+    console.log(`${result.name} ${result.width}x${result.height}: third item bottom ${result.thirdBottom}px, horizontal overflow ${result.overflow}px ${result.ok ? 'OK' : 'FAIL'}`);
+    if (process.argv.includes('--json')) console.log(JSON.stringify(result.parts));
+  }
+  process.exit(results.every((result) => result.ok) ? 0 : 1);
+}
