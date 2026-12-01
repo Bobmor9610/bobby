@@ -2,8 +2,9 @@
 .reports-ui .pp-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--r-space-3); }
 .reports-ui .pp-switch { display: inline-flex; border: 1px solid var(--r-border); border-radius: var(--r-radius-1); overflow: hidden; }
 .reports-ui .pp-switch button { padding: var(--r-space-2) var(--r-space-4); border: 0; background: var(--r-surface-1); color: var(--r-text); font: inherit; cursor: pointer; }
-.reports-ui .pp-switch button[aria-pressed="true"] { background: var(--r-accent); color: var(--r-surface-1); font-weight: 600; }
-.reports-ui .pp-switch button:focus-visible, .reports-ui .pp-nav:focus-visible, .reports-ui .pp-heat a:focus-visible { outline: 3px solid var(--r-gold); outline-offset: 2px; }
+/* Active tab: the reports section accent (proposal: title bar, icon and active tab only). */
+.reports-ui .pp-switch button[aria-pressed="true"] { background: var(--sec-reports); color: var(--on-brand); font-weight: 600; }
+.reports-ui .pp-switch button:focus-visible, .reports-ui .pp-nav:focus-visible, .reports-ui .pp-heat a:focus-visible { outline: 3px solid var(--r-focus); outline-offset: 2px; }
 .reports-ui .pp-nav { padding: var(--r-space-2) var(--r-space-3); border: 1px solid var(--r-border); border-radius: var(--r-radius-1); background: var(--r-surface-1); color: var(--r-text); font: inherit; cursor: pointer; }
 .reports-ui .pp-date { display: grid; gap: var(--r-space-1); font-size: var(--r-text-label); color: var(--r-text-muted); }
 .reports-ui .pp-date input { font: inherit; padding: var(--r-space-2); border: 1px solid var(--r-border); border-radius: var(--r-radius-1); }
@@ -16,12 +17,12 @@
 .reports-ui .pp-section { margin-block: var(--r-space-6); }
 .reports-ui .pp-heat-wrap { overflow-x: auto; }
 .reports-ui .pp-heat { border-collapse: separate; border-spacing: 3px; font-size: var(--r-text-caption); }
-.reports-ui .pp-heat caption { text-align: start; font-weight: 600; padding-block-end: var(--r-space-2); font-size: var(--r-text-body); }
+.reports-ui .pp-heat caption { text-align: start; font-family: var(--font-head); font-weight: var(--weight-head); padding-block-end: var(--r-space-2); font-size: var(--r-text-body); }
 .reports-ui .pp-heat th { color: var(--r-text-muted); font-weight: 600; text-align: center; padding: var(--r-space-1); white-space: nowrap; }
 .reports-ui .pp-heat th[scope="row"] { text-align: start; color: var(--r-text); position: sticky; inset-inline-start: 0; background: var(--r-surface-0); }
 .reports-ui .pp-heat thead th:first-child { position: sticky; inset-inline-start: 0; background: var(--r-surface-0); z-index: 1; }
 .reports-ui .pp-heat th a { color: inherit; }
-.reports-ui .pp-heat .is-none a { font-size: 11px; line-height: 1.2; white-space: normal; }
+.reports-ui .pp-heat .is-none a { font-size: var(--text-xs); line-height: 1.2; white-space: normal; }
 .reports-ui .pp-caption { color: var(--r-text-muted); }
 .reports-ui .pp-heat td { padding: 0; }
 .reports-ui .pp-heat td a { display: block; min-inline-size: 2.6rem; padding: var(--r-space-2) var(--r-space-1); border-radius: var(--r-radius-1); text-align: center; text-decoration: none; color: var(--r-text); font-variant-numeric: tabular-nums; }

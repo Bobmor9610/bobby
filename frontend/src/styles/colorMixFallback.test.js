@@ -1,11 +1,15 @@
 // Visual system phase 3: browsers without color-mix() (older Android WebViews used by field staff)
 // drop a declaration they cannot parse. Every token-based color-mix() declaration in the operations
-// stylesheets therefore follows a fallback declaration of the same property with a plain value.
+// and reports stylesheets therefore follows a fallback declaration of the same property with a plain value.
 // scripts/visual-tokenize.mjs --write emits these fallbacks.
 const fs = require('fs');
 const path = require('path');
 
-const FILES = ['../index.css', '../components/operations/Dashboard/operationsDashboard.css'];
+const FILES = [
+  '../index.css', '../components/operations/Dashboard/operationsDashboard.css',
+  // Reports (phase 3): end-of-day report, daily monitoring, weekly/monthly performance, .reports-ui.
+  '../pages/OperationsDatePage.css', '../pages/PerformancePeriodsPage.css', '../components/reportsUi/reportsUi.css', './reports-tokens.css',
+];
 // Token-based mixes only: color-mix(in srgb, var(--token) ...). Mixes whose var() carries its own
 // literal fallback (older rules outside the operations area) are not produced by the codemod.
 const TOKEN_MIX = /color-mix\(in srgb,\s*var\(--[\w-]+\)/;
@@ -26,28 +30,29 @@ function declarationsByRule(css) {
   return rules;
 }
 
-describe('color-mix() fallbacks in the operations stylesheets', () => {
+describe('color-mix() fallbacks in the operations and reports stylesheets', () => {
   for (const relative of FILES) {
     test(`${path.basename(relative)}: every token color-mix() declaration has a fallback before it`, () => {
       const css = fs.readFileSync(path.join(__dirname, relative), 'utf8');
       const missing = [];
       let checked = 0;
       for (const { selector, declarations } of declarationsByRule(css)) {
-        declarations.forEach((declaration, index) => {
-          if (declaration.prop.startsWith('--') || !TOKEN_MIX.test(declaration.value)) return;
+        for (const [index, declaration] of declarations.entries()) {
+          if (declaration.prop.startsWith('--') || !TOKEN_MIX.test(declaration.value)) continue;
           checked += 1;
           const previous = declarations[index - 1];
           const ok = previous && previous.prop === declaration.prop && !/color-mix\(/.test(previous.value);
           if (!ok) missing.push(`${selector.replace(/\s+/g, ' ').slice(0, 80)} { ${declaration.prop} }`);
-        });
+        }
       }
       expect(missing).toEqual([]);
       if (relative.endsWith('index.css')) expect(checked).toBeGreaterThan(200);
+      if (relative.endsWith('OperationsDatePage.css')) expect(checked).toBeGreaterThan(0);
     });
   }
 
-  test('fallback values contain no color-mix() and no colour literal', () => {
-    const css = fs.readFileSync(path.join(__dirname, '../index.css'), 'utf8');
+  test.each(FILES)('%s: fallback values contain no color-mix() and no colour literal', (relative) => {
+    const css = fs.readFileSync(path.join(__dirname, relative), 'utf8');
     for (const { declarations } of declarationsByRule(css)) {
       declarations.forEach((declaration, index) => {
         const next = declarations[index + 1];

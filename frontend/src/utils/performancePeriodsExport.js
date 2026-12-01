@@ -57,7 +57,7 @@ export function buildPerformancePeriodsPrintHtml(report = {}, { lang = 'ar', tit
     return `<td class="heat heat--${cell.tone}" title="${escapeHtml(cell.label)}">${escapeHtml(cell.status ? cell.status : cell.shown)}</td>`;
   }).join('')}</tr>`).join('');
   return `<!doctype html><html lang="${lng}" dir="${lng === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${escapeHtml(heading)}</title><style>
-  @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:"Noto Sans Arabic","DejaVu Sans",Arial,sans-serif;color:#173c35;margin:0;font-size:10pt;line-height:1.45}header{border-bottom:3px solid #19735f;padding-bottom:8px;margin-bottom:12px}h1{font-size:19pt;margin:0}h2{font-size:14pt;margin:16px 0 6px;color:#14584d}.meta{color:#526b66}table{width:100%;border-collapse:collapse;margin:6px 0 12px}th,td{border:1px solid #cbd6d3;padding:4px;vertical-align:top;overflow-wrap:anywhere}th{background:#e8f4f1;color:#123e37}tr{break-inside:avoid}.heat{text-align:center}.heat--good{background:#dff2e7}.heat--watch{background:#fff1cf}.heat--risk{background:#fbe0dd}.heat--none{background:#eef1f0;color:#5b6b67}.note{color:#526b66}</style></head><body>
+  @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:"Tajawal","Noto Sans Arabic","DejaVu Sans",Arial,sans-serif;color:#17251f;background:#ffffff;margin:0;font-size:10pt;line-height:1.45}h1,h2{font-family:"IBM Plex Sans Arabic","Tajawal","Noto Sans Arabic","DejaVu Sans",Arial,sans-serif;color:#17251f}header{border-bottom:3px solid #1f5f8b;padding-bottom:8px;margin-bottom:12px}h1{font-size:19pt;margin:0}h2{font-size:14pt;margin:16px 0 6px}.meta{color:#4f5f58}table{width:100%;border-collapse:collapse;margin:6px 0 12px;font-variant-numeric:tabular-nums}th,td{border:1px solid #d6dfdb;padding:4px;vertical-align:top;overflow-wrap:anywhere}th{background:#e9efec;color:#36463f}tr{break-inside:avoid}.heat{text-align:center}.heat--good{background:#e4f4ea;color:#146c43;font-weight:600}.heat--watch{background:#fff1d6;color:#8a5300;font-weight:600}.heat--risk{background:#fde8e6;color:#b42318;font-weight:600}.heat--none{background:#e9efec;color:#4f5f58}.note{color:#4f5f58}</style></head><body>
   <header><h1>${escapeHtml(heading)}</h1><div class="meta">${escapeHtml(t.period)}: ${escapeHtml(report.start)} → ${escapeHtml(report.end)} | ${escapeHtml(t.policy)} v${Number(report.policyVersion || 0)}</div><p class="note">${escapeHtml(t.onlyClosed)}</p></header>
   <main><h2>${escapeHtml(t.summary)}</h2><table><tbody>
   <tr><th>${escapeHtml(t.teamScore)}</th><td>${escapeHtml(hasTeamScore(team) ? team.score : periodCopy(lng).insufficient)}</td></tr>
@@ -97,7 +97,7 @@ export function printPerformancePeriodsReport(report, options = {}) {
 }
 
 const cell = (value, extra = {}) => ({ value: value ?? '', ...extra });
-const header = (values) => values.map((value) => cell(value, { fontWeight: 'bold', backgroundColor: '#DDEFEA' }));
+const header = (values) => values.map((value) => cell(value, { fontWeight: 'bold', backgroundColor: '#E9EFEC' }));
 const row = (values) => values.map((value) => cell(value));
 const numberOrBlank = (value) => (value === null || value === undefined ? '' : Number(value));
 

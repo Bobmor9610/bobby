@@ -10195,18 +10195,20 @@ button.dashboard-stat-link {
   gap: 6px;
   min-height: 86px;
   padding: 14px 16px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #fffdf8;
+  background: var(--surface);
 }
 
 .operations-end-day-kpi span {
-  color: var(--muted-text);
+  color: var(--muted);
   font-size: 0.82rem;
 }
 
 .operations-end-day-kpi strong {
-  color: #18251f;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
   font-size: 1.65rem;
   line-height: 1;
 }
@@ -10229,9 +10231,10 @@ button.dashboard-stat-link {
   gap: 12px;
   align-items: center;
   padding: 14px 16px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #fffdf8;
+  background: var(--surface);
 }
 
 .operations-snapshot-item > div:first-child {
@@ -10247,7 +10250,7 @@ button.dashboard-stat-link {
 }
 
 .operations-snapshot-item span {
-  color: var(--muted-text);
+  color: var(--muted);
   font-size: 0.84rem;
 }
 
@@ -10258,13 +10261,15 @@ button.dashboard-stat-link {
 }
 
 .operations-snapshot-metrics span {
+  font-variant-numeric: tabular-nums;
   min-height: 30px;
   display: inline-flex;
   align-items: center;
   padding: 5px 9px;
   border-radius: 999px;
-  background: rgba(49, 87, 59, 0.1);
-  color: #234135;
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-800) 10%, transparent);
+  color: var(--text-secondary);
   font-weight: 800;
 }
 
@@ -10276,19 +10281,21 @@ button.dashboard-stat-link {
 
 .operations-end-day-summary h3 {
   margin: 0;
-  color: #1d2d25;
+  color: var(--fg);
   font-size: 1rem;
 }
 
 .operations-end-day-table-wrap {
   overflow: auto;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .operations-end-day-table {
   width: 100%;
+  font-variant-numeric: tabular-nums;
   min-width: 620px;
   border-collapse: collapse;
   font-size: 0.86rem;
@@ -10297,7 +10304,8 @@ button.dashboard-stat-link {
 .operations-end-day-table th,
 .operations-end-day-table td {
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(48, 62, 55, 0.08);
+  border-bottom: 1px solid var(--n-100);
+  border-bottom: 1px solid color-mix(in srgb, var(--n-700) 8%, transparent);
   text-align: start;
   vertical-align: top;
 }
@@ -10306,8 +10314,8 @@ button.dashboard-stat-link {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f6f2e7;
-  color: #32463b;
+  background: var(--n-100);
+  color: var(--text-secondary);
   font-weight: 800;
 }
 

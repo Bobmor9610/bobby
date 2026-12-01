@@ -1,18 +1,21 @@
 /* frontend/src/styles/reports-tokens.css
-   Report visual system (2026-11-29 design, 6.5.1). Scoped to .reports-ui only. */
+   Report visual system (2026-11-29 design, 6.5.1). Scoped to .reports-ui only.
+   Visual system phase 3 (reports): every --r-* colour is a pure alias of a global token in
+   src/styles/tokens.css, so reports share the app palette in light AND dark. The dark values come
+   from the global dark blocks (:root[data-theme="dark"] and the OS-dark block); reports no longer
+   keep a palette of their own, and they follow the app theme like every other page. */
 .reports-ui {
-  /* Light values alias the global tokens (src/styles/tokens.css); --r-gold has no equivalent.
-     The dark blocks below keep literal values so a report still follows the OS dark setting
-     while the rest of the app is pinned light. */
-  --r-surface-0: var(--n-50);
+  --r-surface-0: var(--bg);
   --r-surface-1: var(--surface);
   --r-surface-2: var(--brand-50);
-  --r-border: var(--n-200);
+  --r-border: var(--line);
   --r-text: var(--fg);
   --r-text-muted: var(--muted);
   --r-accent: var(--brand-700);
   --r-accent-soft: var(--brand-100);
-  --r-gold: #8a5d22;
+  /* Former report gold (#8a5d22): the nearest token. Reports draw focus with --r-focus. */
+  --r-gold: var(--warn-fg);
+  --r-focus: var(--focus-color);
   --r-ok: var(--ok-fg);
   --r-ok-soft: var(--ok-bg);
   --r-watch: var(--warn-fg);
@@ -21,44 +24,17 @@
   --r-risk-soft: var(--bad-bg);
   --r-neutral: var(--n-600);
   --r-neutral-soft: var(--n-100);
-  --r-space-1: 4px; --r-space-2: 8px; --r-space-3: 12px; --r-space-4: 16px;
-  --r-space-5: 20px; --r-space-6: 24px; --r-space-7: 32px; --r-space-8: 40px;
+  --r-space-1: var(--space-1); --r-space-2: var(--space-2); --r-space-3: var(--space-3); --r-space-4: var(--space-4);
+  --r-space-5: var(--space-5); --r-space-6: var(--space-6); --r-space-7: var(--space-7); --r-space-8: var(--space-8);
   --r-radius-1: 6px; --r-radius-2: 10px; --r-radius-3: 16px;
-  --r-elev-raised: 0 1px 2px rgba(15, 30, 25, .06), 0 4px 12px rgba(15, 30, 25, .06);
-  --r-elev-overlay: 0 12px 32px rgba(15, 30, 25, .18);
-  --r-text-caption: 13px; --r-text-body: 14px; --r-text-label: 13px; --r-text-title: 18px; --r-text-kpi: 28px;
+  --r-elev-raised: var(--shadow-md);
+  --r-elev-overlay: var(--shadow-lg);
+  --r-text-caption: var(--text-xs); --r-text-body: var(--text-sm); --r-text-label: var(--text-xs); --r-text-title: var(--text-lg); --r-text-kpi: var(--text-2xl);
   --r-motion: 150ms ease-out;
   color: var(--r-text);
   background: var(--r-surface-0);
   font-family: var(--font-body);
   font-size: var(--r-text-body);
   font-variant-numeric: tabular-nums;
-}
-.reports-ui[data-theme="dark"] {
-  --r-surface-0: #0f1714;
-  --r-surface-1: #16211d;
-  --r-surface-2: #1d2b26;
-  --r-border: #2b3b35;
-  --r-text: #e7efeb;
-  --r-text-muted: #a9b8b2;
-  --r-accent: #7fd1ab;
-  --r-accent-soft: #173229;
-  --r-gold: #e0b56f;
-  --r-ok: #8fdcb3;
-  --r-ok-soft: #14301f;
-  --r-watch: #f2c27a;
-  --r-watch-soft: #33260f;
-  --r-risk: #f4a29c;
-  --r-risk-soft: #3a1917;
-  --r-neutral: #c4cfca;
-  --r-neutral-soft: #24302c;
-}
-@media (prefers-color-scheme: dark) {
-  .reports-ui:not([data-theme="light"]) {
-    --r-surface-0: #0f1714; --r-surface-1: #16211d; --r-surface-2: #1d2b26; --r-border: #2b3b35;
-    --r-text: #e7efeb; --r-text-muted: #a9b8b2; --r-accent: #7fd1ab; --r-accent-soft: #173229; --r-gold: #e0b56f;
-    --r-ok: #8fdcb3; --r-ok-soft: #14301f; --r-watch: #f2c27a; --r-watch-soft: #33260f;
-    --r-risk: #f4a29c; --r-risk-soft: #3a1917; --r-neutral: #c4cfca; --r-neutral-soft: #24302c;
-  }
 }
 @media (prefers-reduced-motion: reduce) { .reports-ui { --r-motion: 0ms; } }
