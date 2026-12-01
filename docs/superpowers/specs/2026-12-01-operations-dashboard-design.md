@@ -1,6 +1,6 @@
 # Operations dashboard (sub-project 3) — design spec
 
-Status: requirements agreed with the owner on 2026-12-01. The visual design is not chosen yet: an independent proposal (Codex) will be compared with ours before implementation.
+Status: FINAL, owner-approved 2026-12-01. Base design = the Codex proposal `2026-12-01-operations-dashboard-proposal-ar.md` (layout, mobile targets, executive card, ranking formula, read contract), with the adjustments in this file. Where they differ, this file wins.
 
 ## 1. Purpose
 
@@ -31,8 +31,12 @@ These drive the priority order of the action queue:
     - Zamil status is `Shipped`, `Installed` or `Completed`;
     - `work_started_at` is set.
   - Note: `warehouse_received_at` was set on only 14 of 336 orders in the last 30 days. For Zamil orders the Zamil status carries the signal (Scheduled → Ready To Pickup → Pick Up Requested → Shipped → Installed → Completed).
+  - Recording the receipt is NOT mandatory (owner decision). Non-Zamil orders without a signal are labelled "بلا إشارة استلام" (no pickup signal), never "لم يُستلم" (not picked up). Revisit after two weeks of use.
   - Before 13:00 the same orders show as "not yet picked up" (amber), not at risk.
-- **Late for appointment:** the order has a `scheduled_time` and work has not started 60 minutes after it. The threshold is configurable; the default needs owner confirmation.
+- **Late in execution (replaces "late for appointment"):** an order of today that is still not completed at 17:00 Riyadh.
+  - Why: on Production every `scheduled_time` is the default `09:00`, and 191 of 309 completed orders in the last 30 days never recorded `work_started_at`. So appointment-based lateness would flag nearly everything.
+  - The day is measured by milestones instead: pickup signal by 13:00 (at risk), completion by 17:00 (late in execution), close by 22:00 (late closure, already scored).
+  - Real appointment times are a separate operational decision for later.
 - **Forgotten:** an open order with no change for 3 or more days, or scheduled before today and still open.
   - "No change" means none of: `updated_at`, a status change, or an internal message.
   - It is listed with its age in days.
@@ -58,8 +62,10 @@ These drive the priority order of the action queue:
    - Open emergencies.
 3. **"Do now" action queue**
    - Up to 10 items, ranked by explicit rules (no AI):
-     - severity × age;
-     - the owner's top problems first.
+     - Use the Codex proposal's formula (section 4 of that file): the owner's top problems first; within a group, points = severity × (1 + completed age units, capped at 6).
+     - Ties are broken by category order, then the oldest reliable event time, then the order id.
+     - Each order appears once, under its highest-ranked reason.
+     - Category order: late in execution, forgotten, Zamil return, at risk, open emergency, unassigned.
    - Each item is one plain sentence plus a link to the order or a filtered list.
    - Owner decision: links, not inline actions.
 4. **Today's flow**
@@ -77,7 +83,9 @@ These drive the priority order of the action queue:
 
 ## 6. Engineering constraints
 
-- **One read endpoint:** `GET /api/operations/dashboard?date=` returns all counters, the action queue and the team cards.
+- **One read endpoint:** reuse the EXISTING `GET /api/operations/dashboard` (operationsReadService.js) with an explicit `view=operations|executive` and `date=`.
+  - Requests without `view` keep today's contract unchanged.
+  - The response shape follows the Codex proposal, section 5: schemaVersion, asOf, sectionStatus, command, counters with target, actionQueue, flow, teams, trends, dayClose, executive.
   - It is built from bounded queries, reusing the facts module where possible.
   - Target < 1 s at Production scale (~11k orders).
   - The page refreshes every 60 s and on `operations-updated`, silently, with no skeleton flash.
@@ -95,11 +103,12 @@ These drive the priority order of the action queue:
   - colour is never the only signal.
 - **Every number is clickable** and leads to the list behind it. No number without a list.
 
-## 7. Open points for the owner
+## 7. Owner decisions
 
-1. The "late for appointment" threshold: 60 minutes after `scheduled_time`?
-2. "Forgotten": 3 days without change?
-3. Should team managers be required to record the warehouse receipt? Otherwise non-Zamil orders will mostly look "not picked up".
+Resolved 2026-12-01 (the owner asked for the most logical choice):
+1. Appointment lateness is replaced by the 13:00 and 17:00 milestones (see section 4).
+2. Forgotten = no change for 3 or more days, or scheduled before today and still open.
+3. The warehouse receipt is not mandatory; use the "بلا إشارة استلام" label and revisit after two weeks.
 
 ## 8. Out of scope
 
