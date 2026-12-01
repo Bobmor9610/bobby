@@ -487,6 +487,9 @@ export function buildActionQueue(ranked, { operationalDate, asOf, limit = DASHBO
     orderId: candidate.orderId,
     soId: candidate.order.soId || null,
     requestNumber: candidate.order.requestNumber || null,
+    woId: candidate.order.woId || null,
+    // The exact reference the sentence starts with (SO, request number, WO, then #id).
+    reference: orderRef(candidate.order),
     category: candidate.category,
     // Every reason of the order, in ranking order; the first one is the row's category.
     reasons: candidate.facts.candidates.map((item) => ({ ...item, orderId: candidate.orderId })).sort(compareCandidates)
@@ -725,7 +728,13 @@ export function buildExecutive({ operationalDate, asOf, ranked = [], counters = 
     if (topCategories.length >= 3) break;
     if (topCategories.some((item) => item.key === candidate.category)) continue;
     const counter = counterByKey.get(candidate.category);
-    topCategories.push({ key: candidate.category, value: counter?.value ?? 0, severity: counter?.severity || severityName(candidate.severity), target: counter?.target || target(candidate.category, { date: operationalDate, asOf }) });
+    topCategories.push({
+      key: candidate.category,
+      ...(counter?.phase ? { phase: counter.phase } : {}),
+      value: counter?.value ?? 0,
+      severity: counter?.severity || severityName(candidate.severity),
+      target: counter?.target || target(candidate.category, { date: operationalDate, asOf }),
+    });
   }
   const worst = ranked.reduce((max, candidate) => Math.max(max, candidate.severity), 0);
   const status = !ordersAvailable ? "incomplete" : worst >= 3 ? "needs_intervention" : worst >= 1 ? "under_watch" : "stable";

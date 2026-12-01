@@ -265,6 +265,23 @@ describe("operations dashboard model: ranking", () => {
     assert.deepEqual(view.queue.items.map((item) => item.orderId), [30, 31, 29]);
   });
 
+  it("every queue row carries the exact reference its sentence starts with", () => {
+    const rows = [
+      order({ id: 31, scheduled_date: addDays(D, -5) }),
+      order({ id: 32, external_order_id: "", request_number: "REQ-32", scheduled_date: addDays(D, -5) }),
+      order({ id: 33, external_order_id: "", external_work_order_id: "WO-33", scheduled_date: addDays(D, -5) }),
+      order({ id: 34, external_order_id: "", scheduled_date: addDays(D, -5) }),
+    ];
+    const view = model(rows, "18:00");
+    const byId = new Map(view.queue.items.map((item) => [item.orderId, item]));
+    assert.deepEqual([31, 32, 33, 34].map((id) => byId.get(id).reference), ["SO-31", "REQ-32", "WO-33", "#34"]);
+    for (const item of view.queue.items) {
+      assert.ok(item.textAr.startsWith(`${item.reference}:`), item.textAr);
+      assert.ok(item.textEn.startsWith(`${item.reference}:`), item.textEn);
+    }
+    assert.equal(byId.get(33).woId, "WO-33");
+  });
+
   it("keeps at most ten rows, one per order", () => {
     const rows = Array.from({ length: 14 }, (_, index) => order({ id: 100 + index, technician_id: null }));
     const view = model(rows, "18:00");
@@ -431,6 +448,7 @@ describe("operations dashboard model: command, close, trends, executive", () => 
     const executive = buildExecutive({ operationalDate: D, asOf: view.asOf, ranked: view.ranked, counters: Object.values(view.counters) });
     assert.equal(executive.status, "needs_intervention");
     assert.deepEqual(executive.topCategories.map((item) => [item.key, item.value]), [["forgotten", 1], ["late_execution", 3], ["at_risk", 1]]);
+    assert.equal(executive.topCategories.find((item) => item.key === "at_risk").phase, "at_risk");
     assert.equal(buildExecutive({ operationalDate: D, asOf: view.asOf, ranked: [], counters: [] }).status, "stable");
     assert.equal(buildExecutive({ operationalDate: D, asOf: view.asOf, ranked: [], counters: [], ordersAvailable: false }).status, "incomplete");
   });
