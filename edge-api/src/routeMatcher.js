@@ -118,6 +118,7 @@ const routeDefinitions = [
   { id: "customerProjectGet", method: "GET", pattern: /^\/api\/customer\/projects\/([^/]+)$/ },
   { id: "operationsDashboard", method: "GET", path: "/api/operations/dashboard" },
   { id: "operationsDailyReport", method: "GET", path: "/api/operations/daily-report" },
+  { id: "operationsPerformancePeriods", method: "GET", path: "/api/operations/performance-periods" },
   { id: "operationsAnalytics", method: "GET", path: "/api/operations/analytics" },
   { id: "operationsReferenceData", method: "GET", path: "/api/operations/reference-data" },
   { id: "orderIntakeReferenceData", method: "GET", path: "/api/order-intake/reference-data" },
