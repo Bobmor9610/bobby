@@ -7,6 +7,7 @@ import { useLang } from '../context/LangContext';
 import { adminUsersService } from '../services/api';
 import { getTechnicianCoverageLabels, technicianCoverageOptions } from '../utils/technicianCoverage';
 import { toggleManagedRole } from '../utils/workspaceRoles';
+import ExecutiveOperationsCard from '../components/operations/Dashboard/ExecutiveOperationsCard';
 
 const LICENSE_API_ORIGIN = process.env.REACT_APP_LICENSE_API_ORIGIN || '';
 const PROGRAMS_STORAGE_KEY = 'kumeel-linked-programs-v2';
@@ -822,6 +823,8 @@ export default function ProgramControlWorkspace({ view = 'overview' }) {
           <strong>{LICENSE_API_ORIGIN}</strong>
         </div>
       </div>
+
+      {showOverview ? <ExecutiveOperationsCard lang={lang} role={user?.role} /> : null}
 
       {showOverview ? <section className="admin-command-toolkit" aria-labelledby="admin-command-tools-title">
         <div className="admin-command-toolkit-head">
