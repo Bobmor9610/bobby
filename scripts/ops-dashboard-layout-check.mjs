@@ -10,9 +10,13 @@ import path from 'node:path';
 import process from 'node:process';
 import { chromium } from '@playwright/test';
 
+// Targets: the third item ends by 600px on the phone (margin under 640) and within 768px on desktop,
+// in Arabic and in English (the Staging gate signs in with English).
 const VIEWPORTS = [
-  { name: 'phone', width: 360, height: 640 },
-  { name: 'desktop', width: 1366, height: 768 },
+  { name: 'phone-ar', width: 360, height: 640, limit: 600, lang: 'ar' },
+  { name: 'phone-en', width: 360, height: 640, limit: 600, lang: 'en' },
+  { name: 'desktop-ar', width: 1366, height: 768, limit: 768, lang: 'ar' },
+  { name: 'desktop-en', width: 1366, height: 768, limit: 768, lang: 'en' },
 ];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
@@ -77,13 +81,29 @@ export function arabicDashboardPayload(now = new Date()) {
   };
 }
 
+// Staging's header state on the operations-manager phone: 70 unread notifications, one of them a
+// "new tasks due today" alert (shown as a banner under the bell), the user button, and the page
+// guide popup on first visit (no guide flag in storage).
+const STAGING_NOTIFICATIONS = {
+  unreadCount: 70,
+  notifications: Array.from({ length: 20 }, (_, index) => ({
+    id: 9000 + index,
+    kind: index === 0 ? 'new_order_today' : 'order_updated',
+    title: index === 0 ? 'طلبات جديدة مستحقة اليوم' : `تحديث على الطلب SO-26112${String(index).padStart(5, '0')}`,
+    body: 'تفاصيل الإشعار',
+    isRead: false,
+    createdAt: new Date().toISOString(),
+  })),
+};
+
 const USER = { id: 1, name: 'مدير العمليات', email: 'ops@example.invalid', role: 'operations_manager', workspaceRoles: ['operations_manager'], systemAuthorities: [] };
 
 function apiAnswer(url) {
   const pathname = new URL(url).pathname.replace(/^.*?\/api\//, '/api/');
   if (pathname === '/api/auth/session') return { user: USER };
   if (pathname === '/api/operations/dashboard') return arabicDashboardPayload();
-  if (pathname.startsWith('/api/notifications')) return { notifications: [], items: [], unreadCount: 0 };
+  if (pathname === '/api/notifications/config') return { enabled: false };
+  if (pathname.startsWith('/api/notifications')) return STAGING_NOTIFICATIONS;
   return {};
 }
 
@@ -112,8 +132,8 @@ export async function measureDashboardLayout(buildDir) {
   const results = [];
   try {
     for (const viewport of VIEWPORTS) {
-      const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, locale: 'ar-SA', deviceScaleFactor: 1 });
-      await context.addInitScript(() => { window.localStorage.setItem('lang', 'ar'); });
+      const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, locale: viewport.lang === 'en' ? 'en-US' : 'ar-SA', deviceScaleFactor: 1 });
+      await context.addInitScript((lang) => { window.localStorage.setItem('lang', lang); }, viewport.lang);
       await context.route((url) => url.pathname.includes('/api/') || url.origin !== new URL(origin).origin, async (route) => {
         const url = route.request().url();
         if (!url.includes('/api/')) return route.fulfill({ status: 204, body: '' });
@@ -124,7 +144,7 @@ export async function measureDashboardLayout(buildDir) {
       await page.waitForSelector('[data-testid="action-queue"] > li:nth-child(3)', { timeout: 20000 });
       const third = await page.locator('[data-testid="action-queue"] > li').nth(2).boundingBox();
       const parts = await page.evaluate(() => Object.fromEntries(
-        ['.ds-topbar', '[data-testid="command-bar"]', '[data-testid="now-strip"]', '.ops-queue .r-section-header', '[data-testid="action-queue"]']
+        ['.ds-topbar', '.app-access-banner', '.workspace-guide-hint', '[data-testid="command-bar"]', '[data-testid="now-strip"]', '.ops-queue .r-section-header', '[data-testid="action-queue"]']
           .map((selector) => [selector, (() => { const box = document.querySelector(selector)?.getBoundingClientRect(); return box ? { top: Math.round(box.top), height: Math.round(box.height) } : null; })()])
       ));
       if (process.env.OPS_LAYOUT_DEBUG) {
@@ -147,7 +167,13 @@ export async function measureDashboardLayout(buildDir) {
         console.log(viewport.name, chain.join('\n'));
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      results.push({ ...viewport, thirdBottom: third ? Math.round((third.y + third.height) * 10) / 10 : null, overflow, parts, ok: Boolean(third) && third.y + third.height <= viewport.height && overflow <= 1 });
+      const state = await page.evaluate(() => ({
+        badge: document.querySelector('.notification-count')?.textContent || '',
+        dueTodayAlert: Boolean(document.querySelector('.notification-wrap > .notification-today-alert')),
+        accountButton: Boolean(document.querySelector('.mobile-account-button, .workspace-role-switcher, .notification-button')),
+        guide: Boolean(document.querySelector('.workspace-guide-hint')),
+      }));
+      results.push({ ...viewport, state, thirdBottom: third ? Math.round((third.y + third.height) * 10) / 10 : null, overflow, parts, ok: Boolean(third) && third.y + third.height <= viewport.limit && overflow <= 1 });
       await context.close();
     }
   } finally {
@@ -161,8 +187,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const buildDir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'frontend/build';
   const results = await measureDashboardLayout(buildDir);
   for (const result of results) {
-    console.log(`${result.name} ${result.width}x${result.height}: third item bottom ${result.thirdBottom}px, horizontal overflow ${result.overflow}px ${result.ok ? 'OK' : 'FAIL'}`);
-    if (process.argv.includes('--json')) console.log(JSON.stringify(result.parts));
+    console.log(`${result.name} ${result.width}x${result.height}: third item bottom ${result.thirdBottom}px (limit ${result.limit}), horizontal overflow ${result.overflow}px ${result.ok ? 'OK' : 'FAIL'}`);
+    if (process.argv.includes('--json')) console.log(JSON.stringify({ state: result.state, parts: result.parts }));
   }
   process.exit(results.every((result) => result.ok) ? 0 : 1);
 }

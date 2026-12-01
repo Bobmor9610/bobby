@@ -13,7 +13,7 @@ test('the third queue item is above the fold on a phone and a desktop', { skip: 
   const results = await measureDashboardLayout(buildDir);
   for (const result of results) {
     assert.ok(result.thirdBottom !== null, `${result.name}: third item not rendered`);
-    assert.ok(result.thirdBottom <= result.height, `${result.name}: third item bottom ${result.thirdBottom}px > ${result.height}px`);
+    assert.ok(result.thirdBottom <= result.limit, `${result.name}: third item bottom ${result.thirdBottom}px > ${result.limit}px`);
     assert.ok(result.overflow <= 1, `${result.name}: horizontal overflow ${result.overflow}px`);
   }
 });
