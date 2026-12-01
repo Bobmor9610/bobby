@@ -45,7 +45,10 @@ test.describe('Operations dashboard on Staging', () => {
       if (counter.value !== null) expect(counter.value).toBeGreaterThanOrEqual(0);
     }
     expect(Array.isArray(body.actionQueue)).toBe(true);
-    expect(body.actionQueue.length).toBeLessThanOrEqual(10);
+    // The full ranked queue (owner feedback 2026-12-01), capped at 200 for safety.
+    expect(body.actionQueue.length).toBeLessThanOrEqual(200);
+    expect(body.actionQueue.length).toBe(Math.min(body.actionQueueTotal, 200));
+    expect(new Set(body.actionQueue.map((item) => item.orderId)).size).toBe(body.actionQueue.length);
     const executive = await page.request.get('/api/operations/dashboard?view=executive');
     expect(executive.status()).toBe(403);
   });
