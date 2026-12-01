@@ -9,6 +9,9 @@
 //   3. state words in the selector (semantic colours are for STATE only: red = critical/late,
 //      amber = watch, green = ok/brand, blue = info).
 // Translucent colours keep their alpha: rgba(r,g,b,a) -> color-mix(in srgb, var(--token) a%, transparent).
+// Every color-mix() declaration gets a preceding fallback declaration of the same property that
+// uses only a plain token (the light-theme blend of the mix, matched to the nearest token), so
+// browsers without color-mix() (older Android WebViews) keep a sensible colour.
 // Every change goes to a review list; decisions the mapping cannot make safely are flagged there
 // for a hand review (decorative use of a state hue, state word that disagrees with the hue,
 // large colour distance, light text on a dark panel).
@@ -402,6 +405,100 @@ export function countLiterals(section) {
   return result;
 }
 
+// ---------- color-mix() fallbacks ----------
+const ALIAS = { fg: 'n-900', 'text-secondary': 'n-700', muted: 'n-600', 'text-disabled': 'n-400', line: 'n-200', 'line-subtle': 'n-100', card: 'surface', bg: 'n-50' };
+const ALL_TOKENS = [...Object.values(FAMILY).flat()];
+
+function tokenRgb(name, tokens) {
+  const n = ALIAS[name] || name;
+  if (n === 'on-brand') return [255, 255, 255];
+  return tokens[n] ? tokens[n].slice(0, 3) : null;
+}
+
+// Light-theme value of one colour term inside color-mix(): var(--x) or transparent.
+function termRgba(term, tokens) {
+  const t = term.trim();
+  if (t === 'transparent') return null;
+  const m = t.match(/^var\(--([\w-]+)\)$/);
+  return m ? tokenRgb(m[1], tokens) : undefined;
+}
+
+const MIX_RE = /color-mix\(in srgb,\s*(var\(--[\w-]+\)|transparent)\s+([\d.]+)%\s*,\s*(var\(--[\w-]+\)|transparent)\s*\)/g;
+
+// Replace each color-mix() in a value with a plain token: the light-theme blend of the mix over its
+// backdrop (surface; brand-800 for text inside the dark panels), matched to the nearest token of the
+// SAME family as the mixed token, so a warn tint falls back to warn-bg, a brand tint to brand-50/100,
+// a neutral hairline to n-100. Faint stops inside gradients (glows) fall back to transparent, and
+// shadows always blend over the page surface. Returns null when a term cannot be resolved.
+const familyOf = (name) => {
+  const n = ALIAS[name] || name;
+  if (n === 'on-brand') return ['on-brand'];
+  const fam = Object.keys(FAMILY).find((k) => FAMILY[k].includes(n));
+  if (!fam) return ALL_TOKENS;
+  return FAMILY[fam];
+};
+export function fallbackValue(value, { role, darkPanel, tokens }) {
+  let failed = false;
+  const inGradient = /gradient\(/.test(value);
+  // Inside the dark panels everything but the outer shadow sits on brand-800.
+  const onDark = darkPanel && role !== 'shadow';
+  const backdrop = onDark ? tokens['brand-800'].slice(0, 3) : tokens.surface.slice(0, 3);
+  const out = value.replace(MIX_RE, (whole, a, pct, b) => {
+    const ca = termRgba(a, tokens); const cb = termRgba(b, tokens);
+    if (ca === undefined || cb === undefined) { failed = true; return whole; }
+    const p = parseFloat(pct) / 100;
+    if (inGradient && b.trim() === 'transparent' && p < 0.5) return 'transparent';
+    const A = ca || backdrop; const B = cb || backdrop;
+    const rgb = [0, 1, 2].map((i) => A[i] * p + B[i] * (1 - p));
+    const source = (a.match(/var\(--([\w-]+)\)/) || [])[1];
+    let names = onDark ? [...new Set([...familyOf(source), ...FAMILY.brand])] : familyOf(source);
+    if (role === 'text') names = darkPanel ? ['on-brand'] : names.filter((n) => TEXT_OK.has(n));
+    if (!names.length) names = role === 'text' ? ['n-700'] : ALL_TOKENS;
+    const target = lab(rgb);
+    let best = null;
+    for (const n of names) { const v = tokenRgb(n, tokens); if (!v) continue; const d = dE(target, lab(v)); if (!best || d < best.d) best = { n, d }; }
+    return varName(best.n, role);
+  });
+  return failed || out === value ? null : out;
+}
+
+export function addFallbacks(file, { scope, owned, tokens, review }) {
+  const css = fs.readFileSync(file, 'utf8');
+  const { rules, clean } = parseRules(css);
+  const inserts = [];
+  const rel = path.relative(ROOT, file);
+  for (const r of rules) {
+    if (!owned && scope(r.sel) !== 'in') continue;
+    const sel = r.sel.replace(/\s+/g, ' ');
+    const darkPanel = DARK_PANELS.test(sel);
+    const body = clean.slice(r.bodyStart, r.bodyEnd);
+    let off = 0; let prev = null;
+    for (const raw of body.split(';')) {
+      const start = r.bodyStart + off; off += raw.length + 1;
+      const m = raw.match(/^(\s*)([@\w-]+)\s*:\s*([\s\S]*?)\s*$/);
+      if (!m) continue;
+      const [, lead, prop, value] = m;
+      if (!prop.startsWith('--') && /color-mix\(in srgb,\s*var\(--[\w-]+\)/.test(value)) {
+        const hasFallback = prev && prev.prop === prop && !/color-mix\(/.test(prev.value);
+        if (!hasFallback) {
+          const role = roleOf(prop);
+          const fb = fallbackValue(value, { role: role === 'other' ? 'bg' : role, darkPanel, tokens });
+          if (fb) {
+            const indent = lead.replace(/^\n+/, '') || '  ';
+            inserts.push({ at: start + lead.length, text: `${prop}: ${fb};\n${indent}` });
+            review.push({ rel, line: css.slice(0, r.bodyStart).split('\n').length, sel, prop, from: value, to: `fallback ${fb}`, flags: [] });
+          } else review.push({ rel, line: css.slice(0, r.bodyStart).split('\n').length, sel, prop, from: value, to: '(no fallback)', flags: ['unresolved color-mix term'] });
+        }
+      }
+      prev = { prop, value };
+    }
+  }
+  inserts.sort((a, b) => b.at - a.at);
+  let out = css;
+  for (const i of inserts) out = out.slice(0, i.at) + i.text + out.slice(i.at);
+  return { out, changed: inserts.length };
+}
+
 function main() {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -419,9 +516,16 @@ function main() {
   let total = 0;
   for (const f of cfg.cssFiles) {
     const file = path.join(SRC, f);
-    const { out, changed } = tokenizeFile(file, { scope, owned: cfg.ownedCssFiles.includes(f), tokens, review });
+    const owned = cfg.ownedCssFiles.includes(f);
+    const { out, changed } = tokenizeFile(file, { scope, owned, tokens, review });
     total += changed;
     if (args.includes('--write') && changed) fs.writeFileSync(file, out);
+    // Fallback pass on the written (or, in a dry run, current) file.
+    if (args.includes('--write')) {
+      const fbRes = addFallbacks(file, { scope, owned, tokens, review });
+      total += fbRes.changed;
+      if (fbRes.changed) fs.writeFileSync(file, fbRes.out);
+    }
   }
   const flagged = review.filter((r) => r.flags.length);
   const reviewPath = opt('--review');
