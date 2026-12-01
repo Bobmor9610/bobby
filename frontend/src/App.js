@@ -192,11 +192,14 @@ function AppChrome() {
     location.pathname.startsWith('/dashboard');
   const showSidebar = Boolean(token && isWorkspaceRoute && !isMobileShell);
   const showAccessBanner = Boolean(token && isWorkspaceRoute && !isMobileShell);
+  // The operations dashboard must show its first three priorities without scrolling, so the
+  // install/alerts banner is a single line there (2026-12-01 design, mobile targets).
+  const isOperationsDashboardHome = ['/operations-manager', '/admin/operations'].includes(location.pathname.replace(/\/+$/, ''));
 
   return (
     <div className={`app-layout ui-${uiMode} ${isMobileShell ? 'mobile-route-layout' : ''} ${isAuthRoute ? 'auth-route-layout' : ''}`}>
       {isMobileShell || isPasswordChangeRoute ? null : <Navbar />}
-      {showAccessBanner ? <AppAccessBanner /> : null}
+      {showAccessBanner ? <AppAccessBanner compact={isOperationsDashboardHome} /> : null}
       <main className={`app-shell ui-${uiMode} ${isMobileShell ? 'mobile-route-shell' : ''} ${isAuthRoute ? 'auth-route-shell' : ''} ${showSidebar ? 'app-shell-with-sidebar' : ''}`}>
         {showSidebar ? <WorkspaceSidebar /> : null}
         <div className={`app-route-shell ui-${uiMode} ${showSidebar ? 'workspace-route-shell' : ''}`}>

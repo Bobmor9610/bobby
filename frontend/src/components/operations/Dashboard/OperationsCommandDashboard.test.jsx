@@ -315,7 +315,7 @@ test('phones keep the date input and the returns breakdown (collapsed)', async (
   const phone = css.slice(css.indexOf('@media (max-width: 640px)'));
   expect(phone).not.toMatch(/ops-command__date \{ display: none/);
   expect(phone).not.toMatch(/ops-now-tile__breakdown[^{]*\{ display: none/);
-  expect(phone).toMatch(/\.ops-command__date input \{ inline-size: 8\.5rem/);
+  expect(phone).toMatch(/\.ops-command__date input \{ inline-size: 7\.75rem/);
 });
 
 test('on wider screens the returns breakdown is open', async () => {
@@ -412,7 +412,7 @@ test('the 22:00 countdown turns into "time to close" when the target has passed'
     command: { ...operationsFixture().command, closeTargetAt: '2000-01-01T19:00:00.000Z', closeState: 'close_due', minutesToClose: 0 },
   }));
   await render();
-  expect(byTestId('close-countdown').textContent).toBe('Time to close the day');
+  expect(byTestId('close-countdown').querySelector('.ops-chip__full').textContent).toBe('Time to close the day');
   expect(byTestId('close-countdown').getAttribute('href')).toBe('/operations-manager/operations-date?date=2026-12-01');
 });
 
@@ -426,6 +426,19 @@ test('the workspace switcher lists every existing tool under the role base path'
   expect(byTestId('counter-at_risk').getAttribute('href')).toMatch(/^\/admin\/operations\/orders\?category=at_risk/);
   expect(byTestId('queue-item-214').getAttribute('href')).toBe('/admin/operations/orders/214');
   expect(byTestId('day-close-awaiting').getAttribute('href')).toBe('/admin/operations-date?date=2026-12-01#awaiting-reason-section');
+});
+
+test('phone command line: short sync and countdown chips, queue rows clamp to two lines with the full text in the title', async () => {
+  await render();
+  expect(byTestId('sync-health').querySelector('.ops-chip__short').textContent).toBe('10 min');
+  expect(byTestId('close-countdown').querySelector('.ops-chip__short').textContent).toMatch(/^Close in /);
+  const first = byTestId('queue-item-214');
+  expect(first.getAttribute('title')).toBe('Late · SO-214: not completed by the 17:00 milestone — 2 hours ago.');
+  const css = fs.readFileSync(path.join(__dirname, 'operationsDashboard.css'), 'utf8');
+  expect(css).toMatch(/\.ops-queue__link \{ display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2/);
+  const phone = css.slice(css.indexOf('@media (max-width: 640px)'));
+  expect(phone).toMatch(/\.ops-chip__full \{ display: none/);
+  expect(phone).toMatch(/\.ops-chip__short \{ display: inline/);
 });
 
 test('360px phone layout: counters in a 3×2 grid with short names, queue before flow, search behind a button', async () => {

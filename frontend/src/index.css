@@ -17602,3 +17602,20 @@ button.ops-bi-kpi-card:focus-visible {
 .field-guide-section-actions { display: flex; gap: 6px; }
 .field-guide-acks ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 @media (max-width: 640px) { .field-guide-row { grid-template-columns: 1fr; } }
+
+/* Single-line install/alerts banner on the operations dashboard home (first three priorities above the fold). */
+.app-access-banner.is-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 14px;
+}
+.app-access-banner.is-compact .app-access-copy { min-width: 0; flex: 1 1 auto; }
+.app-access-banner.is-compact .app-access-copy strong { font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-access-banner.is-compact .app-access-actions { flex-wrap: nowrap; gap: 6px; }
+.app-access-banner.is-compact .app-access-actions .btn-light,
+.app-access-banner.is-compact .app-access-actions .btn-primary,
+.app-access-banner.is-compact .app-access-actions .btn-language { width: auto; min-height: 32px; padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; }
+

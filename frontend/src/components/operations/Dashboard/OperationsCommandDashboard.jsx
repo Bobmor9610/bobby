@@ -113,6 +113,7 @@ function ActionQueue({ items = [], total = 0, expanded, onToggle, role, lang, t,
                 <span className="ops-queue__rank" aria-hidden="true">{item.rank}</span>
                 <Link
                   className="ops-queue__link"
+                  title={`${t.categories[item.category] || item.category} · ${reference}${rest ? `: ${rest}` : ''}`}
                   data-testid={`queue-item-${item.orderId}`}
                   id={focusId}
                   state={{ from: 'operations-dashboard', returnTo: itemReturnTo }}
@@ -350,13 +351,16 @@ export default function OperationsCommandDashboard() {
           </button>
         </div>
       </div>
+      <div className="ops-command__line">
       <div className="ops-command__status">
         <DashboardLink target={command?.targets?.sync} role={role} className={`ops-chip ops-chip--${SYNC_TONE[syncState] || 'neutral'}`} testId="sync-health" title={t.sync.label}>
           <SeverityMark severity={syncState === 'fresh' ? 'none' : syncState === 'late' ? 'warning' : syncState === 'needs_review' ? 'critical' : 'unknown'} t={t} />
-          <span>{`${t.sync[syncState] || t.sync.unknown}${isNumber(command?.minutesSinceSync) ? ` · ${t.sync.since(durationText(command.minutesSinceSync, language))}` : ''}`}</span>
+          <span className="ops-chip__full">{`${t.sync[syncState] || t.sync.unknown}${isNumber(command?.minutesSinceSync) ? ` · ${t.sync.since(durationText(command.minutesSinceSync, language))}` : ''}`}</span>
+          <span className="ops-chip__short" aria-hidden="true">{isNumber(command?.minutesSinceSync) ? durationText(command.minutesSinceSync, language) : (t.sync[syncState] || t.sync.unknown)}</span>
         </DashboardLink>
         <DashboardLink target={command?.targets?.close} role={role} className={`ops-chip ops-chip--${CLOSE_TONE[countdown.state]}`} testId="close-countdown" title={t.close.label}>
-          <span data-state={countdown.state}>{closeText}</span>
+          <span className="ops-chip__full" data-state={countdown.state}>{closeText}</span>
+          <span className="ops-chip__short" aria-hidden="true">{countdown.state === 'open' ? `${t.close.short} ${durationText(countdown.minutes, language)}` : closeText}</span>
         </DashboardLink>
         <label className="ops-command__date">
           <span className="sr-only">{t.dateLabel}</span>
@@ -379,6 +383,7 @@ export default function OperationsCommandDashboard() {
           query={globalSearch.query}
           result={globalSearch.result}
         />
+      </div>
       </div>
       <SectionNote status={sectionStatus.command} name={t.sections.command} t={t} />
     </header>

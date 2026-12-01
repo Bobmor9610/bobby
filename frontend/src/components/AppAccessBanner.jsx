@@ -43,7 +43,7 @@ const writeFlag = (key, value) => {
   }
 };
 
-export default function AppAccessBanner() {
+export default function AppAccessBanner({ compact = false }) {
   const { token, user } = useAuth();
   const { lang } = useLang();
   const [permission, setPermission] = useState('prompt');
@@ -261,14 +261,14 @@ export default function AppAccessBanner() {
   };
 
   return (
-    <section className="app-access-banner" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <section className={`app-access-banner${compact ? ' is-compact' : ''}`} dir={lang === 'ar' ? 'rtl' : 'ltr'} data-compact={compact ? 'true' : undefined}>
       <div className="app-access-copy">
-        <div className="app-access-pills">
+        {compact ? null : <div className="app-access-pills">
           {showInstallAction ? <span className="app-access-pill">{copy.installBadge}</span> : null}
           {showAlertsAction ? <span className="app-access-pill accent">{copy.alertsBadge}</span> : null}
-        </div>
-        <strong>{copy.title}</strong>
-        <p>{showInstallAction && !deferredPrompt && isIosInstallableDevice() ? copy.iosHint : copy.subtitle}</p>
+        </div>}
+        <strong title={compact ? copy.subtitle : undefined}>{copy.title}</strong>
+        {compact ? null : <p>{showInstallAction && !deferredPrompt && isIosInstallableDevice() ? copy.iosHint : copy.subtitle}</p>}
       </div>
 
       <div className="app-access-actions">

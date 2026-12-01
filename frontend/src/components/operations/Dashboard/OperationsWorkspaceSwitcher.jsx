@@ -44,7 +44,7 @@ export default function OperationsWorkspaceSwitcher({ role, current = 'dashboard
         ref={toggleRef}
         type="button"
       >
-        {title}<span aria-hidden="true"> · </span><span className="ops-ws-switcher__current">{currentWorkspace[language]}</span>
+        {title}<span className="ops-ws-switcher__current"><span aria-hidden="true"> · </span>{currentWorkspace[language]}</span>
       </button>
       <nav aria-label={title} className="ops-ws-switcher__nav" id="ops-ws-switcher-list">
         <ul>
