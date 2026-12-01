@@ -1,6 +1,7 @@
 // Operations dashboard reads (2026-12-01 design, section 6). Bounded reads only; every number is
 // computed by operationsDashboardModel.js so a counter and the list behind it always agree.
 import { buildDayCloseReport, riyadhToday } from "./dailyDayClose.js";
+import { isTerminalStatus } from "./dailyOrderFacts.js";
 import {
   addDays,
   buildActionQueue,
@@ -66,7 +67,9 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
     ]);
     const rows = Array.isArray(orderRead?.rows) ? orderRead.rows : [];
     const inactiveBefore = Date.parse(asOf) - DASHBOARD_POLICY.forgottenAfterDays * 24 * 3600 * 1000;
+    // Only open orders can be forgotten, so only they need the message lookup.
     const quiet = rows.filter((row) => {
+      if (isTerminalStatus(row.status)) return false;
       const updated = Date.parse(row.updated_at || row.created_at || "");
       return Number.isFinite(updated) && updated <= inactiveBefore;
     }).map((row) => Number(row.id));
@@ -74,8 +77,10 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
     if (quiet.length && typeof operations.listRecentOrderMessageTimes === "function") {
       messagesTruncated = quiet.length > MESSAGE_LOOKUP_LIMIT;
       const latest = new Map();
-      const messages = await operations.listRecentOrderMessageTimes({ orderIds: quiet.slice(0, MESSAGE_LOOKUP_LIMIT), since: new Date(inactiveBefore).toISOString() });
-      for (const message of messages || []) {
+      const lookup = await operations.listRecentOrderMessageTimes({ orderIds: quiet.slice(0, MESSAGE_LOOKUP_LIMIT), since: new Date(inactiveBefore).toISOString() });
+      const messages = Array.isArray(lookup) ? lookup : lookup?.messages || [];
+      messagesTruncated = messagesTruncated || Boolean(lookup?.truncated);
+      for (const message of messages) {
         const id = Number(message.order_id);
         if (!latest.has(id) || String(message.created_at) > latest.get(id)) latest.set(id, String(message.created_at));
       }
@@ -226,8 +231,8 @@ export function createOperationsDashboardService({ getDatabase, now = () => Date
   // Order ids behind one dashboard number, for GET /api/operations/orders?category=...
   async function resolveCategory(env, { category, operationalDate, team = null, hour = null }) {
     const asOf = resolveDashboardAsOf(operationalDate, now());
-    const { classified, truncated } = await readClassifiedOrders(env, operationalDate, asOf);
-    return { ids: selectCategoryOrderIds(classified, { category, team, hour }), asOf, truncated };
+    const { classified, truncated, messagesTruncated } = await readClassifiedOrders(env, operationalDate, asOf);
+    return { ids: selectCategoryOrderIds(classified, { category, team, hour }), asOf, truncated: truncated || messagesTruncated };
   }
 
   return { readView, resolveCategory };

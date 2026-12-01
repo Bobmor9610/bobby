@@ -4249,8 +4249,9 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const names = new Map((users.results || []).map((user) => [Number(user.id), String(user.name || "")]));
         return firsts.map((row) => ({ ...row, created_by_name: names.get(Number(row.created_by_user_id)) || "" }));
       },
-      // Operations dashboard (2026-12-01 design, section 6): the orders of D, every open order, and
-      // the emergencies and completions of D. Narrow columns, archived rows skipped, ordered by id.
+      // Operations dashboard (2026-12-01 design, section 6): the orders of D (with D's emergencies and
+      // completions) and every open order. Narrow columns, archived rows skipped. Two bounded branches
+      // so the cap can never drop an order of D: D's rows come first, then open rows newest first.
       listDashboardOrderRows: async ({ operationalDate = "", limit = 5000 } = {}) => {
         const date = String(operationalDate || "").slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Dashboard date is required");
@@ -4259,14 +4260,26 @@ export function createSupabaseDatabaseAdapter(env = {}) {
         const dayStart = `${date}T00:00:00+03:00`;
         const dayEnd = `${nextDay.toISOString().slice(0, 10)}T00:00:00+03:00`;
         const cap = Math.max(1, Math.min(5000, Math.floor(Number(limit) || 5000)));
-        const rows = await fetchAll("service_orders", {
-          select: DASHBOARD_ORDER_COLUMNS,
-          archived_at: "is.null",
-          or: `(status.not.in.(completed,canceled,cancelled,returned,refunded),scheduled_date.eq.${date},and(scheduled_date.is.null,preferred_date.eq.${date}),and(created_at.gte.${dayStart},created_at.lt.${dayEnd}),and(completed_at.gte.${dayStart},completed_at.lt.${dayEnd}))`,
-          order: "id.asc",
-          limit: String(cap + 1),
-        }, 1000);
-        return { rows: rows.slice(0, cap), truncated: rows.length > cap };
+        const [dayRows, openRows] = await Promise.all([
+          fetchAll("service_orders", {
+            select: DASHBOARD_ORDER_COLUMNS,
+            archived_at: "is.null",
+            or: `(scheduled_date.eq.${date},and(scheduled_date.is.null,preferred_date.eq.${date}),and(created_at.gte.${dayStart},created_at.lt.${dayEnd}),and(completed_at.gte.${dayStart},completed_at.lt.${dayEnd}))`,
+            order: "id.asc",
+            limit: String(cap + 1),
+          }, 1000),
+          fetchAll("service_orders", {
+            select: DASHBOARD_ORDER_COLUMNS,
+            archived_at: "is.null",
+            status: "not.in.(completed,canceled,cancelled,returned,refunded)",
+            order: "id.desc",
+            limit: String(cap + 1),
+          }, 1000),
+        ]);
+        const merged = new Map();
+        for (const row of [...dayRows, ...openRows]) if (!merged.has(String(row.id))) merged.set(String(row.id), row);
+        const rows = [...merged.values()];
+        return { rows: rows.slice(0, cap), truncated: dayRows.length > cap || openRows.length > cap || rows.length > cap };
       },
       listRecentOrderMessageTimes: async ({ orderIds = [], since = "" } = {}) => {
         const ids = normalizeIds(orderIds).slice(0, 500);
@@ -4278,7 +4291,8 @@ export function createSupabaseDatabaseAdapter(env = {}) {
           order: "created_at.desc",
           limit: "1000",
         });
-        return results;
+        // A full page may hide older messages of other orders: the caller marks its read partial.
+        return { messages: results, truncated: results.length >= 1000 };
       },
       listTechnicianTeamRows: async () => fetchAll("technicians", {
         select: "id,name,team_role,manager_technician_id",

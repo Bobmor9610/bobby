@@ -94,7 +94,7 @@ function dashboardDatabase(overrides = {}) {
   const operations = {
     listDashboardOrderRows: async (query) => { reads.push(["orders", query]); return { rows: structuredClone(rows), truncated: false }; },
     listTechnicianTeamRows: async () => [{ id: 10, name: "Ali", team_role: "manager", manager_technician_id: null }, { id: 11, name: "Omar", team_role: "member", manager_technician_id: 10 }],
-    listRecentOrderMessageTimes: async (query) => { reads.push(["messages", query]); return []; },
+    listRecentOrderMessageTimes: async (query) => { reads.push(["messages", query]); return { messages: [], truncated: false }; },
     readDailyManagerPerformanceInput: async () => ({ orders: [
       { id: 1, status: "scheduled", scheduledDate: D, taskDate: D, managerTechnicianId: 10, managerName: "Ali", technicianId: 11 },
     ] }),
@@ -131,6 +131,13 @@ describe("operations dashboard service", () => {
     assert.deepEqual(reads.find(([name]) => name === "trends")[1], { fromDate: "2026-11-02", toDate: D });
     // Only the order untouched for 3+ days needs the internal-message lookup.
     assert.deepEqual(reads.find(([name]) => name === "messages")[1].orderIds, [2]);
+  });
+
+  it("flags a full message page as a partial order read, for the view and the list", async () => {
+    const { database } = dashboardDatabase({ listRecentOrderMessageTimes: async () => ({ messages: [], truncated: true }) });
+    const service = createOperationsDashboardService({ getDatabase: () => database, now: () => Date.parse(at("18:00")), logger: { error() {} } });
+    assert.equal((await service.readView({}, { view: "operations", operationalDate: D })).sectionStatus.orders, "partial");
+    assert.equal((await service.resolveCategory({}, { category: "forgotten", operationalDate: D })).truncated, true);
   });
 
   it("names a failed section and keeps the rest", async () => {
@@ -251,19 +258,38 @@ describe("GET /api/operations/orders?category=", () => {
 });
 
 describe("Supabase operations dashboard adapter", () => {
-  it("reads the orders of D, open orders and D's emergencies and completions with narrow columns", async () => {
+  it("reads D's orders and open orders in two bounded branches with narrow columns", async () => {
     const urls = [];
-    globalThis.fetch = async (input) => { urls.push(new URL(String(input))); return Response.json([{ id: 1 }]); };
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      urls.push(url);
+      return Response.json(url.searchParams.get("status") ? [{ id: 9 }, { id: 1 }] : [{ id: 1 }, { id: 2 }]);
+    };
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
     const result = await adapter.operations.listDashboardOrderRows({ operationalDate: D, limit: 5000 });
-    assert.deepEqual(result, { rows: [{ id: 1 }], truncated: false });
-    const params = urls[0].searchParams;
-    assert.equal(urls[0].pathname, "/rest/v1/service_orders");
-    assert.equal(params.get("archived_at"), "is.null");
-    assert.equal(params.get("or"), `(status.not.in.(completed,canceled,cancelled,returned,refunded),scheduled_date.eq.${D},and(scheduled_date.is.null,preferred_date.eq.${D}),and(created_at.gte.${D}T00:00:00+03:00,created_at.lt.2026-12-02T00:00:00+03:00),and(completed_at.gte.${D}T00:00:00+03:00,completed_at.lt.2026-12-02T00:00:00+03:00))`);
-    assert.doesNotMatch(params.get("select"), /audit_log_json|zamil_otp_code|notes|phone/);
-    assert.equal(params.get("order"), "id.asc");
-    assert.equal(params.get("limit"), "1000");
+    assert.deepEqual(result, { rows: [{ id: 1 }, { id: 2 }, { id: 9 }], truncated: false });
+    const day = urls.find((url) => url.searchParams.get("or")).searchParams;
+    const open = urls.find((url) => url.searchParams.get("status")).searchParams;
+    assert.equal(day.get("archived_at"), "is.null");
+    assert.equal(day.get("or"), `(scheduled_date.eq.${D},and(scheduled_date.is.null,preferred_date.eq.${D}),and(created_at.gte.${D}T00:00:00+03:00,created_at.lt.2026-12-02T00:00:00+03:00),and(completed_at.gte.${D}T00:00:00+03:00,completed_at.lt.2026-12-02T00:00:00+03:00))`);
+    assert.equal(day.get("order"), "id.asc");
+    assert.equal(open.get("archived_at"), "is.null");
+    assert.equal(open.get("status"), "not.in.(completed,canceled,cancelled,returned,refunded)");
+    assert.equal(open.get("order"), "id.desc");
+    for (const params of [day, open]) {
+      assert.doesNotMatch(params.get("select"), /audit_log_json|zamil_otp_code|notes|phone/);
+      assert.equal(params.get("limit"), "1000");
+    }
+  });
+
+  it("keeps every order of D when the cap is hit and flags the read partial", async () => {
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      return Response.json(url.searchParams.get("status") ? [{ id: 50 }, { id: 40 }, { id: 30 }] : [{ id: 1 }, { id: 2 }]);
+    };
+    const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
+    const result = await adapter.operations.listDashboardOrderRows({ operationalDate: D, limit: 3 });
+    assert.deepEqual(result, { rows: [{ id: 1 }, { id: 2 }, { id: 50 }], truncated: true });
   });
 
   it("reads the last completed Zamil sync and the narrow trend snapshot columns", async () => {
@@ -272,7 +298,7 @@ describe("Supabase operations dashboard adapter", () => {
     const adapter = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "secret" });
     await adapter.operations.readLastSuccessfulSync({ sourceId: "zamil" });
     await adapter.operations.listDashboardTrendSnapshots({ fromDate: "2026-11-02", toDate: D });
-    await adapter.operations.listRecentOrderMessageTimes({ orderIds: [4, 2], since: at("00:00") });
+    assert.deepEqual(await adapter.operations.listRecentOrderMessageTimes({ orderIds: [4, 2], since: at("00:00") }), { messages: [], truncated: false });
     assert.equal(urls[0].searchParams.get("source_id"), "eq.zamil");
     assert.equal(urls[0].searchParams.get("status"), "eq.completed");
     assert.equal(urls[0].searchParams.get("limit"), "1");
