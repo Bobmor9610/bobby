@@ -55,6 +55,7 @@ import {
   fingerprintDailyReport,
 } from "./dailyOperationsReportService.js";
 import { buildDailyHistory } from "./dailyHistory.js";
+import { createPerformancePeriodsEndpointService } from "./performancePeriodsService.js";
 import { createEndOfDayActionItemsService, mapActionItem } from "./endOfDayActionItemsService.js";
 import { createDeviceCatalogService } from "./deviceCatalogService.js";
 import { createTechnicianTeamSummaryService } from "./technicianTeamSummaryService.js";
@@ -504,6 +505,7 @@ function createRouteHandlerDependencies() {
     exportCustomerInstallationReport,
     getOperationsDashboard,
     getDailyOperationsReport,
+    getPerformancePeriods,
     listEndOfDaySnapshots,
     createEndOfDaySnapshot,
     closeEndOfDayActionItem,
@@ -6257,6 +6259,21 @@ const { getDailyOperationsReport } = createDailyOperationsReportEndpointService(
     const listDayCloses = getDatabase(env).operations?.listDayClosesInRange;
     if (typeof listDayCloses !== "function") throw new Error("Day-close read is not supported by this database adapter");
     return listDayCloses(range);
+  },
+});
+
+// Weekly and monthly performance (gap 9): saved snapshots only, one bounded range read.
+const { getPerformancePeriods } = createPerformancePeriodsEndpointService({
+  json,
+  requireRoles,
+  readPeriodSnapshots: async (env, range) => {
+    const read = getDatabase(env).operations?.listPerformancePeriodSnapshots;
+    if (typeof read !== "function") {
+      const error = new Error("Performance periods are not supported by this database adapter");
+      error.status = 503;
+      throw error;
+    }
+    return read(range);
   },
 });
 

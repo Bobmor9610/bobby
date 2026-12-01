@@ -480,6 +480,8 @@ Project creation and geography, real-XLSX school imports, source-version fencing
 
 The daily-report projection is also the export/snapshot input, so it must retain explicit export fields instead of only card fields. The backend uses an allowlist, preserving original scheduling fields and closure policy without exposing an entire order object. Excel receives textual smart addresses; Arabic/English suspended and delayed states are labelled. Customer-service source is labelled as manual customer service. Existing stored snapshots remain immutable; absent historical fields are not fabricated. Daily SLA risk matches the existing analytics predicate, separately from confirmed exceedance issues. No remote deployment or schema change is included.
 
+Weekly and monthly performance (`GET /api/operations/performance-periods`) is a read model over the immutable end-of-day snapshots, not a second scoring engine. `edge-api/src/services/performancePeriods.js` is pure: it takes the latest snapshot per date (read uncapped by `listPerformancePeriodSnapshots` in the Supabase adapter), sums each component's numerator and denominator across the period, and weighs the result with the helpers exported by `dailyPerformanceEngine.js` (`redistributeComponentWeights`, `weightedComponentScore`), so a one-day period reproduces the daily score exactly. Unclosed days are gaps, never recalculated; days of an older policy version are listed apart. Day-close punctuality reuses `dailyDayClose.js` over the period. No schema change.
+
 Return deadlines are compared as calendar dates; live countdowns use Asia/Riyadh and historical report exports use the report period date. This avoids UTC-midnight rounding and historical output drifting with export time.
 
 
