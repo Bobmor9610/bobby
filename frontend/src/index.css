@@ -4750,6 +4750,7 @@ h1 {
 }
 
 .program-control-hero h1 {
+  color: var(--on-brand);
   font-size: clamp(2rem, 4vw, 3.6rem);
   letter-spacing: 0;
 }
@@ -5636,6 +5637,10 @@ h1 {
 .footer-brand-card .footer-eyebrow {
   display: inline-flex;
   width: fit-content;
+}
+
+.site-footer-inner :is(h2, h3, h4, strong) {
+  color: var(--on-scrim);
 }
 
 .footer-column a,

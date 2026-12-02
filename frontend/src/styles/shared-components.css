@@ -311,3 +311,63 @@
   border-color: var(--n-200);
   border-top-color: var(--brand-700);
 }
+
+/* ---------- Theme switch (account menu, workspace sidebar) ---------- */
+.theme-switch {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.theme-switch-label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.theme-switch-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.theme-switch-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.theme-switch-options button:hover {
+  background: var(--brand-50);
+  color: var(--brand-800);
+}
+
+.theme-switch-options button.is-active {
+  border-color: var(--brand-700);
+  background: var(--surface);
+  color: var(--brand-800);
+  box-shadow: var(--shadow-sm);
+}
+
+.theme-switch-options button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+
+.workspace-sidebar-theme {
+  padding: var(--space-1) 0;
+}

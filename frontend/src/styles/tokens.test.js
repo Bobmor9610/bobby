@@ -121,3 +121,10 @@ test('the scrim stays dark in both themes (never redefined in a dark block)', ()
   }
   expect(luminance(light['--scrim'])).toBeLessThan(0.02);
 });
+
+test('print is always light: the @media print block repeats the light values of every themed token', () => {
+  const printBlock = declarations(blockAfter('html:root:is([data-theme], :not([data-theme])) {'));
+  const themed = Object.keys(darkExplicit).filter((name) => name.startsWith('--'));
+  expect(themed.length).toBeGreaterThan(30);
+  for (const name of themed) expect([name, printBlock[name]]).toEqual([name, light[name]]);
+});

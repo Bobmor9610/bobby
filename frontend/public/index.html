@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<!-- data-theme="light" pins the light palette (src/styles/tokens.css) until every page reads the
-     tokens; remove it to follow the OS dark setting, or set "dark" to force dark. -->
-<html lang="ar" dir="rtl" data-theme="light">
+<!-- No data-theme: the page follows the device (prefers-color-scheme). The account menu's theme
+     switch (src/utils/theme.js) sets data-theme="light" or "dark"; theme-init.js below applies
+     the saved choice before the first paint. -->
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
     <!-- اللون الأساسي للتطبيق -->
-    <meta name="theme-color" content="#d96b27" />
+    <meta name="theme-color" content="#ffffff" data-default="#ffffff" data-scheme="light" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#18221d" data-default="#18221d" data-scheme="dark" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="%PUBLIC_URL%/theme-init.js"></script>
 
     <!-- وصف الموقع -->
     <meta
@@ -35,17 +39,39 @@
 
     <!-- تحميل أولي هادئ قبل تشغيل التطبيق -->
     <style>
+      /* Boot screen in the token colours (light / dark --bg, --fg, --line, --brand-700) so the
+         first paint matches the theme. */
       :root {
         color-scheme: light;
         font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-        background: #f6f2e7;
-        color: #17211c;
+        background: #f6f9f7;
+        color: #17251f;
+        --boot-line: #d6dfdb;
+        --boot-accent: #14643d;
+      }
+
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        background: #121a16;
+        color: #e8efeb;
+        --boot-line: #2c3a34;
+        --boot-accent: #6cc596;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          color-scheme: dark;
+          background: #121a16;
+          color: #e8efeb;
+          --boot-line: #2c3a34;
+          --boot-accent: #6cc596;
+        }
       }
 
       body {
         margin: 0;
         min-height: 100vh;
-        background: #f6f2e7;
+        background: transparent;
       }
 
       .boot-shell {
@@ -59,8 +85,8 @@
       .boot-loader {
         width: 38px;
         height: 38px;
-        border: 3px solid rgba(49, 87, 59, 0.16);
-        border-top-color: #31573b;
+        border: 3px solid var(--boot-line);
+        border-top-color: var(--boot-accent);
         border-radius: 50%;
         animation: boot-spin 900ms linear infinite;
       }

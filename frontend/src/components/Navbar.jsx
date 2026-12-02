@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { FiBell, FiChevronDown, FiGrid, FiLogOut, FiRepeat, FiUser } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
+import ThemeSwitch from './ThemeSwitch';
 import { notificationsService } from '../services/api';
 import { sendAppNotification } from '../utils/mobileNative';
 import { getWorkspaceBasePath, getWorkspaceRoleLabel, getWorkspaceRolesForSwitcher } from '../utils/workspaceRoles';
@@ -386,6 +387,7 @@ export default function Navbar() {
                       ))}
                     </div>
                   ) : null}
+                  <ThemeSwitch lang={lang} />
                   <button className="btn-light" onClick={changeAccount} type="button">
                     <FiRepeat aria-hidden="true" />
                     {lang === 'ar' ? 'تغيير الحساب' : 'Change account'}
