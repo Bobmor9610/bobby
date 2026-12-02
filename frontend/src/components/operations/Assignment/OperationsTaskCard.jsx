@@ -18,6 +18,7 @@ import {
 import { getAssignmentSourceLabel } from '../../../utils/orderBoardFilters';
 import { getOperationsOrderReference, getTaskDateReasonLabel } from '../../../utils/operations/workspace';
 import { getTechnicianCoverageLabels } from '../../../utils/technicianCoverage';
+import { orderStatusTone } from '../../../utils/orderStatusTone';
 
 function OperationsTaskCard({
   assignedOutsideCoverage,
@@ -76,7 +77,7 @@ function OperationsTaskCard({
     >
       <div className="ops-task-card-top">
         <div className="ops-task-identity"><strong>{getOperationsOrderReference(order)}</strong><p>{order.customerName}</p></div>
-        <span className={`status-pill status-${order.status}`}>{getOrderDisplayStatus(order, lang)}</span>
+        <span className={`status-pill status-${order.status}`} data-tone={orderStatusTone(order)}>{getOrderDisplayStatus(order, lang)}</span>
       </div>
       <div className="ops-task-glance">
         <span><FiMapPin aria-hidden="true" /> {locationLabel}</span>

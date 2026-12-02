@@ -96,6 +96,7 @@ import {
   resolveTechnicianRouteSection,
   summarizeTechnicianScopeOrders,
 } from '../utils/technicianWorkspaceSections';
+import { orderStatusTone } from '../utils/orderStatusTone';
 
 // Filters a user can set from the filter form; the section's own defaults
 // (scope, work queue, operational date) are not counted as active filters.
@@ -1523,11 +1524,11 @@ export default function TechnicianWorkspace({ forcedViewKey = '' }) {
                   {getTechnicianOrderReference(order)}
                 </span>
                 <div className="tech-job-badges">
-                  <span className={`status-badge ${statusKey} ${getStatusTone(statusKey)}`}>
+                  <span className={`status-badge ${statusKey} ${getStatusTone(statusKey)}`} data-tone={orderStatusTone(order)}>
                     {getOrderDisplayStatus(order, lang)}
                   </span>
                   {isOrderOpenReturn(order) ? (
-                    <span className="status-badge pending">
+                    <span className="status-badge pending" data-tone="warn">
                       {formatOrderReturnSlaLabel(order, lang)}
                     </span>
                   ) : null}

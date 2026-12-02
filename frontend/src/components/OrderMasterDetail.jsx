@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getOrderReferenceText, orderMatchesSearchQuery } from '../utils/internalOrders';
+import { internalStatusTone } from '../utils/orderStatusTone';
 
 const defaultMatchesSearch = (order, query) => {
   return orderMatchesSearchQuery(order, query);
@@ -16,6 +17,8 @@ export default function OrderMasterDetail({
   getOrderReference = (order) => getOrderReferenceText(order),
   getCustomerName = (order) => order?.customerName || '—',
   getStatusLabel = (order) => order?.status || '—',
+  // Tone of the status chip; must follow the status the label shows (default label = internal status).
+  getStatusTone = (order) => internalStatusTone(order?.status),
   renderCustomerCell,
   matchesSearch = defaultMatchesSearch,
   renderResultsSummary,
@@ -122,7 +125,7 @@ export default function OrderMasterDetail({
             </h2>
           </div>
           <div className="drawer-head-actions">
-            <span className={`status-badge ${selectedOrder.status || ''}`}>{getStatusLabel(selectedOrder)}</span>
+            <span className={`status-badge ${selectedOrder.status || ''}`} data-tone={getStatusTone(selectedOrder)}>{getStatusLabel(selectedOrder)}</span>
             <button className="btn-light drawer-close" type="button" onClick={() => setSelectedOrderId('')}>
               {labels.close}
             </button>
@@ -200,7 +203,7 @@ export default function OrderMasterDetail({
                       onKeyDown={(event) => onCellKeyDown(event, order.id)}
                       role="cell"
                     >
-                      <span className={`status-badge ${order.status || ''}`}>{getStatusLabel(order)}</span>
+                      <span className={`status-badge ${order.status || ''}`} data-tone={getStatusTone(order)}>{getStatusLabel(order)}</span>
                     </button>
                     <button
                       className="order-compact-cell order-compact-cell-button"

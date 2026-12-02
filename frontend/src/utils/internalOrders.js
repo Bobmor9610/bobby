@@ -316,7 +316,7 @@ export const getOrderExternalStatus = (order = {}) =>
     || ''
   ).trim();
 
-const isWarehouseReviewStatus = (value) => {
+export const isWarehouseReviewStatus = (value) => {
   const normalized = String(value || '').trim().toLowerCase();
   return normalized.includes('check shipment') || normalized.includes('shipment check') || normalized.includes('warehouse');
 };

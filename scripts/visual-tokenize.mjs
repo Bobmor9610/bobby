@@ -97,6 +97,48 @@ export const SECTIONS = {
     cssFiles: ['index.css', 'pages/OperationsDatePage.css', 'pages/PerformancePeriodsPage.css', 'components/reportsUi/reportsUi.css'],
     ownedCssFiles: ['pages/OperationsDatePage.css', 'pages/PerformancePeriodsPage.css', 'components/reportsUi/reportsUi.css'],
   },
+  orders: {
+    // Order screens and the order components shared across roles: the all-orders workbench and
+    // board filters, the order page and drawer (details, reschedule, site issues, chats, timeline,
+    // proof photos, Zamil/OTP strip), the shared order detail components that technicians and
+    // customer service also render, CustomerFile / TechnicianFile, the order status badges and the
+    // reason dialog (ActionDialog: cancel / reschedule / add reason). The legacy order board
+    // (pages/Dashboard.jsx, no longer routed) shares the same classes.
+    sources: [
+      'components/OrderBoardFilterBar.jsx', 'components/OrderDetailCoreSections.jsx', 'components/OrderDeviceBreakdown.jsx',
+      'components/OrderInternalChatPanel.jsx', 'components/OrderMasterDetail.jsx', 'components/OrderProviderHistory.jsx',
+      'components/OrderWhatsAppChatPanel.jsx', 'components/CopySoIdButton.jsx', 'components/customer/',
+      'components/operations/Workbench/', 'components/operations/Tasks/', 'components/operations/Teams/TechnicianFile.jsx',
+      'pages/OperationsOrderPage.jsx', 'pages/CustomerFilePage.jsx', 'pages/TechnicianFilePage.jsx', 'pages/Dashboard.jsx',
+      'components/ui/ActionDialog.jsx', 'constants/dashboardLabels.js', 'utils/internalOrders.js', 'utils/orderBoardFilters.js',
+    ],
+    jsFiles: [
+      'components/OrderBoardFilterBar.jsx', 'components/OrderDetailCoreSections.jsx', 'components/OrderDeviceBreakdown.jsx',
+      'components/OrderInternalChatPanel.jsx', 'components/OrderMasterDetail.jsx', 'components/OrderProviderHistory.jsx',
+      'components/OrderWhatsAppChatPanel.jsx', 'components/CopySoIdButton.jsx', 'components/customer/',
+      'components/operations/Workbench/', 'components/operations/Tasks/', 'components/operations/Teams/TechnicianFile.jsx',
+      'pages/OperationsOrderPage.jsx', 'pages/CustomerFilePage.jsx', 'pages/TechnicianFilePage.jsx', 'pages/Dashboard.jsx',
+      'components/ui/ActionDialog.jsx', 'constants/dashboardLabels.js',
+    ],
+    // order-*, the order status chips, the customer/technician file blocks and the reason dialog.
+    prefixes: /^(order|orders|status-badge|status-pill|status-step|customer-context|customer-request|customer-complaint|customer-history|customer-notes|customer-linked|customer-source|customer-empty|action-dialog|proof-photo|device-breakdown|device-filter|warehouse-receipt)([-_]|$)/,
+    // Shared order classes that customer service or technician pages also render: they belong to
+    // the order components, so a foreign user does not take them out of scope.
+    sharedPrefixes: /^(status-badge|status-pill|status-step|customer-context|customer-request|customer-complaint|customer-history|customer-notes|customer-linked|customer-source|customer-empty|action-dialog|warehouse-receipt)([-_]|$)/,
+    foreign: [
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'pages/ClosureMonitorPage.jsx',
+      'components/reportsUi/', 'utils/endOfDay', 'utils/dailyMonitoringReport.js', 'pages/Project', 'components/customerService/',
+      'pages/CustomerComplaints.jsx', 'pages/CustomerEngagement', 'pages/CustomerPortal.jsx', 'pages/WhatsAppTriagePage.jsx',
+      'pages/AccountantWorkspace.jsx', 'components/additionalWorks/', 'pages/TechnicianAdditionalWorks.jsx', 'pages/Home.jsx',
+      'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+      'pages/TechnicianManagerProjects.jsx', 'pages/TechnicianProjectTasks.jsx', 'pages/SchoolOperationsWorkspace.jsx',
+      'components/AddEvidenceDialog.jsx', 'components/Evidence', 'components/SchoolCustomerSubmissions.jsx',
+    ],
+    extraClasses: [],
+    anchorClasses: [],
+    cssFiles: ['index.css'],
+    ownedCssFiles: [],
+  },
 };
 
 // ---------- colour math ----------
@@ -296,6 +338,7 @@ export function buildScope(section) {
   const isForeign = (f) => (cfg.foreign || []).some((p) => path.relative(SRC, f).startsWith(p));
   const fW = words(files.filter(isForeign).map((f) => fs.readFileSync(f, 'utf8')).join('\n'));
   const owner = (c) => {
+    if (cfg.sharedPrefixes && cfg.sharedPrefixes.test(c) && sW.has(c)) return 'section';
     if (fW.has(c) && (cfg.prefixes.test(c) || !sW.has(c))) return 'other';
     const s = sW.has(c) || [...sF].some((f) => c.startsWith(f));
     const o = oW.has(c) || [...oF].some((f) => c.startsWith(f));
@@ -307,6 +350,8 @@ export function buildScope(section) {
     const classes = (p.replace(/:not\([^)]*\)/g, '').match(/\.([A-Za-z_][\w-]*)/g) || []).map((c) => c.slice(1));
     if (!classes.length) return false;
     if (classes.some((c) => anchors.has(c))) return true;
+    // A shared order class (status chip, customer file block) owns the selector it appears in.
+    if (cfg.sharedPrefixes && classes.some((c) => cfg.sharedPrefixes.test(c) && sW.has(c))) return true;
     const o = classes.map(owner);
     if (o.includes('other')) return false;
     if (o.includes('section')) return true;

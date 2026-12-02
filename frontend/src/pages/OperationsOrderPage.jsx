@@ -7,6 +7,7 @@ import coreRepository from '../repositories/coreRepository';
 import { getOrderDisplayStatus, getOrderSoId } from '../utils/internalOrders';
 import { getWorkspaceBasePath } from '../utils/workspaceRoles';
 import { canUserManageOperationsTeams, canUserRescheduleOrders } from '../utils/workspaceAccess';
+import { orderStatusTone } from '../utils/orderStatusTone';
 
 const defaultCopy = {
   ar: { back: 'العودة إلى المهام', loading: 'جارٍ تحميل الطلب...', notFound: 'الطلب غير موجود', failed: 'تعذر تحميل تفاصيل الطلب', title: 'تفاصيل الطلب', backReport: 'العودة إلى تقرير نهاية اليوم', backMonitoring: 'العودة إلى تقرير المتابعة اليومية', backDashboard: 'العودة إلى لوحة العمليات' },
@@ -51,7 +52,7 @@ export default function OperationsOrderPage() {
         <div>
           <p className="eyebrow">{t.title}</p>
           <h1>{getOrderSoId(initialOrder) || orderId}</h1>
-          {initialOrder ? <span className={`status-badge ${initialOrder.status || ''}`}>{getOrderDisplayStatus(initialOrder, lang)}</span> : null}
+          {initialOrder ? <span className={`status-badge ${initialOrder.status || ''}`} data-tone={orderStatusTone(initialOrder)}>{getOrderDisplayStatus(initialOrder, lang)}</span> : null}
         </div>
         <Link className="btn-light" to={backTo}>{backLabel}</Link>
       </div>

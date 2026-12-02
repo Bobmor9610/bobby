@@ -4,6 +4,7 @@ import CommandCenter from './CommandCenter';
 import CompletedTodayList from './CompletedTodayList';
 import TodayExecutionQueue from './TodayExecutionQueue';
 import TomorrowPreparation from './TomorrowPreparation';
+import { orderStatusTone } from '../../../utils/orderStatusTone';
 
 export default function PlanningPanel({
   activeSummaryCard,
@@ -69,7 +70,7 @@ export default function PlanningPanel({
           {options.showCompletionTime ? <span>{t.completionTime}: {completedAt || '—'}</span> : null}
           <CopySoIdButton lang={lang} order={order} />
         </div>
-        <span className={`status-pill status-${order.status}`}>{getOrderDisplayStatus(order, lang)}</span>
+        <span className={`status-pill status-${order.status}`} data-tone={orderStatusTone(order)}>{getOrderDisplayStatus(order, lang)}</span>
       </article>
     );
   };

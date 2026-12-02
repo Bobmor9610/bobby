@@ -5,6 +5,7 @@ import {
   getOrderSoId,
   getOrderWoId,
 } from '../../utils/internalOrders';
+import { orderStatusTone } from '../../utils/orderStatusTone';
 
 const copy = {
   ar: {
@@ -116,7 +117,7 @@ export default function OperationsGlobalSearch({
                     <strong>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</strong>
                     <small>{order.technicianName || '—'}</small>
                   </span>
-                  <span className={`status-pill status-${order.status || 'pending'}`}>
+                  <span className={`status-pill status-${order.status || 'pending'}`} data-tone={orderStatusTone(order)}>
                     {getOrderDisplayStatus(order, lang)}
                   </span>
                 </button>

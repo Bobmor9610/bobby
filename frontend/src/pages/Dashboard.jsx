@@ -56,6 +56,7 @@ import {
   compareOrdersByOperationsRegion,
   shiftDateString,
 } from '../utils/operations/dashboardDomain';
+import { orderStatusTone } from '../utils/orderStatusTone';
 
 const installationStatusOptions = [
   'Completed',
@@ -1293,6 +1294,7 @@ export default function Dashboard() {
               getCustomerName={(order) => order.customerName || '—'}
               getOrderReference={(order) => getOrderReferenceText(order, lang)}
               getStatusLabel={(order) => getOrderDisplayStatus(order, lang)}
+              getStatusTone={orderStatusTone}
               isRTL={isRTL}
               labels={t.compactList}
               orders={detailOrders}
@@ -2013,7 +2015,7 @@ function TaskCardBody({
           <strong>{getOrderReferenceText(order, lang)}</strong>
           <span>{order.customerName}</span>
         </div>
-        <Badge className={`status-badge ${order.status || ''}`}>{displayStatus}</Badge>
+        <Badge className={`status-badge ${order.status || ''}`} data-tone={orderStatusTone(order)}>{displayStatus}</Badge>
       </div>
 
       <OrderDetailCoreSections

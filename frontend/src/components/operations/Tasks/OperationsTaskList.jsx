@@ -1,5 +1,6 @@
 import React from 'react';
 import { getOrderDisplayStatus, getOrderSoId, getOrderWoId } from '../../../utils/internalOrders';
+import { orderStatusTone } from '../../../utils/orderStatusTone';
 
 const PAGE_SIZE = 50;
 
@@ -63,7 +64,7 @@ export default function OperationsTaskList({
                   <strong>{order.warehouseReceivedAt ? labels.warehouseReceived : labels.warehouseNotReceived}</strong>
                   <small>{labels.warehouseReceipt}</small>
                 </span>
-                <span className={`status-badge ${order.status || ''}`}>{getOrderDisplayStatus(order, lang)}</span>
+                <span className={`status-badge ${order.status || ''}`} data-tone={orderStatusTone(order)}>{getOrderDisplayStatus(order, lang)}</span>
               </button>
             </li>
           ))}

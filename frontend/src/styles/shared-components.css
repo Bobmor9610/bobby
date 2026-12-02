@@ -179,16 +179,7 @@
   font-size: var(--text-xs);
 }
 
-.status-pill.status-info {
-  background: var(--info-bg);
-  color: var(--info-fg);
-}
-
-.status-pill.status-warning {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
-}
-
+/* Status pill colours: the "Order status map" in index.css is the one place. */
 .user-chip {
   background: var(--brand-100);
   color: var(--brand-800);

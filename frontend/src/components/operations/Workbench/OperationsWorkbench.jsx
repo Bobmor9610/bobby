@@ -18,6 +18,7 @@ import {
   isOrderOpenReturn,
 } from '../../../utils/internalOrders';
 import { isProviderOtpOrder } from '../../../utils/technicianClosure';
+import { orderStatusTone } from '../../../utils/orderStatusTone';
 
 const copy = {
   en: {
@@ -233,7 +234,7 @@ export default function OperationsWorkbench({
               <span>{getOrderSoId(order) || '—'}</span>
               <span>{order.customerName || '—'}</span>
               <span>{[order.city, order.district].filter(Boolean).join(' - ') || '—'}</span>
-              <span className={`status-pill status-${order.status}`}>{getOrderDisplayStatus(order, lang)}</span>
+              <span className={`status-pill status-${order.status}`} data-tone={orderStatusTone(order)}>{getOrderDisplayStatus(order, lang)}</span>
               <span>{providerOtpOrder ? zamilStatus || t.noZamil : t.internalOrder}</span>
               <span>{formatOrderReturnSlaLabel(order, lang) || '—'}</span>
               <span className={photosCount ? 'ops-workbench-ok' : 'ops-workbench-warn'}>{photosCount}</span>
