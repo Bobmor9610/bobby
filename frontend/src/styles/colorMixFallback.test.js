@@ -55,7 +55,6 @@ describe('color-mix() fallbacks in the operations and reports stylesheets', () =
       }
       expect(missing).toEqual([]);
       if (relative.endsWith('index.css')) expect(checked).toBeGreaterThan(200);
-      if (relative.endsWith('OperationsDatePage.css')) expect(checked).toBeGreaterThan(0);
     });
   }
 

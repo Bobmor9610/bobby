@@ -246,12 +246,6 @@
   background: rgba(173, 123, 61, 0.08);
 }
 
-.workspace-guide-empty {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
 body.workspace-guide-open {
   overflow: hidden;
 }
