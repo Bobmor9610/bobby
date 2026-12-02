@@ -146,6 +146,18 @@ describe('customer service area on the visual tokens', () => {
     expect(small).toEqual([]);
   });
 
+  test('follow-up card values wrap and are never cut off (no ellipsis, no nowrap)', () => {
+    const valueRules = declarationsByRule(workspace).filter(({ selector }) => /\.ces-followup-card\s+(?:dl\s+)?(?:dd|div)\b/.test(selector));
+    expect(valueRules.length).toBeGreaterThan(0);
+    for (const { selector, declarations } of valueRules) {
+      for (const { prop, value } of declarations) {
+        expect(`${selector} ${prop}: ${value}`).not.toMatch(/text-overflow:\s*ellipsis|white-space:\s*nowrap|overflow:\s*hidden/);
+      }
+    }
+    const dd = valueRules.find(({ selector }) => /dd$/.test(selector.trim()));
+    expect(dd.declarations).toEqual(expect.arrayContaining([{ prop: 'font-variant-numeric', value: 'tabular-nums' }]));
+  });
+
   test('the undefined --muted-text variable is no longer used', () => {
     expect(index).not.toMatch(/var\(--muted-text\)/);
     expect(workspace).not.toMatch(/var\(--muted-text\)/);
