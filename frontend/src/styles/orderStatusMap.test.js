@@ -47,6 +47,21 @@ describe('order status map', () => {
     expect(at('.status-badge.canceled')).toBeGreaterThan(at('.status-badge.warning'));
   });
 
+  test.each(Object.entries(TONE_TOKENS))('data-tone="%s" (displayed status) uses the same tokens and comes after every status class rule', (tone, t) => {
+    const selectors = [`.status-badge[data-tone="${tone}"]`, `.status-pill[data-tone="${tone}"]`];
+    const idx = rules.findIndex(({ selectors: sels }) => selectors.every((sel) => sels.includes(sel)));
+    expect(idx).toBeGreaterThan(-1);
+    expect(colourOf(rules[idx].body, 'background')).toBe(t.bg);
+    expect(colourOf(rules[idx].body, 'color')).toBe(t.fg);
+    const lastStatusRule = Math.max(...Object.values(EXPECTED).flat().map((sel) => rules.findIndex(({ selectors: sels, body }) => sels.includes(sel) && colourOf(body, 'color'))));
+    expect(idx).toBeGreaterThan(lastStatusRule);
+  });
+
+  test('shared-components.css no longer colours status pills (the map is the one place)', () => {
+    const shared = fs.readFileSync(path.join(__dirname, 'shared-components.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+    expect(shared).not.toMatch(/\.status-pill\.status-[\w-]+\s*[,{]/);
+  });
+
   test('no status chip rule anywhere in index.css holds a colour literal', () => {
     const literal = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/;
     const offenders = rules

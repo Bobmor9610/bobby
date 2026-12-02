@@ -15,6 +15,7 @@ import {
 } from '../../../utils/internalOrders';
 import { getOperationsOrderReference } from '../../../utils/operations/workspace';
 import { isProviderOtpOrder } from '../../../utils/technicianClosure';
+import { orderStatusTone } from '../../../utils/orderStatusTone';
 
 const copy = {
   en: {
@@ -170,7 +171,7 @@ export default function OperationsOrderDrawer({
             <h2>{getOperationsOrderReference(activeOrder)} - {activeOrder.customerName || '—'}</h2>
           </div>
           <div className="drawer-head-actions">
-            <span className={`status-badge ${siteStatus}`}>{getOrderDisplayStatus(activeOrder, lang)}</span>
+            <span className={`status-badge ${siteStatus}`} data-tone={orderStatusTone(activeOrder)}>{getOrderDisplayStatus(activeOrder, lang)}</span>
             <button className="btn-light drawer-close" type="button" onClick={onClose}>
               <FiX aria-hidden="true" /> {t.close}
             </button>

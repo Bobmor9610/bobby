@@ -8,6 +8,7 @@ import {
   getOrderSmartAddress,
   getOrderTaskDate,
 } from '../utils/internalOrders';
+import { orderStatusTone } from '../utils/orderStatusTone';
 
 export default function TechnicianOrderPreview({
   labels,
@@ -23,7 +24,7 @@ export default function TechnicianOrderPreview({
   return (
     <div className="technician-order-preview">
       <div className="technician-preview-status-row">
-        <span className={`status-badge ${order.status || 'pending'}`}>{getOrderDisplayStatus(order, lang)}</span>
+        <span className={`status-badge ${order.status || 'pending'}`} data-tone={orderStatusTone(order)}>{getOrderDisplayStatus(order, lang)}</span>
         <strong>{getOrderPrimaryReference(order)}</strong>
       </div>
 

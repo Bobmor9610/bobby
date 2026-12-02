@@ -277,4 +277,18 @@ describe('Operations task surface interactions', () => {
 
     expect(loadOrder).toHaveBeenCalledTimes(1);
   });
+
+  it('colours each row status chip by the status its label shows (Zamil status before the internal one)', () => {
+    render(<OperationsTaskList labels={labels} lang="en" orders={[
+      { ...order(21), status: 'canceled', zamilStatus: 'Scheduled' },
+      { ...order(22), status: 'pending', zamilStatus: 'Completed' },
+      { ...order(23), status: 'canceled' },
+    ]} />);
+    const chips = [...host.querySelectorAll('.operations-task-row .status-badge')];
+    expect(chips.map((chip) => [chip.textContent, chip.dataset.tone])).toEqual([
+      ['Scheduled', 'info'],
+      ['Completed', 'ok'],
+      ['Canceled', 'bad'],
+    ]);
+  });
 });

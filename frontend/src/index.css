@@ -13935,6 +13935,45 @@ textarea:focus {
   color: var(--bad-fg);
 }
 
+/* Displayed-status tone. Order chips are labelled with the status the user sees (open return,
+   warehouse review or the Zamil status before the internal one), so they also carry
+   data-tone from utils/orderStatusTone.js, computed from that same status. It comes last
+   in the map and wins over the internal-status class, so a chip's colour never contradicts its label. */
+.status-pill[data-tone="neutral"],
+.status-badge[data-tone="neutral"] {
+  background: var(--n-100);
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.status-pill[data-tone="info"],
+.status-badge[data-tone="info"] {
+  background: var(--info-bg);
+  border-color: transparent;
+  color: var(--info-fg);
+}
+
+.status-pill[data-tone="warn"],
+.status-badge[data-tone="warn"] {
+  background: var(--warn-bg);
+  border-color: transparent;
+  color: var(--warn-fg);
+}
+
+.status-pill[data-tone="ok"],
+.status-badge[data-tone="ok"] {
+  background: var(--ok-bg);
+  border-color: transparent;
+  color: var(--ok-fg);
+}
+
+.status-pill[data-tone="bad"],
+.status-badge[data-tone="bad"] {
+  background: var(--bad-bg);
+  border-color: transparent;
+  color: var(--bad-fg);
+}
+
 @media (max-width: 820px) {
   .workspace-mobile-launcher {
     background: var(--brand-700);
