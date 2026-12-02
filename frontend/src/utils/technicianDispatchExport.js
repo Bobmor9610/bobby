@@ -119,22 +119,22 @@ export function buildTechnicianDispatchPdfElement({ orders, lang = 'ar', fileDat
     fontFamily: 'Tahoma,Arial,sans-serif',
     minimumHeight: 480,
   });
-  wrapper.style.color = '#172033';
+  wrapper.style.color = '#17251f';
   wrapper.innerHTML = `
     <div style="margin:0 0 6px;font-family:Arial,Tahoma,sans-serif;font-size:23px;font-weight:700;line-height:1.45;letter-spacing:0;word-spacing:normal;text-align:center;">${escapeHtml(reportTitle || (lang === 'ar' ? 'جدول توجيه مهام الفنيين' : 'Technician dispatch schedule'))}</div>
-    <div style="margin:0 0 18px;color:#64748b;font-size:13px;text-align:center;">${escapeHtml(fileDate)} · ${rows.length} ${escapeHtml(lang === 'ar' ? 'طلب' : 'orders')}</div>
-    <table style="width:100%;border-collapse:collapse;font-size:12px;">
+    <div style="margin:0 0 18px;color:#4f5f58;font-size:13px;text-align:center;">${escapeHtml(fileDate)} · ${rows.length} ${escapeHtml(lang === 'ar' ? 'طلب' : 'orders')}</div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;">
       <thead><tr>${(lang === 'ar'
         ? ['م', 'رقم الطلب', 'نوع الخدمة', 'الجوال', 'الخريطة', 'يوم وموعد التركيب', 'الموقع', 'الفني', 'الحالة']
         : ['#', 'Order', 'Service', 'Mobile', 'Map', 'Installation day/date', 'Location', 'Technician', 'Status'])
-        .map((header) => `<th style="border:1px solid #cbd5e1;background:#eef6f3;padding:8px;text-align:start;">${escapeHtml(header)}</th>`).join('')}</tr></thead>
+        .map((header) => `<th style="border:1px solid #d6dfdb;background:#f2f8f4;padding:8px;text-align:start;">${escapeHtml(header)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map((row) => `<tr>
         <td>${row.sequence}</td><td>${escapeHtml(row.orderNumber)}</td><td>${escapeHtml(row.serviceType)}</td>
         <td>${escapeHtml(row.phone)}</td><td>${row.mapLink === '—' ? '—' : `<a href="${escapeHtml(row.mapLink)}">${escapeHtml(lang === 'ar' ? 'فتح الخريطة' : 'Open map')}</a>`}</td>
         <td>${escapeHtml(`${row.installationDay} · ${row.installationDate}`)}</td><td>${escapeHtml(row.location)}</td><td>${escapeHtml(row.technician)}</td><td>${escapeHtml(row.status)}</td>
       </tr>`).join('')}</tbody>
     </table>
-    <style>td{border:1px solid #cbd5e1;padding:8px;vertical-align:top;text-align:start}tr:nth-child(even) td{background:#f8fafc}</style>`;
+    <style>td{border:1px solid #d6dfdb;padding:8px;vertical-align:top;text-align:start}tr:nth-child(even) td{background:#f6f9f7}</style>`;
   return wrapper;
 }
 
@@ -150,7 +150,7 @@ export function buildTechnicianDispatchPrintDocument({ orders, lang = 'ar', file
 <style>
   @page { size: A4 landscape; margin: 7mm; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #fff; color: #172033; }
+  html, body { margin: 0; padding: 0; background: #ffffff; color: #17251f; }
   body { font-family: Tahoma, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   [data-pdf-export="true"] { width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important; }
   table { break-inside: auto; }

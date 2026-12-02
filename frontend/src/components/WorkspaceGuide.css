@@ -12,9 +12,10 @@
   border: 1px solid var(--accent-strong);
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-brand);
   font-weight: 700;
-  box-shadow: 0 14px 28px rgba(17, 24, 39, 0.18);
+  box-shadow: 0 14px 28px var(--n-200);
+  box-shadow: 0 14px 28px color-mix(in srgb, var(--n-900) 18%, transparent);
   cursor: pointer;
 }
 
@@ -79,7 +80,7 @@
 .workspace-guide-hint .workspace-guide-hint-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .workspace-guide-layer {
@@ -93,7 +94,8 @@
 .workspace-guide-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(5, 31, 25, 0.45);
+  background: var(--n-400);
+  background: color-mix(in srgb, var(--n-900) 45%, transparent);
 }
 
 .workspace-guide-panel {
@@ -104,7 +106,8 @@
   height: 100%;
   background: var(--bg);
   color: var(--ink);
-  box-shadow: 0 0 60px rgba(7, 33, 29, 0.3);
+  box-shadow: 0 0 60px var(--n-200);
+  box-shadow: 0 0 60px color-mix(in srgb, var(--n-900) 30%, transparent);
   outline: none;
 }
 
@@ -169,7 +172,7 @@
 .workspace-guide-tabs button.active {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .workspace-guide-body {
@@ -225,8 +228,10 @@
 }
 
 .workspace-guide-block.is-warning {
-  border-color: rgba(194, 65, 59, 0.28);
-  background: rgba(194, 65, 59, 0.05);
+  border-color: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn-fg) 28%, transparent);
+  background: var(--warn-bg);
+  background: color-mix(in srgb, var(--warn-fg) 5%, transparent);
 }
 
 .workspace-guide-block.is-warning h3 svg {
@@ -234,8 +239,10 @@
 }
 
 .workspace-guide-block.is-tip {
-  border-color: rgba(31, 107, 79, 0.22);
-  background: rgba(31, 107, 79, 0.05);
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 22%, transparent);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 5%, transparent);
 }
 
 .workspace-guide-section-note {
@@ -243,7 +250,8 @@
   padding: 10px 12px;
   border-inline-start: 3px solid var(--brand);
   border-radius: 8px;
-  background: rgba(173, 123, 61, 0.08);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-600) 8%, transparent);
 }
 
 body.workspace-guide-open {
@@ -264,8 +272,9 @@ body.workspace-nav-open .workspace-guide-hint {
     inset-inline-end: auto;
     inset-inline-start: 12px;
     padding: 0 14px;
-    background: rgba(255, 255, 255, 0.94);
-    border-color: rgba(17, 24, 39, 0.1);
+    background: var(--surface);
+    border-color: var(--n-100);
+    border-color: color-mix(in srgb, var(--n-900) 10%, transparent);
     color: var(--ink);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
@@ -276,7 +285,7 @@ body.workspace-nav-open .workspace-guide-hint {
   }
 
   .workspace-guide-trigger:hover {
-    background: #fff;
+    background: var(--surface);
   }
 
   .workspace-guide-trigger-full {
@@ -380,7 +389,7 @@ body.workspace-nav-open .workspace-guide-hint {
   border: 0;
   border-radius: 10px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-brand);
   font: inherit;
   font-weight: 600;
   cursor: pointer;

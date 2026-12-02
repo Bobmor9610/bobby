@@ -70,6 +70,9 @@ const PAIRS = [
   ['--sec-finance', '--surface', 'finance accent'],
   ['--sec-cs', '--surface', 'customer service accent'],
   ['--sec-projects', '--bg', 'projects accent on page background'],
+  // Theme-fixed scrim (public heroes, text over photographs).
+  ['--on-scrim', '--scrim', 'text on the scrim'],
+  ['--scrim-accent', '--scrim', 'brand accent on the scrim'],
   // Active tabs filled with the section accent carry on-brand text.
   ['--on-brand', '--sec-projects', 'active project tab label'],
   ['--on-brand', '--sec-finance', 'active finance tab label'],
@@ -108,4 +111,13 @@ test('approved palette values are kept exactly', () => {
     '--sec-ops': '#14643d', '--sec-reports': '#1f5f8b', '--sec-orders': '#5b4b8a', '--sec-projects': '#475b6e', '--sec-finance': '#0e6e6e', '--sec-cs': '#9c3d5a',
   });
   expect(darkExplicit).toMatchObject({ '--brand-700': '#6cc596', '--n-900': '#e8efeb', '--surface': '#18221d', '--sec-cs': '#ee9ab3', '--sec-projects': '#a9bccd' });
+});
+
+test('the scrim stays dark in both themes (never redefined in a dark block)', () => {
+  for (const name of ['--scrim', '--on-scrim', '--scrim-accent']) {
+    expect(light[name]).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(darkExplicit[name]).toBeUndefined();
+    expect(darkMedia[name]).toBeUndefined();
+  }
+  expect(luminance(light['--scrim'])).toBeLessThan(0.02);
 });

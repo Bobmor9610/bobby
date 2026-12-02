@@ -1530,9 +1530,9 @@ const buildStatusSummaryCards = (payload, lang) =>
   payload.statusBuckets
     .map(
       (bucket) => `
-        <div style="padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fffaf2;">
-          <div style="font-size:12px;color:#8a6d4f;margin-bottom:4px;">${escapeHtml(bucket.label)}</div>
-          <div style="font-size:24px;font-weight:800;color:#2f2418;">${bucket.orders.length}</div>
+        <div style="padding:12px 14px;border:1px solid #d6dfdb;border-radius:16px;background:#f6f9f7;">
+          <div style="font-size:13px;color:#4f5f58;margin-bottom:4px;">${escapeHtml(bucket.label)}</div>
+          <div style="font-size:24px;font-weight:800;color:#17251f;">${bucket.orders.length}</div>
         </div>
       `
     )
@@ -1580,10 +1580,10 @@ const buildPdfSections = (payload, lang) =>
       return `
         <section style="margin-top:22px;break-inside:avoid;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h2 style="margin:0;font-size:18px;color:#2f2418;">${escapeHtml(bucket.label)}</h2>
-            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;padding:0 10px;border-radius:999px;background:#f4ead8;color:#7b4a1a;font-weight:800;">${bucket.orders.length}</span>
+            <h2 style="margin:0;font-size:18px;color:#17251f;">${escapeHtml(bucket.label)}</h2>
+            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;padding:0 10px;border-radius:999px;background:#e3f1e9;color:#0f4d34;font-weight:800;">${bucket.orders.length}</span>
           </div>
-          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
             <thead>
               <tr>
                 <th>SO ID</th>
@@ -1619,34 +1619,34 @@ const buildOrdersPdfElementFromPayload = (payload, lang) => {
     <style>
       h1,h2,p{margin:0}
       table{table-layout:fixed;}
-      table th, table td{border:1px solid #eadfcf;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};overflow-wrap:anywhere;word-break:break-word;}
-      table thead th{background:#f8f2e8;color:#6f4b25;font-weight:800;}
-      table tbody tr:nth-child(even) td{background:#fcfaf7;}
+      table th, table td{border:1px solid #d6dfdb;padding:8px 10px;vertical-align:top;text-align:${lang === 'ar' ? 'right' : 'left'};overflow-wrap:anywhere;word-break:break-word;}
+      table thead th{background:#e9efec;color:#36463f;font-weight:800;}
+      table tbody tr:nth-child(even) td{background:#f6f9f7;}
     </style>
-    <header style="display:grid;gap:10px;padding:20px;border-radius:24px;background:linear-gradient(135deg,#fff7eb,#ffffff);border:1px solid #eadfcf;">
+    <header style="display:grid;gap:10px;padding:20px;border-radius:24px;background:linear-gradient(135deg,#f6f9f7,#ffffff);border:1px solid #d6dfdb;">
       <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;">
         <div style="display:grid;gap:6px;">
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'تقرير منسق' : 'Formatted report')}</div>
-          <h1 style="font-size:28px;color:#2f2418;">${escapeHtml(payload.title)}</h1>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(lang === 'ar' ? 'تقرير منسق' : 'Formatted report')}</div>
+          <h1 style="font-size:28px;color:#17251f;">${escapeHtml(payload.title)}</h1>
         </div>
         <div style="display:grid;gap:6px;text-align:${lang === 'ar' ? 'left' : 'right'};">
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(lang === 'ar' ? 'الفترة' : 'Period')}</div>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(lang === 'ar' ? 'الفترة' : 'Period')}</div>
           <strong>${escapeHtml(payload.periodLabel)}</strong>
-          <div style="font-size:12px;color:#8a6d4f;">${escapeHtml(payload.generatedAt)}</div>
+          <div style="font-size:13px;color:#4f5f58;">${escapeHtml(payload.generatedAt)}</div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
-        <div style="padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fff;">
-          <div style="font-size:12px;color:#8a6d4f;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'إجمالي الطلبات' : 'Total orders')}</div>
-          <div style="font-size:24px;font-weight:800;color:#2f2418;">${payload.sortedOrders.length}</div>
+        <div style="padding:12px 14px;border:1px solid #d6dfdb;border-radius:16px;background:#ffffff;">
+          <div style="font-size:13px;color:#4f5f58;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'إجمالي الطلبات' : 'Total orders')}</div>
+          <div style="font-size:24px;font-weight:800;color:#17251f;">${payload.sortedOrders.length}</div>
         </div>
-        <div style="padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fff;">
-          <div style="font-size:12px;color:#8a6d4f;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'إجمالي الأجهزة' : 'Total devices')}</div>
-          <div style="font-size:24px;font-weight:800;color:#2f2418;">${payload.totalDevices}</div>
+        <div style="padding:12px 14px;border:1px solid #d6dfdb;border-radius:16px;background:#ffffff;">
+          <div style="font-size:13px;color:#4f5f58;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'إجمالي الأجهزة' : 'Total devices')}</div>
+          <div style="font-size:24px;font-weight:800;color:#17251f;">${payload.totalDevices}</div>
         </div>
-        <div style="padding:12px 14px;border:1px solid #e8dfd0;border-radius:16px;background:#fff;">
-          <div style="font-size:12px;color:#8a6d4f;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'عدد الحالات' : 'Status groups')}</div>
-          <div style="font-size:24px;font-weight:800;color:#2f2418;">${payload.statusBuckets.length}</div>
+        <div style="padding:12px 14px;border:1px solid #d6dfdb;border-radius:16px;background:#ffffff;">
+          <div style="font-size:13px;color:#4f5f58;margin-bottom:4px;">${escapeHtml(lang === 'ar' ? 'عدد الحالات' : 'Status groups')}</div>
+          <div style="font-size:24px;font-weight:800;color:#17251f;">${payload.statusBuckets.length}</div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
@@ -1673,7 +1673,7 @@ export const buildSingleOrderInstallationElement = (order, lang = 'ar') => {
     fontFamily: 'Tahoma, Arial, sans-serif',
     minimumHeight: 0,
   });
-  Object.assign(wrapper.style, { width: '760px', maxWidth: '760px', minHeight: '0', padding: '16px', fontSize: '12px' });
+  Object.assign(wrapper.style, { width: '760px', maxWidth: '760px', minHeight: '0', padding: '16px', fontSize: '13px' });
   const reference = getOrderReportReference(order) || '—';
   const taskDate = getOrderTaskDate(order) || '—';
   const customer = order.customerName || order.customer || '—';
@@ -1687,14 +1687,14 @@ export const buildSingleOrderInstallationElement = (order, lang = 'ar') => {
   wrapper.innerHTML = `
     <style>
       h1,h2,p{margin:0} table{width:100%;border-collapse:collapse;table-layout:fixed}
-      th,td{border:1px solid #9fb2c3;padding:6px 8px;vertical-align:middle;overflow-wrap:anywhere}
-      th{background:#e8f1f7;color:#153b5b;font-weight:800;text-align:start}
-      .section{margin-top:8px}.section-title{padding:6px 10px;background:#176b87;color:#fff;text-align:center;font-size:15px;font-weight:800}
-      .field{height:30px;background:#fff}.check-cell{height:34px;background:#f7fafc}
+      th,td{border:1px solid #8b9893;padding:6px 8px;vertical-align:middle;overflow-wrap:anywhere}
+      th{background:#e9efec;color:#17251f;font-weight:800;text-align:start}
+      .section{margin-top:8px}.section-title{padding:6px 10px;background:#14643d;color:#ffffff;text-align:center;font-size:15px;font-weight:800}
+      .field{height:30px;background:#ffffff}.check-cell{height:34px;background:#f6f9f7}
     </style>
     <header style="display:grid;grid-template-columns:1fr 2fr;gap:10px;align-items:stretch;margin-bottom:8px;">
-      <div style="display:grid;place-items:center;border:2px solid #176b87;color:#176b87;font-size:22px;font-weight:900;">Tarkeeb Pro</div>
-      <div style="display:grid;place-items:center;background:#176b87;color:#fff;padding:10px;text-align:center;">
+      <div style="display:grid;place-items:center;border:2px solid #14643d;color:#14643d;font-size:22px;font-weight:900;">Tarkeeb Pro</div>
+      <div style="display:grid;place-items:center;background:#14643d;color:#ffffff;padding:10px;text-align:center;">
         <h1 style="font-size:19px;">${escapeHtml(label('أمر تركيب وتقرير تشغيل', 'Installation Order / Commissioning Report'))}</h1>
       </div>
     </header>
@@ -1737,7 +1737,7 @@ export const buildOrdersPrintDocument = (payload, scopeLabel, lang) => {
   Object.assign(wrapper.style, { visibility: 'visible', pointerEvents: 'auto' });
   const orientation = singleOrder ? 'portrait' : 'landscape';
   return `<!doctype html><html lang="${lang === 'ar' ? 'ar' : 'en'}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${escapeHtml(`${scopeLabel}-${payload.fileDate}`)}</title><style>
-    @page{size:A4 ${orientation};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#172033}body{font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}[data-pdf-export="true"]{width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important}
+    @page{size:A4 ${orientation};margin:7mm}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#ffffff;color:#17251f}body{font-family:Tahoma,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}thead{display:table-header-group}tr{break-inside:avoid}[data-pdf-export="true"]{width:100%!important;max-width:100%!important;min-height:0!important;padding:0!important}
   </style></head><body>${wrapper.outerHTML}</body></html>`;
 };
 

@@ -43,6 +43,13 @@
   --info-fg: #1f5f8b;
   --info-bg: #e3eff8;
 
+  /* Scrim: a dark ground that stays dark in both themes, for text over photographs and the
+     deliberately dark public heroes (sign-in, home, about, footer). Not redefined in the dark
+     blocks below. Text on it is --on-scrim; the brand accent on it is --scrim-accent. */
+  --scrim: #0c1712;
+  --on-scrim: #ffffff;
+  --scrim-accent: #9fd8b8;
+
   /* Section accents (page header bar by route area) */
   --sec-ops: #14643d;
   --sec-reports: #1f5f8b;
