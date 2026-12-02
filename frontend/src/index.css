@@ -8881,9 +8881,11 @@ button.dashboard-stat-link {
 }
 
 .customer-service-tabs button {
-  border: 1px solid rgba(17, 24, 39, 0.08);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-900) 8%, transparent);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.86);
+  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
   color: var(--ink);
   cursor: pointer;
   font-size: 0.88rem;
@@ -8894,9 +8896,11 @@ button.dashboard-stat-link {
 
 .customer-service-tabs button.active,
 .customer-service-tabs button:hover {
-  border-color: rgba(17, 120, 100, 0.42);
-  background: rgba(17, 120, 100, 0.1);
-  color: #0f5f50;
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 42%, transparent);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 10%, transparent);
+  color: var(--brand-800);
 }
 
 .customer-service-lookup {
@@ -9154,9 +9158,10 @@ button.dashboard-stat-link {
 .cs-home-search,
 .cs-home-pulse,
 .cs-home-actions {
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-home-hero {
@@ -9165,9 +9170,11 @@ button.dashboard-stat-link {
   gap: 20px;
   align-items: center;
   padding: clamp(20px, 3vw, 32px);
+  background: linear-gradient(125deg, transparent, transparent 58%),
+    var(--surface);
   background:
-    linear-gradient(125deg, rgba(17, 120, 100, 0.1), rgba(255, 255, 255, 0) 58%),
-    #ffffff;
+    linear-gradient(125deg, color-mix(in srgb, var(--brand-700) 10%, transparent), color-mix(in srgb, var(--surface) 0%, transparent) 58%),
+    var(--surface);
 }
 
 .cs-home-hero h1,
@@ -9190,10 +9197,12 @@ button.dashboard-stat-link {
   align-items: center;
   gap: 8px;
   padding: 10px 13px;
-  border: 1px solid rgba(17, 120, 100, 0.2);
+  border: 1px solid var(--ok-bg);
+  border: 1px solid color-mix(in srgb, var(--ok-fg) 20%, transparent);
   border-radius: 999px;
-  background: rgba(17, 120, 100, 0.08);
-  color: #174b3d;
+  background: var(--ok-bg);
+  background: color-mix(in srgb, var(--ok-fg) 8%, transparent);
+  color: var(--ok-fg);
   font-weight: 800;
   white-space: nowrap;
 }
@@ -9202,8 +9211,9 @@ button.dashboard-stat-link {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #117864;
-  box-shadow: 0 0 0 4px rgba(17, 120, 100, 0.12);
+  background: var(--ok-fg);
+  box-shadow: 0 0 0 4px var(--ok-bg);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok-fg) 12%, transparent);
 }
 
 .cs-home-primary-grid {
@@ -9233,8 +9243,9 @@ button.dashboard-stat-link {
   display: grid;
   place-items: center;
   border-radius: 10px;
-  background: rgba(17, 120, 100, 0.1);
-  color: #31573b;
+  background: var(--brand-100);
+  background: color-mix(in srgb, var(--brand-700) 10%, transparent);
+  color: var(--brand-800);
 }
 
 .cs-home-section-icon {
@@ -9244,7 +9255,7 @@ button.dashboard-stat-link {
 
 .cs-home-search > label {
   font-weight: 800;
-  color: #263a31;
+  color: var(--text-secondary);
 }
 
 .cs-home-search-control {
@@ -9255,7 +9266,7 @@ button.dashboard-stat-link {
 }
 
 .cs-home-search-control > svg {
-  color: #31573b;
+  color: var(--brand-800);
 }
 
 .cs-home-metrics {
@@ -9269,24 +9280,26 @@ button.dashboard-stat-link {
   gap: 6px;
   min-width: 0;
   padding: 12px;
-  border: 1px solid rgba(48, 62, 55, 0.1);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 10%, transparent);
   border-radius: 10px;
-  background: #f7f9f7;
+  background: var(--n-50);
 }
 
 .cs-home-metrics article.has-risk {
-  border-color: rgba(154, 52, 18, 0.22);
-  background: #fff7ed;
+  border-color: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn-fg) 22%, transparent);
+  background: var(--warn-bg);
 }
 
 .cs-home-metrics span {
-  color: var(--muted-text);
-  font-size: 0.8rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
   font-weight: 800;
 }
 
 .cs-home-metrics strong {
-  color: #17251f;
+  color: var(--fg);
   font-size: 1.65rem;
   line-height: 1;
 }
@@ -9312,24 +9325,29 @@ button.dashboard-stat-link {
   min-width: 0;
   min-height: 108px;
   padding: 14px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 10px;
-  background: #f9faf8;
-  color: #25362f;
+  background: var(--n-50);
+  color: var(--text-secondary);
   text-decoration: none;
   transition: border-color 150ms ease, background 150ms ease, transform 150ms ease;
 }
 
 .cs-home-action:hover,
 .cs-home-action:focus-visible {
-  border-color: rgba(17, 120, 100, 0.4);
-  background: rgba(17, 120, 100, 0.07);
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 40%, transparent);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 7%, transparent);
   transform: translateY(-1px);
 }
 
 .cs-home-action.is-primary {
-  border-color: rgba(17, 120, 100, 0.3);
-  background: rgba(17, 120, 100, 0.1);
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 30%, transparent);
+  background: var(--brand-100);
+  background: color-mix(in srgb, var(--brand-700) 10%, transparent);
 }
 
 .cs-home-action-icon {
@@ -9348,7 +9366,7 @@ button.dashboard-stat-link {
 }
 
 .cs-home-action small {
-  color: var(--muted-text);
+  color: var(--muted);
   line-height: 1.4;
 }
 
@@ -9388,10 +9406,12 @@ button.dashboard-stat-link {
   gap: 22px;
   width: min(100%, 880px);
   padding: clamp(22px, 3vw, 36px);
-  border: 1px solid rgba(48, 62, 55, 0.14);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 14%, transparent);
   border-radius: 14px;
-  background: #ffffff;
-  box-shadow: 0 18px 45px rgba(23, 37, 31, 0.08);
+  background: var(--surface);
+  box-shadow: 0 18px 45px var(--n-100);
+  box-shadow: 0 18px 45px color-mix(in srgb, var(--n-900) 8%, transparent);
 }
 
 .cs-search-entry-heading {
@@ -9407,8 +9427,9 @@ button.dashboard-stat-link {
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  background: rgba(17, 120, 100, 0.1);
-  color: #31573b;
+  background: var(--brand-100);
+  background: color-mix(in srgb, var(--brand-700) 10%, transparent);
+  color: var(--brand-800);
 }
 
 .cs-search-entry-icon svg {
@@ -9443,22 +9464,26 @@ button.dashboard-stat-link {
   align-items: center;
   min-width: 0;
   padding: 11px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 10px;
-  background: #f7f9f7;
-  color: #65736c;
+  background: var(--n-50);
+  color: var(--muted);
 }
 
 .cs-intake-steps li.is-active {
-  border-color: rgba(17, 120, 100, 0.36);
-  background: rgba(17, 120, 100, 0.08);
-  color: #174b3d;
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 36%, transparent);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 8%, transparent);
+  color: var(--brand-800);
 }
 
 .cs-intake-steps li.is-complete {
-  border-color: rgba(17, 120, 100, 0.2);
-  background: #f2f8f5;
-  color: #2f6354;
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 20%, transparent);
+  background: var(--n-50);
+  color: var(--brand-800);
 }
 
 .cs-order-form-steps {
@@ -9472,7 +9497,7 @@ button.dashboard-stat-link {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--surface);
   font-weight: 900;
 }
 
@@ -9499,7 +9524,7 @@ button.dashboard-stat-link {
 
 .cs-search-entry-form > label {
   font-weight: 800;
-  color: #263a31;
+  color: var(--text-secondary);
 }
 
 .cs-search-entry-form > div {
@@ -9510,12 +9535,12 @@ button.dashboard-stat-link {
 }
 
 .cs-search-entry-form > div > svg {
-  color: #31573b;
+  color: var(--brand-800);
 }
 
 .cs-search-entry-note {
   margin: 0;
-  color: var(--muted-text);
+  color: var(--muted);
   font-size: 0.86rem;
   line-height: 1.6;
 }
@@ -9525,9 +9550,10 @@ button.dashboard-stat-link {
   display: grid;
   gap: 14px;
   padding: 18px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-hero-panel {
@@ -9546,9 +9572,10 @@ button.dashboard-stat-link {
   gap: 12px;
   align-items: end;
   padding: 14px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-search-field {
@@ -9597,10 +9624,11 @@ button.dashboard-stat-link {
   gap: 7px;
   min-height: 42px;
   padding: 9px 11px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #f9faf8;
-  color: #25362f;
+  background: var(--n-50);
+  color: var(--text-secondary);
   font-weight: 800;
   overflow-wrap: anywhere;
 }
@@ -9618,10 +9646,11 @@ button.dashboard-stat-link {
   align-items: center;
   min-height: 82px;
   padding: 12px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #f9faf8;
-  color: #25362f;
+  background: var(--n-50);
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: start;
 }
@@ -9630,7 +9659,7 @@ button.dashboard-stat-link {
   grid-row: span 2;
   width: 20px;
   height: 20px;
-  color: #31573b;
+  color: var(--brand-800);
 }
 
 .cs-workflow-card span,
@@ -9646,21 +9675,30 @@ button.dashboard-stat-link {
 
 .cs-workflow-card strong {
   justify-self: end;
-  color: #17251f;
+  color: var(--fg);
   font-size: 1.35rem;
   line-height: 1;
 }
 
 .cs-workflow-card small {
   grid-column: 2 / -1;
-  color: var(--muted-text);
+  color: var(--muted);
   font-weight: 700;
 }
 
-.cs-workflow-card.is-active,
 .cs-workflow-card:hover {
-  border-color: rgba(17, 120, 100, 0.36);
-  background: rgba(17, 120, 100, 0.08);
+  border-color: var(--brand-100);
+  border-color: color-mix(in srgb, var(--brand-700) 36%, transparent);
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 8%, transparent);
+}
+
+/* Active complaints workflow tab: the section accent (customer service). */
+.cs-workflow-card.is-active {
+  border-color: var(--sec-accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--line-subtle);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sec-accent) 16%, transparent);
 }
 
 .cs-service-layout {
@@ -9677,9 +9715,10 @@ button.dashboard-stat-link {
   gap: 14px;
   min-width: 0;
   padding: 16px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-work-panel {
@@ -9725,7 +9764,7 @@ button.dashboard-stat-link {
 .cs-action-panel .reference-card,
 .cs-empty-action {
   border-radius: 8px;
-  background: #fffdf8;
+  background: var(--surface);
 }
 
 .cs-empty-action {
@@ -9734,8 +9773,9 @@ button.dashboard-stat-link {
   place-items: center;
   min-height: 160px;
   padding: 18px;
-  border: 1px dashed rgba(48, 62, 55, 0.22);
-  color: var(--muted-text);
+  border: 1px dashed var(--line);
+  border: 1px dashed color-mix(in srgb, var(--n-700) 22%, transparent);
+  color: var(--muted);
   text-align: center;
 }
 
@@ -9744,7 +9784,8 @@ button.dashboard-stat-link {
 }
 
 .cs-complaint-panel {
-  border-top: 4px solid rgba(154, 52, 18, 0.42);
+  border-top: 4px solid var(--brand-100);
+  border-top: 4px solid color-mix(in srgb, var(--brand-700) 42%, transparent);
 }
 
 .cs-complaint-context {
@@ -9753,10 +9794,10 @@ button.dashboard-stat-link {
   gap: 12px;
   align-items: center;
   padding: 12px;
-  border: 1px solid rgba(154, 52, 18, 0.18);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff7ed;
-  color: #5f2f16;
+  background: var(--n-50);
+  color: var(--text-secondary);
 }
 
 .cs-complaint-context svg {
@@ -9766,8 +9807,8 @@ button.dashboard-stat-link {
 
 .cs-complaint-context span {
   display: block;
-  color: #8a4b22;
-  font-size: 0.78rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
   font-weight: 800;
 }
 
@@ -9780,20 +9821,20 @@ button.dashboard-stat-link {
 .cs-complaint-context strong {
   display: block;
   overflow-wrap: anywhere;
-  color: #2f1c12;
+  color: var(--fg);
 }
 
 .cs-complaint-context p {
-  color: #6d4a32;
+  color: var(--text-secondary);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .cs-complaint-context-empty {
   grid-template-columns: auto minmax(0, 1fr);
-  background: #f8fafc;
-  border-color: rgba(71, 85, 105, 0.18);
-  color: #475569;
+  background: var(--n-50);
+  border-color: var(--line);
+  color: var(--muted);
 }
 
 .cs-complaint-queue {
@@ -9808,9 +9849,10 @@ button.dashboard-stat-link {
   gap: 18px;
   align-items: center;
   padding: 20px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-complaint-queue-header h1,
@@ -9840,19 +9882,20 @@ button.dashboard-stat-link {
   align-items: center;
   min-height: 78px;
   padding: 14px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-complaint-metric svg {
   width: 21px;
   height: 21px;
-  color: #31573b;
+  color: var(--brand-800);
 }
 
 .cs-complaint-metric span {
-  color: var(--muted-text);
+  color: var(--muted);
   font-weight: 750;
 }
 
@@ -9862,13 +9905,15 @@ button.dashboard-stat-link {
 
 .cs-complaint-metric.is-overdue,
 .cs-complaint-metric.is-urgent {
-  border-color: rgba(185, 72, 26, 0.22);
-  background: #fff9f4;
+  border-color: var(--bad-bg);
+  border-color: color-mix(in srgb, var(--bad-fg) 22%, transparent);
+  background: var(--bad-bg);
+  background: color-mix(in srgb, var(--bad-bg) 50%, var(--surface));
 }
 
 .cs-complaint-metric.is-overdue svg,
 .cs-complaint-metric.is-urgent svg {
-  color: #a83e18;
+  color: var(--bad-fg);
 }
 
 .cs-complaint-filter-panel {
@@ -9877,9 +9922,10 @@ button.dashboard-stat-link {
   gap: 10px;
   align-items: end;
   padding: 16px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-complaint-filter-panel > div,
@@ -9915,24 +9961,26 @@ button.dashboard-stat-link {
   align-items: center;
   min-width: 0;
   padding: 16px;
-  border: 1px solid rgba(48, 62, 55, 0.12);
-  border-inline-start: 4px solid rgba(49, 87, 59, 0.42);
+  border: 1px solid var(--n-100);
+  border: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
+  border-inline-start: 4px solid var(--brand-100);
+  border-inline-start: 4px solid color-mix(in srgb, var(--brand-800) 42%, transparent);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cs-complaint-row.is-overdue {
-  border-inline-start-color: #b9481a;
-  background: #fffaf6;
+  border-inline-start-color: var(--bad-fg);
+  background: var(--surface);
 }
 
 .cs-complaint-row.is-today {
-  border-inline-start-color: #b47a12;
+  border-inline-start-color: var(--warn-fg);
 }
 
 .cs-complaint-row.is-closed {
-  border-inline-start-color: #658276;
-  background: #fafbf9;
+  border-inline-start-color: var(--n-400);
+  background: var(--n-50);
 }
 
 .cs-complaint-row-reference,
@@ -9948,8 +9996,8 @@ button.dashboard-stat-link {
 .cs-complaint-row-customer span,
 .cs-complaint-row-detail > span,
 .cs-complaint-row-state small {
-  color: var(--muted-text);
-  font-size: 0.79rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
   font-weight: 750;
 }
 
@@ -9977,7 +10025,8 @@ button.dashboard-stat-link {
   align-items: end;
   grid-column: 1 / -1;
   padding-top: 14px;
-  border-top: 1px solid rgba(48, 62, 55, 0.12);
+  border-top: 1px solid var(--n-100);
+  border-top: 1px solid color-mix(in srgb, var(--n-700) 12%, transparent);
 }
 
 .cs-complaint-workflow > div:first-child {
@@ -10009,16 +10058,16 @@ button.dashboard-stat-link {
   justify-self: start;
   padding: 5px 9px;
   border-radius: 999px;
-  background: #eef3ef;
-  color: #31573b;
-  font-size: 0.76rem;
+  background: var(--n-100);
+  color: var(--brand-800);
+  font-size: var(--text-xs);
   font-weight: 850;
 }
 
 .cs-urgency-badge.is-critical,
 .cs-urgency-badge.is-urgent {
-  background: #fff0e8;
-  color: #a83e18;
+  background: var(--bad-bg);
+  color: var(--bad-fg);
 }
 
 @media (max-width: 1180px) {
@@ -10054,21 +10103,24 @@ button.dashboard-stat-link {
 
 .cs-action-panel .input[readonly],
 .cs-action-panel .input:disabled {
-  background: #f6f7f4;
-  color: #526058;
+  background: var(--n-50);
+  color: var(--muted);
   opacity: 1;
 }
 
 .cs-order-panel {
-  border-top: 4px solid rgba(49, 87, 59, 0.52);
+  border-top: 4px solid var(--brand-100);
+  border-top: 4px solid color-mix(in srgb, var(--brand-800) 52%, transparent);
 }
 
 .cs-returns-panel {
-  border-top: 4px solid rgba(17, 120, 100, 0.48);
+  border-top: 4px solid var(--brand-100);
+  border-top: 4px solid color-mix(in srgb, var(--brand-700) 48%, transparent);
 }
 
 .cs-followup-panel {
-  border-top: 4px solid rgba(71, 85, 105, 0.38);
+  border-top: 4px solid var(--brand-100);
+  border-top: 4px solid color-mix(in srgb, var(--brand-700) 38%, transparent);
 }
 
 .cs-linked-order-strip {
@@ -10077,10 +10129,12 @@ button.dashboard-stat-link {
   gap: 8px;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid rgba(154, 52, 18, 0.18);
+  border: 1px solid var(--brand-100);
+  border: 1px solid color-mix(in srgb, var(--brand-700) 18%, transparent);
   border-radius: 8px;
-  background: rgba(154, 52, 18, 0.06);
-  color: #7c2d12;
+  background: var(--brand-50);
+  background: color-mix(in srgb, var(--brand-700) 6%, transparent);
+  color: var(--brand-800);
   font-weight: 800;
 }
 
@@ -10090,12 +10144,36 @@ button.dashboard-stat-link {
 }
 
 .cs-return-card {
-  background: #f8fffb;
+  background: var(--n-50);
+}
+
+/* Customer service typography (visual system phase 3): tabular numbers on counters, references
+   and dates; the heading font on card titles; small text at the 13px minimum (a <small> without a
+   size renders at the browser's "smaller", about 11-12px inside these cards). */
+.cs-home-metrics strong,
+.cs-workflow-card strong,
+.cs-complaint-metric strong,
+.cs-complaint-row-reference,
+.cs-linked-order-strip,
+.cs-return-card {
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-home-action strong,
+.cs-workflow-card span {
+  font-family: var(--font-head);
+}
+
+.cs-home-action small,
+.cs-intake-steps small,
+.cs-workflow-card small,
+.cs-complaint-row small {
+  font-size: var(--text-xs);
 }
 
 .field-warning {
   margin: 6px 0 0;
-  color: #9a3412;
+  color: var(--warn-fg);
   font-size: 0.82rem;
   font-weight: 800;
 }
