@@ -17,7 +17,7 @@
 // color-mix(in srgb, var(--token) N%, transparent), preceded by a plain-token fallback declaration.
 const fs = require('fs');
 const path = require('path');
-const { scan, scanCss, scanJs, lightTokenValues, format, COLOUR_ALLOWLIST, FONT_ALLOWLIST, SRC } = require('./visualLiteralScan');
+const { scan, scanCss, scanJs, scanIndexHtml, tokenBlockValues, lightTokenValues, format, COLOUR_ALLOWLIST, FONT_ALLOWLIST, SRC } = require('./visualLiteralScan');
 
 describe('visual guard: frontend/src', () => {
   const result = scan();
@@ -49,6 +49,37 @@ describe('visual guard: frontend/src', () => {
       expect([rel, Boolean(entry.why)]).toEqual([rel, true]);
     }
     expect(Object.keys(FONT_ALLOWLIST)).toEqual([]);
+  });
+});
+
+describe('visual guard: public/index.html boot screen', () => {
+  const html = scanIndexHtml();
+  const light = tokenBlockValues(':root {');
+  const dark = tokenBlockValues(':root[data-theme="dark"] {');
+  const lightValues = new Set(Object.values(light));
+  const darkValues = new Set(Object.values(dark));
+
+  test('boot colours are token values of the scheme they are drawn in', () => {
+    expect(html.light.length).toBeGreaterThanOrEqual(4);
+    expect(html.dark.length).toBeGreaterThanOrEqual(4);
+    const badLight = html.light.filter((x) => !lightValues.has(x.text.toLowerCase()));
+    const badDark = html.dark.filter((x) => !darkValues.has(x.text.toLowerCase()));
+    if (badLight.length || badDark.length || html.other.length) {
+      throw new Error(`public/index.html colours that are not token values:\n${format([...badLight, ...badDark, ...html.other])}`);
+    }
+  });
+
+  test('the boot screen uses --bg, --fg, --line and --brand-700 of each theme', () => {
+    const texts = (list) => list.map((x) => x.text.toLowerCase());
+    for (const name of ['--n-50', '--n-900', '--n-200', '--brand-700']) {
+      expect([name, texts(html.light).includes(light[name])]).toEqual([name, true]);
+      expect([name, texts(html.dark).includes(dark[name])]).toEqual([name, true]);
+    }
+  });
+
+  test('theme-color metas are the page surface of each theme', () => {
+    expect(html.metas.light).toEqual([light['--surface'], light['--surface']]);
+    expect(html.metas.dark).toEqual([dark['--surface'], dark['--surface']]);
   });
 });
 

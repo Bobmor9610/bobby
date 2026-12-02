@@ -168,6 +168,39 @@ function lightTokenValues(root = SRC) {
   return new Set([...block.matchAll(/--[\w-]+\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => m[1].toLowerCase()));
 }
 
+// Hex values of one token block in tokens.css (':root {' = light, ':root[data-theme="dark"] {' = dark).
+function tokenBlockValues(marker, root = SRC) {
+  const css = fs.readFileSync(path.join(root, 'styles/tokens.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const start = css.indexOf(marker);
+  const block = css.slice(start, css.indexOf('}', start));
+  return Object.fromEntries([...block.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2].toLowerCase()]));
+}
+
+// public/index.html (boot screen and theme-color metas, outside src): every colour must be a token
+// value of the scheme it is drawn in. Returns { light: [...], dark: [...], other: [...], metas }.
+function scanIndexHtml(file = path.join(SRC, '../public/index.html')) {
+  const html = fs.readFileSync(file, 'utf8');
+  const out = { light: [], dark: [], other: [], metas: {} };
+  const headEnd = html.indexOf('</head>');
+  for (const m of html.slice(0, headEnd).matchAll(/<meta name="theme-color"([^>]*)>/g)) {
+    const scheme = (m[1].match(/data-scheme="(\w+)"/) || [])[1];
+    out.metas[scheme] = [...m[1].matchAll(/(?:content|data-default)="([^"]*)"/g)].map((x) => x[1].toLowerCase());
+  }
+  for (const st of html.matchAll(/<style>([\s\S]*?)<\/style>/g)) {
+    const css = st[1].replace(/\/\*[\s\S]*?\*\//g, ' ');
+    for (const r of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const scheme = /dark/.test(r[1]) || /prefers-color-scheme:\s*dark/.test(css.slice(0, r.index).split('}').slice(-3).join('}')) ? 'dark' : 'light';
+      for (const c of r[2].matchAll(FUNC_RE)) {
+        const line = lineOf(html, st.index + 7 + r.index + r[1].length + 1 + c.index);
+        const item = { file: '../public/index.html', line, text: c[0] };
+        if (/^#[0-9a-fA-F]{6}$/.test(c[0])) out[scheme].push(item); else out.other.push(item);
+      }
+      for (const c of r[2].replace(/font-family:[^;]*/g, '').matchAll(NAMED_RE)) out.other.push({ file: '../public/index.html', line: 0, text: c[0] });
+    }
+  }
+  return out;
+}
+
 const format = (items) => items.map((x) => `  frontend/src/${x.file}:${x.line}  ${x.text}`).join('\n');
 
-module.exports = { scan, scanCss, scanJs, scanFile, sizePx, lightTokenValues, format, COLOUR_ALLOWLIST, FONT_ALLOWLIST, SRC };
+module.exports = { scanIndexHtml, tokenBlockValues, scan, scanCss, scanJs, scanFile, sizePx, lightTokenValues, format, COLOUR_ALLOWLIST, FONT_ALLOWLIST, SRC };

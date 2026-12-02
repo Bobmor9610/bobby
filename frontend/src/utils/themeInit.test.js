@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../public/theme-init.js'
 const run = () => new Function(source)(); // eslint-disable-line no-new-func
 
 beforeEach(() => {
+  document.cookie = `${THEME_STORAGE_KEY}=; Path=/; Max-Age=0`;
   window.localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
   document.head.innerHTML = '<meta name="theme-color" content="#ffffff" data-default="#ffffff" data-scheme="light">'
@@ -31,6 +32,26 @@ test('saved dark: data-theme="dark" and both theme-color tags take the dark colo
 });
 
 test('saved light wins over a dark device', () => {
+  window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
+  run();
+  expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+});
+
+test('the cookie is read first and survives a localStorage wipe', () => {
+  document.cookie = 'rentit-theme=dark; Path=/';
+  run();
+  expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+});
+
+test('cookie System wins over an old localStorage value', () => {
+  document.cookie = 'rentit-theme=system; Path=/';
+  window.localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+  run();
+  expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+});
+
+test('an invalid cookie value is ignored and localStorage is the fallback', () => {
+  document.cookie = 'rentit-theme=sepia; Path=/';
   window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
   run();
   expect(document.documentElement.getAttribute('data-theme')).toBe('light');
