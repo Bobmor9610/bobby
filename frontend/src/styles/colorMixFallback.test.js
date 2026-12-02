@@ -62,3 +62,37 @@ describe('color-mix() fallbacks in the operations and reports stylesheets', () =
     }
   });
 });
+
+// Orders (phase 3): the order screens and the shared order components (order list and drawer,
+// customer file, technician file, reason dialog, status chips). Their rules in index.css hold no
+// colour literal at all, and each token color-mix() follows a plain-token fallback.
+const MIN_ORDER_MIXES = 20;
+describe('color-mix() fallbacks in the orders area of index.css', () => {
+  const ORDER_SELECTOR = /\.(order-(?:compact|list|audit|detail|site-issue|proof|provider|inline|master)|customer-(?:context|request|complaint|linked|source|history|notes|empty)|action-dialog|status-(?:badge|pill)|device-(?:breakdown|filter)|warehouse-receipt(?![-\w])|proof-photo)/;
+  const css = fs.readFileSync(path.join(__dirname, '../index.css'), 'utf8');
+  const orderRules = declarationsByRule(css).filter(({ selector }) => ORDER_SELECTOR.test(selector));
+
+  test('order rules: every token color-mix() declaration has a plain fallback before it', () => {
+    const missing = [];
+    let checked = 0;
+    for (const { selector, declarations } of orderRules) {
+      for (const [index, declaration] of declarations.entries()) {
+        if (declaration.prop.startsWith('--') || !TOKEN_MIX.test(declaration.value)) continue;
+        checked += 1;
+        const previous = declarations[index - 1];
+        const ok = previous && previous.prop === declaration.prop && !/color-mix\(|#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(previous.value);
+        if (!ok) missing.push(`${selector.replace(/\s+/g, ' ').slice(0, 80)} { ${declaration.prop} }`);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(checked).toBeGreaterThan(MIN_ORDER_MIXES);
+  });
+
+  test('order rules hold no colour literal outside tokens.css', () => {
+    const literal = /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(?<![-\w])(?:white|black)(?![-\w])/;
+    const offenders = orderRules
+      .filter(({ declarations }) => declarations.some(({ prop, value }) => !prop.startsWith('--') && literal.test(value.replace(/var\([^()]*\)/g, ''))))
+      .map(({ selector }) => selector.replace(/\s+/g, ' ').slice(0, 80));
+    expect(offenders).toEqual([]);
+  });
+});
