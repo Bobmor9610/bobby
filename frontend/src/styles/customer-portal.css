@@ -1,5 +1,5 @@
 .customer-portal-page { width: 100%; min-width: 0; display: grid; gap: 20px; color: var(--ink); }
-.customer-portal-page .customer-portal-hero { padding: clamp(22px, 4vw, 42px); border: 1px solid var(--line); border-radius: 24px; background: linear-gradient(120deg, rgba(31, 107, 79, 0.08), rgba(173, 123, 61, 0.08)); box-shadow: var(--shadow); }
+.customer-portal-page .customer-portal-hero { padding: clamp(22px, 4vw, 42px); border: 1px solid var(--line); border-radius: 24px; background: var(--brand-50); box-shadow: var(--shadow); }
 .customer-portal-page h1 { font-size: clamp(1.6rem, 3vw, 2.6rem); line-height: 1.4; overflow-wrap: anywhere; }
 .customer-portal-page .customer-portal-grid, .customer-project-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .customer-portal-page .customer-portal-card { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-strong); color: var(--ink); overflow-wrap: anywhere; box-shadow: var(--shadow); }
@@ -16,7 +16,7 @@
 .customer-portal-page .customer-project-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .customer-portal-page .customer-project-schools { grid-template-columns: 1fr; }
 .customer-portal-toolbar button { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 18px; background: var(--bg); color: var(--ink); transition: background-color .15s ease, transform .15s ease; }
-.customer-portal-toolbar button:hover:not(:disabled) { background: rgba(31, 107, 79, 0.1); }
+.customer-portal-toolbar button:hover:not(:disabled) { background: var(--brand-50); }
 .customer-portal-page button:disabled { opacity: .5; cursor: default; }
 .customer-portal-page :is(button, a, input, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
@@ -34,7 +34,7 @@
 .customer-portal-card.customer-project-button:hover,
 .customer-project-schools .customer-school-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--shadow-lg);
   border-color: var(--accent);
 }
 .customer-portal-card.customer-project-button:active,
@@ -51,7 +51,7 @@
 .customer-analytics > h2 { grid-column: 1 / -1; margin: 0; }
 .customer-analytics article { min-width: 0; }
 .customer-analytics progress { width: 100%; height: 18px; accent-color: var(--accent); }
-.customer-project-evidence, .customer-project-activity { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.customer-project-activity { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .customer-evidence-section + .customer-evidence-section { margin-top: 18px; }
 .customer-evidence-section h3 { margin: 0 0 10px; font-size: 1rem; }
 .customer-activity-panel { padding: 22px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
@@ -60,19 +60,21 @@
 .customer-project-activity small { color: var(--muted); }
 .customer-project-activity a { color: var(--accent); overflow-wrap: anywhere; }
 
-/* Stage badges reuse the app-wide status palette */
+/* Stage badges follow the project execution stage tones (projects section): not yet assigned is
+   neutral; assigned and delivered are waiting (warn); installed and inspected are in progress (info);
+   closed is ok; correction required is bad. */
 .customer-stage-badge { display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
-.customer-stage-unassigned { background: rgba(102, 117, 111, 0.14); color: var(--muted); }
-.customer-stage-assigned { background: rgba(47, 111, 174, 0.14); color: var(--status-scheduled); }
-.customer-stage-delivered,
-.customer-stage-installed { background: var(--status-waiting); color: #fff; }
-.customer-stage-correction_required { background: var(--status-delayed); color: #fff; }
-.customer-stage-inspected { background: rgba(31, 107, 79, 0.14); color: var(--accent); }
-.customer-stage-closed { background: rgba(35, 128, 85, 0.16); color: var(--status-completed); }
+.customer-stage-unassigned { background: var(--n-100); color: var(--text-secondary); }
+.customer-stage-assigned,
+.customer-stage-delivered { background: var(--warn-bg); color: var(--warn-fg); }
+.customer-stage-installed,
+.customer-stage-inspected { background: var(--info-bg); color: var(--info-fg); }
+.customer-stage-correction_required { background: var(--bad-bg); color: var(--bad-fg); }
+.customer-stage-closed { background: var(--ok-bg); color: var(--ok-fg); }
 
 /* Per-school detail view */
 .customer-back-link { display: inline-flex; align-items: center; gap: 8px; width: fit-content; border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; min-height: 44px; background: var(--panel-strong); color: var(--ink); box-shadow: var(--shadow); }
-.customer-back-link:hover { background: rgba(31, 107, 79, 0.1); }
+.customer-back-link:hover { background: var(--brand-50); }
 .customer-school-hero { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .customer-table-wrap { overflow-x: auto; }
 .customer-table { width: 100%; border-collapse: collapse; }
@@ -88,25 +90,25 @@
   .customer-analytics { grid-template-columns: minmax(0, 1fr); }
   .customer-school-hero { flex-direction: column; align-items: flex-start; }
 }
-.customer-photo-count-badge { font-size: .78rem; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.customer-photo-count-badge { font-size: var(--text-xs); color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .customer-installation-coverage { margin-top: 16px; }
 .customer-installation-export { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
 .customer-school-tabs { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 18px; }
-.customer-school-tabs button { min-height: 46px; padding: 10px 20px; border: 1px solid #b8d7d0; border-radius: 14px; background: #fff; color: #184f46; font: inherit; cursor: pointer; }
-.customer-school-tabs button[aria-selected="true"] { color: #fff; background: #0f766e; border-color: #0f766e; }
-.customer-scheduled-hint { padding: 14px 18px; border-inline-start: 4px solid #0f766e; background: #edf8f5; border-radius: 10px; }
-.customer-scheduled-date { display: flex; align-items: center; gap: 6px; color: #37675d; }
+.customer-school-tabs button { min-height: 46px; padding: 10px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--brand-800); font: inherit; cursor: pointer; }
+.customer-school-tabs button[aria-selected="true"] { color: var(--on-brand); background: var(--brand-700); border-color: var(--brand-700); }
+.customer-scheduled-hint { padding: 14px 18px; border-inline-start: 4px solid var(--brand-700); background: var(--brand-50); border-radius: 10px; }
+.customer-scheduled-date { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
 .school-customer-submissions { margin-block: 20px; min-width: 0; }
 .school-customer-submissions h2 { display: flex; align-items: center; gap: 10px; }
 .school-submission-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-block: 14px; }
-.school-submission-actions button { min-height: 44px; padding: 10px 18px; border: 1px solid #aacfc4; background: #f5fbf8; color: #145748; border-radius: 12px; font: inherit; cursor: pointer; }
-.school-submission-actions button:first-child { background: #0f766e; color: white; }
+.school-submission-actions button { min-height: 44px; padding: 10px 18px; border: 1px solid var(--line); background: var(--brand-50); color: var(--brand-800); border-radius: 12px; font: inherit; cursor: pointer; }
+.school-submission-actions button:first-child { border-color: var(--brand-700); background: var(--brand-700); color: var(--on-brand); }
 .school-submission-actions button:disabled { opacity: .5; cursor: default; }
 .school-submission-form fieldset { border: 0; padding: 0; display: grid; gap: 16px; }
 .school-submission-form label { display: grid; gap: 7px; text-align: start; }
-.school-submission-form input, .school-submission-form select, .school-submission-form textarea { box-sizing: border-box; width: 100%; max-width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #b7cfc8; background: white; color: #183f37; }
-.school-submission-item { border-block-start: 1px solid #deebe6; padding-block: 18px; }
+.school-submission-form input, .school-submission-form select, .school-submission-form textarea { box-sizing: border-box; width: 100%; max-width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.school-submission-item { border-block-start: 1px solid var(--line); padding-block: 18px; }
 .school-submission-item header { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-.school-submission-item time { font-size: .8rem; color: #667b73; }
+.school-submission-item time { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .school-submission-item p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .customer-school-tabs, .school-submission-actions { display: grid; grid-template-columns: 1fr; } }

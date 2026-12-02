@@ -23,6 +23,7 @@
 //   node scripts/visual-tokenize.mjs --section ops [--write] [--review out.md] [--count]
 //     --write   apply the changes to the CSS files (default: dry run)
 //     --review  write the review list (markdown) to this path
+//     --count-all  whole-tree counts (colour literals outside the allowlist, sizes under 13px)
 //     --count   print only the remaining literal count for the section (CSS rules + section JS files),
 //               literals hidden in var() fallbacks, font sizes under 13px, and for print HTML files
 //               the literals that are not light token values
@@ -30,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'frontend/src');
@@ -266,7 +268,60 @@ export const SECTIONS = {
     cssFiles: ['index.css', 'components/additionalWorks/AdditionalWorks.css', 'components/additionalWorks/TechnicianAdditionalWorks.css'],
     ownedCssFiles: ['components/additionalWorks/AdditionalWorks.css', 'components/additionalWorks/TechnicianAdditionalWorks.css'],
   },
+  public: {
+    // Public pages (no sign-in, or the external customer): sign-in, change password and workspace
+    // chooser (auth.css), the home page (philosophy.css) and its admin editor, the legal / about /
+    // contact pages and the site footer (public-pages.css), the OAuth consent page and the customer
+    // portal (customer-portal.css, CustomerPortal, SchoolCustomerSubmissions). Brand accent only (no
+    // section accent). Dark heroes sit on the theme-fixed --scrim (tokens.css). These files were
+    // tokenized by hand (the dark heroes needed the scrim tokens); the section is kept for --count.
+    sources: [
+      'pages/Login.jsx', 'pages/ChangePassword.jsx', 'pages/WorkspaceChooser.jsx', 'pages/Home.jsx', 'pages/HomepageEditor.jsx',
+      'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+      'pages/OAuthConsent.jsx', 'pages/CustomerPortal.jsx', 'components/Footer.jsx', 'components/SchoolCustomerSubmissions.jsx',
+    ],
+    jsFiles: [
+      'pages/Login.jsx', 'pages/ChangePassword.jsx', 'pages/WorkspaceChooser.jsx', 'pages/Home.jsx', 'pages/HomepageEditor.jsx',
+      'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+      'pages/OAuthConsent.jsx', 'pages/CustomerPortal.jsx', 'components/Footer.jsx', 'components/SchoolCustomerSubmissions.jsx',
+    ],
+    prefixes: /^(customer-login|password-change|workspace-choice|philosophy|homepage|legal|about|contact|footer|site-footer|oauth|customer-portal|customer-project|customer-school|customer-stage|customer-back|customer-analytics|customer-activity|customer-evidence|customer-table|customer-photo|customer-installation|customer-scheduled|school-submission|school-customer)([-_]|$)/,
+    foreign: [],
+    extraClasses: [],
+    anchorClasses: [],
+    cssFiles: ['index.css', 'styles/auth.css', 'styles/public-pages.css', 'styles/philosophy.css', 'styles/customer-portal.css'],
+    ownedCssFiles: ['styles/auth.css', 'styles/public-pages.css', 'styles/philosophy.css', 'styles/customer-portal.css'],
+  },
+  rest: {
+    // Everything left after the six sections and the public pages: every rule of every stylesheet in
+    // frontend/src except tokens.css (technician workspace, system / app control, audit log, field
+    // guide, closure monitor, assistant, the shared .panel / .btn-* / .input / .segmented-control /
+    // .user-chip blocks). Rules already on the tokens have nothing to change, so running it over the
+    // whole tree only touches what is left.
+    all: true,
+    sources: [],
+    jsFiles: [''],
+    printFiles: ['utils/endOfDayPrintReport.js', 'utils/performancePeriodsExport.js', 'utils/endOfDayWorkbook.js'],
+    prefixes: /^$/,
+    foreign: [],
+    extraClasses: [],
+    anchorClasses: [],
+    get cssFiles() { return allCssFiles(); },
+    get ownedCssFiles() { return allCssFiles(); },
+  },
 };
+
+function allCssFiles() {
+  const out = [];
+  const walkCss = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== 'node_modules') walkCss(p); } else if (e.name.endsWith('.css')) out.push(path.relative(SRC, p).split(path.sep).join('/'));
+    }
+  };
+  walkCss(SRC);
+  return out.filter((f) => f !== 'styles/tokens.css').sort();
+}
 
 // ---------- colour math ----------
 const hex2rgb = (h) => {
@@ -718,6 +773,15 @@ function main() {
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
   const section = opt('--section') || 'ops';
   if (!SECTIONS[section]) { console.error(`unknown section ${section}`); process.exit(2); }
+  if (args.includes('--count-all')) {
+    // Whole frontend/src, the phase 5 guard's own scanner (styles/visualLiteralScan.js).
+    const require = createRequire(import.meta.url);
+    const { scan } = require(path.join(SRC, 'styles/visualLiteralScan.js'));
+    const r = scan();
+    const byFile = (list) => list.reduce((m, x) => ({ ...m, [x.file]: (m[x.file] || 0) + 1 }), {});
+    console.log(JSON.stringify({ colourLiteralsOutsideAllowlist: r.colours.length, fontSizesUnder13: r.fonts.length, printLiterals: r.printLiterals.length, colours: byFile(r.colours), fonts: byFile(r.fonts) }, null, 2));
+    return;
+  }
   if (args.includes('--count')) {
     const c = countLiterals(section);
     console.log(JSON.stringify({ section, cssOccurrences: c.css, cssDistinct: c.cssDistinct.size, jsOccurrences: c.js, varFallbackLiterals: c.varFallback, fontUnder13: c.fontUnder13, perFile: c.perFile, print: c.print }, null, 2));

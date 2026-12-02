@@ -1,6 +1,3 @@
-.auth-page {
-  align-items: center;
-}
 
 .mobile-entry {
   min-height: calc(100vh - 120px);
@@ -24,8 +21,8 @@
 .mobile-entry-feature {
   padding: 16px 18px;
   border-radius: 20px;
-  border: 1px solid rgba(17, 24, 39, 0.08);
-  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--line);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -47,37 +44,11 @@
   margin-top: 10px;
 }
 
-.notification-card {
-  margin-top: 4px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  border: 1px solid rgba(17, 24, 39, 0.08);
-  background: linear-gradient(135deg, rgba(255, 183, 77, 0.14), rgba(15, 23, 42, 0.68));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.notification-card p {
-  margin: 6px 0 0;
-  color: rgba(255, 255, 255, 0.78);
-}
-
-html[dir='rtl'] .notification-card {
-  text-align: right;
-}
-
 .mobile-entry .btn-primary,
 .mobile-entry .btn-secondary,
 .mobile-entry .btn-light {
   min-width: 180px;
   justify-content: center;
-}
-
-.auth-card {
-  display: grid;
-  gap: 12px;
 }
 
 .customer-login-page {
@@ -88,7 +59,7 @@ html[dir='rtl'] .notification-card {
   overflow: hidden;
   border-radius: 30px;
   isolation: isolate;
-  background: #17211c;
+  background: var(--scrim);
   box-shadow: var(--shadow);
 }
 
@@ -110,9 +81,10 @@ html[dir='rtl'] .notification-card {
   position: absolute;
   inset: 0;
   z-index: 1;
+  background: var(--scrim);
   background:
-    linear-gradient(90deg, rgba(16, 26, 22, 0.92), rgba(16, 26, 22, 0.58) 48%, rgba(16, 26, 22, 0.28)),
-    linear-gradient(180deg, rgba(16, 26, 22, 0.18), rgba(16, 26, 22, 0.78));
+    linear-gradient(90deg, color-mix(in srgb, var(--scrim) 92%, transparent), color-mix(in srgb, var(--scrim) 58%, transparent) 48%, color-mix(in srgb, var(--scrim) 28%, transparent)),
+    linear-gradient(180deg, color-mix(in srgb, var(--scrim) 18%, transparent), color-mix(in srgb, var(--scrim) 78%, transparent));
 }
 
 .customer-login-layout {
@@ -134,14 +106,14 @@ html[dir='rtl'] .notification-card {
 .customer-login-info {
   display: grid;
   gap: 18px;
-  color: #fff;
+  color: var(--on-scrim);
 }
 
 .customer-login-kicker,
 .customer-login-card-head p {
   margin: 0;
-  color: #d9bd80;
-  font-size: 0.78rem;
+  color: var(--scrim-accent);
+  font-size: var(--text-xs);
   font-weight: 900;
   text-transform: uppercase;
 }
@@ -149,17 +121,18 @@ html[dir='rtl'] .notification-card {
 .customer-login-info h1 {
   max-width: 12ch;
   margin: 0;
-  color: #fff;
+  color: var(--on-scrim);
   font-size: clamp(2.6rem, 6vw, 5.6rem);
   line-height: 0.98;
   letter-spacing: 0;
-  text-shadow: 0 3px 24px rgba(0, 0, 0, 0.72);
+  text-shadow: 0 3px 24px var(--scrim);
 }
 
 .customer-login-info > p {
   max-width: 660px;
   margin: 0;
-  color: rgba(255, 255, 255, 0.84);
+  color: var(--on-scrim);
+  color: color-mix(in srgb, var(--on-scrim) 84%, transparent);
   font-size: 1.08rem;
   line-height: 1.9;
 }
@@ -176,9 +149,11 @@ html[dir='rtl'] .notification-card {
   min-height: 40px;
   padding: 8px 14px;
   border-radius: 999px;
-  color: rgba(255, 255, 255, 0.94);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--on-scrim);
+  background: transparent;
+  background: color-mix(in srgb, var(--on-scrim) 10%, transparent);
+  border: 1px solid var(--on-scrim);
+  border: 1px solid color-mix(in srgb, var(--on-scrim) 18%, transparent);
   font-weight: 900;
 }
 
@@ -187,9 +162,9 @@ html[dir='rtl'] .notification-card {
   gap: 16px;
   padding: clamp(22px, 4vw, 30px);
   border-radius: 28px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.64);
-  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.24);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
@@ -207,7 +182,7 @@ html[dir='rtl'] .notification-card {
   align-items: center;
   justify-content: center;
   border-radius: 18px;
-  color: #fff;
+  color: var(--on-brand);
   background: linear-gradient(135deg, var(--brand-dark), var(--accent));
 }
 
@@ -232,9 +207,9 @@ html[dir='rtl'] .notification-card {
 
 .customer-login-field .input {
   min-height: 52px;
-  border: 1px solid rgba(49, 87, 59, 0.16);
+  border: 1px solid var(--line);
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--surface);
 }
 
 .customer-login-field small {
@@ -251,43 +226,9 @@ html[dir='rtl'] .customer-login-submit svg {
   transform: scaleX(-1);
 }
 
-.mobile-auth-page .auth-layout {
-  width: min(720px, calc(100% - 24px));
-  margin: 0 auto;
-}
-
-.mobile-auth-page .auth-card button,
-.mobile-auth-page .auth-card .input {
-  min-height: 52px;
-}
-
-.demo-grid {
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-}
-
-.preset-card {
-  display: grid;
-  gap: 8px;
-  border: 1px solid var(--line);
-  background: #fff;
-  text-align: left;
-}
-
-button.preset-card {
-  cursor: pointer;
-}
-
-.static-card {
-  box-shadow: none;
-}
-
-.helper-panel {
-  max-width: 820px;
-}
-
 /* Mobile auth: full-bleed login aligned with the hero background */
 body.ui-mobile .auth-route-layout {
-  background: #17211c;
+  background: var(--scrim);
 }
 
 body.ui-mobile .auth-route-layout .app-shell.auth-route-shell {
@@ -302,20 +243,24 @@ body.ui-mobile .auth-route-layout .app-route-shell {
 }
 
 body.ui-mobile .auth-route-layout .nav-wrap {
-  background: rgba(16, 26, 22, 0.92);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
+  background: var(--scrim);
+  background: color-mix(in srgb, var(--scrim) 92%, transparent);
+  border-bottom-color: var(--scrim);
+  border-bottom-color: color-mix(in srgb, var(--on-scrim) 8%, transparent);
   box-shadow: none;
 }
 
 body.ui-mobile .auth-route-layout .brand,
 body.ui-mobile .auth-route-layout .brand span:last-child {
-  color: #fff;
+  color: var(--on-scrim);
 }
 
 body.ui-mobile .auth-route-layout .btn-language-compact {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: rgba(255, 255, 255, 0.92);
+  background: var(--scrim);
+  background: color-mix(in srgb, var(--on-scrim) 12%, transparent);
+  border-color: var(--on-scrim);
+  border-color: color-mix(in srgb, var(--on-scrim) 18%, transparent);
+  color: var(--on-scrim);
 }
 
 body.ui-mobile .auth-route-layout .customer-login-page {
@@ -360,9 +305,10 @@ body.ui-mobile .auth-route-layout .customer-login-field {
 }
 
 body.ui-mobile .auth-route-layout .customer-login-bg::after {
+  background: var(--scrim);
   background:
-    linear-gradient(180deg, rgba(16, 26, 22, 0.72), rgba(16, 26, 22, 0.92)),
-    linear-gradient(90deg, rgba(16, 26, 22, 0.88), rgba(16, 26, 22, 0.72));
+    linear-gradient(180deg, color-mix(in srgb, var(--scrim) 72%, transparent), color-mix(in srgb, var(--scrim) 92%, transparent)),
+    linear-gradient(90deg, color-mix(in srgb, var(--scrim) 88%, transparent), color-mix(in srgb, var(--scrim) 72%, transparent));
 }
 
 .nav-links-auth-hidden {
@@ -371,20 +317,21 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 
 /* Philosophical sign-in: one trusted entrance, with routing derived from the account. */
 .customer-login-page {
-  --login-night: #0b1f1a;
-  --login-night-soft: #123128;
-  --login-paper: #f5f1e8;
-  --login-paper-strong: #fcfaf5;
-  --login-copper: #b7864d;
-  --login-copper-light: #ddb77d;
-  --login-line-light: rgba(221, 183, 125, 0.24);
+  /* The sign-in hero sits on the theme-fixed scrim; the card is a normal surface. Copper became the
+     brand accent (scrim-accent on the dark hero, brand-700 on the card). */
+  --login-night: var(--scrim);
+  --login-paper: var(--surface);
+  --login-copper: var(--brand-700);
+  --login-copper-light: var(--scrim-accent);
+  --login-line-light: color-mix(in srgb, var(--scrim-accent) 24%, transparent);
   min-height: min(780px, calc(100svh - 132px));
   border: 1px solid var(--login-line-light);
   border-radius: 8px 8px 42px 8px;
+  background: var(--scrim);
   background:
-    radial-gradient(circle at 76% 28%, rgba(183, 134, 77, 0.14), transparent 25rem),
-    linear-gradient(135deg, var(--login-night), #102a23 58%, #18382e);
-  box-shadow: 0 34px 80px rgba(7, 25, 20, 0.22);
+    radial-gradient(circle at 76% 28%, color-mix(in srgb, var(--scrim-accent) 14%, transparent), transparent 25rem),
+    linear-gradient(135deg, var(--scrim), color-mix(in srgb, var(--scrim-accent) 8%, var(--scrim)) 58%, color-mix(in srgb, var(--scrim-accent) 14%, var(--scrim)));
+  box-shadow: var(--shadow-lg);
 }
 
 .customer-login-bg {
@@ -405,7 +352,8 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   height: 1px;
   top: 26%;
   inset-inline-end: -8%;
-  background: linear-gradient(90deg, transparent, rgba(221, 183, 125, 0.38), transparent);
+  background: transparent;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--scrim-accent) 38%, transparent), transparent);
   transform: rotate(-24deg);
   transform-origin: center;
 }
@@ -415,7 +363,8 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   height: 74%;
   top: 8%;
   inset-inline-end: 29%;
-  background: linear-gradient(180deg, transparent, rgba(221, 183, 125, 0.32), transparent);
+  background: transparent;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--scrim-accent) 32%, transparent), transparent);
   transform: rotate(32deg);
 }
 
@@ -427,7 +376,8 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 }
 
 .customer-login-orbit {
-  border: 1px solid rgba(221, 183, 125, 0.22);
+  border: 1px solid var(--scrim);
+  border: 1px solid color-mix(in srgb, var(--scrim-accent) 22%, transparent);
 }
 
 .customer-login-orbit-one {
@@ -450,7 +400,8 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   top: 28%;
   inset-inline-end: 22%;
   background: var(--login-copper-light);
-  box-shadow: 0 0 0 9px rgba(221, 183, 125, 0.1);
+  box-shadow: none;
+  box-shadow: 0 0 0 9px color-mix(in srgb, var(--scrim-accent) 10%, transparent);
 }
 
 .customer-login-layout {
@@ -469,7 +420,7 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 .customer-login-kicker,
 .customer-login-card-head p {
   color: var(--login-copper-light);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   letter-spacing: 0.14em;
 }
 
@@ -490,7 +441,8 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 
 .customer-login-info > p {
   max-width: 580px;
-  color: rgba(245, 241, 232, 0.72);
+  color: var(--on-scrim);
+  color: color-mix(in srgb, var(--on-scrim) 76%, transparent);
   font-size: 1rem;
   line-height: 1.85;
 }
@@ -508,12 +460,14 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   grid-template-columns: 44px 1fr;
   align-items: center;
   gap: 12px;
-  border-top: 1px solid rgba(245, 241, 232, 0.16);
-  color: rgba(245, 241, 232, 0.92);
+  border-top: 1px solid var(--scrim);
+  border-top: 1px solid color-mix(in srgb, var(--on-scrim) 16%, transparent);
+  color: var(--on-scrim);
 }
 
 .customer-login-principles > div:last-child {
-  border-bottom: 1px solid rgba(245, 241, 232, 0.16);
+  border-bottom: 1px solid var(--scrim);
+  border-bottom: 1px solid color-mix(in srgb, var(--on-scrim) 16%, transparent);
 }
 
 .customer-login-principles span {
@@ -523,7 +477,7 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   border-radius: 0;
   color: var(--login-copper-light);
   background: transparent;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -536,36 +490,36 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   align-self: center;
   gap: 20px;
   padding: clamp(26px, 4vw, 40px);
-  border: 1px solid rgba(183, 134, 77, 0.26);
+  border: 1px solid var(--line);
   border-radius: 8px 8px 30px 8px;
-  background: linear-gradient(145deg, var(--login-paper-strong), var(--login-paper));
-  box-shadow: 0 28px 64px rgba(3, 17, 13, 0.3);
+  background: var(--login-paper);
+  box-shadow: var(--shadow-lg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
 .customer-login-card-head {
   padding-bottom: 20px;
-  border-bottom: 1px solid rgba(16, 33, 28, 0.14);
+  border-bottom: 1px solid var(--line);
 }
 
 .customer-login-lock {
   width: 48px;
   height: 48px;
-  border: 1px solid rgba(183, 134, 77, 0.36);
+  border: 1px solid var(--brand-700);
   border-radius: 50%;
-  color: var(--login-copper-light);
-  background: var(--login-night);
+  color: var(--on-brand);
+  background: var(--brand-700);
 }
 
 .customer-login-card-head h2 {
-  color: #10211c;
+  color: var(--fg);
   font-size: 1.5rem;
   letter-spacing: -0.02em;
 }
 
 .customer-login-card-head p {
-  color: #886435;
+  color: var(--brand-700);
   letter-spacing: 0.08em;
 }
 
@@ -574,27 +528,27 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 }
 
 .customer-login-field span {
-  color: #10211c;
+  color: var(--fg);
   font-size: 0.84rem;
 }
 
 .customer-login-field .input {
   min-height: 54px;
-  border: 1px solid rgba(16, 33, 28, 0.2);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  color: #10211c;
-  background: rgba(252, 250, 245, 0.76);
+  color: var(--fg);
+  background: var(--surface);
   box-shadow: none;
 }
 
 .customer-login-field .input:focus {
-  border-color: var(--login-copper);
-  box-shadow: 0 0 0 3px rgba(183, 134, 77, 0.14);
+  border-color: var(--focus-color);
+  box-shadow: var(--focus-ring);
 }
 
 .customer-login-field small {
-  color: rgba(16, 33, 28, 0.58);
-  font-size: 0.76rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 .customer-login-access-note {
@@ -603,28 +557,28 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   gap: 9px;
   margin: -2px 0 0;
   padding-top: 16px;
-  border-top: 1px solid rgba(16, 33, 28, 0.1);
-  color: rgba(16, 33, 28, 0.64);
-  font-size: 0.78rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-xs);
   line-height: 1.55;
 }
 
 .customer-login-access-note svg {
   flex: 0 0 auto;
   margin-top: 2px;
-  color: #886435;
+  color: var(--brand-700);
 }
 
 .customer-login-submit {
   min-height: 56px;
-  border: 1px solid var(--login-night);
+  border: 1px solid var(--brand-700);
   border-radius: 6px;
-  background: var(--login-night);
+  background: var(--brand-700);
   box-shadow: none;
 }
 
 .customer-login-submit:hover:not(:disabled) {
-  background: var(--login-night-soft);
+  background: var(--brand-800);
   transform: translateY(-1px);
 }
 
@@ -644,17 +598,17 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid rgba(16, 33, 28, 0.14);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  color: #10211c;
-  background: rgba(252, 250, 245, 0.72);
+  color: var(--fg);
+  background: var(--surface);
   text-align: start;
 }
 
 .workspace-choice-page .customer-login-role-grid button:hover,
 .workspace-choice-page .customer-login-role-grid button.is-selected {
-  border-color: rgba(183, 134, 77, 0.66);
-  background: #fffdf8;
+  border-color: var(--brand-700);
+  background: var(--brand-50);
 }
 
 .workspace-choice-page .customer-login-role-grid button > svg:first-child {
@@ -666,11 +620,11 @@ body.ui-mobile .auth-route-layout .customer-login-bg::after {
 }
 
 .workspace-choice-page .customer-login-role-grid button small {
-  color: rgba(16, 33, 28, 0.56);
+  color: var(--muted);
 }
 
 body.ui-mobile .auth-route-layout {
-  background: var(--login-night, #0b1f1a);
+  background: var(--scrim);
 }
 
 body.ui-mobile .auth-route-layout .customer-login-page {

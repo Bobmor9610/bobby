@@ -25,8 +25,8 @@ export const createPdfExportRoot = ({
     opacity: '1',
     visibility: 'hidden',
     pointerEvents: 'none',
-    background: '#fff',
-    color: '#1f2937',
+    background: '#ffffff',
+    color: '#17251f',
     fontFamily,
     padding: '28px',
     unicodeBidi: 'plaintext',
@@ -34,7 +34,14 @@ export const createPdfExportRoot = ({
   return root;
 };
 
+// PDF exports are always light: html2canvas draws a cloned document, so the clone gets
+// data-theme="light" whatever the screen theme (the page itself does not change).
+export const forceLightClone = (clonedDocument) => {
+  if (clonedDocument?.documentElement) clonedDocument.documentElement.setAttribute('data-theme', 'light');
+};
+
 export const preparePdfClone = (clonedDocument) => {
+  forceLightClone(clonedDocument);
   clonedDocument.querySelectorAll(PDF_EXPORT_SELECTOR).forEach((clonedRoot) => {
     Object.assign(clonedRoot.style, {
       position: 'relative',

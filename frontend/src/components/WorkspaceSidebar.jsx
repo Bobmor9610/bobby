@@ -4,6 +4,7 @@ import { FiGlobe, FiHelpCircle, FiLogOut, FiMenu, FiX } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import { useLang } from '../context/LangContext';
 import { openWorkspaceGuide } from './WorkspaceGuide';
+import ThemeSwitch from './ThemeSwitch';
 import { getOperationalDate } from '../utils/internalOrders';
 import { getWorkspaceNavSections } from '../utils/workspaceNavigation';
 import { getWorkspaceBasePath, getWorkspaceRoleLabel } from '../utils/workspaceRoles';
@@ -341,6 +342,7 @@ export default function WorkspaceSidebar() {
           <FiHelpCircle aria-hidden="true" />
           <span>{labels.guide}</span>
         </button>
+        <ThemeSwitch className="workspace-sidebar-theme" lang={lang} />
         <button className="workspace-sidebar-footer-btn" type="button" onClick={toggleLang}>
           <FiGlobe aria-hidden="true" />
           <span>{labels.language}</span>

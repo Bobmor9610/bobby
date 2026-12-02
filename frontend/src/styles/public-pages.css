@@ -10,10 +10,8 @@
 .legal-card {
   padding: clamp(22px, 3vw, 32px);
   border-radius: 28px;
-  border: 1px solid rgba(17, 24, 39, 0.08);
-  background:
-    radial-gradient(circle at top right, rgba(217, 107, 39, 0.12), transparent 35%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(248, 243, 234, 0.96));
+  border: 1px solid var(--line);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -23,7 +21,7 @@
 }
 
 .legal-page-kicker {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--brand-dark);
@@ -91,7 +89,7 @@
   min-height: 44px;
   padding: 10px 16px;
   border-radius: 16px;
-  background: rgba(17, 120, 100, 0.08);
+  background: var(--brand-50);
   color: var(--accent);
   font-weight: 700;
 }
@@ -107,8 +105,8 @@
   gap: 6px;
   padding: 18px;
   border-radius: 22px;
-  border: 1px solid rgba(17, 24, 39, 0.08);
-  background: rgba(245, 241, 232, 0.72);
+  border: 1px solid var(--line);
+  background: var(--bg);
   transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 
@@ -134,10 +132,8 @@
 .about-section,
 .about-final {
   border-radius: 28px;
-  border: 1px solid rgba(49, 87, 59, 0.12);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(247, 242, 229, 0.94)),
-    #fff;
+  border: 1px solid var(--line);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -145,16 +141,17 @@
   display: grid;
   gap: 16px;
   padding: clamp(26px, 5vw, 44px);
-  color: #fff;
+  color: var(--on-scrim);
+  background: var(--scrim);
   background:
-    linear-gradient(135deg, rgba(49, 87, 59, 0.96), rgba(32, 47, 62, 0.94)),
-    #17211c;
+    linear-gradient(135deg, color-mix(in srgb, var(--scrim-accent) 14%, var(--scrim)), var(--scrim)),
+    var(--scrim);
 }
 
 .about-kicker {
   margin: 0;
-  color: #d9bd80;
-  font-size: 0.78rem;
+  color: var(--scrim-accent);
+  font-size: var(--text-xs);
   font-weight: 900;
   text-transform: uppercase;
 }
@@ -176,7 +173,8 @@
 
 .about-hero p {
   max-width: 840px;
-  color: rgba(255, 255, 255, 0.84);
+  color: var(--on-scrim);
+  color: color-mix(in srgb, var(--on-scrim) 84%, transparent);
   font-size: 1.08rem;
   line-height: 1.9;
 }
@@ -189,12 +187,15 @@
   flex-wrap: wrap;
   padding: 10px 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--scrim);
+  background: color-mix(in srgb, var(--on-scrim) 12%, transparent);
+  border: 1px solid var(--on-scrim);
+  border: 1px solid color-mix(in srgb, var(--on-scrim) 18%, transparent);
 }
 
 .about-owner-pill span {
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--on-scrim);
+  color: color-mix(in srgb, var(--on-scrim) 76%, transparent);
 }
 
 .about-section {
@@ -228,8 +229,8 @@
 .about-service-card,
 .about-workflow-card {
   border-radius: 22px;
-  border: 1px solid rgba(49, 87, 59, 0.1);
-  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid var(--line);
+  background: var(--bg);
 }
 
 .about-service-card {
@@ -263,7 +264,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(184, 135, 69, 0.16);
+  background: var(--brand-100);
   color: var(--brand-dark);
   font-weight: 900;
 }
@@ -288,7 +289,7 @@
   min-height: 42px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(49, 87, 59, 0.1);
+  background: var(--brand-100);
   color: var(--brand-dark);
   font-weight: 900;
 }
@@ -297,9 +298,7 @@
   display: grid;
   gap: 12px;
   padding: clamp(26px, 5vw, 42px);
-  background:
-    linear-gradient(135deg, rgba(49, 87, 59, 0.12), rgba(184, 135, 69, 0.12)),
-    rgba(255, 255, 255, 0.94);
+  background: var(--brand-50);
 }
 
 .about-final h2 {
@@ -324,15 +323,19 @@
   justify-content: center;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--scrim);
+  background: color-mix(in srgb, var(--on-scrim) 8%, transparent);
+  color: var(--on-scrim);
+  border: 1px solid var(--on-scrim);
+  border: 1px solid color-mix(in srgb, var(--on-scrim) 14%, transparent);
   transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
 .footer-legal-links a:hover {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: var(--scrim);
+  background: color-mix(in srgb, var(--on-scrim) 14%, transparent);
+  border-color: var(--on-scrim);
+  border-color: color-mix(in srgb, var(--on-scrim) 22%, transparent);
 }
 
 @media (max-width: 900px) {

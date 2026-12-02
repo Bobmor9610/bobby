@@ -1,3 +1,4 @@
+import { forceLightClone } from './pdfExportDom';
 import {
   formatDateTimeLabel,
   formatOrderReturnSlaLabel,
@@ -728,6 +729,7 @@ const exportMonitoringPdf = async (payload, lang) => {
           scrollY: 0,
           windowWidth: 1120,
           onclone: (clonedDocument) => {
+            forceLightClone(clonedDocument);
             const clonedNode = clonedDocument.querySelector('[data-pdf-export="true"]');
             if (!clonedNode) {
               return;
