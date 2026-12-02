@@ -139,6 +139,42 @@ export const SECTIONS = {
     cssFiles: ['index.css'],
     ownedCssFiles: [],
   },
+  cs: {
+    // Customer service: the CS home and customer search, manual order entry (OrderIntakeForm),
+    // complaints (intake, queue, case context), returns, the engagement / follow-up queues and the
+    // interaction timeline and dialog, and the WhatsApp triage page. The CS orders list and order
+    // page are the orders section; CustomerFile is an orders component; the /customer portal
+    // (CustomerPortal, customer-portal.css) is the public-pages phase.
+    sources: [
+      'components/customerService/', 'pages/CustomerComplaints.jsx', 'pages/CustomerEngagementWorkspace.jsx',
+      'pages/CustomerEngagementTimeline.jsx', 'pages/WhatsAppTriagePage.jsx',
+    ],
+    jsFiles: [
+      'components/customerService/', 'pages/CustomerComplaints.jsx', 'pages/CustomerEngagementWorkspace.jsx',
+      'pages/CustomerEngagementTimeline.jsx', 'pages/WhatsAppTriagePage.jsx',
+    ],
+    // cs-*, ces-* (engagement workspace), the CS shells and the intake form blocks.
+    prefixes: /^(cs|ces|customer-service|customer-engagement|complaint-queue|customer-device|intake-form|field-warning)([-_]|$)/,
+    // Operations, reports and orders (phase 3, done) and the later sections stay out of scope.
+    foreign: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'pages/ClosureMonitorPage.jsx',
+      'components/reportsUi/', 'components/OrderDetailCoreSections.jsx', 'components/OrderDeviceBreakdown.jsx',
+      'components/OrderInternalChatPanel.jsx', 'components/OrderMasterDetail.jsx', 'components/OrderProviderHistory.jsx',
+      'components/OrderWhatsAppChatPanel.jsx', 'components/customer/', 'components/ui/ActionDialog.jsx',
+      'pages/Project', 'pages/CustomerPortal.jsx', 'pages/AccountantWorkspace.jsx', 'components/additionalWorks/',
+      'pages/TechnicianAdditionalWorks.jsx', 'pages/Home.jsx', 'pages/AboutUs.jsx', 'pages/ContactUs.jsx',
+      'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+      'pages/TechnicianManagerProjects.jsx', 'pages/TechnicianProjectTasks.jsx', 'pages/SchoolOperationsWorkspace.jsx',
+      'components/AddEvidenceDialog.jsx', 'components/Evidence', 'components/SchoolCustomerSubmissions.jsx',
+    ],
+    extraClasses: [],
+    anchorClasses: [],
+    cssFiles: ['index.css', 'styles/customer-service-workspace.css'],
+    ownedCssFiles: ['styles/customer-service-workspace.css'],
+  },
 };
 
 // ---------- colour math ----------
