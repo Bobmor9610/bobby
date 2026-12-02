@@ -69,6 +69,11 @@ const PAIRS = [
   ['--sec-projects', '--surface', 'projects accent'],
   ['--sec-finance', '--surface', 'finance accent'],
   ['--sec-cs', '--surface', 'customer service accent'],
+  ['--sec-projects', '--bg', 'projects accent on page background'],
+  // Active tabs filled with the section accent carry on-brand text.
+  ['--on-brand', '--sec-projects', 'active project tab label'],
+  ['--on-brand', '--sec-finance', 'active finance tab label'],
+  ['--on-brand', '--sec-cs', 'active customer service tab label'],
 ];
 
 describe.each([['light', light], ['dark', dark]])('%s tokens', (_, scope) => {
@@ -100,7 +105,7 @@ test('approved palette values are kept exactly', () => {
   expect(light).toMatchObject({
     '--brand-800': '#0f4d34', '--brand-700': '#14643d', '--brand-600': '#1d7a4d', '--brand-100': '#e3f1e9', '--brand-50': '#f2f8f4',
     '--n-900': '#17251f', '--n-700': '#36463f', '--n-600': '#4f5f58', '--n-400': '#8b9893', '--n-200': '#d6dfdb', '--n-100': '#e9efec', '--n-50': '#f6f9f7', '--surface': '#ffffff',
-    '--sec-ops': '#14643d', '--sec-reports': '#1f5f8b', '--sec-orders': '#5b4b8a', '--sec-projects': '#8a5300', '--sec-finance': '#0e6e6e', '--sec-cs': '#9c3d5a',
+    '--sec-ops': '#14643d', '--sec-reports': '#1f5f8b', '--sec-orders': '#5b4b8a', '--sec-projects': '#475b6e', '--sec-finance': '#0e6e6e', '--sec-cs': '#9c3d5a',
   });
-  expect(darkExplicit).toMatchObject({ '--brand-700': '#6cc596', '--n-900': '#e8efeb', '--surface': '#18221d', '--sec-cs': '#ee9ab3' });
+  expect(darkExplicit).toMatchObject({ '--brand-700': '#6cc596', '--n-900': '#e8efeb', '--surface': '#18221d', '--sec-cs': '#ee9ab3', '--sec-projects': '#a9bccd' });
 });

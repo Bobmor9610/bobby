@@ -47,7 +47,7 @@
   --sec-ops: #14643d;
   --sec-reports: #1f5f8b;
   --sec-orders: #5b4b8a;
-  --sec-projects: #8a5300;
+  --sec-projects: #475b6e;
   --sec-finance: #0e6e6e;
   --sec-cs: #9c3d5a;
   --sec-accent: var(--brand-700);
@@ -130,7 +130,7 @@
     --sec-ops: #6cc596;
     --sec-reports: #8ec2ea;
     --sec-orders: #b9a8ea;
-    --sec-projects: #f0c069;
+    --sec-projects: #a9bccd;
     --sec-finance: #6fd3d3;
     --sec-cs: #ee9ab3;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -167,7 +167,7 @@
   --sec-ops: #6cc596;
   --sec-reports: #8ec2ea;
   --sec-orders: #b9a8ea;
-  --sec-projects: #f0c069;
+  --sec-projects: #a9bccd;
   --sec-finance: #6fd3d3;
   --sec-cs: #ee9ab3;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);

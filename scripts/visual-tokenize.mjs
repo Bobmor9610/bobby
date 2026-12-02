@@ -175,6 +175,97 @@ export const SECTIONS = {
     cssFiles: ['index.css', 'styles/customer-service-workspace.css'],
     ownedCssFiles: ['styles/customer-service-workspace.css'],
   },
+  projects: {
+    // Projects: the project workspace and its panels (overview, configuration, school registry and
+    // import preview/commit, planning, command center, geography, execution, inspection, reports,
+    // change requests, customer access, access audit), the school/site page and form, the evidence
+    // components (gallery, upload preview, add-evidence dialog, category picker), the school customer
+    // submissions block, the technician project pages (regional lead projects, project tasks) and the
+    // school operations workspace (not routed). The external customer portal (/customer,
+    // CustomerPortal, customer-portal.css) is the public-pages phase.
+    sources: [
+      'pages/Project', 'pages/SchoolOperationsWorkspace.jsx', 'pages/TechnicianManagerProjects.jsx',
+      'pages/TechnicianProjectTasks.jsx', 'components/AddEvidenceDialog.jsx', 'components/Evidence',
+      'components/SchoolCustomerSubmissions.jsx', 'utils/projectExecution.js', 'utils/projectProgress.js',
+    ],
+    jsFiles: [
+      'pages/Project', 'pages/SchoolOperationsWorkspace.jsx', 'pages/TechnicianManagerProjects.jsx',
+      'pages/TechnicianProjectTasks.jsx', 'components/AddEvidenceDialog.jsx', 'components/Evidence',
+      'components/SchoolCustomerSubmissions.jsx',
+    ],
+    // project-*, school-* (registry, operations, submissions), evidence-*, technician-project-*.
+    prefixes: /^(project|projects|school|schools|evidence|technician-project)([-_]|$)/,
+    // Operations, reports, orders and customer service (phase 3, done), finance and the public pages.
+    foreign: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'pages/ClosureMonitorPage.jsx',
+      'components/reportsUi/', 'components/OrderDetailCoreSections.jsx', 'components/OrderDeviceBreakdown.jsx',
+      'components/OrderInternalChatPanel.jsx', 'components/OrderMasterDetail.jsx', 'components/OrderProviderHistory.jsx',
+      'components/OrderWhatsAppChatPanel.jsx', 'components/customer/', 'components/ui/ActionDialog.jsx',
+      'components/customerService/', 'pages/CustomerComplaints.jsx', 'pages/CustomerEngagement', 'pages/WhatsAppTriagePage.jsx',
+      'pages/CustomerPortal.jsx', 'pages/AccountantWorkspace.jsx', 'components/additionalWorks/',
+      'pages/TechnicianAdditionalWorks.jsx', 'pages/AdminExcelWorkspace.jsx', 'pages/ProgramControlWorkspace.jsx',
+      'pages/Home.jsx', 'pages/AboutUs.jsx', 'pages/ContactUs.jsx', 'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx',
+      'pages/DataDeletion.jsx',
+    ],
+    extraClasses: [],
+    anchorClasses: [],
+    cssFiles: [
+      'index.css', 'pages/ProjectWorkspace.css', 'pages/SchoolOperationsWorkspace.css', 'pages/TechnicianProjectTasks.css',
+      'components/EvidenceGallery.css', 'components/EvidenceUploadPreview.css',
+    ],
+    ownedCssFiles: [
+      'pages/ProjectWorkspace.css', 'pages/SchoolOperationsWorkspace.css', 'pages/TechnicianProjectTasks.css',
+      'components/EvidenceGallery.css', 'components/EvidenceUploadPreview.css',
+    ],
+  },
+  finance: {
+    // Finance: the accountant workspace and additional works (requests, lines, catalog, review and
+    // approval; the technician request form and list), plus the system-owner control pages kept with
+    // this section by the owner's brief: the admin Excel import control (AdminExcelWorkspace, also the
+    // Excel uploader room) and the admin command center (ProgramControlWorkspace), with the shared
+    // .reference-card / .reference-label blocks they render. There are no invoice pages in the app.
+    sources: [
+      'pages/AccountantWorkspace.jsx', 'components/additionalWorks/', 'pages/TechnicianAdditionalWorks.jsx',
+      'utils/additionalWorks.js', 'pages/AdminExcelWorkspace.jsx', 'pages/ExcelUploaderWorkspace.jsx',
+      'pages/ProgramControlWorkspace.jsx', 'utils/excelImportClient.js',
+    ],
+    jsFiles: [
+      'pages/AccountantWorkspace.jsx', 'components/additionalWorks/', 'pages/TechnicianAdditionalWorks.jsx',
+      'pages/AdminExcelWorkspace.jsx', 'pages/ExcelUploaderWorkspace.jsx', 'pages/ProgramControlWorkspace.jsx',
+    ],
+    // aw-* (additional works), accountant-*, admin-excel-*, program-* (command center, devices,
+    // passwords), admin-account-* and account-health-* (accounts directory in the command center).
+    prefixes: /^(aw|accountant|additional-works?|admin-excel|program|admin-account|account-health|admin-command)([-_]|$)/,
+    // Operations, reports, orders, customer service (phase 3, done), projects and the public pages.
+    foreign: [
+      'components/operations/', 'pages/OperationsManagerWorkspace.jsx', 'pages/OperationsOrderPage.jsx',
+      'pages/InternalDailyTasks.jsx', 'pages/InternalWeeklyTasks.jsx', 'pages/TechnicianFilePage.jsx',
+      'pages/CustomerFilePage.jsx', 'components/OrderBoardFilterBar.jsx', 'components/OperationsAnalytics.jsx',
+      'pages/OperationsDatePage.jsx', 'components/endOfDay/', 'pages/PerformancePeriodsPage.jsx', 'pages/ClosureMonitorPage.jsx',
+      'components/reportsUi/', 'components/OrderDetailCoreSections.jsx', 'components/OrderDeviceBreakdown.jsx',
+      'components/OrderInternalChatPanel.jsx', 'components/OrderMasterDetail.jsx', 'components/OrderProviderHistory.jsx',
+      'components/OrderWhatsAppChatPanel.jsx', 'components/customer/', 'components/ui/ActionDialog.jsx',
+      'components/customerService/', 'pages/CustomerComplaints.jsx', 'pages/CustomerEngagement', 'pages/WhatsAppTriagePage.jsx',
+      'pages/CustomerPortal.jsx', 'pages/Project', 'pages/SchoolOperationsWorkspace.jsx', 'pages/TechnicianManagerProjects.jsx',
+      'pages/TechnicianProjectTasks.jsx', 'components/AddEvidenceDialog.jsx', 'components/Evidence',
+      'components/SchoolCustomerSubmissions.jsx', 'pages/Home.jsx', 'pages/AboutUs.jsx', 'pages/ContactUs.jsx',
+      'pages/PrivacyPolicy.jsx', 'pages/TermsOfService.jsx', 'pages/DataDeletion.jsx',
+    ],
+    // The command-center shell (program-control-*, program-status/device, account blocks) is also
+    // rendered by the other admin control pages (app control, audit logs, system control): those
+    // classes belong to ProgramControlWorkspace, so a foreign state class (.good, .warn) or another
+    // admin page does not take a selector out of scope. program-control-kicker stays out: the
+    // external customer portal renders it (public-pages phase).
+    sharedPrefixes: /^(program-control(?!-kicker)|program-status|program-device|program-password|program-panel|admin-excel|admin-account|admin-command|account-health|customer-account|customer-credentials|reference-card|reference-label)([-_]|$)/,
+    // Shared reference blocks (AdminExcelWorkspace and the legacy order board render them).
+    extraClasses: ['reference-card', 'reference-label'],
+    anchorClasses: [],
+    cssFiles: ['index.css', 'components/additionalWorks/AdditionalWorks.css', 'components/additionalWorks/TechnicianAdditionalWorks.css'],
+    ownedCssFiles: ['components/additionalWorks/AdditionalWorks.css', 'components/additionalWorks/TechnicianAdditionalWorks.css'],
+  },
 };
 
 // ---------- colour math ----------

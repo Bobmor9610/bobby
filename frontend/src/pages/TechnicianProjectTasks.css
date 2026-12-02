@@ -11,8 +11,8 @@
 .technician-project-card,
 .technician-project-action,
 .technician-project-state {
-  background: #fff;
-  border: 1px solid #d8e5e0;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 18px;
   padding: 1rem;
 }
@@ -24,7 +24,7 @@
 }
 .technician-project-tasks-head p {
   margin: 0.35rem 0;
-  color: #58706a;
+  color: var(--muted);
 }
 .technician-project-search {
   align-items: end;
@@ -37,7 +37,7 @@
   gap: 0.35rem;
 }
 .technician-project-search input {
-  border: 1px solid #c8d9d3;
+  border: 1px solid var(--line);
   border-radius: 12px;
   min-height: 44px;
   padding: 0.65rem 0.8rem;
@@ -47,10 +47,10 @@
 .technician-project-card a,
 .technician-project-action footer button {
   align-items: center;
-  background: #125f49;
+  background: var(--brand-800);
   border: 0;
   border-radius: 10px;
-  color: #fff;
+  color: var(--on-brand);
   display: inline-flex;
   gap: 0.35rem;
   justify-content: center;
@@ -79,7 +79,7 @@
   margin: 0.15rem 0;
 }
 .technician-project-card > header > span {
-  background: #e5f3ee;
+  background: var(--brand-100);
   border-radius: 999px;
   padding: 0.35rem 0.65rem;
 }
@@ -98,7 +98,7 @@
 .technician-project-facts span,
 .technician-project-equipment span {
   align-items: center;
-  background: #f1f7f5;
+  background: var(--n-50);
   border-radius: 10px;
   display: flex;
   gap: 0.35rem;
@@ -113,18 +113,19 @@
   gap: 0.5rem;
 }
 .technician-project-correction {
-  background: #fff4e8;
-  border-inline-start: 4px solid #b96220;
+  background: var(--bad-bg);
+  border-inline-start: 4px solid var(--bad-fg);
   padding: 0.65rem;
 }
 .technician-project-message {
-  background: #e7f7ef;
+  background: var(--brand-100);
   border-radius: 10px;
-  color: #125f49;
+  color: var(--brand-800);
   padding: 0.65rem;
 }
 .technician-project-action {
-  box-shadow: 0 20px 60px #092b2250;
+  box-shadow: 0 20px 60px var(--n-200);
+  box-shadow: 0 20px 60px color-mix(in srgb, var(--n-900) 31.4%, transparent);
   inset: auto 1rem 1rem auto;
   max-width: 560px;
   position: fixed;

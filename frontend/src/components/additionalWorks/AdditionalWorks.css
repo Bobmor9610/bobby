@@ -4,15 +4,15 @@
 .aw-form-grid label,.aw-review label,.aw-catalog-form>label {display:grid;gap:6px;min-width:0}
 .aw-status-tabs {display:flex;gap:6px;overflow-x:auto;margin-block:16px}
 .aw-status-tabs button {flex-shrink:0}
-.aw-list-row {border-block-end:1px solid var(--line,#d8e3df);padding:14px 0}
+.aw-list-row {border-block-end:1px solid var(--line);padding:14px 0}
 .aw-list-row p {margin-block:5px}
 .aw-review-line {border:2px solid;padding:14px;border-radius:12px;margin-block:14px;min-width:0}
 .aw-review-line legend {max-width:100%;overflow-wrap:anywhere;padding-inline:6px}
-.aw-line-catalog {border-color:#28875b;background:#f1fbf6}
-.aw-line-override {border-color:#c67b19;background:#fff8e8}
-.aw-line-alert {border-color:#c34646;background:#fff1f1}
-.aw-review-backdrop{position:fixed;inset:0;z-index:1400;background:rgba(15,30,27,.65)}
-.aw-review {position:fixed;inset:24px max(16px,calc((100vw - 1050px)/2));z-index:1400;background:#fff;overflow:auto;box-shadow:0 24px 80px rgba(0,0,0,.3);max-height:calc(100dvh - 48px);overscroll-behavior:contain}
+.aw-line-catalog {border-color:var(--brand-600);background:var(--brand-50)}
+.aw-line-override {border-color:var(--warn-fg);background:var(--warn-bg)}
+.aw-line-alert {border-color:var(--bad-fg);background:var(--bad-bg)}
+.aw-review-backdrop{position:fixed;inset:0;z-index:1400;background: var(--n-600); background:color-mix(in srgb, var(--n-900) 65%, transparent)}
+.aw-review {position:fixed;inset:24px max(16px,calc((100vw - 1050px)/2));z-index:1400;background:var(--surface);overflow:auto;box-shadow: 0 24px 80px var(--n-200); box-shadow:0 24px 80px color-mix(in srgb, var(--n-900) 30%, transparent);max-height:calc(100dvh - 48px);overscroll-behavior:contain}
 .aw-review fieldset,.aw-catalog fieldset {min-width:0}
 .aw-photos {display:flex;gap:12px;flex-wrap:wrap;margin-block:14px}
 .aw-photos h3,.aw-photos>p {flex-basis:100%}
@@ -20,6 +20,10 @@
 .aw-photos img {width:100%;max-height:180px;object-fit:contain;border-radius:8px}
 .aw-review ol {padding-inline-start:24px}
 .aw-review li {margin-block:8px;overflow-wrap:anywhere}
-.aw-review time {font-size:.8rem}
-.aw-decision {border:1px solid var(--line,#d8e3df);border-radius:12px;padding:14px;display:grid;gap:12px}
+.aw-review time {font-size:var(--text-xs)}
+.aw-decision {border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:12px}
 @media(max-width:640px){.aw-review{inset:8px;max-height:calc(100dvh - 16px);padding:14px}.aw-form-grid,.aw-total-grid{grid-template-columns:minmax(0,1fr)}.aw-actions>*{max-width:100%}.aw-review-line{padding:10px}}
+/* Visual system: money and counts line up; the active request-state tab takes the section accent (finance). */
+.aw-list-row p,.aw-total-grid,.aw-review-line,.aw-catalog-list,.aw-review time {font-variant-numeric:tabular-nums}
+.aw-list-row strong {font-family:var(--font-head)}
+.segmented-control.aw-status-tabs button.active {background:var(--sec-accent);color:var(--on-brand)}
