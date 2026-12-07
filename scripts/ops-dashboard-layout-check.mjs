@@ -267,6 +267,9 @@ const ADMIN = { ...USER, name: 'مدير النظام', email: 'admin@example.in
 
 export async function measurePageOverflow(buildDir, {
   pages = OVERFLOW_PAGES, viewports = OVERFLOW_VIEWPORTS, langs = ['ar', 'en'], schemes = ['light', 'dark'], screenshot = null,
+  // answer(url, { role, user, method }) -> { status?, body } replaces the operations mocks (other areas);
+  // fresh: reload the page at every size instead of resizing one loaded page.
+  answer = null, fresh = false,
 } = {}) {
   const root = path.resolve(buildDir);
   const server = await serve(root);
@@ -274,27 +277,33 @@ export async function measurePageOverflow(buildDir, {
   const browser = await chromium.launch();
   const results = [];
   try {
-    for (const [name, route, waitFor, role] of pages) {
+    for (const [name, route, waitFor, role, pageViewports, action] of pages) {
+      const sizes = pageViewports || viewports;
       for (const lang of langs) {
         for (const scheme of schemes) {
           const user = role === 'admin' ? ADMIN : USER;
-          const context = await browser.newContext({ viewport: { width: viewports[0][0], height: viewports[0][1] }, locale: lang === 'en' ? 'en-US' : 'ar-SA', deviceScaleFactor: 1, colorScheme: scheme });
-          await context.addInitScript(([value, roleKey]) => {
+          const context = await browser.newContext({ viewport: { width: sizes[0][0], height: sizes[0][1] }, locale: lang === 'en' ? 'en-US' : 'ar-SA', deviceScaleFactor: 1, colorScheme: scheme });
+          await context.addInitScript((value) => {
             window.localStorage.setItem('lang', value);
-            window.localStorage.setItem(`workspaceGuideHintSeen:${roleKey}`, '1');
-          }, [lang, user.role]);
+            for (const key of ['operations_manager', 'customer_service', 'accountant', 'admin', 'technician', 'customer']) window.localStorage.setItem(`workspaceGuideHintSeen:${key}`, '1');
+          }, lang);
           await context.route((url) => url.pathname.includes('/api/') || url.origin !== new URL(origin).origin, async (r) => {
             const url = r.request().url();
             if (!url.includes('/api/')) return r.fulfill({ status: 204, body: '' });
+            if (answer) {
+              const custom = answer(url, { role, user, method: r.request().method() });
+              return r.fulfill({ status: custom.status || 200, contentType: 'application/json', body: JSON.stringify(custom.body ?? {}) });
+            }
             const body = operationsApiAnswer(url, { user, dashboard: arabicDashboardPayload, notifications: STAGING_NOTIFICATIONS });
             return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
           });
           const page = await context.newPage();
-          for (const [width, height] of viewports) {
+          for (const [width, height] of sizes) {
             await page.setViewportSize({ width, height });
-            if (page.url() === 'about:blank') await page.goto(`${origin}${route}`);
+            if (fresh || page.url() === 'about:blank') await page.goto(`${origin}${route}`);
             await page.waitForSelector(waitFor, { timeout: 20000 }).catch(() => {});
             await page.waitForLoadState('networkidle').catch(() => {});
+            if (action && (fresh || width === sizes[0][0])) await action(page).catch(() => {});
             await page.waitForTimeout(250);
             const measured = await page.evaluate(() => {
               const doc = document.documentElement;
