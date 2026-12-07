@@ -2,7 +2,7 @@
 .aw-actions {display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-block:10px}
 .aw-form-grid,.aw-total-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin-block:14px}
 .aw-form-grid label,.aw-review label,.aw-catalog-form>label {display:grid;gap:6px;min-width:0}
-.aw-status-tabs {display:flex;gap:6px;overflow-x:auto;margin-block:16px}
+.aw-status-tabs {display:flex;gap:6px;overflow-x:auto;margin-block:16px;max-width:100%}
 .aw-status-tabs button {flex-shrink:0}
 .aw-list-row {border-block-end:1px solid var(--line);padding:14px 0}
 .aw-list-row p {margin-block:5px}
