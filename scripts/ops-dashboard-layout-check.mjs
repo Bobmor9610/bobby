@@ -9,6 +9,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { chromium } from '@playwright/test';
+import { operationsApiAnswer } from './ops-layout-fixtures.mjs';
 
 // Targets: the third item ends by 600px on the phone (margin under 640) and within 768px on desktop,
 // in Arabic and in English (the Staging gate signs in with English).
@@ -242,6 +243,101 @@ export async function measureGuideOverlap(buildDir, { screenshotDir = '', pages 
   return results;
 }
 
+// Page-level horizontal overflow (2026-12-08): no operations page may scroll sideways. Wide tables
+// must scroll inside their own container. Checked at five sizes, light and dark, Arabic and English,
+// with long Arabic names, addresses and many columns (scripts/ops-layout-fixtures.mjs).
+export const OVERFLOW_PAGES = [
+  ['dashboard', '/operations-manager', '[data-testid="action-queue"]'],
+  ['all-orders', '/operations-manager/orders', '.operations-task-row, .ops-orders-table, main'],
+  ['assignments', '/operations-manager/assignments', '#assignments'],
+  ['admin-assignments', '/admin/operations/assignments', '#assignments', 'admin'],
+  ['teams', '/operations-manager/teams', 'main'],
+  ['analytics', '/operations-manager/analytics', 'main'],
+  ['returns', '/operations-manager/returns', 'main'],
+  ['follow-up', '/operations-manager/follow-up', 'main'],
+  ['end-of-day-report', '/operations-manager/operations-date', '.executive-summary, main'],
+  ['daily-monitoring', '/operations-manager/daily-monitoring', '.monitoring-overview, main'],
+  ['performance-week', '/operations-manager/performance?period=week', '.pp-heat, main'],
+  ['performance-month', '/operations-manager/performance?period=month', '.pp-heat, main'],
+  ['admin-performance', '/admin/performance?period=month', '.pp-heat, main', 'admin'],
+  ['order', '/operations-manager/orders/2611204588', 'main'],
+];
+export const OVERFLOW_VIEWPORTS = [[1366, 768], [1280, 800], [1024, 768], [820, 1180], [360, 640]];
+const ADMIN = { ...USER, name: 'مدير النظام', email: 'admin@example.invalid', role: 'admin', workspaceRoles: ['admin'] };
+
+export async function measurePageOverflow(buildDir, {
+  pages = OVERFLOW_PAGES, viewports = OVERFLOW_VIEWPORTS, langs = ['ar', 'en'], schemes = ['light', 'dark'], screenshot = null,
+} = {}) {
+  const root = path.resolve(buildDir);
+  const server = await serve(root);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const results = [];
+  try {
+    for (const [name, route, waitFor, role] of pages) {
+      for (const lang of langs) {
+        for (const scheme of schemes) {
+          const user = role === 'admin' ? ADMIN : USER;
+          const context = await browser.newContext({ viewport: { width: viewports[0][0], height: viewports[0][1] }, locale: lang === 'en' ? 'en-US' : 'ar-SA', deviceScaleFactor: 1, colorScheme: scheme });
+          await context.addInitScript(([value, roleKey]) => {
+            window.localStorage.setItem('lang', value);
+            window.localStorage.setItem(`workspaceGuideHintSeen:${roleKey}`, '1');
+          }, [lang, user.role]);
+          await context.route((url) => url.pathname.includes('/api/') || url.origin !== new URL(origin).origin, async (r) => {
+            const url = r.request().url();
+            if (!url.includes('/api/')) return r.fulfill({ status: 204, body: '' });
+            const body = operationsApiAnswer(url, { user, dashboard: arabicDashboardPayload, notifications: STAGING_NOTIFICATIONS });
+            return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+          });
+          const page = await context.newPage();
+          for (const [width, height] of viewports) {
+            await page.setViewportSize({ width, height });
+            if (page.url() === 'about:blank') await page.goto(`${origin}${route}`);
+            await page.waitForSelector(waitFor, { timeout: 20000 }).catch(() => {});
+            await page.waitForLoadState('networkidle').catch(() => {});
+            await page.waitForTimeout(250);
+            const measured = await page.evaluate(() => {
+              const doc = document.documentElement;
+              const vw = doc.clientWidth;
+              // .app-layout clips overflow (overflow: clip), so scrollWidth alone misses content pushed
+              // past an edge: also find the outermost elements that stick out past the viewport and are
+              // not contained by a scroll/clip box that itself lies inside the viewport.
+              const contains = (el) => {
+                const style = getComputedStyle(el);
+                if (!['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX)) return false;
+                // Page-level wrappers (.app-layout clips at the viewport) do not count as containers.
+                if (el.matches('.app-layout, .app-shell, .app-route-shell, .page-shell')) return false;
+                const box = el.getBoundingClientRect();
+                return box.left >= -1 && box.right <= vw + 1;
+              };
+              const offenders = [];
+              for (const el of document.body.querySelectorAll('*')) {
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height || (r.right <= vw + 1 && r.left >= -1)) continue;
+                if (offenders.some((o) => o.el.contains(el))) continue;
+                if (getComputedStyle(el).position === 'fixed') continue;
+                let contained = false;
+                for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) { if (contains(a)) { contained = true; break; } }
+                if (contained) continue;
+                offenders.push({ el, label: `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).slice(0, 3).join('.')}`, left: Math.round(r.left), right: Math.round(r.right), protrusion: Math.round(Math.max(-r.left, r.right - vw)) });
+              }
+              return { scrollWidth: doc.scrollWidth, clientWidth: vw, protrusion: Math.max(0, ...offenders.map((o) => o.protrusion)), offenders: offenders.slice(0, 6).map(({ el, ...rest }) => rest) };
+            });
+            const overflow = Math.max(measured.scrollWidth - measured.clientWidth, measured.protrusion);
+            if (screenshot) await screenshot(page, { name, lang, scheme, width, height });
+            results.push({ name, route, lang, scheme, width, height, overflow, scrollOverflow: measured.scrollWidth - measured.clientWidth, clippedOverflow: measured.protrusion, offenders: measured.offenders, ok: overflow <= 1 });
+          }
+          await context.close();
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  return results;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const buildDir = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 'frontend/build';
   const results = await measureDashboardLayout(buildDir);
@@ -255,5 +351,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`guide ${result.route} hint=${result.hint}: ${ok ? 'OK' : `FAIL ${result.overlaps.join('; ')}`}`);
     if (!ok) results.push({ ok: false });
   }
+  const overflow = await measurePageOverflow(buildDir);
+  for (const result of overflow) {
+    if (!result.ok || process.argv.includes('--verbose')) console.log(`overflow ${result.name} ${result.lang} ${result.scheme} ${result.width}x${result.height}: ${result.overflow}px ${result.ok ? 'OK' : `FAIL ${JSON.stringify(result.offenders)}`}`);
+  }
+  console.log(`page overflow: ${overflow.filter((result) => result.ok).length}/${overflow.length} OK`);
+  results.push(...overflow);
   process.exit(results.every((result) => result.ok) ? 0 : 1);
 }
