@@ -224,7 +224,7 @@ export function NotificationMenu() {
       </button>
       {user?.role === 'operations_manager' && items.some((item) => !item.isRead && item.kind === 'new_order_today') ? (
         <button className="notification-today-alert" type="button" role="status" onClick={() => setOpen(true)}>
-          Alert: new tasks are due today
+          {lang === 'ar' ? 'تنبيه: توجد مهام جديدة مستحقة اليوم' : 'Alert: new tasks are due today'}
         </button>
       ) : null}
 

@@ -4,11 +4,12 @@ import { NotificationMenu } from './Navbar';
 import { notificationsService } from '../services/api';
 
 let mockRole = 'operations_manager';
+let mockLang = 'en';
 const mockNavigate = jest.fn();
 
 jest.mock('react-router-dom', () => ({ Link: () => null, useLocation: () => ({ pathname: '/operations-manager', hash: '' }), useNavigate: () => mockNavigate }));
 jest.mock('../context/AuthContext', () => ({ useAuth: () => ({ token: 'test-token', user: { id: 1, role: mockRole } }) }));
-jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: 'en' }) }));
+jest.mock('../context/LangContext', () => ({ useLang: () => ({ lang: mockLang }) }));
 jest.mock('../services/api', () => ({ notificationsService: { list: jest.fn(), markRead: jest.fn(), markAllRead: jest.fn().mockResolvedValue({}) } }));
 jest.mock('../utils/mobileNative', () => ({ sendAppNotification: jest.fn() }));
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,6 +36,25 @@ test('keeps same-day arrivals visible until read and exposes device setup', asyn
   act(() => root.unmount());
 });
 
+
+test('shows the due-today alert in Arabic on the Arabic UI', async () => {
+  mockRole = 'operations_manager';
+  mockLang = 'ar';
+  notificationsService.list.mockResolvedValue({ data: { unreadCount: 1, notifications: [
+    { id: 8, title: 'طلبات جديدة مستحقة اليوم', kind: 'new_order_today', relatedOrderId: 71, isRead: false },
+  ] } });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<NotificationMenu />));
+    const alert = host.querySelector('.notification-today-alert');
+    expect(alert.textContent).toBe('تنبيه: توجد مهام جديدة مستحقة اليوم');
+    expect(host.textContent).not.toContain('Alert: new tasks are due today');
+  } finally {
+    act(() => root.unmount());
+    mockLang = 'en';
+  }
+});
 
 test.each([
   ['admin', '/admin/operations/orders/42'],
