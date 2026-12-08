@@ -31,5 +31,7 @@ test("parties: append-only tables have no update/delete grant and a guard trigge
   }
   assert.match(sql, /unique \(actor_user_id, idempotency_key\)/);
   assert.match(sql, /payout_owner_threshold numeric\(12,2\) not null default 0/);
+  assert.match(sql, /\(vat_number, cr_number\) nulls not distinct/);
+  assert.match(sql, /customer_account_branches_versioned before update or delete/);
   assert.match(sql, /late_collection_minutes integer not null default 30/);
 });

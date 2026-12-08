@@ -66,7 +66,7 @@ create table public.customer_accounts (
   constraint customer_accounts_company_billing check (kind = 'individual' or address <> '{}'::jsonb),
   constraint customer_accounts_registered_vat check (vat_status <> 'registered' or vat_number is not null)
 );
-create unique index customer_accounts_entity_once on public.customer_accounts (vat_number, cr_number)
+create unique index customer_accounts_entity_once on public.customer_accounts (vat_number, cr_number) nulls not distinct
   where vat_number is not null;
 create index customer_accounts_name_idx on public.customer_accounts (lower(legal_name), id);
 
@@ -76,6 +76,7 @@ create table public.customer_account_branches (
   name text not null check (length(btrim(name)) between 1 and 200),
   address jsonb not null default '{}'::jsonb check (jsonb_typeof(address) = 'object'),
   status text not null default 'active' check (status in ('active', 'inactive')),
+  version integer not null default 1 check (version >= 1),
   created_by_user_id bigint not null references public.users(id) on delete restrict,
   created_at timestamptz not null default now(),
   unique (customer_account_id, name)
@@ -161,6 +162,12 @@ begin
   if new.id is distinct from old.id then
     raise exception '% id is immutable', tg_table_name using errcode = 'P0001';
   end if;
+  -- Identity columns are checked through jsonb so tables without a column skip it cleanly.
+  if (to_jsonb(new) -> 'created_by_user_id') is distinct from (to_jsonb(old) -> 'created_by_user_id')
+     or (to_jsonb(new) -> 'created_at') is distinct from (to_jsonb(old) -> 'created_at')
+     or (to_jsonb(new) -> 'customer_account_id') is distinct from (to_jsonb(old) -> 'customer_account_id') then
+    raise exception '% creator, creation time and owning account are immutable', tg_table_name using errcode = 'P0001';
+  end if;
   return new;
 end;
 $$;
@@ -168,8 +175,8 @@ create trigger finance_settings_versioned before update or delete on public.fina
   for each row execute function public.guard_aw_versioned_row();
 create trigger customer_accounts_versioned before update or delete on public.customer_accounts
   for each row execute function public.guard_aw_versioned_row();
-create trigger customer_account_branches_no_delete before delete on public.customer_account_branches
-  for each row execute function public.guard_aw_finance_append_only();
+create trigger customer_account_branches_versioned before update or delete on public.customer_account_branches
+  for each row execute function public.guard_aw_versioned_row();
 
 alter table public.finance_supplier_profiles enable row level security;
 alter table public.finance_settings enable row level security;
