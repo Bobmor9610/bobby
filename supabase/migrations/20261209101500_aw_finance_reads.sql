@@ -114,7 +114,7 @@ begin
   if not found then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
   if p_actor_role = 'technician' then
     perform public.aw_require_actor(p_actor_user_id, array['technician']);
-    if r.technician_id not in (select public.additional_work_actor_technician_ids(p_actor_user_id)) then
+    if r.technician_id is null or r.technician_id not in (select public.additional_work_actor_technician_ids(p_actor_user_id)) then
       raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
   elsif p_actor_role in ('accountant', 'admin') then
     perform public.aw_require_actor(p_actor_user_id, array[p_actor_role]);
@@ -176,7 +176,7 @@ declare o record; state public.additional_work_catalog_state%rowtype;
 begin
   perform public.aw_require_actor(p_actor_user_id, array['technician']);
   select id, technician_id into o from public.service_orders where id = p_service_order_id;
-  if not found or o.technician_id not in (select public.additional_work_actor_technician_ids(p_actor_user_id)) then
+  if not found or o.technician_id is null or o.technician_id not in (select public.additional_work_actor_technician_ids(p_actor_user_id)) then
     raise exception 'AW_ORDER_NOT_FOUND' using errcode = 'P0001'; end if;
   select * into state from public.additional_work_catalog_state where id;
   return jsonb_build_object('serviceOrderId', o.id, 'catalogVersion', state.catalog_version, 'vatRate', state.vat_rate::text,
@@ -217,18 +217,30 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 
 create or replace function public.fin_read_customer_statement(p_account_id bigint, p_branch_id bigint)
-returns jsonb language sql stable security invoker set search_path = '' as $$
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+begin
+  -- A statement is a report (exported later), so it is never silently truncated: too large is an error.
+  if (select count(*) from public.aw_external_invoices i join public.aw_requests r on r.id = i.request_id
+       where i.customer_account_id = p_account_id and (p_branch_id is null or r.branch_id = p_branch_id)) > 5000 then
+    raise exception 'AW_QUERY_TOO_LARGE' using errcode = 'P0001'; end if;
+  return (
   with inv as (
     select i.*, r.branch_id, r.request_number, public.aw_invoice_due(i.id) as due
       from public.aw_external_invoices i join public.aw_requests r on r.id = i.request_id
      where i.customer_account_id = p_account_id and (p_branch_id is null or r.branch_id = p_branch_id)),
+  -- With a branch filter, credits are the sources that settled that branch's invoices (bank transfers carry no branch of their own)
+  -- plus the branch's own credit notes.
   credits as (
     select 'bank_transaction' as kind, t.id, t.bank_reference as reference, t.value_date as date, t.amount,
            public.fin_source_available('bank_transaction', t.id) as available
       from public.finance_bank_transactions t where t.customer_account_id = p_account_id and t.direction = 'in'
+       and (p_branch_id is null or exists (select 1 from public.finance_allocations a join inv on inv.id = a.external_invoice_id
+             where a.source_kind = 'bank_transaction' and a.source_id = t.id))
     union all
     select 'credit_note', i.id, i.number, i.issue_date, i.gross_amount, public.fin_source_available('credit_note', i.id)
-      from public.aw_external_invoices i where i.customer_account_id = p_account_id and i.kind = 'credit_note' and i.correction_id is not null)
+      from public.aw_external_invoices i join public.aw_requests r on r.id = i.request_id
+     where i.customer_account_id = p_account_id and i.kind = 'credit_note' and i.correction_id is not null
+       and (p_branch_id is null or r.branch_id = p_branch_id))
   select jsonb_build_object(
     'account', public.fin_customer_account_json(p_account_id), 'branchId', p_branch_id,
     'invoices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'number', number, 'issueDate', issue_date, 'requestNumber', request_number,
@@ -239,7 +251,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
       'invoiced', public.aw_money(coalesce((select sum(gross_amount) from inv where kind = 'invoice'), 0)),
       'credited', public.aw_money(coalesce((select sum(gross_amount) from inv where kind = 'credit_note'), 0)),
       'outstanding', public.aw_money(coalesce((select sum(due) from inv where kind = 'invoice'), 0)),
-      'unallocated', public.aw_money(coalesce((select sum(available) from credits), 0))));
+      'unallocated', public.aw_money(coalesce((select sum(available) from credits), 0)))));
+end;
 $$;
 
 create or replace function public.fin_read_bank_transactions(p_purpose text, p_open_only boolean, p_cursor_id bigint, p_limit integer)
@@ -260,7 +273,11 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
 $$;
 
 create or replace function public.fin_read_remittance_candidates(p_bank_transaction_id bigint)
-returns jsonb language sql stable security invoker set search_path = '' as $$
+returns jsonb language plpgsql stable security invoker set search_path = '' as $$
+begin
+  if not exists (select 1 from public.finance_bank_transactions where id = p_bank_transaction_id and purpose = 'contractor_remittance') then
+    raise exception 'FIN_BANK_TRANSACTION_NOT_FOUND' using errcode = 'P0001'; end if;
+  return (
   with t as (select * from public.finance_bank_transactions where id = p_bank_transaction_id and purpose = 'contractor_remittance'),
   open_custody as (
     select r.id, r.request_number, public.aw_custody_balance(r.id) as balance
@@ -272,7 +289,8 @@ returns jsonb language sql stable security invoker set search_path = '' as $$
       order by id) from open_custody where balance = (select amount from t)), '[]'::jsonb),
     'ambiguous', (select count(*) from open_custody where balance = (select amount from t)) > 1,
     'noSingleMatch', (select count(*) from open_custody where balance = (select amount from t)) = 0,
-    'openCustodyTotal', public.aw_money(coalesce((select sum(balance) from open_custody), 0)));
+    'openCustodyTotal', public.aw_money(coalesce((select sum(balance) from open_custody), 0))));
+end;
 $$;
 
 create or replace function public.fin_read_open_invoices(p_account_id bigint)
@@ -339,13 +357,23 @@ begin
   else
     raise exception 'AW_ACTOR_INVALID' using errcode = 'P0001';
   end if;
+  if (select count(*) from public.contractor_payables where contractor_technician_id = contractor) > 5000
+     or (select count(*) from public.contractor_payout_batches where contractor_technician_id = contractor) > 5000
+     or (select count(*) from public.contractor_receivables where contractor_technician_id = contractor) > 5000
+     or (select count(*) from public.aw_requests where contractor_technician_id = contractor) > 5000 then
+    raise exception 'AW_QUERY_TOO_LARGE' using errcode = 'P0001'; end if;
   return jsonb_build_object('contractorTechnicianId', contractor,
     'custody', coalesce((select jsonb_agg(jsonb_build_object('requestId', r.id, 'requestNumber', r.request_number,
         'balance', public.aw_money(public.aw_custody_balance(r.id))) order by r.id)
       from public.aw_requests r where r.contractor_technician_id = contractor and public.aw_custody_balance(r.id) <> 0), '[]'::jsonb),
     'custodyTotal', public.aw_money(coalesce((select sum(case kind when 'collected' then amount else -amount end) from public.contractor_custody_entries
       where contractor_technician_id = contractor), 0)),
-    'payables', public.fin_read_payables(contractor, null, null, 100)->'items',
+    'payables', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'requestId', p.request_id,
+        'requestNumber', (select r.request_number from public.aw_requests r where r.id = p.request_id),
+        'contractorTechnicianId', p.contractor_technician_id, 'contractorName', (select tt.name from public.technicians tt where tt.id = p.contractor_technician_id),
+        'rule', p.rule, 'basisGross', public.aw_money(p.basis_gross), 'basisVat', public.aw_money(p.basis_vat), 'amount', public.aw_money(p.amount),
+        'status', p.status, 'version', p.version, 'readyAt', p.ready_at) order by p.id desc)
+      from public.contractor_payables p where p.contractor_technician_id = contractor), '[]'::jsonb),
     'receivables', public.fin_read_receivables(contractor, false)->'items',
     'batches', coalesce((select jsonb_agg(public.fin_batch_json(b.id) order by b.id desc) from public.contractor_payout_batches b
       where b.contractor_technician_id = contractor), '[]'::jsonb));

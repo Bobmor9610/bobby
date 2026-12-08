@@ -2003,7 +2003,7 @@ $$;
 do $$
 declare acc bigint := (select id from fx where name = 'acc'); techu bigint := (select id from fx where name = 'techu');
   tmu bigint := (select id from fx where name = 'tmu'); adm bigint := (select id from fx where name = 'adm'); tm bigint := (select id from fx where name = 'tm');
-  u2 bigint; t2 bigint; so2 bigint; opsu bigint; res jsonb; page1 jsonb; page2 jsonb; other_req bigint; x jsonb; k text; rid bigint; n int;
+  u2 bigint; t2 bigint; so2 bigint; opsu bigint; nm text; res jsonb; page1 jsonb; page2 jsonb; other_req bigint; x jsonb; k text; rid bigint; n int;
 begin
   -- A second team: its request must be invisible to the first team and visible to the accountant.
   insert into public.users (name, email, password_hash, role, status) values ('[CHECK] t2u', 'chk.t2u@local.test', 'x', 'technician', 'active') returning id into u2;
@@ -2018,10 +2018,45 @@ begin
     if exists (select 1 from jsonb_array_elements(res->'items') e where (e->>'id')::bigint = other_req) then raise exception 'cross-team leak to %', k; end if;
     if jsonb_array_length(res->'items') < 1 then raise exception 'team view empty for %', k; end if;
   end loop;
-  -- The top-level manager sees the direct member's orders; the member sees the same team requests.
-  if (select count(*) from jsonb_array_elements(public.aw_read_requests(tmu, 'technician', 'mine', null, 100)->'items'))
-     <> (select count(*) from jsonb_array_elements(public.aw_read_requests(techu, 'technician', 'mine', null, 100)->'items')) then
-    raise exception 'manager vs member scope'; end if;
+  -- Team scope: a top-level manager sees own and direct members' orders; a member sees only their own;
+  -- a sub-manager (manager with a manager) gets no team scope and is not seen by the top-level manager's scope either.
+  declare ub bigint; tb bigint; smu bigint; sm bigint; smmu bigint; smm bigint; r_tm bigint; r_sib bigint; r_smm bigint; r_tech bigint; ids bigint[]; o bigint;
+  begin
+    insert into public.users (name, email, password_hash, role, status) values ('[CHECK] sib', 'chk.sib@local.test', 'x', 'technician', 'active') returning id into ub;
+    insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] sib', ub, 'member', tm, '0500000002', 'E2E') returning id into tb;
+    insert into public.users (name, email, password_hash, role, status) values ('[CHECK] sm', 'chk.sm@local.test', 'x', 'technician', 'active') returning id into smu;
+    insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] sm', smu, 'manager', tm, '0500000003', 'E2E') returning id into sm;
+    insert into public.users (name, email, password_hash, role, status) values ('[CHECK] smm', 'chk.smm@local.test', 'x', 'technician', 'active') returning id into smmu;
+    insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] smm', smmu, 'member', sm, '0500000004', 'E2E') returning id into smm;
+    r_tech := (select id from public.aw_requests where technician_id = (select id from fx where name = 'tech') order by id limit 1);
+    for o, k in select * from (values (tm, 'tm'), (tb, 'sib'), (smm, 'smm')) v(tid, nm) loop
+      insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type)
+        values ('[CHECK] scope ' || k, '0500000009', 'Riyadh street 9', 'Riyadh', 'scheduled', o, 'split') returning id into rid;
+      res := public.aw_submit_request(rid, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', (select id from fx where name = 'pipe'), 'quantity', '1')),
+        null, gen_random_uuid(), pg_temp.fp('t14scope' || k), (select user_id from public.technicians where id = o));
+      if k = 'tm' then r_tm := (res->>'id')::bigint; elsif k = 'sib' then r_sib := (res->>'id')::bigint; else r_smm := (res->>'id')::bigint; end if;
+    end loop;
+    -- top-level manager: own + direct members (tech, sibling), not the sub-manager's member
+    ids := array(select (e->>'id')::bigint from jsonb_array_elements(public.aw_read_requests(tmu, 'technician', 'mine', null, 100)->'items') e);
+    if not (r_tm = any(ids) and r_sib = any(ids) and r_tech = any(ids)) or r_smm = any(ids) then raise exception 'top-level manager scope %', ids; end if;
+    -- member: only their own
+    ids := array(select (e->>'id')::bigint from jsonb_array_elements(public.aw_read_requests(techu, 'technician', 'mine', null, 100)->'items') e);
+    if r_tech <> all(ids) and true then raise exception 'member lost own request'; end if;
+    if r_tm = any(ids) or r_sib = any(ids) or r_smm = any(ids) then raise exception 'member sees others %', ids; end if;
+    foreach o in array array[r_tm, r_sib] loop
+      begin perform public.aw_read_request(o, techu, 'technician'); raise exception 'member read request %', o;
+      exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+    end loop;
+    -- sub-manager: no team visibility
+    ids := array(select (e->>'id')::bigint from jsonb_array_elements(public.aw_read_requests(smu, 'technician', 'mine', null, 100)->'items') e);
+    if coalesce(array_length(ids, 1), 0) <> 0 then raise exception 'sub-manager sees %', ids; end if;
+    begin perform public.aw_read_request(r_smm, smu, 'technician'); raise exception 'sub-manager read member request';
+    exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+    begin perform public.aw_read_request(r_smm, tmu, 'technician'); raise exception 'top-level manager read sub-manager member request';
+    exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+    ids := array(select (e->>'id')::bigint from jsonb_array_elements(public.aw_read_requests(smmu, 'technician', 'mine', null, 100)->'items') e);
+    if ids <> array[r_smm] then raise exception 'sub-manager member scope %', ids; end if;
+  end;
   res := public.aw_read_requests(u2, 'technician', 'mine', null, 100);
   if jsonb_array_length(res->'items') <> 1 or (res->'items'->0->>'id')::bigint <> other_req then raise exception 'second team own view %', res; end if;
   begin perform public.aw_read_request(other_req, techu, 'technician'); raise exception 'technician read another team request';
@@ -2030,6 +2065,22 @@ begin
   exception when others then if sqlerrm not like '%AW_ORDER_NOT_FOUND%' then raise; end if; end;
   res := public.aw_read_quote_context(so2, u2);
   if res->>'openRootRequestId' is null or jsonb_array_length(res->'items') < 1 or res->'items'->0->>'unitPrice' !~ '^[0-9]+\.[0-9]{2}$' then raise exception 'quote context %', res; end if;
+  -- An order with no technician assigned is not readable by any technician (null-safe scope).
+  begin
+    update public.service_orders set technician_id = null where id = so2;
+    begin perform public.aw_read_quote_context(so2, techu); raise exception 'unassigned order readable by another team';
+    exception when others then if sqlerrm not like '%AW_ORDER_NOT_FOUND%' then raise; end if; end;
+    begin perform public.aw_read_quote_context(so2, u2); raise exception 'unassigned order readable by former owner';
+    exception when others then if sqlerrm not like '%AW_ORDER_NOT_FOUND%' then raise; end if; end;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  begin perform public.fin_read_remittance_candidates(-1); raise exception 'unknown transaction';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_NOT_FOUND%' then raise; end if; end;
+  begin perform public.fin_read_remittance_candidates((select id from public.finance_bank_transactions where purpose <> 'contractor_remittance' limit 1)); raise exception 'wrong purpose';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_NOT_FOUND%' then raise; end if; end;
+  -- Branch filter: credits and totals follow the branch (a branch with no invoices has no invoices, no credit notes, no allocated sources).
+  res := public.fin_read_customer_statement((select id from fx where name = 'company'), -1);
+  if jsonb_array_length(res->'invoices') <> 0 or jsonb_array_length(res->'credits') <> 0 or res->'totals'->>'unallocated' <> '0.00' then raise exception 'branch filter credits %', res; end if;
   -- A technician cannot be an accountant reader, an unknown role is refused, admin is read-only but allowed.
   begin perform public.aw_read_requests(techu, 'accountant', 'all', null, 10); raise exception 'technician as accountant';
   exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
@@ -2159,16 +2210,43 @@ begin
     if (inv->>'ok')::boolean or inv->'custodyNegative' = '[]'::jsonb then raise exception 'custodyNegative not detected'; end if;
     raise exception 'AW_TEST_ROLLBACK';
   exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
-  -- allocations exceed source and invoice
+  -- allocation above its bank source only (the invoice is large enough)
   begin
     set local session_replication_role = replica;
     select id into bt from public.finance_bank_transactions where direction = 'in' order by id limit 1;
     select id into ei from public.aw_external_invoices where kind = 'invoice' order by id limit 1;
+    update public.aw_external_invoices set gross_amount = gross_amount + 20000000.00 where id = ei;
     insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
       values (gen_random_uuid(), 'bank_transaction', bt, ei, 9999999.00, acc);
     inv := public.fin_read_invariants();
     if (inv->>'ok')::boolean or inv->'allocationsExceedSource' = '[]'::jsonb then raise exception 'allocationsExceedSource not detected'; end if;
-    if inv->'allocationsExceedInvoice' = '[]'::jsonb then raise exception 'allocationsExceedInvoice not detected'; end if;
+    if inv->'allocationsExceedInvoice' <> '[]'::jsonb then raise exception 'invoice flagged by the source fixture %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- allocation above its invoice only (the bank source is large enough)
+  begin
+    set local session_replication_role = replica;
+    select id into bt from public.finance_bank_transactions where direction = 'in' order by id limit 1;
+    select id into ei from public.aw_external_invoices where kind = 'invoice' order by id limit 1;
+    update public.finance_bank_transactions set amount = amount + 20000000.00 where id = bt;
+    insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
+      values (gen_random_uuid(), 'bank_transaction', bt, ei, 9999999.00, acc);
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'allocationsExceedInvoice' <> jsonb_build_array(ei) then raise exception 'allocationsExceedInvoice not detected %', inv; end if;
+    if inv->'allocationsExceedSource' <> '[]'::jsonb then raise exception 'source flagged by the invoice fixture %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- allocation above a credit-note source
+  begin
+    set local session_replication_role = replica;
+    select i.id into rc from public.aw_external_invoices i where i.kind = 'credit_note' and i.correction_id is not null order by i.id limit 1;
+    if rc is null then raise exception 'fixture lacks a correction credit note'; end if;
+    select id into ei from public.aw_external_invoices where kind = 'invoice' order by id limit 1;
+    insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
+      values (gen_random_uuid(), 'credit_note', rc, ei, 9999999.00, acc);
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'allocationsExceedSource' <> jsonb_build_array(jsonb_build_object('kind', 'credit_note', 'id', rc)) then
+      raise exception 'credit note source not detected %', inv; end if;
     raise exception 'AW_TEST_ROLLBACK';
   exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
   -- refunds above the paid receipt
@@ -2181,15 +2259,34 @@ begin
     if (inv->>'ok')::boolean or inv->'refundsExceedPaid' = '[]'::jsonb then raise exception 'refundsExceedPaid not detected'; end if;
     raise exception 'AW_TEST_ROLLBACK';
   exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
-  -- payable above its original amount / off its basis
+  -- payable above its original amount (only that condition)
   begin
     set local session_replication_role = replica;
     alter table public.contractor_payables drop constraint contractor_payables_amount_cap;
+    select id into pid from public.contractor_payables order by id limit 1;
+    update public.contractor_payables set amount = original_amount + 500 where id = pid;
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'payableAboveBasis' <> jsonb_build_array(pid) then raise exception 'payable amount cap not detected %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- payable whose original amount is off gross minus VAT (only that condition)
+  begin
+    set local session_replication_role = replica;
     alter table public.contractor_payables drop constraint contractor_payables_rule_amount;
     select id into pid from public.contractor_payables order by id limit 1;
-    update public.contractor_payables set amount = original_amount + 500, basis_vat = basis_vat + 1 where id = pid;
+    update public.contractor_payables set basis_vat = basis_vat + 1 where id = pid;
     inv := public.fin_read_invariants();
-    if (inv->>'ok')::boolean or inv->'payableAboveBasis' <> jsonb_build_array(pid) then raise exception 'payableAboveBasis not detected %', inv; end if;
+    if (inv->>'ok')::boolean or inv->'payableAboveBasis' <> jsonb_build_array(pid) then raise exception 'payable rule not detected %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- payable basis above the request's gross (consistent otherwise)
+  begin
+    set local session_replication_role = replica;
+    select p.id into pid from public.contractor_payables p order by p.id limit 1;
+    update public.contractor_payables p set basis_gross = (select gross_total from public.aw_requests q where q.id = p.request_id) + 1,
+      original_amount = original_amount + (select gross_total from public.aw_requests q where q.id = p.request_id) + 1 - basis_gross where p.id = pid;
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'payableAboveBasis' <> jsonb_build_array(pid) then raise exception 'payable basis not detected %', inv; end if;
     raise exception 'AW_TEST_ROLLBACK';
   exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
   -- closed request whose references no longer reconcile with the final gross
