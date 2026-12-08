@@ -122,6 +122,15 @@ test("failure(): anything else is 503 AW_V2_UNAVAILABLE and leaks no internals",
   assert.doesNotMatch(text, /hunter2|ECONNRESET|5432/);
 });
 
+test("failure(): a code echoed by a non-raise SQLSTATE cannot choose the response", async () => {
+  for (const outcome of await run(dbError('invalid input syntax for type bigint: "AW_REQUEST_BUSY"', "22P02"))) assert.deepEqual(outcome, [503, "AW_V2_UNAVAILABLE"]);
+  for (const outcome of await run(dbError('duplicate key "AW_REQUEST_BUSY"', "23505"))) assert.deepEqual(outcome, [409, "AW_CONFLICT"]);
+});
+
+test("failure(): FIN_SETTINGS_MISSING is a logged 503", async () => {
+  for (const outcome of await run(dbError("rpc failed: FIN_SETTINGS_MISSING", "P0001"))) assert.deepEqual(outcome, [503, "FIN_SETTINGS_MISSING"]);
+});
+
 test("failure(): guard-trigger messages without a code stay 503", async () => {
   for (const outcome of await run(dbError("aw_requests version must advance by exactly one", "P0001"))) assert.deepEqual(outcome, [503, "AW_V2_UNAVAILABLE"]);
 });
@@ -134,7 +143,9 @@ for (const file of (await readdir(migrationsDir)).filter((name) => /^20261209.*\
   for (const m of sql.matchAll(/raise exception '((?:AW|FIN)_[A-Z0-9_]+)'\s+using errcode = '(PT409|P0001)'/g)) sqlCodes[m[2]].add(m[1]);
 }
 // P0001 codes that are deliberately 409 (server state, retry cannot help). Keep this list explicit.
-const P0001_ALLOWED_409 = new Set(["FIN_SETTINGS_MISSING"]);
+const P0001_ALLOWED_409 = new Set([]);
+// P0001 codes that are operator misconfiguration: a logged 503, not a client error.
+const P0001_ALLOWED_503 = new Set(["FIN_SETTINGS_MISSING"]);
 
 test("static: the SQL migrations raise codes (guards the parser itself)", () => {
   assert.ok(sqlCodes.PT409.size >= 50, `PT409 codes found: ${sqlCodes.PT409.size}`);
@@ -148,10 +159,11 @@ test("static: every PT409 code in 20261209*.sql maps to 409 explicitly", () => {
 test("static: every P0001 code maps to a 4xx other than 409 (or is on the explicit allow-list)", () => {
   for (const code of sqlCodes.P0001) {
     const status = statusForCode(code, "P0001");
+    if (P0001_ALLOWED_503.has(code)) { assert.equal(status, 503, code); continue; }
     assert.ok(status >= 400 && status < 500, `${code} -> ${status}`);
     if (!P0001_ALLOWED_409.has(code)) assert.notEqual(status, 409, code);
   }
-  for (const code of P0001_ALLOWED_409) assert.ok(sqlCodes.P0001.has(code), `${code} is no longer raised; drop it from the allow-list`);
+  for (const code of [...P0001_ALLOWED_409, ...P0001_ALLOWED_503]) assert.ok(sqlCodes.P0001.has(code), `${code} is no longer raised; drop it from the allow-list`);
 });
 
 test("static: renamed and Worker-only codes", () => {
@@ -159,4 +171,5 @@ test("static: renamed and Worker-only codes", () => {
   assert.equal(STATUS_BY_CODE.FIN_ACCOUNT_DUPLICATE, undefined);
   assert.equal(STATUS_BY_CODE.AW_EXPORT_LIMIT, 413);
   assert.equal(STATUS_BY_CODE.FIN_SUPPLIER_PROFILE_REQUIRED, 409);
+  assert.equal(STATUS_BY_CODE.FIN_SETTINGS_MISSING, 503);
 });

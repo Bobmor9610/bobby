@@ -40,8 +40,7 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "FIN_ACCOUNT_MISMATCH", "FIN_SOURCE_ACCOUNT_REQUIRED", "FIN_ALLOCATION_EXCEEDS_SOURCE", "FIN_ALLOCATION_EXCEEDS_DUE",
     "FIN_CONTRACTOR_MISMATCH", "FIN_PAYABLE_NOT_READY", "FIN_OFFSET_EXCEEDS_RECEIVABLE", "FIN_SECOND_CONFIRMATION_REQUIRED",
     "FIN_OWNER_CONFIRMATION_REQUIRED", "FIN_SUPPLIER_PROFILE_REQUIRED",
-    // P0001 in SQL, but a server-state precondition: retrying the same request cannot succeed.
-    "FIN_SETTINGS_MISSING", "ADDITIONAL_WORKS_LEGACY_READ_ONLY"]),
+    "ADDITIONAL_WORKS_LEGACY_READ_ONLY"]),
   ...codes(413, ["AW_PAYLOAD_TOO_LARGE", "FIN_FILE_TOO_LARGE", "AW_QUERY_TOO_LARGE", "AW_EXPORT_LIMIT"]),
   ...codes(415, ["AW_CONTENT_TYPE_REQUIRED", "FIN_MULTIPART_REQUIRED"]),
   ...codes(422, ["AW_AMOUNT_MISMATCH", "AW_DISCOUNT_EXCEEDS_LINE", "AW_APPROVAL_BELOW_DUE", "AW_SHORTFALL_REASON_REQUIRED",
@@ -50,7 +49,9 @@ export const STATUS_BY_CODE = Object.freeze(Object.fromEntries([
     "FIN_BATCH_TOTAL_MISMATCH", "FIN_BATCH_TOTAL_INVALID", "FIN_VALUE_DATE_INVALID", "AW_TOTAL_INVALID", "AW_CORRECTION_ZERO",
     "AW_DISCOUNT_REASON_REQUIRED", "AW_REASON_REQUIRED", "AW_CATALOG_ITEM_UNAVAILABLE", "FIN_BANK_TRANSACTION_INVALID",
     "FIN_CONTRACTOR_INVALID", "FIN_REDUCTION_INVALID"]),
-  ...codes(503, ["AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE"]),
+  ...codes(503, ["AW_V2_DISABLED", "AW_V2_WRITES_DISABLED", "FINANCE_DISABLED", "FINANCE_WRITES_DISABLED", "AW_V2_UNAVAILABLE",
+    // P0001 in SQL: operator misconfiguration (finance settings row missing); logged, not a client error.
+    "FIN_SETTINGS_MISSING"]),
 ]));
 
 const BUSY_SQLSTATES = new Set(["55P03", "40P01", "40001"]);
@@ -175,11 +176,14 @@ export function createAwRuntime({ getDatabase, requireRoles, json, systemAuthori
     const sqlstate = String(error?.code || "");
     // PostgREST sends lock timeout, deadlock and serialization failures as HTTP 500 with only a SQLSTATE.
     if (BUSY_SQLSTATES.has(sqlstate)) return json({ code: "AW_REQUEST_BUSY", message: "AW_REQUEST_BUSY" }, 409, request, env);
-    const code = databaseErrorCode(error);
-    if (code) return json({ code, message: code }, statusForCode(code, sqlstate), request, env);
-    if (sqlstate === "PT409" || CONFLICT_SQLSTATES.has(sqlstate)) return json({ code: "AW_CONFLICT", message: "AW_CONFLICT" }, 409, request, env);
-    console.error("AW v2 request failed", { requestId: workerRequestId(request), error: String(error?.message || error).slice(0, 300) });
-    return json({ code: "AW_V2_UNAVAILABLE", message: "AW_V2_UNAVAILABLE" }, 503, request, env);
+    // Only trust a code in the message when the database raised it deliberately (P0001/PT409);
+    // other SQLSTATEs (e.g. 22P02) can echo user text.
+    const code = sqlstate === "P0001" || sqlstate === "PT409" ? databaseErrorCode(error) : "";
+    const status = code ? statusForCode(code, sqlstate) : 0;
+    if (code && status < 500) return json({ code, message: code }, status, request, env);
+    if (!code && (sqlstate === "PT409" || CONFLICT_SQLSTATES.has(sqlstate))) return json({ code: "AW_CONFLICT", message: "AW_CONFLICT" }, 409, request, env);
+    console.error("AW v2 request failed", { requestId: workerRequestId(request), sqlstate, code, message: String(error?.message || "").replace(/\s+/g, " ").slice(0, 120) });
+    return json({ code: code || "AW_V2_UNAVAILABLE", message: code || "AW_V2_UNAVAILABLE" }, 503, request, env);
   }
   const handle = (fn) => async (request, params, env) => {
     try { return await fn(request, params || {}, env); } catch (error) { return failure(error, request, env); }
