@@ -102,3 +102,17 @@ test("ledger: state tables have a transition guard, no security definer, no tax 
   assert.doesNotMatch(sql, /security definer/i);
   assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
 });
+
+test("the SQL check runner refuses non-local targets and lists every migration in order", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  assert.match(runner, /refusing non-local RentIT database container/);
+  assert.match(runner, /refusing non-local Docker endpoint/);
+  assert.match(runner, /unexpected local Supabase project/);
+  assert.match(runner, /echo "rollback;"/);
+  assert.match(runner, /20261119120000/, "the recovery-branch migration is hard-excluded");
+  assert.match(runner, /refusing to apply 20261119120000/);
+  assert.doesNotMatch(runner, /^20261119120000_/m, "never listed as a migration");
+  const listed = [...runner.matchAll(/^(\d{14}_[a-z0-9_]+\.sql)$/gm)].map((m) => m[1]);
+  assert.deepEqual(listed, [...listed].sort());
+  assert.ok(listed.includes(PARTIES) && listed.includes(REQUESTS) && listed.includes(LEDGER));
+});
