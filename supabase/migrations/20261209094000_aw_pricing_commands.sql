@@ -57,7 +57,7 @@ returns jsonb language plpgsql security invoker set search_path = '' set lock_ti
 declare
   eligible constant text[] := array['scheduled', 'assigned', 'in_transit', 'delayed', 'completed'];
   replay jsonb; o record; parent public.aw_requests%rowtype; state public.additional_work_catalog_state%rowtype;
-  item public.additional_work_catalog_items%rowtype; created public.aw_requests%rowtype;
+  item public.additional_work_catalog_items%rowtype; root_id bigint; created public.aw_requests%rowtype;
   line jsonb; n integer := 0; qty numeric; disc numeric; reason text; a record; needs_pricing boolean := false;
   seen bigint[] := '{}'; contractor bigint;
 begin
@@ -76,9 +76,13 @@ begin
   if not (o.status = any(eligible)) then raise exception 'AW_ORDER_NOT_ELIGIBLE' using errcode = 'PT409'; end if;
 
   if p_parent_request_id is not null then
-    select * into parent from public.aw_requests where id = p_parent_request_id for update;
+    -- An increase always links to the ORIGINAL request: resolve a given increase to its root, then lock the root.
+    select coalesce(parent_request_id, id) into root_id from public.aw_requests where id = p_parent_request_id;
+    if root_id is null then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
+    select * into parent from public.aw_requests where id = root_id for update;
     if not found or parent.service_order_id <> o.id then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
-    if parent.price_locked_at is null or parent.status in ('cancellation_pending_refund', 'canceled_refunded') then
+    if parent.price_locked_at is null or parent.cancellation_requested_at is not null
+       or parent.status in ('cancellation_pending_refund', 'canceled_refunded') then
       raise exception 'AW_PARENT_NOT_PAID' using errcode = 'PT409'; end if;
     if parent.buyer_kind <> p_buyer_kind then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
   elsif exists (select 1 from public.aw_requests where service_order_id = o.id and parent_request_id is null
@@ -96,7 +100,7 @@ begin
     parent_request_id, buyer_kind, customer_account_id, branch_id, execution_site, status, catalog_version, vat_rate,
     net_total, vat_total, gross_total)
   values ('AWR-' || to_char(now() at time zone 'Asia/Riyadh', 'YYYY') || '-' || lpad(nextval('public.aw_request_number_seq')::text, 6, '0'),
-    o.id, o.technician_id, contractor, p_actor_user_id, p_parent_request_id, p_buyer_kind,
+    o.id, o.technician_id, contractor, p_actor_user_id, root_id, p_buyer_kind,
     parent.customer_account_id, parent.branch_id,
     jsonb_build_object('customerName', coalesce(o.customer_name, ''), 'address', coalesce(o.address, ''), 'city', coalesce(o.city, '')),
     case when needs_pricing then 'pricing_pending' when p_buyer_kind = 'company' then 'awaiting_company_approval' else 'awaiting_payment' end,
@@ -107,6 +111,7 @@ begin
     n := n + 1;
     if jsonb_typeof(line) <> 'object' then raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
     if line ? 'catalogItemId' then
+      if coalesce(line->>'catalogItemId', '') !~ '^[0-9]{1,18}$' then raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
       if exists (select 1 from jsonb_object_keys(line) k where k not in ('catalogItemId', 'quantity', 'discountRequested', 'discountReason')) then
         raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
       select * into item from public.additional_work_catalog_items where id = (line->>'catalogItemId')::bigint and status = 'active' for share;
@@ -130,7 +135,7 @@ begin
       if exists (select 1 from jsonb_object_keys(line) k where k not in ('labelAr', 'labelEn', 'unitAr', 'unitEn', 'quantity')) then
         raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
       qty := public.aw_parse_quantity(line->>'quantity');
-      if qty <= 0 then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
+      if qty <= 0 or qty > 9999.99 then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
       insert into public.aw_request_lines (request_id, line_no, label_ar, label_en, unit_ar, unit_en, pricing_kind, ordered_quantity,
         vat_rate, line_net, line_vat, line_gross)
       values (created.id, n, public.fin_text(line, 'labelAr', 300, true), public.fin_text(line, 'labelEn', 300),
@@ -139,9 +144,12 @@ begin
   end loop;
 
   perform public.aw_recompute_request_totals(created.id);
+  -- Totals are final only when no line awaits the accountant (custom lines are 0.00 until priced).
+  if not needs_pricing and (select gross_total from public.aw_requests where id = created.id) <= 0 then
+    raise exception 'AW_TOTAL_INVALID' using errcode = 'PT409'; end if;
   perform public.aw_append_event(created.id, 'submitted', null, (select status from public.aw_requests where id = created.id),
     p_actor_user_id, 'technician', '', p_worker_request_id,
-    jsonb_build_object('lineCount', n, 'parentRequestId', p_parent_request_id, 'serviceOrderId', o.id));
+    jsonb_build_object('lineCount', n, 'parentRequestId', root_id, 'serviceOrderId', o.id));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'aw_submit_request', p_fingerprint,
     public.aw_request_result(created.id));
 end;
@@ -168,6 +176,8 @@ begin
       raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
     select * into l from public.aw_request_lines where id = (d->>'lineId')::bigint and request_id = r.id for update;
     if not found then raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
+    if exists (select 1 from jsonb_object_keys(d) k where k not in ('lineId', 'discount', 'customUnitPrice')) then
+      raise exception 'AW_LINE_INVALID' using errcode = 'P0001'; end if;
     if d ? 'discount' and l.discount_status = 'pending' and d->>'discount' in ('approve', 'reject') and not d ? 'customUnitPrice' then
       update public.aw_request_lines set discount_status = case when d->>'discount' = 'approve' then 'approved' else 'rejected' end,
         discount_approved = case when d->>'discount' = 'approve' then discount_requested else 0 end
@@ -177,7 +187,7 @@ begin
           l.discount_requested, left(coalesce(p_note, ''), 1000), p_actor_user_id);
     elsif d ? 'customUnitPrice' and l.pricing_kind = 'custom' and l.custom_unit_price is null and not d ? 'discount' then
       price := public.aw_parse_money(d->>'customUnitPrice');
-      if price <= 0 then raise exception 'AW_MONEY_FORMAT_INVALID' using errcode = 'P0001'; end if;
+      if price <= 0 or round(l.ordered_quantity * price, 2) > 10000000 then raise exception 'AW_MONEY_FORMAT_INVALID' using errcode = 'P0001'; end if;
       update public.aw_request_lines set custom_unit_price = price where id = l.id returning * into l;
       insert into public.aw_pricing_decisions (request_id, line_id, decision, amount, note, actor_user_id)
         values (r.id, l.id, 'custom_priced', price, left(coalesce(p_note, ''), 1000), p_actor_user_id);
@@ -217,7 +227,7 @@ begin
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'aw_confirm_customer_price', p_fingerprint);
   if replay is not null then return replay; end if;
   r := public.aw_lock_request_for_technician(p_request_id, p_actor_user_id);
-  if r.version <> p_expected_version then raise exception 'AW_VERSION_CONFLICT' using errcode = 'PT409'; end if;
+  if p_expected_version is null or r.version <> p_expected_version then raise exception 'AW_VERSION_CONFLICT' using errcode = 'PT409'; end if;
   if r.status <> 'awaiting_customer_confirmation' then raise exception 'AW_INVALID_STATE' using errcode = 'PT409'; end if;
   next_status := case when r.buyer_kind = 'company' then 'awaiting_company_approval' else 'awaiting_payment' end;
   update public.aw_requests set status = next_status, customer_confirmed_at = now(), version = version + 1 where id = r.id;

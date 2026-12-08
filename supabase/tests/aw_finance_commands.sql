@@ -451,4 +451,53 @@ begin
   raise notice 'task7 pricing: ok';
 end;
 $$;
+-- Task 7 fix round 1
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  pipe bigint := (select id from fx where name = 'pipe'); root bigint := (select id from fx where name = 'req_full'); so bigint;
+  inc jsonb; inc2 jsonb; res jsonb; rid bigint; lid bigint; caught boolean;
+begin
+  select service_order_id into so from public.aw_requests where id = root;
+  -- 1. null expected version
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('labelAr', 'x', 'unitAr', 'u', 'quantity', '1')), null, gen_random_uuid(), pg_temp.fp('f1'), techu);
+  rid := (res->>'id')::bigint; lid := (res->'lines'->0->>'id')::bigint;
+  begin perform public.aw_decide_pricing(rid, null, '[]', '', gen_random_uuid(), pg_temp.fp('f1a'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_confirm_customer_price(rid, null, gen_random_uuid(), pg_temp.fp('f1b'), techu); raise exception 'null version confirm';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  -- 5. unknown decide key; 3. overflow price
+  begin perform public.aw_decide_pricing(rid, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', lid, 'customUnitPrice', '5.00', 'x', 1)),
+      '', gen_random_uuid(), pg_temp.fp('f5'), acc); raise exception 'extra key';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('labelAr', 'x', 'unitAr', 'u', 'quantity', '9999.99')), null, gen_random_uuid(), pg_temp.fp('f3'), techu);
+  begin perform public.aw_decide_pricing((res->>'id')::bigint, (res->>'version')::int,
+      jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'customUnitPrice', '10000000.00')), '', gen_random_uuid(), pg_temp.fp('f3a'), acc);
+    raise exception 'overflow accepted';
+  exception when others then if sqlerrm not like '%AW_MONEY_FORMAT_INVALID%' then raise; end if; end;
+  begin perform public.aw_submit_request(pg_temp.fx_order(), 'individual',
+      jsonb_build_array(jsonb_build_object('labelAr', 'x', 'unitAr', 'u', 'quantity', '10000')), null, gen_random_uuid(), pg_temp.fp('f3b'), techu);
+    raise exception 'qty accepted';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+  -- 4. bad catalogItemId
+  begin perform public.aw_submit_request(pg_temp.fx_order(), 'individual',
+      jsonb_build_array(jsonb_build_object('catalogItemId', 'abc', 'quantity', '1')), null, gen_random_uuid(), pg_temp.fp('f4'), techu);
+    raise exception 'bad id accepted';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  -- 2. increase of an increase links to the root; cancellation requested on the root refuses.
+  inc := public.aw_submit_request(so, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), root,
+    gen_random_uuid(), pg_temp.fp('f2a'), techu);
+  update public.aw_requests set status = 'ready_to_execute', price_locked_at = now(), version = version + 1 where id = (inc->>'id')::bigint;
+  inc2 := public.aw_submit_request(so, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), (inc->>'id')::bigint,
+    gen_random_uuid(), pg_temp.fp('f2b'), techu);
+  if (select parent_request_id from public.aw_requests where id = (inc2->>'id')::bigint) <> root then raise exception 'increase must link to the root'; end if;
+  update public.aw_requests set cancellation_requested_at = now(), cancellation_request_reason = 'x', version = version + 1 where id = root;
+  begin perform public.aw_submit_request(so, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), root,
+      gen_random_uuid(), pg_temp.fp('f2c'), techu);
+    raise exception 'increase after cancellation request';
+  exception when others then if sqlerrm not like '%AW_PARENT_NOT_PAID%' then raise; end if; end;
+  raise notice 'task7 fixes: ok';
+end;
+$$;
 rollback;
