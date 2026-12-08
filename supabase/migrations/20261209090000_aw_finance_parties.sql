@@ -3,6 +3,8 @@
 -- and finance events. No tax documents (owner decision 15). The company identity is entered by
 -- the system owner from /admin/finance-settings; nothing is seeded here.
 
+set lock_timeout = '5s';
+
 create or replace function public.guard_aw_finance_append_only()
 returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
@@ -201,6 +203,11 @@ grant select, insert on public.customer_account_events to service_role;
 grant select, insert on public.finance_files to service_role;
 grant select, insert on public.aw_command_log to service_role;
 grant select, insert on public.finance_events to service_role;
+revoke all on sequence
+  public.finance_supplier_profiles_id_seq, public.customer_accounts_id_seq,
+  public.customer_account_branches_id_seq, public.customer_account_events_id_seq,
+  public.finance_files_id_seq, public.aw_command_log_id_seq, public.finance_events_id_seq
+from public, anon, authenticated, service_role;
 grant usage, select on sequence
   public.finance_supplier_profiles_id_seq, public.customer_accounts_id_seq,
   public.customer_account_branches_id_seq, public.customer_account_events_id_seq,

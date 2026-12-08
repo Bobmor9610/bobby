@@ -200,6 +200,17 @@ begin
   exception when others then caught := sqlerrm; end;
   if caught not like '%AW_INVALID_STATE%' then raise exception 'batch edge: %', caught; end if;
 
+  -- Identity sequences are not reachable by browser roles; service_role keeps usage (inserts above worked).
+  if has_sequence_privilege('anon', 'public.customer_accounts_id_seq', 'USAGE')
+     or has_sequence_privilege('authenticated', 'public.customer_accounts_id_seq', 'USAGE')
+     or has_sequence_privilege('anon', 'public.aw_request_number_seq', 'USAGE')
+     or has_sequence_privilege('authenticated', 'public.aw_requests_id_seq', 'USAGE')
+     or has_sequence_privilege('anon', 'public.contractor_payables_id_seq', 'USAGE')
+     or has_sequence_privilege('authenticated', 'public.finance_bank_transactions_id_seq', 'USAGE') then
+    raise exception 'browser roles may use accounting sequences';
+  end if;
+  if not has_sequence_privilege('service_role', 'public.aw_requests_id_seq', 'USAGE') then raise exception 'service_role lost sequence usage'; end if;
+
   raise notice 'aw_finance_guards: ok';
 end;
 $$;

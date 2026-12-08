@@ -116,3 +116,19 @@ test("the SQL check runner refuses non-local targets and lists every migration i
   assert.deepEqual(listed, [...listed].sort());
   assert.ok(listed.includes(PARTIES) && listed.includes(REQUESTS) && listed.includes(LEDGER));
 });
+
+test("every accounting migration sets a lock timeout and revokes browser access to its sequences", async () => {
+  for (const name of [PARTIES, REQUESTS, LEDGER]) {
+    const sql = await migration(name);
+    assert.match(sql, /^set lock_timeout = '5s';$/m, name);
+    assert.ok(sql.indexOf("set lock_timeout") < sql.search(/^create /m), `${name}: lock_timeout before the first statement`);
+    assert.match(sql, /revoke all on sequence[\s\S]*?from public, anon, authenticated, service_role;/i, name);
+  }
+});
+
+test("the SQL check runner proves the local database is unchanged after the run", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  assert.match(runner, /LOCAL DATABASE CHANGED/);
+  assert.match(runner, /to_regclass\('public\.aw_requests'\)/);
+  assert.match(runner, /exit 3/);
+});

@@ -3,6 +3,8 @@
 -- contractor remittance, company payout to the contractor. Balances are never stored where they
 -- could drift: available = movement amount - allocations - refunds, computed under row locks.
 
+set lock_timeout = '5s';
+
 create table public.finance_bank_transactions (
   id bigint generated always as identity primary key,
   direction text not null check (direction in ('in', 'out')),
@@ -49,6 +51,7 @@ create table public.finance_customer_receipts (
   constraint finance_customer_receipts_verified_fields check (
     (status = 'verified') = (verified_at is not null and verified_by_user_id is not null))
 );
+create index finance_customer_receipts_request_idx on public.finance_customer_receipts (request_id);
 create unique index finance_customer_receipts_one_per_request on public.finance_customer_receipts (request_id)
   where status in ('recorded', 'verified');
 
@@ -104,6 +107,7 @@ create table public.finance_refunds (
   constraint finance_refunds_contractor_proof check (
     payer = 'company' or status = 'approved' or proof_file_id is not null)
 );
+create index finance_refunds_receipt_idx on public.finance_refunds (receipt_id) where receipt_id is not null;
 create index finance_refunds_request_idx on public.finance_refunds (request_id, id) where request_id is not null;
 create index finance_refunds_status_idx on public.finance_refunds (status, id) where status <> 'executed';
 
@@ -187,6 +191,8 @@ create table public.contractor_payout_batches (
     (status = 'transferred') = (bank_transaction_id is not null and confirmed_by_user_id is not null and transferred_at is not null))
 );
 
+create index contractor_payout_batches_contractor_idx on public.contractor_payout_batches (contractor_technician_id);
+
 create table public.contractor_payout_batch_items (
   id bigint generated always as identity primary key,
   batch_id bigint not null references public.contractor_payout_batches(id) on delete restrict,
@@ -195,6 +201,7 @@ create table public.contractor_payout_batch_items (
   active boolean not null default true
 );
 create unique index contractor_payout_batch_items_one_active on public.contractor_payout_batch_items (payable_id) where active;
+create index contractor_payout_batch_items_payable_idx on public.contractor_payout_batch_items (payable_id);
 create index contractor_payout_batch_items_batch_idx on public.contractor_payout_batch_items (batch_id);
 
 create table public.contractor_receivables (
@@ -208,6 +215,7 @@ create table public.contractor_receivables (
   version integer not null default 1 check (version >= 1),
   created_at timestamptz not null default now()
 );
+create index contractor_receivables_request_idx on public.contractor_receivables (request_id);
 create index contractor_receivables_contractor_idx on public.contractor_receivables (contractor_technician_id, status, id);
 
 create table public.contractor_receivable_offsets (
@@ -224,6 +232,7 @@ create table public.contractor_receivable_offsets (
     (kind = 'payout_batch' and batch_id is not null)
     or (kind = 'installation_manual' and batch_id is null and length(btrim(external_reference)) >= 2))
 );
+create index contractor_receivable_offsets_batch_idx on public.contractor_receivable_offsets (batch_id) where batch_id is not null;
 create index contractor_receivable_offsets_receivable_idx on public.contractor_receivable_offsets (receivable_id);
 
 -- Batch item activity may only go true -> false (batch canceled); amount and links are immutable.
@@ -289,6 +298,12 @@ grant select, insert on public.finance_bank_transactions, public.finance_allocat
   public.contractor_remittances, public.contractor_payable_adjustments, public.contractor_receivable_offsets to service_role;
 grant select, insert, update on public.finance_customer_receipts, public.finance_refunds, public.contractor_payables,
   public.contractor_payout_batches, public.contractor_payout_batch_items, public.contractor_receivables to service_role;
+revoke all on sequence
+  public.finance_bank_transactions_id_seq, public.finance_customer_receipts_id_seq, public.finance_allocations_id_seq,
+  public.finance_refunds_id_seq, public.contractor_custody_entries_id_seq, public.contractor_remittances_id_seq,
+  public.contractor_payables_id_seq, public.contractor_payable_adjustments_id_seq, public.contractor_payout_batches_id_seq,
+  public.contractor_payout_batch_items_id_seq, public.contractor_receivables_id_seq, public.contractor_receivable_offsets_id_seq
+from public, anon, authenticated, service_role;
 grant usage, select on sequence
   public.finance_bank_transactions_id_seq, public.finance_customer_receipts_id_seq, public.finance_allocations_id_seq,
   public.finance_refunds_id_seq, public.contractor_custody_entries_id_seq, public.contractor_remittances_id_seq,

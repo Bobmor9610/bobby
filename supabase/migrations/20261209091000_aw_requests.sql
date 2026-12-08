@@ -2,6 +2,8 @@
 -- Additional works v2 requests (owner spec 2026-12-03). November tables stay as they are and
 -- become read-only after cut-over (technical plan 12أ, decision 1).
 
+set lock_timeout = '5s';
+
 create sequence public.aw_request_number_seq;
 
 create table public.aw_requests (
@@ -57,6 +59,7 @@ create table public.aw_requests (
 );
 create unique index aw_requests_one_open_root_per_order on public.aw_requests (service_order_id)
   where parent_request_id is null and status not in ('closed', 'canceled_before_payment', 'canceled_refunded');
+create index aw_requests_order_idx on public.aw_requests (service_order_id, id);
 create index aw_requests_status_idx on public.aw_requests (status, id desc);
 create index aw_requests_contractor_idx on public.aw_requests (contractor_technician_id, id desc);
 create index aw_requests_technician_idx on public.aw_requests (technician_id, id desc);
@@ -177,6 +180,8 @@ create unique index aw_external_invoices_one_invoice_per_request on public.aw_ex
   where kind = 'invoice';
 create unique index aw_external_invoices_one_note_per_refund on public.aw_external_invoices (refund_id)
   where refund_id is not null;
+create index aw_external_invoices_original_idx on public.aw_external_invoices (original_invoice_id) where original_invoice_id is not null;
+create index aw_external_invoices_receipt_idx on public.aw_external_invoices (receipt_id) where receipt_id is not null;
 create index aw_external_invoices_account_idx on public.aw_external_invoices (customer_account_id, id)
   where customer_account_id is not null;
 
@@ -327,7 +332,11 @@ revoke all on
   public.aw_requests, public.aw_request_lines, public.aw_pricing_decisions, public.aw_company_approvals,
   public.aw_execution_reports, public.aw_quantity_corrections, public.aw_external_invoices, public.aw_request_events
 from public, anon, authenticated, service_role;
-revoke all on sequence public.aw_request_number_seq from public, anon, authenticated, service_role;
+revoke all on sequence
+  public.aw_request_number_seq, public.aw_requests_id_seq, public.aw_request_lines_id_seq,
+  public.aw_pricing_decisions_id_seq, public.aw_company_approvals_id_seq, public.aw_execution_reports_id_seq,
+  public.aw_quantity_corrections_id_seq, public.aw_external_invoices_id_seq, public.aw_request_events_id_seq
+from public, anon, authenticated, service_role;
 
 grant select, insert, update on public.aw_requests to service_role;
 grant select, insert, update on public.aw_request_lines to service_role;

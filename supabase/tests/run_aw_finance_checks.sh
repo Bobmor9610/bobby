@@ -25,6 +25,8 @@ MIGRATIONS="
 20261209091000_aw_requests.sql
 20261209092000_aw_finance_ledger.sql
 "
+count_sql="select count(*) from supabase_migrations.schema_migrations"
+count_before="$(docker exec "$container" psql -U postgres -d postgres -At -c "$count_sql")"
 applied="$(docker exec "$container" psql -U postgres -d postgres -At -c "select version from supabase_migrations.schema_migrations")"
 {
   echo "begin;"
@@ -50,3 +52,9 @@ $name
   sed -e '/^begin;$/d' -e '/^rollback;$/d' "$check_file"
   echo "rollback;"
 } | docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q -At
+# Prove nothing persisted: same migration count and no accounting table left behind.
+count_after="$(docker exec "$container" psql -U postgres -d postgres -At -c "$count_sql")"
+leftover="$(docker exec "$container" psql -U postgres -d postgres -At -c "select to_regclass('public.aw_requests') is not null")"
+if [ "$count_after" != "$count_before" ] || [ "$leftover" != "f" ]; then
+  echo "LOCAL DATABASE CHANGED: the rolled-back run left state behind (migrations $count_before -> $count_after, aw_requests present: $leftover)" >&2; exit 3
+fi
