@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const migration = (name) => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), "utf8");
+export const PARTIES = "20261209090000_aw_finance_parties.sql";
+
+const PARTY_TABLES = [
+  "finance_supplier_profiles", "finance_settings", "customer_accounts", "customer_account_branches",
+  "customer_account_events", "finance_files", "aw_command_log", "finance_events",
+];
+
+test("parties: RLS on, no browser grants, no security definer, no seed of the company", async () => {
+  const sql = await migration(PARTIES);
+  for (const table of PARTY_TABLES) {
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security`, "i"), table);
+  }
+  assert.match(sql, /from public, anon, authenticated, service_role;/i);
+  assert.doesNotMatch(sql, /to (anon|authenticated)\b/i);
+  assert.doesNotMatch(sql, /security definer/i);
+  assert.doesNotMatch(sql, /insert into public\.finance_supplier_profiles/i, "company identity is entered by the system owner");
+  assert.doesNotMatch(sql, /التركيب المحترف|Altarkib/i);
+  assert.ok(sql.includes("vat_number text not null check (vat_number ~ '^3[0-9]{13}3$')"), "company VAT number format");
+});
+
+test("parties: append-only tables have no update/delete grant and a guard trigger", async () => {
+  const sql = await migration(PARTIES);
+  for (const table of ["finance_supplier_profiles", "customer_account_events", "finance_files", "aw_command_log", "finance_events"]) {
+    assert.match(sql, new RegExp(`grant select, insert on public\\.${table} to service_role`), table);
+    assert.match(sql, new RegExp(`before update or delete on public\\.${table}`), table);
+  }
+  assert.match(sql, /unique \(actor_user_id, idempotency_key\)/);
+  assert.match(sql, /payout_owner_threshold numeric\(12,2\) not null default 0/);
+  assert.match(sql, /\(vat_number, cr_number\) nulls not distinct/);
+  assert.match(sql, /customer_account_branches_versioned before update or delete/);
+  assert.match(sql, /late_collection_minutes integer not null default 30/);
+});
+
+// edge-api/test/awFinanceMigrations.test.js (append)
+export const REQUESTS = "20261209091000_aw_requests.sql";
+
+test("requests: the technician cannot hold a price column and statuses are closed", async () => {
+  const sql = await migration(REQUESTS);
+  for (const table of ["aw_requests", "aw_request_lines", "aw_pricing_decisions", "aw_company_approvals",
+    "aw_execution_reports", "aw_quantity_corrections", "aw_external_invoices", "aw_request_events"]) {
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security`, "i"), table);
+  }
+  assert.match(sql, /'pricing_pending', 'awaiting_customer_confirmation', 'awaiting_payment', 'awaiting_company_approval',\s*'ready_to_execute', 'execution_reported', 'execution_approved', 'closed',\s*'canceled_before_payment', 'cancellation_pending_refund', 'canceled_refunded'/);
+  assert.match(sql, /pricing_kind in \('list', 'custom'\)/);
+  assert.match(sql, /discount_status in \('none', 'pending', 'approved', 'rejected'\)/);
+  assert.match(sql, /AW_PRICE_LOCKED/);
+  assert.match(sql, /kind in \('invoice', 'credit_note'\)/);
+  assert.match(sql, /aw_requests_one_open_root_per_order/);
+  assert.match(sql, /line_gross = line_net \+ line_vat/);
+  assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
+});
+
+test("requests: transition table matches the plan", async () => {
+  const sql = await migration(REQUESTS);
+  for (const pair of [
+    "pricing_pending>awaiting_customer_confirmation", "pricing_pending>awaiting_payment",
+    "pricing_pending>awaiting_company_approval", "awaiting_customer_confirmation>awaiting_payment",
+    "awaiting_customer_confirmation>awaiting_company_approval", "awaiting_payment>ready_to_execute",
+    "awaiting_company_approval>ready_to_execute", "ready_to_execute>execution_reported",
+    "execution_reported>execution_approved", "execution_reported>ready_to_execute", "execution_approved>closed",
+    "ready_to_execute>cancellation_pending_refund", "cancellation_pending_refund>canceled_refunded",
+  ]) assert.match(sql, new RegExp(`'${pair}'`), pair);
+});
+
+test("requests: buyer frozen after lock, line insert guard, invoice account match", async () => {
+  const sql = await migration(REQUESTS);
+  assert.match(sql, /new\.customer_account_id, new\.branch_id\)/);
+  assert.match(sql, /before insert on public\.aw_request_lines/);
+  assert.match(sql, /AW_INVOICE_ACCOUNT_MISMATCH/);
+  assert.match(sql, /before insert on public\.aw_external_invoices/);
+});
+
+export const LEDGER = "20261209092000_aw_finance_ledger.sql";
+
+test("ledger: one live receipt per request, one remittance per transfer, payable rule is net_of_vat_v1", async () => {
+  const sql = await migration(LEDGER);
+  assert.match(sql, /finance_customer_receipts_one_per_request[\s\S]*where status in \('recorded', 'verified'\)/);
+  assert.match(sql, /rule text not null default 'net_of_vat_v1' check \(rule = 'net_of_vat_v1'\)/);
+  assert.match(sql, /kind text not null default 'additional_works' check \(kind = 'additional_works'\)/);
+  assert.match(sql, /unique \(bank_reference, value_date, amount, direction\)/);
+  assert.match(sql, /contractor_payout_batch_items_one_active[\s\S]*where active/);
+  assert.match(sql, /transfer_amount = items_total - offsets_total/);
+  for (const table of ["finance_bank_transactions", "finance_allocations", "contractor_custody_entries",
+    "contractor_remittances", "contractor_payable_adjustments", "contractor_receivable_offsets"]) {
+    assert.match(sql, new RegExp(`before update or delete on public\\.${table}`), table);
+  }
+  assert.doesNotMatch(sql, /grant[^;]*delete/i);
+});
+
+test("ledger: state tables have a transition guard, no security definer, no tax objects", async () => {
+  const sql = await migration(LEDGER);
+  assert.match(sql, /guard_aw_ledger_transition/);
+  for (const pair of ["recorded>verified", "approved>executed_pending_verification", "executed_pending_verification>executed",
+    "awaiting_funds>ready", "ready>in_batch", "in_batch>paid", "draft>transferred", "draft>canceled", "open>partially_offset"]) {
+    assert.match(sql, new RegExp(`:${pair}'`), pair);
+  }
+  assert.doesNotMatch(sql, /security definer/i);
+  assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
+});
+
+test("the SQL check runner refuses non-local targets and lists every migration in order", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  assert.match(runner, /refusing non-local RentIT database container/);
+  assert.match(runner, /refusing non-local Docker endpoint/);
+  assert.match(runner, /unexpected local Supabase project/);
+  assert.match(runner, /echo "rollback;"/);
+  assert.match(runner, /20261119120000/, "the recovery-branch migration is hard-excluded");
+  assert.match(runner, /refusing to apply 20261119120000/);
+  assert.doesNotMatch(runner, /^20261119120000_/m, "never listed as a migration");
+  const listed = [...runner.matchAll(/^(\d{14}_[a-z0-9_]+\.sql)$/gm)].map((m) => m[1]);
+  assert.deepEqual(listed, [...listed].sort());
+  assert.ok(listed.includes(PARTIES) && listed.includes(REQUESTS) && listed.includes(LEDGER));
+});
+
+test("every accounting migration sets a lock timeout and revokes browser access to its sequences", async () => {
+  for (const name of [PARTIES, REQUESTS, LEDGER]) {
+    const sql = await migration(name);
+    assert.match(sql, /^set lock_timeout = '5s';$/m, name);
+    assert.ok(sql.indexOf("set lock_timeout") < sql.search(/^create /m), `${name}: lock_timeout before the first statement`);
+    assert.match(sql, /revoke all on sequence[\s\S]*?from public, anon, authenticated, service_role;/i, name);
+  }
+});
+
+test("the SQL check runner proves the local database is unchanged after the run", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  assert.match(runner, /LOCAL DATABASE CHANGED/);
+  assert.match(runner, /to_regclass\('public\.aw_requests'\)/);
+  assert.match(runner, /exit 3/);
+});
