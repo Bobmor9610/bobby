@@ -1940,17 +1940,12 @@ begin
   res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37f'), own);
   if res->>'status' <> 'transferred' or (res->>'confirmedByUserId')::bigint <> own then raise exception 'owner confirm %', res; end if;
   if (select status from public.contractor_receivables where id = recv.id) <> 'settled' then raise exception 'R3-7 settled'; end if;
-  -- At or below the threshold a lone accountant still cannot confirm its own batch; the owner can.
+  -- At or below the threshold a lone accountant confirms alone.
   perform public.fin_save_settings((public.fin_read_settings()->>'version')::int, '100.00', 45, gen_random_uuid(), pg_temp.fp('r37t'), own);
   x := pg_temp.paid_individual('1'); px := (select id from public.contractor_payables where request_id = x);
   b := public.fin_create_payout_batch(tm, array[px], '[]', gen_random_uuid(), pg_temp.fp('r37u'), acc);
-  t1 := pg_temp.payout_out('100.00', 'PO-SMALL');
-  begin
-    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37v0'), acc);
-    raise exception 'creator confirmed its own batch';
-  exception when others then if sqlerrm not like '%FIN_SECOND_CONFIRMATION_REQUIRED%' then raise; end if; end;
-  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37v'), own);
-  if res->>'status' <> 'transferred' then raise exception 'owner at threshold %', res; end if;
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, pg_temp.payout_out('100.00', 'PO-SMALL'), gen_random_uuid(), pg_temp.fp('r37v'), acc);
+  if res->>'status' <> 'transferred' then raise exception 'single accountant at threshold %', res; end if;
   -- Self-confirmation is refused on the owner path too: an owner holding the accountant role cannot confirm its own batch.
   insert into public.user_workspace_roles (user_id, role) values (own, 'accountant');
   y := pg_temp.paid_individual('1'); py := (select id from public.contractor_payables where request_id = y);

@@ -130,18 +130,21 @@ begin
   if exists (select 1 from public.contractor_payout_batches where bank_transaction_id = t.id) then
     raise exception 'FIN_SOURCE_ALREADY_USED' using errcode = 'PT409'; end if;
   if t.amount <> batch.transfer_amount then raise exception 'FIN_BATCH_TOTAL_MISMATCH' using errcode = 'P0001'; end if;
-  if not is_owner then
-    select count(*) into accountants from public.users u where u.status = 'active'
-      and (u.role = 'accountant' or exists (select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'accountant'));
-    select payout_owner_threshold into threshold from public.finance_settings where id;
-    if threshold is null then raise exception 'FIN_SETTINGS_MISSING' using errcode = 'P0001'; end if;
-    if accountants < 2 and batch.transfer_amount > threshold then
-      raise exception 'FIN_OWNER_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
+  select count(*) into accountants from public.users u where u.status = 'active'
+    and (u.role = 'accountant' or exists (select 1 from public.user_workspace_roles w where w.user_id = u.id and w.role = 'accountant'));
+  select payout_owner_threshold into threshold from public.finance_settings where id;
+  if threshold is null then raise exception 'FIN_SETTINGS_MISSING' using errcode = 'P0001'; end if;
+  -- Rule 7: (a) two or more active accountants: the confirmer differs from the creator (an owner who created
+  -- the batch counts as the creator); (b) one accountant and the transfer above the threshold: only the system
+  -- owner confirms, and not as the creator; (c) one accountant at or below the threshold: that accountant may confirm alone.
+  if accountants >= 2 then
+    if batch.created_by_user_id = p_actor_user_id then
+      raise exception 'FIN_SECOND_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
+  elsif batch.transfer_amount > threshold then
+    if not is_owner then raise exception 'FIN_OWNER_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
+    if batch.created_by_user_id = p_actor_user_id then
+      raise exception 'FIN_SECOND_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
   end if;
-  -- Rule 7 ruling: a second confirmation always means a different person, on every path (including the system owner), after the
-  -- threshold check so a lone accountant over the threshold is told the owner must confirm.
-  if batch.created_by_user_id = p_actor_user_id then
-    raise exception 'FIN_SECOND_CONFIRMATION_REQUIRED' using errcode = 'PT409'; end if;
   perform 1 from public.contractor_payables where id in (select payable_id from public.contractor_payout_batch_items where batch_id = batch.id and active)
     order by id for update;
   update public.contractor_payout_batches set status = 'transferred', bank_transaction_id = t.id, confirmed_by_user_id = p_actor_user_id,
