@@ -97,7 +97,7 @@ test("ledger: state tables have a transition guard, no security definer, no tax 
   assert.match(sql, /guard_aw_ledger_transition/);
   for (const pair of ["recorded>verified", "approved>executed_pending_verification", "executed_pending_verification>executed",
     "awaiting_funds>ready", "ready>in_batch", "in_batch>paid", "draft>transferred", "draft>canceled", "open>partially_offset"]) {
-    assert.match(sql, new RegExp(`'${pair}'`), pair);
+    assert.match(sql, new RegExp(`:${pair}'`), pair);
   }
   assert.doesNotMatch(sql, /security definer/i);
   assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
