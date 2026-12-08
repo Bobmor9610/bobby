@@ -1370,4 +1370,44 @@ begin
   raise notice 'task11 execution: ok';
 end;
 $$;
+
+-- Task 11 fix round 1
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  item10 bigint := (select id from fx where name = 'pipe10'); today date := (now() at time zone 'Asia/Riyadh')::date;
+  rid bigint; res jsonb; lid bigint; f public.finance_refunds%rowtype;
+begin
+  -- 1. short note falls back to the default reason; full cancellation of all lines refunds with scope 'full'.
+  rid := pg_temp.fx_ready(item10, '4', 'x1');
+  lid := (select id from public.aw_request_lines where request_id = rid);
+  res := public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '3', 'shortfallReason', 'نقص')), gen_random_uuid(), pg_temp.fp('x2'), techu);
+  res := public.aw_review_execution(rid, (res->>'version')::int, 'approve', today, null, 'ok', gen_random_uuid(), pg_temp.fp('x3'), acc);
+  select * into f from public.finance_refunds where request_id = rid;
+  if f.reason <> 'execution shortfall' or f.scope <> 'partial' then raise exception 'short note reason %', f; end if;
+  rid := pg_temp.fx_ready(item10, '4', 'x4');
+  lid := (select id from public.aw_request_lines where request_id = rid);
+  res := public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '0', 'shortfallReason', 'رفض')), gen_random_uuid(), pg_temp.fp('x5'), techu);
+  res := public.aw_review_execution(rid, (res->>'version')::int, 'approve', today, null, 'مراجعة كاملة', gen_random_uuid(), pg_temp.fp('x6'), acc);
+  select * into f from public.finance_refunds where request_id = rid;
+  if f.scope <> 'full' or f.reason <> 'مراجعة كاملة' or f.amount <> 46.00 then raise exception 'full scope refund %', f; end if;
+  -- (status stays execution_approved: no edge execution_reported > cancellation_pending_refund; reported as NEEDS_CONTEXT)
+  if res->>'status' <> 'execution_approved' then raise exception 'status %', res; end if;
+
+  -- 3. fractional ordered quantity accepts 2-decimal executed quantities.
+  rid := pg_temp.fx_ready(item10, '3.50', 'x7');
+  lid := (select id from public.aw_request_lines where request_id = rid);
+  res := public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '2.25', 'shortfallReason', 'نقص')), gen_random_uuid(), pg_temp.fp('x8'), techu);
+  if (select canceled_quantity from public.aw_request_lines where id = lid) <> 1.25 then raise exception 'fractional executed'; end if;
+
+  -- 4. supply date cannot precede the price lock.
+  begin
+    perform public.aw_review_execution(rid, (res->>'version')::int, 'approve', today - 1, null, '', gen_random_uuid(), pg_temp.fp('x9'), acc);
+    raise exception 'supply before lock';
+  exception when others then if sqlerrm not like '%AW_SUPPLY_DATE_INVALID%' then raise; end if; end;
+  raise notice 'task11 fix1: ok';
+end;
+$$;
 rollback;

@@ -40,7 +40,7 @@ begin
       if executed > l.ordered_quantity then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
       if l.catalog_item_id is not null then
         select quantity_kind into kind from public.additional_work_catalog_items where id = l.catalog_item_id;
-        if kind = 'integer' and executed <> trunc(executed) then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
+        if kind = 'integer' and l.ordered_quantity = trunc(l.ordered_quantity) and executed <> trunc(executed) then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
       end if;
       reason := btrim(coalesce(d->>'shortfallReason', ''));
       if length(reason) > 500 then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
@@ -89,7 +89,8 @@ begin
       update public.aw_request_lines set executed_quantity = null, canceled_quantity = 0, shortfall_reason = '' where request_id = r.id;
       update public.aw_requests set status = next_status, version = version + 1 where id = r.id;
     else
-      if p_supply_date is null or p_supply_date > (now() at time zone 'Asia/Riyadh')::date then
+      if p_supply_date is null or p_supply_date > (now() at time zone 'Asia/Riyadh')::date
+         or p_supply_date < (coalesce(r.price_locked_at, r.created_at) at time zone 'Asia/Riyadh')::date then
         raise exception 'AW_SUPPLY_DATE_INVALID' using errcode = 'P0001'; end if;
       if r.buyer_kind = 'company' and (p_invoice_due_date is null or p_invoice_due_date < p_supply_date) then
         raise exception 'AW_DUE_DATE_REQUIRED' using errcode = 'P0001'; end if;
@@ -113,8 +114,10 @@ begin
        where id = r.id;
       if r.buyer_kind = 'individual' then
         if total_gross_cut > 0 then
-          refund_id := public.fin_apply_reduction(r.id, total_gross_cut, total_net_cut, 'line_cancel', 'partial',
-            jsonb_build_object('lines', detail), coalesce(nullif(note, ''), 'execution shortfall'), p_actor_user_id);
+          refund_id := public.fin_apply_reduction(r.id, total_gross_cut, total_net_cut, 'line_cancel',
+            case when final_net + final_vat = 0 then 'full' else 'partial' end,
+            jsonb_build_object('lines', detail),
+            case when length(note) >= 3 then note else 'execution shortfall' end, p_actor_user_id);
         end if;
       elsif final_net > 0 then
         if r.contractor_technician_id is null then raise exception 'AW_CONTRACTOR_UNRESOLVED' using errcode = 'PT409'; end if;
