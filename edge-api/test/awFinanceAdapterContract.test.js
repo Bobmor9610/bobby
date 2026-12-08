@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import test from "node:test";
+import { AW_V2_RPC, FINANCE_RPC, buildRpcBody } from "../src/db/awFinanceRpc.js";
+
+const dir = new URL("../../supabase/migrations/", import.meta.url);
+const names = (await readdir(dir)).filter((n) => /^20261209\d{6}_(aw|fin)_/.test(n)).sort();
+const sql = (await Promise.all(names.map((n) => readFile(new URL(n, dir), "utf8")))).join("\n");
+const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+// Ordered p_* argument names of `create or replace function public.<fn>(...)`.
+function signature(fn) {
+  const header = `create or replace function public.${fn}(`;
+  const start = sql.indexOf(header);
+  assert.ok(start >= 0, `${fn} is not defined in the accounting migrations`);
+  assert.equal(sql.indexOf(header, start + 1), -1, `${fn} is defined more than once`);
+  const open = start + header.length - 1;
+  let depth = 0;
+  let end = open;
+  for (; end < sql.length; end += 1) {
+    if (sql[end] === "(") depth += 1;
+    if (sql[end] === ")" && --depth === 0) break;
+  }
+  const inner = sql.slice(open + 1, end);
+  const parts = [];
+  let level = 0;
+  let current = "";
+  for (const ch of inner) {
+    if (ch === "(") level += 1;
+    if (ch === ")") level -= 1;
+    if (ch === "," && level === 0) { parts.push(current); current = ""; } else current += ch;
+  }
+  if (current.trim()) parts.push(current);
+  return parts.map((part) => part.trim().split(/\s+/)[0]);
+}
+
+const groups = [["awV2", AW_V2_RPC], ["finance", FINANCE_RPC]];
+
+test("every adapter method maps onto its RPC parameter names in SQL order", () => {
+  for (const [group, specs] of groups) {
+    for (const [method, spec] of Object.entries(specs)) {
+      const body = buildRpcBody(spec, Object.fromEntries(spec.params.map((name) => [name, 1])));
+      assert.deepEqual(Object.keys(body), signature(spec.fn), `${group}.${method} -> ${spec.fn}`);
+      assert.deepEqual(spec.params.map((p) => `p_${snake(p)}`), signature(spec.fn));
+    }
+  }
+});
+
+test("no two adapter methods share an RPC and the method sets are exact", () => {
+  const fns = groups.flatMap(([, specs]) => Object.values(specs).map((spec) => spec.fn));
+  assert.equal(new Set(fns).size, fns.length);
+  assert.deepEqual(Object.keys(AW_V2_RPC).sort(), ["quoteContext", "submit", "confirmCustomerPrice", "decidePricing", "assignBuyer", "recordCompanyApproval", "requestCancellation", "declineCancellation", "cancel", "collect", "verifyDirectTransfer", "reportExecution", "reviewExecution", "recordExternalInvoice", "recordQuantityCorrection", "close", "recordRefundProof", "list", "counts", "get", "orderSummary", "contractorStatement"].sort());
+  assert.deepEqual(Object.keys(FINANCE_RPC).sort(), ["saveSupplierProfile", "readSupplierProfile", "saveSettings", "readSettings", "saveCustomerAccount", "saveCustomerBranch", "listCustomerAccounts", "customerStatement", "openInvoices", "attachFile", "recordBankTransaction", "listBankTransactions", "remittanceCandidates", "matchRemittance", "allocate", "listRefunds", "verifyContractorRefund", "executeCompanyRefund", "approveCreditRefund", "listPayables", "listBatches", "createBatch", "confirmBatch", "cancelBatch", "listReceivables", "recordInstallationOffset", "reconciliation", "invariants"].sort());
+});
+
+test("declineCancellation matches aw_decline_cancellation", () => {
+  assert.equal(AW_V2_RPC.declineCancellation.fn, "aw_decline_cancellation");
+  assert.deepEqual(signature("aw_decline_cancellation"), ["p_request_id", "p_expected_version", "p_reason", "p_idempotency_key", "p_fingerprint", "p_actor_user_id", "p_worker_request_id"]);
+});
+
+test("worker request id defaults to an empty string and unknown arguments are not forwarded", () => {
+  const body = buildRpcBody(AW_V2_RPC.close, { requestId: 1, expectedVersion: 2, idempotencyKey: "k", fingerprint: "f", actorUserId: 3, extra: "x" });
+  assert.equal(body.p_worker_request_id, "");
+  assert.equal(body.p_extra, undefined);
+  assert.equal(body.p_request_id, 1);
+});
+
+test("adapter groups are wired after schoolOperations and keep the SQLSTATE", async () => {
+  const source = await readFile(new URL("../src/db/supabaseAdapter.js", import.meta.url), "utf8");
+  const school = source.indexOf("    schoolOperations: {");
+  const aw = source.indexOf("    awV2: ");
+  const fin = source.indexOf("    finance: {");
+  const exec = source.indexOf("    projectExecution: {");
+  assert.ok(school > 0 && aw > school && fin > aw && exec > fin, "awV2/finance must sit between schoolOperations and projectExecution");
+  const { createSupabaseDatabaseAdapter } = await import("../src/db/supabaseAdapter.js");
+  const calls = [];
+  const fetchStub = async (url, init) => {
+    calls.push({ url: decodeURIComponent(String(url)), body: init?.body });
+    if (String(url).includes("rpc/aw_close_request")) return new Response(JSON.stringify({ code: "55P03", message: "AW_REQUEST_BUSY lock" }), { status: 500, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const original = globalThis.fetch;
+  globalThis.fetch = fetchStub;
+  try {
+    const db = createSupabaseDatabaseAdapter({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_test" });
+    assert.deepEqual(await db.awV2.counts(), { ok: true });
+    assert.match(calls[0].url, /\/rest\/v1\/rpc\/aw_read_queue_counts$/);
+    await assert.rejects(() => db.awV2.close({ requestId: 1, expectedVersion: 1 }), (error) => error.code === "55P03");
+    assert.equal(await db.finance.getFile(0), null);
+    assert.deepEqual(await db.finance.getFile(5), null);
+    assert.match(calls.at(-1).url, /finance_files\?.*id=eq\.5/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

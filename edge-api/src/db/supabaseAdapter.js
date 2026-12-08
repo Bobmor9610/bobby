@@ -1,3 +1,4 @@
+import { AW_V2_RPC, FINANCE_RPC, buildRpcBody } from "./awFinanceRpc.js";
 import { buildSupabaseServiceHeaders, getSupabaseBackendKeys } from "../services/supabaseKeyTransport.js";
 import { normalizeTechnicianCoverageAlias } from "../services/technicianCoverageService.js";
 import { isZamilAwaitingOtpStatus } from "../services/zamilClosureEngine.js";
@@ -2572,6 +2573,17 @@ export function createSupabaseDatabaseAdapter(env = {}) {
     schoolOperations: {
       read: async (payload) => (await request('rpc/read_school_operations', { method: 'POST', body: payload })).body,
       command: async (payload) => (await request('rpc/command_school_operations', { method: 'POST', body: payload })).body,
+    },
+    // Additional works accounting phase 1: service-role RPCs only (supabase/migrations/20261209*_aw_*.sql, *_fin_*.sql).
+    awV2: Object.fromEntries(Object.entries(AW_V2_RPC).map(([method, rpc]) => [method,
+      async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
+    finance: {
+      ...Object.fromEntries(Object.entries(FINANCE_RPC).map(([method, rpc]) => [method,
+        async (args = {}) => (await request(`rpc/${rpc.fn}`, { method: 'POST', body: buildRpcBody(rpc, args) })).body])),
+      getFile: async (id) => {
+        if (!Number.isSafeInteger(id) || id <= 0) return null;
+        return first('finance_files', { id: `eq.${id}`, select: 'id,purpose,object_key,content_type,file_name,uploaded_by_user_id' });
+      },
     },
     projectExecution: {
       getDashboard: async ({
