@@ -228,8 +228,9 @@ begin
   if new.status <> old.status and not ((old.status || '>' || new.status) = any(allowed)) then
     raise exception 'AW_INVALID_STATE' using errcode = 'PT409';
   end if;
-  if old.price_locked_at is not null and (new.net_total, new.vat_total, new.gross_total, new.price_locked_at)
-     is distinct from (old.net_total, old.vat_total, old.gross_total, old.price_locked_at) then
+  if old.price_locked_at is not null
+     and (new.net_total, new.vat_total, new.gross_total, new.price_locked_at, new.customer_account_id, new.branch_id)
+     is distinct from (old.net_total, old.vat_total, old.gross_total, old.price_locked_at, old.customer_account_id, old.branch_id) then
     raise exception 'AW_PRICE_LOCKED' using errcode = 'PT409';
   end if;
   if old.status in ('closed', 'canceled_before_payment', 'canceled_refunded') then
@@ -245,7 +246,7 @@ create trigger aw_requests_guard before update or delete on public.aw_requests
 -- Price and discount columns of a line freeze once the request is paid/approved (price_locked_at).
 create or replace function public.guard_aw_request_line()
 returns trigger language plpgsql security invoker set search_path = '' as $$
-declare locked timestamptz;
+declare locked timestamptz; req_status text;
 begin
   if tg_op = 'DELETE' then
     raise exception 'aw_request_lines rows are never deleted' using errcode = 'P0001';
@@ -257,7 +258,10 @@ begin
       old.ordered_quantity, old.discount_requested, old.discount_reason, old.vat_rate) then
     raise exception 'aw_request_lines identity, list price, quantity and requested discount are immutable' using errcode = 'P0001';
   end if;
-  select price_locked_at into locked from public.aw_requests where id = new.request_id;
+  select price_locked_at, status into locked, req_status from public.aw_requests where id = new.request_id;
+  if req_status in ('closed', 'canceled_before_payment', 'canceled_refunded') then
+    raise exception 'AW_INVALID_STATE' using errcode = 'PT409';
+  end if;
   if locked is not null and (new.custom_unit_price, new.discount_status, new.discount_approved, new.line_net, new.line_vat, new.line_gross)
      is distinct from (old.custom_unit_price, old.discount_status, old.discount_approved, old.line_net, old.line_vat, old.line_gross) then
     raise exception 'AW_PRICE_LOCKED' using errcode = 'PT409';
@@ -267,6 +271,34 @@ end;
 $$;
 create trigger aw_request_lines_guard before update or delete on public.aw_request_lines
   for each row execute function public.guard_aw_request_line();
+
+create or replace function public.guard_aw_request_line_insert()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+declare locked timestamptz; req_status text;
+begin
+  select price_locked_at, status into locked, req_status from public.aw_requests where id = new.request_id;
+  if locked is not null or req_status in ('closed', 'canceled_before_payment', 'canceled_refunded') then
+    raise exception 'AW_PRICE_LOCKED' using errcode = 'PT409';
+  end if;
+  return new;
+end;
+$$;
+create trigger aw_request_lines_guard_insert before insert on public.aw_request_lines
+  for each row execute function public.guard_aw_request_line_insert();
+
+create or replace function public.guard_aw_external_invoice_account()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+declare req_account bigint;
+begin
+  select customer_account_id into req_account from public.aw_requests where id = new.request_id;
+  if new.customer_account_id is distinct from req_account then
+    raise exception 'AW_INVOICE_ACCOUNT_MISMATCH' using errcode = 'PT409';
+  end if;
+  return new;
+end;
+$$;
+create trigger aw_external_invoices_account_guard before insert on public.aw_external_invoices
+  for each row execute function public.guard_aw_external_invoice_account();
 
 create trigger aw_pricing_decisions_append_only before update or delete on public.aw_pricing_decisions
   for each row execute function public.guard_aw_finance_append_only();
@@ -311,5 +343,7 @@ do $$
 begin
   revoke all on function public.guard_aw_request_transition() from public, anon, authenticated;
   revoke all on function public.guard_aw_request_line() from public, anon, authenticated;
+  revoke all on function public.guard_aw_request_line_insert() from public, anon, authenticated;
+  revoke all on function public.guard_aw_external_invoice_account() from public, anon, authenticated;
 end;
 $$;

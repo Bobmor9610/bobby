@@ -66,3 +66,11 @@ test("requests: transition table matches the plan", async () => {
     "ready_to_execute>cancellation_pending_refund", "cancellation_pending_refund>canceled_refunded",
   ]) assert.match(sql, new RegExp(`'${pair}'`), pair);
 });
+
+test("requests: buyer frozen after lock, line insert guard, invoice account match", async () => {
+  const sql = await migration(REQUESTS);
+  assert.match(sql, /new\.customer_account_id, new\.branch_id\)/);
+  assert.match(sql, /before insert on public\.aw_request_lines/);
+  assert.match(sql, /AW_INVOICE_ACCOUNT_MISMATCH/);
+  assert.match(sql, /before insert on public\.aw_external_invoices/);
+});
