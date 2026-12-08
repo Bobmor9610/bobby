@@ -74,3 +74,31 @@ test("requests: buyer frozen after lock, line insert guard, invoice account matc
   assert.match(sql, /AW_INVOICE_ACCOUNT_MISMATCH/);
   assert.match(sql, /before insert on public\.aw_external_invoices/);
 });
+
+export const LEDGER = "20261209092000_aw_finance_ledger.sql";
+
+test("ledger: one live receipt per request, one remittance per transfer, payable rule is net_of_vat_v1", async () => {
+  const sql = await migration(LEDGER);
+  assert.match(sql, /finance_customer_receipts_one_per_request[\s\S]*where status in \('recorded', 'verified'\)/);
+  assert.match(sql, /rule text not null default 'net_of_vat_v1' check \(rule = 'net_of_vat_v1'\)/);
+  assert.match(sql, /kind text not null default 'additional_works' check \(kind = 'additional_works'\)/);
+  assert.match(sql, /unique \(bank_reference, value_date, amount, direction\)/);
+  assert.match(sql, /contractor_payout_batch_items_one_active[\s\S]*where active/);
+  assert.match(sql, /transfer_amount = items_total - offsets_total/);
+  for (const table of ["finance_bank_transactions", "finance_allocations", "contractor_custody_entries",
+    "contractor_remittances", "contractor_payable_adjustments", "contractor_receivable_offsets"]) {
+    assert.match(sql, new RegExp(`before update or delete on public\\.${table}`), table);
+  }
+  assert.doesNotMatch(sql, /grant[^;]*delete/i);
+});
+
+test("ledger: state tables have a transition guard, no security definer, no tax objects", async () => {
+  const sql = await migration(LEDGER);
+  assert.match(sql, /guard_aw_ledger_transition/);
+  for (const pair of ["recorded>verified", "approved>executed_pending_verification", "executed_pending_verification>executed",
+    "awaiting_funds>ready", "ready>in_batch", "in_batch>paid", "draft>transferred", "draft>canceled", "open>partially_offset"]) {
+    assert.match(sql, new RegExp(`'${pair}'`), pair);
+  }
+  assert.doesNotMatch(sql, /security definer/i);
+  assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
+});
