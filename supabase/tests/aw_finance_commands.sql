@@ -1786,4 +1786,152 @@ begin
   raise notice 'task12 fix1: ok';
 end;
 $$;
+
+-- Task 13: payout batches, rule-7 confirmation, receivable offsets
+create function pg_temp.paid_individual(p_qty text) returns bigint language plpgsql as $f$
+declare res jsonb; rid bigint; txn bigint;
+  techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object(
+    'catalogItemId', (select id from fx where name = 'pipe'), 'quantity', p_qty)), null, gen_random_uuid(), pg_temp.fp('pi' || random()), techu);
+  rid := (res->>'id')::bigint;
+  perform public.fin_record_contractor_collection(rid, (res->>'version')::int, res->>'grossTotal', now(), gen_random_uuid(), pg_temp.fp('pi' || random()), techu);
+  txn := (public.fin_record_bank_transaction('in', current_date, res->>'grossTotal', 'RMT-' || rid, 'tm', 'contractor_remittance', null,
+    (select id from fx where name = 'tm'), null, gen_random_uuid(), pg_temp.fp('pi' || random()), acc)->>'id')::bigint;
+  perform public.fin_match_contractor_remittance(txn, rid, gen_random_uuid(), pg_temp.fp('pi' || random()), acc);
+  return rid;
+end;
+$f$;
+create function pg_temp.payout_out(p_amount text, p_ref text) returns bigint language sql as $f$
+  select (public.fin_record_bank_transaction('out', current_date, p_amount, p_ref, 'tm', 'contractor_payout', null,
+    (select id from fx where name = 'tm'), null, gen_random_uuid(), pg_temp.fp(p_ref), (select id from fx where name = 'acc'))->>'id')::bigint;
+$f$;
+
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); acc2 bigint := (select id from fx where name = 'acc2');
+  own bigint := (select id from fx where name = 'own'); tm bigint := (select id from fx where name = 'tm'); techu bigint := (select id from fx where name = 'techu');
+  x bigint; y bigint; z bigint; w bigint; px bigint; py bigint; pz bigint; pw bigint; b jsonb; b2 jsonb; recv public.contractor_receivables%rowtype; res jsonb;
+  t_bad bigint; t1 bigint; k uuid := gen_random_uuid(); ev int; au int; ev_before int; au_before int; replayed jsonb;
+begin
+  x := pg_temp.paid_individual('2'); y := pg_temp.paid_individual('1');
+  px := (select id from public.contractor_payables where request_id = x); py := (select id from public.contractor_payables where request_id = y);
+  select count(*) into ev_before from public.finance_events; select count(*) into au_before from public.audit_logs;
+  b := public.fin_create_payout_batch(tm, array[px, py], '[]', k, pg_temp.fp('pb1'), acc);
+  if b->>'transferAmount' <> '300.00' or b->>'itemsTotal' <> '300.00' then raise exception 'batch total %', b; end if;
+  select count(*) into ev from public.finance_events; select count(*) into au from public.audit_logs;
+  if ev <> ev_before + 1 or au <> au_before + 1 then raise exception 'one event and one audit row per create'; end if;
+  replayed := public.fin_create_payout_batch(tm, array[px, py], '[]', k, pg_temp.fp('pb1'), acc);
+  if replayed->>'replayed' <> 'true' or (replayed->>'id') <> (b->>'id') or (select count(*) from public.contractor_payout_batches where id >= (b->>'id')::bigint) <> 1 then
+    raise exception 'create replay'; end if;
+  if (select count(*) from public.contractor_payables where id in (px, py) and status = 'in_batch') <> 2 then raise exception 'in_batch'; end if;
+  -- A payable already in a batch cannot enter another.
+  begin
+    perform public.fin_create_payout_batch(tm, array[px], '[]', gen_random_uuid(), pg_temp.fp('pb1x'), acc);
+    raise exception 'payable reused';
+  exception when others then if sqlerrm not like '%FIN_PAYABLE_NOT_READY%' then raise; end if; end;
+  -- Draft batch blocks a reduction until it is canceled.
+  begin
+    perform public.aw_cancel_request(y, (select version from public.aw_requests where id = y), 'test', gen_random_uuid(), pg_temp.fp('pb2'), acc);
+    raise exception 'reduced a payable in a draft batch';
+  exception when others then if sqlerrm not like '%FIN_PAYABLE_IN_DRAFT_BATCH%' then raise; end if; end;
+  t_bad := pg_temp.payout_out('299.99', 'PO-BAD');
+  t1 := pg_temp.payout_out('300.00', 'PO-1');
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t_bad, gen_random_uuid(), pg_temp.fp('pb3'), acc2);
+    raise exception 'mismatched transfer';
+  exception when others then if sqlerrm not like '%FIN_BATCH_TOTAL_MISMATCH%' then raise; end if; end;
+  -- Null-safe version: a null expected version never passes.
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, null, t1, gen_random_uuid(), pg_temp.fp('pb3n'), acc2);
+    raise exception 'null version accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  -- Rule 7, two accountants: the creator cannot confirm.
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('pb4'), acc);
+    raise exception 'creator confirmed with a second accountant available';
+  exception when others then if sqlerrm not like '%FIN_SECOND_CONFIRMATION_REQUIRED%' then raise; end if; end;
+  select count(*) into ev_before from public.finance_events; select count(*) into au_before from public.audit_logs;
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('pb5'), acc2);
+  select count(*) into ev from public.finance_events; select count(*) into au from public.audit_logs;
+  if ev <> ev_before + 1 or au <> au_before + 1 then raise exception 'one event and one audit row per confirm'; end if;
+  if res->>'status' <> 'transferred' or (select count(*) from public.contractor_payables where id in (px, py) and status = 'paid') <> 2 then raise exception 'payables paid'; end if;
+  -- The bank line cannot be reused by another batch.
+  w := pg_temp.paid_individual('3'); pw := (select id from public.contractor_payables where request_id = w);
+  b2 := public.fin_create_payout_batch(tm, array[pw], '[]', gen_random_uuid(), pg_temp.fp('pb6'), acc);
+  begin
+    perform public.fin_confirm_payout_transfer((b2->>'id')::bigint, (b2->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('pb7'), acc2);
+    raise exception 'bank line reused';
+  exception when others then if sqlerrm not like '%FIN_BATCH_TOTAL_MISMATCH%' and sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+  -- Cancel a draft batch: payable returns to ready and can be batched again.
+  res := public.fin_cancel_payout_batch((b2->>'id')::bigint, (b2->>'version')::int, 'wrong contractor', gen_random_uuid(), pg_temp.fp('pb8'), acc);
+  if res->>'status' <> 'canceled' or (select status from public.contractor_payables where id = pw) <> 'ready' then raise exception 'cancel batch %', res; end if;
+  begin
+    perform public.fin_cancel_payout_batch((b->>'id')::bigint, (res->>'version')::int, 'too late', gen_random_uuid(), pg_temp.fp('pb9'), acc);
+    raise exception 'canceled a transferred batch';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' and sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  b2 := public.fin_create_payout_batch(tm, array[pw], '[]', gen_random_uuid(), pg_temp.fp('pb10'), acc);
+  res := public.fin_cancel_payout_batch((b2->>'id')::bigint, (b2->>'version')::int, 'again', gen_random_uuid(), pg_temp.fp('pb11'), acc);
+
+  -- R3-6: one line of X canceled after the combined payout -> receivable for X's net share only; Y stays paid.
+  res := public.aw_report_execution(x, (select version from public.aw_requests where id = x), jsonb_build_array(jsonb_build_object(
+    'lineId', (select id from public.aw_request_lines where request_id = x), 'executedQuantity', '1', 'shortfallReason', 'متر واحد يكفي')),
+    gen_random_uuid(), pg_temp.fp('r36a'), techu);
+  res := public.aw_review_execution(x, (res->>'version')::int, 'approve', current_date, null, '', gen_random_uuid(), pg_temp.fp('r36b'), acc);
+  select * into recv from public.contractor_receivables where request_id = x;
+  if recv.amount <> 100.00 or recv.status <> 'open' then raise exception 'R3-6 receivable %', recv; end if;
+  if exists (select 1 from public.contractor_receivables where request_id = y) then raise exception 'R3-6 other request untouched'; end if;
+  res := public.fin_record_installation_offset(recv.id, '40.00', 'INST-PAY-2026-12-01', null, gen_random_uuid(), pg_temp.fp('r36c'), acc);
+  if (select status from public.contractor_receivables where id = recv.id) <> 'partially_offset' or res->>'remaining' <> '60.00' then raise exception 'manual offset %', res; end if;
+  begin
+    perform public.fin_record_installation_offset(recv.id, '60.01', 'INST-PAY-2026-12-02', null, gen_random_uuid(), pg_temp.fp('r36d'), acc);
+    raise exception 'offset above remaining';
+  exception when others then if sqlerrm not like '%FIN_OFFSET_EXCEEDS_RECEIVABLE%' then raise; end if; end;
+  -- A draft batch reserves balance but does not change the receivable status; cancel restores the balance.
+  b2 := public.fin_create_payout_batch(tm, array[pw], jsonb_build_array(jsonb_build_object('receivableId', recv.id, 'amount', '60.00')),
+    gen_random_uuid(), pg_temp.fp('r36e'), acc);
+  if b2->>'transferAmount' <> '240.00' or public.fin_receivable_remaining(recv.id) <> 0 or (select status from public.contractor_receivables where id = recv.id) <> 'partially_offset' then
+    raise exception 'draft offset reserve %', b2; end if;
+  res := public.fin_cancel_payout_batch((b2->>'id')::bigint, (b2->>'version')::int, 'release reserve', gen_random_uuid(), pg_temp.fp('r36f'), acc);
+  if public.fin_receivable_remaining(recv.id) <> 60.00 then raise exception 'reserve not released'; end if;
+
+  -- R3-7: full cancel after payout -> customer refunded in full, contractor owes the paid net, offset from a later AW batch.
+  z := pg_temp.paid_individual('1'); pz := (select id from public.contractor_payables where request_id = z);
+  b := public.fin_create_payout_batch(tm, array[pz], '[]', gen_random_uuid(), pg_temp.fp('r37a'), acc);
+  perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, pg_temp.payout_out('100.00', 'PO-Z'), gen_random_uuid(), pg_temp.fp('r37b'), acc2);
+  res := public.aw_cancel_request(z, (select version from public.aw_requests where id = z), 'إلغاء بعد الصرف', gen_random_uuid(), pg_temp.fp('r37c'), acc);
+  if (select amount from public.finance_refunds where request_id = z) <> 115.00 then raise exception 'R3-7 full refund'; end if;
+  select * into recv from public.contractor_receivables where request_id = z;
+  if recv.amount <> 100.00 then raise exception 'R3-7 receivable %', recv; end if;
+  w := pg_temp.paid_individual('2'); pw := (select id from public.contractor_payables where request_id = w);
+  b := public.fin_create_payout_batch(tm, array[pw], jsonb_build_array(jsonb_build_object('receivableId', recv.id, 'amount', '100.00')),
+    gen_random_uuid(), pg_temp.fp('r37d'), acc);
+  if b->>'transferAmount' <> '100.00' then raise exception 'R3-7 offset batch %', b; end if;
+  t1 := pg_temp.payout_out('100.00', 'PO-W');
+  -- Rule 7, single active accountant: above the threshold (default 0.00) only the system owner confirms.
+  -- Leave exactly one active accountant (local data may hold others; the block is rolled back).
+  update public.users set status = 'inactive' where id <> acc
+    and (role = 'accountant' or id in (select user_id from public.user_workspace_roles where role = 'accountant'));
+  perform public.fin_save_settings((public.fin_read_settings()->>'version')::int, '50.00', 45, gen_random_uuid(), pg_temp.fp('r37s'), own);
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37e'), acc);
+    raise exception 'single accountant above threshold';
+  exception when others then if sqlerrm not like '%FIN_OWNER_CONFIRMATION_REQUIRED%' then raise; end if; end;
+  -- A plain admin without the system-owner grant cannot confirm.
+  begin
+    perform public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37g'), (select id from fx where name = 'adm'));
+    raise exception 'plain admin confirmed';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, t1, gen_random_uuid(), pg_temp.fp('r37f'), own);
+  if res->>'status' <> 'transferred' or (res->>'confirmedByUserId')::bigint <> own then raise exception 'owner confirm %', res; end if;
+  if (select status from public.contractor_receivables where id = recv.id) <> 'settled' then raise exception 'R3-7 settled'; end if;
+  -- At or below the threshold a single accountant confirms alone.
+  perform public.fin_save_settings((public.fin_read_settings()->>'version')::int, '100.00', 45, gen_random_uuid(), pg_temp.fp('r37t'), own);
+  x := pg_temp.paid_individual('1'); px := (select id from public.contractor_payables where request_id = x);
+  b := public.fin_create_payout_batch(tm, array[px], '[]', gen_random_uuid(), pg_temp.fp('r37u'), acc);
+  res := public.fin_confirm_payout_transfer((b->>'id')::bigint, (b->>'version')::int, pg_temp.payout_out('100.00', 'PO-SMALL'), gen_random_uuid(), pg_temp.fp('r37v'), acc);
+  if res->>'status' <> 'transferred' then raise exception 'single accountant at threshold %', res; end if;
+  update public.users set status = 'active' where id = acc2;
+  raise notice 'task13 payouts: ok';
+end;
+$$;
 rollback;
