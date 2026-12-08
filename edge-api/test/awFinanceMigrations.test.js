@@ -162,6 +162,10 @@ test("the SQL runner applies every accounting migration that exists on disk", as
 test("the race runner works in a throwaway database and proves the local database is unchanged", async () => {
   const script = await readFile(new URL("../../supabase/tests/aw_finance_concurrency.sh", import.meta.url), "utf8");
   assert.match(script, /create database \$scratch/);
+  assert.match(script, /trap cleanup EXIT/);
+  assert.match(script, /trap 'exit 143' TERM/);
+  assert.match(script, /B_NEVER_WAITED/);
+  assert.match(script, /VERBOSITY=verbose/);
   assert.match(script, /drop database if exists \$scratch with \(force\)/);
   assert.match(script, /LOCAL DATABASE CHANGED/);
   assert.match(script, /refusing non-local RentIT database container/);
