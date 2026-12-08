@@ -1479,7 +1479,7 @@ begin
   exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
   begin perform public.aw_record_external_invoice(rid, 'credit_note', 'EXT-CN-NO', today, '10.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('x7'), acc);
     raise exception 'credit note without invoice';
-  exception when others then if sqlerrm not like '%AW_EXTERNAL_INVOICE_REQUIRED%' then raise; end if; end;
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' or sqlstate <> 'P0001' then raise; end if; end;
 
   -- R2-7 then R2-6: 315 covers invoice 115 only; 200 stays as credit; later 200 credit + new 300 settle invoice 500.
   t1 := (public.fin_record_bank_transaction('in', current_date - 2, '315.00', 'CO-T1', 'Company A', 'customer_receipt', company, null, null,
@@ -1546,7 +1546,7 @@ begin
   res := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t3, 'amount', '345.00')),
     jsonb_build_array(jsonb_build_object('externalInvoiceId', i4, 'amount', '115.00'), jsonb_build_object('externalInvoiceId', i2, 'amount', '230.00')),
     k, pg_temp.fp('al3'), acc);
-  if res->>'replayed' <> 'true' or (select count(*) from public.finance_allocations where allocation_group = k) <> 2
+  if res->>'replayed' <> 'true' or (select count(*) from public.finance_allocations where allocation_group = (res->>'allocationGroup')::uuid) <> 2
      or public.fin_source_available('bank_transaction', t3) <> 0 then raise exception 'R2-5'; end if;
 
   -- R3-4: a consumed credit cannot be refunded; an unused balance can, once, up to what is available.
@@ -2319,6 +2319,151 @@ begin
   raise notice 'task14 grants: ok';
 end;
 $$;
+-- PR 2 final review fixes: error classes, money strings, custody index, allocation group, root buyer, decline cancellation
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  pipe bigint := (select id from fx where name = 'pipe'); company bigint := (select id from fx where name = 'company');
+  res jsonb; r2 jsonb; rid bigint; lid bigint; v int; ev int; au int; k uuid; company_b bigint; inc jsonb; so bigint; rc bigint;
+  st text; bad text;
+begin
+  -- AW_TOTAL_INVALID is a validation error (P0001): a 100% discount approved at decision leaves nothing to bill.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1', 'discountRequested', '100.00', 'discountReason', 'مجاني')),
+    null, gen_random_uuid(), pg_temp.fp('pf1'), techu);
+  begin
+    perform public.aw_decide_pricing((res->>'id')::bigint, (res->>'version')::int,
+      jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'discount', 'approve')),
+      'موافقة', gen_random_uuid(), pg_temp.fp('pf2'), acc);
+    raise exception 'zero total accepted';
+  exception when others then
+    if sqlerrm not like '%AW_TOTAL_INVALID%' or sqlstate <> 'P0001' then raise; end if; end;
+
+  -- AW_CORRECTION_ZERO (P0001): a credit whose share rounds to 0.00 is not "already corrected".
+  rc := pg_temp.company_ready(pipe, '10');
+  perform pg_temp.invoice(rc, 'EXT-INV-ZERO');
+  begin
+    set local session_replication_role = replica;
+    update public.aw_request_lines set line_net = 0.30, line_vat = 0.00, line_gross = 0.30 where request_id = rc;
+    begin
+      perform public.aw_record_quantity_correction(rc, (select version from public.aw_requests where id = rc),
+        jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rc), 'quantity', '0.01')),
+        'تصحيح صغير', gen_random_uuid(), pg_temp.fp('pf3'), acc);
+      raise exception 'zero correction accepted';
+    exception when others then
+      if sqlerrm not like '%AW_CORRECTION_ZERO%' or sqlstate <> 'P0001' then raise; end if; end;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- A credit note for a correction without its original invoice id is input validation (P0001), not a conflict.
+  begin
+    perform public.aw_record_external_invoice(rc, 'credit_note', 'EXT-CN-NOORIG', (now() at time zone 'Asia/Riyadh')::date, '1.00', null, null, 1,
+      '', gen_random_uuid(), pg_temp.fp('pf4'), acc);
+    raise exception 'credit note without original';
+  exception when others then
+    if sqlerrm not like '%AW_PAYLOAD_INVALID%' or sqlstate <> 'P0001' then raise; end if; end;
+  -- An unknown allocation target invoice is a not-found (P0001), like every other not-found code.
+  res := public.fin_record_bank_transaction('in', current_date, '10.00', 'CO-PF5', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('pf5a'), acc);
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', (res->>'id')::bigint, 'amount', '1.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', 987654321, 'amount', '1.00')), gen_random_uuid(), pg_temp.fp('pf5'), acc);
+    raise exception 'unknown invoice allocated';
+  exception when others then
+    if sqlerrm not like '%FIN_INVOICE_NOT_FOUND%' or sqlstate <> 'P0001' then raise; end if; end;
+
+  -- Custody balance lookups by request have their own index (added in PR 2 because PR 1 is applied).
+  if not exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'contractor_custody_entries'
+                  and indexname = 'contractor_custody_entries_request_idx' and indexdef like '%(request_id)') then
+    raise exception 'custody request_id index missing'; end if;
+
+  -- Allocation group is generated per command (an idempotency key is unique only per actor).
+  k := gen_random_uuid();
+  rid := pg_temp.company_ready(pipe, '1');
+  r2 := public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-PF6', (now() at time zone 'Asia/Riyadh')::date, '115.00', null, null, null,
+    '', gen_random_uuid(), pg_temp.fp('pf6a'), acc);
+  res := public.fin_record_bank_transaction('in', current_date, '115.00', 'CO-PF6B', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('pf6b'), acc);
+  r2 := public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', (res->>'id')::bigint, 'amount', '115.00')),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', (r2->>'id')::bigint, 'amount', '115.00')), k, pg_temp.fp('pf6c'), acc);
+  if (r2->>'allocationGroup')::uuid = k or (r2->>'count')::int <> 1
+     or (select count(*) from public.finance_allocations where allocation_group = (r2->>'allocationGroup')::uuid) <> 1
+     or (select count(*) from public.finance_allocations where allocation_group = k) <> 0 then
+    raise exception 'allocation group must be generated, not the idempotency key: %', r2; end if;
+  -- The accountant timeline reaches the allocation event through that group.
+  if not exists (select 1 from jsonb_array_elements(public.aw_read_request(rid, acc, 'accountant')->'timeline') e where e->>'source' = 'allocation') then
+    raise exception 'timeline lost the allocation event'; end if;
+
+  -- Money in event metadata is a two-decimal string, never a JSON number (the Worker would turn 115.00 into 115).
+  select string_agg(distinct e.action || '.' || m.key, ', ') into bad
+    from public.aw_request_events e cross join lateral jsonb_each(e.metadata - 'afterSnapshot') m
+   where m.key in ('amount', 'grossAmount', 'approvedGross', 'autoAllocated', 'itemsTotal', 'offsetsTotal') and jsonb_typeof(m.value) <> 'string';
+  if bad is not null then raise exception 'request event money as JSON number: %', bad; end if;
+  select string_agg(distinct e.action || '.' || m.key, ', ') into bad
+    from public.finance_events e cross join lateral jsonb_each(e.metadata) m
+   where m.key in ('amount', 'grossAmount', 'itemsTotal', 'offsetsTotal') and jsonb_typeof(m.value) <> 'string';
+  if bad is not null then raise exception 'finance event money as JSON number: %', bad; end if;
+
+  -- Decline of a technician cancellation request: back to the status it had, then execution and increases work again.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'company', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('dc1'), techu);
+  rid := (res->>'id')::bigint; so := (select service_order_id from public.aw_requests where id = rid);
+  res := public.aw_assign_buyer(rid, (res->>'version')::int, company, null, gen_random_uuid(), pg_temp.fp('dc2'), acc);
+  res := public.aw_record_company_approval(rid, (res->>'version')::int, 'ممثل', res->>'grossTotal', 'PO-DC', null, gen_random_uuid(), pg_temp.fp('dc3'), acc);
+  v := (res->>'version')::int;
+  begin perform public.aw_decline_cancellation(rid, v, 'لا يوجد طلب', gen_random_uuid(), pg_temp.fp('dc4'), acc); raise exception 'declined without request';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' or sqlstate <> 'PT409' then raise; end if; end;
+  res := public.aw_request_cancellation(rid, v, 'العميل غير رأيه', gen_random_uuid(), pg_temp.fp('dc5'), techu);
+  v := (res->>'version')::int;
+  begin perform public.aw_submit_request(so, 'company', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), rid,
+      gen_random_uuid(), pg_temp.fp('dc5b'), techu); raise exception 'increase during cancellation request';
+  exception when others then if sqlerrm not like '%AW_PARENT_NOT_PAID%' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, v, 'مرفوض', gen_random_uuid(), pg_temp.fp('dc6'), techu); raise exception 'technician declined';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, v + 5, 'مرفوض', gen_random_uuid(), pg_temp.fp('dc7'), acc); raise exception 'stale version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' or sqlstate <> 'PT409' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, null, 'مرفوض', gen_random_uuid(), pg_temp.fp('dc7b'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, v, 'x', gen_random_uuid(), pg_temp.fp('dc8'), acc); raise exception 'short reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' or sqlstate <> 'P0001' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, v, repeat('x', 1001), gen_random_uuid(), pg_temp.fp('dc9'), acc); raise exception 'long reason';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events where request_id = rid; select count(*) into au from public.audit_logs;
+  k := gen_random_uuid();
+  res := public.aw_decline_cancellation(rid, v, 'الطلب لا يزال قائماً', k, pg_temp.fp('dc10'), acc);
+  if res->>'status' <> 'ready_to_execute' or (res->>'version')::int <> v + 1 or res->>'nextAction' <> 'report_execution'
+     or (select cancellation_requested_at from public.aw_requests where id = rid) is not null then raise exception 'declined %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select action from public.aw_request_events where request_id = rid order by id desc limit 1) <> 'cancellation_declined'
+     or (select note from public.aw_request_events where request_id = rid order by id desc limit 1) <> 'الطلب لا يزال قائماً' then
+    raise exception 'decline must write one event and one audit row'; end if;
+  r2 := public.aw_decline_cancellation(rid, v, 'الطلب لا يزال قائماً', k, pg_temp.fp('dc10'), acc);
+  if r2->>'replayed' <> 'true' or (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 then raise exception 'decline replay'; end if;
+  begin perform public.aw_decline_cancellation(rid, (res->>'version')::int, 'مرة ثانية', gen_random_uuid(), pg_temp.fp('dc11'), acc);
+    raise exception 'declined twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.aw_decline_cancellation(rid, v, 'x', k, pg_temp.fp('other'), acc); raise exception 'key reuse';
+  exception when others then if sqlerrm not like '%AW_IDEMPOTENCY_KEY_REUSED%' then raise; end if; end;
+  -- Execution can be reported again and the technician may ask once more.
+  res := public.aw_request_cancellation(rid, (res->>'version')::int, 'طلب جديد', gen_random_uuid(), pg_temp.fp('dc12'), techu);
+  if (select cancellation_requested_at from public.aw_requests where id = rid) is null then raise exception 'second request'; end if;
+  res := public.aw_decline_cancellation(rid, (res->>'version')::int, 'رفض ثان', gen_random_uuid(), pg_temp.fp('dc13'), acc);
+  -- Increase works again after the decline, and keeps the root's buyer.
+  inc := public.aw_submit_request(so, 'company', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1',
+    'discountRequested', '5.00', 'discountReason', 'x')), rid, gen_random_uuid(), pg_temp.fp('dc14'), techu);
+  if inc->>'status' <> 'pricing_pending' then raise exception 'increase after decline %', inc; end if;
+  res := public.fin_save_customer_account(null, null, jsonb_build_object(
+    'kind', 'company', 'legalName', '[CHECK] Company B', 'vatStatus', 'registered', 'vatNumber', '300000000000103',
+    'address', jsonb_build_object('city', 'Riyadh', 'line', 'Olaya'), 'invoiceChannel', 'email', 'invoiceRecipient', 'ap-b@example.test',
+    'paymentTermsDays', 30), gen_random_uuid(), pg_temp.fp('dc15'), acc);
+  company_b := (res->>'id')::bigint;
+  begin perform public.aw_assign_buyer((inc->>'id')::bigint, (inc->>'version')::int, company_b, null, gen_random_uuid(), pg_temp.fp('dc16'), acc);
+    raise exception 'increase moved to another account';
+  exception when others then if sqlerrm not like '%AW_BUYER_ROOT_MISMATCH%' or sqlstate <> 'PT409' then raise; end if; end;
+  res := public.aw_assign_buyer((inc->>'id')::bigint, (inc->>'version')::int, company, null, gen_random_uuid(), pg_temp.fp('dc17'), acc);
+  if (select customer_account_id from public.aw_requests where id = (inc->>'id')::bigint) <> company then raise exception 'increase buyer'; end if;
+  raise notice 'pr2 final fixes: ok';
+end;
+$$;
+
 -- Task 15: final invariants after every scenario above
 do $$
 declare res jsonb := public.fin_read_invariants();

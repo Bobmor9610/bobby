@@ -100,7 +100,7 @@ begin
     select (x->>'receivableId')::bigint, 'payout_batch', batch.id, sum(public.aw_parse_money(x->>'amount')), p_actor_user_id
       from jsonb_array_elements(offs_in) x group by 1 order by 1;
   perform public.fin_append_event('payout_batch', batch.id, null, 'created', p_actor_user_id, 'accountant',
-    jsonb_build_object('itemsTotal', items, 'offsetsTotal', offs, 'payables', to_jsonb(p_payable_ids)), p_worker_request_id);
+    jsonb_build_object('itemsTotal', to_char(items, 'FM9999999990.00'), 'offsetsTotal', to_char(offs, 'FM9999999990.00'), 'payables', to_jsonb(p_payable_ids)), p_worker_request_id);
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_create_payout_batch', p_fingerprint, public.fin_batch_json(batch.id));
 end;
 $$;
@@ -158,7 +158,7 @@ begin
     perform public.fin_refresh_receivable(o.receivable_id);
   end loop;
   perform public.fin_append_event('payout_batch', batch.id, null, 'transferred', p_actor_user_id, role_name,
-    jsonb_build_object('bankTransactionId', t.id, 'amount', t.amount), p_worker_request_id);
+    jsonb_build_object('bankTransactionId', t.id, 'amount', to_char(t.amount, 'FM9999999990.00')), p_worker_request_id);
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_confirm_payout_transfer', p_fingerprint, public.fin_batch_json(batch.id));
 end;
 $$;
@@ -210,7 +210,7 @@ begin
     values (rv.id, 'installation_manual', ref, p_evidence_file_id, amt, p_actor_user_id) returning id into oid_;
   perform public.fin_refresh_receivable(rv.id);
   perform public.fin_append_event('receivable', rv.id, rv.request_id, 'installation_offset', p_actor_user_id, 'accountant',
-    jsonb_build_object('offsetId', oid_, 'amount', amt, 'externalReference', ref), p_worker_request_id);
+    jsonb_build_object('offsetId', oid_, 'amount', to_char(amt, 'FM9999999990.00'), 'externalReference', ref), p_worker_request_id);
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_record_installation_offset', p_fingerprint,
     jsonb_build_object('receivableId', rv.id, 'offsetId', oid_, 'remaining', to_char(public.fin_receivable_remaining(rv.id), 'FM9999999990.00'),
       'status', (select status from public.contractor_receivables where id = rv.id)));

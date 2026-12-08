@@ -54,7 +54,7 @@ begin
       case when r.gross_total - r.vat_total > 0 then 'awaiting_funds' else 'canceled' end);
   update public.aw_requests set status = 'ready_to_execute', price_locked_at = now(), version = version + 1 where id = r.id;
   perform public.aw_append_event(r.id, 'collected_by_contractor', r.status, 'ready_to_execute', p_actor_user_id, 'technician', '',
-    p_worker_request_id, jsonb_build_object('receiptId', receipt.id, 'amount', amount, 'receivedAt', p_received_at, 'lateRecording', is_late));
+    p_worker_request_id, jsonb_build_object('receiptId', receipt.id, 'amount', to_char(amount, 'FM9999999990.00'), 'receivedAt', p_received_at, 'lateRecording', is_late));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_record_contractor_collection', p_fingerprint,
     public.aw_request_result(r.id) || jsonb_build_object('receiptId', receipt.id, 'lateRecording', is_late));
 end;
@@ -100,7 +100,7 @@ begin
       raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001';
   end;
   perform public.fin_append_event('bank_transaction', t.id, null, 'recorded', p_actor_user_id, 'accountant',
-    jsonb_build_object('direction', t.direction, 'amount', t.amount, 'purpose', t.purpose, 'valueDate', t.value_date), p_worker_request_id);
+    jsonb_build_object('direction', t.direction, 'amount', to_char(t.amount, 'FM9999999990.00'), 'purpose', t.purpose, 'valueDate', t.value_date), p_worker_request_id);
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_record_bank_transaction', p_fingerprint,
     jsonb_build_object('id', t.id, 'available', to_char(coalesce(public.fin_source_available('bank_transaction', t.id), 0), 'FM9999999990.00')));
 end;
@@ -141,7 +141,7 @@ begin
       case when r.gross_total - r.vat_total > 0 then now() end);
   update public.aw_requests set status = 'ready_to_execute', price_locked_at = now(), version = version + 1 where id = r.id;
   perform public.aw_append_event(r.id, 'direct_transfer_verified', r.status, 'ready_to_execute', p_actor_user_id, 'accountant', '',
-    p_worker_request_id, jsonb_build_object('receiptId', receipt.id, 'bankTransactionId', t.id, 'amount', t.amount));
+    p_worker_request_id, jsonb_build_object('receiptId', receipt.id, 'bankTransactionId', t.id, 'amount', to_char(t.amount, 'FM9999999990.00')));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_verify_direct_transfer', p_fingerprint,
     public.aw_request_result(r.id) || jsonb_build_object('receiptId', receipt.id));
 end;
@@ -186,7 +186,7 @@ begin
     where id = receipt.id;
   perform public.fin_mark_payable_ready(r.id);
   perform public.aw_append_event(r.id, 'remittance_matched', r.status, r.status, p_actor_user_id, 'accountant', '', p_worker_request_id,
-    jsonb_build_object('remittanceId', m.id, 'bankTransactionId', t.id, 'receiptId', receipt.id, 'amount', t.amount));
+    jsonb_build_object('remittanceId', m.id, 'bankTransactionId', t.id, 'receiptId', receipt.id, 'amount', to_char(t.amount, 'FM9999999990.00')));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_match_contractor_remittance', p_fingerprint,
     jsonb_build_object('remittanceId', m.id, 'requestId', r.id, 'receiptStatus', 'verified'));
 end;

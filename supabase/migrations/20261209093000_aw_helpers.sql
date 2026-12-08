@@ -188,9 +188,13 @@ declare n numeric; v numeric;
 begin
   select coalesce(sum(line_net), 0), coalesce(sum(line_vat), 0) into n, v from public.aw_request_lines where request_id = p_request_id;
   update public.aw_requests set net_total = n, vat_total = v, gross_total = n + v, version = version + 1 where id = p_request_id;
-  if not found then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'PT409'; end if;
+  if not found then raise exception 'AW_REQUEST_NOT_FOUND' using errcode = 'P0001'; end if;
 end;
 $$;
+
+-- aw_custody_balance(request_id) runs once per request in the reconciliation and statement reads; PR 1 only indexes
+-- (contractor_technician_id, request_id). Added here because PR 1 is already applied.
+create index if not exists contractor_custody_entries_request_idx on public.contractor_custody_entries (request_id);
 
 create or replace function public.aw_custody_balance(p_request_id bigint)
 returns numeric language sql stable security invoker set search_path = '' as $$

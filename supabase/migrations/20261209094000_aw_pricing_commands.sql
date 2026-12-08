@@ -146,7 +146,7 @@ begin
   perform public.aw_recompute_request_totals(created.id);
   -- Totals are final only when no line awaits the accountant (custom lines are 0.00 until priced).
   if not needs_pricing and (select gross_total from public.aw_requests where id = created.id) <= 0 then
-    raise exception 'AW_TOTAL_INVALID' using errcode = 'PT409'; end if;
+    raise exception 'AW_TOTAL_INVALID' using errcode = 'P0001'; end if;
   perform public.aw_append_event(created.id, 'submitted', null, (select status from public.aw_requests where id = created.id),
     p_actor_user_id, 'technician', '', p_worker_request_id,
     jsonb_build_object('lineCount', n, 'parentRequestId', root_id, 'serviceOrderId', o.id));

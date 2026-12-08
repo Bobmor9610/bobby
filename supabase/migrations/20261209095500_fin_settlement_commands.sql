@@ -83,7 +83,7 @@ begin
   select * into f from public.finance_refunds where id = p_refund_id;
   if f.request_id is null then
     perform public.fin_append_event('refund', f.id, null, 'executed', p_actor_user_id, p_actor_role,
-      jsonb_build_object('amount', f.amount, 'payer', f.payer), p_worker_request_id);
+      jsonb_build_object('amount', to_char(f.amount, 'FM9999999990.00'), 'payer', f.payer), p_worker_request_id);
     return;
   end if;
   select * into r from public.aw_requests where id = f.request_id;
@@ -94,7 +94,7 @@ begin
   end if;
   perform public.aw_append_event(r.id, case when closes then 'canceled_refunded' else 'refund_executed' end, r.status,
     case when closes then 'canceled_refunded' else r.status end, p_actor_user_id, p_actor_role, '', p_worker_request_id,
-    jsonb_build_object('refundId', f.id, 'amount', f.amount, 'payer', f.payer));
+    jsonb_build_object('refundId', f.id, 'amount', to_char(f.amount, 'FM9999999990.00'), 'payer', f.payer));
 end;
 $$;
 
@@ -171,7 +171,7 @@ begin
   update public.finance_refunds set status = 'executed_pending_verification', proof_file_id = p_proof_file_id,
     proof_recorded_by_user_id = p_actor_user_id, proof_recorded_at = now(), version = version + 1 where id = f.id;
   perform public.aw_append_event(r.id, 'refund_proof_recorded', r.status, r.status, p_actor_user_id, 'technician', '', p_worker_request_id,
-    jsonb_build_object('refundId', f.id, 'proofFileId', p_proof_file_id, 'amount', f.amount));
+    jsonb_build_object('refundId', f.id, 'proofFileId', p_proof_file_id, 'amount', to_char(f.amount, 'FM9999999990.00')));
   return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_record_refund_proof', p_fingerprint, public.fin_refund_json(f.id));
 end;
 $$;

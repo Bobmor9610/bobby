@@ -36,7 +36,7 @@ create or replace function public.aw_record_external_invoice(
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
 declare replay jsonb; r public.aw_requests%rowtype; gross numeric; expected numeric; receipt public.finance_customer_receipts%rowtype;
   orig public.aw_external_invoices%rowtype; created public.aw_external_invoices%rowtype; due numeric; auto numeric := 0;
-  number_text text := btrim(coalesce(p_number, '')); cn text; noted numeric;
+  number_text text := btrim(coalesce(p_number, '')); cn text; noted numeric; grp uuid := gen_random_uuid();
 begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'aw_record_external_invoice', p_fingerprint);
@@ -68,7 +68,7 @@ begin
     else
       if r.status not in ('execution_approved', 'cancellation_pending_refund', 'canceled_refunded') then
         raise exception 'AW_INVALID_STATE' using errcode = 'PT409'; end if;
-      if p_original_invoice_id is null then raise exception 'AW_EXTERNAL_INVOICE_REQUIRED' using errcode = 'PT409'; end if;
+      if p_original_invoice_id is null then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
       if (p_refund_id is null) = (p_correction_id is null) then raise exception 'AW_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
       if gross <= 0 then raise exception 'AW_EXTERNAL_INVOICE_AMOUNT_MISMATCH' using errcode = 'P0001'; end if;
       -- The original invoice is locked before its open balance is read or any allocation is written.
@@ -103,13 +103,13 @@ begin
       auto := least(due, gross);
       if auto > 0 then
         insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
-          values (p_idempotency_key, 'credit_note', created.id, orig.id, auto, p_actor_user_id);
+          values (grp, 'credit_note', created.id, orig.id, auto, p_actor_user_id);
       end if;
       perform public.fin_refresh_company_payable(r.id);
     end if;
     perform public.aw_append_event(r.id, 'external_' || p_kind || '_recorded', r.status, r.status, p_actor_user_id, 'accountant', '', p_worker_request_id,
-      jsonb_build_object('externalInvoiceId', created.id, 'number', created.number, 'grossAmount', created.gross_amount,
-        'autoAllocated', auto, 'refundId', p_refund_id, 'correctionId', p_correction_id));
+      jsonb_build_object('externalInvoiceId', created.id, 'number', created.number, 'grossAmount', to_char(created.gross_amount, 'FM9999999990.00'),
+        'autoAllocated', to_char(auto, 'FM9999999990.00'), 'refundId', p_refund_id, 'correctionId', p_correction_id));
     return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'aw_record_external_invoice', p_fingerprint,
       public.aw_external_invoice_json(created.id));
   exception
@@ -126,7 +126,7 @@ create or replace function public.fin_allocate(
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
 declare replay jsonb; s jsonb; inv jsonb; account bigint; acct bigint; src_total numeric := 0; inv_total numeric := 0; amt numeric;
   srcs jsonb := '[]'::jsonb; invs jsonb := '[]'::jsonb; remaining numeric; take numeric; idx integer; src jsonb; left_in_src numeric[]; n integer;
-  req bigint; touched bigint[] := '{}'; sid bigint; first_id bigint; due numeric; inv_id bigint;
+  req bigint; touched bigint[] := '{}'; sid bigint; first_id bigint; due numeric; inv_id bigint; grp uuid := gen_random_uuid();
 begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'fin_allocate', p_fingerprint);
@@ -184,7 +184,7 @@ begin
       inv_id := (inv->>'id')::bigint; amt := (inv->>'amount')::numeric;
       select i.customer_account_id, i.request_id into acct, req from public.aw_external_invoices i
         join public.aw_requests q on q.id = i.request_id where i.id = inv_id and i.kind = 'invoice' and q.buyer_kind = 'company';
-      if not found then raise exception 'FIN_INVOICE_NOT_FOUND' using errcode = 'PT409'; end if;
+      if not found then raise exception 'FIN_INVOICE_NOT_FOUND' using errcode = 'P0001'; end if;
       if acct is distinct from account then raise exception 'FIN_ACCOUNT_MISMATCH' using errcode = 'PT409'; end if;
       due := public.aw_invoice_due(inv_id);
       if amt > due then raise exception 'FIN_ALLOCATION_EXCEEDS_DUE' using errcode = 'PT409'; end if;
@@ -202,19 +202,19 @@ begin
         if take > 0 then
           src := srcs->(idx - 1);
           insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
-            values (p_idempotency_key, src->>'kind', (src->>'id')::bigint, (inv->>'id')::bigint, take, p_actor_user_id);
+            values (grp, src->>'kind', (src->>'id')::bigint, (inv->>'id')::bigint, take, p_actor_user_id);
           left_in_src[idx] := left_in_src[idx] - take; remaining := remaining - take;
         end if;
         if left_in_src[idx] = 0 and idx < n then idx := idx + 1; end if;
       end loop;
     end loop;
     foreach req in array touched loop perform public.fin_refresh_company_payable(req); end loop;
-    select min(id) into first_id from public.finance_allocations where allocation_group = p_idempotency_key;
+    select min(id) into first_id from public.finance_allocations where allocation_group = grp;
     perform public.fin_append_event('allocation_group', first_id, null, 'allocated', p_actor_user_id, 'accountant',
-      jsonb_build_object('group', p_idempotency_key, 'sources', srcs, 'invoices', invs), p_worker_request_id);
+      jsonb_build_object('group', grp, 'sources', srcs, 'invoices', invs), p_worker_request_id);
     return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_allocate', p_fingerprint,
-      jsonb_build_object('allocationGroup', p_idempotency_key,
-        'count', (select count(*) from public.finance_allocations where allocation_group = p_idempotency_key),
+      jsonb_build_object('allocationGroup', grp,
+        'count', (select count(*) from public.finance_allocations where allocation_group = grp),
         'invoices', (select jsonb_agg(public.aw_external_invoice_json((x->>'id')::bigint)) from jsonb_array_elements(invs) x)));
   exception
     when unique_violation or foreign_key_violation then raise exception 'AW_CONFLICT' using errcode = 'PT409';
@@ -256,7 +256,7 @@ begin
       values (p_source_kind, p_source_id, acct, 'credit_balance', amt, amt, 0, 'company', 'approved', reason, p_actor_user_id)
       returning * into f;
     perform public.fin_append_event('refund', f.id, null, 'credit_refund_approved', p_actor_user_id, 'accountant',
-      jsonb_build_object('sourceKind', p_source_kind, 'sourceId', p_source_id, 'amount', amt), p_worker_request_id);
+      jsonb_build_object('sourceKind', p_source_kind, 'sourceId', p_source_id, 'amount', to_char(amt, 'FM9999999990.00')), p_worker_request_id);
     return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'fin_approve_credit_refund', p_fingerprint, public.fin_refund_json(f.id));
   exception
     when unique_violation or foreign_key_violation then raise exception 'AW_CONFLICT' using errcode = 'PT409';
@@ -308,7 +308,8 @@ begin
       detail := detail || jsonb_build_array(jsonb_build_object('lineId', l.id, 'quantity', q::text, 'gross', to_char(g, 'FM9999999990.00'),
         'net', to_char(n, 'FM9999999990.00')));
     end loop;
-    if gross_cut <= 0 or net_cut > gross_cut or gross_cut > r.final_gross_total or net_cut > r.final_net_total then
+    if gross_cut <= 0 then raise exception 'AW_CORRECTION_ZERO' using errcode = 'P0001'; end if;
+    if net_cut > gross_cut or gross_cut > r.final_gross_total or net_cut > r.final_net_total then
       raise exception 'AW_QUANTITY_ALREADY_CORRECTED' using errcode = 'PT409'; end if;
     insert into public.aw_quantity_corrections (request_id, lines, net_amount, vat_amount, gross_amount, reason, created_by_user_id)
       values (r.id, detail, net_cut, gross_cut - net_cut, gross_cut, reason, p_actor_user_id) returning * into c;
@@ -317,7 +318,7 @@ begin
       final_gross_total = final_gross_total - gross_cut, version = version + 1 where id = r.id;
     perform public.fin_apply_reduction(r.id, gross_cut, net_cut, 'quantity_correction', 'partial', jsonb_build_object('correctionId', c.id), reason, p_actor_user_id);
     perform public.aw_append_event(r.id, 'quantity_corrected', r.status, r.status, p_actor_user_id, 'accountant', reason, p_worker_request_id,
-      jsonb_build_object('correctionId', c.id, 'grossAmount', c.gross_amount, 'lines', detail));
+      jsonb_build_object('correctionId', c.id, 'grossAmount', to_char(c.gross_amount, 'FM9999999990.00'), 'lines', detail));
     return public.aw_idempotency_finish(p_actor_user_id, p_idempotency_key, 'aw_record_quantity_correction', p_fingerprint,
       public.aw_request_result(r.id) || jsonb_build_object('correctionId', c.id, 'grossAmount', to_char(c.gross_amount, 'FM9999999990.00'),
         'netAmount', to_char(c.net_amount, 'FM9999999990.00'), 'vatAmount', to_char(c.vat_amount, 'FM9999999990.00')));
