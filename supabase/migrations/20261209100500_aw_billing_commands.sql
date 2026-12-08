@@ -182,8 +182,9 @@ begin
     end loop;
     for inv in select value from jsonb_array_elements(invs) loop
       inv_id := (inv->>'id')::bigint; amt := (inv->>'amount')::numeric;
-      select customer_account_id, request_id into acct, req from public.aw_external_invoices where id = inv_id and kind = 'invoice';
-      if not found then raise exception 'FIN_INVOICE_NOT_FOUND' using errcode = 'P0001'; end if;
+      select i.customer_account_id, i.request_id into acct, req from public.aw_external_invoices i
+        join public.aw_requests q on q.id = i.request_id where i.id = inv_id and i.kind = 'invoice' and q.buyer_kind = 'company';
+      if not found then raise exception 'FIN_INVOICE_NOT_FOUND' using errcode = 'PT409'; end if;
       if acct is distinct from account then raise exception 'FIN_ACCOUNT_MISMATCH' using errcode = 'PT409'; end if;
       due := public.aw_invoice_due(inv_id);
       if amt > due then raise exception 'FIN_ALLOCATION_EXCEEDS_DUE' using errcode = 'PT409'; end if;
@@ -297,8 +298,11 @@ begin
       q := public.aw_parse_quantity(d->>'quantity');
       if q <= 0 then raise exception 'AW_QUANTITY_INVALID' using errcode = 'P0001'; end if;
       if q > coalesce(l.executed_quantity, 0) - l.corrected_quantity then raise exception 'AW_QUANTITY_ALREADY_CORRECTED' using errcode = 'PT409'; end if;
-      g := public.aw_share(l.line_gross, q, l.ordered_quantity);
-      n := public.aw_share(l.line_net, q, l.ordered_quantity);
+      -- The external billing system is authoritative: net from cumulative shares (no drift across repeated corrections),
+      -- then VAT on the credited quantity, exactly as the credit note it issues.
+      n := public.aw_share(l.line_net, l.canceled_quantity + l.corrected_quantity + q, l.ordered_quantity)
+         - public.aw_share(l.line_net, l.canceled_quantity + l.corrected_quantity, l.ordered_quantity);
+      g := n + round(n * l.vat_rate, 2);
       update public.aw_request_lines set corrected_quantity = corrected_quantity + q where id = l.id;
       gross_cut := gross_cut + g; net_cut := net_cut + n;
       detail := detail || jsonb_build_array(jsonb_build_object('lineId', l.id, 'quantity', q::text, 'gross', to_char(g, 'FM9999999990.00'),
@@ -309,7 +313,7 @@ begin
     insert into public.aw_quantity_corrections (request_id, lines, net_amount, vat_amount, gross_amount, reason, created_by_user_id)
       values (r.id, detail, net_cut, gross_cut - net_cut, gross_cut, reason, p_actor_user_id) returning * into c;
     update public.aw_requests set final_net_total = final_net_total - net_cut,
-      final_vat_total = (final_gross_total - gross_cut) - (final_net_total - net_cut),
+      final_vat_total = final_vat_total - (gross_cut - net_cut),
       final_gross_total = final_gross_total - gross_cut, version = version + 1 where id = r.id;
     perform public.fin_apply_reduction(r.id, gross_cut, net_cut, 'quantity_correction', 'partial', jsonb_build_object('correctionId', c.id), reason, p_actor_user_id);
     perform public.aw_append_event(r.id, 'quantity_corrected', r.status, r.status, p_actor_user_id, 'accountant', reason, p_worker_request_id,

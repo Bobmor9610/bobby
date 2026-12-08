@@ -1721,4 +1721,69 @@ begin
   raise notice 'task12 zero supply: ok';
 end;
 $$;
+
+-- Task 12 fix round 1: correction basis follows the external credit note; allocation targets company invoices; close needs a verified receipt
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); company bigint := (select id from fx where name = 'company');
+  techu bigint := (select id from fx where name = 'techu'); today date := (now() at time zone 'Asia/Riyadh')::date;
+  it1 bigint; it2 bigint; rid bigint; inv bigint; res jsonb; lid bigint; t bigint; fnet0 numeric; fgross0 numeric; corr bigint; v int;
+begin
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity,
+    created_by_user_id, updated_by_user_id) values ('chk_1001', 'بند', 'Item', 'م', 'm', 10.01, 'decimal', 50, acc, acc) returning id into it1;
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity,
+    created_by_user_id, updated_by_user_id) values ('chk_1002', 'بند', 'Item', 'م', 'm', 10.02, 'decimal', 50, acc, acc) returning id into it2;
+  -- 10.01 x 10, correct 1: net 10.01, vat 1.50, gross 11.51.
+  rid := pg_temp.company_ready(it1, '10'); inv := pg_temp.invoice(rid, 'EXT-INV-1001'); lid := (select id from public.aw_request_lines where request_id = rid);
+  res := public.aw_record_quantity_correction(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'quantity', '1')), 'نقص', gen_random_uuid(), pg_temp.fp('fx1'), acc);
+  if res->>'grossAmount' <> '11.51' or res->>'netAmount' <> '10.01' or res->>'vatAmount' <> '1.50' then raise exception 'correction 10.01 %', res; end if;
+  -- 10.02 x 2, correct 1: 11.52.
+  rid := pg_temp.company_ready(it2, '2'); inv := pg_temp.invoice(rid, 'EXT-INV-1002'); lid := (select id from public.aw_request_lines where request_id = rid);
+  res := public.aw_record_quantity_correction(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'quantity', '1')), 'نقص', gen_random_uuid(), pg_temp.fp('fx2'), acc);
+  if res->>'grossAmount' <> '11.52' then raise exception 'correction 10.02 %', res; end if;
+  -- Partly canceled at review (8 of 10), then corrected 3: cumulative net = share(5) - share(2); credit note and close succeed.
+  rid := pg_temp.company_ready(it1, '10', '8'); inv := pg_temp.invoice(rid, 'EXT-INV-1003'); lid := (select id from public.aw_request_lines where request_id = rid);
+  select final_net_total, final_gross_total into fnet0, fgross0 from public.aw_requests where id = rid;
+  res := public.aw_record_quantity_correction(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'quantity', '3')), 'نقص', gen_random_uuid(), pg_temp.fp('fx3'), acc);
+  if (res->>'netAmount')::numeric <> public.aw_share(100.10, 5, 10) - public.aw_share(100.10, 2, 10) or res->>'netAmount' <> '30.03'
+     or res->>'grossAmount' <> '34.53' then raise exception 'cumulative correction %', res; end if;
+  if (select final_net_total from public.aw_requests where id = rid) <> fnet0 - 30.03
+     or (select final_gross_total from public.aw_requests where id = rid) <> fgross0 - 34.53
+     or (select final_gross_total - final_net_total - final_vat_total from public.aw_requests where id = rid) <> 0 then raise exception 'final totals after correction'; end if;
+  perform public.aw_record_external_invoice(rid, 'credit_note', 'EXT-CN-1003', today, '34.53', inv, null, (res->>'correctionId')::bigint, '',
+    gen_random_uuid(), pg_temp.fp('fx3b'), acc);
+  t := (public.fin_record_bank_transaction('in', current_date, public.aw_invoice_due(inv)::text, 'CO-FX3', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('fx3c'), acc)->>'id')::bigint;
+  perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t, 'amount', to_char(public.aw_invoice_due(inv), 'FM9999999990.00'))),
+    jsonb_build_array(jsonb_build_object('externalInvoiceId', inv, 'amount', to_char(public.aw_invoice_due(inv), 'FM9999999990.00'))), gen_random_uuid(), pg_temp.fp('fx3d'), acc);
+  res := public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('fx3e'), acc);
+  if res->>'status' <> 'closed' then raise exception 'close after cumulative correction %', res; end if;
+
+  -- Allocation targets company invoices only.
+  rid := pg_temp.fx_paid('rj1', 'direct');
+  inv := (public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-IND', today, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('fx4'), acc)->>'id')::bigint;
+  t := (public.fin_record_bank_transaction('in', current_date, '115.00', 'CO-FX4', 'Company A', 'customer_receipt', company, null, null,
+    gen_random_uuid(), pg_temp.fp('fx4b'), acc)->>'id')::bigint;
+  begin
+    perform public.fin_allocate(jsonb_build_array(jsonb_build_object('kind', 'bank_transaction', 'id', t, 'amount', '115.00')),
+      jsonb_build_array(jsonb_build_object('externalInvoiceId', inv, 'amount', '115.00')), gen_random_uuid(), pg_temp.fp('fx4c'), acc);
+    raise exception 'allocated to an individual invoice';
+  exception when others then if sqlerrm not like '%FIN_INVOICE_NOT_FOUND%' then raise; end if; end;
+
+  -- Individual request whose receipt is only recorded cannot close.
+  rid := pg_temp.fx_paid('rj2', 'custody');
+  res := public.aw_report_execution(rid, (select version from public.aw_requests where id = rid),
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid), 'executedQuantity', '1')),
+    gen_random_uuid(), pg_temp.fp('fx5'), techu);
+  res := public.aw_review_execution(rid, (res->>'version')::int, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('fx5b'), acc);
+  perform public.aw_record_external_invoice(rid, 'invoice', 'EXT-INV-REC', today, '115.00', null, null, null, '', gen_random_uuid(), pg_temp.fp('fx5c'), acc);
+  begin
+    perform public.aw_close_request(rid, (select version from public.aw_requests where id = rid), gen_random_uuid(), pg_temp.fp('fx5d'), acc);
+    raise exception 'closed with a recorded receipt';
+  exception when others then if sqlerrm not like '%AW_RECEIPT_NOT_VERIFIED%' then raise; end if; end;
+  raise notice 'task12 fix1: ok';
+end;
+$$;
 rollback;
