@@ -35,3 +35,34 @@ test("parties: append-only tables have no update/delete grant and a guard trigge
   assert.match(sql, /customer_account_branches_versioned before update or delete/);
   assert.match(sql, /late_collection_minutes integer not null default 30/);
 });
+
+// edge-api/test/awFinanceMigrations.test.js (append)
+export const REQUESTS = "20261209091000_aw_requests.sql";
+
+test("requests: the technician cannot hold a price column and statuses are closed", async () => {
+  const sql = await migration(REQUESTS);
+  for (const table of ["aw_requests", "aw_request_lines", "aw_pricing_decisions", "aw_company_approvals",
+    "aw_execution_reports", "aw_quantity_corrections", "aw_external_invoices", "aw_request_events"]) {
+    assert.match(sql, new RegExp(`alter table public\\.${table} enable row level security`, "i"), table);
+  }
+  assert.match(sql, /'pricing_pending', 'awaiting_customer_confirmation', 'awaiting_payment', 'awaiting_company_approval',\s*'ready_to_execute', 'execution_reported', 'execution_approved', 'closed',\s*'canceled_before_payment', 'cancellation_pending_refund', 'canceled_refunded'/);
+  assert.match(sql, /pricing_kind in \('list', 'custom'\)/);
+  assert.match(sql, /discount_status in \('none', 'pending', 'approved', 'rejected'\)/);
+  assert.match(sql, /AW_PRICE_LOCKED/);
+  assert.match(sql, /kind in \('invoice', 'credit_note'\)/);
+  assert.match(sql, /aw_requests_one_open_root_per_order/);
+  assert.match(sql, /line_gross = line_net \+ line_vat/);
+  assert.doesNotMatch(sql, /tax_document|zatca|icv|qr_payload/i);
+});
+
+test("requests: transition table matches the plan", async () => {
+  const sql = await migration(REQUESTS);
+  for (const pair of [
+    "pricing_pending>awaiting_customer_confirmation", "pricing_pending>awaiting_payment",
+    "pricing_pending>awaiting_company_approval", "awaiting_customer_confirmation>awaiting_payment",
+    "awaiting_customer_confirmation>awaiting_company_approval", "awaiting_payment>ready_to_execute",
+    "awaiting_company_approval>ready_to_execute", "ready_to_execute>execution_reported",
+    "execution_reported>execution_approved", "execution_reported>ready_to_execute", "execution_approved>closed",
+    "ready_to_execute>cancellation_pending_refund", "cancellation_pending_refund>canceled_refunded",
+  ]) assert.match(sql, new RegExp(`'${pair}'`), pair);
+});
