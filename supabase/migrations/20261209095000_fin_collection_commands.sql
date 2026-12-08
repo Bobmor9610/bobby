@@ -34,7 +34,7 @@ begin
   if r.contractor_technician_id is null then raise exception 'AW_CONTRACTOR_UNRESOLVED' using errcode = 'PT409'; end if;
   amount := public.aw_parse_money(p_amount);
   if amount <> r.gross_total then raise exception 'AW_AMOUNT_MISMATCH' using errcode = 'P0001'; end if;
-  if p_received_at is null or p_received_at > now() + interval '5 minutes' then
+  if p_received_at is null or p_received_at > now() + interval '5 minutes' or p_received_at < now() - interval '30 days' then
     raise exception 'AW_RECEIVED_AT_INVALID' using errcode = 'P0001'; end if;
   select id into tech_id from public.technicians where user_id = p_actor_user_id order by id limit 1;
   select s.late_collection_minutes into late_minutes from public.finance_settings s where s.id;
@@ -65,7 +65,7 @@ create or replace function public.fin_record_bank_transaction(
   p_customer_account_id bigint, p_contractor_technician_id bigint, p_evidence_file_id bigint,
   p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
-declare replay jsonb; t public.finance_bank_transactions%rowtype; resolved bigint;
+declare replay jsonb; t public.finance_bank_transactions%rowtype; resolved bigint; ref text; amt numeric;
 begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'fin_record_bank_transaction', p_fingerprint);
@@ -77,10 +77,20 @@ begin
     if resolved is null then raise exception 'AW_CONTRACTOR_UNRESOLVED' using errcode = 'PT409'; end if;
     if resolved <> p_contractor_technician_id then raise exception 'FIN_CONTRACTOR_INVALID' using errcode = 'P0001'; end if;
   end if;
+  -- One real transfer is one row: the reference is normalized and the duplicate check ignores purpose
+  -- (direction stays in it, an incoming and an outgoing transfer may share a reference).
+  ref := upper(regexp_replace(btrim(coalesce(p_bank_reference, '')), '\s+', '', 'g'));
+  amt := public.aw_parse_money(p_amount);
+  if ref <> '' and p_direction is not null then
+    perform pg_advisory_xact_lock(hashtextextended('fin_bank_txn:' || p_direction || ':' || p_value_date::text || ':' || amt::text || ':' || ref, 0));
+    if exists (select 1 from public.finance_bank_transactions
+                where direction = p_direction and value_date = p_value_date and amount = amt and bank_reference = ref) then
+      raise exception 'FIN_BANK_TRANSACTION_EXISTS' using errcode = 'PT409'; end if;
+  end if;
   begin
     insert into public.finance_bank_transactions (direction, value_date, amount, bank_reference, counterparty, purpose,
       customer_account_id, contractor_technician_id, evidence_file_id, recorded_by_user_id)
-    values (p_direction, p_value_date, public.aw_parse_money(p_amount), btrim(p_bank_reference), left(btrim(coalesce(p_counterparty, '')), 300),
+    values (p_direction, p_value_date, amt, ref, left(btrim(coalesce(p_counterparty, '')), 300),
       p_purpose, p_customer_account_id, p_contractor_technician_id, p_evidence_file_id, p_actor_user_id)
     returning * into t;
   exception
@@ -117,15 +127,17 @@ begin
   if public.fin_source_available('bank_transaction', t.id) is distinct from t.amount then
     raise exception 'FIN_SOURCE_ALREADY_USED' using errcode = 'PT409'; end if;
   if t.amount <> r.gross_total then raise exception 'FIN_AMOUNT_MISMATCH' using errcode = 'P0001'; end if;
-  if p_received_at is null or p_received_at > now() + interval '5 minutes' then raise exception 'AW_RECEIVED_AT_INVALID' using errcode = 'P0001'; end if;
+  if p_received_at is null or p_received_at > now() + interval '5 minutes'
+     or (p_received_at at time zone 'Asia/Riyadh')::date <> t.value_date then
+    raise exception 'AW_RECEIVED_AT_INVALID' using errcode = 'P0001'; end if;
   insert into public.finance_customer_receipts (request_id, method, amount, received_at, late_recording, recorded_by_user_id, status,
     verified_at, verified_by_user_id, bank_transaction_id)
   values (r.id, 'direct_transfer', t.amount, p_received_at, false, p_actor_user_id, 'verified', now(), p_actor_user_id, t.id)
   returning * into receipt;
-  insert into public.contractor_payables (request_id, contractor_technician_id, basis_gross, basis_vat, original_amount, amount, status)
+  insert into public.contractor_payables (request_id, contractor_technician_id, basis_gross, basis_vat, original_amount, amount, status, ready_at)
     values (r.id, r.contractor_technician_id, r.gross_total, r.vat_total, r.gross_total - r.vat_total, r.gross_total - r.vat_total,
-      case when r.gross_total - r.vat_total > 0 then 'awaiting_funds' else 'canceled' end);
-  perform public.fin_mark_payable_ready(r.id);
+      case when r.gross_total - r.vat_total > 0 then 'ready' else 'canceled' end,
+      case when r.gross_total - r.vat_total > 0 then now() end);
   update public.aw_requests set status = 'ready_to_execute', price_locked_at = now(), version = version + 1 where id = r.id;
   perform public.aw_append_event(r.id, 'direct_transfer_verified', r.status, 'ready_to_execute', p_actor_user_id, 'accountant', '',
     p_worker_request_id, jsonb_build_object('receiptId', receipt.id, 'bankTransactionId', t.id, 'amount', t.amount));
@@ -160,6 +172,8 @@ begin
     raise exception 'FIN_REFUND_PENDING' using errcode = 'PT409'; end if;
   balance := public.aw_custody_balance(r.id);
   if balance <= 0 or t.amount <> balance then raise exception 'FIN_REMITTANCE_AMOUNT_MISMATCH' using errcode = 'PT409'; end if;
+  if t.value_date < (receipt.received_at at time zone 'Asia/Riyadh')::date then
+    raise exception 'FIN_REMITTANCE_DATE_MISMATCH' using errcode = 'PT409'; end if;
   begin
     insert into public.contractor_remittances (request_id, receipt_id, bank_transaction_id, amount, matched_by_user_id)
       values (r.id, receipt.id, t.id, t.amount, p_actor_user_id) returning * into m;

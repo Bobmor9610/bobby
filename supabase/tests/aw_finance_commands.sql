@@ -703,7 +703,7 @@ begin
     null, gen_random_uuid(), pg_temp.fp('dt1'), techu);
   txn := (public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'DT-0001', 'customer', 'customer_receipt',
     null, null, null, gen_random_uuid(), pg_temp.fp('dt2'), acc)->>'id')::bigint;
-  res := public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now() - interval '1 hour', gen_random_uuid(), pg_temp.fp('dt3'), acc);
+  res := public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now(), gen_random_uuid(), pg_temp.fp('dt3'), acc);
   if res->>'status' <> 'ready_to_execute' then raise exception 'direct transfer %', res; end if;
   if (select status from public.contractor_payables where request_id = (res->>'id')::bigint) <> 'ready' then raise exception 'direct payable ready'; end if;
   insert into fx values ('req_direct', (res->>'id')::bigint);
@@ -715,7 +715,7 @@ $$;
 do $$
 declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
   tmu bigint := (select id from fx where name = 'tmu'); tm bigint := (select id from fx where name = 'tm'); pipe bigint := (select id from fx where name = 'pipe');
-  res jsonb; rid bigint; v int; ev int; au int; fev int; txn bigint; txn2 bigint; k uuid := gen_random_uuid(); today date := (now() at time zone 'Asia/Riyadh')::date;
+  res jsonb; rid bigint; v int; ev int; au int; fev int; txn bigint; txn2 bigint; k_ref text; k uuid := gen_random_uuid(); today date := (now() at time zone 'Asia/Riyadh')::date;
 begin
   -- Manager records the collection for a member's request: one event, one audit row, one version bump, price locked.
   res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
@@ -819,6 +819,42 @@ begin
     raise exception 'remittance: one event + one audit'; end if;
   begin perform public.fin_match_contractor_remittance(txn2, (select id from fx where name = 'req_h1'), gen_random_uuid(), pg_temp.fp('r6'), acc); raise exception 'line used twice';
   exception when others then if sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+  -- Fix round 1 checks.
+  -- 1. Normalized reference, duplicate ignores purpose but not direction.
+  perform public.fin_record_bank_transaction('in', today, '77.00', 'DUP-1', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('f1a'), acc);
+  if (select bank_reference from public.finance_bank_transactions where amount = 77.00 and value_date = today) <> 'DUP-1' then raise exception 'ref stored normalized'; end if;
+  foreach k_ref in array array['dup-1', ' DUP -1 ', '  d u p-1 '] loop
+    begin perform public.fin_record_bank_transaction('in', today, '77.00', k_ref, '', 'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp('f1b' || k_ref), acc);
+      raise exception 'duplicate accepted %', k_ref;
+    exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_EXISTS%' then raise; end if; end;
+  end loop;
+  perform public.fin_record_bank_transaction('out', today, '77.00', 'DUP-1', '', 'customer_refund', null, null, null, gen_random_uuid(), pg_temp.fp('f1c'), acc);
+  -- 2. Direct transfer received_at must fall on the value date (Asia/Riyadh).
+  txn := (public.fin_record_bank_transaction('in', today, '115.00', 'F2-1', '', 'customer_receipt', null, null, null, gen_random_uuid(), pg_temp.fp('f2a'), acc)->>'id')::bigint;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('f2b'), techu);
+  begin perform public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now() - interval '3 days', gen_random_uuid(), pg_temp.fp('f2c'), acc);
+    raise exception 'received_at off value date';
+  exception when others then if sqlerrm not like '%AW_RECEIVED_AT_INVALID%' then raise; end if; end;
+  res := public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now(), gen_random_uuid(), pg_temp.fp('f2d'), acc);
+  -- 5. payable inserted directly as ready with ready_at.
+  if not exists (select 1 from public.contractor_payables where request_id = (res->>'id')::bigint and status = 'ready' and ready_at is not null and version = 1) then
+    raise exception 'direct payable ready at insert'; end if;
+  -- 4. Collection floor of 30 days.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('f4a'), techu);
+  begin perform public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now() - interval '31 days', gen_random_uuid(), pg_temp.fp('f4b'), techu);
+    raise exception 'too old';
+  exception when others then if sqlerrm not like '%AW_RECEIVED_AT_INVALID%' then raise; end if; end;
+  perform public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now() - interval '29 days', gen_random_uuid(), pg_temp.fp('f4c'), techu);
+  -- 3. Remittance value date may not precede the collection date.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('f3a'), techu);
+  perform public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp('f3b'), techu);
+  txn2 := (public.fin_record_bank_transaction('in', today - 3, '115.00', 'F3-1', '', 'contractor_remittance', null, tm, null, gen_random_uuid(), pg_temp.fp('f3c'), acc)->>'id')::bigint;
+  begin perform public.fin_match_contractor_remittance(txn2, (res->>'id')::bigint, gen_random_uuid(), pg_temp.fp('f3d'), acc);
+    raise exception 'remittance before collection';
+  exception when others then if sqlerrm not like '%FIN_REMITTANCE_DATE_MISMATCH%' then raise; end if; end;
   raise notice 'task9 hardening: ok';
 end;
 $$;
