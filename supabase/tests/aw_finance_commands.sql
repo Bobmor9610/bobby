@@ -618,4 +618,235 @@ begin
   raise notice 'task8 buyer: ok';
 end;
 $$;
+
+-- Task 9: collection, bank transactions, direct transfer, remittance
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  tm bigint := (select id from fx where name = 'tm'); pipe bigint := (select id from fx where name = 'pipe');
+  rid bigint; v int; res jsonb; txn bigint; r2 bigint; r3 bigint; caught text;
+  riyadh_2350 timestamptz := ((now() at time zone 'Asia/Riyadh')::date - 1 + time '23:50') at time zone 'Asia/Riyadh';
+begin
+  -- req_full was moved to ready_to_execute by the Task 7 fixtures, so collect on a fresh R1-1 request.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('c0'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  insert into fx values ('req_collected', rid);
+  foreach caught in array array['100.00', '115.01'] loop
+    begin
+      perform public.fin_record_contractor_collection(rid, v, caught, now(), gen_random_uuid(), pg_temp.fp(caught), techu);
+      raise exception 'accepted %', caught;
+    exception when others then if sqlerrm not like '%AW_AMOUNT_MISMATCH%' then raise; end if; end;
+  end loop;
+  if exists (select 1 from public.finance_customer_receipts where request_id = rid) then raise exception 'mismatch wrote a receipt'; end if;
+  -- C-1 accepted once; R1-6: received yesterday 23:50 Riyadh, recorded now -> flagged as a late recording.
+  res := public.fin_record_contractor_collection(rid, v, '115.00', riyadh_2350, '22222222-2222-4222-8222-222222222222', pg_temp.fp('c115'), techu);
+  if res->>'status' <> 'ready_to_execute' or res->>'lateRecording' <> 'true' then raise exception 'collect 115 / R1-6 %', res; end if;
+  res := public.fin_record_contractor_collection(rid, v, '115.00', riyadh_2350, '22222222-2222-4222-8222-222222222222', pg_temp.fp('c115'), techu);
+  if res->>'replayed' <> 'true' then raise exception 'collection replay %', res; end if;
+  begin
+    perform public.fin_record_contractor_collection(rid, v + 1, '115.00', now(), gen_random_uuid(), pg_temp.fp('c115b'), techu);
+    raise exception 'second collection';
+  exception when others then if sqlerrm not like '%AW_ALREADY_PAID%' then raise; end if; end;
+  if (select count(*) from public.finance_customer_receipts where request_id = rid) <> 1 then raise exception 'one receipt'; end if;
+  if public.aw_custody_balance(rid) <> 115.00 then raise exception 'custody 115'; end if;
+  if not exists (select 1 from public.contractor_payables where request_id = rid
+                 and status = 'awaiting_funds' and amount = 100.00 and rule = 'net_of_vat_v1') then
+    raise exception 'payable awaiting funds 100.00 net of VAT'; end if;
+
+  -- Pending decision blocks collection.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1', 'discountRequested', '10.00', 'discountReason', 'x')),
+    null, gen_random_uuid(), pg_temp.fp('blk'), techu);
+  begin
+    perform public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp('blk2'), techu);
+    raise exception 'collected while pending';
+  exception when others then if sqlerrm not like '%AW_COLLECTION_BLOCKED_PENDING_DECISION%' then raise; end if; end;
+
+  -- After an approved discount, 103.50 is the accepted amount.
+  res := public.fin_record_contractor_collection((select id from fx where name = 'req_disc'),
+    (select version from public.aw_requests where id = (select id from fx where name = 'req_disc')), '103.50', now(), gen_random_uuid(), pg_temp.fp('d1035'), techu);
+  if res->>'status' <> 'ready_to_execute' then raise exception 'discounted collection %', res; end if;
+
+  -- R1-2: remittance next morning matches one request; no new receipt.
+  res := public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'RMT-0001', 'tm', 'contractor_remittance',
+    null, tm, null, gen_random_uuid(), pg_temp.fp('b1'), acc);
+  txn := (res->>'id')::bigint;
+  res := public.fin_match_contractor_remittance(txn, rid, gen_random_uuid(), pg_temp.fp('m1'), acc);
+  if (select status from public.finance_customer_receipts where request_id = rid) <> 'verified' then raise exception 'receipt verified'; end if;
+  if (select received_at from public.finance_customer_receipts where request_id = rid) <> riyadh_2350 then raise exception 'received_at kept'; end if;
+  if public.aw_custody_balance(rid) <> 0 then raise exception 'custody cleared'; end if;
+  if (select status from public.contractor_payables where request_id = rid) <> 'ready' then raise exception 'payable ready'; end if;
+  begin
+    perform public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'RMT-0001', 'tm', 'contractor_remittance',
+      null, tm, null, gen_random_uuid(), pg_temp.fp('b1dup'), acc);
+    raise exception 'duplicate bank line';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_EXISTS%' then raise; end if; end;
+
+  -- Aggregated remittance for two requests marks neither.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('ag1'), techu); r2 := (res->>'id')::bigint;
+  perform public.fin_record_contractor_collection(r2, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp('ag2'), techu);
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('ag3'), techu); r3 := (res->>'id')::bigint;
+  perform public.fin_record_contractor_collection(r3, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp('ag4'), techu);
+  res := public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '230.00', 'RMT-AGG', 'tm', 'contractor_remittance',
+    null, tm, null, gen_random_uuid(), pg_temp.fp('ag5'), acc);
+  begin
+    perform public.fin_match_contractor_remittance((res->>'id')::bigint, r2, gen_random_uuid(), pg_temp.fp('ag6'), acc);
+    raise exception 'aggregated matched';
+  exception when others then if sqlerrm not like '%FIN_REMITTANCE_AMOUNT_MISMATCH%' then raise; end if; end;
+  if exists (select 1 from public.contractor_remittances where request_id in (r2, r3)) then raise exception 'aggregated marked'; end if;
+  insert into fx values ('req_custody', r2);
+
+  -- Direct transfer for an individual: exact amount verified by the accountant.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('dt1'), techu);
+  txn := (public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '115.00', 'DT-0001', 'customer', 'customer_receipt',
+    null, null, null, gen_random_uuid(), pg_temp.fp('dt2'), acc)->>'id')::bigint;
+  res := public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now() - interval '1 hour', gen_random_uuid(), pg_temp.fp('dt3'), acc);
+  if res->>'status' <> 'ready_to_execute' then raise exception 'direct transfer %', res; end if;
+  if (select status from public.contractor_payables where request_id = (res->>'id')::bigint) <> 'ready' then raise exception 'direct payable ready'; end if;
+  insert into fx values ('req_direct', (res->>'id')::bigint);
+  raise notice 'task9 collection: ok';
+end;
+$$;
+
+-- Task 9: hardening (roles, versions, counts, lock, raw-error guards, Task 8 cancellation gaps)
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  tmu bigint := (select id from fx where name = 'tmu'); tm bigint := (select id from fx where name = 'tm'); pipe bigint := (select id from fx where name = 'pipe');
+  res jsonb; rid bigint; v int; ev int; au int; fev int; txn bigint; txn2 bigint; k uuid := gen_random_uuid(); today date := (now() at time zone 'Asia/Riyadh')::date;
+begin
+  -- Manager records the collection for a member's request: one event, one audit row, one version bump, price locked.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('h1'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  begin perform public.fin_record_contractor_collection(rid, v, '115.00', now(), gen_random_uuid(), pg_temp.fp('h2a'), acc); raise exception 'accountant collected';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_contractor_collection(rid, null, '115.00', now(), gen_random_uuid(), pg_temp.fp('h2b'), techu); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.fin_record_contractor_collection(rid, v + 3, '115.00', now(), gen_random_uuid(), pg_temp.fp('h2c'), techu); raise exception 'stale version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.fin_record_contractor_collection(rid, v, '115', now(), gen_random_uuid(), pg_temp.fp('h2d'), techu); raise exception 'bad money';
+  exception when others then if sqlerrm not like '%AW_MONEY_FORMAT_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_contractor_collection(rid, v, '115.00', now() + interval '1 day', gen_random_uuid(), pg_temp.fp('h2e'), techu); raise exception 'future';
+  exception when others then if sqlerrm not like '%AW_RECEIVED_AT_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_contractor_collection(rid, v, '115.00', null, gen_random_uuid(), pg_temp.fp('h2f'), techu); raise exception 'null received_at';
+  exception when others then if sqlerrm not like '%AW_RECEIVED_AT_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs; select count(*) into fev from public.finance_events;
+  res := public.fin_record_contractor_collection(rid, v, '115.00', now(), gen_random_uuid(), pg_temp.fp('h2'), tmu);
+  if res->>'status' <> 'ready_to_execute' or (res->>'version')::int <> v + 1 or res->>'priceLockedAt' is null or res->>'lateRecording' <> 'false' then
+    raise exception 'manager collection %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1
+     or (select count(*) from public.finance_events) <> fev then raise exception 'collection: one event + one audit'; end if;
+  if (select received_by_technician_id from public.finance_customer_receipts where request_id = rid) <> tm then raise exception 'manager technician id'; end if;
+  insert into fx values ('req_h1', rid);
+
+  -- Bank transaction: roles, no raw SQL errors, contractor validation, one event + one audit.
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', 'H-1', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('b0'), techu);
+    raise exception 'technician recorded bank';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', 'H-1', '', 'bogus', null, null, null, gen_random_uuid(), pg_temp.fp('b1'), acc);
+    raise exception 'bad purpose';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', null, '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('b2'), acc);
+    raise exception 'null reference';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', 'H-1', '', 'unknown', 987654321, null, null, gen_random_uuid(), pg_temp.fp('b3'), acc);
+    raise exception 'unknown account';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '0.00', 'H-1', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('b4'), acc);
+    raise exception 'zero amount';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today + 1, '10.00', 'H-1', '', 'unknown', null, null, null, gen_random_uuid(), pg_temp.fp('b5'), acc);
+    raise exception 'future value date';
+  exception when others then if sqlerrm not like '%FIN_VALUE_DATE_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', 'H-1', '', 'contractor_remittance', null, (select id from fx where name = 'tech'), null,
+      gen_random_uuid(), pg_temp.fp('b6'), acc);
+    raise exception 'member is not the contractor';
+  exception when others then if sqlerrm not like '%FIN_CONTRACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_record_bank_transaction('in', today, '10.00', 'H-1', '', 'contractor_remittance', null, 987654321, null,
+      gen_random_uuid(), pg_temp.fp('b7'), acc);
+    raise exception 'unknown contractor';
+  exception when others then if sqlerrm not like '%AW_CONTRACTOR_UNRESOLVED%' then raise; end if; end;
+  select count(*) into ev from public.finance_events; select count(*) into au from public.audit_logs;
+  res := public.fin_record_bank_transaction('in', today, '115.00', 'H-2', 'x', 'customer_receipt', null, null, null, k, pg_temp.fp('b8'), acc);
+  if res->>'available' <> '115.00' or (select count(*) from public.finance_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'bank txn %', res; end if;
+  txn := (res->>'id')::bigint;
+  if (public.fin_record_bank_transaction('in', today, '115.00', 'H-2', 'x', 'customer_receipt', null, null, null, k, pg_temp.fp('b8'), acc)->>'replayed') <> 'true' then
+    raise exception 'bank txn replay'; end if;
+
+  -- Direct transfer: wrong amount, wrong role, then success once; the same line cannot verify another request.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '2')),
+    null, gen_random_uuid(), pg_temp.fp('h3'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  begin perform public.fin_verify_direct_transfer(rid, v, txn, now(), gen_random_uuid(), pg_temp.fp('h3a'), acc); raise exception 'amount differs';
+  exception when others then if sqlerrm not like '%FIN_AMOUNT_MISMATCH%' then raise; end if; end;
+  begin perform public.fin_verify_direct_transfer(rid, v, txn, now(), gen_random_uuid(), pg_temp.fp('h3b'), techu); raise exception 'technician verified';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_verify_direct_transfer(rid, null, txn, now(), gen_random_uuid(), pg_temp.fp('h3c'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.fin_verify_direct_transfer(rid, v, 987654321, now(), gen_random_uuid(), pg_temp.fp('h3d'), acc); raise exception 'unknown line';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_INVALID%' then raise; end if; end;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('h4'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs;
+  res := public.fin_verify_direct_transfer(rid, v, txn, now(), gen_random_uuid(), pg_temp.fp('h4a'), acc);
+  if (res->>'version')::int <> v + 1 or res->>'priceLockedAt' is null then raise exception 'direct transfer version/lock %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'direct transfer: one event + one audit'; end if;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('h5'), techu);
+  begin perform public.fin_verify_direct_transfer((res->>'id')::bigint, (res->>'version')::int, txn, now(), gen_random_uuid(), pg_temp.fp('h5a'), acc);
+    raise exception 'line reused';
+  exception when others then if sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+  begin perform public.fin_verify_direct_transfer(rid, v + 1, txn, now(), gen_random_uuid(), pg_temp.fp('h5b'), acc); raise exception 'paid twice';
+  exception when others then if sqlerrm not like '%AW_ALREADY_PAID%' then raise; end if; end;
+
+  -- Remittance: wrong contractor, reused line, request without a recorded receipt.
+  txn2 := (public.fin_record_bank_transaction('in', today, '115.00', 'RMT-H', 'tm', 'contractor_remittance', null, tm, null, gen_random_uuid(), pg_temp.fp('r1'), acc)->>'id')::bigint;
+  begin perform public.fin_match_contractor_remittance(txn2, (res->>'id')::bigint, gen_random_uuid(), pg_temp.fp('r2'), acc); raise exception 'no receipt';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  begin perform public.fin_match_contractor_remittance(txn2, (select id from fx where name = 'req_h1'), gen_random_uuid(), pg_temp.fp('r3'), techu); raise exception 'technician matched';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.fin_match_contractor_remittance(txn, (select id from fx where name = 'req_h1'), gen_random_uuid(), pg_temp.fp('r4'), acc); raise exception 'customer line as remittance';
+  exception when others then if sqlerrm not like '%FIN_BANK_TRANSACTION_INVALID%' then raise; end if; end;
+  select count(*) into ev from public.aw_request_events; select count(*) into au from public.audit_logs;
+  res := public.fin_match_contractor_remittance(txn2, (select id from fx where name = 'req_h1'), gen_random_uuid(), pg_temp.fp('r5'), acc);
+  if (select count(*) from public.aw_request_events) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'remittance: one event + one audit'; end if;
+  begin perform public.fin_match_contractor_remittance(txn2, (select id from fx where name = 'req_h1'), gen_random_uuid(), pg_temp.fp('r6'), acc); raise exception 'line used twice';
+  exception when others then if sqlerrm not like '%FIN_SOURCE_ALREADY_USED%' then raise; end if; end;
+  raise notice 'task9 hardening: ok';
+end;
+$$;
+
+-- Task 8 gaps: cancellation of a request that already has a receipt, and from awaiting_payment with a locked price.
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); pipe bigint := (select id from fx where name = 'pipe');
+  tech bigint := (select id from fx where name = 'tech'); res jsonb; rid bigint; v int;
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('x1'), techu);
+  rid := (res->>'id')::bigint; v := (res->>'version')::int;
+  -- A receipt on a request that is still awaiting_payment cannot arise through the commands; seed it as a fixture.
+  insert into public.finance_customer_receipts (request_id, method, amount, received_at, late_recording, received_by_technician_id, recorded_by_user_id, status)
+    values (rid, 'contractor_collected', 115.00, now(), false, tech, techu, 'recorded');
+  begin perform public.aw_request_cancellation(rid, v, 'العميل اعتذر', gen_random_uuid(), pg_temp.fp('x2'), techu); raise exception 'canceled with receipt';
+  exception when others then if sqlerrm not like '%AW_RECEIPT_EXISTS%' then raise; end if; end;
+  if (select status from public.aw_requests where id = rid) <> 'awaiting_payment' then raise exception 'receipt cancel changed state'; end if;
+
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('x3'), techu);
+  rid := (res->>'id')::bigint;
+  update public.aw_requests set price_locked_at = now(), version = version + 1 where id = rid;
+  v := (select version from public.aw_requests where id = rid);
+  res := public.aw_request_cancellation(rid, v, 'العميل اعتذر', gen_random_uuid(), pg_temp.fp('x4'), techu);
+  if res->>'status' <> 'canceled_before_payment' or (res->>'version')::int <> v + 1 or res->>'priceLockedAt' is null then
+    raise exception 'locked awaiting_payment cancel %', res; end if;
+  raise notice 'task9 cancellation gaps: ok';
+end;
+$$;
 rollback;
