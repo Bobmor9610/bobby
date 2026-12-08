@@ -1961,4 +1961,265 @@ begin
   raise notice 'task13 payouts: ok';
 end;
 $$;
+
+-- Task 14: reads, queues, statements, reconciliation, invariants
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); techu bigint := (select id from fx where name = 'techu');
+  tmu bigint := (select id from fx where name = 'tmu'); adm bigint := (select id from fx where name = 'adm');
+  tm bigint := (select id from fx where name = 'tm'); res jsonb; inv jsonb; counts jsonb; candidates jsonb; txn bigint;
+begin
+  res := public.aw_read_requests(acc, 'accountant', 'awaiting_external_invoice', null, 50);
+  if jsonb_array_length(res->'items') < 1 then raise exception 'awaiting external invoice queue empty'; end if;
+  counts := public.aw_read_queue_counts();
+  if (counts->>'awaiting_external_invoice')::int < 1 then raise exception 'counts %', counts; end if;
+  res := public.aw_read_requests(techu, 'technician', 'mine', null, 50);
+  if exists (select 1 from jsonb_array_elements(res->'items') x where (x->>'id')::bigint not in (select id from public.aw_requests
+      where technician_id in (select public.additional_work_actor_technician_ids(techu)))) then raise exception 'technician scope leak'; end if;
+  begin
+    perform public.aw_read_requests(techu, 'technician', 'pricing', null, 50);
+    raise exception 'technician read an accountant queue';
+  exception when others then if sqlerrm not like '%AW_QUERY_INVALID%' then raise; end if; end;
+  res := public.aw_read_request((select id from fx where name = 'req_r31'), techu, 'technician');
+  if res ? 'payable' then raise exception 'technician sees payable'; end if;
+  res := public.aw_read_request((select id from fx where name = 'req_r31'), acc, 'accountant');
+  if not res ? 'payable' or jsonb_array_length(res->'externalInvoices') <> 2 then raise exception 'accountant detail %', res; end if;
+  -- Ambiguous remittance candidates: Task 9 left one unremitted 115.00 custody (the aggregated case); add a second.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object(
+    'catalogItemId', (select id from fx where name = 'pipe'), 'quantity', '1')), null, gen_random_uuid(), pg_temp.fp('amb1'), techu);
+  perform public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, '115.00', now(), gen_random_uuid(), pg_temp.fp('amb2'), techu);
+  txn := (public.fin_record_bank_transaction('in', current_date, '115.00', 'RMT-AMB', 'tm', 'contractor_remittance', null, tm, null,
+    gen_random_uuid(), pg_temp.fp('amb'), acc)->>'id')::bigint;
+  candidates := public.fin_read_remittance_candidates(txn);
+  if (candidates->>'ambiguous')::boolean is not true then raise exception 'ambiguous candidates %', candidates; end if;
+  res := public.fin_read_invariants();
+  if (res->>'ok')::boolean is not true then raise exception 'invariants %', res; end if;
+  res := public.fin_read_customer_statement((select id from fx where name = 'company'), null);
+  if res->'totals'->>'outstanding' is null then raise exception 'statement %', res; end if;
+  raise notice 'task14 reads: ok';
+end;
+$$;
+
+-- Task 14: scoping, pagination, money format, timelines, reconciliation
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); techu bigint := (select id from fx where name = 'techu');
+  tmu bigint := (select id from fx where name = 'tmu'); adm bigint := (select id from fx where name = 'adm'); tm bigint := (select id from fx where name = 'tm');
+  u2 bigint; t2 bigint; so2 bigint; opsu bigint; res jsonb; page1 jsonb; page2 jsonb; other_req bigint; x jsonb; k text; rid bigint; n int;
+begin
+  -- A second team: its request must be invisible to the first team and visible to the accountant.
+  insert into public.users (name, email, password_hash, role, status) values ('[CHECK] t2u', 'chk.t2u@local.test', 'x', 'technician', 'active') returning id into u2;
+  insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] t2', u2, 'manager', '0500000001', 'E2E') returning id into t2;
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type)
+    values ('[CHECK] customer2', '0500000001', 'Riyadh street 2', 'Riyadh', 'scheduled', t2, 'split') returning id into so2;
+  res := public.aw_submit_request(so2, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', (select id from fx where name = 'pipe'), 'quantity', '1')),
+    null, gen_random_uuid(), pg_temp.fp('t14other'), u2);
+  other_req := (res->>'id')::bigint;
+  foreach k in array array['techu', 'tmu'] loop
+    res := public.aw_read_requests((select id from fx where name = k), 'technician', 'mine', null, 100);
+    if exists (select 1 from jsonb_array_elements(res->'items') e where (e->>'id')::bigint = other_req) then raise exception 'cross-team leak to %', k; end if;
+    if jsonb_array_length(res->'items') < 1 then raise exception 'team view empty for %', k; end if;
+  end loop;
+  -- The top-level manager sees the direct member's orders; the member sees the same team requests.
+  if (select count(*) from jsonb_array_elements(public.aw_read_requests(tmu, 'technician', 'mine', null, 100)->'items'))
+     <> (select count(*) from jsonb_array_elements(public.aw_read_requests(techu, 'technician', 'mine', null, 100)->'items')) then
+    raise exception 'manager vs member scope'; end if;
+  res := public.aw_read_requests(u2, 'technician', 'mine', null, 100);
+  if jsonb_array_length(res->'items') <> 1 or (res->'items'->0->>'id')::bigint <> other_req then raise exception 'second team own view %', res; end if;
+  begin perform public.aw_read_request(other_req, techu, 'technician'); raise exception 'technician read another team request';
+  exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+  begin perform public.aw_read_quote_context((select service_order_id from public.aw_requests where id = other_req), techu); raise exception 'quote context leak';
+  exception when others then if sqlerrm not like '%AW_ORDER_NOT_FOUND%' then raise; end if; end;
+  res := public.aw_read_quote_context(so2, u2);
+  if res->>'openRootRequestId' is null or jsonb_array_length(res->'items') < 1 or res->'items'->0->>'unitPrice' !~ '^[0-9]+\.[0-9]{2}$' then raise exception 'quote context %', res; end if;
+  -- A technician cannot be an accountant reader, an unknown role is refused, admin is read-only but allowed.
+  begin perform public.aw_read_requests(techu, 'accountant', 'all', null, 10); raise exception 'technician as accountant';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_read_requests(acc, 'operations_manager', 'all', null, 10); raise exception 'operations manager list';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_read_request(other_req, acc, 'operations_manager'); raise exception 'operations manager detail';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_read_requests(acc, 'accountant', 'mine', null, 10); raise exception 'accountant mine';
+  exception when others then if sqlerrm not like '%AW_QUERY_INVALID%' then raise; end if; end;
+  begin perform public.aw_read_requests(acc, 'accountant', null, null, 10); raise exception 'null queue';
+  exception when others then if sqlerrm not like '%AW_QUERY_INVALID%' then raise; end if; end;
+  res := public.aw_read_requests(adm, 'admin', 'all', null, 100);
+  if jsonb_array_length(res->'items') < 2 then raise exception 'admin read %', res; end if;
+  res := public.aw_read_request(other_req, adm, 'admin');
+  if not res ? 'payable' then raise exception 'admin detail keeps payable'; end if;
+  res := public.aw_read_order_summary(so2);
+  if jsonb_array_length(res->'items') <> 1 or res->'items'->0->>'paymentState' <> 'awaiting' or res->'items'->0 ? 'bankReference' then raise exception 'order summary %', res; end if;
+
+  -- Keyset pagination: at most 100, descending ids, the cursor continues without overlap.
+  page1 := public.aw_read_requests(acc, 'accountant', 'all', null, 2);
+  if jsonb_array_length(page1->'items') <> 2 or (page1->>'nextCursor')::bigint <> (page1->'items'->1->>'id')::bigint
+     or (page1->'items'->0->>'id')::bigint <= (page1->'items'->1->>'id')::bigint then raise exception 'page1 %', page1; end if;
+  page2 := public.aw_read_requests(acc, 'accountant', 'all', (page1->>'nextCursor')::bigint, 2);
+  if exists (select 1 from jsonb_array_elements(page2->'items') e where (e->>'id')::bigint >= (page1->>'nextCursor')::bigint) then raise exception 'page2 overlap'; end if;
+  if jsonb_array_length(public.aw_read_requests(acc, 'accountant', 'all', null, 100000)->'items') > 100 then raise exception 'limit cap'; end if;
+  if jsonb_array_length(public.aw_read_requests(acc, 'accountant', 'all', null, 0)->'items') <> 1 then raise exception 'limit floor'; end if;
+  if (public.aw_read_requests(acc, 'accountant', 'pricing', 2147483647, 5)->>'nextCursor') is not null
+     and jsonb_array_length(public.aw_read_requests(acc, 'accountant', 'pricing', 2147483647, 100)->'items') < 100 then raise exception 'cursor only when full'; end if;
+
+  -- Money fields are two-decimal strings, never numbers.
+  for x in select value from jsonb_array_elements(public.aw_read_requests(acc, 'accountant', 'all', null, 100)->'items') loop
+    if jsonb_typeof(x->'grossTotal') <> 'string' or x->>'grossTotal' !~ '^[0-9]+\.[0-9]{2}$'
+       or (x->'finalGrossTotal' <> 'null'::jsonb and x->>'finalGrossTotal' !~ '^[0-9]+\.[0-9]{2}$') then raise exception 'money format %', x; end if;
+  end loop;
+  res := public.aw_read_request((select id from fx where name = 'req_r31'), acc, 'accountant');
+  if res->'payable'->>'amount' !~ '^[0-9]+\.[0-9]{2}$' or res->>'custodyBalance' !~ '^-?[0-9]+\.[0-9]{2}$' or jsonb_typeof(res->'timeline') <> 'array' then raise exception 'detail money %', res; end if;
+  if res->'timeline' @> '[{"source":"request"}]' is not true then raise exception 'timeline request events'; end if;
+  if exists (select 1 from jsonb_array_elements(res->'timeline') e where e->'metadata' ? 'afterSnapshot') then raise exception 'snapshot leaked into timeline'; end if;
+
+  -- Receipt history is in the request events; allocation events are reached through the allocations on the request's invoices.
+  rid := (select id from fx where name = 'req_collected');
+  if not exists (select 1 from jsonb_array_elements(public.aw_read_request(rid, acc, 'accountant')->'timeline') e where e->>'action' = 'collected_by_contractor') then
+    raise exception 'receipt history missing from timeline'; end if;
+  select i.request_id into rid from public.finance_allocations a join public.aw_external_invoices i on i.id = a.external_invoice_id order by a.id limit 1;
+  if rid is null then raise exception 'fixture lacks allocations'; end if;
+  if not exists (select 1 from jsonb_array_elements(public.aw_read_request(rid, acc, 'accountant')->'timeline') e where e->>'source' = 'allocation') then
+    raise exception 'allocation event missing from timeline'; end if;
+
+  -- A request with no payable row (zero supply, or not yet created) reads as null, never an error.
+  select r.id into rid from public.aw_requests r where not exists (select 1 from public.contractor_payables p where p.request_id = r.id) order by r.id limit 1;
+  res := public.aw_read_request(rid, acc, 'accountant');
+  if res->'payable' <> 'null'::jsonb then raise exception 'missing payable %', res->'payable'; end if;
+
+  -- Queue counts agree with the lists; ready_to_close only lists approved requests; a closed request is in no active queue.
+  declare q text; cnt int; counts jsonb := public.aw_read_queue_counts();
+  begin
+    foreach q in array array['pricing', 'buyer', 'company_approval', 'execution_review', 'cancellations', 'refunds', 'awaiting_external_invoice', 'ready_to_close', 'late_collections'] loop
+      select count(*) into cnt from public.aw_requests r where public.aw_queue_predicate(q, r);
+      if (counts->>q)::int <> cnt then raise exception 'count % %', q, counts; end if;
+    end loop;
+  end;
+  if exists (select 1 from public.aw_requests r where r.status = 'closed' and (public.aw_queue_predicate('ready_to_close', r) or public.aw_queue_predicate('awaiting_external_invoice', r))) then
+    raise exception 'closed request still queued'; end if;
+  if exists (select 1 from public.aw_requests r where public.aw_queue_predicate('ready_to_close', r) and r.status <> 'execution_approved') then raise exception 'ready_to_close status'; end if;
+
+  -- Reconciliation: every section has a count and at most 100 items; money totals are strings.
+  res := public.fin_read_reconciliation();
+  foreach k in array array['unverifiedReceipts', 'lateRecordings', 'pendingRemittances', 'unallocatedBankIn', 'approvedRefundsNotExecuted',
+    'awaitingExternalInvoice', 'readyToClose', 'payablesReady', 'openReceivables'] loop
+    if res->k->>'count' is null or jsonb_array_length(res->k->'items') > 100 then raise exception 'reconciliation section %', k; end if;
+    if res->k ? 'total' and res->k->>'total' !~ '^[0-9]+\.[0-9]{2}$' then raise exception 'reconciliation total %', k; end if;
+  end loop;
+  if (res->'pendingRemittances'->>'count')::int < 2 then raise exception 'pending remittances %', res->'pendingRemittances'; end if;
+
+  -- Lists: bank transactions, refunds, payables, batches, receivables (draft batches reserve: remaining follows fin_receivable_remaining).
+  res := public.fin_read_bank_transactions(null, false, null, 100);
+  if jsonb_array_length(res->'items') < 1 or exists (select 1 from jsonb_array_elements(res->'items') e where e->>'amount' !~ '^[0-9]+\.[0-9]{2}$') then raise exception 'bank list'; end if;
+  if jsonb_array_length(public.fin_read_bank_transactions('contractor_remittance', true, null, 100)->'items') < 1 then raise exception 'open remittance transactions'; end if;
+  if jsonb_array_length(public.fin_read_refunds(null, null, 100)->'items') < 1 then raise exception 'refund list'; end if;
+  if jsonb_array_length(public.fin_read_payables(null, null, null, 100)->'items') < 1 then raise exception 'payables list'; end if;
+  if jsonb_array_length(public.fin_read_payout_batches(null, null, 100)->'items') < 1 then raise exception 'batch list'; end if;
+  for x in select value from jsonb_array_elements(public.fin_read_receivables(null, false)->'items') loop
+    if (x->>'remaining')::numeric <> public.fin_receivable_remaining((x->>'id')::bigint) or x->>'remaining' !~ '^[0-9]+\.[0-9]{2}$' then raise exception 'receivable remaining %', x; end if;
+  end loop;
+  if jsonb_array_length(public.fin_read_customer_accounts(null, null, 100)->'items') < 1 then raise exception 'account list'; end if;
+  res := public.fin_read_open_invoices((select id from fx where name = 'company'));
+  if exists (select 1 from jsonb_array_elements(res->'items') e where (e->>'due')::numeric <= 0) then raise exception 'open invoices'; end if;
+
+  -- Contractor statement scope: a top-level manager reads only their own record; members and strangers get not-found.
+  res := public.fin_read_contractor_statement(null, tmu, 'technician');
+  if (res->>'contractorTechnicianId')::bigint <> tm or res->>'custodyTotal' !~ '^-?[0-9]+\.[0-9]{2}$' then raise exception 'manager statement %', res; end if;
+  res := public.fin_read_contractor_statement(tm, tmu, 'technician');
+  if (res->>'contractorTechnicianId')::bigint <> tm then raise exception 'manager statement by id'; end if;
+  begin perform public.fin_read_contractor_statement(t2, tmu, 'technician'); raise exception 'other contractor statement';
+  exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+  begin perform public.fin_read_contractor_statement(null, techu, 'technician'); raise exception 'member statement';
+  exception when others then if sqlerrm not like '%AW_REQUEST_NOT_FOUND%' then raise; end if; end;
+  res := public.fin_read_contractor_statement(tm, acc, 'accountant');
+  if jsonb_typeof(res->'payables') <> 'array' or jsonb_typeof(res->'receivables') <> 'array' or jsonb_typeof(res->'batches') <> 'array' then raise exception 'accountant statement'; end if;
+  begin perform public.fin_read_contractor_statement(tm, acc, 'operations_manager'); raise exception 'ops statement';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+
+  -- Customer statement totals are consistent two-decimal strings.
+  res := public.fin_read_customer_statement((select id from fx where name = 'company'), null);
+  foreach k in array array['invoiced', 'credited', 'outstanding', 'unallocated'] loop
+    if res->'totals'->>k !~ '^-?[0-9]+\.[0-9]{2}$' then raise exception 'statement total %', k; end if;
+  end loop;
+  raise notice 'task14 scope and shape: ok';
+end;
+$$;
+
+-- Task 14: every invariant detects a deliberately broken fixture (each inside a rolled-back sub-transaction)
+do $$
+declare inv jsonb; rid bigint; pid bigint; rc bigint; bt bigint; ei bigint; acc bigint := (select id from fx where name = 'acc');
+  names text[] := array['custodyNegative', 'allocationsExceedSource', 'allocationsExceedInvoice', 'refundsExceedPaid', 'payableAboveBasis', 'closedWithoutReferences'];
+  nm text;
+begin
+  inv := public.fin_read_invariants();
+  if (inv->>'ok')::boolean is not true then raise exception 'clean fixtures must pass: %', inv; end if;
+  -- custody: a remittance larger than what was collected
+  begin
+    set local session_replication_role = replica;
+    select r.id, r.contractor_technician_id into rid, pid from public.aw_requests r join public.contractor_custody_entries c on c.request_id = r.id limit 1;
+    insert into public.contractor_custody_entries (contractor_technician_id, request_id, kind, amount, source_kind, source_id)
+      values (pid, rid, 'remitted', 99999.00, 'remittance', 999999991);
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'custodyNegative' = '[]'::jsonb then raise exception 'custodyNegative not detected'; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- allocations exceed source and invoice
+  begin
+    set local session_replication_role = replica;
+    select id into bt from public.finance_bank_transactions where direction = 'in' order by id limit 1;
+    select id into ei from public.aw_external_invoices where kind = 'invoice' order by id limit 1;
+    insert into public.finance_allocations (allocation_group, source_kind, source_id, external_invoice_id, amount, allocated_by_user_id)
+      values (gen_random_uuid(), 'bank_transaction', bt, ei, 9999999.00, acc);
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'allocationsExceedSource' = '[]'::jsonb then raise exception 'allocationsExceedSource not detected'; end if;
+    if inv->'allocationsExceedInvoice' = '[]'::jsonb then raise exception 'allocationsExceedInvoice not detected'; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- refunds above the paid receipt
+  begin
+    set local session_replication_role = replica;
+    select c.id, c.request_id into rc, rid from public.finance_customer_receipts c order by c.id limit 1;
+    insert into public.finance_refunds (request_id, receipt_id, scope, amount, net_amount, vat_amount, payer, status, reason, approved_by_user_id)
+      values (rid, rc, 'partial', 999999.00, 999999.00, 0, 'company', 'approved', 'broken fixture', acc);
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'refundsExceedPaid' = '[]'::jsonb then raise exception 'refundsExceedPaid not detected'; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- payable above its original amount / off its basis
+  begin
+    set local session_replication_role = replica;
+    alter table public.contractor_payables drop constraint contractor_payables_amount_cap;
+    alter table public.contractor_payables drop constraint contractor_payables_rule_amount;
+    select id into pid from public.contractor_payables order by id limit 1;
+    update public.contractor_payables set amount = original_amount + 500, basis_vat = basis_vat + 1 where id = pid;
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'payableAboveBasis' <> jsonb_build_array(pid) then raise exception 'payableAboveBasis not detected %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- closed request whose references no longer reconcile with the final gross
+  begin
+    set local session_replication_role = replica;
+    select r.id into rid from public.aw_requests r where r.status = 'closed' and r.final_gross_total > 0 order by r.id limit 1;
+    if rid is null then raise exception 'fixture lacks a closed request with supply'; end if;
+    update public.aw_requests set final_net_total = final_net_total + 10, final_gross_total = final_gross_total + 10 where id = rid;
+    inv := public.fin_read_invariants();
+    if (inv->>'ok')::boolean or inv->'closedWithoutReferences' <> jsonb_build_array(rid) then raise exception 'closedWithoutReferences not detected %', inv; end if;
+    raise exception 'AW_TEST_ROLLBACK';
+  exception when others then if sqlerrm <> 'AW_TEST_ROLLBACK' then raise; end if; end;
+  -- A zero-supply closed request with no references and no payable is not a violation (checked by the clean run above when present).
+  if (public.fin_read_invariants()->>'ok')::boolean is not true then raise exception 'savepoints leaked'; end if;
+  raise notice 'task14 invariants: ok';
+end;
+$$;
+
+-- Task 14: grants and function attributes
+do $$
+declare bad text;
+begin
+  select string_agg(p.oid::regprocedure::text, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and (p.proname like 'aw\_read\_%' or p.proname like 'fin\_read\_%' or p.proname in ('aw_money', 'aw_queue_predicate', 'aw_request_list_item', 'aw_references_reconcile'))
+     and p.proname not in ('fin_read_settings', 'fin_read_supplier_profile')
+     and (p.prosecdef or p.provolatile = 'v' or p.proconfig is null or not p.proconfig::text like '%search_path%'
+          or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
+          or not has_function_privilege('service_role', p.oid, 'execute'));
+  if bad is not null then raise exception 'read function attributes: %', bad; end if;
+  raise notice 'task14 grants: ok';
+end;
+$$;
 rollback;
