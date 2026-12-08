@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const migration = (name) => readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), "utf8");
@@ -131,4 +131,46 @@ test("the SQL check runner proves the local database is unchanged after the run"
   assert.match(runner, /LOCAL DATABASE CHANGED/);
   assert.match(runner, /to_regclass\('public\.aw_requests'\)/);
   assert.match(runner, /exit 3/);
+});
+
+test("every accounting function is security invoker with an empty search_path and service_role only", async () => {
+  const dir = new URL("../../supabase/migrations/", import.meta.url);
+  const names = (await readdir(dir)).filter((name) => /^20261209\d{6}_(aw|fin)_/.test(name));
+  assert.ok(names.length >= 1);
+  for (const name of names) {
+    const sql = await readFile(new URL(name, dir), "utf8");
+    assert.doesNotMatch(sql, /security definer/i, name);
+    const fns = [...sql.matchAll(/create or replace function public\.([a-z_]+)\(/g)].map((m) => m[1]);
+    for (const fn of fns) {
+      const body = sql.slice(sql.indexOf(`function public.${fn}(`));
+      assert.match(body.slice(0, 600), /security invoker\s+set search_path = ''/, `${name}:${fn}`);
+      if (!fn.startsWith("guard_")) assert.ok(sql.includes(`'${fn}'`), `${name}:${fn} missing from the grant loop`);
+    }
+    assert.doesNotMatch(sql, /errcode = '40001'/, name);
+  }
+});
+
+test("the SQL runner applies every accounting migration that exists on disk", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  const listed = new Set([...runner.matchAll(/^(\d{14}_[a-z0-9_]+\.sql)$/gm)].map((m) => m[1]));
+  const onDisk = (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
+    .filter((name) => /^20261209\d{6}_(aw|fin)_/.test(name));
+  assert.ok(onDisk.length >= 1);
+  for (const name of onDisk) assert.ok(listed.has(name), `${name} missing from run_aw_finance_checks.sh`);
+});
+
+test("the race runner works in a throwaway database and proves the local database is unchanged", async () => {
+  const script = await readFile(new URL("../../supabase/tests/aw_finance_concurrency.sh", import.meta.url), "utf8");
+  assert.match(script, /create database \$scratch/);
+  assert.match(script, /trap cleanup EXIT/);
+  assert.match(script, /trap 'exit 143' TERM/);
+  assert.match(script, /B_NEVER_WAITED/);
+  assert.match(script, /VERBOSITY=verbose/);
+  assert.match(script, /drop database if exists \$scratch with \(force\)/);
+  assert.match(script, /LOCAL DATABASE CHANGED/);
+  assert.match(script, /refusing non-local RentIT database container/);
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation"]) {
+    assert.ok(script.includes(`echo "race ${race}: ok"`), race);
+  }
+  assert.doesNotMatch(script, /20261119120000_/);
 });

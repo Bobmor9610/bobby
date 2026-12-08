@@ -24,6 +24,16 @@ MIGRATIONS="
 20261209090000_aw_finance_parties.sql
 20261209091000_aw_requests.sql
 20261209092000_aw_finance_ledger.sql
+20261209093000_aw_helpers.sql
+20261209093500_fin_party_commands.sql
+20261209094000_aw_pricing_commands.sql
+20261209094500_aw_buyer_commands.sql
+20261209095000_fin_collection_commands.sql
+20261209095500_fin_settlement_commands.sql
+20261209100000_aw_execution_commands.sql
+20261209100500_aw_billing_commands.sql
+20261209101000_fin_payout_commands.sql
+20261209101500_aw_finance_reads.sql
 "
 count_sql="select count(*) from supabase_migrations.schema_migrations"
 count_before="$(docker exec "$container" psql -U postgres -d postgres -At -c "$count_sql")"
