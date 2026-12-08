@@ -149,3 +149,24 @@ test("every accounting function is security invoker with an empty search_path an
     assert.doesNotMatch(sql, /errcode = '40001'/, name);
   }
 });
+
+test("the SQL runner applies every accounting migration that exists on disk", async () => {
+  const runner = await readFile(new URL("../../supabase/tests/run_aw_finance_checks.sh", import.meta.url), "utf8");
+  const listed = new Set([...runner.matchAll(/^(\d{14}_[a-z0-9_]+\.sql)$/gm)].map((m) => m[1]));
+  const onDisk = (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
+    .filter((name) => /^20261209\d{6}_(aw|fin)_/.test(name));
+  assert.ok(onDisk.length >= 1);
+  for (const name of onDisk) assert.ok(listed.has(name), `${name} missing from run_aw_finance_checks.sh`);
+});
+
+test("the race runner works in a throwaway database and proves the local database is unchanged", async () => {
+  const script = await readFile(new URL("../../supabase/tests/aw_finance_concurrency.sh", import.meta.url), "utf8");
+  assert.match(script, /create database \$scratch/);
+  assert.match(script, /drop database if exists \$scratch with \(force\)/);
+  assert.match(script, /LOCAL DATABASE CHANGED/);
+  assert.match(script, /refusing non-local RentIT database container/);
+  for (const race of ["collection", "idempotency_replay", "decision_vs_collection", "payout_batch", "allocation"]) {
+    assert.ok(script.includes(`echo "race ${race}: ok"`), race);
+  }
+  assert.doesNotMatch(script, /20261119120000_/);
+});

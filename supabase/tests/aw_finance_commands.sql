@@ -2319,4 +2319,15 @@ begin
   raise notice 'task14 grants: ok';
 end;
 $$;
+-- Task 15: final invariants after every scenario above
+do $$
+declare res jsonb := public.fin_read_invariants();
+begin
+  if (res->>'ok')::boolean is not true then raise exception 'invariants after all scenarios: %', res; end if;
+  if exists (select 1 from public.aw_requests r where not exists (select 1 from public.aw_request_events e where e.request_id = r.id)) then
+    raise exception 'a request has no event'; end if;
+  if (select count(*) from public.audit_logs where event_type in ('additional_work_v2', 'finance')) = 0 then raise exception 'no audit rows'; end if;
+  raise notice 'task15 invariants: ok';
+end;
+$$;
 rollback;
