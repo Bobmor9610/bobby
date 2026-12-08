@@ -1136,4 +1136,238 @@ begin
   raise notice 'task10 hardening: ok';
 end;
 $$;
+
+-- Task 11: execution report and accountant review (line and partial-quantity cancellation)
+create function pg_temp.fx_ready(p_item bigint, p_qty text, p_tag text, p_kind text default 'individual') returns bigint language plpgsql as $f$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc'); res jsonb; v int;
+begin
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', p_item, 'quantity', p_qty)),
+    null, gen_random_uuid(), pg_temp.fp(p_tag || 'a'), techu);
+  res := public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, res->>'grossTotal', now(),
+    gen_random_uuid(), pg_temp.fp(p_tag || 'b'), techu);
+  return (res->>'id')::bigint;
+end;
+$f$;
+
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  tm bigint := (select id from fx where name = 'tm'); tmu bigint := (select id from fx where name = 'tmu'); item10 bigint; res jsonb; r2 jsonb;
+  rid bigint; lid bigint; txn bigint; f public.finance_refunds%rowtype; rc bigint; company bigint := (select id from fx where name = 'company');
+  branch bigint := (select id from fx where name = 'branch'); v int; ev int; au int; k uuid := gen_random_uuid(); today date := (now() at time zone 'Asia/Riyadh')::date;
+  int_item bigint; rid2 bigint; lid2 bigint; l2 bigint;
+begin
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity,
+    created_by_user_id, updated_by_user_id) values ('chk_pipe10', 'تمديد نحاس', 'Copper run', 'متر', 'm', 10.00, 'decimal', 50, acc, acc)
+    returning id into item10;
+  insert into public.additional_work_catalog_items (code, label_ar, label_en, unit_ar, unit_en, reference_unit_price, quantity_kind, max_quantity,
+    created_by_user_id, updated_by_user_id) values ('chk_unit10', 'قطعة', 'Piece', 'قطعة', 'pc', 10.00, 'integer', 50, acc, acc)
+    returning id into int_item;
+  insert into fx values ('pipe10', item10);
+  -- R3-1: 10 m, discount 10.00 approved, paid 103.50, executed 7 -> refund 31.05 (27.00 + 4.05), retained 72.45.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', item10, 'quantity', '10', 'discountRequested', '10.00', 'discountReason', 'عرض')),
+    null, gen_random_uuid(), pg_temp.fp('e1'), techu);
+  rid := (res->>'id')::bigint; lid := (res->'lines'->0->>'id')::bigint;
+  res := public.aw_decide_pricing(rid, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', lid, 'discount', 'approve')), '',
+    gen_random_uuid(), pg_temp.fp('e2'), acc);
+  res := public.fin_record_contractor_collection(rid, (res->>'version')::int, '103.50', now(), gen_random_uuid(), pg_temp.fp('e3'), techu);
+  txn := (public.fin_record_bank_transaction('in', (now() at time zone 'Asia/Riyadh')::date, '103.50', 'RMT-E1', 'tm', 'contractor_remittance',
+    null, tm, null, gen_random_uuid(), pg_temp.fp('e4'), acc)->>'id')::bigint;
+  perform public.fin_match_contractor_remittance(txn, rid, gen_random_uuid(), pg_temp.fp('e5'), acc);
+  v := (select version from public.aw_requests where id = rid);
+  -- validation of the report payload and roles
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'x')),
+    gen_random_uuid(), pg_temp.fp('e6a'), acc); raise exception 'accountant reported';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, null, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'x')),
+    gen_random_uuid(), pg_temp.fp('e6b'), techu); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v + 3, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'x')),
+    gen_random_uuid(), pg_temp.fp('e6c'), techu); raise exception 'stale version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, null, gen_random_uuid(), pg_temp.fp('e6d'), techu); raise exception 'null lines';
+  exception when others then if sqlerrm not like '%AW_LINES_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, '[]'::jsonb, gen_random_uuid(), pg_temp.fp('e6e'), techu); raise exception 'missing line';
+  exception when others then if sqlerrm not like '%AW_LINES_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, '["x"]'::jsonb, gen_random_uuid(), pg_temp.fp('e6f'), techu); raise exception 'scalar line';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', 'abc', 'executedQuantity', '7')),
+    gen_random_uuid(), pg_temp.fp('e6g'), techu); raise exception 'bad id';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', 987654321, 'executedQuantity', '7')),
+    gen_random_uuid(), pg_temp.fp('e6h'), techu); raise exception 'unknown line';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid::text, 'executedQuantity', '7', 'price', '1.00')),
+    gen_random_uuid(), pg_temp.fp('e6i'), techu); raise exception 'extra key';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '10.01')),
+    gen_random_uuid(), pg_temp.fp('e6j'), techu); raise exception 'over ordered';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '-1')),
+    gen_random_uuid(), pg_temp.fp('e6k'), techu); raise exception 'negative';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7.001')),
+    gen_random_uuid(), pg_temp.fp('e6l'), techu); raise exception 'three decimals';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid)),
+    gen_random_uuid(), pg_temp.fp('e6m'), techu); raise exception 'missing quantity';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7')),
+    gen_random_uuid(), pg_temp.fp('e6n'), techu); raise exception 'no reason';
+  exception when others then if sqlerrm not like '%AW_SHORTFALL_REASON_REQUIRED%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', repeat('x', 501))),
+    gen_random_uuid(), pg_temp.fp('e6o'), techu); raise exception 'long reason';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 5)),
+    gen_random_uuid(), pg_temp.fp('e6p'), techu); raise exception 'non-string reason';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+  if (select executed_quantity from public.aw_request_lines where id = lid) is not null then raise exception 'failed report must not write'; end if;
+  select count(*) into ev from public.aw_request_events where request_id = rid;
+  select count(*) into au from public.audit_logs;
+  res := public.aw_report_execution(rid, v,
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'المسار أقصر')), k, pg_temp.fp('e6'), techu);
+  if res->>'status' <> 'execution_reported' or (res->>'version')::int <> v + 1 or res->>'nextAction' <> 'await_review' then raise exception 'reported %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'report must write one event and one audit row'; end if;
+  if (select (executed_quantity, canceled_quantity) from public.aw_request_lines where id = lid) <> (7.00::numeric, 3.00::numeric) then raise exception 'line quantities'; end if;
+  r2 := public.aw_report_execution(rid, v, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'المسار أقصر')), k, pg_temp.fp('e6'), techu);
+  if r2->>'replayed' <> 'true' or (r2->>'version')::int <> v + 1 then raise exception 'report replay %', r2; end if;
+  if (select count(*) from public.aw_execution_reports where request_id = rid) <> 1 then raise exception 'one report row'; end if;
+  begin
+    perform public.aw_cancel_request(rid, (res->>'version')::int, 'late', gen_random_uuid(), pg_temp.fp('e7'), acc);
+    raise exception 'cancel after execution';
+  exception when others then if sqlerrm not like '%AW_EXECUTED_CANNOT_CANCEL%' then raise; end if; end;
+  begin perform public.aw_report_execution(rid, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'x')),
+    gen_random_uuid(), pg_temp.fp('e7b'), techu); raise exception 'report twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  -- review validations
+  v := (res->>'version')::int;
+  begin perform public.aw_review_execution(rid, v, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('e8a'), techu); raise exception 'technician reviewed';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, null, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('e8b'), acc); raise exception 'null version';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, v, 'bogus', today, null, '', gen_random_uuid(), pg_temp.fp('e8c'), acc); raise exception 'bad action';
+  exception when others then if sqlerrm not like '%AW_ACTION_INVALID%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, v, 'approve', today + 1, null, '', gen_random_uuid(), pg_temp.fp('e8d'), acc); raise exception 'future supply';
+  exception when others then if sqlerrm not like '%AW_SUPPLY_DATE_INVALID%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, v, 'approve', null, null, '', gen_random_uuid(), pg_temp.fp('e8e'), acc); raise exception 'null supply';
+  exception when others then if sqlerrm not like '%AW_SUPPLY_DATE_INVALID%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, v, 'return', null, null, 'x', gen_random_uuid(), pg_temp.fp('e8f'), acc); raise exception 'return without reason';
+  exception when others then if sqlerrm not like '%AW_REASON_REQUIRED%' then raise; end if; end;
+  begin perform public.aw_review_execution(rid, v, 'approve', today, null, repeat('x', 1001), gen_random_uuid(), pg_temp.fp('e8g'), acc); raise exception 'long note';
+  exception when others then if sqlerrm not like '%AW_PAYLOAD_INVALID%' then raise; end if; end;
+  -- return to the technician, who reports again (history keeps both reports)
+  res := public.aw_review_execution(rid, v, 'return', null, null, 'الكمية غير واضحة', gen_random_uuid(), pg_temp.fp('e8h'), acc);
+  if res->>'status' <> 'ready_to_execute' or (res->>'version')::int <> v + 1
+     or (select executed_quantity from public.aw_request_lines where id = lid) is not null
+     or (select canceled_quantity from public.aw_request_lines where id = lid) <> 0 then raise exception 'return %', res; end if;
+  res := public.aw_report_execution(rid, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', lid, 'executedQuantity', '7', 'shortfallReason', 'المسار أقصر')), gen_random_uuid(), pg_temp.fp('e8i'), tmu);
+  if (select count(*) from public.aw_execution_reports where request_id = rid) <> 2 or (select max(report_no) from public.aw_execution_reports where request_id = rid) <> 2 then
+    raise exception 'two reports'; end if;
+  v := (res->>'version')::int;
+  select count(*) into ev from public.aw_request_events where request_id = rid;
+  select count(*) into au from public.audit_logs;
+  res := public.aw_review_execution(rid, v, 'approve', today, null, 'مراجعة', gen_random_uuid(), pg_temp.fp('e8'), acc);
+  if res->>'status' <> 'execution_approved' or res->>'finalGrossTotal' <> '72.45' or (res->>'version')::int <> v + 1 then raise exception 'R3-1 review %', res; end if;
+  if (select count(*) from public.aw_request_events where request_id = rid) <> ev + 1 or (select count(*) from public.audit_logs) <> au + 1 then
+    raise exception 'review must write one event and one audit row'; end if;
+  if (select (final_net_total, final_vat_total, final_gross_total, supply_date) from public.aw_requests where id = rid) <> (63.00::numeric, 9.45::numeric, 72.45::numeric, today) then
+    raise exception 'final totals'; end if;
+  select * into f from public.finance_refunds where request_id = rid;
+  if (f.amount, f.net_amount, f.vat_amount, f.payer, f.scope, f.status) <> (31.05, 27.00, 4.05, 'company'::text, 'partial'::text, 'approved'::text) then raise exception 'R3-1 refund %', f; end if;
+  if (select amount from public.contractor_payables where request_id = rid) <> 63.00 then raise exception 'payable net 63.00'; end if;
+  if 103.50 - f.amount <> (select final_gross_total from public.aw_requests where id = rid) then raise exception 'retained + refunded = paid'; end if;
+  begin perform public.aw_review_execution(rid, (res->>'version')::int, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('e8j'), acc); raise exception 'review twice';
+  exception when others then if sqlerrm not like '%AW_INVALID_STATE%' then raise; end if; end;
+  insert into fx values ('req_r31', rid);
+
+  -- The line price columns stay frozen; only quantities were writable.
+  begin update public.aw_request_lines set line_net = 1.00, line_gross = 1.15, line_vat = 0.15 where id = lid; raise exception 'line price changed';
+  exception when others then if sqlerrm not like '%AW_PRICE_LOCKED%' then raise; end if; end;
+
+  -- No shortfall: executed = ordered approves with no refund; a reason sent for a full line is dropped.
+  rid2 := pg_temp.fx_ready(item10, '4', 'f1');
+  res := public.aw_report_execution(rid2, (select version from public.aw_requests where id = rid2),
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid2), 'executedQuantity', '4.00', 'shortfallReason', 'ignored')),
+    gen_random_uuid(), pg_temp.fp('f2'), techu);
+  res := public.aw_review_execution(rid2, (res->>'version')::int, 'approve', today, today + 5, '', gen_random_uuid(), pg_temp.fp('f3'), acc);
+  if res->>'finalGrossTotal' <> '46.00' or res->'refund' <> 'null'::jsonb or exists (select 1 from public.finance_refunds where request_id = rid2)
+     or (select shortfall_reason from public.aw_request_lines where request_id = rid2) <> ''
+     or (select invoice_due_date from public.aw_requests where id = rid2) is not null then raise exception 'full execution %', res; end if;
+
+  -- Whole line not executed (executed 0) on an individual request: full refund, final 0.00.
+  rid2 := pg_temp.fx_ready(item10, '4', 'f4');
+  res := public.aw_report_execution(rid2, (select version from public.aw_requests where id = rid2),
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid2), 'executedQuantity', '0', 'shortfallReason', 'العميل رفض')),
+    gen_random_uuid(), pg_temp.fp('f5'), techu);
+  res := public.aw_review_execution(rid2, (res->>'version')::int, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('f6'), acc);
+  if res->>'finalGrossTotal' <> '0.00' or (select amount from public.finance_refunds where request_id = rid2) <> 46.00
+     or (select status from public.contractor_payables where request_id = rid2) <> 'canceled' then raise exception 'line not executed %', res; end if;
+
+  -- Integer-kind items cannot be partially executed; fractional quantities are refused.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', int_item, 'quantity', '3')),
+    null, gen_random_uuid(), pg_temp.fp('f7'), techu);
+  res := public.fin_record_contractor_collection((res->>'id')::bigint, (res->>'version')::int, res->>'grossTotal', now(), gen_random_uuid(), pg_temp.fp('f8'), techu);
+  begin perform public.aw_report_execution((res->>'id')::bigint, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'executedQuantity', '2.5', 'shortfallReason', 'x')),
+    gen_random_uuid(), pg_temp.fp('f9'), techu); raise exception 'fractional integer item';
+  exception when others then if sqlerrm not like '%AW_QUANTITY_INVALID%' then raise; end if; end;
+
+  -- Report is refused while a cancellation request is pending.
+  rid2 := pg_temp.fx_ready(item10, '2', 'g1');
+  res := public.aw_request_cancellation(rid2, (select version from public.aw_requests where id = rid2), 'العميل غير رأيه', gen_random_uuid(), pg_temp.fp('g2'), techu);
+  begin perform public.aw_report_execution(rid2, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', (select id from public.aw_request_lines where request_id = rid2), 'executedQuantity', '2')),
+    gen_random_uuid(), pg_temp.fp('g3'), techu); raise exception 'report with cancellation requested';
+  exception when others then if sqlerrm not like '%AW_CANCELLATION_REQUESTED%' then raise; end if; end;
+
+  -- Two-line rounding: halala split between lines stays exact (retained + refunded = paid).
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', item10, 'quantity', '3.33'), jsonb_build_object('catalogItemId', int_item, 'quantity', '7')),
+    null, gen_random_uuid(), pg_temp.fp('h1'), techu);
+  rid2 := (res->>'id')::bigint;
+  res := public.fin_record_contractor_collection(rid2, (res->>'version')::int, res->>'grossTotal', now(), gen_random_uuid(), pg_temp.fp('h2'), techu);
+  res := public.aw_report_execution(rid2, (res->>'version')::int, (
+    select jsonb_agg(jsonb_build_object('lineId', l.id, 'executedQuantity', case l.line_no when 1 then '1.11' else '5' end, 'shortfallReason', 'نقص') order by l.line_no)
+      from public.aw_request_lines l where l.request_id = rid2), gen_random_uuid(), pg_temp.fp('h3'), techu);
+  res := public.aw_review_execution(rid2, (res->>'version')::int, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('h4'), acc);
+  select * into f from public.finance_refunds where request_id = rid2;
+  if f.amount + (select final_gross_total from public.aw_requests where id = rid2) <> (select gross_total from public.aw_requests where id = rid2)
+     or f.net_amount + (select final_net_total from public.aw_requests where id = rid2) <> (select net_total from public.aw_requests where id = rid2)
+     or (select final_gross_total from public.aw_requests where id = rid2) <> (select sum((l.line_net - public.aw_share(l.line_net, l.canceled_quantity, l.ordered_quantity))
+        + round((l.line_net - public.aw_share(l.line_net, l.canceled_quantity, l.ordered_quantity)) * l.vat_rate, 2)) from public.aw_request_lines l where l.request_id = rid2)
+     or (select amount from public.contractor_payables where request_id = rid2) <> (select final_net_total from public.aw_requests where id = rid2) then
+    raise exception 'two-line rounding % %', f, res; end if;
+
+  -- R2-2: company approved 10 m with a discount, executed 7 -> invoice basis 7 m with its discount share.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'company',
+    jsonb_build_array(jsonb_build_object('catalogItemId', (select id from fx where name = 'pipe'), 'quantity', '10', 'discountRequested', '100.00', 'discountReason', 'عقد')),
+    null, gen_random_uuid(), pg_temp.fp('e9a'), techu);
+  rc := (res->>'id')::bigint;
+  res := public.aw_decide_pricing(rc, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'discount', 'approve')), '',
+    gen_random_uuid(), pg_temp.fp('e9b'), acc);
+  res := public.aw_assign_buyer(rc, (res->>'version')::int, company, branch, gen_random_uuid(), pg_temp.fp('e9c'), acc);
+  res := public.aw_record_company_approval(rc, (res->>'version')::int, 'م. خالد', '1035.00', 'PO-R22', null, gen_random_uuid(), pg_temp.fp('e9d'), acc);
+  lid2 := (select id from public.aw_request_lines where request_id = rc);
+  res := public.aw_report_execution(rc, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', lid2, 'executedQuantity', '7', 'shortfallReason', 'ألغيت 3 أمتار قبل الإصدار')), gen_random_uuid(), pg_temp.fp('e9'), techu);
+  begin
+    perform public.aw_review_execution(rc, (res->>'version')::int, 'approve', today, null, '', gen_random_uuid(), pg_temp.fp('e10'), acc);
+    raise exception 'company review without due date';
+  exception when others then if sqlerrm not like '%AW_DUE_DATE_REQUIRED%' then raise; end if; end;
+  begin
+    perform public.aw_review_execution(rc, (res->>'version')::int, 'approve', today, today - 1, '', gen_random_uuid(), pg_temp.fp('e10b'), acc);
+    raise exception 'due before supply';
+  exception when others then if sqlerrm not like '%AW_DUE_DATE_REQUIRED%' then raise; end if; end;
+  res := public.aw_review_execution(rc, (res->>'version')::int, 'approve', today, today + 30, '', gen_random_uuid(), pg_temp.fp('e11'), acc);
+  if res->>'finalGrossTotal' <> '724.50' then raise exception 'R2-2 final gross %', res; end if;
+  if not exists (select 1 from public.contractor_payables where request_id = rc and status = 'awaiting_funds' and amount = 630.00 and basis_gross = 724.50
+      and basis_vat = 94.50 and original_amount = 630.00) then
+    raise exception 'company payable awaiting funds 630.00'; end if;
+  if exists (select 1 from public.finance_refunds where request_id = rc) then raise exception 'company has no refund before invoicing'; end if;
+  if (select (final_net_total, final_vat_total, invoice_due_date) from public.aw_requests where id = rc) <> (630.00::numeric, 94.50::numeric, today + 30) then raise exception 'company finals'; end if;
+  raise notice 'task11 execution: ok';
+end;
+$$;
 rollback;
