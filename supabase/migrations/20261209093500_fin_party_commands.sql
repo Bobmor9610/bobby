@@ -131,6 +131,9 @@ begin
       if not found then raise exception 'FIN_ACCOUNT_NOT_FOUND' using errcode = 'P0001'; end if;
       if acct.version is distinct from p_expected_version then raise exception 'AW_VERSION_CONFLICT' using errcode = 'PT409'; end if;
       if p_payload ? 'kind' and p_payload->>'kind' <> acct.kind then raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
+      if (p_payload ? 'legalName' and public.fin_text(p_payload, 'legalName', 300) = '')
+         or (p_payload ? 'address' and jsonb_typeof(p_payload->'address') is distinct from 'object') then
+        raise exception 'FIN_PAYLOAD_INVALID' using errcode = 'P0001'; end if;
       before_state := public.fin_customer_account_json(acct.id);
       update public.customer_accounts set
         legal_name = coalesce(nullif(public.fin_text(p_payload, 'legalName', 300), ''), legal_name),
@@ -165,13 +168,14 @@ create or replace function public.fin_save_customer_branch(
   p_account_id bigint, p_branch_id bigint, p_name text, p_address jsonb, p_status text,
   p_idempotency_key uuid, p_fingerprint text, p_actor_user_id bigint, p_worker_request_id text default '')
 returns jsonb language plpgsql security invoker set search_path = '' set lock_timeout = '3s' as $$
-declare replay jsonb; b public.customer_account_branches%rowtype; before_state jsonb;
+declare replay jsonb; b public.customer_account_branches%rowtype; before_state jsonb; account_kind text;
 begin
   perform public.aw_require_actor(p_actor_user_id, array['accountant']);
   replay := public.aw_idempotency_begin(p_actor_user_id, p_idempotency_key, 'fin_save_customer_branch', p_fingerprint);
   if replay is not null then return replay; end if;
-  perform 1 from public.customer_accounts where id = p_account_id and kind = 'company' for update;
+  select kind into account_kind from public.customer_accounts where id = p_account_id for update;
   if not found then raise exception 'FIN_ACCOUNT_NOT_FOUND' using errcode = 'P0001'; end if;
+  if account_kind <> 'company' then raise exception 'FIN_BRANCH_COMPANY_ONLY' using errcode = 'PT409'; end if;
   begin
     if p_branch_id is null then
       insert into public.customer_account_branches (customer_account_id, name, address, status, created_by_user_id)
@@ -211,7 +215,14 @@ declare role_name text; f public.finance_files%rowtype;
 begin
   role_name := public.aw_require_actor(p_actor_user_id,
     case when p_purpose = 'refund_proof' then array['technician', 'accountant'] else array['accountant'] end);
-  if p_object_key is null then raise exception 'FIN_FILE_INVALID' using errcode = 'P0001'; end if;
+  if p_object_key is null or p_sha256 is null or p_content_type is null or p_file_name is null or btrim(p_file_name) = ''
+     or split_part(p_object_key, '/', 2) is distinct from p_purpose
+     or substring(p_object_key from '/([0-9a-f]{64})\.[a-z]+$') is distinct from p_sha256
+     or (case substring(p_object_key from '\.([a-z]+)$')
+           when 'pdf' then 'application/pdf' when 'jpg' then 'image/jpeg' when 'jpeg' then 'image/jpeg'
+           when 'png' then 'image/png' when 'webp' then 'image/webp' end) is distinct from p_content_type then
+    raise exception 'FIN_FILE_INVALID' using errcode = 'P0001';
+  end if;
   perform pg_advisory_xact_lock(hashtextextended('fin_attach_file:' || p_object_key, 0));
   select * into f from public.finance_files where object_key = p_object_key;
   if found then

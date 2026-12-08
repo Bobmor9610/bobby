@@ -256,8 +256,8 @@ begin
   res2 := public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('a', 64), techu);
   if res2->>'replayed' <> 'true' or res2->>'id' <> res->>'id' or (select count(*) from public.finance_events) - ev <> 1 then raise exception 'file replay'; end if;
   begin
-    perform public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('b', 64), techu);
-    raise exception 'changed file accepted for same key';
+    perform public.fin_attach_file('refund_proof', oid_key, 'proof.pdf', 'application/pdf', 1000, repeat('a', 64), acc);
+    raise exception 'other uploader accepted for same key';
   exception when others then if sqlerrm not like '%FIN_FILE_EXISTS%' then raise; end if; end;
   begin
     perform public.fin_attach_file('bank_proof', 'finance/bank_proof/1/' || gen_random_uuid()::text || '/' || repeat('a', 64) || '.pdf',
@@ -281,6 +281,40 @@ begin
     raise exception 'task6 function hardening';
   end if;
   raise notice 'task6 parties: ok';
+end;
+$$;
+-- Task 6 fixes
+do $$
+declare acc bigint := (select id from fx where name = 'acc'); techu bigint := (select id from fx where name = 'techu');
+  company bigint := (select id from fx where name = 'company'); person bigint; u text := gen_random_uuid()::text; h text := repeat('a', 64);
+  cases text[][] := array[
+    array['refund_proof', 'finance/bank_proof/1/' || u || '/' || h || '.pdf', 'p.pdf', 'application/pdf', h],
+    array['refund_proof', 'finance/refund_proof/1/' || u || '/' || h || '.pdf', 'p.pdf', 'image/png', h],
+    array['refund_proof', 'finance/refund_proof/1/' || u || '/' || h || '.pdf', 'p.pdf', 'application/pdf', repeat('b', 64)],
+    array['refund_proof', 'finance/refund_proof/1/' || u || '/' || h || '.pdf', '   ', 'application/pdf', h]];
+  i int;
+begin
+  for i in 1 .. 4 loop
+    begin
+      perform public.fin_attach_file(cases[i][1], cases[i][2], cases[i][3], cases[i][4], 1000, cases[i][5], techu);
+      raise exception 'file case % accepted', i;
+    exception when others then if sqlerrm not like '%FIN_FILE_INVALID%' then raise; end if; end;
+  end loop;
+  perform public.fin_attach_file('refund_proof', 'finance/refund_proof/1/' || u || '/' || h || '.jpg', 'p.jpg', 'image/jpeg', 1000, h, techu);
+  begin
+    perform public.fin_save_customer_account(company, 2, '{"legalName":"  "}', gen_random_uuid(), repeat('7', 64), acc);
+    raise exception 'empty legalName accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  begin
+    perform public.fin_save_customer_account(company, 2, '{"address":null}', gen_random_uuid(), repeat('7', 64), acc);
+    raise exception 'null address accepted';
+  exception when others then if sqlerrm not like '%FIN_PAYLOAD_INVALID%' then raise; end if; end;
+  person := (public.fin_save_customer_account(null, null, '{"kind":"individual","legalName":"[CHECK] Solo"}', gen_random_uuid(), repeat('8', 64), acc)->>'id')::bigint;
+  begin
+    perform public.fin_save_customer_branch(person, null, 'B', '{}', 'active', gen_random_uuid(), repeat('9', 64), acc);
+    raise exception 'branch on individual accepted';
+  exception when others then if sqlerrm not like '%FIN_BRANCH_COMPANY_ONLY%' then raise; end if; end;
+  raise notice 'task6 fixes: ok';
 end;
 $$;
 rollback;
