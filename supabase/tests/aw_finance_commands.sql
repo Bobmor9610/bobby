@@ -65,7 +65,7 @@ declare v_req bigint; v_acc bigint := (select id from fx where name = 'acc'); v_
 begin
   insert into public.aw_requests (request_number, service_order_id, technician_id, contractor_technician_id, submitted_by_user_id,
     buyer_kind, execution_site, status, catalog_version, vat_rate, net_total, vat_total, gross_total)
-    values ('AWR-2026-000001', v_so, v_tech, v_tm, v_acc, 'individual', '{}', 'pricing_pending', 1, 0.15, 0, 0, 0) returning id into v_req;
+    values ('AWR-2026-900001', v_so, v_tech, v_tm, v_acc, 'individual', '{}', 'pricing_pending', 1, 0.15, 0, 0, 0) returning id into v_req;
   insert into public.aw_request_lines (request_id, line_no, catalog_item_id, label_ar, unit_ar, pricing_kind, list_unit_price,
     ordered_quantity, vat_rate, line_net, line_vat, line_gross)
     values (v_req, 1, v_pipe, 'أنبوب', 'متر', 'list', 100.00, 2, 0.15, 200.00, 30.00, 230.00);
@@ -315,6 +315,140 @@ begin
     raise exception 'branch on individual accepted';
   exception when others then if sqlerrm not like '%FIN_BRANCH_COMPANY_ONLY%' then raise; end if; end;
   raise notice 'task6 fixes: ok';
+end;
+$$;
+
+-- Task 7: submit, pricing decision, customer confirmation
+create function pg_temp.fx_order() returns bigint language sql as $f$
+  insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type)
+  values ('[CHECK] customer', '0500000001', 'Riyadh street 2', 'Riyadh', 'scheduled', (select id from fx where name = 'tech'), 'split')
+  returning id;
+$f$;
+create function pg_temp.fp(p text) returns text language sql as $f$ select encode(sha256(convert_to(p, 'UTF8')), 'hex'); $f$;
+
+do $$
+declare techu bigint := (select id from fx where name = 'techu'); acc bigint := (select id from fx where name = 'acc');
+  pipe bigint := (select id from fx where name = 'pipe'); res jsonb; again jsonb; rid bigint; lid bigint; k uuid := gen_random_uuid();
+  ev_before int; au_before int; v_before int; inc jsonb;
+begin
+  -- R1-1: list item 100.00, 15%, no discount -> 115.00 collectable at once.
+  select count(*) into ev_before from public.aw_request_events;
+  select count(*) into au_before from public.audit_logs;
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), null, k, pg_temp.fp('r1-1'), techu);
+  if res->>'status' <> 'awaiting_payment' or res->>'grossTotal' <> '115.00' or res->>'nextAction' <> 'collect_full' then
+    raise exception 'R1-1 %', res; end if;
+  if (select count(*) from public.aw_request_events) <> ev_before + 1 or (select count(*) from public.audit_logs) <> au_before + 1 then
+    raise exception 'submit must write one event and one audit row'; end if;
+  if res->>'requestNumber' <> 'AWR-' || to_char(now() at time zone 'Asia/Riyadh', 'YYYY') || '-' || lpad(split_part(res->>'requestNumber', '-', 3), 6, '0') then
+    raise exception 'request number year %', res->>'requestNumber'; end if;
+  again := public.aw_submit_request(null, 'individual', '[]', null, k, pg_temp.fp('r1-1'), techu);
+  if again->>'replayed' <> 'true' or again->>'id' <> res->>'id' then raise exception 'replay %', again; end if;
+  insert into fx values ('req_full', (res->>'id')::bigint);
+
+  -- Price key from the technician is refused.
+  begin
+    perform public.aw_submit_request(pg_temp.fx_order(), 'individual',
+      jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1', 'unitPrice', '50.00')), null, gen_random_uuid(), pg_temp.fp('x'), techu);
+    raise exception 'price accepted from technician';
+  exception when others then if sqlerrm not like '%AW_LINE_INVALID%' then raise; end if; end;
+
+  -- A non-technician cannot submit.
+  begin
+    perform public.aw_submit_request(pg_temp.fx_order(), 'individual',
+      jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), null, gen_random_uuid(), pg_temp.fp('y'), acc);
+    raise exception 'accountant submitted';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+
+  -- Discount 10.00 requested -> pricing_pending; approve -> 90.00 + 13.50 = 103.50.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1', 'discountRequested', '10.00', 'discountReason', 'عميل دائم')),
+    null, gen_random_uuid(), pg_temp.fp('disc'), techu);
+  if res->>'status' <> 'pricing_pending' or res->>'nextAction' <> 'await_decision' then raise exception 'discount pending %', res; end if;
+  rid := (res->>'id')::bigint; lid := (res->'lines'->0->>'id')::bigint;
+  -- Technician cannot decide pricing.
+  begin
+    perform public.aw_decide_pricing(rid, (res->>'version')::int, jsonb_build_array(jsonb_build_object('lineId', lid, 'discount', 'approve')),
+      '', gen_random_uuid(), pg_temp.fp('dec0'), techu);
+    raise exception 'technician decided';
+  exception when others then if sqlerrm not like '%AW_ACTOR_INVALID%' then raise; end if; end;
+  -- Stale version is a conflict.
+  begin
+    perform public.aw_decide_pricing(rid, (res->>'version')::int + 5, jsonb_build_array(jsonb_build_object('lineId', lid, 'discount', 'approve')),
+      '', gen_random_uuid(), pg_temp.fp('dec1'), acc);
+    raise exception 'stale version accepted';
+  exception when others then if sqlerrm not like '%AW_VERSION_CONFLICT%' then raise; end if; end;
+  v_before := (res->>'version')::int;
+  res := public.aw_decide_pricing(rid, v_before, jsonb_build_array(jsonb_build_object('lineId', lid, 'discount', 'approve')),
+    'موافقة', gen_random_uuid(), pg_temp.fp('dec'), acc);
+  if res->>'status' <> 'awaiting_payment' or res->>'grossTotal' <> '103.50' or res->>'nextAction' <> 'collect_after_decision' then
+    raise exception 'discount approved %', res; end if;
+  if (res->>'version')::int <> v_before + 1 then raise exception 'decide must bump the version exactly once: % -> %', v_before, res->>'version'; end if;
+  if res->>'priceLockedAt' is not null then raise exception 'price must not lock at decision'; end if;
+  insert into fx values ('req_disc', rid);
+
+  -- Rejected discount keeps 115.00.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1', 'discountRequested', '10.00', 'discountReason', 'x')),
+    null, gen_random_uuid(), pg_temp.fp('rej'), techu);
+  res := public.aw_decide_pricing((res->>'id')::bigint, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'discount', 'reject')), '', gen_random_uuid(), pg_temp.fp('rej2'), acc);
+  if res->>'grossTotal' <> '115.00' then raise exception 'rejected discount %', res; end if;
+
+  -- Custom line: accountant prices, technician confirms customer acceptance.
+  res := public.aw_submit_request(pg_temp.fx_order(), 'individual',
+    jsonb_build_array(jsonb_build_object('labelAr', 'فك مكيف قديم', 'unitAr', 'قطعة', 'quantity', '2')), null, gen_random_uuid(), pg_temp.fp('cus'), techu);
+  rid := (res->>'id')::bigint;
+  res := public.aw_decide_pricing(rid, (res->>'version')::int,
+    jsonb_build_array(jsonb_build_object('lineId', (res->'lines'->0->>'id')::bigint, 'customUnitPrice', '50.00')), '', gen_random_uuid(), pg_temp.fp('cus2'), acc);
+  if res->>'status' <> 'awaiting_customer_confirmation' or res->>'grossTotal' <> '115.00' or res->>'nextAction' <> 'confirm_customer_price' then
+    raise exception 'custom priced %', res; end if;
+  v_before := (res->>'version')::int;
+  res := public.aw_confirm_customer_price(rid, v_before, gen_random_uuid(), pg_temp.fp('cus3'), techu);
+  if res->>'status' <> 'awaiting_payment' or (res->>'version')::int <> v_before + 1 then raise exception 'customer confirmed %', res; end if;
+  if not exists (select 1 from public.aw_requests where id = rid and customer_confirmed_at is not null) then raise exception 'confirmed_at'; end if;
+
+  -- Increase on an unpaid parent is refused.
+  begin
+    perform public.aw_submit_request((select service_order_id from public.aw_requests where id = (select id from fx where name = 'req_full')), 'individual',
+      jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')), (select id from fx where name = 'req_full'),
+      gen_random_uuid(), pg_temp.fp('inc'), techu);
+    raise exception 'increase on unpaid parent';
+  exception when others then if sqlerrm not like '%AW_PARENT_NOT_PAID%' then raise; end if; end;
+
+  -- Increase on a paid (price-locked) parent works and leaves the parent untouched.
+  update public.aw_requests set status = 'ready_to_execute', price_locked_at = now(), version = version + 1
+    where id = (select id from fx where name = 'req_full');
+  select version into v_before from public.aw_requests where id = (select id from fx where name = 'req_full');
+  inc := public.aw_submit_request((select service_order_id from public.aw_requests where id = (select id from fx where name = 'req_full')), 'individual',
+    jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '2')), (select id from fx where name = 'req_full'),
+    gen_random_uuid(), pg_temp.fp('inc2'), techu);
+  if inc->>'status' <> 'awaiting_payment' or inc->>'grossTotal' <> '230.00' then raise exception 'increase %', inc; end if;
+  if (select version from public.aw_requests where id = (select id from fx where name = 'req_full')) <> v_before then
+    raise exception 'increase must not touch the parent'; end if;
+  if (select parent_request_id from public.aw_requests where id = (inc->>'id')::bigint) <> (select id from fx where name = 'req_full') then
+    raise exception 'increase parent link'; end if;
+
+  -- Unresolved contractor (a manager cycle) is a PT409, not a NOT NULL violation.
+  declare ta bigint; tb bigint; ua bigint; ub bigint; cyc boolean := true;
+  begin
+    insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cyc a', 'chk.cyca@local.test', 'x', 'technician', 'active') returning id into ua;
+    insert into public.users (name, email, password_hash, role, status) values ('[CHECK] cyc b', 'chk.cycb@local.test', 'x', 'technician', 'active') returning id into ub;
+    insert into public.technicians (name, user_id, team_role, phone, zone) values ('[CHECK] cyc a', ua, 'manager', '0500000000', 'E2E') returning id into ta;
+    insert into public.technicians (name, user_id, team_role, manager_technician_id, phone, zone) values ('[CHECK] cyc b', ub, 'member', ta, '0500000000', 'E2E') returning id into tb;
+    begin update public.technicians set manager_technician_id = tb where id = ta; exception when others then cyc := false; end;
+    if cyc then
+      insert into public.service_orders (customer_name, phone, address, city, status, technician_id, ac_type)
+        values ('[CHECK] cyc', '0500000002', 'Riyadh street 3', 'Riyadh', 'scheduled', tb, 'split') returning id into rid;
+      begin
+        perform public.aw_submit_request(rid, 'individual', jsonb_build_array(jsonb_build_object('catalogItemId', pipe, 'quantity', '1')),
+          null, gen_random_uuid(), pg_temp.fp('cyc'), ub);
+        raise exception 'unresolved contractor accepted';
+      exception when others then if sqlerrm not like '%AW_CONTRACTOR_UNRESOLVED%' then raise; end if; end;
+    end if;
+    raise notice 'contractor cycle test ran: %', cyc;
+  end;
+  raise notice 'task7 pricing: ok';
 end;
 $$;
 rollback;
